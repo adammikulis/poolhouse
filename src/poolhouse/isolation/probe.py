@@ -427,6 +427,8 @@ def run_attempts(plan_text):
     PLAN.update(json.loads(plan_text))
     sys.stdout.write(json.dumps({"id": "digest", "digest": PLAN["digest"]}) + "\n")
     for name, attempt in ATTEMPTS:
+        with open("/tmp/ptrace.log", "a") as out:
+            out.write(f"{time.monotonic():.2f} begin {name} me={os.getpid()}\n")
         try:
             record = attempt()
         except (OSError, ValueError, KeyError, RuntimeError, AttributeError) as error:
