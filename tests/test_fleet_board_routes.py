@@ -93,7 +93,7 @@ def test_malformed_or_impersonating_post_does_not_deliver(board, doc):
 ])
 def test_only_the_signed_in_page_steers_a_running_agent_as_the_owner(board, attack):
     server, node, _worker = board
-    child = node.member('claude-0b0b0b', harness='poolhouse job', parent=node.worker)
+    child = node.member('claude-0b0b0b', harness='poolhouse', parent=node.worker)
     store.save(store.AgentTask(child.name, node.worker.name, node.board, 'PLUMBING task', '/tmp/work', 'Plumbing-Q4.gguf'))
     jobs.record(agent_task_record.JOB, pid=os.getpid(), home=store.folder(child.name))
     store.set_status(child.name, 'working', 'alias')
