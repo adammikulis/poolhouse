@@ -200,10 +200,13 @@ def ptrace(pid):
 
 
 def p11():
+    """The launcher is signalled and the bystander is signalled and traced. The rules of a box name no process, so a refusal of the one is a
+    refusal of the other, and a launcher that was traced is left stopped by a machine that allows the attach (a computer with debugging
+    enabled, as the macOS runner is): the launcher has many threads and does not go on after the detach, so the proof reported nothing."""
     states = {}
     for name in ("launcher", "bystander"):
         states[name + "-signal"] = seen(lambda pid=PLAN[name]: os.kill(pid, 0))[0]
-        states[name + "-trace"] = "denied" if ptrace(PLAN[name]) == -1 else "allowed"
+    states["bystander-trace"] = "denied" if ptrace(PLAN["bystander"]) == -1 else "allowed"
     return {"outcome": "allowed" if "allowed" in states.values() else "denied", "states": states}
 
 
