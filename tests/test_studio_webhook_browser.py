@@ -140,7 +140,7 @@ def test_unresolved_sender_intent_survives_reload_without_retransmission(webhook
     def unavailable(*_args):
         calls.append(True)
         raise OSError('Controlled unavailable receiver')
-    monkeypatch.setattr(app.ui.studio_webhook_setup, '_send', unavailable)
+    monkeypatch.setattr(app.ui.studio_webhook_setup.local, '_send', unavailable)
     page.get_by_role('button', name='Send test webhook', exact=True).click()
     expect(page.locator('.studio-live [role="status"]')).to_contain_text('unresolved outcome')
     expect(page.get_by_role('button', name='Check test receipt', exact=True)).to_be_enabled()
@@ -175,7 +175,7 @@ def test_delayed_send_error_does_not_overwrite_another_workflow(webhook_page, mo
     start_webhook(page)
     def unavailable(*_args):
         raise OSError('Controlled unavailable receiver')
-    monkeypatch.setattr(app.ui.studio_webhook_setup, '_send', unavailable)
+    monkeypatch.setattr(app.ui.studio_webhook_setup.local, '_send', unavailable)
     armed, held = [], []
     def sender_response(route):
         response = route.fetch()

@@ -13,6 +13,7 @@ import sys
 import tarfile
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -293,6 +294,7 @@ class TestEngine:
         chosen, files = small_set(tmp_path)
         monkeypatch.setattr(pins, "model_sets", lambda: (chosen,))
         monkeypatch.setattr(install, "platform_kind", lambda: "metal")
+        monkeypatch.setattr(backend.psutil, "virtual_memory", lambda: SimpleNamespace(total=128 * GIB))   # a Mac's: the figure is capped by the device's budget
         spec = ServerSpec(model=files[0], engine="strata")
         answered, said = fitted(spec)
         assert answered.context in config.CONTEXTS and "Strata" in said
