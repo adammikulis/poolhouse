@@ -12167,9 +12167,9 @@
    "note": "A check command runs as an argv list with no shell, and a program that cannot start fails the run's check."
   },
   {
-   "id": "spawn:jobs.py:_start",
+   "id": "spawn:jobs.py:launch",
    "kind": "spawn",
-   "source": "jobs.py:_start",
+   "source": "jobs.py:launch",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
