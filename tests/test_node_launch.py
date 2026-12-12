@@ -438,6 +438,30 @@ def test_a_node_that_swap_starts_without_a_supervisor_gets_the_arguments_ensure_
     assert started is not None and "--arg=--listen" in started.cmdline()
 
 
+def test_swap_replaces_a_node_whose_run_record_and_supervisor_are_gone(home, built):
+    """The incident: a denied start of a later supervisor overwrote the run record, so the node that still held the state answered but no record named
+    it and nothing could stop it; every swap then failed with "did not answer" while the old node ran on."""
+    first = install_runtime(built, "a")
+    state = home / "node"
+    node_launch.ensure_node(state)
+    run = node_supervise.running(state)
+    old_pid = run["pid"]
+    supervisor = node_supervise.owned(state, run, "supervisor")
+    assert supervisor is not None
+    supervisor.kill()
+    supervisor.wait(timeout=10)
+    waited("the supervisor to release its lock", lambda: not node_launch.supervised(state))
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    node_supervise.write_json(state / node_supervise.RUN, {**run, "pid": gone.pid, "supervisor": gone.pid})
+    assert node_health(state)["pid"] == old_pid and pid_alive(old_pid)
+    second = install_runtime(variant(home, built, "node-v5", b"\3"), "g")
+    done = node_launch.swap(state, wait_s=30)
+    assert done["action"] == "swapped", (done, first)
+    now = selected_node(state, second)
+    assert now is not None and now["pid"] != old_pid and not pid_alive(old_pid)
+
+
 def test_stop_ends_node_and_supervisor(home, built):
     install_runtime(built, "a")
     state = home / "node"
