@@ -13,7 +13,14 @@ import pytest
 from poolhouse.sandbox import process_tree
 from tests.sandbox_kit import running
 
-pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the process table of Linux; macOS follows with kqueue (test_sandbox_process_tree)")
+
+
+@pytest.fixture(autouse=True)
+def linux():
+    """These tests need the process table of Linux; macOS follows with kqueue (test_sandbox_process_tree)."""
+    if not sys.platform.startswith("linux"):
+        pytest.skip("the process table of Linux")
+
 
 TREE = "import subprocess, sys; subprocess.Popen(['setsid', 'sleep', '60']); subprocess.Popen(['sleep', '60']); print('up', flush=True); sys.stdin.read()"
 

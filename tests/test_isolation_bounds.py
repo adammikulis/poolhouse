@@ -23,6 +23,15 @@ from poolhouse.isolation import bounds
 from poolhouse.isolation.serving import IDLE_SECONDS
 
 pytest_plugins = ["tests.sandbox_kit"]
+
+
+@pytest.fixture(autouse=True)
+def macos():
+    """The rlimits and the watcher of these bounds are built for macOS only (`bounds.derive` is None elsewhere)."""
+    if sys.platform != "darwin":
+        pytest.skip("the resource bounds of a confinement are built for macOS")
+
+
 rig = choke.rig
 OUTLIVED = "NOT ENDED"
 LINGER = 15
