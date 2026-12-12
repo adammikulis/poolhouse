@@ -3,13 +3,18 @@
 A `Job` is one unit of work told apart from every other only by its ``kind`` (docs/design-job-rename.md), stored at
 ``<home>/<id>/job.json``. Each execution is a `Run` at ``<home>/<id>/runs/<n>.json`` that ends `done`, `failed` or `stopped`;
 a run that says `done` while the job's `Check` does not hold ends `failed`. A retry, a resume and a review round are new runs
-of the same job (`begin`). Until bench, ingest and train move onto the store (J4), `detach` re-runs a module in a session
-of its own, its output in a log, and writes a per-kind pid file (``<kind>.json``) that `status`, `wait` and `stop` read back,
-so a command that chains after another is always ``wait && next``.
+of the same job (`begin`).
+
+There is one runner. `launch` starts work in a process group of its own with its output in a log; `stop_group` ends that group as
+one unit; `execute`, `conclude` and `stop_run` run a job's argv through them and keep its runs. `detach` and `start` re-run a module
+or a command through `launch`, and the fleet daemon, the test farm and `scripts/detach` start their work through it too. Until bench,
+ingest and train move onto the store (J4), `detach` also writes a per-kind pid file (``<kind>.json``) that `status`, `wait` and
+`stop` read back, so a command that chains after another is always ``wait && next``.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
@@ -29,6 +34,14 @@ from poolhouse.home import expand, home, state
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import say, warn
 from poolhouse.paths import source_checkout
+from poolhouse.platform import (
+    detached_kwargs,
+    exit_said,
+    is_windows,
+    process_group_kwargs,
+    stop_gently,
+    stop_pid,
+)
 
 
 def home_dir() -> Path:
@@ -48,11 +61,15 @@ __all__ = [
     "Run",
     "alive",
     "begin",
+    "conclude",
     "detach",
     "ended",
+    "execute",
     "finish",
+    "group_of",
     "home_dir",
     "latest",
+    "launch",
     "listed",
     "load",
     "main",
@@ -64,6 +81,8 @@ __all__ = [
     "start",
     "status",
     "stop",
+    "stop_group",
+    "stop_run",
     "wait",
 ]
 
@@ -78,11 +97,13 @@ class KindRecord:
     argv: tuple[str, ...] = field(default_factory=tuple)
     log: str = ""
     started: str = ""
+    created: float = 0.0
+    """When the process began (`started_at`): a pid is the recorded process only while it began then."""
     home: Path = field(default_factory=home_dir)
 
     def as_dict(self) -> dict[str, Any]:
         return {"pid": self.pid, "argv": list(self.argv), "log": self.log,
-                "started": self.started}
+                "started": self.started, "created": self.created}
 
 
 def _path(kind: str, home: Path | None) -> Path:
@@ -116,29 +137,36 @@ def ended(pid: int) -> bool:
     return False
 
 
-def _wait_for(pid: int, seconds: float) -> bool:
-    deadline = time.time() + max(seconds, 0.0)
-    while not ended(pid):
-        if time.time() >= deadline:
-            return False
-        time.sleep(0.05)
-    return True
-
-
 def recorded(kind: str, *, home: Path | None = None) -> dict[str, Any]:
     """The record ``kind`` last wrote -- pid, argv, log, started -- or ``{}`` when there is
     none. Says nothing about whether the pid is still running; `alive` does that."""
     return _read(_path(kind, home))
 
 
+def started_at(pid: int) -> float:
+    """When the process ``pid`` began, in seconds since the epoch; 0.0 when there is no such process."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.Error:
+        return 0.0
+
+
+def is_process(pid: int, started: float) -> bool:
+    """Whether ``pid`` is the process that began at ``started``: a number a record holds is reused by another process once
+    the first has ended, and nothing is signalled on a number alone."""
+    return bool(pid and started) and abs(started_at(pid) - started) < 1.0
+
+
 def alive(kind: str, *, home: Path | None = None) -> int:
-    """The pid recorded for ``kind`` while it is still running; 0 when there is none, or the
-    recorded pid has ended."""
+    """The pid recorded for ``kind`` while that process is still running; 0 when there is none, or the
+    recorded pid has ended or belongs to another process now."""
     record = _read(_path(kind, home))
     pid = int(record.get("pid") or 0)
-    if not pid:
+    if not pid or ended(pid):
         return 0
-    return 0 if ended(pid) else pid
+    return pid if is_process(pid, float(record.get("created") or 0)) else 0
 
 
 def record(kind: str, *, pid: int, argv: Sequence[str] = (), log: str = "", started: str = "",
@@ -158,7 +186,7 @@ def record(kind: str, *, pid: int, argv: Sequence[str] = (), log: str = "", star
             raise Busy(f"a {kind} job (pid {running}) is already running")
     home.mkdir(parents=True, exist_ok=True)
     written = KindRecord(kind=kind, pid=int(pid), argv=tuple(str(a) for a in argv), log=str(log),
-                         started=started or time.strftime("%FT%T"), home=home)
+                         started=started or time.strftime("%FT%T"), created=started_at(int(pid)), home=home)
     _path(kind, home).write_text(json.dumps(written.as_dict(), indent=1), encoding="utf-8")
     return written
 
@@ -264,12 +292,14 @@ class Run:
     pid: int = 0
     process_group: int = 0
     log: str = ""
+    process_started: float = 0.0
+    """When the process ``pid`` began (`started_at`); `stop_run` signals that number only while it still began then."""
     home: Path = field(default_factory=home_dir)
 
     def as_dict(self) -> dict[str, Any]:
         return {"job": self.job, "number": self.number, "started": self.started, "ended": self.ended,
                 "outcome": self.outcome, "reason": self.reason, "pid": self.pid, "process_group": self.process_group,
-                "log": self.log}
+                "log": self.log, "process_started": self.process_started}
 
 
 def _folder(job_id: str, home: Path | None) -> Path:
@@ -309,7 +339,7 @@ def _run_from(path: Path, job: Job) -> Run | None:
     return Run(job=job.id, number=int(path.stem), started=str(found.get("started") or ""), ended=str(found.get("ended") or ""),
                outcome=str(found.get("outcome") or ""), reason=str(found.get("reason") or ""),
                pid=int(found.get("pid") or 0), process_group=int(found.get("process_group") or 0),
-               log=str(found.get("log") or ""), home=job.home)
+               log=str(found.get("log") or ""), process_started=float(found.get("process_started") or 0), home=job.home)
 
 
 def runs(job: Job) -> list[Run]:
@@ -355,17 +385,23 @@ def _held(job: Job) -> Any:
     return only_one(_folder(job.id, job.home) / "job.lock", announce=lambda _text: None)
 
 
+def _claim(job: Job) -> int:
+    """The number of the next run, taken under the job's lock: an earlier run whose process is gone is first ended `failed`, its
+    interruption as the reason; one still running raises `Busy`."""
+    _settle(job)
+    last = latest(job)
+    if last and not last.outcome:
+        raise Busy(f"job {job.id} run {last.number} is still running")
+    return (last.number if last else 0) + 1
+
+
 def begin(job: Job, *, pid: int = 0, process_group: int = 0, log: str = "") -> Run:
-    """Start the next run of ``job`` (a first run, a retry, a resume or a review round alike). An earlier run whose process is
-    gone is first ended `failed`, its interruption as the reason; one still running raises `Busy`. ``pid`` 0 is a run that is no local process."""
+    """Record the next run of ``job`` (a first run, a retry, a resume or a review round alike) for work started elsewhere. ``pid`` 0
+    is a run that is no local process; `execute` starts the work itself."""
     with _held(job):
-        _settle(job)
-        last = latest(job)
-        if last and not last.outcome:
-            raise Busy(f"job {job.id} run {last.number} is still running")
-        run = Run(job=job.id, number=(last.number if last else 0) + 1, started=_now(), pid=int(pid),
-                  process_group=int(process_group), log=str(log), home=job.home)
-        return _write_run(run)
+        number = _claim(job)
+        return _write_run(Run(job=job.id, number=number, started=_now(), pid=int(pid), process_group=int(process_group),
+                              log=str(log), process_started=started_at(int(pid)) if pid else 0.0, home=job.home))
 
 
 def finish(run: Run, outcome: str, reason: str = "") -> Run:
@@ -397,6 +433,103 @@ class Detached:
     """The child's own handle, kept so a caller can see how it ended (`poolhouse.spawned`)."""
 
 
+def _environment(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """This process's environment, `PYTHONUNBUFFERED` set and no credential the sentinel quarantines left in."""
+    return sentinel.default().scrub_env({**os.environ, "PYTHONUNBUFFERED": "1", **(extra or {})})
+
+
+def launch(command: Sequence[str], *, log: Any, env: dict[str, str], header: Sequence[str] = (), hidden: bool = False,
+           **popen: Any) -> subprocess.Popen:
+    """The one place work is started: ``command`` in a process group of its own (a session on POSIX, `CREATE_NEW_PROCESS_GROUP` on
+    Windows), standard input empty, standard output and error in ``log``, so stopping it (`stop_group`) reaches it and everything it
+    started and nothing beside it. ``log`` is a path, opened for appending (a file made here is the owner's alone) after a
+    ``header`` of lines, or a file already open. ``hidden`` gives a Windows child a console with no window, so closing the starter's
+    does not end it (and Ctrl+Break cannot reach it); ``popen`` passes ``cwd``, ``pass_fds`` and the like on."""
+    group = detached_kwargs() if hidden else process_group_kwargs()
+    if not isinstance(log, (str, Path)):
+        return subprocess.Popen(list(command), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env, **group, **popen)
+    path = Path(log)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab") as out:
+        if header:
+            out.write(("\n".join(header) + "\n").encode("utf-8"))
+            out.flush()
+        return subprocess.Popen(list(command), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, **group, **popen)
+
+
+def group_of(pid: int) -> int:
+    """The process group ``pid`` leads (on Windows, the group `launch` made for it, which is its own number), or 0 when it leads
+    none, or is gone."""
+    if not pid or ended(pid):
+        return 0
+    if is_windows():
+        return pid
+    try:
+        return pid if os.getpgid(pid) == pid else 0
+    except OSError:
+        return 0
+
+
+def _gone(target: Any) -> bool:
+    return target.poll() is not None if hasattr(target, "poll") else ended(int(target))
+
+
+def _until_gone(target: Any, seconds: float) -> bool:
+    deadline = time.monotonic() + max(seconds, 0.0)
+    while not _gone(target):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def _tree(pid: int) -> list[Any]:
+    """Windows only: the process ``pid`` and everything below it now, as handles that tell a process from a later one that has
+    its number. A POSIX group needs no list: the group is the unit."""
+    if not is_windows():
+        return []
+    import psutil
+
+    try:
+        leader = psutil.Process(pid)
+        return [leader, *leader.children(recursive=True)]
+    except psutil.Error:
+        return []
+
+
+def _sweep(pid: int, tree: list[Any], leads: bool) -> None:
+    """End what the polite stop left: `SIGKILL` to the group on POSIX when ``pid`` led one when the stop began (a group with nothing
+    left, or nothing but a process already ended, answers with an error that says so), to the process alone when it did not (a pid
+    read from a record is never taken for a group it did not lead), the processes listed beforehand on Windows."""
+    if not is_windows():
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            (os.killpg if leads else os.kill)(pid, signal.SIGKILL)
+        return
+    import psutil
+
+    for each in tree:
+        with contextlib.suppress(psutil.Error):
+            each.kill()
+
+
+def stop_group(target: Any, *, grace_s: float = STOP_WAIT) -> str:
+    """End the process group ``target`` leads as one unit, nothing outside it: the leader is asked first the way a checkpointing loop
+    can catch (`SIGTERM`; Ctrl+Break to the group on Windows) and given ``grace_s`` seconds to leave, then everything still in the
+    group is killed, which includes what the leader started and did not wait for. ``target`` is a `Popen` this process started or
+    a pid (a run another process started). Returns what the leader was sent, empty when it was already gone."""
+    pid = int(getattr(target, "pid", target))
+    leads = hasattr(target, "poll") or group_of(pid) == pid
+    tree = _tree(pid)
+    try:
+        sent = stop_gently(target) if hasattr(target, "send_signal") else stop_pid(pid)
+    except ProcessLookupError:
+        sent = ""
+    _until_gone(target, grace_s)
+    _sweep(pid, tree, leads)
+    _until_gone(target, 5.0)
+    return sent
+
+
 def _start(command: list[str], environment: dict[str, str], out: Any, disclaimed: bool) -> tuple[int, subprocess.Popen | None]:
     """Start ``command`` detached with its output in ``out``: its pid, and its handle unless it was started with its own
     responsibility (macOS, `poolhouse.disclaim`), which gives a pid only and starts it in the state root."""
@@ -404,17 +537,14 @@ def _start(command: list[str], environment: dict[str, str], out: Any, disclaimed
         where = home()
         where.mkdir(parents=True, exist_ok=True)  # a process of its own never starts inside a folder macOS asks consent for
         return disclaim.spawn(command, environment, out.fileno(), cwd=where), None
-    from poolhouse.platform import detached_kwargs
-
-    child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=environment, **detached_kwargs())
+    child = launch(command, log=out, env=environment, hidden=True)
     return child.pid, child
 
 
 def start(command: Sequence[str], *, out: Any, disclaimed: bool = False) -> Detached:
     """Run exactly ``command`` owned by no terminal, its output going to the open file ``out`` (a caller whose own output is a
     log passes its own, so the child's lines follow its own); no record is kept."""
-    environment = sentinel.default().scrub_env({**os.environ, "PYTHONUNBUFFERED": "1"})
-    pid, child = _start([str(a) for a in command], environment, out, disclaimed)
+    pid, child = _start([str(a) for a in command], _environment(), out, disclaimed)
     return Detached(pid=pid, log=Path(), command=tuple(str(a) for a in command), started=time.strftime("%FT%T"), process=child)
 
 
@@ -456,6 +586,48 @@ def detach(module: str, argv: Sequence[str], *, log: Path, lines: Sequence[str] 
     return Detached(pid=pid, log=log, command=tuple(command), started=started, process=child)
 
 
+def execute(job: Job, *, env: dict[str, str] | None = None, cwd: str | None = None) -> tuple[Run, subprocess.Popen]:
+    """Start the next run of ``job``: its ``argv`` in a process group of its own, its output in ``runs/<n>.log`` beside the run, the
+    run recording its pid, group and log. The caller waits for the process (`conclude`) or ends it (`stop_run`)."""
+    if not job.argv:
+        raise ValueError(f"job {job.id} has no argv to run")
+    with _held(job):
+        number = _claim(job)
+        log = _folder(job.id, job.home) / "runs" / f"{number}.log"
+        started = _now()
+        child = launch(job.argv, log=log, env=_environment(env), cwd=cwd, header=[f"argv: {' '.join(job.argv)}", f"started: {started}"])
+        run = Run(job=job.id, number=number, started=started, pid=child.pid, process_group=group_of(child.pid), log=str(log),
+                  process_started=started_at(child.pid), home=job.home)
+        return _write_run(run), child
+
+
+def _current(run: Run) -> Run:
+    job = load(run.job, home=run.home)
+    return _run_from(_run_path(run, run.number), job) or run
+
+
+def conclude(run: Run, child: subprocess.Popen) -> Run:
+    """Wait for the process of ``run`` and end the run: `done` when it exits 0, otherwise `failed` with how it ended (a `done` whose
+    job's check does not hold ends `failed` too, `finish`). A run `stop_run` ended first stays `stopped`."""
+    code = child.wait()
+    try:
+        return finish(run, "done" if code == 0 else "failed", "" if code == 0 else exit_said(code))
+    except ValueError:
+        return _current(run)
+
+
+def stop_run(run: Run, *, reason: str = "", grace_s: float = STOP_WAIT) -> Run:
+    """End ``run`` `stopped` and its process group with it (`stop_group`): the outcome is written first, so the process that is
+    waiting for the run (`conclude`) finds it ended and leaves it so. A run that has ended is returned as it is."""
+    try:
+        stopped = finish(run, "stopped", reason)
+    except ValueError:
+        return _current(run)
+    if is_process(run.pid, run.process_started):
+        stop_group(run.pid, grace_s=grace_s)
+    return stopped
+
+
 def wait(kind: str, *, say: Callable[[str], None] = say, every: float = 60.0,
          home: Path | None = None) -> int:
     """Block until the ``kind`` job this machine records has ended, saying so every
@@ -478,31 +650,20 @@ def wait(kind: str, *, say: Callable[[str], None] = say, every: float = 60.0,
 
 def stop(kind: str, *, say: Callable[[str], None] = say, wait: float = STOP_WAIT,
          home: Path | None = None) -> int:
-    """``SIGTERM`` to the recorded ``kind`` pid, and wait up to ``wait`` seconds for it to
-    end, saying so every 30s while it has not. The record is kept while it is still ending
-    -- so a caller checking `alive` first never starts a second one beside it -- and removed
-    once it has, or once the pid was already gone."""
+    """End the recorded ``kind`` process and its process group (`stop_group`): asked first, killed when it has not gone within
+    ``wait`` seconds. The record is removed once it has ended, or when the pid was already gone."""
     home = home or home_dir()
     path = _path(kind, home)
-    record = _read(path)
-    pid = int(record.get("pid") or 0)
+    pid = int(_read(path).get("pid") or 0)
     if not pid:
         say(f"no {kind} job is recorded")
         return 1
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
+    if ended(pid) or not is_process(pid, float(_read(path).get("created") or 0)):
         say(f"the recorded {kind} job (pid {pid}) had already ended")
         path.unlink(missing_ok=True)
         return 1
-    waited = 0.0
-    ended = _wait_for(pid, min(wait, 30.0))
-    waited += min(wait, 30.0)
-    while not ended and waited < wait:
-        say(f"  still ending after {waited:.0f}s (pid {pid})")
-        ended = _wait_for(pid, min(30.0, wait - waited))
-        waited += 30.0
-    if not ended:
+    stop_group(pid, grace_s=wait)
+    if not ended(pid):
         say(f"asked the {kind} job (pid {pid}) to stop; it had not ended after {wait:.0f}s -- "
             f"its record stays, and `alive` still says it is running")
         return 1
