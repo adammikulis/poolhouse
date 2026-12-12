@@ -97,7 +97,7 @@ class Agent:
     size_bytes: int = 0
     role: str = roles.DEFAULT
     profile: str = "chat"
-    harness: str = "poolhouse-agent"
+    harness: str = "poolhouse"
     ctx: int = 0
     effort: str = "off"
     max_effort: str = le.DEFAULT_MAX

@@ -49,7 +49,7 @@ def test_the_run_stops_when_its_server_is_gone(tmp_path, server, monkeypatch, ca
 
 def test_detach_records_the_run_as_this_machines_ingest_job(tmp_path, monkeypatch, capsys):
     """`detach` writes the pid, the argv and the log through `poolhouse.jobs`, and the same
-    record is what `stop`, `wait` and `poolhouse-jobs status` read."""
+    record is what `stop`, `wait` and `poolhouse job status` read."""
     import subprocess
     import sys
 

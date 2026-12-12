@@ -239,7 +239,7 @@ hard rule to a red-team test. No parameter, variable or config key reaches
 | ratchet (`budgets-only-fall`, generalised to policy file and `--against REV`) | pre-commit chain and CI | with the wheel | CI `--against $BASE` |
 | gates framework (`budgets`, size, duplicates, layers) | wheel; project supplies `budgets.json`, layer map | with the wheel | `policy check` runs the project's registered gates in `--fast` mode |
 | test runner/broker (`scripts/test`, `testslots`) | wheel entry point; project supplies selectors | with the wheel | the pytest plugin refuses an unbrokered run when an agent marker is set |
-| harness adapters | claude-code: settings entries; codex: the managed block pattern in `agent_hooks.py` (`BEGIN`/`END`); local models: in-process call of `policy.check_bash` / `check_edit` in the `poolhouse-agent` tool loop | `sync` | `check` prints a per-harness coverage table (which events are guarded, which are not) |
+| harness adapters | claude-code: settings entries; codex: the managed block pattern in `agent_hooks.py` (`BEGIN`/`END`); local models: in-process call of `policy.check_bash` / `check_edit` in the `poolhouse job` tool loop | `sync` | `check` prints a per-harness coverage table (which events are guarded, which are not) |
 
 `poolhouse-doctor policy check` (CI-safe, no network, no `~/.poolhouse` writes) does, in order:
 
@@ -392,7 +392,7 @@ kept to preserve an old path: tests move with the code in the same commit.
 ### Slices 4-6
 
 - 4: `policy/conformance/`, CI template, `check --against`, codex and local-model adapters
-  (in-process call in the `poolhouse-agent` loop), coverage table. Test: `conformance` against a
+  (in-process call in the `poolhouse job` loop), coverage table. Test: `conformance` against a
   scratch consumer repository with its own `AGENTS.md` and policy file.
 - 5: gate framework (`scripts/gates` importable), broker-admitted runner, pytest plugin, `policy
   check landing` ship as library features; project checkers stay project code.
@@ -431,5 +431,5 @@ kept to preserve an old path: tests move with the code in the same commit.
 7. No waivers; debt goes in a ratchet file that only falls.
 8. Making `scripts/gates` and the test runner public library API before 1.0 is acceptable.
 9. The hard set is confirmed as proposed.
-10. In-process enforcement inside `poolhouse-agent` is acceptable for harnesses with no pre-tool
+10. In-process enforcement inside `poolhouse job` is acceptable for harnesses with no pre-tool
     hook event.

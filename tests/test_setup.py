@@ -296,12 +296,12 @@ def test_the_printed_report_names_the_missing_command_and_offers_no_install(monk
 
     monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
     monkeypatch.setattr(shutil, "which",
-                        lambda name, *a, **k: None if name == "poolhouse-jobs"
+                        lambda name, *a, **k: None if name == "poolhouse-chat"
                         else f"/opt/bin/{name}")
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     assert setup.main(["--quiet"]) == 1
     out = capsys.readouterr().out
-    assert "poolhouse-jobs" in out
+    assert "poolhouse-chat" in out
     assert "pip install -e" not in out
 
 

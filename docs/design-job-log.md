@@ -45,7 +45,7 @@ volume of the owner's real board is the reviewer's count (section 8), not the au
 | CI watcher | `<git-common>/ci-watch/<sha>.json`, `.lock`, `.log`, `.stuck-N` | `ci_watch.py` (started by `hooks/pushed`) | `ci_watch.py` (a second call prints the first result; red streak) |
 | Status | none; reads the test permits, test jobs and `gh run list` (20 s timeout, no cache; `github_status.py` 3 s, only when something is stuck) | `runstatus.py` | `scripts/status`; the lead's attention hook (cached 5 minutes) |
 | Session liveness | `seen_ms` in `names.json`; live lease test in `writes.rs::is_live` | node | idle retire, `agents` |
-| Detached commands | one JSON per kind (`src/poolhouse/jobs.py`) | `poolhouse-jobs` | `status`, `wait`, `stop` |
+| Detached commands | one JSON per kind (`src/poolhouse/jobs.py`) | `poolhouse job` | `status`, `wait`, `stop` |
 | Landing reviews | board kind `landing` | `land_review` | `pushed` hook, `runtime_unmerged.py` |
 | Model servers | `servers.json` (`serve/leases.py`) | serve manager | `reclaim.py` |
 | Test nodes left behind | processes whose state folder is under `/tmp/ml` | `testreap.py` | reads processes only, no lease or job state |
@@ -150,7 +150,7 @@ stopped session whose tree this job continues.
 | `sync` | `primary_sync.py` | a device-local claim on its path | `sync:<dev>` | done |
 | `tidy` | `worktrees close` and `sweep` | a device-local claim on the tree while it is removed | `tidy:<tree>:<head>`, once per actor | landed, bundled, abandoned |
 | `task` | `task_claim` (`tasks/`) | the `task` claim, beaten every 120 s | `task:<id>` | by the task's own state |
-| `detach` | `poolhouse-jobs` | nothing | `detach:<kind>` | exit code |
+| `detach` | `poolhouse job` | nothing | `detach:<kind>` | exit code |
 
 The task board keeps its own `task` entries; only its claim lease becomes a `task` job. A person's terminal is a session
 registered per terminal (`board.terminal.terminal_id`) like any other and writes under its own name; no person credential
@@ -394,7 +394,7 @@ half of `worktree_archive.py` go, and so do the calls into `worktree_lifecycle` 
 `harness_session.py`, `codex_hooks.py`, `task_runtime.py`, `notification_reader.py`, `task_cli.py` and `board_cli.py`;
 `claims_cli.py` shrinks to the verbs; `leasetable.py`, `api/leases.py`, `api/pool.py`, `gate.py`, `board/session.py` claim
 methods and `harness_claims.py` call `job_*`; `agent_sandbox_profile.py` keeps the folder (it holds the admission socket) and
-no permit file is read; `workspace/limits.py` loses `claim_ttl_s`; `runstatus.py` reads jobs; `jobs.py` (`poolhouse-jobs`)
+no permit file is read; `workspace/limits.py` loses `claim_ttl_s`; `runstatus.py` reads jobs; `jobs.py` (`poolhouse job`)
 writes `detach` jobs. For the news view: the `announce` verb of `board_cli.py` and `board/public.py`, the posts of
 `claude-subagent-start`, `claude-subagent-stop`, `stop_jobs.py`, `stop_landed.py`, `status_cli.py` and `testboard.py`, the
 `announce` entry of `guard/workspacecmds.py` and the announcing text of `onboard.py`.

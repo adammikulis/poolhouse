@@ -1,4 +1,4 @@
-"""`poolhouse-agent`: a lead hands a task to a local agent, the agent reaches the lead on the board, and the lead reads the result.
+"""`poolhouse job`: a lead hands a task to a local agent, the agent reaches the lead on the board, and the lead reads the result.
 
 The board is a real node on a temporary root. The model side is never faked as a model: `converse` is the one function that
 talks to a served model, and the tests that run an agent to its end replace it with a function that exercises the bridge
@@ -105,7 +105,7 @@ def test_a_blank_task_is_refused_with_the_reason(lead_node, detached, capsys):
 
 
 def bridge_of(node, lead, name="child"):
-    child = node.member(name, harness="poolhouse-agent", parent=lead)
+    child = node.member(name, harness="poolhouse", parent=lead)
     states: list[tuple[str, str]] = []
     return child, lead_bridge.Bridge(node.session(child), lead.name, child.name, lambda s, d="": states.append((s, d))), states
 
@@ -326,7 +326,7 @@ def test_a_stop_says_in_the_record_who_stopped_the_delegate_and_why_when_it_is_t
 def test_an_unknown_delegate_is_refused_with_the_command_that_lists_them(lead_node, capsys):
     for action in ("status", "result", "stop"):
         assert agent_tasks.main([action, "nobody"]) == 2
-    assert "poolhouse-agent status" in said(capsys)
+    assert "poolhouse job status" in said(capsys)
 
 
 @pytest.fixture
@@ -431,7 +431,7 @@ def test_the_model_of_a_session_is_recorded_under_the_alias_made_of_what_its_ser
     """The live log: "the model ... is not recorded", because a server that reports a path or a file name was asked for the alias made from it."""
     _node, _lead, project = lead_node
     url = standing_server(reported)
-    made = harnessid.invite("local-child", project, "", lambda _line: None, claim=("", "poolhouse-agent"))
+    made = harnessid.invite("local-child", project, "", lambda _line: None, claim=("", "poolhouse"))
     assert made.record_model(claude.alias_of(url, ""), "opencode", url)
     assert not made.record_model("another-model", "opencode", url)
 
@@ -467,6 +467,6 @@ def test_a_run_the_sdk_ends_with_a_result_error_keeps_the_text_and_the_usage_tha
 
 def test_a_local_agents_session_is_labelled_by_its_own_model_not_its_leads(lead_node):
     node, lead, project = lead_node
-    made = harnessid.invite("local-child", project, "", lambda _line: None, claim=("Qwen3.8-Flash-Next-Q4", "poolhouse-agent"))
+    made = harnessid.invite("local-child", project, "", lambda _line: None, claim=("Qwen3.8-Flash-Next-Q4", "poolhouse"))
     [child] = [a for a in node.session(lead).agents() if a.name == made.name]
-    assert (made.name.split("-")[0], child.model, child.harness) == ("agent", "Qwen3.8-Flash-Next-Q4", "poolhouse-agent")
+    assert (made.name.split("-")[0], child.model, child.harness) == ("agent", "Qwen3.8-Flash-Next-Q4", "poolhouse")

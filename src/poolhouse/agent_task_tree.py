@@ -247,7 +247,7 @@ def _snapshot(rec: store.AgentTask, head: str, paths: list[str]) -> tuple[str, l
     """A commit on ``head`` of the files ``paths`` as the worktree holds them (``head`` itself when none of them differs) and the paths git would
     not take. It is built in an index of its own, so a lock a killed run left, and what it had staged, are neither in the way nor touched."""
     folder, left = rec.workdir, []
-    with tempfile.TemporaryDirectory(prefix="poolhouse-agent-index-") as held:
+    with tempfile.TemporaryDirectory(prefix="poolhouse-job-index-") as held:
         index = {"GIT_INDEX_FILE": str(Path(held) / "index")}
         agent_task_candidate.git(folder, "read-tree", head, env=index)
         for path in paths:
@@ -390,7 +390,7 @@ def _settled(rec: store.AgentTask, state: str) -> tuple[str, str, dict[str, str]
     _aligned(rec, branch)
     sent = _pushed(rec, branch, rec.branch)
     if state in ("done", "partial"):
-        said = (f"a review is waiting for you: branch {branch} at {commit}{_on(rec, branch, left)}. Review it, grade it (`poolhouse-agent grade "
+        said = (f"a review is waiting for you: branch {branch} at {commit}{_on(rec, branch, left)}. Review it, grade it (`poolhouse job grade "
                 f"{rec.name} ...`) and land it yourself: nothing was merged; {sent}; its worktree {rec.workdir} is kept until it lands")
     else:
         said = (f"the run ended {state}: what it changed is kept on branch {branch} at {commit}{_on(rec, branch, left)}, which nothing has "

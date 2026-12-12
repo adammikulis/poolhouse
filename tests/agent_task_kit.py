@@ -1,4 +1,4 @@
-"""What the tests of `poolhouse-agent` share: a real node with a project and a lead session, and a `detach` that records instead of running.
+"""What the tests of `poolhouse job` share: a real node with a project and a lead session, and a `detach` that records instead of running.
 
     pytest_plugins = ["node_kit", "agent_task_kit"]
 """
@@ -71,7 +71,7 @@ def said(capsys) -> str:
 
 
 def started(*words: str, checked: bool = False, tree: bool = False, resumes: int = 0) -> int:
-    """`poolhouse-agent start` on ``words``; unless ``checked``, of one attempt (``resumes`` more where it is broken off) with no self-check,
+    """`poolhouse job start` on ``words``; unless ``checked``, of one attempt (``resumes`` more where it is broken off) with no self-check,
     which is what a test of a single run reads; unless ``tree``, editing the project folder itself, which is where the tests of a run read what it
     changed."""
     plain = () if checked else ("--no-review", "--resumes", str(resumes))

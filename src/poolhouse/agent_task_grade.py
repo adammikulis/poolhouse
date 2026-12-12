@@ -115,7 +115,7 @@ def record(name: str) -> dict[str, Any]:
     rec = store.load(name)
     held = store.graded(name)
     if rec is None and not held["run"]:
-        raise ValueError(f"no agent {name}; `poolhouse-agent status` lists them")
+        raise ValueError(f"no agent {name}; `poolhouse job status` lists them")
     if rec is not None:
         row = store.result(name)
         left = {} if not row else {"state": row.get("state"), "seconds": row.get("seconds"),

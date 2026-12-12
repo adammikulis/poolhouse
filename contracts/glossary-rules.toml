@@ -421,12 +421,14 @@ name = "poolhouse-agent"
 pattern = 'poolhouse-agent(?![A-Za-z0-9_])'
 say = "`poolhouse job`"
 step = "J3"
+landed = true
 
 [[retired]]
 name = "poolhouse-jobs"
 pattern = 'poolhouse-jobs(?![A-Za-z0-9_])'
 say = "`poolhouse job`"
 step = "J3"
+landed = true
 
 [[retired]]
 name = "scheduled-job"

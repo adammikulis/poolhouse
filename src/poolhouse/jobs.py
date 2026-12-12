@@ -28,11 +28,10 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import disclaim, runtime, sentinel, win32
-from poolhouse.command import Group, flag
 from poolhouse.files import read_json, versioned, write_json
-from poolhouse.home import expand, home, state
+from poolhouse.home import home, state
 from poolhouse.lock import Busy, only_one
-from poolhouse.log import say, warn
+from poolhouse.log import say
 from poolhouse.paths import source_checkout
 from poolhouse.platform import (
     detached_kwargs,
@@ -72,7 +71,6 @@ __all__ = [
     "launch",
     "listed",
     "load",
-    "main",
     "record",
     "recorded",
     "runs",
@@ -672,10 +670,10 @@ def stop(kind: str, *, say: Callable[[str], None] = say, wait: float = STOP_WAIT
     return 0
 
 
-def status(*, say: Callable[[str], None] = say, home: Path | None = None) -> int:
-    """Every kind's record under ``home``: running or ended, since when, its log."""
+def status(*, say: Callable[[str], None] = say, home: Path | None = None, kind: str = "") -> int:
+    """Every kind's record under ``home`` (only ``kind``'s with it): running or ended, since when, its log."""
     home = home or home_dir()
-    records = sorted(home.glob("*.json")) if home.exists() else []
+    records = sorted(home.glob(f"{kind or '*'}.json")) if home.exists() else []
     if not records:
         say("no job is recorded")
         return 0
@@ -693,37 +691,3 @@ def status(*, say: Callable[[str], None] = say, home: Path | None = None) -> int
             say(f"  log: {record['log']}")
     return 0
 
-
-def _run(args: Any) -> int:
-    """``poolhouse-jobs``: what is recorded, waiting on one, stopping one."""
-    home = expand(args.home) if args.home else None
-    if args.word == "status":
-        return status(home=home)
-    if not args.kind:
-        warn(f"error: {args.word} needs a KIND -- `poolhouse-jobs status` names them")
-        return 2
-    if args.word == "wait":
-        return wait(args.kind, home=home)
-    return stop(args.kind, home=home)
-
-
-COMMANDS = Group(
-    "poolhouse-jobs",
-    "The long commands this machine records -- a bench sweep, an ingest reading documents "
-    "-- with the pid, the argv and the log of each. `status` lists them; `wait KIND` "
-    "blocks until one has ended, so the next command is `wait && next`; `stop KIND` ends "
-    "it.",
-    allow_abbrev=False, run=_run,
-    options=[
-        flag("word", choices=("status", "wait", "stop")),
-        flag("kind", nargs="?", default="", metavar="KIND",
-             help="which job -- `bench`, `ingest`, whatever wrote the record; `status` "
-                  "names them all"),
-        flag("--home", default="", metavar="DIR",
-             help=f"where the records are (default: {home_dir()})"),
-    ])
-main = COMMANDS.run
-
-
-if __name__ == "__main__":  # pragma: no cover - the entry point is `poolhouse-jobs`
-    raise SystemExit(main())

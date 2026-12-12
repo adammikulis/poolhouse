@@ -60,7 +60,7 @@ class Computer:
         self.requests: dict[str, list[dict]] = {}
         self.claim_waiters: list[dict] = []
         self.measured, self.taken_up, self.gone, self.fails = None, True, "", ""
-        self.stopped = 0   # what `poolhouse-agent stop` answers: 1 while the run is still ending
+        self.stopped = 0   # what `poolhouse job stop` answers: 1 while the run is still ending
         self.below: set[int] = set()
         self.rechecked: list[tuple[str, str]] = []
         self.only_existing: list[bool] = []
@@ -771,7 +771,7 @@ def test_a_checked_grade_accepts_the_work_and_a_lower_one_returns_the_reasons_to
     cards_run.step(root, computer.host())
     assert "accepted" in graded("correct", True, "run-2") and states(root)["junk-card"] == "accepted"
     assert cards_run.step(root, computer.host())[0] == "idle"
-    assert cards_run.needs(root) == ["junk-card: accepted; `poolhouse-agent cards land junk-card` opens, reviews and merges its pull request"]
+    assert cards_run.needs(root) == ["junk-card: accepted; `poolhouse job cards land junk-card` opens, reviews and merges its pull request"]
     (root / "docs" / "cards" / "junk-card.toml").unlink()
     cards_run.listing(root)
     assert "junk-card" not in cards_ledger.read(root)["cards"], "its change has landed"

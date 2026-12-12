@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform != "darwin":
         print("agent-task-suite: an agent's runs are fenced on macOS only, so there is nothing to show here", file=sys.stderr)
         return 4
-    with tempfile.TemporaryDirectory(prefix="poolhouse-agent-suite-") as made:
+    with tempfile.TemporaryDirectory(prefix="poolhouse-job-suite-") as made:
         stage = Path(made) / "stage"
         subprocess.run(["git", "clone", "--quiet", str(ROOT), str(stage)], check=True, timeout=600)
         os.environ["POOLHOUSE_HOME"] = str(Path(made) / "launcher")   # the launcher's state: never the account's

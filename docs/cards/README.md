@@ -1,7 +1,7 @@
 # Session cards
 
 A card is one session of one row of [HANDOFF.md](../../HANDOFF.md), written for the local model (Qwen4-35B-A3B, served as UD-Q6_K_XL with its whole 1,048,576-token window, multi-token head two ahead and q8_0 KV
-cache, by `poolhouse.cards_keep.JOB_SERVE`; run by `poolhouse-agent`). A card is also called a job. Its `check` machine-checks every explicit rule of its
+cache, by `poolhouse.cards_keep.JOB_SERVE`; run by `poolhouse job`). A card is also called a job. Its `check` machine-checks every explicit rule of its
 `task` (rule tests in tests/test_rules_of_jobs.py that pass on the tree as it is, and the tests the model writes first for the outcome): a model's
 own tests passing is not enough.
 HANDOFF.md stays the only backlog: a card has no priority and no state of its own. Its place is its row's (tier, row, `step`), and the change that
@@ -42,17 +42,17 @@ name any test: a card's runs are under no sandbox (the owner: "ugh omg get rid o
 ## Working them
 
 ```
-poolhouse-agent cards check                      # every card against the tree
-poolhouse-agent cards list                       # state, budget, what waits for a lead
-poolhouse-agent cards release --why TEXT         # records the cards as they stand and lets the runner work them
-poolhouse-agent cards release --why TEXT --tier 5    # also work a paused tier
-poolhouse-agent cards run --detach               # one card at a time; needs no session once started
-poolhouse-agent result NAME                      # the report, and every fact it proposed with their digest
-poolhouse-agent grade NAME correct --critique TEXT --check "RUN => SAW" [--facts DIGEST|drop] --land
-poolhouse-agent cards land ID [--once]           # after an accepting grade: push, pull request, your review, checks, merge
-poolhouse-agent cards answer ID --why TEXT       # answer a running agent's question
-poolhouse-agent cards wait                       # optional: returns when a card needs a lead
-poolhouse-agent cards split ID | retry ID | hold --why TEXT
+poolhouse job cards check                      # every card against the tree
+poolhouse job cards list                       # state, budget, what waits for a lead
+poolhouse job cards release --why TEXT         # records the cards as they stand and lets the runner work them
+poolhouse job cards release --why TEXT --tier 5    # also work a paused tier
+poolhouse job cards run --detach               # one card at a time; needs no session once started
+poolhouse job result NAME                      # the report, and every fact it proposed with their digest
+poolhouse job grade NAME correct --critique TEXT --check "RUN => SAW" [--facts DIGEST|drop] --land
+poolhouse job cards land ID [--once]           # after an accepting grade: push, pull request, your review, checks, merge
+poolhouse job cards answer ID --why TEXT       # answer a running agent's question
+poolhouse job cards wait                       # optional: returns when a card needs a lead
+poolhouse job cards split ID | retry ID | hold --why TEXT
 ```
 
 The runner is held until a lead releases it, and again when `docs/cards/hold.txt` states a new reason. A release records each job as it stands. A

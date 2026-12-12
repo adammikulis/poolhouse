@@ -294,3 +294,9 @@ path = ["src/poolhouse/bench/extract.py", "src/poolhouse/ingest/extract.py", "sr
         "tests/test_node_contract_training_jobs.py"]
 names = ["delegate"]
 reason = "ordinary English or another library's word: an object that delegates a call, a congress delegate, a LiteRT GPU delegate, a verb in a word list; no agent is meant"
+
+[[retired_allow]]
+path = ["src/poolhouse/fleet/api.py", "src/poolhouse/fleet/initial_setup_routes.py", "src/poolhouse/fleet/remote.py",
+        "tests/test_fleet_initial_setup.py", "tests/test_runtime_repair.py", "tests/test_setup_preparation_routes.py"]
+names = ["poolhouse-agent"]
+reason = "the HTTP header `X-Poolhouse-Agent`, which names the agent session that sends a request; it is a header name, not the retired command"

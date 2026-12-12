@@ -1,7 +1,8 @@
-"""``poolhouse-agent``: hand a task to a local coding agent on the model this machine serves and read what it sends back.
+"""``poolhouse job``: hand a task to a local coding agent on the model this machine serves and read what it sends back; and queue, run and
+stop the jobs of the one store, which a name that is no agent's is (`poolhouse.job_cli`).
 
-    poolhouse-agent start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
-    poolhouse-agent grade NAME VERDICT --critique TEXT [--check "RUN => SAW"] [--facts DIGEST|drop]     record NAME     summary
+    ask PROMPT     start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
+    add [--kind K] -- COMMAND...     list     start JOB [--wait]     grade NAME VERDICT --critique TEXT [--check "RUN => SAW"]     record NAME     summary
 
 The agent is OpenCode, a subagent of the session that starts it, `read-only` unless the lead asks for more, and it runs on the folder itself as
 this account's other agent sessions do, with no sandbox. One that edits a git project works on a worktree and branch of its own, which keeps what it
@@ -41,6 +42,7 @@ from poolhouse import (
     harnessid,
     harnessing,
     isolation,
+    job_cli,
     jobs,
     keeping,
     lead_bridge,
@@ -65,11 +67,13 @@ Rec = store.AgentTask
 
 
 COMMANDS = Group(
-    "poolhouse-agent",
-    "Hand a task to a local coding agent on the model this machine serves and read what it sends back.",
+    "poolhouse job",
+    "Jobs: ask or start a local coding agent on the model this machine serves, queue and run a command, and read what each sends back.",
     errors=(Denied, NodeError, OSError, RuntimeError, ValueError))
 main = COMMANDS.run
 COMMANDS.borrow(harness.parser, harness.ask)
+COMMANDS.add("add", job_cli.add, help="queue a job: a command to run, and a check a run must pass", options=job_cli.ADD)
+COMMANDS.add("list", job_cli.listing, help="the jobs of the store, one line each")
 
 
 def standing_model(requested: str = "") -> str:
@@ -101,7 +105,8 @@ def tier_of(edit: bool, permissions: str) -> str:
     return permissions or agent_task_passes.default_tier(edit)
 
 
-@COMMANDS.command("start", help="start a local agent on a task and print its name", options=[
+@COMMANDS.command("start", help="start a queued job, or a local agent on a task (--task), and print what started", options=[
+    job_cli.START,
     flag("--task", default="", help="what the agent is to do (with --continue: default, the task of the run it continues)"),
     flag("--project", default="", metavar="DIR", help="the folder it reads, and with --edit changes (default: an empty scratch folder of its own; with --edit, the project this command runs in)"),
     flag("--name", default="", help="a label for the agent; two agents on one task need two labels"),
@@ -124,14 +129,17 @@ def tier_of(edit: bool, permissions: str) -> str:
          help="give it the project's memory: what matches is in its first message, it has recall and remember, and what it proposes is saved "
               "when your checked grade accepts its work"),
     flag("--about", default="", help="with --memory: the words its first recall is made with (default: the task)"),
-    flag("--card", default="", metavar="ID", help="the session card it works (`poolhouse-agent cards`)"),
+    flag("--card", default="", metavar="ID", help="the session card it works (`poolhouse job cards`)"),
     flag("--continue", dest="continues", default="", metavar="AGENT",
          help="go on from the work of an earlier agent that ended: its branch and worktree, with what it did and why it ended in the brief; "
               "nothing is started over from the project's commit"),
     flag("--wait", action="store_true", help="return only when it ends, asks or has something to tell (run this in the background to be woken then)")])
 def start(args: argparse.Namespace) -> int:
-    """Register the agent as a subagent of the calling session, then run it detached; prints its name."""
-    isolation.require_attended("starting an agent")   # an agent, and whatever it starts, hands no task on
+    """Run the job of the store ``args.job`` names; else register the agent as a subagent of the calling session, then run it detached,
+    and print its name."""
+    isolation.require_attended("starting a job or an agent")   # an agent, and whatever it starts, hands no task on
+    if args.job:
+        return job_cli.start(args)
     authority.require("workspace.agents", "start an agent")
     before = _before(args.continues) if args.continues else None
     args = _continuing(args, before)
@@ -152,7 +160,7 @@ def start(args: argparse.Namespace) -> int:
         model = standing_model(args.model)
         asked = store.AgentTask("", lead, board, args.task, "", model, args.name, source, edit, permissions=tier, review_rounds=rounds)
         if same := _running(asked):
-            say(f"{same} is already running that task; `poolhouse-agent status {same}`")
+            say(f"{same} is already running that task; `poolhouse job status {same}`")
             return 0
         made = harnessid.invite(harnessid.agent_name(model, "opencode", args.name), Path.cwd(), lead, say,
                                claim=(Path(model).name.removesuffix(".gguf") or "local-model", "opencode"))   # unnamed, it would be its lead's
@@ -198,7 +206,7 @@ def _worktree(before: Rec | None, asked: tuple[str, bool, argparse.Namespace], n
         with contextlib.suppress(Denied, NodeError, ValueError, OSError):
             harnessid.launcher(client, board, lead).retire(name)
         raise
-    return workdir or tempfile.mkdtemp(prefix="poolhouse-agent-"), branch, task
+    return workdir or tempfile.mkdtemp(prefix="poolhouse-job-"), branch, task
 
 
 def _continuing(args: argparse.Namespace, before: Rec | None) -> argparse.Namespace:
@@ -276,7 +284,7 @@ def _announce(rec: store.AgentTask, pid: int) -> None:
     say(f"it asks you with a message from {rec.name}: read `poolhouse-workspace inbox`, answer with `poolhouse-workspace send {rec.name} answer TEXT`")
     if rec.branch:
         say(f"it works on branch {rec.branch} in a worktree of its own; what stands is committed there for you to review and land")
-    say(f"poolhouse-agent status {rec.name} | follow {rec.name} | wait {rec.name} | result {rec.name} | stop {rec.name}")
+    say(f"poolhouse job status {rec.name} | follow {rec.name} | wait {rec.name} | result {rec.name} | stop {rec.name}")
 
 
 ASKS = 3
@@ -292,7 +300,7 @@ def _waited(name: str) -> int:
         state, detail = agent_task_record.state_of(name)
         if state == "asking":
             say(f"{name} asks you something ({nudge_fence.clean(detail)}): read `poolhouse-workspace inbox`, answer with "
-                f"`poolhouse-workspace send {name} answer TEXT`, then `poolhouse-agent wait {name}`")
+                f"`poolhouse-workspace send {name} answer TEXT`, then `poolhouse job wait {name}`")
             return ASKS
         if state not in LIVE:
             if store.result(name):
@@ -304,17 +312,17 @@ def _waited(name: str) -> int:
         if (new := int(row.get("notices") or 0) - seen) > 0:
             say(f"{name} goes on, with {new} new notice(s); the last, as data:")
             say(nudge_fence.fenced([nudge_fence.clean(str(row.get("told")))]))
-            say(f"`poolhouse-agent follow {name}` shows the run; `poolhouse-agent wait {name}` waits again")
+            say(f"`poolhouse job follow {name}` shows the run; `poolhouse job wait {name}` waits again")
             return TELLS
         time.sleep(lead_bridge.POLL_S)
 
 
-@COMMANDS.command("wait", help="return when the agent ends, asks or has something to tell (run this in the background to be woken then)",
+@COMMANDS.command("wait", help="return when the agent or job ends (an agent also when it asks or has something to tell: run this in the background to be woken then)",
                   options=[flag("name")])
 def wait(args: argparse.Namespace) -> int:
     """The result once it ends, else status `ASKS` when it asks and `TELLS` when a notice is new."""
     if store.load(args.name) is None:
-        raise ValueError(f"no agent {args.name}; `poolhouse-agent status` lists them")
+        return job_cli.wait(args)
     return _waited(args.name)
 
 
@@ -329,21 +337,24 @@ def warm(args: argparse.Namespace) -> int:
     """Run an agent on a trivial task: the server is leased and stays up, and its prompt cache holds the part every agent shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, edit=args.edit, permissions="",
                                     kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
-                                    memory=False, about="", card="", continues=""))
+                                    memory=False, about="", card="", continues="", job=""))
 
 
-@COMMANDS.command("status", help="one line per agent: what it is doing now and for how long, and how its last test run went",
+@COMMANDS.command("status", help="one line per agent and job: what it is doing now and for how long, and how its last test run went or its last run ended",
                   options=[flag("name", nargs="?", default="")])
 def status(args: argparse.Namespace) -> int:
     """One line per agent (or the one named), fenced as data: a line quotes a command a local model chose."""
+    if args.name and store.load(args.name) is None:
+        return job_cli.status(args)
     shown = [args.name] if args.name else store.names()
-    found = []
-    for name in shown:
-        rec = store.load(name)
-        if rec is None:
-            raise ValueError(f"no agent {name}; `poolhouse-agent status` lists them")
-        found.append(_row(rec))
-    say(nudge_fence.fenced(found) if found else "no agent; `poolhouse-agent start --task TEXT` starts one")
+    found = [_row(rec) for rec in map(store.load, shown) if rec is not None]
+    others = [] if args.name else job_cli.overview()
+    if found:
+        say(nudge_fence.fenced(found))
+    for line in others:
+        say(line)
+    if not (found or others):
+        say("no agent or job is recorded; `poolhouse job start --task TEXT` starts an agent and `poolhouse job add -- COMMAND` queues a job")
     for name in shown:
         _recovered(name)
     if args.name and (rounds := _found(args.name)):
@@ -370,12 +381,12 @@ def _row(rec: store.AgentTask) -> str:
     return nudge_fence.clean(line).replace("\n", " ")
 
 
-@COMMANDS.command("follow", help="an agent's run step by step, and each new step as it happens; a finished run in full", options=[
+@COMMANDS.command("follow", help="an agent's run step by step, or a job's log, and each new step as it happens; a finished run in full", options=[
     flag("name"), flag("--once", action="store_true", help="print what there is now and return")])
 def follow(args: argparse.Namespace) -> int:
     """Its commands with their exit status and output, the model's messages, test counts, attempts and notices, from the run's record."""
     if store.load(args.name) is None:
-        raise ValueError(f"no agent {args.name}; `poolhouse-agent status` lists them")
+        return job_cli.follow(args)
     return agent_task_timeline.follow(args.name, once=args.once)
 
 
@@ -426,11 +437,11 @@ def _found(name: str) -> str:
     return nudge_fence.fenced([f"the self-check's rounds of {name}, a local model's words\n{rows}"])
 
 
-@COMMANDS.command("result", help="what the agent answered, and what it cost", options=[flag("name")])
+@COMMANDS.command("result", help="what the agent answered and what it cost, or how a job's last run ended", options=[flag("name")])
 def result(args: argparse.Namespace) -> int:
     """The final text and what it cost; exit 1 while there is none."""
     if store.load(args.name) is None:
-        raise ValueError(f"no agent {args.name}; `poolhouse-agent status` lists them")
+        return job_cli.result(args)
     state, detail = agent_task_record.state_of(args.name)
     row = store.result(args.name)
     if not row:
@@ -467,13 +478,13 @@ def result(args: argparse.Namespace) -> int:
 @COMMANDS.command("steer", help="send a running agent a message as your own workspace session", options=[flag("name"), flag("text")])
 def steer(args: argparse.Namespace) -> int:
     if not agent_task_record.view(args.name).get("live"):
-        raise ValueError(f"{args.name} is not running; `poolhouse-agent status` lists the runs")
+        raise ValueError(f"{args.name} is not running; `poolhouse job status` lists the runs")
     sender = sessions.connect(board=str(agent_task_record.held(args.name, "record.json")["board"]))
     say(f"sent to {args.name}: {agent_task_steer.steer(args.name, args.text, sender)}")
     return 0
 
 
-@COMMANDS.command("stop", help="end the agent and the processes of its run; what it changed is kept on its branch", options=[
+@COMMANDS.command("stop", help="end the agent or the job's run and the processes of its run; what an agent changed is kept on its branch", options=[
     flag("name"), flag("--why", default="", help="who stops it and why, which its record and result say (default: the lead)")])
 def stop(args: argparse.Namespace) -> int:
     """End the process if it runs, and the session if it still stands. What it changed is never removed: it goes to its branch
@@ -481,7 +492,7 @@ def stop(args: argparse.Namespace) -> int:
     agent that only read and had no project goes."""
     rec = store.load(args.name)
     if rec is None:
-        raise ValueError(f"no agent {args.name}; `poolhouse-agent status` lists them")
+        return job_cli.stop(args)
     here = store.folder(rec.name)
     if not store.finished(rec.name):
         store.ask_stop(rec.name, agent_task_record.cleaned(args.why, 300))
@@ -523,7 +534,7 @@ def _came_to(rec: store.AgentTask, row: dict) -> str:
                                                        "saves them; `drop` discards them"),
     flag("--as", dest="parent", default="", metavar="AGENT", help="the session that grades (default: the session this command runs in)"),
     flag("--land", action="store_true", help="a card's work the grade accepts: push it, open its pull request, record your review and merge it "
-                                             "when its checks pass (`poolhouse-agent cards land`)")])
+                                             "when its checks pass (`poolhouse job cards land`)")])
 def grade(args: argparse.Namespace) -> int:
     """Add one grade to the run's record, from a session that is neither the run's nor one it started. No unattended agent grades, and a lead's grade
     comes from the lead's own live session."""

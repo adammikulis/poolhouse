@@ -32,7 +32,7 @@ NAME = "claude-0a0a0a"
 
 def running(node, lead, state="working"):
     """A run on the board under a live lead, and the bridge that hands it what is sent to it."""
-    child = node.member(NAME, harness="poolhouse-agent", parent=lead)
+    child = node.member(NAME, harness="poolhouse", parent=lead)
     store.save(store.AgentTask(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
     jobs.record(agent_task_record.JOB, pid=os.getpid(), home=store.folder(child.name))
     store.set_status(child.name, state, "alias")

@@ -3,7 +3,7 @@ test run failed for what looks like setup, that a request rewrote history the mo
 happened for a long while. How a run ended is told by the runner's own last message (`agent_task_run`).
 
 A notice is a message to the lead on the board, from the agent's session, and nothing waits for an answer. It is read from the run's record, so
-it says what the record says; each is also an event of the record, and `poolhouse-agent wait` returns when one is new.
+it says what the record says; each is also an event of the record, and `poolhouse job wait` returns when one is new.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ class Teller:
         said = recorder.clean(text, 900)
         if self.sent == MOST:
             said += " No further notice is sent for this run."
-        said += f"\nfollow it: poolhouse-agent follow {self.name}"
+        said += f"\nfollow it: poolhouse job follow {self.name}"
         try:
             self.post(about, said)
             failed = ""

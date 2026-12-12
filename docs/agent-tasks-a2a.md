@@ -33,7 +33,7 @@ runner that is gone with no result as `failed`. `agent_task_record.LIVE` and `EN
   or a person.
 - `asking` ends by itself: after `lead_bridge.ask_wait` the agent is told there is no answer and goes
   back to `working`. An A2A client sees `INPUT_REQUIRED` followed by `WORKING` with no message sent.
-- `partial`, `unapplied` and `rejected` are not successes (`poolhouse-agent result` exits 1), so none
+- `partial`, `unapplied` and `rejected` are not successes (`poolhouse job result` exits 1), so none
   maps to `COMPLETED`. Their results and kept patches travel as artifacts of the failed task.
 - A2A's terminal states are final and accept no message. An ended agent is not restarted: the attempts
   that continue an interrupted pass happen inside one live run, under one name.
@@ -74,7 +74,7 @@ An artifact must hold at least one part, so one with nothing to say is left out.
 
 | A2A operation | Agent task equivalent | Difference |
 |---|---|---|
-| `SendMessage` with no task | `poolhouse-agent start --task` | `start` needs a lead session, a project and a tier, which a message has no field for |
+| `SendMessage` with no task | `poolhouse job start --task` | `start` needs a lead session, a project and a tier, which a message has no field for |
 | `SendMessage` to a live task | a board message to the agent | it reaches the model with its next tool result |
 | `GetTask` | `status`, `result` | |
 | `ListTasks` | `agent_task_store.names`, `agent_task_record.runs` | no paging cursor or state filter |

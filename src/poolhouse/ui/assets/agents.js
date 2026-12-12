@@ -80,7 +80,7 @@ class PoolhouseAgents extends PoolhouseElement {
       h("input", {type:"number", id:`task-${key}`, min:"1", step:key === "seconds" ? "any" : "1", placeholder:"None"})]));
     this.limitNote = h("p", {class:"note"});
     for (const field of [this.outputField, ...Object.values(this.capFields)]) field.addEventListener("input", () => this.update());
-    this.harness = h("poolhouse-select", { label:"Harness", value:"poolhouse-agent" });
+    this.harness = h("poolhouse-select", { label:"Harness", value:"poolhouse" });
     this.profile.addEventListener("change", event => { if (event.detail?.value) { this.update(); } });
     this.ceiling = h("poolhouse-select", { label: "Maximum reasoning effort", hint: "It can raise its own effort up to this",
       value: "high" });
