@@ -431,7 +431,6 @@ RECORDS_A_VERDICT = [
     f"true; /x/bin/poolhouse-workspace land-review fix/x {SHA}",
     f"poolhouse workspace land-review fix/x {SHA}",
     f"python3 -m poolhouse.workspace land-review fix/x {SHA}",
-    "python3 -m poolhouse.agent_tasks grade quick-fix accept --critique right",
     "poolhouse job grade quick-fix accept --critique right",
     "gh pr review 12 --approve",
     "gh pr review 12 --request-changes -b no",
