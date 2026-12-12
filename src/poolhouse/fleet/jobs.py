@@ -493,6 +493,7 @@ class JobRunner:
                         self._studio_workers[job.id] = value
                 proof.admit(proc, lambda: self._current_studio_context(job), register)
             except (OSError, ValueError) as exc:
+                proof.close()   # the wrapper waits on the handshake until its end is closed: it cannot leave before
                 runner.stop_group(proc)
                 raise LaunchInterrupted('Studio worker launch admission interrupted') from exc
             finally:
