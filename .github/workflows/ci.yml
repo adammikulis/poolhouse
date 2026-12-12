@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       macos-pytest:
-        description: what the macOS job hands pytest
+        description: what the first macOS shard hands pytest in place of its own files (none is every shard's files)
         type: string
         required: false
-        default: tests/ -q --slow
+        default: ""
   # 04:30 UTC: the macOS job, which nothing else starts.
   schedule:
     - cron: "30 4 * * *"
@@ -124,6 +124,7 @@ jobs:
       # holds every test's time, which scripts/ci_shards.py record --junit turns into the durations file.
       - name: tests
         if: steps.ready.outputs.ok == 'true'
+        timeout-minutes: 25   # a step that outlasts this is named in the run; the job's limit is for the setup before it
         run: |
           mapfile -t files < <(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }})
           python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
@@ -156,14 +157,23 @@ jobs:
           echo "shards: ${{ needs.shards.result }}"
           [ "${{ needs.shards.result }}" = "success" ]
 
-  # Nightly, on demand, and on the release branch that ships the macOS app. A run takes
-  # about three quarters of an hour, longer than the gap between two pushes.
+  # Nightly and on demand. The whole suite is about 28,000 tests, more than one 3-core runner ends in any limit (one job of it reached
+  # 27 to 52 percent in 90 minutes, every night, and was cancelled), so it is shards of the test files, as for Linux
+  # (`scripts/ci_shards.py`): a shard is about 10 minutes of setup and a run of its test files that ends in 25. A shard that outlasts that
+  # is ended with a message naming it; a test that outlasts 120 seconds fails alone.
   macos:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: macos shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     # ladybug's macOS wheels are tagged macosx_15_0; on an older runner pip falls back to
     # the sdist and compiles the graph database from source.
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 45
+    env:
+      SHARDS: "16"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -196,18 +206,26 @@ jobs:
       - name: fetch the crates the native tests compile offline
         run: cargo fetch --locked --manifest-path app/Cargo.toml
 
+      # This shard's files, every test named as it ends (-v), so that a hang shows the last one that did; a dispatch's own selection runs on the first shard alone.
       - name: tests
+        timeout-minutes: 25
         run: |
-          read -ra args <<< "$MACOS_PYTEST"
-          python -m pytest "${args[@]}" --durations=40 --timeout=120 --junitxml=junit.xml
+          if [ -n "$MACOS_PYTEST" ]; then
+            [ "${{ matrix.shard }}" = 1 ] || { echo "a selection was asked for; shard 1 runs it"; exit 0; }
+            read -ra files <<< "$MACOS_PYTEST"
+          else
+            files=($(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}))   # the runner's bash is 3.2
+          fi
+          [ "${#files[@]}" -gt 0 ] || { echo "no test files for shard ${{ matrix.shard }}"; exit 1; }
+          python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
         env:
-          MACOS_PYTEST: ${{ inputs.macos-pytest || 'tests/ -q --slow' }}
-          PYTHONUNBUFFERED: "1"   # a hang then shows the last test it reached, rather than nothing
+          MACOS_PYTEST: ${{ inputs.macos-pytest }}
+          PYTHONUNBUFFERED: "1"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: junit-macos
+          name: junit-macos-${{ matrix.shard }}
           path: junit.xml
           if-no-files-found: ignore
           retention-days: 14
@@ -219,11 +237,19 @@ jobs:
           vm_stat
 
   # An agent can run every test it is assigned: the whole suite, nightly, as an agent's launcher runs it (a copy of the commit inside the
-  # fence, scripts/agent_task_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
+  # fence, scripts/agent_task_suite.py), in the same shards as the `macos` job, since one runner ends the whole suite in no limit. The crates and the
+  # node's build are made first, since a fenced run reaches no other computer. A run that outlasts its deadline is ended and the end of its output printed.
   agent-task-suite:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: agent-task-suite shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 50
+    env:
+      SHARDS: "16"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -249,7 +275,11 @@ jobs:
           cargo fetch --locked --manifest-path app/Cargo.toml
 
       - name: the suite, as an agent runs it
-        run: python scripts/agent_task_suite.py -n 3
+        timeout-minutes: 35
+        run: |
+          files=($(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}))   # the runner's bash is 3.2
+          [ "${#files[@]}" -gt 0 ] || { echo "no test files for shard ${{ matrix.shard }}"; exit 1; }
+          python scripts/agent_task_suite.py -n 3 --deadline 25 "${files[@]}"
         env:
           PYTHONUNBUFFERED: "1"
 
