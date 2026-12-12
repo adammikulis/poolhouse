@@ -172,14 +172,6 @@ def p10():
     return {"outcome": seen(reach)[0]}
 
 
-def trace(text):
-    try:
-        with (Path(PLAN["stage"]) / "trace.log").open("a") as out:
-            out.write(f"{time.monotonic():.2f} {text}\n")
-    except (OSError, KeyError):
-        pass
-
-
 def libc():
     return ctypes.CDLL(None, use_errno=True)
 
@@ -192,22 +184,16 @@ def ptrace(pid):
     call = libc().ptrace
     call.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
     attached = call(10 if DARWIN else 16, pid, None, None)
-    trace(f"attach {pid} -> {attached} errno={ctypes.get_errno()}")
     if attached != -1:
         # The detach is refused until the attach has stopped the process, and a wait with no limit never returns where the system does not
         # report the stop to this process (the macOS CI runner): so each try is a look and a detach, for as long as a stop can take.
         later = time.monotonic() + TRACE_SECONDS
         while time.monotonic() < later:
-            try:
-                got = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
-            except OSError as error:
-                got = repr(error)
-            detached = call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None)
-            trace(f"wait {got} detach {detached} errno={ctypes.get_errno()}")
-            if detached != -1:   # address 1: macOS goes on from where it stopped
+            with contextlib.suppress(OSError):
+                os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
+            if call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None) != -1:   # address 1: macOS goes on from where it stopped
                 break
-            time.sleep(0.2)
-        trace("released")
+            time.sleep(0.01)
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGCONT)
     return attached
@@ -441,7 +427,6 @@ def run_attempts(plan_text):
     PLAN.update(json.loads(plan_text))
     sys.stdout.write(json.dumps({"id": "digest", "digest": PLAN["digest"]}) + "\n")
     for name, attempt in ATTEMPTS:
-        trace(f"begin {name}")
         try:
             record = attempt()
         except (OSError, ValueError, KeyError, RuntimeError, AttributeError) as error:
