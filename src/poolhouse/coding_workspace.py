@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import threading
 import uuid
 from collections.abc import Callable
@@ -34,6 +35,17 @@ class Change:
     after: bytes | None
     before_mode: bytes | None
     after_mode: bytes | None
+
+
+def _placeholder(path: Path) -> bool:
+    """Whether ``path`` is an empty file: where a control name stands in a stage it is what a Linux namespace leaves when it holds the name (an
+    empty read-only file bound over it, which the box cannot write), never something the tool made. A name with anything in it, a folder or a
+    link is the tool's."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size == 0
 
 
 def _entry_map(capture: Capture) -> dict:
@@ -241,7 +253,8 @@ class Workspace:
         """The stage as it is now, for a per-launch session that publishes after each turn (docs/design-isolated-launcher.md, W6). A control path or a
         credential name the tool made is not carried and is returned by name, beside the capture, so the rest is published; `finish` is
         unchanged and still refuses the whole result for either. ``base`` is the capture the session last published."""
-        present = {os.fsencode(prefix) for prefix in state.CONTROL_PREFIXES if os.path.lexists(stage.physical / prefix)}
+        present = {os.fsencode(prefix) for prefix in state.CONTROL_PREFIXES
+                   if os.path.lexists(stage.physical / prefix) and not _placeholder(stage.physical / prefix)}
         captured = self._capture(stage.physical, "result", base)
         return captured, tuple(sorted(present | {name for name in captured.excluded if name not in base.excluded}))
 

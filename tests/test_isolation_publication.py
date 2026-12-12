@@ -197,6 +197,19 @@ def test_a_link_changed_removed_or_exchanged_with_a_file_is_applied_and_the_pers
     assert (project / "src" / "app.py").read_bytes() == b"x = 1\n", "nothing was written through a link"
 
 
+def test_an_empty_file_at_a_control_name_is_the_namespaces_placeholder_and_one_with_content_is_the_tools(project, tmp_path):
+    """A Linux namespace holds a control name that does not exist with an empty read-only file made in the stage (`--ro-bind /dev/null`)."""
+    session = begin(project, tmp_path, Sink())
+    write(session, ".claude", "")
+    write(session, ".codex", "")
+    write(session, ".mcp.json", "{}\n")
+    write(session, "src/new.py", "n = 1\n")
+    turn = session.publish_turn()
+    assert turn.applied == ("src/new.py",)
+    assert {each.path: each.klass for each in turn.refused} == {".mcp.json": "control"}
+    assert not (project / ".claude").exists() and not (project / ".codex").exists()
+
+
 def test_a_control_path_or_a_credential_in_the_stage_is_left_out_and_reported_and_the_rest_is_published(project, tmp_path):
     sink = Sink()
     session = begin(project, tmp_path, sink)
