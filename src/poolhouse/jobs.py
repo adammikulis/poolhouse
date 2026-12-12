@@ -97,11 +97,13 @@ class KindRecord:
     argv: tuple[str, ...] = field(default_factory=tuple)
     log: str = ""
     started: str = ""
+    created: float = 0.0
+    """When the process began (`started_at`): a pid is the recorded process only while it began then."""
     home: Path = field(default_factory=home_dir)
 
     def as_dict(self) -> dict[str, Any]:
         return {"pid": self.pid, "argv": list(self.argv), "log": self.log,
-                "started": self.started}
+                "started": self.started, "created": self.created}
 
 
 def _path(kind: str, home: Path | None) -> Path:
@@ -141,14 +143,30 @@ def recorded(kind: str, *, home: Path | None = None) -> dict[str, Any]:
     return _read(_path(kind, home))
 
 
+def started_at(pid: int) -> float:
+    """When the process ``pid`` began, in seconds since the epoch; 0.0 when there is no such process."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.Error:
+        return 0.0
+
+
+def is_process(pid: int, started: float) -> bool:
+    """Whether ``pid`` is the process that began at ``started``: a number a record holds is reused by another process once
+    the first has ended, and nothing is signalled on a number alone."""
+    return bool(pid and started) and abs(started_at(pid) - started) < 1.0
+
+
 def alive(kind: str, *, home: Path | None = None) -> int:
-    """The pid recorded for ``kind`` while it is still running; 0 when there is none, or the
-    recorded pid has ended."""
+    """The pid recorded for ``kind`` while that process is still running; 0 when there is none, or the
+    recorded pid has ended or belongs to another process now."""
     record = _read(_path(kind, home))
     pid = int(record.get("pid") or 0)
-    if not pid:
+    if not pid or ended(pid):
         return 0
-    return 0 if ended(pid) else pid
+    return pid if is_process(pid, float(record.get("created") or 0)) else 0
 
 
 def record(kind: str, *, pid: int, argv: Sequence[str] = (), log: str = "", started: str = "",
@@ -168,7 +186,7 @@ def record(kind: str, *, pid: int, argv: Sequence[str] = (), log: str = "", star
             raise Busy(f"a {kind} job (pid {running}) is already running")
     home.mkdir(parents=True, exist_ok=True)
     written = KindRecord(kind=kind, pid=int(pid), argv=tuple(str(a) for a in argv), log=str(log),
-                         started=started or time.strftime("%FT%T"), home=home)
+                         started=started or time.strftime("%FT%T"), created=started_at(int(pid)), home=home)
     _path(kind, home).write_text(json.dumps(written.as_dict(), indent=1), encoding="utf-8")
     return written
 
@@ -274,12 +292,14 @@ class Run:
     pid: int = 0
     process_group: int = 0
     log: str = ""
+    process_started: float = 0.0
+    """When the process ``pid`` began (`started_at`); `stop_run` signals that number only while it still began then."""
     home: Path = field(default_factory=home_dir)
 
     def as_dict(self) -> dict[str, Any]:
         return {"job": self.job, "number": self.number, "started": self.started, "ended": self.ended,
                 "outcome": self.outcome, "reason": self.reason, "pid": self.pid, "process_group": self.process_group,
-                "log": self.log}
+                "log": self.log, "process_started": self.process_started}
 
 
 def _folder(job_id: str, home: Path | None) -> Path:
@@ -319,7 +339,7 @@ def _run_from(path: Path, job: Job) -> Run | None:
     return Run(job=job.id, number=int(path.stem), started=str(found.get("started") or ""), ended=str(found.get("ended") or ""),
                outcome=str(found.get("outcome") or ""), reason=str(found.get("reason") or ""),
                pid=int(found.get("pid") or 0), process_group=int(found.get("process_group") or 0),
-               log=str(found.get("log") or ""), home=job.home)
+               log=str(found.get("log") or ""), process_started=float(found.get("process_started") or 0), home=job.home)
 
 
 def runs(job: Job) -> list[Run]:
@@ -381,7 +401,7 @@ def begin(job: Job, *, pid: int = 0, process_group: int = 0, log: str = "") -> R
     with _held(job):
         number = _claim(job)
         return _write_run(Run(job=job.id, number=number, started=_now(), pid=int(pid), process_group=int(process_group),
-                              log=str(log), home=job.home))
+                              log=str(log), process_started=started_at(int(pid)) if pid else 0.0, home=job.home))
 
 
 def finish(run: Run, outcome: str, reason: str = "") -> Run:
@@ -576,7 +596,8 @@ def execute(job: Job, *, env: dict[str, str] | None = None, cwd: str | None = No
         log = _folder(job.id, job.home) / "runs" / f"{number}.log"
         started = _now()
         child = launch(job.argv, log=log, env=_environment(env), cwd=cwd, header=[f"argv: {' '.join(job.argv)}", f"started: {started}"])
-        run = Run(job=job.id, number=number, started=started, pid=child.pid, process_group=group_of(child.pid), log=str(log), home=job.home)
+        run = Run(job=job.id, number=number, started=started, pid=child.pid, process_group=group_of(child.pid), log=str(log),
+                  process_started=started_at(child.pid), home=job.home)
         return _write_run(run), child
 
 
@@ -602,7 +623,7 @@ def stop_run(run: Run, *, reason: str = "", grace_s: float = STOP_WAIT) -> Run:
         stopped = finish(run, "stopped", reason)
     except ValueError:
         return _current(run)
-    if run.pid:
+    if is_process(run.pid, run.process_started):
         stop_group(run.pid, grace_s=grace_s)
     return stopped
 
@@ -637,7 +658,7 @@ def stop(kind: str, *, say: Callable[[str], None] = say, wait: float = STOP_WAIT
     if not pid:
         say(f"no {kind} job is recorded")
         return 1
-    if ended(pid):
+    if ended(pid) or not is_process(pid, float(_read(path).get("created") or 0)):
         say(f"the recorded {kind} job (pid {pid}) had already ended")
         path.unlink(missing_ok=True)
         return 1

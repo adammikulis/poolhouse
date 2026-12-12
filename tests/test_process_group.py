@@ -3,6 +3,7 @@ the first test is written to run on macOS, Linux and Windows alike (the Windows 
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import jobs
+from poolhouse.platform import process_group_kwargs
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(300)"]
 PARENT = (
@@ -103,3 +105,47 @@ def test_the_fleet_runner_stops_a_job_as_one_unit_so_what_it_started_does_not_ou
         until(lambda: _gone(grandchild), "what the job started outlived the job")
     finally:
         runner.shutdown()
+
+
+def _stale(path, field):
+    """Rewrite a record so it names the process that once had this number: it began an hour before the one that has it now."""
+    found = json.loads(path.read_text())
+    found[field] -= 3600
+    path.write_text(json.dumps(found))
+
+
+def _unrelated_group(tmp_path):
+    """A real process group that belongs to nobody here: a leader and a child it started, and the child's number."""
+    marker = tmp_path / "unrelated.pid"
+    leader = subprocess.Popen([sys.executable, "-c", PARENT, str(marker)], **process_group_kwargs())
+    until(lambda: marker.exists() and marker.read_text().strip(), "the unrelated group never started")
+    return leader, int(marker.read_text())
+
+
+def test_a_record_naming_a_number_another_process_has_now_signals_nothing(tmp_path):
+    leader, child = _unrelated_group(tmp_path)
+    try:
+        jobs.record("old", pid=leader.pid, argv=["sweep"], log="o.log", home=tmp_path)
+        _stale(tmp_path / "old.json", "created")
+        assert jobs.alive("old", home=tmp_path) == 0, "the number is another process's now"
+
+        assert jobs.stop("old", home=tmp_path, wait=1.0) == 1
+        assert not (tmp_path / "old.json").exists()
+        assert leader.poll() is None and not _gone(child), "an unrelated group was signalled"
+    finally:
+        jobs.stop_group(leader, grace_s=2.0)
+
+
+def test_a_run_naming_a_number_another_process_has_now_ends_stopped_and_signals_nothing(tmp_path):
+    leader, child = _unrelated_group(tmp_path)
+    try:
+        job = jobs.save(jobs.Job(kind="command", argv=("true",), home=tmp_path))
+        run = jobs.begin(job, pid=leader.pid, process_group=leader.pid)
+        assert run.process_started > 0
+        _stale(tmp_path / job.id / "runs" / "1.json", "process_started")
+        run = jobs.latest(job)
+
+        assert jobs.stop_run(run, reason="asked to stop").outcome == "stopped"
+        assert leader.poll() is None and not _gone(child), "an unrelated group was signalled"
+    finally:
+        jobs.stop_group(leader, grace_s=2.0)
