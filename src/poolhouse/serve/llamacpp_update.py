@@ -150,7 +150,7 @@ def _stage(env: Env, tools: llamacpp_compile.Toolchain, stamp: Stamp, work: Path
     jobs = env.jobs or _jobs()
     env.say(f"building {stamp.name} ({jobs} jobs); this takes several minutes")
     (work / "scratch").mkdir()
-    job = llamacpp_compile.Job(work / "src", work / "scratch", stamp.number, stamp.sha, jobs, tools)
+    job = llamacpp_compile.Build(work / "src", work / "scratch", stamp.number, stamp.sha, jobs, tools)
     built = llamacpp_compile.compile_source(job, env.say)
     binary = work / "out" / server_name()
     shutil.copy2(built, binary)

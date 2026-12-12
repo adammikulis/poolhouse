@@ -142,7 +142,7 @@ via = ["guarded", "state"]
 
 [[folder]]
 name = "jobs"
-concept = "records of long commands, one file per kind; becomes the one job store (J1)"
+concept = "the one job store: `<id>/job.json` and `<id>/runs/<n>.json` per job, plus the per-kind pid files of bench, ingest and train until J4 moves them in"
 via = ["state"]
 
 [[folder]]

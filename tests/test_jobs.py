@@ -268,3 +268,120 @@ def test_compute_detach_refuses_frozen_app_as_python(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='Python compute interpreter'):
         jobs.detach('poolhouse.bench', [], log=tmp_path / 'unused.log', same_interpreter=True)
     assert not (tmp_path / 'unused.log').exists()
+
+
+# -- the one job record: a Job, its Runs, its check ---------------------------------------------------
+
+
+def _job(tmp_path, **fields):
+    return jobs.save(jobs.Job(kind=fields.pop("kind", "command"), home=tmp_path, **fields))
+
+
+def _ended_child():
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait(timeout=30)
+    return child
+
+
+def test_a_job_is_stored_as_job_json_with_its_runs_beside_it(tmp_path):
+    job = _job(tmp_path, argv=("echo", "hi"), device="mac", requester="agent-1",
+               check=jobs.Check(file=str(tmp_path / "result.txt")))
+    record = json.loads((tmp_path / job.id / "job.json").read_text())
+    assert record["kind"] == "command" and record["argv"] == ["echo", "hi"]
+    assert record["device"] == "mac" and record["requester"] == "agent-1" and record["created"]
+    assert record["check"] == {"file": str(tmp_path / "result.txt")}
+
+    assert jobs.load(job.id, home=tmp_path) == job, "what was written is what is read back, check included"
+    assert jobs.runs(job) == [] and jobs.standing(job) == "queued"
+    assert [found.id for found in jobs.listed(home=tmp_path)] == [job.id]
+
+
+def test_a_run_ends_done_failed_or_stopped_and_nothing_else(tmp_path):
+    job = _job(tmp_path)
+    run = jobs.begin(job, log="a.log")
+    assert run.number == 1 and run.outcome == "" and run.started and not run.ended
+    assert jobs.standing(job) == "running"
+    with pytest.raises(ValueError, match="cancelled"):
+        jobs.finish(run, "cancelled")
+    stopped = jobs.finish(run, "stopped", "asked to stop")
+    assert (stopped.outcome, stopped.reason) == ("stopped", "asked to stop") and stopped.ended
+    on_disk = json.loads((tmp_path / job.id / "runs" / "1.json").read_text())
+    assert on_disk["outcome"] == "stopped" and on_disk["log"] == "a.log"
+    assert jobs.standing(job) == "stopped"
+    with pytest.raises(ValueError, match="already ended"):
+        jobs.finish(run, "done")
+
+
+def test_a_retry_is_a_new_run_of_the_same_job(tmp_path):
+    job = _job(tmp_path, argv=("flaky",))
+    first = jobs.finish(jobs.begin(job), "failed", "exit 1")
+    second = jobs.finish(jobs.begin(job), "done")
+    assert (first.number, second.number) == (1, 2)
+    assert [(r.number, r.outcome) for r in jobs.runs(job)] == [(1, "failed"), (2, "done")]
+    assert jobs.latest(job) == second and jobs.standing(job) == "done"
+    assert len(jobs.listed(home=tmp_path)) == 1, "a retry never makes a second job"
+
+
+def test_a_second_run_is_refused_while_the_first_is_running(tmp_path):
+    job = _job(tmp_path)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        jobs.begin(job, pid=child.pid)
+        with pytest.raises(Busy, match="run 1"):
+            jobs.begin(job)
+        assert [r.number for r in jobs.runs(job)] == [1], "the refused begin left no run behind"
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+
+
+def test_resume_settles_a_run_whose_process_vanished_and_starts_the_next(tmp_path):
+    job = _job(tmp_path, argv=("long",))
+    child = _ended_child()
+    jobs.begin(job, pid=child.pid)
+    assert jobs.standing(job) == "unfinished", "its process is gone and it wrote no outcome"
+    resumed = jobs.begin(job, pid=os.getpid())
+    first, second = jobs.runs(job)
+    assert (first.number, second.number) == (1, 2) and resumed.number == 2
+    assert first.outcome == "failed" and first.ended
+    assert "interruption" in first.reason and str(child.pid) in first.reason
+    assert second.outcome == "" and jobs.standing(job) == "running"
+
+
+def test_a_run_that_ends_without_its_check_holding_is_failed(tmp_path):
+    produced = tmp_path / "result.txt"
+    job = _job(tmp_path, check=jobs.Check(file=str(produced)))
+    failed = jobs.finish(jobs.begin(job), "done")
+    assert failed.outcome == "failed"
+    assert "check" in failed.reason and str(produced) in failed.reason
+    assert jobs.standing(job) == "failed"
+    produced.write_text("ok")
+    held = jobs.finish(jobs.begin(job), "done")
+    assert held.outcome == "done" and held.reason == ""
+    assert jobs.standing(job) == "done"
+
+
+def test_a_command_check_holds_on_exit_zero_and_not_otherwise(tmp_path):
+    marker = tmp_path / "made"
+    script = f"import pathlib, sys; sys.exit(0 if pathlib.Path({str(marker)!r}).exists() else 3)"
+    job = _job(tmp_path, check=jobs.Check(command=(sys.executable, "-c", script)))
+    failed = jobs.finish(jobs.begin(job), "done")
+    assert failed.outcome == "failed" and "exit 3" in failed.reason
+    marker.write_text("x")
+    assert jobs.finish(jobs.begin(job), "done").outcome == "done"
+
+
+def test_the_check_is_asked_only_of_a_run_that_claims_to_be_done(tmp_path):
+    job = _job(tmp_path, check=jobs.Check(file=str(tmp_path / "never")))
+    assert jobs.finish(jobs.begin(job), "failed", "boom").reason == "boom"
+    assert jobs.finish(jobs.begin(job), "stopped").outcome == "stopped"
+
+
+def test_a_run_number_another_beginner_holds_is_skipped_never_overwritten(tmp_path):
+    job = _job(tmp_path)
+    held = tmp_path / job.id / "runs" / "1.json"
+    held.parent.mkdir(parents=True)
+    held.write_text('{"number": 1, "outcome": "done"}')
+    run = jobs.begin(job)
+    assert run.number == 2
+    assert json.loads(held.read_text())["outcome"] == "done"

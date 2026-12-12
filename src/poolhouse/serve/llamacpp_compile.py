@@ -20,7 +20,7 @@ from poolhouse.serve.build_paths import BuildFailed
 from poolhouse.serve.build_platform import cmake_flags, cmake_program, server_name
 from poolhouse.serve.llamacpp_upstream import Upstream
 
-__all__ = ["CMAKE_TARGET", "Job", "Toolchain", "checkout", "compile_source", "toolchain"]
+__all__ = ["CMAKE_TARGET", "Build", "Toolchain", "checkout", "compile_source", "toolchain"]
 
 CMAKE_TARGET = "llama-server"
 HOMEBREW_PATH = "/opt/homebrew/bin:/usr/local/bin"
@@ -157,7 +157,7 @@ def _policy(tools: Toolchain, source: Path, work: Path, wall: float) -> Policy:
 
 
 @dataclass(frozen=True, slots=True)
-class Job:
+class Build:
     """One compile: the source tree, the one directory it may write, the build number and
     commit the binary reports, and how it runs."""
 
@@ -171,7 +171,7 @@ class Job:
     target: str = CMAKE_TARGET
 
 
-def compile_source(job: Job, say: Callable[[str], None] = lambda _text: None) -> Path:
+def compile_source(job: Build, say: Callable[[str], None] = lambda _text: None) -> Path:
     """Configure and build ``job.source`` with fixed cmake arguments inside the sandbox: it reads
     the source tree and the toolchain, writes only ``job.work``, and has no network. Returns the
     built binary of ``job.target`` (the server's unless a tool is named); `BuildFailed` carries the
