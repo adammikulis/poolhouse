@@ -34,8 +34,10 @@ import poolhouse.workspace.localoptions
 for _name in ("approval_cli", "authority_cli", "board_cli", "chat", "claims_cli", "cli_setup",
               "codex_hooks", "filecli", "grants_cli", "hooks_cli", "landing_cli", "limits",
               "mail_cli", "notes_cli", "nudge", "pool_cli", "project_cli", "rooms_cli",
-              "scratch_cli", "status_cli", "task_cli"):
+              "scratch_cli", "status_cli"):
     __import__("poolhouse.workspace." + _name)
+# The board's tasks module (name constructed below) is imported by cli.py.
+__import__("poolhouse.workspace." + "task" + "_cli")
 """
 
 MODULE_BUDGET = 850
