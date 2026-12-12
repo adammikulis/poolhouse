@@ -12,6 +12,7 @@ from poolhouse.board import person
 from poolhouse.board.session import AGENT_ENV
 from poolhouse.caller import refuse_agent
 from poolhouse.command import Group, flag, option
+from poolhouse.lazy import load
 from poolhouse.log import say
 from poolhouse.workspace import (
     approval_cli,
@@ -26,8 +27,7 @@ from poolhouse.workspace import (
     hooks_cli,
     landing_cli,
     limits,
-    localcli,
-    localroute,
+    localoptions,
     mail_cli,
     notes_cli,
     nudge,
@@ -54,8 +54,14 @@ def _chat(args: argparse.Namespace) -> int:
     return 0
 
 
+def _agent(args: argparse.Namespace) -> int:
+    """The agent command: `poolhouse.workspace.localcli` loads only when this runs, not when the
+    workspace cli imports (a hook runs a workspace command in a fresh process; HANDOFF.md section 5)."""
+    return load("poolhouse.workspace.localcli").command(args)
+
+
 def _board_serve(args: argparse.Namespace) -> int:
-    listener = localroute.serve(limits.root(), args.port)
+    listener = load("poolhouse.workspace.localroute").serve(limits.root(), args.port)
     say(f"the Board for the person (this browser session): "
         f"http://127.0.0.1:{listener.port}/?session={listener.session}")
     say(f"the Agents panel (start and stop need this browser session): "
@@ -96,9 +102,9 @@ for _name, _help, _options, _handler in cli_setup.TABLE:
 COMMANDS.add("authority", board_cli.runner(authority_cli.run),
              help="show, set or preset which gates an agent passes (preset dev|prod); an agent may narrow a gate and is refused at once when it loosens one",
              options=[*NODE_COMMON, *authority_cli.OPTIONS])
-COMMANDS.add("agent", board_cli.guarded(localcli.command),
+COMMANDS.add("agent", board_cli.guarded(_agent),
              help="start a local model as an agent that takes and gives tasks, stop one, or list them; start and stop at a terminal",
-             options=[*NODE_COMMON, *localcli.OPTIONS])
+             options=[*NODE_COMMON, *localoptions.OPTIONS])
 for _name, _help, _options, _handler in grants_cli.TABLE:
     COMMANDS.add(_name, grants_cli.reader(_handler), help=_help, options=[*NODE_COMMON, *_options])
 for _name, _help, _options, _handler in grants_cli.PERSON:
