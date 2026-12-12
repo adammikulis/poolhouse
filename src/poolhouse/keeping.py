@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from poolhouse import branches
 from poolhouse.workspace import nudge_fence
@@ -59,13 +60,22 @@ def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: fl
         return 1, str(why)
 
 
-def _trusted(folder: str) -> tuple[str, ...]:
-    """The `-c` settings a push signs in with: the account's own helpers, read from its global configuration only (never the project's), else none."""
+def _trusted(folder: str, where: str = "") -> tuple[str, ...]:
+    """The `-c` settings a push signs in with: the account's own helpers, read from its global configuration only (never the project's), else none.
+    ``where`` is the push address: a helper the global configuration names under it (`credential.https://github.com.helper`, as `gh` does) is
+    carried too, for an http or https address."""
     code, helpers = network(folder, "config", "--global", "--get-all", "credential.helper")
     code_ssh, ssh = network(folder, "config", "--global", "--get", "core.sshCommand")
     settings = ["core.askPass=", "core.gitProxy=", f"core.sshCommand={ssh if not code_ssh and ssh else 'ssh'}", "credential.helper="]
     if not code:
         settings += [f"credential.helper={each}" for each in helpers.splitlines() if each.strip()]
+    parts = urlsplit(where)
+    if parts.scheme in ("http", "https") and parts.netloc:
+        key = f"credential.{parts.scheme}://{parts.netloc}.helper"
+        code_host, hosts = network(folder, "config", "--global", "--get-all", key)
+        settings.append(f"{key}=")
+        if not code_host:
+            settings += [f"{key}={each}" for each in hosts.splitlines() if each.strip()]
     return tuple(word for setting in settings for word in ("-c", setting))
 
 
@@ -107,7 +117,7 @@ def _clean(folder: str, where: str) -> Iterator[tuple[str, str]]:
 def holds(folder: str, branch: str, where: str, *, seconds: float | None = None) -> bool:
     """Whether the origin ``where`` holds the branch ``branch``, asked from a bare repository with no configuration for at most ``seconds``."""
     with _clean(folder, where) as (bare, _common):
-        return bool(bare) and not network(bare, "ls-remote", "--exit-code", where, f"refs/heads/{branch}", options=_trusted(bare), seconds=HOLDS_S if seconds is None else seconds)[0]
+        return bool(bare) and not network(bare, "ls-remote", "--exit-code", where, f"refs/heads/{branch}", options=_trusted(bare, where), seconds=HOLDS_S if seconds is None else seconds)[0]
 
 
 def fetch(folder: str, branch: str, where: str) -> tuple[bool, str]:
@@ -117,7 +127,7 @@ def fetch(folder: str, branch: str, where: str) -> tuple[bool, str]:
     with _clean(folder, where) as (bare, common):
         if not bare:
             return False, f"this project has no plain remote {branches.REMOTE} recorded"
-        code, why = network(bare, "fetch", "--quiet", where, f"refs/heads/{branch}:refs/heads/{branch}", options=_trusted(bare))
+        code, why = network(bare, "fetch", "--quiet", where, f"refs/heads/{branch}:refs/heads/{branch}", options=_trusted(bare, where))
         code_sha, sha = network(bare, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
         if code or code_sha or not sha:
             return False, _reason(why)
@@ -145,7 +155,7 @@ def push(folder: str, names: list[str], where: str, *, seconds: float | None = N
                 continue
             network(bare, "update-ref", f"refs/heads/{name}", sha)
             code, why = network(bare, "push", "--quiet", "--receive-pack=git-receive-pack", where, f"refs/heads/{name}:refs/heads/{name}",
-                                options=_trusted(bare), seconds=seconds)
+                                options=_trusted(bare, where), seconds=seconds)
             every = every and not code
             said.append(f"pushed to {branches.REMOTE} as {name}" if not code else
                         f"not pushed to {branches.REMOTE} ({_reason(why)}); it is kept on the local branch {name} and is pushed again at the next look")

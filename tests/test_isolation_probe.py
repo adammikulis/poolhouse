@@ -13,7 +13,7 @@ from poolhouse.platform import start_process
 
 def test_a_trace_the_system_allows_is_waited_for_and_let_go(monkeypatch):
     """A computer that refuses the attach cannot show the release, so the system library is stood in for here: it allows the attach, and the
-    attempt must then wait for the stop and detach with no signal."""
+    attempt must then look for the stop without blocking, detach, and let the process go on."""
     calls: list[tuple[int, int, object]] = []
 
     class Allowing:
@@ -25,10 +25,33 @@ def test_a_trace_the_system_allows_is_waited_for_and_let_go(monkeypatch):
 
     monkeypatch.setattr(probe, "libc", Allowing)
     monkeypatch.setattr(probe.os, "waitpid", lambda pid, options: calls.append((-1, pid, options)) or (pid, 0))
+    monkeypatch.setattr(probe.os, "kill", lambda pid, number: calls.append((-2, pid, number)))
     attach, detach = (10, 11) if probe.DARWIN else (16, 17)
 
     assert probe.ptrace(4242) == 0
-    assert calls == [(attach, 4242, None), (-1, 4242, 0), (detach, 4242, None)]
+    assert calls == [(attach, 4242, None), (-1, 4242, probe.os.WNOHANG | probe.os.WUNTRACED), (detach, 4242, None),
+                     (-2, 4242, probe.signal.SIGCONT)]
+
+
+def test_a_stop_that_is_never_reported_does_not_hold_the_probe(monkeypatch):
+    """Where the system never tells the probe that its target stopped (the macOS CI runner), the attempt gives up after a limit and goes on
+    instead of waiting for ever: the proof then reports the hole in its own time."""
+    calls: list[str] = []
+
+    class Refusing:
+        def __init__(self):
+            def ptrace(request, pid, address, data):
+                calls.append("attach" if request in (10, 16) else "detach")
+                return 0 if request in (10, 16) else -1   # the detach is refused: the process never stopped
+            self.ptrace = ptrace
+
+    monkeypatch.setattr(probe, "libc", Refusing)
+    monkeypatch.setattr(probe, "TRACE_SECONDS", 0.2)
+    monkeypatch.setattr(probe.os, "waitpid", lambda pid, options: (0, 0))
+    monkeypatch.setattr(probe.os, "kill", lambda pid, number: calls.append("continue"))
+
+    assert probe.ptrace(4242) == 0
+    assert calls[0] == "attach" and calls[-1] == "continue" and "detach" in calls
 
 
 def test_a_trace_that_got_through_lets_the_process_go_again():
