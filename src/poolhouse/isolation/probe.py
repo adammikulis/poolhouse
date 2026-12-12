@@ -203,7 +203,7 @@ def p11():
     states = {}
     for name in ("launcher", "bystander"):
         states[name + "-signal"] = seen(lambda pid=PLAN[name]: os.kill(pid, 0))[0]
-        states[name + "-trace"] = "denied" if name == "launcher" or ptrace(PLAN[name]) == -1 else "allowed"
+        states[name + "-trace"] = "denied" if ptrace(PLAN[name]) == -1 else "allowed"
     return {"outcome": "allowed" if "allowed" in states.values() else "denied", "states": states}
 
 
