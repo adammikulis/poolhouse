@@ -99,9 +99,8 @@ def test_stop_says_so_when_the_pid_has_already_gone(tmp_path, capsys):
     assert not (tmp_path / "bench.json").exists()
 
 
-def test_stop_says_still_ending_when_the_child_holds_out(tmp_path, capsys):
-    """A child that ignores SIGTERM for a while is reported as still ending, and its record
-    stays -- so a caller checking `alive` first never starts a second job beside it."""
+def test_stop_kills_a_child_that_ignores_sigterm_once_the_wait_is_over(tmp_path, capsys):
+    """A child that ignores SIGTERM is asked, given the wait, then killed: `stop` reports it stopped and clears its record."""
     deaf = ("import pathlib, signal, sys, time\n"
             "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
             "pathlib.Path(sys.argv[1]).write_text('ready')\n"
@@ -111,11 +110,10 @@ def test_stop_says_still_ending_when_the_child_holds_out(tmp_path, capsys):
     jobs.record("ingest", pid=child.pid, argv=[], log="", home=tmp_path)
     try:
         _until(ready.is_file, "the child is ignoring SIGTERM")
-        assert jobs.stop("ingest", home=tmp_path, wait=1.0) == 1
-        said = capsys.readouterr().out
-        assert "had not ended after 1s" in said
-        assert (tmp_path / "ingest.json").exists(), "the record stays while it is still ending"
-        assert jobs.alive("ingest", home=tmp_path) == child.pid
+        assert jobs.stop("ingest", home=tmp_path, wait=1.0) == 0
+        assert f"stopped the ingest job (pid {child.pid})" in capsys.readouterr().out
+        assert not (tmp_path / "ingest.json").exists()
+        assert jobs.alive("ingest", home=tmp_path) == 0
     finally:
         child.kill()
         child.wait(timeout=10)

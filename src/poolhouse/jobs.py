@@ -477,12 +477,13 @@ def _tree(pid: int) -> list[Any]:
         return []
 
 
-def _sweep(pid: int, tree: list[Any]) -> None:
-    """End what the polite stop left: `SIGKILL` to the group on POSIX (a group with nothing left, or nothing but a process already
-    ended, answers with an error that says so), the processes listed beforehand on Windows."""
+def _sweep(pid: int, tree: list[Any], leads: bool) -> None:
+    """End what the polite stop left: `SIGKILL` to the group on POSIX when ``pid`` led one when the stop began (a group with nothing
+    left, or nothing but a process already ended, answers with an error that says so), to the process alone when it did not (a pid
+    read from a record is never taken for a group it did not lead), the processes listed beforehand on Windows."""
     if not is_windows():
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(pid, signal.SIGKILL)
+            (os.killpg if leads else os.kill)(pid, signal.SIGKILL)
         return
     import psutil
 
@@ -497,13 +498,14 @@ def stop_group(target: Any, *, grace_s: float = STOP_WAIT) -> str:
     group is killed, which includes what the leader started and did not wait for. ``target`` is a `Popen` this process started or
     a pid (a run another process started). Returns what the leader was sent, empty when it was already gone."""
     pid = int(getattr(target, "pid", target))
+    leads = hasattr(target, "poll") or group_of(pid) == pid
     tree = _tree(pid)
     try:
         sent = stop_gently(target) if hasattr(target, "send_signal") else stop_pid(pid)
     except ProcessLookupError:
         sent = ""
     _until_gone(target, grace_s)
-    _sweep(pid, tree)
+    _sweep(pid, tree, leads)
     _until_gone(target, 5.0)
     return sent
 
