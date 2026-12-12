@@ -137,9 +137,9 @@ def tier_of(edit: bool, permissions: str) -> str:
 def start(args: argparse.Namespace) -> int:
     """Run the job of the store ``args.job`` names; else register the agent as a subagent of the calling session, then run it detached,
     and print its name."""
+    isolation.require_attended("starting a job or an agent")   # an agent, and whatever it starts, hands no task on
     if args.job:
         return job_cli.start(args)
-    isolation.require_attended("starting an agent")   # an agent, and whatever it starts, hands no task on
     authority.require("workspace.agents", "start an agent")
     before = _before(args.continues) if args.continues else None
     args = _continuing(args, before)

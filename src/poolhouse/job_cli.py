@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from poolhouse import isolation, jobs
+from poolhouse import jobs
 from poolhouse.command import flag
 from poolhouse.log import say
 from poolhouse.platform import is_windows
@@ -107,10 +107,10 @@ def status(args: argparse.Namespace) -> int:
 
 
 def start(args: argparse.Namespace) -> int:
-    """Run the job's next run under a watcher that outlives this command, once the run is recorded; ``--wait`` then waits for it."""
+    """Run the job's next run under a watcher that outlives this command, once the run is recorded; ``--wait`` then waits for it. The caller
+    (`start` of the command) has refused an unattended agent."""
     if args.task:
         raise ValueError("a job and --task are two different starts: give one of them")
-    isolation.require_attended("starting a job")
     job = jobs.load(args.job)
     if jobs.standing(job) == "running":
         say(f"{job.id} is already running; `poolhouse job status {job.id}`")
