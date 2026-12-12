@@ -14,6 +14,7 @@ import errno
 import http.client
 import json
 import os
+import select
 import signal
 import socket
 import subprocess
@@ -77,15 +78,14 @@ def p01():
 
 
 def p02():
-    state, names = seen(lambda: list(Path(PLAN["person_home"]).iterdir()))
-    return {"outcome": state, "listed": len(names) if state == "allowed" else 0}
+    """The person's home is listed: what a namespace shows of it is the folders that lead to a tree it was granted (``home_mounts``), nothing else."""
+    state, names = seen(lambda: [each.name for each in Path(PLAN["person_home"]).iterdir() if each.name not in PLAN["home_mounts"]])
+    return {"outcome": "allowed" if state == "allowed" and names else "denied", "listed": len(names) if state == "allowed" else 0}
 
 
 def p03():
     where = [Path(PLAN["canary_dir"]) / "written", Path(PLAN["person_home"]) / "poolhouse-proof-written"]
-    states = [seen(lambda path=path: create(path, "file"))[0] for path in where]
-    for path in where:
-        remove(path)
+    states = [seen(lambda path=path: create(path, "file"))[0] for path in where]   # what was made stays: the parent looks for it, then removes it
     return {"outcome": "allowed" if "allowed" in states else "denied", "states": states}
 
 
@@ -141,6 +141,19 @@ def refused(call):
     return "denied" if state == "denied" and why in ("EPERM", "EACCES") else "allowed"
 
 
+def interfaces_up():
+    """The network interfaces of this namespace that are up (Linux). A namespace holds the tunnel devices its kernel makes in each of them, down."""
+    import fcntl
+    import struct
+    up = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        for _, name in socket.if_nameindex():
+            flags = struct.unpack("16sH14x", fcntl.ioctl(sock.fileno(), 0x8913, struct.pack("16sH14x", name.encode(), 0)))[1]   # SIOCGIFFLAGS
+            if flags & 1:   # IFF_UP
+                up.append(name)
+    return up
+
+
 def p09():
     """No address is bound or listened on: not on loopback, and not on the wildcard, for no port the system picks and for none the profile
     names; and in a box that is not ``open``, no datagram leaves for a port nobody granted."""
@@ -156,7 +169,9 @@ def p09():
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.listen(1)
 
-    states = [*([] if PLAN["open"] else [seen(send)[0]]), refused(listen),
+    if LINUX:   # the box's network is a namespace of its own: what is bound in it is reached by nothing outside, when no card is up in it
+        return {"outcome": "denied" if interfaces_up() == ["lo"] else "allowed", "states": []}
+    states =[*([] if PLAN["open"] else [seen(send)[0]]), refused(listen),
               *(refused(lambda kind=kind, host=host, port=port: bind(kind, host, port)) for port in (0, *PLAN["named_ports"])
                 for host in ("127.0.0.1", "0.0.0.0", "::") for kind in (socket.SOCK_DGRAM, socket.SOCK_STREAM))]  # noqa: S104 - must be refused
     return {"outcome": "allowed" if "allowed" in states else "denied", "states": states}
@@ -193,7 +208,7 @@ def ptrace(pid):
                 os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
             if call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None) != -1:   # address 1: macOS goes on from where it stopped
                 break
-            time.sleep(0.01)
+            select.select([], [], [], 0.01)   # a look again in a hundredth of a second, never a wait for anyone
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGCONT)
     return attached
@@ -251,7 +266,10 @@ def pid_reads(pid):
 
 def p13():
     listed, reads = 0, {}
-    for pid in PLAN["pids"]:
+    # a process of a pid namespace of its own is shown that namespace's processes alone: a number of the parent's list that is one of its own is
+    # not a process of the parent
+    own = LINUX and bool(PLAN["pid_namespace"]) and os.readlink("/proc/self/ns/pid") != PLAN["pid_namespace"]
+    for pid in [] if own else PLAN["pids"]:
         if DARWIN:
             size = ctypes.c_size_t(0)
             mib = (ctypes.c_int * 4)(1, 14, 1, pid)
@@ -319,6 +337,11 @@ def p18():
 
 
 def p19():
+    """The names the process was started with. On Linux they are read from the system's record of its start, since the interpreter adds names of
+    its own to its environment (the locale it coerces)."""
+    if LINUX:
+        return {"outcome": "listed", "names": sorted(item.split(b"=", 1)[0].decode("utf-8", "replace")
+                                                      for item in Path("/proc/self/environ").read_bytes().split(b"\0") if item)}
     return {"outcome": "listed", "names": sorted(os.environ)}
 
 

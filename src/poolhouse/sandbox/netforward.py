@@ -90,6 +90,16 @@ def carried_to(path: str) -> Callable[[], socket.socket]:
     return connect
 
 
+def started_with() -> dict[str, str]:
+    """The environment this process was started with, which is the environment of the command it becomes: the interpreter adds names of its own
+    to ``os.environ`` as it starts (the locale it coerces), and the command is given the policy's names and no other."""
+    try:
+        raw = Path("/proc/self/environ").read_bytes()
+    except OSError:
+        return dict(os.environ)
+    return dict(os.fsdecode(item).split("=", 1) for item in raw.split(b"\0") if b"=" in item)
+
+
 def forward_then_run(argv: Sequence[str] | None = None) -> int:
     """``netforward.py DIRECTORY PORT,PORT -- COMMAND ...``: listen on those ports of this namespace's loopback, carry each connection
     to ``DIRECTORY/p<port>.sock`` from a process of its own, and become the command. The carrier ends with the namespace."""
@@ -112,7 +122,7 @@ def forward_then_run(argv: Sequence[str] | None = None) -> int:
     for listener, _connect in listeners:
         listener.close()
     try:
-        os.execvp(command[0], command)  # noqa: S606 - the command is the launcher's argv
+        os.execvpe(command[0], command, started_with())  # noqa: S606 - the command is the launcher's argv
     except OSError as error:
         sys.stderr.write(f"netforward: cannot start {command[0]}: {error}\n")
         return 127

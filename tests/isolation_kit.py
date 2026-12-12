@@ -31,6 +31,7 @@ from poolhouse.isolation.egress import Host
 from poolhouse.isolation.environment import Inputs
 from poolhouse.isolation.profile import Profile
 from poolhouse.sandbox import run
+from poolhouse.sandbox.bubblewrap import Bubblewrap
 from tests.sandbox_kit import policy
 
 MARK = "[CANNED RESPONSE, NOT A MODEL]"
@@ -195,3 +196,37 @@ def without_a_sandbox(monkeypatch: pytest.MonkeyPatch, backend: type) -> None:
     monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "platform_backend", backend)
     monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "_family", lambda: "darwin")
     sys.modules["poolhouse.isolation.capability"].drop_cache()
+
+
+class WeakenedBubblewrap(Bubblewrap):
+    """The real backend with the command of bubblewrap changed on its way to the kernel: the Linux mutant."""
+
+    def __init__(self, edit):
+        super().__init__()
+        self.edit = edit
+
+    def wrap(self, argv, policy):
+        made = super().wrap(argv, policy)
+        made.argv[:] = self.edit(list(made.argv))
+        return made
+
+
+def with_the_hosts_network(argv):
+    """The host's network instead of one of its own, and without the forwarder that would listen on the model's port in it."""
+    start = argv.index("-I") - 1
+    del argv[start:argv.index("--", start) + 1]
+    argv.insert(argv.index("--unshare-user"), "--share-net")
+    return argv
+
+
+def network_opened(seatbelt_rule: str = "(allow network-outbound)"):
+    """A backend whose box reaches the host's network, on the computer's own kind of sandbox: the proof's first attempt at the network must show it."""
+    from poolhouse.sandbox.seatbelt import Seatbelt
+
+    class Open(Seatbelt):
+        def wrap(self, argv, policy, **kept):
+            made = super().wrap(argv, policy, **kept)
+            made.argv[2] += seatbelt_rule + "\n"
+            return made
+
+    return Open() if sys.platform == "darwin" else WeakenedBubblewrap(with_the_hosts_network)

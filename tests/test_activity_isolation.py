@@ -7,14 +7,13 @@ import json
 import pytest
 
 from poolhouse.isolation import Arguments, IsolationFailed, decide_launch, proof, remove_project
-from poolhouse.sandbox.seatbelt import Seatbelt
 from tests.activity_support import (
     entries,
     person,
     ring,
 )
 from tests.confined_kit import repository
-from tests.isolation_kit import person_home, registered_project, world
+from tests.isolation_kit import network_opened, person_home, registered_project, world
 
 __all__ = ["person", "ring"]  # fixtures this module's tests ask for by name
 pytest_plugins = ["node_kit"]
@@ -46,17 +45,8 @@ def test_a_registered_and_a_removed_project_are_logged_with_the_id_and_who_asked
     assert (gone.outcome, gone.subject) == ("removed", row.subject) and gone.meta["issuer"].startswith("user ")
 
 
-class Open(Seatbelt):
-    """The real backend with the network opened on its way to the kernel."""
-
-    def wrap(self, argv, policy, **kept):
-        made = super().wrap(argv, policy, **kept)
-        made.argv[2] += "(allow network-outbound)\n"
-        return made
-
-
 def test_a_failed_proof_is_a_record_with_the_attempt_the_guarantee_and_the_digest(tmp_path, person):
     with world(tmp_path) as w, pytest.raises(IsolationFailed):
-        proof.run(w.profile, w.services, via=Open(), budget=20.0, lan=False)
+        proof.run(w.profile, w.services, via=network_opened(), budget=20.0, lan=False)
     [row] = [row for row in entries() if row.kind == "isolation.proof"]
     assert (row.subject, row.outcome, row.meta["guarantee"], row.meta["digest"]) == ("P07", "failed", "G4", w.profile.digest)

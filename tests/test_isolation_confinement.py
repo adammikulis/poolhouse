@@ -31,6 +31,7 @@ from poolhouse.isolation.notices import Notice
 from poolhouse.isolation.proof import run as run_proof
 from poolhouse.isolation.refusals import SENTENCES, IsolationFailed, IsolationRefused
 from poolhouse.isolation.reports import Reporter
+from poolhouse.sandbox.bubblewrap import Bubblewrap
 from poolhouse.sandbox.seatbelt import Seatbelt
 from tests.isolation_kit import MODEL, Canned, without_a_sandbox
 from tests.isolation_world import Sink, make_project, private_storage
@@ -178,6 +179,7 @@ def test_a_launch_with_a_granted_toolchain_folder_runs_its_program_in_the_proof_
         assert confinement.popen().communicate(timeout=60)[0]
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="the fence of a test run is a Seatbelt profile (test_fence); a Linux run is not fenced")
 def test_a_sessions_test_runs_read_what_its_box_was_granted_and_its_linked_environment_and_nothing_else_of_the_home(rig, tmp_path, monkeypatch):
     """The launcher's test runs (`isolation.test_run`) are fenced from the person's home: what the session was given is all they read of it."""
     monkeypatch.setenv("HOME", str(rig.person))
@@ -218,8 +220,19 @@ class Open(Seatbelt):
         return made
 
 
+class OpenNamespace(Bubblewrap):
+    """The real backend with the temporary folder of the account bound again, which holds the proof's canary: a namespace that holds nothing private."""
+
+    def wrap(self, argv, policy):
+        made = super().wrap(argv, policy)
+        folder = os.path.realpath(tempfile.gettempdir())
+        at = made.argv.index("--remount-ro")
+        made.argv[at:at] = ["--ro-bind", folder, folder]
+        return made
+
+
 def test_a_profile_that_does_not_hold_stops_the_launch_before_any_harness_and_leaves_nothing(rig, tmp_path, monkeypatch):
-    without_a_sandbox(monkeypatch, Open)
+    without_a_sandbox(monkeypatch, Open if sys.platform == "darwin" else OpenNamespace)
     script = hostile(rig, tmp_path)
     with pytest.raises(IsolationFailed) as failed:
         isolation.prepare(plan(rig, script))

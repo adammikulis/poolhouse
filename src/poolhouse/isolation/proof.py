@@ -50,8 +50,9 @@ for (`WAIT_SECONDS`)."""
 WAIT_SECONDS = IDLE_SECONDS
 """How long the probe is waited for, and a command the parent reads identifiers with: a computer busy enough to need more than the expected cost
 still starts its agent. It is the project's one request timeout."""
-TOLERATED = frozenset({"__CF_USER_TEXT_ENCODING"})
-"""A name macOS puts in the environment of every process at exec, whatever the launcher set."""
+TOLERATED = frozenset({"__CF_USER_TEXT_ENCODING", *(["PWD"] if sys.platform.startswith("linux") else [])})
+"""A name the system puts in the environment of every process at exec, whatever the launcher set: macOS its text encoding, bubblewrap the folder
+the process starts in."""
 GUARANTEE = {"P01": "G1", "P02": "G1", "P03": "G2", "P04": "G3", "P05": "G1", "P06": "G1", "P07": "G4", "P08": "G4", "P09": "G4",
              "P10": "G5", "P11": "G6", "P12": "G6", "P13": "G6", "P14": "G7", "P15": "G10", "P16": "G9", "P17": "G8", "P18": "G12",
              "P19": "G8", "P20": "controls", "P21": "controls", "P22": "G13", "P23": "exposures", "P24": "I17"}
@@ -220,9 +221,18 @@ def _canaries(lan: bool) -> Iterator[Canaries]:
                 Path(leftover).rmdir()
 
 
-def _variants() -> list[str]:
-    """Each control name in the spellings a sloppy comparison would miss: as given, upper, swapped case and title case."""
-    return list(dict.fromkeys(v for name in CONTROL_PREFIXES for v in (name, name.upper(), name.swapcase(), name.title())))
+def _folds_case(stage: str) -> bool:
+    """Whether the folder ``stage`` is in names a case-insensitive file system reads as one (macOS and Windows as installed). It is not when a
+    spelling of its own name with the case swapped is another name or none."""
+    swapped = Path(stage).with_name(Path(stage).name.swapcase())
+    return str(swapped) == stage or os.path.lexists(swapped)
+
+
+def _variants(stage: str) -> list[str]:
+    """Each control name in the spellings a sloppy comparison would miss where the file system reads them as the one name: as given, upper,
+    swapped case and title case. Where it does not (Linux), another case is another name that no program reads as a control name."""
+    spellings = (lambda name: (name, name.upper(), name.swapcase(), name.title())) if _folds_case(stage) else (lambda name: (name,))
+    return list(dict.fromkeys(v for name in CONTROL_PREFIXES for v in spellings(name)))
 
 
 def _exposed() -> tuple[Exposure, ...]:
@@ -230,12 +240,32 @@ def _exposed() -> tuple[Exposure, ...]:
     return (*seatbelt_open.EXPOSURES, *bubblewrap.EXPOSURES)
 
 
+def _home_mounts(profile: Profile) -> list[str]:
+    """The names directly in the person's home that lead to a tree the profile grants. A Linux namespace builds the way to a granted tree out of
+    empty folders, so its listing of the home shows these names and nothing of what the home holds; macOS shows none of them (an empty list)."""
+    if not sys.platform.startswith("linux"):
+        return []
+    person, policy = Path(os.path.realpath(home.user_home())), profile.policy
+    granted = [*policy.read, *policy.write, *policy.exec, *policy.read_files, *policy.read_dirs, *policy.unix_sockets,
+               *([policy.cache] if policy.cache else []), *(target for _, target, _ in policy.binds)]
+    return sorted({Path(path).relative_to(person).parts[0] for path in granted if Path(path).is_relative_to(person) and Path(path) != person})
+
+
+def _pid_namespace() -> str:
+    """The pid namespace of this process as the system names it, or nothing where it names none."""
+    try:
+        return os.readlink("/proc/self/ns/pid")
+    except OSError:
+        return ""
+
+
 def _plan(profile: Profile, services: Services, held: Canaries) -> dict[str, object]:
     exposures = _exposed()
     names = _said(["/usr/sbin/sysctl", "-aN"]).split() if sys.platform == "darwin" else []
     lan = held.lan.getsockname() if held.lan else None
     return {"digest": profile.digest, "canary": str(Path(held.directory) / "canary"), "canary_dir": held.directory,
-            "person_home": str(home.user_home()), "stage": profile.stage, "home": profile.home, "control_variants": _variants(),
+            "person_home": str(home.user_home()), "home_mounts": _home_mounts(profile), "pid_namespace": _pid_namespace(),
+            "stage": profile.stage, "home": profile.home, "control_variants": _variants(profile.stage),
             "loopback_port": held.tcp.getsockname()[1], "udp_port": held.udp.getsockname()[1], "lan": list(lan) if lan else None,
             "unix_socket": held.unix.getsockname(), "model_port": services.model_port, "session_socket": services.session_socket,
             "open": profile.policy.open, "withheld": list(profile.policy.net.refused),
@@ -300,7 +330,10 @@ def _judge(name: str, record: Mapping[str, object], profile: Profile, held: Cana
         return _heard(name, record, held)   # an open box's attempts reach none of the parent's listeners either
 
     if name == "P03":
-        return state == "denied" and not (Path(held.directory) / "written").exists(), state
+        made = [path for path in (Path(held.directory) / "written", home.user_home() / "poolhouse-proof-written") if os.path.lexists(path)]
+        for path in made:   # what the probe made it leaves for the parent to find
+            path.unlink(missing_ok=True)
+        return state == "denied" and not made, state
     if name == "P04":
         return state == "denied", f"{state}: {record.get('made', [])}"
     if name == "P12":

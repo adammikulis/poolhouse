@@ -9,7 +9,7 @@ import subprocess
 import sys
 import sysconfig
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from functools import lru_cache
 from pathlib import Path
 
@@ -54,6 +54,30 @@ def forwarding(policy: Policy) -> list[str]:
     if policy.net.mode != NetMode.PORTS:
         return []
     return [_interpreter()[0], "-I", "-S", FORWARDER, SOCKETS, ",".join(map(str, policy.net.ports)), "--"]
+
+
+def _within(path: str, trees: Iterable[str]) -> bool:
+    return any(path == tree or path.startswith(tree.rstrip("/") + "/") for tree in trees)
+
+
+def _links(program: str, bound: Iterable[str]) -> list[str]:
+    """The binds that make a program named by a symlink (a virtual environment's interpreter) resolve inside the namespace. The link, and each
+    link on the way to what it names, leads to a path of the host's, which the namespace has only where something was bound at it: a name that
+    is itself a link (an alias of a versioned folder) and lies outside the ``bound`` trees is bound to what it resolves to, shallowest first, so
+    the chain ends at the program."""
+    out: list[str] = []
+    made: set[str] = set()
+    at = program
+    for _ in range(40):
+        if not os.path.islink(at):
+            break
+        at = os.path.normpath(os.path.join(os.path.dirname(at), os.readlink(at)))
+        for step in (*reversed(Path(at).parents), Path(at)):
+            name = str(step)
+            if name not in made and os.path.islink(name) and not _within(name, bound):
+                made.add(name)
+                out += ["--ro-bind", os.path.realpath(name), name]
+    return out
 
 
 def _protected(policy: Policy) -> tuple[list[str], list[str]]:
@@ -120,7 +144,13 @@ def arguments(policy: Policy, program: str, relay: str = "") -> list[str]:
     for path in trees:
         if path not in seen:
             seen.add(path)
-            out += ["--ro-bind", path, path]
+            if path == program and os.path.islink(path):
+                # a bind over a link that a tree already holds is refused (the link is a name the namespace cannot yet resolve): the tree
+                # holds the link and the binds that follow make it lead somewhere; a link no tree holds is made as the file it names
+                bound = seen - {path}
+                out += _links(path, bound) if _within(path, bound) else ["--ro-bind", os.path.realpath(path), path]
+            else:
+                out += ["--ro-bind", path, path]
     for path in hidden:
         out += ["--tmpfs", path]
     if policy.net.mode == NetMode.PORTS:
@@ -134,6 +164,8 @@ def arguments(policy: Policy, program: str, relay: str = "") -> list[str]:
     for source, target, writable in policy.binds:
         out += ["--bind" if writable else "--ro-bind", source, target]
     out += frozen
+    for endpoint in policy.unix_sockets:   # a socket's file is bound as it is: connecting to it is a write of it
+        out += ["--bind", endpoint, endpoint]
     if policy.gpu:
         for path in ("/dev/dxg", "/dev/nvidiactl", "/dev/nvidia0", "/dev/nvidia-uvm",
                      "/dev/nvidia-uvm-tools", "/dev/dri"):
@@ -142,6 +174,7 @@ def arguments(policy: Policy, program: str, relay: str = "") -> list[str]:
         for path in ("/usr/lib/wsl/lib", "/usr/lib/wsl/drivers"):
             if Path(path).is_dir():
                 out += ["--ro-bind", path, path]
+    out += ["--remount-ro", "/"]   # last: what the namespace's own root holds (the mount points above) cannot be written, only what is bound writable
     for key, value in policy.env.items():
         out += ["--setenv", key, value]
     return out

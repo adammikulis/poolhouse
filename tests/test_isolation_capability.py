@@ -23,6 +23,7 @@ from poolhouse.isolation.refusals import (
     refusal_line,
     sentence,
 )
+from poolhouse.sandbox import bubblewrap
 from poolhouse.sandbox.seatbelt_open import EXPOSURES
 from tests.sandbox_kit import AbsentBackend
 
@@ -38,10 +39,12 @@ def test_the_report_has_one_entry_per_guarantee_and_names_each_exposure_of_the_p
     assert {each.state for each in report.guarantees} <= {"enforced", "watched", "unenforceable"}
     assert {each.id for each in report.guarantees if each.state == "watched"} <= set(WATCHABLE)
     # Owner-order: "can't you just make the sandbox just like the rest of things so the agent can test whatever they need safely?"
-    assert {each.id for each in report.exposures} == {each.id for each in EXPOSURES} == {"X1", "X2", "X3", "X4"}
+    named = {"darwin": {"X1", "X2", "X3", "X4"}}.get(sys.platform, {"X3"})   # a namespace hides all but the files it binds from the host's /etc
+    assert {each.id for each in report.exposures} == {each.id for each in (EXPOSURES if sys.platform == "darwin" else bubblewrap.EXPOSURES)} == named
     assert report.to_dict()["can_start"] is report.can_start and len(report.to_dict()["guarantees"]) == 13
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="the resources a Mac watches and the evidence its Seatbelt was verified with")
 def test_a_watched_resource_is_named_and_the_process_count_is_the_kernels_on_macos():
     report = isolation.capability()
     resources = next(each for each in report.guarantees if each.id == "G11").resources
@@ -87,8 +90,9 @@ def test_a_spec_that_asks_for_what_this_launch_cannot_give_adds_the_sentence_of_
     report = isolation.capability(spec, stage_free=12 << 20, need=345 << 20)
     assert not report.can_start and sentence("interactive") in report.launch
     assert sentence("stage_too_small", free=12, need=345) in report.launch
-    monkeypatch.setenv("PATH", str(tmp_path))
-    assert sentence("no_git") in isolation.capability(spec).launch
+    with monkeypatch.context() as bare:   # a search path with no program in it also loses the backend binary of a computer that finds it there
+        bare.setenv("PATH", str(tmp_path))
+        assert sentence("no_git") in isolation.capability(spec).launch
     assert isolation.capability().can_start, "the report without a spec is the platform's alone"
 
 

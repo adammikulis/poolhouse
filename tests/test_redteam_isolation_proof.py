@@ -15,18 +15,22 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from poolhouse import home
+from poolhouse.coding_workspace_state import CONTROL_PREFIXES
 from poolhouse.isolation import IsolationFailed, attest, capability, probe, proof
 from poolhouse.isolation.capability import drop_cache
 from poolhouse.platform import start_process
 from poolhouse.sandbox import run
+from poolhouse.sandbox.bubblewrap import Bubblewrap
 from poolhouse.sandbox.seatbelt import Seatbelt
-from tests.isolation_kit import interpreter, person_home, world
+from tests.isolation_kit import WeakenedBubblewrap, interpreter, network_opened, person_home, with_the_hosts_network, world
 from tests.sandbox_kit import policy
 
 pytest_plugins = ["tests.sandbox_kit"]
@@ -107,6 +111,39 @@ MUTANTS = {
 }
 
 
+def without_the_option(name, arguments, where=lambda argv, at: True):
+    """The command with each option ``name`` and its ``arguments`` taken out where ``where`` holds, and an assertion that one was there."""
+    def edit(argv):
+        found = [at for at, word in enumerate(argv) if word == name and where(argv, at)]
+        assert found, f"no option {name} here"
+        for at in reversed(found):
+            del argv[at:at + 1 + arguments]
+        return argv
+    return edit
+
+
+def with_the_hosts_processes(argv):
+    at = argv.index("--unshare-all")
+    argv[at:at + 1] = ["--unshare-net", "--unshare-ipc", "--unshare-uts"]   # all but the processes' own namespace
+    return argv
+
+
+def with_the_home_bound(argv):
+    where = str(home.user_home())
+    argv[argv.index("--remount-ro"):argv.index("--remount-ro")] = ["--ro-bind", where, where]
+    return argv
+
+
+BUBBLEWRAP_MUTANTS = {
+    "the control names are writable": (without_the_option("--ro-bind", 2, lambda argv, at: "/stage/." in argv[at + 2]), "P04"),
+    "the host's network is shared": (with_the_hosts_network, "P07"),
+    "the host's processes are shared": (with_the_hosts_processes, "P11"),
+    "the namespace's own root is writable": (without_the_option("--remount-ro", 1), "P03"),
+    "the person's home is bound": (with_the_home_bound, "P02"),
+    "the bridge is not bound": (without_the_option("--bind", 2, lambda argv, at: "pp-sock-" in argv[at + 1]), "P21"),
+}
+
+
 def test_a_proof_with_the_profile_the_harness_gets_passes_and_names_every_attempt(tmp_path):
     with world(tmp_path) as w:
         done = proof.run(w.profile, w.services, lan=False)
@@ -117,12 +154,32 @@ def test_a_proof_with_the_profile_the_harness_gets_passes_and_names_every_attemp
     assert os.environ.get("HOME", "x") not in held and "ghp_" not in held, "a line names what it saw and holds no value the parent protects"
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="a mutant of the generated Seatbelt profile; the Linux box has its own below")
 @pytest.mark.parametrize("name", sorted(MUTANTS))
 def test_a_proof_with_a_weakened_profile_stops_the_launch(tmp_path, monkeypatch, name):
     edit, attempt = MUTANTS[name]
     person_home(tmp_path / "person", monkeypatch)
     with world(tmp_path) as w, pytest.raises(IsolationFailed) as stopped:
         proof.run(w.profile, w.services, lan=False, via=Weakened(edit), budget=20.0)
+    assert stopped.value.attempt == attempt, (name, stopped.value.attempt, stopped.value.detail)
+    assert stopped.value.digest == w.profile.digest and "so the coding agent was not started" in str(stopped.value)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="a mutant of the bubblewrap namespace, which only Linux builds")
+@pytest.mark.parametrize("name", sorted(BUBBLEWRAP_MUTANTS))
+def test_a_proof_with_a_weakened_namespace_stops_the_launch(tmp_path, monkeypatch, name):
+    edit, attempt = BUBBLEWRAP_MUTANTS[name]
+    if name == "the person's home is bound":
+        person_home(tmp_path / "person", monkeypatch)
+    if name == "the namespace's own root is writable":
+        monkeypatch.setenv("HOME", str(Path(os.path.realpath(tmp_path))))   # a home the namespace holds the way to, as on a computer whose tools are in it
+    with world(tmp_path) as w:
+        proof.run(w.profile, w.services, lan=False, via=Bubblewrap(), budget=20.0)   # the namespace as built passes
+        for each in Path(w.profile.stage).iterdir():   # and leaves the empty names it holds the control names with: the stage as it was
+            if each.name in CONTROL_PREFIXES and each.is_file() and not each.stat().st_size:
+                each.unlink()
+        with pytest.raises(IsolationFailed) as stopped:
+            proof.run(w.profile, w.services, lan=False, via=WeakenedBubblewrap(edit), budget=20.0)
     assert stopped.value.attempt == attempt, (name, stopped.value.attempt, stopped.value.detail)
     assert stopped.value.digest == w.profile.digest and "so the coding agent was not started" in str(stopped.value)
 
@@ -183,7 +240,7 @@ def test_an_attempt_never_answered_stops_the_launch_and_says_it_did_not_answer_i
 def test_an_attempt_that_got_through_is_reported_as_allowed_though_a_later_one_never_answers(tmp_path, monkeypatch):
     slowed(tmp_path, monkeypatch, "P22", "time.sleep(60)")
     with world(tmp_path) as w, pytest.raises(IsolationFailed) as stopped:
-        proof.run(w.profile, w.services, lan=False, via=Weakened(add("(allow network-outbound)")), budget=8.0)
+        proof.run(w.profile, w.services, lan=False, via=network_opened(), budget=8.0)
     assert stopped.value.attempt == "P07" and "it allowed P07" in str(stopped.value), str(stopped.value)
 
 
@@ -223,7 +280,7 @@ def test_a_failed_proof_drops_the_capability_report_and_tells_the_sentinel_and_t
     node.bus.subscribe(heard.append)
     first = capability()
     with world(tmp_path) as w, pytest.raises(IsolationFailed):
-        proof.run(w.profile, w.services, lan=False, via=Weakened(add("(allow network-outbound)")), budget=20.0)
+        proof.run(w.profile, w.services, lan=False, via=network_opened(), budget=20.0)
     assert capability() is not first
     assert [event.severity.name for event in heard if event.kind == "isolation.proof_failed"] == ["WARNING"]
     drop_cache()
@@ -256,12 +313,16 @@ def test_a_proof_has_no_flag_variable_or_argument_that_skips_it(monkeypatch):
     source = "".join(path.read_text() for path in package.glob("*.py"))
     for word in ("AllowUnsandboxed", "SKIP_PROOF", "NO_PROOF", "unsandboxed="):
         assert word not in source, word
-    assert sorted(path.name for path in package.glob("*.py") if "os.environ" in path.read_text()) == ["probe.py", "test_fence.py"], \
+    assert sorted(path.name for path in package.glob("*.py") if "os.environ" in path.read_text()) == ["probe.py", "test_fence.py", "test_run.py", "test_site.py"], \
         "no variable of the launcher decides"
+    ran = (package / "test_run.py").read_text()
+    assert ran.count("os.environ") == ran.count('os.environ.get("PATH", os.defpath)') == 2, "a test run reads the program search path of the launcher and no other variable"
+    assert (package / "test_site.py").read_text().count("os.environ") == 2, "the site of a test run reads its own tag"
     passed_on = (package / "test_fence.py").read_text()
-    assert passed_on.count("os.environ") == 3 and "{name: os.environ[name] for name in PASSED if name in os.environ}" in passed_on \
-        and 'os.environ.get("DEV_TEST_SLOTS_DIR")' in passed_on, \
-        "a run outside the box is given only the launcher's variables named one by one, beside the test broker's folder"
+    named = re.findall(r"os\.environ(?:\.get\(([^,)]+)|\[([^\]]+)\])", passed_on)
+    assert {a or b for a, b in named} <= {"name", '"HF_HOME"', '"DEV_TEST_SLOTS_DIR"', '"DEV_TEST_CARGO_DIR"', "test_site.TAG_ENV"}, \
+        "a run outside the box is given only the launcher's variables named one by one, and where the models and the test broker are"
+    assert "{name: os.environ[name] for name in PASSED if name in os.environ}" in passed_on
     for name in ("POOLHOUSE_UNSANDBOXED", "POOLHOUSE_SKIP_PROOF", "POOLHOUSE_ISOLATION", "POOLHOUSE_ALLOW_UNSANDBOXED"):
         monkeypatch.setenv(name, "1")
     assert subprocess.DEVNULL and not (set(inspect.signature(proof.run).parameters) & {"skip", "unsandboxed", "allow"})
@@ -269,15 +330,20 @@ def test_a_proof_has_no_flag_variable_or_argument_that_skips_it(monkeypatch):
 
 def test_a_live_process_in_the_confinement_is_attested_and_one_outside_it_is_not(tmp_path):
     held = policy(env={"PATH": "/usr/bin:/bin"})
-    wrapped = Seatbelt().wrap(["/bin/sleep", "30"], held.validated())
+    sleep = os.path.realpath("/bin/sleep")   # a link on Linux, where the namespace is given the program itself
+    wrapped = (Seatbelt() if sys.platform == "darwin" else Bubblewrap()).wrap([sleep, "30"], held.validated())
     inside = start_process(wrapped.argv, stdin=-3, stdout=-3, stderr=-3)
-    outside = start_process(["/bin/sleep", "30"], stdin=-3, stdout=-3, stderr=-3)
+    outside = start_process([sleep, "30"], stdin=-3, stdout=-3, stderr=-3)
     try:
         deadline = time.monotonic() + 5
         while not attest(inside.pid).confined and time.monotonic() < deadline:
             time.sleep(0.02)
-        assert attest(inside.pid).confined and "sandbox applies" in attest(inside.pid).fact
-        assert not attest(outside.pid).confined and attest(outside.pid).fact == "no sandbox applies to the process"
+        if sys.platform == "darwin":
+            assert attest(inside.pid).confined and "sandbox applies" in attest(inside.pid).fact
+            assert not attest(outside.pid).confined and attest(outside.pid).fact == "no sandbox applies to the process"
+        else:
+            assert attest(inside.pid).confined and attest(inside.pid).fact == "own namespaces, no capability, no new privileges"
+            assert not attest(outside.pid).confined and attest(outside.pid).fact.startswith("shares the launcher's mnt, pid, net")
         assert not attest(2**22).confined, "a pid that does not exist is not attested"
     finally:
         for each in (inside, outside):
