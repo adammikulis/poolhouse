@@ -142,6 +142,14 @@ def _tree_of(tmp_path, children):
     return subprocess.Popen([sys.executable, "-c", body])
 
 
+def _end(parent):
+    """Kill ``parent`` and the programs it started: killing the parent alone leaves them running."""
+    for each in process_work.psutil.Process(parent.pid).children(recursive=True):
+        each.kill()
+    parent.kill()
+    parent.wait()
+
+
 def test_a_tree_that_only_waits_has_not_moved_and_one_that_starts_a_program_has(tmp_path):
     parent = _tree_of(tmp_path, ["import time; time.sleep(60)"])
     try:
@@ -154,8 +162,7 @@ def test_a_tree_that_only_waits_has_not_moved_and_one_that_starts_a_program_has(
         time.sleep(0.3)
         assert not tree.moved()
     finally:
-        parent.kill()
-        parent.wait()
+        _end(parent)
     assert process_work.Tree(parent.pid).moved() is False, "a process that is gone is not at work"
 
 
@@ -176,8 +183,7 @@ def test_a_process_that_ends_while_the_tree_is_walked_does_not_take_the_others_w
         monkeypatch.setattr(process_work.psutil.Process, "cpu_times", gone)
         assert tree.moved(), "the program that works is still seen"
     finally:
-        parent.kill()
-        parent.wait()
+        _end(parent)
 
 
 def test_a_tree_remembers_the_processes_of_its_last_look_only(tmp_path):

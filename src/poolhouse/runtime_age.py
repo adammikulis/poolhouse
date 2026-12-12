@@ -2,7 +2,7 @@
 
 `poolhouse runtime ensure` switches what the next start runs and signals nothing, because a store writer is never killed. The
 broker asks this of itself (every look for new servers) and `ensure` asks it of the broker, so both act on one answer; `runtime
-status` names every process for which it holds (`poolhouse.runtime_stale`).
+status` names every process of an older runtime (`poolhouse.strays`).
 """
 
 from __future__ import annotations

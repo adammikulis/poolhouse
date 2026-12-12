@@ -37,7 +37,7 @@ SELECTED, OLDER = "a" * 40, "b" * 40
 
 def test_the_core_flows_each_have_one_check_and_the_shipped_job_files_name_exactly_those(tmp_path):
     assert {one.name for one in checks.CHECKS} == {"free-card", "host-runtime", "app-answers", "agent-round-trip", "kill-helper",
-                                                    "local-compute-used"}
+                                                    "local-compute-used", "no-stale-processes"}
     named: dict[str, list[str]] = {}
     for file in sorted(checks.DAILY.glob("*.job")):
         found = steps.parse(file.read_text(encoding="utf-8"), base=tmp_path)
