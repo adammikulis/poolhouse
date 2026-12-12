@@ -117,7 +117,7 @@ def test_the_agent_task_routes_keep_the_pages_own_checks_and_show_nothing_to_ano
 
 def a_run_on_the_board(node, lead):
     """A live run whose agent and lead are sessions of a real board, so a message to it is a real message."""
-    child = node.member(NAME, harness="poolhouse-agent", parent=lead)
+    child = node.member(NAME, harness="poolhouse", parent=lead)
     store.save(store.AgentTask(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
     jobs.record(agent_task_record.JOB, pid=os.getpid(), home=store.folder(child.name))
     store.set_status(child.name, "working", "alias")

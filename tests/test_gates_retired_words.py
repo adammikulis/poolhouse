@@ -55,15 +55,20 @@ def found(root: Path) -> list[str]:
     return [f.detail for f in retired_words.find(root)]
 
 
+LANDED = {r["name"] for r in RULES if r.get("landed")}
+
+
 def test_every_retired_word_has_a_planted_case() -> None:
     assert {r["name"] for r in RULES} == set(PLANTED)
 
 
 @pytest.mark.parametrize("name", sorted(PLANTED))
 def test_a_planted_use_of_a_retired_word_is_counted(tmp_path: Path, name: str) -> None:
+    """Counted by `retired-words` until its step lands, and failed by `glossary-words` once it has."""
     root = tree(tmp_path)
     plant(root, "src/poolhouse/cards_x.py" if name == "card" else JOB_MODULE, PLANTED[name])
-    assert [d for d in found(root) if d.endswith(f"({name})")], found(root)
+    seen = [f.detail for f in (glossary_words if name in LANDED else retired_words).find(root)]
+    assert [d for d in seen if d.endswith(f"({name})")], seen
 
 
 @pytest.mark.parametrize("text", [

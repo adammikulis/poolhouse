@@ -1,4 +1,4 @@
-"""An agent's record as lines a terminal or a lead reads (``poolhouse-agent follow``). What an agent said is printed inside a fence, as data:
+"""An agent's record as lines a terminal or a lead reads (``poolhouse job follow``). What an agent said is printed inside a fence, as data:
 a line of the runner's begins with the time, and each line of a message or of output begins with ``|``."""
 
 from __future__ import annotations

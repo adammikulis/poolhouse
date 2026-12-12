@@ -119,7 +119,7 @@ Found by reading `docs/workspace.md`, `poolhouse.jobs` and the node's ops:
   device registers on this device's node; a message from another device shows its sender as `name@dN`.
 - **A local model** is started on the device it runs on, with `poolhouse-workspace agent start` there
   (docs/local-agent.md). Nothing starts one on another device from here.
-- **`poolhouse-jobs`** runs long commands on the device you are on only.
+- **`poolhouse job`** runs long commands on the device you are on only.
 
 Running tests on another device is `scripts/test TIER --on DEVICE` (docs/test-farm.md). A device in a secure pool takes tests from,
 and sends them to, the members a person vouched for, with nothing to turn on.

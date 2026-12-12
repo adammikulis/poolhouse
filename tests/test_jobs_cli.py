@@ -1,5 +1,5 @@
-"""``poolhouse-jobs``: what this machine has recorded, waiting on one, stopping one --
-against a real sleeping child, in ``tmp_path``, never ``~/.poolhouse``."""
+"""``poolhouse job status``, ``wait KIND`` and ``stop KIND``: what this machine has recorded of its long commands, waiting on one, stopping
+one -- against a real sleeping child, in the isolated state root, never ``~/.poolhouse``."""
 
 from __future__ import annotations
 
@@ -8,18 +8,21 @@ import sys
 
 import pytest
 
-from poolhouse import jobs
+from poolhouse import agent_tasks, jobs
 
 
-def test_status_lists_what_is_recorded_under_the_home_it_is_given(tmp_path, capsys):
-    assert jobs.main(["status", "--home", str(tmp_path)]) == 0
-    assert "no job is recorded" in capsys.readouterr().out
+def job(*words: str) -> int:
+    return agent_tasks.main(list(words))
+
+
+def test_status_lists_what_is_recorded(tmp_path, capsys):
+    assert job("status") == 0
+    assert "is recorded" in capsys.readouterr().out
 
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
-        jobs.record("ingest", pid=child.pid, argv=["notes.pdf", "--out", "store"],
-                    log="ingest.log", home=tmp_path)
-        assert jobs.main(["status", "--home", str(tmp_path)]) == 0
+        jobs.record("ingest", pid=child.pid, argv=["notes.pdf", "--out", "store"], log="ingest.log")
+        assert job("status") == 0
         said = capsys.readouterr().out
         assert f"ingest: running (pid {child.pid})" in said
         assert "notes.pdf --out store" in said and "ingest.log" in said
@@ -28,34 +31,34 @@ def test_status_lists_what_is_recorded_under_the_home_it_is_given(tmp_path, caps
         child.wait(timeout=10)
 
 
-def test_wait_blocks_on_the_named_kind_and_says_when_it_has_ended(tmp_path, capsys):
-    assert jobs.main(["wait", "bench", "--home", str(tmp_path)]) == 0
+def test_wait_blocks_on_the_named_kind_and_says_when_it_has_ended(capsys):
+    assert job("wait", "bench") == 0
     assert "no bench job is running" in capsys.readouterr().out
 
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.3)"])
-    jobs.record("bench", pid=child.pid, argv=["sweep"], log="b.log", home=tmp_path)
-    assert jobs.main(["wait", "bench", "--home", str(tmp_path)]) == 0
+    jobs.record("bench", pid=child.pid, argv=["sweep"], log="b.log")
+    assert job("wait", "bench") == 0
     assert f"the bench job (pid {child.pid}) has ended" in capsys.readouterr().out
     assert child.wait(timeout=10) == 0
 
 
-def test_stop_ends_the_named_kind_and_clears_its_record(tmp_path, capsys):
+def test_stop_ends_the_named_kind_and_clears_its_record(capsys):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    jobs.record("train", pid=child.pid, argv=["run"], log="t.log", home=tmp_path)
+    jobs.record("train", pid=child.pid, argv=["run"], log="t.log")
     try:
-        assert jobs.main(["stop", "train", "--home", str(tmp_path)]) == 0
+        assert job("stop", "train") == 0
         child.wait(timeout=10)
         assert f"stopped the train job (pid {child.pid})" in capsys.readouterr().out
-        assert not (tmp_path / "train.json").exists()
+        assert not (jobs.home_dir() / "train.json").exists()
     finally:
         if child.poll() is None:                # pragma: no cover - only on a hung child
             child.kill()
 
 
-def test_wait_and_stop_need_a_kind_and_an_unknown_word_is_refused(tmp_path, capsys):
-    assert jobs.main(["wait", "--home", str(tmp_path)]) == 2
-    assert "needs a KIND" in capsys.readouterr().err
-    assert jobs.main(["stop", "--home", str(tmp_path)]) == 2
-    assert "needs a KIND" in capsys.readouterr().err
+def test_wait_and_stop_need_a_name_and_a_status_of_nothing_known_is_refused(capsys):
     with pytest.raises(SystemExit):
-        jobs.main(["tail", "bench", "--home", str(tmp_path)])
+        job("wait")
+    with pytest.raises(SystemExit):
+        job("stop")
+    assert job("status", "nothing-of-the-kind") == 2
+    assert "no agent or job nothing-of-the-kind" in capsys.readouterr().err

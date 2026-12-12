@@ -274,7 +274,7 @@ read the calling process (Windows today, `docs/node.md`, "What is left"), nothin
 the fail-closed reading, whose cost is a quiet list where a person expected a buzz until the lineage work lands. The node records
 the ancestors by pid and start time today; it would also record each executable's name and path, and the whole chain above the
 terminal's leader (3.5; the Python `person_ancestry.HARNESS_NAMES` is the precedent). The table of agent harnesses is data (Claude
-Code, Codex, `poolhouse-agent`, `poolhouse-chat`, local-model launchers); an unknown harness that registers truthfully is an agent
+Code, Codex, `poolhouse job`, `poolhouse-chat`, local-model launchers); an unknown harness that registers truthfully is an agent
 by its own harness name.
 
 **A session started inside a lineage that already hosts a live agent session** (`claude -p "..."` run from an agent's shell, a
@@ -1344,7 +1344,7 @@ the figures in 10.6 are the same numbers.
 **Where the cost lands unevenly.** A harness with no reporter (4.4) reads as `T1`, so its outward standing uses that no statement
 covers hold or ask; a session with no sandbox (declined, or a harness the profile does not cover) is credited no evidence at all;
 a terminal nobody signed for costs a visit and a trust tap. Those are real costs on Codex, on local launchers and on a person who declines the
-dialog, until a reporter or a sandbox exists; slice S6 includes the `poolhouse-agent` adapter and checks Codex's hooks.
+dialog, until a reporter or a sandbox exists; slice S6 includes the `poolhouse job` adapter and checks Codex's hooks.
 
 ## 12. The attack-first pass on this design
 

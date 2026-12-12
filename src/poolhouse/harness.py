@@ -256,7 +256,7 @@ def parser(subparsers: Any = None) -> argparse.ArgumentParser:
     description = ("One agentic task through the Claude Agent SDK on a model this machine "
                    "serves, in the settings it scored best with; prints what it said and what it spent.")
     ap = (subparsers.add_parser("ask", help="run one foreground task", description=description)
-          if subparsers is not None else argparse.ArgumentParser(prog="poolhouse agent ask", description=description))
+          if subparsers is not None else argparse.ArgumentParser(prog="poolhouse job ask", description=description))
     ap.add_argument("prompt")
     ap.add_argument("--model", required=True)
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)

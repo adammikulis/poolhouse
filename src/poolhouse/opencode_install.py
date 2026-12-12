@@ -1,4 +1,4 @@
-"""The OpenCode binary a launch needs, at the one pinned release: ``poolhouse-opencode`` and ``poolhouse-agent`` take no install step.
+"""The OpenCode binary a launch needs, at the one pinned release: ``poolhouse-opencode`` and ``poolhouse job`` take no install step.
 
 A launch runs the copy this module keeps under the state root for the pinned tag (``tools/opencode/<VERSION>/bin/opencode``) and no other: an
 ``opencode`` on PATH never stands in for it, and a later pin names another folder, so it takes effect at the next launch. ripgrep, which OpenCode's

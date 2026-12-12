@@ -29,7 +29,7 @@ def build(node, monkeypatch) -> SimpleNamespace:
     kit.session = lambda who: node.session(who)
 
     def worker(name: str = "local-t", **fields) -> la.Agent:
-        made = kit.person.register(sessions.Native(MODEL, fields.get("harness", "poolhouse-agent"), la.native_id(kit.person.name, name)))
+        made = kit.person.register(sessions.Native(MODEL, fields.get("harness", "poolhouse"), la.native_id(kit.person.name, name)))
         agent = la.Agent(name=name, identity=made.name, board=node.board, **{"model": "m", "model_name": "m", **fields})
         la.save(base, agent)
         return agent

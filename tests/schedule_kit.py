@@ -13,7 +13,7 @@ from poolhouse.schedule import execute
 
 @pytest.fixture
 def agent_task_command(monkeypatch, tmp_path) -> Path:
-    """PLUMBING: stands for ``poolhouse-agent``. ``start`` names an agent task and ``stop``, taking a moment, writes the file
+    """PLUMBING: stands for ``poolhouse job``. ``start`` names an agent task and ``stop``, taking a moment, writes the file
     this returns, after which the agent task counts as done. No agent task is started and no model is asked for."""
     stopped = tmp_path / "agent-task-stopped"
 

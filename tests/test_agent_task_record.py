@@ -321,7 +321,7 @@ def posted(node, lead, name):
 def telling(lead_node, name="child-agent"):
     """A real node, the record of a run and a `Teller` that posts over the agent's own `Bridge`."""
     node, lead, _project = lead_node
-    child = node.member(name, harness="poolhouse-agent", parent=lead)
+    child = node.member(name, harness="poolhouse", parent=lead)
     a_run(child.name)
     bridge = lead_bridge.Bridge(node.session(child), lead.name, child.name)
     teller = agent_task_notices.Teller(child.name, lambda about, text: bridge.post("status", text, subject=f"agent notice: {about}"))
@@ -346,7 +346,7 @@ def test_the_lead_is_told_of_an_attempt_that_broke_off_a_restart_and_a_test_that
     assert [subject.removeprefix("agent notice: ") for subject, _text in told] == ["test setup", "attempt ended in error", "restart"], told
     texts = "\n".join(text for _subject, text in told)
     assert "No module named 'x'" in texts and "'pytest -q'" in texts and "after 53m 0s, 27 turn(s)" in texts and "429" in texts, texts
-    assert f"poolhouse-agent follow {name}" in texts and texts.count("[from agent ") == 3
+    assert f"poolhouse job follow {name}" in texts and texts.count("[from agent ") == 3
     assert len(of_kind(name, "notice")) == 3 and store.status(name)["notices"] == 3
 
 
@@ -408,7 +408,7 @@ def test_wait_returns_when_there_is_a_new_notice_and_the_run_goes_on(lead_node, 
     capsys.readouterr()
     assert agent_tasks.main(["wait", name]) == agent_tasks.TELLS
     shown = said(capsys)
-    assert looked and "1 new notice" in shown and "PLUMBING attempt 1" in shown and f"poolhouse-agent wait {name}" in shown
+    assert looked and "1 new notice" in shown and "PLUMBING attempt 1" in shown and f"poolhouse job wait {name}" in shown
 
 
 def test_the_runner_tells_the_lead_of_a_restart_while_the_run_goes_on_and_keeps_the_record_when_it_ends(lead_node, detached, monkeypatch):

@@ -86,7 +86,7 @@ def test_start_registers_a_session_under_its_starter_records_the_pid_and_a_secon
     try:
         assert got.name == "local-agent" and not got.already and got.identity == agent.identity
         joined = registered(kit, agent.identity)
-        assert joined.parent == kit.person.name and joined.harness == "poolhouse-agent" and not joined.retired
+        assert joined.parent == kit.person.name and joined.harness == "poolhouse" and not joined.retired
         token = kit.node.state / "client" / kit.node.board / f"{agent.identity}.token"
         assert private_path.problem(token) == ""
         assert kit.session(SimpleNamespace(token=credentials.load(kit.node.state, kit.node.board, agent.identity),
@@ -799,7 +799,7 @@ def test_saved_native_worker_cannot_lease_or_execute_even_when_paused_or_labeled
 
 
 def test_paused_own_chat_worker_keeps_tasks_queued_until_resume(kit):
-    agent = kit.worker("local-qwen", profile="chat", harness="poolhouse-agent")
+    agent = kit.worker("local-qwen", profile="chat", harness="poolhouse")
     cancel, acted, seen = threading.Event(), threading.Event(), []
     ls.pause(kit.base, agent.name, True)
     given = kit.session(kit.lead)

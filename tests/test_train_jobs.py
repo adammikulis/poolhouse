@@ -26,7 +26,7 @@ def _argv(tmp_path: Path) -> list[str]:
 
 def test_detach_records_the_run_as_this_machines_train_job(tmp_path, monkeypatch, capsys):
     """`detach` writes the pid, the argv and the log through `poolhouse.jobs` under the kind
-    `train`, and that record is what `wait`, `stop` and `poolhouse-jobs status` read."""
+    `train`, and that record is what `wait`, `stop` and `poolhouse job status` read."""
     monkeypatch.setenv("POOLHOUSE_TRAIN_HOME", str(tmp_path))
     started = {}
     popen = subprocess.Popen

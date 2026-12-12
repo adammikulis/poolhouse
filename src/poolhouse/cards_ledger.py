@@ -140,7 +140,7 @@ def graded(project: Path, card: str, name: str, grade: dict[str, Any], gone: Col
         if grade["verdict"] != "correct":
             return _rejected(card, entry, grade)
         if entry["state"] == "returned":
-            return f"card {card} was sent back, which no grade accepts: split it, correct it, or `poolhouse-agent cards retry {card}`"
+            return f"card {card} was sent back, which no grade accepts: split it, correct it, or `poolhouse job cards retry {card}`"
         grader, first = str(grade.get("grader") or ""), str(entry.get("accepted_by") or "")
         if entry["state"] == "accepted" and first and first not in gone:
             return "" if first == grader else f"card {card} is accepted by {first}, which lands it"

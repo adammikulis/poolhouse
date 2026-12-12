@@ -431,8 +431,8 @@ RECORDS_A_VERDICT = [
     f"true; /x/bin/poolhouse-workspace land-review fix/x {SHA}",
     f"poolhouse workspace land-review fix/x {SHA}",
     f"python3 -m poolhouse.workspace land-review fix/x {SHA}",
-    "poolhouse-agent grade quick-fix accept --critique right",
-    "poolhouse agent grade quick-fix accept --critique right",
+    "python3 -m poolhouse.agent_tasks grade quick-fix accept --critique right",
+    "poolhouse job grade quick-fix accept --critique right",
     "gh pr review 12 --approve",
     "gh pr review 12 --request-changes -b no",
     f"gh api -X POST repos/o/r/statuses/{SHA} -f state=success",
@@ -470,7 +470,7 @@ RECORDS_A_VERDICT = [
 RECORDS_NO_VERDICT = [
     "gh pr create --title t --body 'then lead-review runs'",
     "gh pr comment 1 --body 'ask (lead-review) next'",
-    "printf '%s\\n' 'x; poolhouse-agent grade is next'",
+    "printf '%s\\n' 'x; poolhouse job grade is next'",
     "gh pr comment 1 --body 'run `scripts/lead-review` next'",
     "gh api graphql -f query='mutation{addPullRequestReviewThreadReply(input:{}){clientMutationId}}'",
     "ruff check scripts/lead-review",
@@ -480,7 +480,7 @@ RECORDS_NO_VERDICT = [
     "git commit -m 'lead-review and land-review are named here'",
     "echo \"run scripts/lead-review when ready\"",
     "poolhouse-workspace inbox",
-    "poolhouse-agent record quick-fix",
+    "poolhouse job record quick-fix",
     "gh pr view 12",
     "gh pr review 12 --comment -b seen",
     "gh api repos/o/r/pulls/12/reviews",
@@ -556,7 +556,7 @@ def test_a_review_is_still_seen_when_the_shell_rules_cannot_be_loaded(monkeypatc
     import review_verdicts
 
     for command in (f"scripts/lead-review 12 {SHA} --verdict accept --note ok", "gh pr review 12 --approve",
-                    f"gh api repos/o/r/statuses/{SHA} -f state=success", "poolhouse-agent grade quick-fix accept"):
+                    f"gh api repos/o/r/statuses/{SHA} -f state=success", "poolhouse job grade quick-fix accept"):
         assert review_verdicts.records_a_verdict(command, None), command
     assert not review_verdicts.records_a_verdict("ls docs", None)
 

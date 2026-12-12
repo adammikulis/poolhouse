@@ -2,7 +2,7 @@
 
 Each check answers pass, fail, or skipped with the reason, and the app lists the answers. The processes here are real (the
 sentinels a test run must not signal, the broker and its claims, a real log file read back); the one thing no test can have is an
-installed model, so the round trip is run on the plumbing stand-in for `poolhouse-agent` that `schedule_kit` names, and its skip
+installed model, so the round trip is run on the plumbing stand-in for `poolhouse job` that `schedule_kit` names, and its skip
 paths are the real ones.
 """
 
@@ -166,7 +166,7 @@ def test_the_round_trip_is_skipped_with_its_reason_when_no_model_is_installed_or
 
 def test_the_round_trip_asks_the_smallest_installed_model_and_passes_when_its_agent_task_is_done(tmp_path, agent_task_command,
                                                                                                 monkeypatch):
-    """PLUMBING: the stand-in for `poolhouse-agent` starts nothing and asks no model (schedule_kit); the choice of model and the
+    """PLUMBING: the stand-in for `poolhouse job` starts nothing and asks no model (schedule_kit); the choice of model and the
     reading of the agent task's end are the real code."""
     monkeypatch.setattr(agent_task_record, "state_of", lambda _name: ("done", ""))
     run, step = an_agent_task_step(tmp_path, lambda: "")

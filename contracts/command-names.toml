@@ -17,7 +17,6 @@ current = [
   "poolhouse-claude",
   "poolhouse-codex",
   "poolhouse-opencode",
-  "poolhouse-agent",
   "poolhouse-chat",
   "poolhouse-security",
   "poolhouse-memory",
@@ -27,7 +26,6 @@ current = [
   "poolhouse-speech",
   "poolhouse-store",
   "poolhouse-graph",
-  "poolhouse-jobs",
   "poolhouse-audit",
   "poolhouse runtime",
   "poolhouse help",
@@ -40,16 +38,9 @@ current = [
   "poolhouse test",
   "poolhouse test-devices",
   "poolhouse schedule",
+  "poolhouse job",
 ]
 
-retired = ["poolhouse-delegate", "poolhouse-cluster"]
+retired = ["poolhouse-delegate", "poolhouse-cluster", "poolhouse-agent", "poolhouse-jobs"]
 
-[[retiring]]
-name = "poolhouse-agent"
-becomes = "poolhouse job"
-step = "J3"
-
-[[retiring]]
-name = "poolhouse-jobs"
-becomes = "poolhouse job"
-step = "J3"
+retiring = []

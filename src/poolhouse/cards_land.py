@@ -47,7 +47,7 @@ def note(name: str, reviewer: str) -> str:
     unless that is a `correct` and the last checked grade of all is one too: the accept the review records is the reviewer's own."""
     grades = [each for each in store.graded(name)["grades"] if each.get("kind") == "grade" and each.get("verified")]
     if not grades:
-        raise ValueError(f"{name} has no checked grade: `poolhouse-agent grade {name} correct --critique TEXT --check \"RUN => SAW\"`")
+        raise ValueError(f"{name} has no checked grade: `poolhouse job grade {name} correct --critique TEXT --check \"RUN => SAW\"`")
     last = grades[-1]
     own = next((each for each in reversed(grades) if each.get("grader") == reviewer), {})
     if last.get("verdict") != "correct" or own.get("verdict") != "correct":

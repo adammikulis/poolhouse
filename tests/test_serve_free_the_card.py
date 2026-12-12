@@ -288,7 +288,7 @@ def in_session(monkeypatch):
 
 def test_an_agents_down_frees_the_server_its_own_task_holds(  # noqa: PLR0913
         tmp_path, machine, of_the_broker, sleeper, agent, in_session, capsys):
-    """The agent started the server through `poolhouse-agent`: the lease is its task's, a process of its own that runs on, in a worktree
+    """The agent started the server through `poolhouse job`: the lease is its task's, a process of its own that runs on, in a worktree
     of its own, under another program's name, and the agent's `down` frees it."""
     of_the_broker(machine.broker)
     grant = lease_claimed(machine, weights(tmp_path), sleeper,

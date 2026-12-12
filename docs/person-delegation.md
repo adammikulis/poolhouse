@@ -90,7 +90,7 @@ through `PostToolUse` with matcher `AskUserQuestion`, which carries the structur
 same recorder stores a `PersonAnswer`. Verify both events' fields against the installed
 Claude Code before slice 1 depends on them.
 
-Other harnesses: Codex and local-model launchers (`poolhouse-agent`, `poolhouse-chat`) write the
+Other harnesses: Codex and local-model launchers (`poolhouse job`, `poolhouse-chat`) write the
 same `PersonStatement` rows from their own process when the human types, never from the model
 loop. A harness without such an event produces no statements; the action then needs the
 person's terminal. Nothing is fabricated from model output.

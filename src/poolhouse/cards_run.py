@@ -109,7 +109,7 @@ def rest(seconds: float, pid: int = 0) -> None:
 
 @dataclass(slots=True)
 class Host:
-    """What the runner asks of this computer, and how it starts and stops an agent (`poolhouse-agent`'s own command line)."""
+    """What the runner asks of this computer, and how it starts and stops an agent (`poolhouse job`'s own command line)."""
 
     start: Callable[[list[str]], int]
     status: Callable[[], dict[str, Any]] = broker_status
@@ -202,7 +202,7 @@ def _state(root: Path, card: cards.Card, entry: dict[str, Any], found: tuple[car
     now = card_digest(root, card)
     if release and release.get("cards", {}).get(card.id) != now and landed_as(root, card) != now:
         return "unreleased", ("added or changed since the release and not landed on the development branch as it stands; a reviewed pull request "
-                              "or `poolhouse-agent cards release` releases it")
+                              "or `poolhouse job cards release` releases it")
     if state == "returned" and entry.get("card") == now:
         return state, str(entry.get("why") or "")
     if row.paused and tier_number(row) not in release.get("tiers", ()):
@@ -265,19 +265,19 @@ def needs(root: Path, quote: Callable[[object], str] = _data) -> list[str]:
         name = str(each.entry.get("delegate") or "")
         landing = cards_ledger.landing(each.entry)
         if each.state == "running" and name and agent_task_record.state_of(name)[0] == "asking":
-            found.append(f"{each.card.id}: {name} asks its lead something (`poolhouse-agent follow {name}`); unanswered, it goes on or "
+            found.append(f"{each.card.id}: {name} asks its lead something (`poolhouse job follow {name}`); unanswered, it goes on or "
                          "reports when its wait is over")
         elif each.state == "accepted" and landing.get("state") == "failed":
-            found.append(f"{each.card.id}: pull request {landing.get('pr')} did not land: {landing.get('why')}. Correct it, then `poolhouse-agent "
-                         f"cards land {each.card.id}` again, or `poolhouse-agent cards retry {each.card.id}`")
+            found.append(f"{each.card.id}: pull request {landing.get('pr')} did not land: {landing.get('why')}. Correct it, then `poolhouse job "
+                         f"cards land {each.card.id}` again, or `poolhouse job cards retry {each.card.id}`")
         elif each.state == "accepted" and not landing:
-            found.append(f"{each.card.id}: accepted; `poolhouse-agent cards land {each.card.id}` opens, reviews and merges its pull request")
+            found.append(f"{each.card.id}: accepted; `poolhouse job cards land {each.card.id}` opens, reviews and merges its pull request")
         elif each.state == "review":
-            found.append(f"{each.card.id}: review branch {each.entry.get('branch')} at {each.entry.get('commit')}, read `poolhouse-agent result "
-                         f"{name}`, then `poolhouse-agent grade {name} correct|partly|wrong --critique TEXT --check \"RUN => SAW\" [--land]`; "
+            found.append(f"{each.card.id}: review branch {each.entry.get('branch')} at {each.entry.get('commit')}, read `poolhouse job result "
+                         f"{name}`, then `poolhouse job grade {name} correct|partly|wrong --critique TEXT --check \"RUN => SAW\" [--land]`; "
                          "--land then opens, reviews and merges its pull request")
         elif each.state == "returned":
-            found.append(f"{each.card.id}: sent back. Split it, correct it, or `poolhouse-agent cards retry {each.card.id}`. Why:\n"
+            found.append(f"{each.card.id}: sent back. Split it, correct it, or `poolhouse job cards retry {each.card.id}`. Why:\n"
                          f"{quote(each.why)}")
     return found
 

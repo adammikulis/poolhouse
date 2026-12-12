@@ -77,5 +77,5 @@ def test_agent_launch_claims_its_own_workers_model_and_leaves_the_launchers_alon
                            pick=localstart.localmodel.Pick(ref='qwen', name='qwen'), spawn=spawn)
     known = {a.name: a for a in team.person.agents()}
     child, parent = known[got.identity], known[team.lead.name]
-    assert (child.model, child.model_state, child.harness) == ('qwen', 'claimed', 'poolhouse-agent')
+    assert (child.model, child.model_state, child.harness) == ('qwen', 'claimed', 'poolhouse job')
     assert parent.model == 'claude-sonnet-5-5' and parent.harness == 'claude-code'
