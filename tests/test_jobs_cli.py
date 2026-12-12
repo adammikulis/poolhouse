@@ -8,11 +8,12 @@ import sys
 
 import pytest
 
-from poolhouse import agent_tasks, jobs
+from poolhouse import jobs
+from poolhouse.cli import main as poolhouse
 
 
 def job(*words: str) -> int:
-    return agent_tasks.main(list(words))
+    return poolhouse(["job", *words])
 
 
 def test_status_lists_what_is_recorded(tmp_path, capsys):

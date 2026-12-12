@@ -60,7 +60,7 @@ def test_a_name_that_is_declared_nowhere_does_not_resolve() -> None:
 
 def test_poolhouse_job_replaces_the_agent_and_jobs_commands() -> None:
     gone = [f"poolhouse-{word}" for word in ("agent", "jobs")]
-    assert "poolhouse job" in NAMES["current"] and resolve("poolhouse job") == "poolhouse.agent_tasks:main"
+    assert "poolhouse job" in NAMES["current"] and resolve("poolhouse job") == registry.ROUTED["job"]
     assert set(gone) <= set(NAMES["retired"])
     assert not set(gone) & set(NAMES["current"])
     assert not {row["name"] for row in NAMES["retiring"]} & set(gone)

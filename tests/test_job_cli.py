@@ -10,14 +10,16 @@ import time
 
 import pytest
 
-from poolhouse import agent_tasks, jobs
+from poolhouse import jobs
+from poolhouse.cli import main as poolhouse
 
 PY = sys.executable
 SLEEPS = "import time; time.sleep(60)"
 
 
 def job(*words: str) -> int:
-    return agent_tasks.main(list(words))
+    """`poolhouse job WORDS`, through the umbrella command."""
+    return poolhouse(["job", *words])
 
 
 def added(capsys, *words: str) -> str:
@@ -29,8 +31,11 @@ def added(capsys, *words: str) -> str:
     return found.group(0)
 
 
-def test_the_command_is_called_poolhouse_job_and_has_the_verbs_of_the_design():
-    help_ = agent_tasks.COMMANDS.parser().format_help()
+def test_the_command_is_called_poolhouse_job_and_has_the_verbs_of_the_design(capsys):
+    with pytest.raises(SystemExit) as left:
+        job("--help")
+    assert left.value.code == 0
+    help_ = capsys.readouterr().out
     assert "usage: poolhouse job" in help_
     for verb in ("ask", "add", "start", "status", "follow", "wait", "result", "stop", "list"):
         assert re.search(rf"\b{verb}\b", help_), verb

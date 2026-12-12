@@ -1,6 +1,6 @@
 """``poolhouse job``'s verbs on the jobs of the one store (`poolhouse.jobs`): ``add``, ``list``, and ``start``, ``status``, ``follow``,
 ``wait``, ``result`` and ``stop`` for a job named by its id or, until bench, ingest and train move onto the store, a long command named by
-its kind. The command itself is `poolhouse.agent_tasks.COMMANDS`, which also holds the verbs of a job of kind `agent` and sends a name that
+its kind. The command itself is the group of the agent module, which also holds the verbs of a job of kind `agent` and sends a name that
 is no agent's here.
 
 A started job runs under a watcher of its own, ``python -m poolhouse.job_cli ID``, which starts the argv in a process group of its own
