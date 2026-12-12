@@ -102,7 +102,7 @@ def test_a_command_that_starts_short_programs_one_after_the_other_is_not_ended(t
 def test_a_shell_loop_that_starts_short_programs_and_prints_nothing_is_not_ended(tmp_path):
     line = (f"end=$(( $(date +%s) + 10 )); while [ $(date +%s) -lt $end ]; do {PYTHON} -c 'sum(range(300000))'; done >/dev/null; echo looped")
     done, took = ran(tmp_path, 8, line)
-    assert (done.returncode, done.stdout.strip()) == (0, "looped") and took > 9.5, (done, took)
+    assert (done.returncode, done.stdout.strip()) == (0, "looped") and took > 9.0, (done, took)   # the loop ends when the whole second it counts to has come: 9 to 10 s after it began
 
 
 @pytest.mark.skipif(WINDOWS, reason="the loop is one of a POSIX shell")

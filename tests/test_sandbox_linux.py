@@ -65,7 +65,9 @@ class Host:
         self.accepted = {"named": 0, "other": 0, "wild": 0}
         self.named = self._listen("named", "127.0.0.1")
         self.other = self._listen("other", "127.0.0.1")
-        self.wild = self._listen("wild", "0.0.0.0")  # noqa: S104 - a listener on every address is what the probe must not reach
+        # a listener on every address is what the probe must not reach; a test may open one only where a person asked for the tests that listen on
+        # the network (`POOLHOUSE_LAN_TESTS`, the guard of tests/network_guard.py), and else a second one of the loopback stands in for it
+        self.wild = self._listen("wild", "0.0.0.0" if os.environ.get("POOLHOUSE_LAN_TESTS") == "1" else "127.0.0.1")  # noqa: S104
         self.path = str(tmp_path / "host.sock")
         self.abstract = f"poolhouse-test-{os.getpid()}"
         for address in (self.path, "\0" + self.abstract):

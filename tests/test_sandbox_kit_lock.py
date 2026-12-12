@@ -59,6 +59,7 @@ def holder():
     held.release()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="the lock of the Seatbelt log is at /private/tmp, a path of macOS")
 def test_the_lock_is_at_one_path_on_the_machine_whatever_the_temporary_directory_is(short_wait, holder, monkeypatch, tmp_path):
     assert sandbox_kit.LOCK_BASE.startswith("/private/tmp/")
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))

@@ -7,7 +7,9 @@ has written no byte and its tree has not worked (an agent's shell, a check).
 
 from __future__ import annotations
 
+import sys
 import time
+from pathlib import Path
 
 import psutil
 
@@ -22,6 +24,20 @@ a loop that polls starts every second) uses about two milliseconds in starting; 
 BUSY = 0.05
 """Processor seconds, per second between two looks, that count as work: five percent of one core, which a program that only waits does not use. A
 command that waits on a disk or a network below that for its whole limit (a clone, a big copy) is ended as one that makes no progress."""
+
+
+def _used(each: psutil.Process) -> float:
+    """The processor seconds ``each`` and the programs it waited for have used. Linux counts a process's own in clock ticks of ten milliseconds, sampled,
+    so a program that took eight milliseconds to start has used none or ten; its scheduler says to the nanosecond, and that is read where it is there."""
+    times = each.cpu_times()
+    own = times[0] + times[1]
+    if sys.platform.startswith("linux"):
+        try:
+            tasks = Path(f"/proc/{each.pid}/task")
+            own = max(own, sum(int((task / "schedstat").read_text().split()[0]) for task in tasks.iterdir()) / 1e9)
+        except (OSError, ValueError, IndexError):   # a thread that ended while they were read, or no scheduler statistics in this kernel
+            pass
+    return own + times[2] + times[3]
 
 
 class Tree:
@@ -51,7 +67,7 @@ class Tree:
         for each in tree:
             alive.add(each.pid)
             try:
-                key, used = (each.pid, each.create_time()), sum(each.cpu_times()[:4])
+                key, used = (each.pid, each.create_time()), _used(each)
             except (OSError, psutil.Error):   # one that ended while the others are walked
                 continue
             if key not in self._seen:
