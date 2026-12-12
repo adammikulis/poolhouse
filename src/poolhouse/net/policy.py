@@ -23,9 +23,10 @@ ALLOWED: tuple[str, ...] = (
     "huggingface.co", "*.huggingface.co", "hf.co", "*.hf.co",
     "github.com", "api.github.com", "objects.githubusercontent.com",
     "release-assets.githubusercontent.com", "raw.githubusercontent.com",
-    "codeload.github.com", "nominatim.openstreetmap.org",
+    "codeload.github.com", "nominatim.openstreetmap.org", "developer.apple.com",
 )
-"""Hosts that need no approval: the model hub, GitHub's release hosts and the geocoder. The
+"""Hosts that need no approval: the model hub, GitHub's release hosts, the geocoder and Apple's developer downloads (the pinned
+metal-cpp headers Strata builds against on a Mac). The
 host of ``$HF_ENDPOINT`` and those in ``$POOLHOUSE_NET_ALLOW_HOSTS`` count as listed too."""
 
 ANYWHERE: tuple[str, ...] = ("*",)
