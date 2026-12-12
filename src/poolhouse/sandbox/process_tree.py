@@ -16,15 +16,20 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import functools
 import logging
 import os
 import select
 import signal
+import sys
 import threading
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar
+
+import psutil
 
 __all__ = ["Ended", "Tree", "end", "flush", "follow", "member", "release", "usage"]
 
@@ -450,7 +455,92 @@ class _Follower:
                 queue.close()
 
 
-_FOLLOWER = _Follower()
+class _ProcFollower(_Follower):
+    """Linux: the system's process table instead of a kqueue. A tree is the process and every descendant listed when `follow` is called and
+    when `end` walks it, so a process that has left its parent (ended, reparented) before either is not seen; in a bubblewrap namespace there is
+    none, since the namespace's own first process takes every orphan and is itself a descendant. The tree is ended as on macOS: every member is
+    stopped, the children of those stopped are listed again until a pass finds none new, and then each is killed. A member is signalled only
+    while its pid and start time are the ones the tree noted, the start time being what the system's process table says."""
+
+    def _start(self) -> bool:
+        return True
+
+    def follow(self, root: int) -> Tree:
+        tree = Tree(root)
+        began = self._began(root)
+        tree.begin(root, began)
+        if began is None:
+            tree.ended(root)
+            tree.complete = False
+            return tree
+        work = [root]
+        while work:
+            children = self._children(work.pop())
+            if children is None:
+                tree.complete = False
+                continue
+            if children:
+                tree.forked()
+            for child in children:
+                when = self._began(child)
+                if when is not None and tree.add(child):
+                    tree.begin(child, when)
+                    work.append(child)
+        return tree
+
+    def usage(self, tree: Tree) -> list[tuple[int, int]]:
+        return []
+
+    def member(self, tree: Tree, pid: int) -> bool:
+        seen: set[int] = set()
+        while pid > 1 and pid not in seen:
+            if pid in tree and self._alive(pid, tree):
+                return True
+            seen.add(pid)
+            parent = self._stat(pid, 1)
+            if parent is None:
+                return False
+            pid = int(parent)
+        return False
+
+    @staticmethod
+    def _stat(pid: int, field: int) -> str | None:
+        """The ``field``th word after the state letter of ``/proc/PID/stat`` (0 is the state, 1 the parent, 19 the start in clock ticks since
+        boot), or None when the process is not there. The name is in parentheses and may hold spaces: the words are those after the last one."""
+        try:
+            text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        words = text.rpartition(")")[2].split()
+        return words[field] if len(words) > field else None
+
+    def _began(self, pid: int) -> float | None:
+        ticks = self._stat(pid, 19)
+        return None if ticks is None else round(_boot_epoch() + int(ticks) / os.sysconf("SC_CLK_TCK"), 3)
+
+    def _alive(self, pid: int, tree: Tree) -> bool | None:
+        began = self._began(pid)
+        if began is None or self._stat(pid, 0) in ("Z", "X"):
+            return False
+        noted = tree.began(pid)
+        return None if noted is None else noted == began
+
+    def _children(self, pid: int) -> list[int] | None:
+        try:
+            return [child.pid for child in psutil.Process(pid).children()]
+        except psutil.NoSuchProcess:
+            return []
+        except psutil.Error:
+            return None
+
+
+@functools.lru_cache(maxsize=1)
+def _boot_epoch() -> float:
+    """When this computer started, as the clock of this process reads it: fixed once, so that a start time read twice is the same number."""
+    return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+_FOLLOWER = _ProcFollower() if sys.platform.startswith("linux") else _Follower()
 
 
 def follow(root: int) -> Tree:

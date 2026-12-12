@@ -59,6 +59,7 @@ def start_harness(stage) -> tuple[subprocess.Popen, process_tree.Tree, int]:
     return process, tree, descendant
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="a plain process's descendants are followed from its first instruction with kqueue (macOS); a Linux box's end is its namespace")
 def test_a_setsid_descendant_is_ended_before_the_final_capture(project, tmp_path):
     session = begin(project, tmp_path, Sink())
     process, tree, descendant = start_harness(session.stage.physical)

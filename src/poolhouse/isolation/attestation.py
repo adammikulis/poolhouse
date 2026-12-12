@@ -13,6 +13,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
+
 from poolhouse.sandbox.confinement import seatbelt_state
 
 __all__ = ["Attestation", "attest"]
@@ -54,7 +56,19 @@ def _status(pid: int) -> dict[str, str]:
     return found
 
 
+def _inside(pid: int) -> int:
+    """The process of the namespace behind ``pid``. A bubblewrap supervisor, the process the launcher starts, lives in the launcher's own
+    namespaces and runs its command in the one child it makes for the new ones: that child is the process confined. Any other process is itself."""
+    try:
+        process = psutil.Process(pid)
+        children = process.children() if process.name() == "bwrap" else []
+    except psutil.Error:
+        return pid
+    return children[0].pid if len(children) == 1 else pid
+
+
 def _namespaces(pid: int) -> Attestation:
+    pid = _inside(pid)
     try:
         own = {name: str(Path(f"/proc/self/ns/{name}").readlink()) for name in NAMESPACES}
         theirs = {name: str(Path(f"/proc/{pid}/ns/{name}").readlink()) for name in NAMESPACES}
