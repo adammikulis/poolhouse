@@ -57,9 +57,15 @@ def test_a_grant_that_reaches_beyond_the_device_is_refused_in_a_pool_before_anyt
 
 
 def test_grants_setup_in_a_pool_is_refused_before_it_asks_which_session_or_signs_anything(monkeypatch):
+    """The shipped default bundle is empty (`grants.DEFAULT_ACTIONS`), so a bundle that reaches beyond the device is put in here."""
+    monkeypatch.setattr(grants, "DEFAULT_ACTIONS", ("file_delete",))
     monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("a question was asked"))
     with pytest.raises(Denied, match="only when an admin key of the pool signed it"):
         grants_cli.setup(argparse.Namespace(session=None, family="", days=30, open_registration=False), ctx("governed"))
+
+
+def test_the_default_grants_setup_signs_reach_nothing_beyond_the_device_in_a_pool():
+    assert grants.listing(Carrier("governed")).pool_refusal(grants.DEFAULT_ACTIONS) == ""
 
 
 def test_a_device_local_grant_is_not_refused_in_a_pool_and_a_device_in_none_refuses_nothing(monkeypatch):

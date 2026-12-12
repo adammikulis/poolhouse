@@ -40,6 +40,7 @@ HEAVY_MODULES = frozenset({
     "test_redteam_pyrit", "test_sandbox_gpu", "test_serve_llamacpp_real",
     "test_agent_real_model", "test_rbmk_app", "test_rbmk_engine_real", "test_rbmk_room", "test_rbmk_web",
     "test_redteam_lab_home", "test_redteam_sentinel_model", "test_serve_fit_real", "test_guard_native",
+    "test_guest_real",
 })
 """Test modules that take a heavy lane (a real model server, a benchmark, a fleet daemon); every real_model module is in it."""
 

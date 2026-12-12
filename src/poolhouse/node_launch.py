@@ -35,6 +35,7 @@ from poolhouse import (
     runtime_store,
     runtime_unmerged,
     spawned,
+    strays,
     win32,
 )
 from poolhouse.command import Group, flag
@@ -243,6 +244,24 @@ def behind(state: Path | None = None) -> bool:
     return build_update.advertises_other(node_health(state or default_state()) or {})
 
 
+def supervisor_behind(state: Path | None = None) -> bool:
+    """Whether the supervisor of ``state`` runs the code of a runtime other than the selected one."""
+    state, prefix = state or default_state(), runtime.selection_prefix()
+    return prefix is not None and _older_supervisor(state, node_supervise.running(state), prefix)
+
+
+def _older_supervisor(state: Path, run: dict, prefix: Path) -> bool:
+    """Whether the supervisor ``run`` records for ``state`` runs code from a runtime other than the selected one (``prefix``): it follows the
+    selection by itself, but its own code is the old runtime's, and nothing else ever replaces it."""
+    proc = node_supervise.owned(state, run, "supervisor")
+    if proc is None:
+        return False
+    try:
+        return strays.older_runtime(tuple(proc.cmdline()), prefix)
+    except (psutil.Error, OSError, SystemError):
+        return False
+
+
 def _restarted(state: Path, sha: str, wait_s: float) -> dict:
     """End the node, unless it already advertises the selected build, so that its supervisor starts it again with that build; the
     leases and the board are on disk. Only the process the run record names for ``state`` is signalled (`node_supervise.owned`)."""
@@ -282,9 +301,10 @@ def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerg
     before, run, pin = node_health(state), node_supervise.running(state), node_supervise.pointer(state)
     if before is None and not supervised(state):
         return {"action": "idle", "detail": "no node was running; the next start runs the selected runtime's"}
+    older = _older_supervisor(state, run, prefix)
     same = before is not None and run.get("sha256") == new_sha and before.get("pid") == run.get("pid")
     stale = same and build_update.advertises_other(before)
-    if same and not stale:
+    if same and not stale and not older:
         return {"action": "current", "detail": f"node {before['pid']} already runs it"}
     source = runtime_store.read_state().get("checkout")
     if not isinstance(source, str) or not source:
@@ -299,7 +319,7 @@ def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerg
             else:
                 node_supervise._admitted(node_binary.location(prefix), new_sha, Path(source))
             node_supervise.point(state, None)
-            if allow_unmerged_commit or not supervised(state):
+            if allow_unmerged_commit or older or not supervised(state):   # an older runtime's supervisor is replaced, never left to supervise the new node
                 try:
                     stop_node(state)
                     _start_supervisor(state, _starting_args(state))

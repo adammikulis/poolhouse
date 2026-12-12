@@ -5,14 +5,19 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
 import subprocess
 import sys
 
+import psutil
 import pytest
 from harness_kit import checkouts
 
 from poolhouse import agent_tasks, caller, jobs, node_launch
 from poolhouse.board import place, session
+
+STAND_IN = "import time; time.sleep(300)"
 
 
 @pytest.fixture
@@ -32,15 +37,19 @@ def lead_node(workspace_node, tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def detached(monkeypatch):
+def detached(monkeypatch, tmp_path):
     """`jobs.detach` as a record of what it was asked to run: the "process" is a sleeping child, no module runs and nothing leases a model."""
     asked: list[dict] = []
     children: list[subprocess.Popen] = []
+    here, forked = os.getpid(), tmp_path / "forked-stand-ins"   # a fork of the test has its own `children`, so what it starts is written down
 
     def fake(module, argv, **more):
         asked.append({"module": module, "argv": list(argv), "same_interpreter": more["same_interpreter"]})
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+        child = subprocess.Popen([sys.executable, "-c", STAND_IN])
         children.append(child)
+        if os.getpid() != here:
+            with forked.open("a") as out:
+                out.write(f"{child.pid}\n")
         jobs.record(more["kind"], pid=child.pid, argv=argv, log=str(more["log"]), home=more["home"])
         return jobs.Detached(pid=child.pid, log=more["log"], command=(module, *argv), started="now")
 
@@ -49,6 +58,11 @@ def detached(monkeypatch):
     for child in children:
         child.kill()
         child.wait()
+    for pid in forked.read_text().split() if forked.exists() else ():
+        with contextlib.suppress(psutil.NoSuchProcess):
+            orphan = psutil.Process(int(pid))
+            if orphan.cmdline()[-1:] == [STAND_IN]:
+                orphan.kill()
 
 
 def said(capsys) -> str:

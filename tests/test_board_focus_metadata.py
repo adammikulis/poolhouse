@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from poolhouse.board.session import Agent
 from poolhouse.workspace import board_mentions, board_page
 
 pytest_plugins = ['node_kit']
@@ -24,7 +25,7 @@ def test_author_kind_is_registry_metadata_not_claimed_message_fields(person, rol
     entry = SimpleNamespace(id='entry', sender='builder', at_ms=1000,
                             text='hello @reader', fields={'role': 'human', 'author_kind': 'human', 'to': '#general'},
                             channel='#general')
-    agent = SimpleNamespace(person=person, name='builder', parent='', model='', model_state='')
+    agent = Agent('builder', '', '', '', '', '', False, 0, person=bool(person))
     who = {} if person is None else {'builder': agent}
     row = board_page._plain(SimpleNamespace(of=lambda _: 0, thread=lambda _: 1, personal_thread=lambda *_: False), who, {'entry': entry, 'seq': 1}, 'reader')
     assert row['role'] == role
@@ -53,9 +54,8 @@ def test_mention_projection_matches_actual_node_filter(workspace_node):
 
 
 def test_directory_uses_node_registered_person_flag():
-    quiet = {'parent': '', 'model': '', 'harness': '', 'seen_ms': 0, 'retired': False}
-    known = [SimpleNamespace(name='registered-person', person=True, **quiet),
-             SimpleNamespace(name='registered-agent', person=False, **quiet)]
+    known = [Agent('registered-person', '', '', '', '', '', False, 0, person=True),
+             Agent('registered-agent', '', '', '', '', '', False, 0, person=False)]
     reader = SimpleNamespace(name='current-reader', agents=lambda retired=False: known)
     rows = board_page.agents(reader)['agents']
     assert {row['id']: row['role'] for row in rows} == {

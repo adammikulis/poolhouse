@@ -20,6 +20,11 @@ SKIP = {".git", ".venv", "venv", "node_modules", "target", "dist", "build", "__p
 NET_FACADES = {"src/poolhouse/net/policy.py", "src/poolhouse/net/pipeline.py", "src/poolhouse/net/__init__.py"}
 PASSES_ON = {"src/poolhouse/api/models.py", "src/poolhouse/hub/listing.py", "src/poolhouse/hub/transfer.py"}
 
+AS_AGENT = {"src/poolhouse/serve/drafthead.py", "src/poolhouse/serve/strata/fetch.py"}
+"""The server start's own fetches: a start is never a person's pull, so they say `AGENT` outright (the lowest trust, which
+refuses the unusual) and may say nothing else."""
+AGENT_TRUSTS = {"hub.AGENT", "admission.AGENT"}
+
 PULLS = {f"poolhouse.{where}.{name}" for where in ("hub", "hub.transfer", "hub.listing", "models", "api.models")
          for name in ("pull", "fetch", "snapshot", "base_folder")} | {"poolhouse.hub.hf_cache.fetch"}
 DOWNLOADS = {"poolhouse.net.get", "poolhouse.net.download", "poolhouse.net.download.download"}
@@ -136,7 +141,8 @@ def scan(source: str, path: str) -> list[str]:
         if target in POLICIES and not net_door and any(
                 wildcard_only(c) for a in (*node.args, *(k.value for k in node.keywords)) for c in ast.walk(a)):
             flag(node, "builds a Policy that lists every host")
-        if target in PULLS and (given := keyword(node, "trust")) and not (given == "trust" and path in PASSES_ON):
+        if target in PULLS and (given := keyword(node, "trust")) and not (
+                (given == "trust" and path in PASSES_ON) or (given in AGENT_TRUSTS and path in AS_AGENT)):
             flag(node, f"{target} says who asked with trust={given}")
         if target in DOWNLOADS and path not in NET_FACADES:
             given = keyword(node, "pipeline")
@@ -203,6 +209,20 @@ def test_a_pull_that_says_who_asked_is_flagged_whatever_the_owner_is_called():
 def test_a_trust_may_be_passed_on_only_by_the_functions_that_take_it_as_an_argument():
     code = "from poolhouse import hub\ndef f(trust):\n    hub.fetch('hf:a/b/c', trust=trust)\n"
     assert flagged(code, "src/poolhouse/serve/y.py") and flagged(code, "src/poolhouse/api/models.py") == []
+
+
+def test_a_server_start_may_say_agent_and_nothing_else_and_only_where_it_starts_one():
+    agent = "from poolhouse import hub\nhub.fetch('hf:a/b/c', trust=hub.AGENT)\n"
+    person = "from poolhouse import hub\nhub.fetch('hf:a/b/c', trust=hub.PERSON)\n"
+    passed = "from poolhouse import hub\ndef f(trust):\n    hub.fetch('hf:a/b/c', trust=trust)\n"
+    for path in sorted(AS_AGENT):
+        assert flagged(agent, path) == [], path
+        assert flagged(person, path), path
+        assert flagged(passed, path), path
+    assert flagged(agent, "src/poolhouse/serve/y.py")
+    staged = "from poolhouse.hub import admission, hf_cache\nhf_cache.fetch('a/b', trust=admission.AGENT)\n"
+    assert flagged(staged, "src/poolhouse/serve/strata/fetch.py") == []
+    assert flagged(staged, "src/poolhouse/serve/y.py")
 
 
 def test_the_allowing_pipeline_is_flagged_by_name_by_import_by_attribute_and_by_string():

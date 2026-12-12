@@ -151,6 +151,8 @@ NO_PROMPT = {
     "fleet/shard_split.py": "a pattern that keeps macOS-only code off other devices",
     "guard/shellcmds.py": "a list of commands the guard refuses",
     "keystore_guard.py": "tells macOS to fail an access that needs a dialog (SecKeychainSetUserInteractionAllowed)",
+    "protectedwrites.py": "the shell-command classifier of the guard: names the interpreters whose inline code it reads, starts nothing",
+    "sentinel/member_work.py": "patterns and command names the sentinel judges a member's work by, read as text and started never",
 }
 CALL = re.compile(r"""osascript|\[\s*["']security["']\s*,|(?<![-\w])security\s+(?:find|add|import|delete|unlock|list|cms|dump|authorizationdb)\b"""
                   r"""|authtrampoline|administrator privileges|AuthorizationExecute|AuthorizationCreate|SecKeychain|SecItem""")

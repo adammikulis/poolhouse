@@ -63,6 +63,6 @@ def test_private_folders_stay_with_their_owner_and_the_sessions_above_it(team):
     assert team.cli("scratch-new", "kids", who=kid).returncode == 3, "a spawned subagent has no scratch space"
     assert run(team, lead, "scratch-ls", "--for-agent", kid.name) == []
     assert run(team, lead, "scratch-ls", "--for-agent", lead.name)[0]["name"] == "mine"
-    ambiguous = team.cli("scratch-ls", "--for-agent", "claude-", who=lead)
+    ambiguous = team.cli("scratch-ls", "--for-agent", lead.name.split("-")[0] + "-", who=lead)  # the prefix every generated name starts with
     assert ambiguous.returncode == 3 and lead.name in ambiguous.stdout + ambiguous.stderr
     assert team.cli("scratch-ls", "--for-agent", "nobody-at-all", who=lead).returncode == 3

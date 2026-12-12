@@ -623,3 +623,24 @@ fn a_session_that_is_nothing_to_a_task_changes_none_of_it_and_its_maker_and_the_
         }
     }
 }
+
+#[test]
+fn the_parent_of_a_worker_a_task_was_allocated_to_changes_it_though_another_made_it() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let me = person_token(&mut n, "demo", "the-person");
+    let task = id_of(make(&mut n, &me, json!({"source_key": "given"})));
+    assign(&mut n, &t, &task);
+    for (method, extra) in [
+        ("task_scope", json!({"scope": {"state": "reserved"}})),
+        ("task_record", json!({"kind": "allocation", "rid": "r", "record": {}})),
+    ] {
+        let mut asked = extra.clone();
+        asked["task"] = json!(task);
+        let reply = req(&mut n, method, "demo", &t.lead.1, asked.clone());
+        assert!(reply["error"].is_null(), "{method}: the worker's parent is refused for a task it allocated: {reply}");
+        let stranger = req(&mut n, method, "demo", &t.other.1, asked);
+        assert_eq!(code(&stranger), "denied", "{method}: {stranger}");
+    }
+}

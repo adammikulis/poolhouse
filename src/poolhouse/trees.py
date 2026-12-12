@@ -3,12 +3,14 @@
 A work tree is never removed automatically. ``close`` removes one tree on a decision and ``sweep``
 removes the landed trees nobody has touched for ``MIN_AGE_S`` and no process is working in; a new tree, and a tree
 a live agent or claim owns, waits for ``NEW_MIN_AGE_S``. A tree its agent finished (``finish``) goes at once when it is
-landed, the harness's lock on it with it, and the processes its tests left are stopped first. A branch development holds
-(``branches.development_holds``) is deleted with its tree.
+landed, the harness's lock on it with it, and the processes its tests left are stopped first; in a tree that holds work or that
+anything else works in or runs from, no process is signalled. A branch development holds (``branches.development_holds``) is
+deleted with its tree.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -20,7 +22,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import branches, gitstate, leftovers
+from poolhouse import branches, gitstate, leftovers, procscan
 from poolhouse.gitstate import Unsaved, git
 
 WORKERS = 8
@@ -308,6 +310,15 @@ def occupied(path: Path, directories: list[str | None]) -> bool:
     return any(d is None or d == str(path) or d.startswith(str(path) + "/") for d in directories)
 
 
+def in_use(path: Path, directories: list[str | None]) -> bool:
+    """Whether anything but the tree's leftovers works in it (``directories``, the working directory of every process) or runs from it."""
+    left, rest = leftovers.found(path), list(directories)
+    for process in left:
+        with contextlib.suppress(*procscan.UNREADABLE, ValueError):
+            rest.remove(process.cwd())
+    return occupied(path, rest) or bool(leftovers.running_from(path, apart={process.pid for process in left}))
+
+
 def _rested(row: dict, now: float, minimum: float, held: bool, marked: float | None) -> bool:
     """Whether a landed or new tree has waited long enough: an owned one a day untouched; a finished landed one not at
     all, a finished new one ``minimum`` since it was finished; any other ``minimum`` untouched, a day when it is new."""
@@ -322,25 +333,25 @@ def sweep(root: Path | str, now: float, working: Callable[[], list[str | None]],
     that could not be closed, or are finished and stayed.
 
     ``working`` lists the working directory of every running process; ``owned`` names the paths, directory names and
-    branches a live agent or claim holds (the directory name of a finished tree does not count). The processes the tests
-    of a finished tree left are stopped whatever its state. Locked trees, but for a finished tree's harness lock, and
-    trees a process is working in are left alone.
+    branches a live agent or claim holds (the directory name of a finished tree does not count). A tree that holds work, a
+    locked tree (but for a finished tree's harness lock) and a tree anything but its tests' leftovers works in or runs from
+    are left alone, and no process of theirs is signalled.
     """
     closed, stayed = [], []
     done = finished(root)
     for row in rows(root, now):
         path, marked = Path(row["path"]), done.get(row["path"])
-        if marked is not None:
-            leftovers.stop(path)    # whatever the tree holds: the run that started them is over
         if not (row["landed"] or row["new"]) or (row["locked"] and not (marked is not None and row["harness"])):
             continue
         try:
             names = {row["path"], row["branch"]} | (set() if marked is not None else {path.name})
             if not _rested(row, now, minimum, bool(names & owned()), None if marked is None else marked[0]):
                 continue
-            if marked is None:
+            busy = in_use(path, working())
+            if not busy:
                 leftovers.stop(path)
-            if occupied(path, working()):
+                busy = occupied(path, working())
+            if busy:
                 if marked is not None:
                     stayed.append((row["path"], "a process is still working in it"))
                 continue
