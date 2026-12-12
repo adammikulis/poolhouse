@@ -178,7 +178,7 @@ def grades(words: list[str]) -> bool:
     """Whether ``words`` run the agent program's `grade`."""
     for i, word in enumerate(words):
         agent = name(word) in ("poolhouse-agent", "poolhouse.agent_tasks") or (
-            word == "agent" and i > 0 and name(words[i - 1]) == "poolhouse")
+            word in ("agent", "job") and i > 0 and name(words[i - 1]) == "poolhouse")
         if agent and [a for a in words[i + 1:] if not a.startswith("-")][:1] == ["grade"]:
             return True
     return False
