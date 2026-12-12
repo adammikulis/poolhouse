@@ -9,7 +9,6 @@ import os
 import secrets
 import shutil
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -20,8 +19,7 @@ from pathlib import Path
 import testreuse_store as storage
 import testscope
 
-from poolhouse import files, lock
-from poolhouse.platform import process_group_kwargs
+from poolhouse import files, jobs as runner, lock
 
 KEEP_S = 3 * 86400.0
 POLL_S = 0.4
@@ -231,10 +229,8 @@ class Jobs:
             self.write(job, "status.json", {"state": "queued", "at": time.time()})
             if follower:
                 self.write(job, "followers.json", [follower])
-        log = (self.path(job) / "log").open("ab")
-        child = subprocess.Popen([sys.executable, str(script), "_job", job, *self.passthrough(extra)], cwd=root,
-                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                 **process_group_kwargs(), env={**os.environ, "DEV_TEST_JOB": job})
+        child = runner.launch([sys.executable, str(script), "_job", job, *self.passthrough(extra)], log=self.path(job) / "log",
+                              cwd=str(root), env={**os.environ, "DEV_TEST_JOB": job})
         with self.locked():
             current = self.read(job)
             if not current.get("pid"):

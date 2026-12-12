@@ -102,7 +102,7 @@ def test_uncertain_or_reused_process_records_are_never_replayed_or_signalled(tmp
         document.pop('version')
         path.write_text(json.dumps(document))
     runner.shutdown()
-    monkeypatch.setattr('poolhouse.fleet.jobs.stop_pid', lambda pid: pytest.fail('signalled unrelated process'))
+    monkeypatch.setattr('poolhouse.jobs.stop_group', lambda *args, **kwargs: pytest.fail('signalled unrelated process'))
     restored = JobRunner(tmp_path / 'runner')
     try:
         assert restored.jobs[job.id].state == 'interrupted'
@@ -294,7 +294,7 @@ def test_inaccessible_process_identity_holds_capacity_without_signalling(tmp_pat
     runner.shutdown()
     monkeypatch.setattr(job_records, 'ownership', lambda job: None)
     monkeypatch.setattr('poolhouse.fleet.jobs.ownership', lambda job: None)
-    monkeypatch.setattr('poolhouse.fleet.jobs.stop_pid', lambda pid: pytest.fail('signalled inaccessible process'))
+    monkeypatch.setattr('poolhouse.jobs.stop_group', lambda *args, **kwargs: pytest.fail('signalled inaccessible process'))
     restored = JobRunner(tmp_path / 'runner')
     try:
         assert restored.jobs[job.id].state == 'interrupted'

@@ -14,10 +14,9 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from poolhouse import maintenance
+from poolhouse import jobs as runner, maintenance
 from poolhouse.credentials import child_environment
 from poolhouse.log import say
-from poolhouse.platform import process_group_kwargs, stop_gently, stop_pid
 from poolhouse.studio_launch import FD_ENV, LaunchInterrupted
 
 from . import job_exit
@@ -253,7 +252,7 @@ class JobRunner:
             self._uncertain.discard(job.id)
         if stopped and owns(job):
             with contextlib.suppress(OSError):
-                stop_pid(job.pid)
+                runner.stop_group(job.pid)
         self.record(job)
         return job
 
@@ -324,22 +323,18 @@ class JobRunner:
                 self.record(job)
             if adopted and job.state == "running" and job.pid and owns(job):
                 # By pid, never by name: the bench turns the signal into an exit that
-                # takes its served model down, and nobody else's server with it. There
-                # is no Popen to hand `stop_gently`, so `stop_pid` does the same by pid.
+                # takes its served model down, and nobody else's server with it. It is
+                # asked first and given the grace, and its process group ends with it.
                 with contextlib.suppress(OSError):
-                    stop_pid(job.pid)
+                    runner.stop_group(job.pid, grace_s=grace_s)
                 job.state = "stopped"
                 job.finished_at = time.time()
                 self.record(job)
             return job
-        # SIGTERM, or on Windows a CTRL_BREAK_EVENT aimed at the job's own process group
-        # -- the one thing there a checkpointing loop can catch (as SIGBREAK).
-        stop_gently(proc)
-        deadline = time.time() + grace_s
-        while time.time() < deadline and proc.poll() is None:
-            time.sleep(0.25)
-        if proc.poll() is None:
-            proc.kill()
+        # The job's process group ends as one unit: its leader is asked first (SIGTERM, or on Windows
+        # a CTRL_BREAK_EVENT aimed at the group, the one thing there a checkpointing loop can catch),
+        # then everything still in the group is killed.
+        runner.stop_group(proc, grace_s=grace_s)
         job.state = "stopped"
         self.record(job)
         return job
@@ -478,9 +473,8 @@ class JobRunner:
                     argv, env = start.wrap(job.argv), start.env
                 except RuntimeError as exc:   # no box can be made here now
                     raise LaunchInterrupted(f"another device's job starts only in its box: {exc}") from None
-            popen = partial(subprocess.Popen, job_exit.command(self.job_dir(job.id), argv, setup=proof.setup() if proof else ''),
-                            cwd=job.cwd or None, env=env, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
-                            **process_group_kwargs(), **({'pass_fds': proof.descriptors} if proof else {}))
+            popen = partial(runner.launch, job_exit.command(self.job_dir(job.id), argv, setup=proof.setup() if proof else ''),
+                            log=fh, env=env, cwd=job.cwd or None, **({'pass_fds': proof.descriptors} if proof else {}))
             if start is None:
                 proc = popen()
             else:
@@ -499,7 +493,7 @@ class JobRunner:
                         self._studio_workers[job.id] = value
                 proof.admit(proc, lambda: self._current_studio_context(job), register)
             except (OSError, ValueError) as exc:
-                stop_gently(proc)
+                runner.stop_group(proc)
                 raise LaunchInterrupted('Studio worker launch admission interrupted') from exc
             finally:
                 proof.close()
@@ -518,8 +512,7 @@ class JobRunner:
             if self.environment is not None and managed:
                 provide(self.environment, ["core"], self.environment.require_current_runtime)
             with log.open("ab") as fh:
-                # Its own process group (a session on POSIX, CREATE_NEW_PROCESS_GROUP on
-                # Windows), so a stop reaches this job and nothing beside it.
+                # Started by `runner.launch`: its own process group, so a stop reaches this job and nothing beside it.
                 proc = self._launch(job, fh, env)
                 if proc is None:
                     return

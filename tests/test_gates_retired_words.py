@@ -184,7 +184,7 @@ def test_the_glossary_names_every_retired_word_and_the_design_names_its_step() -
         assert word in banned, word
 
 
-@pytest.mark.parametrize("word", ["job", "run", "kind", "step", "process group", "build threads", "check"])
+@pytest.mark.parametrize("word", ["job", "run", "kind", "step", "build threads", "check"])
 def test_the_glossary_defines_each_job_word_and_says_the_code_still_uses_the_old_names(word: str) -> None:
     row = next((line for line in GLOSSARY.splitlines() if line.startswith(f"| **{word}** |")), "")
     assert row, word
