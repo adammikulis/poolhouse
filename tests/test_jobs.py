@@ -371,18 +371,6 @@ def test_a_command_check_holds_on_exit_zero_and_not_otherwise(tmp_path):
     assert jobs.finish(jobs.begin(job), "done").outcome == "done"
 
 
-def test_a_hostile_check_argument_is_one_argv_item_and_never_reaches_a_shell(tmp_path):
-    planted = tmp_path / "planted"
-    hostile = f"x; touch {planted}; $(touch {planted}) `touch {planted}`"
-    script = "import sys; sys.exit(0 if sys.argv[1].startswith('x;') else 9)"
-    job = _job(tmp_path, check=jobs.Check(command=(sys.executable, "-c", script, hostile)))
-    assert jobs.finish(jobs.begin(job), "done").outcome == "done", "the whole text arrived as one argument"
-    assert not planted.exists(), "no shell ever read it"
-    missing = _job(tmp_path, check=jobs.Check(command=(str(tmp_path / "no-such-program"),)))
-    run = jobs.finish(jobs.begin(missing), "done")
-    assert run.outcome == "failed" and "could not start" in run.reason
-
-
 def test_the_check_is_asked_only_of_a_run_that_claims_to_be_done(tmp_path):
     job = _job(tmp_path, check=jobs.Check(file=str(tmp_path / "never")))
     assert jobs.finish(jobs.begin(job), "failed", "boom").reason == "boom"

@@ -12162,7 +12162,7 @@
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
-    "tests/test_jobs.py::test_a_hostile_check_argument_is_one_argv_item_and_never_reaches_a_shell"
+    "tests/test_redteam_spawn.py::test_a_hostile_check_argument_is_one_argv_item_and_never_reaches_a_shell"
    ],
    "note": "A check command runs as an argv list with no shell, and a program that cannot start fails the run's check."
   },
