@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
+import pytest
 from native_cargo import ACCOUNT, communicate, testnode
 
 from poolhouse.platform import start_process
@@ -14,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_native_picker_and_app_capabilities(tmp_path):
+    if sys.platform != 'darwin':
+        pytest.skip('native desktop tests run on macOS')
     temporary = tmp_path / 'temporary'
     temporary.mkdir()
     isolated = tmp_path / 'home'

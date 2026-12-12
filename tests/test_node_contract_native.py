@@ -24,8 +24,7 @@ def test_rust_consumer_can_use_public_contract_but_not_private_data(target, nati
     from native_cargo import RUN_S, testnode, testunits
 
     node = native_targets_built
-    dependencies = node.target / "debug/deps"
-    # Dep-info paths are workspace-relative; Cargo's receipt identifies the exact library.
+    # Cargo's receipt identifies the exact library and where each dependency was built (a newer cargo builds each in a folder of its own).
     output = node.build_output(testunits.build_argv(testnode.tool("cargo"), [target]),
                                node.staged, node.environment)
     artifacts = [json.loads(line) for line in output.splitlines()]
@@ -34,10 +33,12 @@ def test_rust_consumer_can_use_public_contract_but_not_private_data(target, nati
                  for filename in row.get("filenames", []) if filename.endswith(".rlib")]
     assert len(libraries) == 1, libraries
     library = libraries[0]
+    built = sorted({str(Path(filename).parent) for row in artifacts if row.get("reason") == "compiler-artifact"
+                    for filename in row.get("filenames", [])})
     source = tmp_path / "consumer.rs"
     command = [testnode.tool("rustc"), "--edition=2021", "--crate-type=lib", "--emit=metadata",
                "--error-format=json", "--out-dir", str(tmp_path), "--extern", f"poolhouse_node={library}",
-               "-L", f"dependency={dependencies}", str(source)]
+               *(argument for folder in built for argument in ("-L", f"dependency={folder}")), str(source)]
     source.write_text("pub fn accepts(_: poolhouse_node::contract::DeviceId) {}\n")
     code, _, errors = node.launch(command, tmp_path, node.environment, time.monotonic() + RUN_S)
     assert code == 0, errors

@@ -353,6 +353,8 @@ def test_pdfium_and_the_licences_of_the_binary_it_ships_are_permissive():
     assert "Redistribution and use in source and binary forms" in dist.locate_file(licences["pdfium.txt"]).read_text()
     for name, f in licences.items():
         text = dist.locate_file(f).read_text(errors="replace")
+        if "GCC RUNTIME LIBRARY EXCEPTION" in text.upper():
+            continue   # the Linux wheel's libgcc/libstdc++: GPL-3 text (which names the Affero licence in its section 13) plus the exception that lets a program using the runtime go out under any terms
         for banned in ("GNU AFFERO", "GNU LESSER", "GNU LIBRARY"):
             assert banned not in text.upper(), f"{name} carries {banned}"
 
