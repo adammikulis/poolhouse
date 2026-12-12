@@ -29,6 +29,8 @@ import testscope  # noqa: E402
 
 TIMED_OUT = 5
 """The exit status of a run that did not end within its deadline (4 is a refusal, as for ``scripts/test``)."""
+NAME = "agent-suite"
+"""What each line this script prints starts with."""
 SHOWN = 4000
 """The characters of a going run's output that are printed each time it is asked after."""
 
@@ -46,9 +48,9 @@ def check(stage: Path, words: list[str], deadline: float | None = None) -> int:
         while not result["digest"]:   # still going: ask by the id the launcher gave, as a delegate does
             tail = Path(result["log"]).read_text(encoding="utf-8", errors="replace")[-SHOWN:]
             if limit is not None and time.monotonic() >= limit:
-                print(f"agent-task-suite: the run {runs.went[-1]} did not end within {deadline:g} minutes; it is ended. Its output ends:\n{tail}", flush=True)
+                print(f"{NAME}: the run {runs.went[-1]} did not end within {deadline:g} minutes; it is ended. Its output ends:\n{tail}", flush=True)
                 return TIMED_OUT
-            print(f"agent-task-suite: still running; asking for {runs.went[-1]}. Its output ends:\n{tail}", flush=True)
+            print(f"{NAME}: still running; asking for {runs.went[-1]}. Its output ends:\n{tail}", flush=True)
             result = runs([test_run.ENTRY, "wait", runs.went[-1]])
         print(Path(result["log"]).read_text(encoding="utf-8", errors="replace"), flush=True)
         return int(result["exit"])
@@ -63,10 +65,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("files", nargs="*", help="test files; none is the whole suite")
     args = parser.parse_args(argv)
     if refusal := testscope.tier_refusal("all", args.files, ROOT):
-        print(f"agent-task-suite: {refusal}", file=sys.stderr)
+        print(f"{NAME}: {refusal}", file=sys.stderr)
         return 4
     if sys.platform != "darwin":
-        print("agent-task-suite: an agent's runs are fenced on macOS only, so there is nothing to show here", file=sys.stderr)
+        print(f"{NAME}: an agent's runs are fenced on macOS only, so there is nothing to show here", file=sys.stderr)
         return 4
     with tempfile.TemporaryDirectory(prefix="poolhouse-agent-suite-") as made:
         stage = Path(made) / "stage"
