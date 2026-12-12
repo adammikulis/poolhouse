@@ -1,29 +1,32 @@
-"""Starting a command that outlives the terminal, and the record it leaves.
+"""The one job record, its runs and its check; and starting a command that outlives the terminal.
 
-`detach` re-runs a module in a session of its own with its output in a log and writes the
-record; `status`, `wait` and `stop` read it back. One JSON file per *kind* of long command -- ``bench``, ``ingest``, ``train`` -- holding the
-pid, the argv, the log and when it started, so ``wait`` and ``stop`` never need a
-hand-written ``pgrep`` loop and a command that chains after another is always
-``wait && next``. ``poolhouse-jobs status`` prints every kind under one home at once.
+A `Job` is one unit of work told apart from every other only by its ``kind`` (docs/design-job-rename.md), stored at
+``<home>/<id>/job.json``. Each execution is a `Run` at ``<home>/<id>/runs/<n>.json`` that ends `done`, `failed` or `stopped`;
+a run that says `done` while the job's `Check` does not hold ends `failed`. A retry, a resume and a review round are new runs
+of the same job (`begin`). Until bench, ingest and train move onto the store (J4), `detach` re-runs a module in a session
+of its own, its output in a log, and writes a per-kind pid file (``<kind>.json``) that `status`, `wait` and `stop` read back,
+so a command that chains after another is always ``wait && next``.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import secrets
 import signal
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from poolhouse import disclaim, runtime, sentinel, win32
 from poolhouse.command import Group, flag
+from poolhouse.files import read_json, versioned, write_json
 from poolhouse.home import expand, home, state
-from poolhouse.lock import Busy
+from poolhouse.lock import Busy, only_one
 from poolhouse.log import say, warn
 from poolhouse.paths import source_checkout
 
@@ -36,16 +39,28 @@ STOP_WAIT = 60.0
 """How long `stop` waits for the pid to end before saying it is still going."""
 
 __all__ = [
+    "OUTCOMES",
     "STOP_WAIT",
+    "Check",
     "Detached",
     "Job",
+    "KindRecord",
+    "Run",
     "alive",
+    "begin",
     "detach",
     "ended",
+    "finish",
     "home_dir",
+    "latest",
+    "listed",
+    "load",
     "main",
     "record",
     "recorded",
+    "runs",
+    "save",
+    "standing",
     "start",
     "status",
     "stop",
@@ -54,8 +69,9 @@ __all__ = [
 
 
 @dataclass(frozen=True, slots=True)
-class Job:
-    """One long command's record: what it was, its pid, argv, log, when it started."""
+class KindRecord:
+    """The pid file one kind of long command keeps (``<kind>.json``): its pid, argv, log and start. Bench, ingest and train
+    still write it; J4 moves them onto `Job` and `Run` and deletes this class with the functions that read it."""
 
     kind: str
     pid: int
@@ -126,7 +142,7 @@ def alive(kind: str, *, home: Path | None = None) -> int:
 
 
 def record(kind: str, *, pid: int, argv: Sequence[str] = (), log: str = "", started: str = "",
-          home: Path | None = None, refuse_if_alive: bool = True) -> Job:
+          home: Path | None = None, refuse_if_alive: bool = True) -> KindRecord:
     """Write ``kind``'s record for a command already started (``pid``): what it was called
     with and where its log is.
 
@@ -141,10 +157,232 @@ def record(kind: str, *, pid: int, argv: Sequence[str] = (), log: str = "", star
         if running:
             raise Busy(f"a {kind} job (pid {running}) is already running")
     home.mkdir(parents=True, exist_ok=True)
-    job = Job(kind=kind, pid=int(pid), argv=tuple(str(a) for a in argv), log=str(log),
-              started=started or time.strftime("%FT%T"), home=home)
-    _path(kind, home).write_text(json.dumps(job.as_dict(), indent=1), encoding="utf-8")
+    written = KindRecord(kind=kind, pid=int(pid), argv=tuple(str(a) for a in argv), log=str(log),
+                         started=started or time.strftime("%FT%T"), home=home)
+    _path(kind, home).write_text(json.dumps(written.as_dict(), indent=1), encoding="utf-8")
+    return written
+
+
+VERSION = 1
+"""The shape of `job.json` and of each run's file."""
+
+OUTCOMES = ("done", "failed", "stopped")
+"""How a run ends. A retry, a review round and a resume are each a new run, never a state of the job."""
+
+CHECK_WALL = 600.0
+"""How long a check command may run before it counts as not holding."""
+
+
+@dataclass(frozen=True, slots=True)
+class Check:
+    """What must hold for a run to be `done`: a command that exits 0 or a file that exists (a test is a command)."""
+
+    command: tuple[str, ...] = ()
+    file: str = ""
+
+    def __post_init__(self) -> None:
+        if bool(self.command) == bool(self.file):
+            raise ValueError("a check is either a command or a file, and only one of them")
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"command": list(self.command)} if self.command else {"file": self.file}
+
+    @classmethod
+    def read(cls, found: Any) -> Check | None:
+        if not isinstance(found, dict) or not (found.get("command") or found.get("file")):
+            return None
+        return cls(command=tuple(str(a) for a in found.get("command") or ()), file=str(found.get("file") or ""))
+
+    def holds(self) -> tuple[bool, str]:
+        """Whether it holds now, and when it does not, why."""
+        if not self.command:
+            exists = Path(self.file).exists()
+            return exists, "" if exists else f"{self.file} does not exist"
+        shown = " ".join(self.command)
+        try:
+            done = subprocess.run(list(self.command), stdin=subprocess.DEVNULL, capture_output=True, timeout=CHECK_WALL,
+                                  env=sentinel.default().scrub_env(dict(os.environ)), check=False)
+        except subprocess.TimeoutExpired:
+            return False, f"`{shown}` did not end within {CHECK_WALL:.0f}s"
+        except OSError as exc:
+            return False, f"`{shown}` could not start: {exc}"
+        return done.returncode == 0, "" if done.returncode == 0 else f"`{shown}` exit {done.returncode}"
+
+
+def _new_id() -> str:
+    return "job-" + secrets.token_hex(5)
+
+
+def _now() -> str:
+    return time.strftime("%FT%T")
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    """The one record of a unit of work: told apart from every other only by its ``kind``. It lives at
+    ``<home>/<id>/job.json`` and its runs at ``<home>/<id>/runs/<n>.json``; a retry, a resume and a review round are runs of the
+    same job. ``requester`` and ``claimant`` are set while it is posted to a board; ``steps`` are for jobs of kind `sequence`."""
+
+    kind: str
+    argv: tuple[str, ...] = ()
+    steps: tuple[tuple[str, ...], ...] = ()
+    device: str = ""
+    schedule: str = ""
+    check: Check | None = None
+    requester: str = ""
+    claimant: str = ""
+    id: str = field(default_factory=_new_id)
+    created: str = field(default_factory=_now)
+    home: Path = field(default_factory=home_dir)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "kind": self.kind, "argv": list(self.argv), "steps": [list(s) for s in self.steps],
+                "device": self.device, "schedule": self.schedule, "check": self.check.as_dict() if self.check else None,
+                "requester": self.requester, "claimant": self.claimant, "created": self.created}
+
+    @classmethod
+    def read(cls, found: dict[str, Any], home: Path) -> Job:
+        return cls(kind=str(found["kind"]), argv=tuple(str(a) for a in found.get("argv") or ()),
+                   steps=tuple(tuple(str(a) for a in s) for s in found.get("steps") or ()),
+                   device=str(found.get("device") or ""), schedule=str(found.get("schedule") or ""),
+                   check=Check.read(found.get("check")), requester=str(found.get("requester") or ""),
+                   claimant=str(found.get("claimant") or ""), id=str(found["id"]), created=str(found.get("created") or ""),
+                   home=home)
+
+
+@dataclass(frozen=True, slots=True)
+class Run:
+    """One execution of a job. ``outcome`` is empty while it runs, then `OUTCOMES`; ``reason`` says why it was not `done`
+    (an interruption, a check that did not hold, a start that did not happen)."""
+
+    job: str
+    number: int
+    started: str
+    ended: str = ""
+    outcome: str = ""
+    reason: str = ""
+    pid: int = 0
+    process_group: int = 0
+    log: str = ""
+    home: Path = field(default_factory=home_dir)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"job": self.job, "number": self.number, "started": self.started, "ended": self.ended,
+                "outcome": self.outcome, "reason": self.reason, "pid": self.pid, "process_group": self.process_group,
+                "log": self.log}
+
+
+def _folder(job_id: str, home: Path | None) -> Path:
+    return (home or home_dir()) / job_id
+
+
+def _run_path(job: Job | Run, number: int) -> Path:
+    return _folder(job.id if isinstance(job, Job) else job.job, job.home) / "runs" / f"{number}.json"
+
+
+def save(job: Job) -> Job:
+    """Write ``job`` to its ``job.json`` (a claim or a changed schedule is a save of the changed job)."""
+    write_json(_folder(job.id, job.home) / "job.json", versioned(job.as_dict(), VERSION))
     return job
+
+
+def load(job_id: str, *, home: Path | None = None) -> Job:
+    """The job ``job_id``; `FileNotFoundError` when there is none."""
+    where = home or home_dir()
+    found = read_json(_folder(job_id, where) / "job.json", None)
+    if not isinstance(found, dict) or "kind" not in found:
+        raise FileNotFoundError(f"no job {job_id} under {where}")
+    return Job.read({**found, "id": job_id}, where)
+
+
+def listed(*, home: Path | None = None) -> list[Job]:
+    """Every job under ``home``, oldest first."""
+    where = home or home_dir()
+    found = [load(path.parent.name, home=where) for path in sorted(where.glob("*/job.json"))] if where.exists() else []
+    return sorted(found, key=lambda job: (job.created, job.id))
+
+
+def _run_from(path: Path, job: Job) -> Run | None:
+    found = read_json(path, None)
+    if not isinstance(found, dict) or not path.stem.isdigit():
+        return None
+    return Run(job=job.id, number=int(path.stem), started=str(found.get("started") or ""), ended=str(found.get("ended") or ""),
+               outcome=str(found.get("outcome") or ""), reason=str(found.get("reason") or ""),
+               pid=int(found.get("pid") or 0), process_group=int(found.get("process_group") or 0),
+               log=str(found.get("log") or ""), home=job.home)
+
+
+def runs(job: Job) -> list[Run]:
+    """Every run of ``job``, first to last."""
+    folder = _folder(job.id, job.home) / "runs"
+    found = [_run_from(path, job) for path in folder.glob("*.json")] if folder.exists() else []
+    return sorted((run for run in found if run), key=lambda run: run.number)
+
+
+def latest(job: Job) -> Run | None:
+    """The run with the highest number, or None when the job has not run."""
+    every = runs(job)
+    return every[-1] if every else None
+
+
+def standing(job: Job) -> str:
+    """``queued`` before its first run, ``running`` while the latest has no outcome and its process lives (or is not a local
+    process), ``unfinished`` when that process ended without an outcome being written (`begin` settles it), else the latest
+    run's outcome."""
+    last = latest(job)
+    if last is None:
+        return "queued"
+    if last.outcome:
+        return last.outcome
+    return "unfinished" if last.pid and ended(last.pid) else "running"
+
+
+def _write_run(run: Run) -> Run:
+    write_json(_run_path(run, run.number), versioned(run.as_dict(), VERSION))
+    return run
+
+
+def _settle(job: Job) -> None:
+    """The latest run, left open by a process that is gone, ends `failed` with the interruption as its reason; the next run resumes."""
+    last = latest(job)
+    if last and not last.outcome and last.pid and ended(last.pid):
+        _write_run(replace(last, ended=_now(), outcome="failed",
+                           reason=f"interruption: process {last.pid} ended without finishing the run"))
+
+
+def _held(job: Job) -> Any:
+    """The job's lock: starting and ending runs one at a time keeps run numbers and outcomes whole."""
+    return only_one(_folder(job.id, job.home) / "job.lock", announce=lambda _text: None)
+
+
+def begin(job: Job, *, pid: int = 0, process_group: int = 0, log: str = "") -> Run:
+    """Start the next run of ``job`` (a first run, a retry, a resume or a review round alike). An earlier run whose process is
+    gone is first ended `failed`, its interruption as the reason; one still running raises `Busy`. ``pid`` 0 is a run that is no local process."""
+    with _held(job):
+        _settle(job)
+        last = latest(job)
+        if last and not last.outcome:
+            raise Busy(f"job {job.id} run {last.number} is still running")
+        run = Run(job=job.id, number=(last.number if last else 0) + 1, started=_now(), pid=int(pid),
+                  process_group=int(process_group), log=str(log), home=job.home)
+        return _write_run(run)
+
+
+def finish(run: Run, outcome: str, reason: str = "") -> Run:
+    """End ``run`` with ``outcome``. A run that says `done` while its job's check does not hold ends `failed`, the check's
+    answer as the reason; any other outcome is recorded as given. A run ends once."""
+    if outcome not in OUTCOMES:
+        raise ValueError(f"{outcome!r} is not an outcome of a run: it is done, failed or stopped")
+    job = load(run.job, home=run.home)
+    with _held(job):
+        current = _run_from(_run_path(run, run.number), job)
+        if current is None or current.outcome:
+            raise ValueError(f"run {run.number} of job {run.job} has already ended")
+        if outcome == "done" and job.check:
+            holds, why = job.check.holds()
+            if not holds:
+                outcome, reason = "failed", f"the check did not hold: {why}"
+        return _write_run(replace(current, ended=_now(), outcome=outcome, reason=reason))
 
 
 @dataclass(frozen=True, slots=True)

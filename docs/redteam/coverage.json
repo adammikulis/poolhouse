@@ -1,7 +1,7 @@
 {
- "surfaces": 945,
+ "surfaces": 946,
  "by_status": {
-  "covered": 619,
+  "covered": 620,
   "partial": 177,
   "uncovered": 51,
   "n/a": 98,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 121,
+   "covered": 122,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -12153,6 +12153,18 @@
     "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"
    ],
    "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
+  },
+  {
+   "id": "spawn:jobs.py:Check.holds",
+   "kind": "spawn",
+   "source": "jobs.py:Check.holds",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_a_hostile_check_argument_is_one_argv_item_and_never_reaches_a_shell"
+   ],
+   "note": "A check command runs as an argv list with no shell, and a program that cannot start fails the run's check."
   },
   {
    "id": "spawn:jobs.py:_start",

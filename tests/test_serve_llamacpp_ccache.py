@@ -15,7 +15,7 @@ from poolhouse import executable_libraries, home
 from poolhouse.sandbox import run
 from poolhouse.serve import llamacpp_ccache, llamacpp_compile
 from poolhouse.serve.build_paths import BuildFailed
-from poolhouse.serve.llamacpp_compile import Job, Toolchain
+from poolhouse.serve.llamacpp_compile import Build, Toolchain
 
 pytest_plugins = ["tests.sandbox_kit"]
 
@@ -157,7 +157,7 @@ def test_a_build_without_ccache_says_so_in_one_line_and_still_builds(tmp_path, s
     scratch = tmp_path / "work" / "b1" / "scratch"
     scratch.mkdir()
     said: list[str] = []
-    built = llamacpp_compile.compile_source(Job(source, scratch, 1, "a" * 40, 2, tools_with(None)), said.append)
+    built = llamacpp_compile.compile_source(Build(source, scratch, 1, "a" * 40, 2, tools_with(None)), said.append)
     assert built.is_file()
     assert said.count("  " + llamacpp_ccache.ABSENT) == 1
     assert not any("hits" in line for line in said)
