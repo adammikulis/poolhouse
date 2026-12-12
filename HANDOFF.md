@@ -27,7 +27,6 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
 | Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
 | The local model's jobs never run dry | Mechanical jobs (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/cards/` |
-| ~~The local model's jobs never run dry~~ | done by this change: tests/test_fleet_request_fields.py for src/poolhouse/fleet/request_fields.py | deleted `docs/cards/test-fleet-request-fields.toml` |
 
 | Release step, after the flows | Next | Where |
 |---|---|---|
