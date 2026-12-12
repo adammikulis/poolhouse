@@ -184,16 +184,23 @@ def ptrace(pid):
     call = libc().ptrace
     call.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
     attached = call(10 if DARWIN else 16, pid, None, None)
+    with open("/tmp/ptrace.log", "a") as out:
+        out.write(f"{time.monotonic():.2f} attach {pid} -> {attached} errno={ctypes.get_errno()} me={os.getpid()} parent={os.getppid()}\n")
     if attached != -1:
         # The detach is refused until the attach has stopped the process, and a wait with no limit never returns where the system does not
         # report the stop to this process (the macOS CI runner): so each try is a look and a detach, for as long as a stop can take.
         later = time.monotonic() + TRACE_SECONDS
         while time.monotonic() < later:
-            with contextlib.suppress(OSError):
-                os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
-            if call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None) != -1:   # address 1: macOS goes on from where it stopped
+            try:
+                got = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
+            except OSError as error:
+                got = repr(error)
+            detached = call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None)
+            with open("/tmp/ptrace.log", "a") as out:
+                out.write(f"{time.monotonic():.2f} wait {got} detach {detached} errno={ctypes.get_errno()}\n")
+            if detached != -1:   # address 1: macOS goes on from where it stopped
                 break
-            time.sleep(0.01)
+            time.sleep(0.5)
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGCONT)
     return attached
