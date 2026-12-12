@@ -269,9 +269,9 @@ jobs:
         with:
           python-version: "3.13"
       # The script reaches the registry through the library's HTTP client, which imports cryptography; the suite's
-      # conftest imports psutil and, through poolhouse.testing, numpy.
+      # conftest imports psutil and keyring and, through poolhouse.testing, numpy.
       - name: install
-        run: python -m pip install pytest pytest-timeout pyyaml cryptography psutil numpy
+        run: python -m pip install pytest pytest-timeout pyyaml cryptography psutil numpy keyring
       - name: the committed snapshot equals the registry
         env:
           GITHUB_TOKEN: ${{ github.token }}

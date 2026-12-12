@@ -11,6 +11,7 @@ generator being spent, cannot be resumed; this module reads one process at a tim
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 import psutil
@@ -19,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 #: what reading one process can raise when it is gone, forbidden or half-torn-down
 UNREADABLE = (psutil.Error, OSError, SystemError)
+
+#: how long a process on its way out is given before it counts as one a test run left running
+SETTLE_S = 5.0
 
 
 def readable(attrs: list[str], *, uncertain: bool = False) -> list[tuple[Any, dict]]:
@@ -42,6 +46,30 @@ def readable(attrs: list[str], *, uncertain: bool = False) -> list[tuple[Any, di
     if unreadable:
         logger.debug("%d process(es) could not be read during the scan", unreadable)
     return found
+
+
+def in_group(group: int) -> list[Any]:
+    """The processes of process group ``group`` still running (POSIX; a run's own session: `poolhouse.owned_process`)."""
+    if os.name != "posix":
+        return []
+    found = []
+    for proc, info in readable(["status"]):
+        try:
+            if info["status"] != psutil.STATUS_ZOMBIE and os.getpgid(proc.pid) == group:
+                found.append(proc)
+        except OSError:
+            continue
+    return found
+
+
+def process_line(process: Any) -> str:
+    """``process``'s pid and command line, and the test that started it when one did (`PYTEST_CURRENT_TEST`, which it inherited)."""
+    said = f"{process.pid} {' '.join(process.cmdline())[:140]}"
+    try:
+        test = process.environ().get("PYTEST_CURRENT_TEST", "")
+    except UNREADABLE:
+        test = ""
+    return f"{said} [started in {test}]" if test else said
 
 
 def connections(proc: Any, kind: str = "inet") -> list[Any]:

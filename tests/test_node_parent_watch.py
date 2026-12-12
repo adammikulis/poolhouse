@@ -85,3 +85,17 @@ def test_a_hostile_owner_value_that_is_not_a_pid_is_not_passed_on(monkeypatch, t
 
 def test_the_suite_marks_its_own_process_as_the_owner_of_every_node_it_starts():
     assert os.environ[node_supervise.PARENT_ENV] == str(os.getpid())
+
+
+def test_a_supervisor_stops_when_its_state_folder_is_gone(tmp_path):
+    state = tmp_path / "node"
+    state.mkdir()
+    stopping = node_supervise._until_state_gone(lambda: False, state)
+    assert stopping() is False
+    state.rmdir()
+    assert stopping() is True
+    assert node_supervise._until_state_gone(lambda: True, tmp_path)() is True
+
+
+def test_a_supervisor_whose_state_folder_is_gone_can_still_say_so(tmp_path):
+    node_supervise._note(tmp_path / "no-such-folder", "the folder is gone")
