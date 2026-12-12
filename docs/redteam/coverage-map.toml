@@ -1330,6 +1330,13 @@ tests = [
 ]
 
 [[group]]
+match = ["spawn:jobs.py:Check.holds"]
+status = "covered"
+count = 1
+tests = ["tests/test_jobs.py::test_a_hostile_check_argument_is_one_argv_item_and_never_reaches_a_shell"]
+note = "A check command runs as an argv list with no shell, and a program that cannot start fails the run's check."
+
+[[group]]
 match = ["spawn:node_app.py:*", "spawn:node_signing.py:*", "spawn:node_permission.py:*"]
 status = "covered"
 tests = ["tests/test_node_app.py::test_a_hostile_path_is_one_argument_in_every_command_line_the_app_builds"]
