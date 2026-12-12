@@ -19,6 +19,7 @@ from poolhouse.workspace import (
     localagent as la,
     localloop,
     localmodel,
+    localoptions,
     localprofile as lp,
     localstart as ls,
     plain,
@@ -28,7 +29,7 @@ from poolhouse.workspace import (
 
 __all__ = ["ACTIONS", "command", "run"]
 
-ACTIONS = ("start", "stop", "list", "backlog", "schedule", "supersede-issue", "resume-issue")
+ACTIONS = localoptions.ACTIONS
 READY_WAIT_S = 180.0
 """The options of this command live in `poolhouse.workspace.localoptions`, so that the workspace cli's
 parser builds without loading this module."""
