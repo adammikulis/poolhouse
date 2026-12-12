@@ -12,7 +12,6 @@ from types import SimpleNamespace
 import pytest
 import test_coding_browser as coding_fixtures
 import test_fleet_chat_browser as chat_fixtures
-from service_kit import one_node  # noqa: F401  (the founded node the coding daemon reads)
 from test_fleet_chat_browser import chat_browser, founded_node, governed  # noqa: F401
 from test_fleet_usability_browser import usability_page  # noqa: F401
 from test_studio_canvas_browser import studio_browser  # noqa: F401
@@ -24,13 +23,13 @@ ORIGIN = 'http://browser-fixture.invalid/'
 
 
 @pytest.fixture
-def coding_nodes(workspace_node, one_node):  # noqa: F811
-    """The two nodes the coding daemon fixture takes, in its order."""
-    return workspace_node, one_node
+def node(workspace_node):
+    """The one node the coding and chat fixtures take (the chat fixture only sets its home from it)."""
+    return workspace_node
 
 
 @pytest.mark.parametrize('scenario', [('chat', 'page'), ('coding', 'page'), ('chat', 'route'), ('coding', 'route')])
-def test_browser_setup_failure_closes_daemon_and_driver(browser_owner, tmp_path, monkeypatch, coding_nodes, scenario):
+def test_browser_setup_failure_closes_daemon_and_driver(browser_owner, tmp_path, monkeypatch, node, scenario):
     kind, failure = scenario
     closed = []
     close = chat_fixtures.Serving.close
@@ -52,16 +51,16 @@ def test_browser_setup_failure_closes_daemon_and_driver(browser_owner, tmp_path,
 
     monkeypatch.setattr(chat_fixtures.Serving, 'close', close_served)
     monkeypatch.setattr(browser_owner, 'pages', broken_pages)
-    fixture = (coding_fixtures.coding_browser.__wrapped__(tmp_path, monkeypatch, browser_owner, *coding_nodes)
-               if kind == 'coding' else chat_fixtures.chat_browser.__wrapped__(tmp_path, browser_owner, coding_nodes[0]))
+    fixture = (coding_fixtures.coding_browser.__wrapped__(tmp_path, monkeypatch, browser_owner, node)
+               if kind == 'coding' else chat_fixtures.chat_browser.__wrapped__(tmp_path, browser_owner, node, monkeypatch))
     with pytest.raises(RuntimeError, match='setup failed'):
         next(fixture)
     assert len(closed) == 1
     assert browser_owner.client is None
 
 
-def test_coding_then_chat_release_driver_and_isolate_contexts(browser_owner, tmp_path, monkeypatch, coding_nodes):
-    coding = coding_fixtures.coding_browser.__wrapped__(tmp_path / 'coding', monkeypatch, browser_owner, *coding_nodes)
+def test_coding_then_chat_release_driver_and_isolate_contexts(browser_owner, tmp_path, monkeypatch, node):
+    coding = coding_fixtures.coding_browser.__wrapped__(tmp_path / 'coding', monkeypatch, browser_owner, node)
     try:
         _served, first, _project = next(coding)
         first_context = first.context
@@ -80,7 +79,7 @@ def test_coding_then_chat_release_driver_and_isolate_contexts(browser_owner, tmp
         return 'driver released'
 
     assert asyncio.run(after_coding()) == 'driver released'
-    chat = chat_fixtures.chat_browser.__wrapped__(tmp_path / 'chat', browser_owner, coding_nodes[0])
+    chat = chat_fixtures.chat_browser.__wrapped__(tmp_path / 'chat', browser_owner, node, monkeypatch)
     try:
         _served, second = next(chat)
         assert second.context is not first_context
@@ -98,7 +97,7 @@ def test_coding_then_chat_release_driver_and_isolate_contexts(browser_owner, tmp
     assert asyncio.run(after_coding()) == 'driver released'
 
 
-def test_coding_cancellation_failure_still_closes_daemon_and_driver(browser_owner, tmp_path, monkeypatch, coding_nodes):
+def test_coding_cancellation_failure_still_closes_daemon_and_driver(browser_owner, tmp_path, monkeypatch, node):
     closed = []
     close = coding_fixtures.Serving.close
 
@@ -110,7 +109,7 @@ def test_coding_cancellation_failure_still_closes_daemon_and_driver(browser_owne
         raise RuntimeError('cancellation failed')
 
     monkeypatch.setattr(coding_fixtures.Serving, 'close', close_served)
-    fixture = coding_fixtures.coding_browser.__wrapped__(tmp_path, monkeypatch, browser_owner, *coding_nodes)
+    fixture = coding_fixtures.coding_browser.__wrapped__(tmp_path, monkeypatch, browser_owner, node)
     served, page, _project = next(fixture)
     served.ui.coding_turns = SimpleNamespace(turns={'pending': SimpleNamespace(state='running', cancel=fail_cancel)})
     with pytest.raises(RuntimeError, match='cancellation failed'):

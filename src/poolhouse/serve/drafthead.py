@@ -45,11 +45,14 @@ def outdated(head: str | Path) -> str:
             "(its draft block has compress ratio 0)")
 
 
-def _fetched(reference: str, trust: hub.Trust | None = None) -> str:
-    """The cached file ``reference`` names, fetched as any model file is, or '' with a warning when it cannot be had."""
+def _fetched(reference: str, *, agent: bool = False) -> str:
+    """The cached file ``reference`` names, fetched as any model file is (an agent's pull when ``agent``, whatever process
+    asks), or '' with a warning when it cannot be had."""
     try:
         parts = ServerSpec.hf_parts(reference)
-        return str(hub.fetch(reference, trust=trust) if parts and parts[1] else hub.pull(reference, trust=trust))
+        if parts and parts[1]:
+            return str(hub.fetch(reference, trust=hub.AGENT) if agent else hub.fetch(reference))
+        return str(hub.pull(reference, trust=hub.AGENT) if agent else hub.pull(reference))
     except FAILED_FETCH as exc:
         logger.warning("the draft head %s could not be fetched: %s", reference, exc)
         return ""
@@ -84,7 +87,7 @@ def _candidates(asked: str) -> Iterator[str]:
     held = _held(repo, file)
     current = Path(held[0] if held else asked)
     stale = uploads.asks_about(current) and (outdated(current) or uploads.replaced(current))
-    if stale and (got := _fetched(f"hf:{repo}/{file}", hub.AGENT)):
+    if stale and (got := _fetched(f"hf:{repo}/{file}", agent=True)):
         yield got
     yield str(current)
     yield asked

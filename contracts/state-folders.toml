@@ -226,6 +226,11 @@ concept = "the installed runtimes, one folder per identity"
 via = ["state"]
 
 [[folder]]
+name = "schedule"
+concept = "the scheduled jobs of this account: one folder per job with its record, log and work"
+via = ["guarded"]
+
+[[folder]]
 name = "sentinel"
 concept = "the open-join sentinel's flags and honey records"
 via = ["state"]

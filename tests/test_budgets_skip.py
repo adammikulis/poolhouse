@@ -28,7 +28,7 @@ def hook(monkeypatch):
 
 def test_a_person_may_skip(hook, monkeypatch):
     monkeypatch.setenv("SKIP_BUDGETS", "1")
-    assert hook.main() == 0
+    assert hook.main([]) == 0
 
 
 @pytest.mark.parametrize("marker", ["CLAUDECODE", "POOLHOUSE_AGENT"])
@@ -36,9 +36,9 @@ def test_an_agent_marker_makes_the_override_nothing(hook, monkeypatch, marker):
     monkeypatch.setenv("SKIP_BUDGETS", "1")
     monkeypatch.setenv(marker, "1")
     with pytest.raises(Reached):
-        hook.main()
+        hook.main([])
 
 
 def test_without_the_override_the_hook_looks_at_the_commit(hook):
     with pytest.raises(Reached):
-        hook.main()
+        hook.main([])
