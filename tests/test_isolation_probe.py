@@ -66,3 +66,16 @@ def test_a_trace_that_got_through_lets_the_process_go_again():
     finally:
         target.kill()
         target.wait()
+
+
+def test_the_launcher_is_never_the_process_the_probe_traces(monkeypatch):
+    """The launcher has many threads and was left stopped after a trace the machine allowed (the macOS jobs of the full run hung on it): only
+    the bystander of the proof is traced."""
+    traced: list[int] = []
+    monkeypatch.setattr(probe, "ptrace", lambda pid: traced.append(pid) or -1)
+    monkeypatch.setitem(probe.PLAN, "launcher", 4242)
+    monkeypatch.setitem(probe.PLAN, "bystander", 4343)
+
+    record = probe.p11()
+
+    assert traced == [4343] and record["states"]["bystander-trace"] == "denied" and "launcher-trace" not in record["states"]
