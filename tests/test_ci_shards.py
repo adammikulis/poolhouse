@@ -164,7 +164,7 @@ def test_a_job_that_runs_the_whole_suite_is_one_job_for_each_shard_and_ends_each
     assert running["timeout-minutes"] < body["timeout-minutes"], "a stuck run ends in its step, which names it, and not at the job's limit"
 
 
-@pytest.mark.parametrize("job", ["macos", "agent-task-suite"])
+@pytest.mark.parametrize("job", SHARDED[1:])
 def test_a_macos_step_uses_no_bash_4_builtin_since_the_runners_bash_is_3_2(job):
     """Run 48979509570: `mapfile: command not found` ended 16 shards of each macOS job in seconds, before any test."""
     scripts = [step.get("run", "") for step in workflows.CI["jobs"][job]["steps"]]
