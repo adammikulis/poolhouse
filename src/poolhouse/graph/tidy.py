@@ -222,9 +222,9 @@ def _close_spelling_pairs(pass_: _Pass, kind: str, by_label: Mapping[str, dict[s
             _judge_pair(pass_, kind, one, other, by_label[one], by_label[other])
 
 
-def _judge_pair(pass_: _Pass, kind: str, one: str, other: str, a: dict[str, Any],
+def _judge_pair(pass_: _Pass, kind: str, one: str, other: str, a: dict[str, Any],  # noqa: PLR0913
                 b: dict[str, Any]) -> None:
-    report, store, nodes = pass_.report, pass_.store, pass_.nodes
+    report, store = pass_.report, pass_.store
     key = pair_key(a["id"], b["id"])
     decision = remembered(pass_.decisions, "pairs", key, rejudge=pass_.rejudge, report=report)
     if decision is None and not pass_.rejudge:
