@@ -11,9 +11,9 @@ import re
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import pytest
+from app_kit import app_tests_binary  # noqa: F401
 from launch_support import redeem
 from native_cargo import communicate, testnode
 from test_fleet_ui import Serving
@@ -26,9 +26,8 @@ pytestmark = pytest.mark.slow
 SELECTOR = "launch::tests::the_window_address_for_a_named_daemon"
 
 
-def window_address(tmp_path, machine, marker: str = "") -> str:
+def window_address(binary, tmp_path, machine, marker: str = "") -> str:
     """The address the app opens when its environment holds exactly the one agent marker asked for."""
-    binary = Path(os.environ["DEV_TEST_APP_TESTS"])
     isolated = tmp_path / "home"
     isolated.mkdir(exist_ok=True)
     environment = {name: value for name, value in os.environ.items() if name not in caller.AGENT_MARKERS}
@@ -46,17 +45,18 @@ def window_address(tmp_path, machine, marker: str = "") -> str:
     return found.group(1)
 
 
-def test_the_app_window_of_an_agent_opens_the_bare_page_and_anyone_elses_signs_in(tmp_path):
+@pytest.mark.timeout(120, func_only=True)
+def test_the_app_window_of_an_agent_opens_the_bare_page_and_anyone_elses_signs_in(tmp_path, app_tests_binary):  # noqa: F811
     if sys.platform != "darwin":
         pytest.skip("native desktop tests run on macOS")
     machine = Serving(tmp_path / "ui", secure=False)
     try:
         bare = f"http://127.0.0.1:{machine.port}/ui/"
         for marker in caller.AGENT_MARKERS:
-            assert window_address(tmp_path, machine, marker) == bare, marker
+            assert window_address(app_tests_binary, tmp_path, machine, marker) == bare, marker
         assert [row for row in machine.rows if row["event"] == "launch.ticket"] == []
 
-        address = window_address(tmp_path, machine)
+        address = window_address(app_tests_binary, tmp_path, machine)
         assert address.startswith(f"{bare}?launch_ticket="), address
         assert redeem(machine, address.partition("=")[2])[0] == 200
     finally:

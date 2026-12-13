@@ -107,3 +107,13 @@ def test_symlinked_parent_cannot_hide_its_visible_conftest(project):
     assert testnode.needed(project, ['tests/linked/test_plain.py'])
     assert not testnode.needed(project, ['actual/test_plain.py'])
     assert testselectors.native_files(['tests/linked/test_plain.py::test_plain'], project) is None
+
+
+def test_a_plain_pytest_run_builds_the_app_tests_at_first_need_and_scripts_test_names_its_own(monkeypatch, tmp_path):
+    import app_kit
+    built = []
+    monkeypatch.setattr(app_kit.testapp, 'ensure', lambda root, **_: built.append(root) or tmp_path / 'built')
+    monkeypatch.delenv(testapp.ENV, raising=False)
+    assert app_kit.app_tests_path(tmp_path) == tmp_path / 'built' and built == [tmp_path]
+    monkeypatch.setenv(testapp.ENV, str(tmp_path / 'named'))
+    assert app_kit.app_tests_path(tmp_path) == tmp_path / 'named' and built == [tmp_path]
