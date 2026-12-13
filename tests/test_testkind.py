@@ -23,14 +23,14 @@ from poolhouse import jobs as store  # noqa: E402
 pytestmark = pytest.mark.slow
 
 RUNNER = f'''
-import os, signal, sys, time
+import json, os, signal, sys, time
 from pathlib import Path
 sys.path.insert(0, {str(SCRIPTS)!r})
 sys.path.insert(0, {str(SCRIPTS.parent / "src")!r})
 import testkind
 
-jobs = testkind.Jobs("project", Path(os.environ["POOLHOUSE_JOBS_HOME"]))
-job = sys.argv[2]
+home, job = Path(os.environ["POOLHOUSE_JOBS_HOME"]), sys.argv[2]
+jobs = testkind.Jobs(json.loads((home / job / "test.json").read_text())["scope"], home)
 spec = jobs.spec(job)
 if not jobs.mark_running(job, os.getpid()):
     sys.exit(4)
@@ -190,13 +190,21 @@ def test_invalid_live_job_classification_fails_closed(table, changes):
     assert jobs.live_full() == ["fixture-job"]
 
 
-def test_non_object_live_job_spec_fails_closed(table):
-    jobs, _, _ = table
-    plant(jobs, "fixture-job", [])
-    assert jobs.live_full() == ["fixture-job"]
+@pytest.mark.parametrize("side", [[], {}, {"owner": ALICE, "root": "/"}, {"scope": ["project"]}])
+def test_a_job_whose_farm_record_names_no_project_is_nobodys_blocks_no_whole_tier_and_cannot_be_reached(table, side):
+    jobs, script, root = table
+    plant(jobs, "fixture-job", side, argv=["full"])
+    other = testkind.Jobs("another-project", jobs.folder)
+    for farm in (jobs, other):
+        assert farm.ids() == [] and farm.live_full() == [] and farm.read("fixture-job") == {} and farm.spec("fixture-job") == {}
+        with pytest.raises(testkind.Refused, match="no job fixture-job"):
+            farm.cancel("fixture-job", "alice")
+    first = other.submit(["full", "0.1", "0"], BOB, root, script, {})
+    assert other.wait(first, 20)["state"] == "done"
+    assert jobs.folder.joinpath("fixture-job", testkind.SIDECAR).read_text() == json.dumps(side)
 
 
-@pytest.mark.parametrize("side", [[], {"scope": "project", "owner": []}, {"scope": "project", "owner": {"id": []}}])
+@pytest.mark.parametrize("side", [{"scope": "project", "owner": []}, {"scope": "project", "owner": {"id": []}}])
 def test_submit_with_malformed_live_spec_refuses_before_creation(table, side):
     jobs, script, root = table
     plant(jobs, "fixture-job", side)
@@ -222,6 +230,57 @@ def test_a_test_job_is_a_job_of_the_one_store_with_its_owner_beside_it_and_its_s
     assert len(secret) == 32 and not any(secret in text for text in (json.dumps(shared), json.dumps(side), (jobs.path(job) / "log").read_text()))
     if os.name == "posix":
         assert stat.S_IMODE((jobs.path(job) / testkind.PRIVATE_FILE).stat().st_mode) == 0o600
+
+
+def snapshot(folder):
+    """Every file under ``folder`` with its bytes: what a call must leave as it was."""
+    return {str(path.relative_to(folder)): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file() and path.suffix != ".lock"}
+
+
+def test_a_project_cannot_read_stop_join_or_write_into_the_job_of_another_project(table):
+    jobs, script, root = table
+    other = testkind.Jobs("another-project", jobs.folder)
+    key = {"argv": ["tests/x.py", "60", "0"], "tree": "tree-a"}
+    job, _ = jobs.start(["tests/x.py", "60", "0"], ALICE, root, script, {"key": key})
+    try:
+        deadline = time.monotonic() + 20
+        while jobs.state(job).get("state") != "running" and time.monotonic() < deadline:
+            time.sleep(0.1)
+        before = snapshot(jobs.path(job))
+        assert other.ids() == [] and other.read(job) == {} and other.state(job) == {} and other.spec(job) == {}
+        assert other.followers(job) == [] and other.matching(key) == "" and other.candidates(key["argv"]) == []
+        for attempt in (lambda: other.cancel(job, "bob"), lambda: other.cancel(job, "bob", leaving=os.getpid()),
+                        lambda: other.update(job, owner=BOB), lambda: other.note(job, estimate_s=1.0),
+                        lambda: other.mark_running(job, os.getpid()), lambda: other.result(job, root)):
+            with pytest.raises(testkind.Refused, match=f"no job {job}"):
+                attempt()
+        other.finish(job, {"state": "failed", "exit": 9})
+        other.record_tree(job, "tree-b")
+        assert other.copy_log(job, 0) == 0
+        joined, again = other.start(["tests/x.py", "60", "0"], BOB, root, script, {"key": key})
+        assert again is False and joined != job and other.ids() == [joined]
+        assert jobs.state(job)["state"] == "running" and jobs.ids() == [job]
+        assert snapshot(jobs.path(job)).keys() == before.keys() and jobs.details(job)["key"] == key and jobs.followers(job) == []
+        assert {k: v for k, v in snapshot(jobs.path(job)).items() if k.endswith("test.json")} == {k: v for k, v in before.items() if k.endswith("test.json")}
+        other.cancel(joined, "bob")
+    finally:
+        jobs.cancel(job, "alice")
+
+
+def test_a_job_of_another_kind_is_refused_and_nothing_is_written_into_it(table):
+    jobs, _, root = table
+    bench = store.save(store.Job(kind="bench", argv=("echo", "hi"), id="bench-job-1", home=jobs.folder))
+    run = store.begin(bench, pid=0)
+    before = snapshot(jobs.path(bench.id))
+    assert jobs.ids() == [] and jobs.read(bench.id) == {} and jobs.spec(bench.id) == {} and jobs.item(bench.id) is None
+    for attempt in (lambda: jobs.cancel(bench.id, "alice"), lambda: jobs.update(bench.id, owner=ALICE),
+                    lambda: jobs.note(bench.id, exit=0), lambda: jobs.mark_running(bench.id, os.getpid()), lambda: jobs.result(bench.id, root)):
+        with pytest.raises(testkind.Refused, match="no job bench-job-1"):
+            attempt()
+    jobs.finish(bench.id, {"state": "done", "exit": 0})
+    jobs.record_tree(bench.id, "tree-a")
+    assert snapshot(jobs.path(bench.id)) == before and not jobs.path(bench.id).joinpath(testkind.SIDECAR).exists()
+    assert store.latest(bench).number == run.number and not store.latest(bench).outcome
 
 
 def test_projects_share_the_store_and_each_keeps_its_own_jobs_and_its_own_whole_tier(table):

@@ -153,11 +153,18 @@ class Jobs:
         return self.folder / job
 
     def item(self, job: str) -> runner.Job | None:
-        """The stored job, or None when there is none of that id."""
+        """The job of this project, or None when there is none of that id here: a job of another kind or of another project, and a job
+        of kind test whose farm record names no project, is nobody's to read, stop or write into."""
         try:
-            return runner.load(self.path(job).name, home=self.folder)
+            found = runner.load(self.path(job).name, home=self.folder)
         except FileNotFoundError:
             return None
+        return found if found.kind == KIND and self.owns(job) else None
+
+    def owns(self, job: str) -> bool:
+        """Whether the farm's record beside the job names this project."""
+        side = self.side(job)
+        return isinstance(side, dict) and side.get("scope") == self.scope
 
     def side(self, job: str) -> object:
         """What the farm keeps of the job: ``{}`` when absent, and ``{}`` with a line on stderr when the file is there and unreadable.
@@ -172,9 +179,9 @@ class Jobs:
             return {}
 
     def details(self, job: str) -> dict:
-        """`side` when it is an object, else ``{}``."""
+        """`side` when it is an object that names this project, else ``{}``."""
         found = self.side(job)
-        return found if isinstance(found, dict) else {}
+        return found if isinstance(found, dict) and found.get("scope") == self.scope else {}
 
     def keep(self, job: str, side: object) -> None:
         """Replace what the farm keeps of the job."""
@@ -183,11 +190,15 @@ class Jobs:
     def update(self, job: str, **fields: object) -> None:
         """Set ``fields`` in what the farm keeps of the job, under the lock."""
         with self.locked():
+            if self.item(job) is None:
+                raise Refused(f"no job {job}")
             self.keep(job, {**self.details(job), **fields})
 
     def note(self, job: str, **fields: object) -> None:
         """Add ``fields`` to the job's status (what it measured, how it ended), under the lock."""
         with self.locked():
+            if self.item(job) is None:
+                raise Refused(f"no job {job}")
             side = self.details(job)
             self.keep(job, {**side, "status": {**(side.get("status") if isinstance(side.get("status"), dict) else {}), **fields}})
 
@@ -200,8 +211,8 @@ class Jobs:
                 "id": job, "argv": list(item.argv)}
 
     def ids(self) -> list[str]:
-        """Every job id of this project, oldest first. A job whose record cannot be read counts as this project's."""
-        return sorted(item.id for item in runner.of_kind(KIND, home=self.folder) if self.details(item.id).get("scope", self.scope) == self.scope)
+        """Every job id of this project, oldest first."""
+        return sorted(item.id for item in runner.of_kind(KIND, home=self.folder) if self.owns(item.id))
 
     def read(self, job: str) -> dict:
         """The job's status: its state (`LIVE` or `TERMINAL`), the process it runs in and what its record holds; ``{}`` when there is no job."""
@@ -251,11 +262,9 @@ class Jobs:
         for job in self.ids():
             if self.state(job).get("state") not in ("queued", "running"):
                 continue
-            item, side = self.item(job), self.side(job)
-            if item is None or not isinstance(side, dict):
-                held.append(job)
-                continue
-            directory, argv = side.get("root"), list(item.argv)
+            if (item := self.item(job)) is None:
+                continue    # another run's prune took it meanwhile
+            directory, argv = self.details(job).get("root"), list(item.argv)
             valid = (isinstance(directory, str) and Path(directory).is_absolute()
                      and Path(directory).is_dir() and bool(argv) and all(argument for argument in argv))
             if not valid or is_full(argv, Path(directory)):
@@ -379,6 +388,8 @@ class Jobs:
 
     def copy_log(self, job: str, offset: int) -> int:
         """Write the job's log from ``offset`` to stdout and return the new offset."""
+        if self.item(job) is None:
+            return offset
         try:
             data = (self.path(job) / "log").read_bytes()
         except OSError:
@@ -496,6 +507,8 @@ class Jobs:
 
     def result(self, job: str, root: Path) -> dict:
         """The job's status, summary, failing node ids and junit files."""
+        if self.item(job) is None:
+            raise Refused(f"no job {job}")
         status = self.state(job)
         junits = sorted(self.path(job).glob("junit-*.xml"))
         failing = []
