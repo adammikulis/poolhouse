@@ -310,3 +310,8 @@ reason = "the review-verdict hook still recognises the retired module name `pool
 path = ["scripts/hooks/claude-bash-guard", "tests/test_agent_interface.py", "tests/test_redteam_no_synthetic_identity.py", "tests/test_redteam_automatic_floor.py"]
 names = ["delegate"]
 reason = "the bash guard and its tests refuse the removed `poolhouse-workspace delegate` verb by name, and the red-team checks that no tool offers it: the word is what is refused, so it cannot go"
+
+[[retired_allow]]
+path = ["src/poolhouse/isolation/ancestry.py", "tests/test_agent_interface.py", "tests/test_redteam_isolation_gate_unattended.py"]
+names = ["agent-task"]
+reason = "the retired runner module `poolhouse.agent_task_run` stays a process marker of unattended agents: a run an older runtime started keeps its immutable runtime, and a guard that names the retired word refuses more, never less"
