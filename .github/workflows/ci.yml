@@ -121,13 +121,14 @@ jobs:
           echo "TMPDIR=$HOME/t" >> "$GITHUB_ENV"
 
       # This shard's files; a test that outlasts 120 s fails alone and the run goes on. junit.xml
-      # holds every test's time, which scripts/ci_shards.py record --junit turns into the durations file.
+      # holds every test's time, which scripts/ci_shards.py record --junit turns into the durations file. --session-timeout ends the run
+      # between tests 2 minutes before the step's limit, so that a shard that is too long still writes and uploads its junit file.
       - name: tests
         if: steps.ready.outputs.ok == 'true'
         timeout-minutes: 25   # a step that outlasts this is named in the run; the job's limit is for the setup before it
         run: |
           mapfile -t files < <(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }})
-          python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
+          python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --session-timeout=1380 --junitxml=junit.xml
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -197,6 +198,20 @@ jobs:
       - name: build the wheels the environment test installs
         run: python packaging/build.py
 
+      # Every shard compiles the Rust test targets its own files need (a cold build is 2 to 12 minutes in a fixture), and a shard has no other runner's
+      # work to reuse. scripts/testnode.py names a build by the workspace's files and the compiler under ~/.cache/test-cargo; this key is the same
+      # inputs (as the gate-node job's), so a night that changes none of them restores every compiled target, and a changed source restores the newest
+      # cache of the same compiler and cargo recompiles only what changed. The shard that finishes first saves it.
+      - name: the compiler the Rust tests are built with
+        id: rust
+        run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/test-cargo
+          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/phone-governance-jni/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
+          restore-keys: |
+            test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+
       - name: build the node the tests start
         run: |
           binary=$(python scripts/testnode.py build)
@@ -217,7 +232,7 @@ jobs:
             files=($(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}))   # the runner's bash is 3.2
           fi
           [ "${#files[@]}" -gt 0 ] || { echo "no test files for shard ${{ matrix.shard }}"; exit 1; }
-          python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --junitxml=junit.xml
+          python -m pytest "${files[@]}" -v -rfE --tb=short --durations=25 --slow --timeout=120 --session-timeout=1380 --junitxml=junit.xml
         env:
           MACOS_PYTEST: ${{ inputs.macos-pytest }}
           PYTHONUNBUFFERED: "1"
