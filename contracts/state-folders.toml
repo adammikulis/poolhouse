@@ -24,7 +24,7 @@ via = ["state"]
 
 [[folder]]
 name = "bench"
-concept = "the benchmark runs: the measurement store (runs.ladybug) and a `jobs` subfolder of bench job records that moves into the one job store (J4)"
+concept = "the benchmark runs: the measurement store (runs.ladybug) and the logs of detached runs; its jobs are in the one job store"
 via = ["state"]
 
 [[folder]]
@@ -132,7 +132,7 @@ via = ["state"]
 
 [[folder]]
 name = "ingest"
-concept = "ingest runs: downloads and a record of what was read into a graph; its job record moves into the one job store (J4)"
+concept = "ingest runs: downloads, the logs of detached runs and a record of what was read into a graph; its jobs are in the one job store"
 via = ["state"]
 
 [[folder]]
@@ -142,7 +142,7 @@ via = ["guarded", "state"]
 
 [[folder]]
 name = "jobs"
-concept = "the one job store: `<id>/job.json` and `<id>/runs/<n>.json` per job, plus the per-kind pid files of bench, ingest and train until J4 moves them in"
+concept = "the one job store: `<id>/job.json` and `<id>/runs/<n>.json` per job, plus the per-kind pid files of the long commands not yet moved in (an agent, the cards runner: J5, J6)"
 via = ["state"]
 
 [[folder]]
@@ -257,7 +257,7 @@ via = ["state"]
 
 [[folder]]
 name = "train"
-concept = "training runs; its job record moves into the one job store (J4)"
+concept = "training runs and the logs of detached runs; its jobs are in the one job store"
 via = ["state"]
 
 [[folder]]

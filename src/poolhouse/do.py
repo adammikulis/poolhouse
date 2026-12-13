@@ -25,7 +25,6 @@ from typing import Any, TextIO
 from poolhouse import hub, mcp, optional
 from poolhouse.client import ollama
 from poolhouse.command_capture import captured
-from poolhouse.home import state
 from poolhouse.log import say
 from poolhouse.rules import Rules
 
@@ -220,8 +219,8 @@ def bench_cli(sub: str, args: Sequence[str], detach: bool) -> dict[str, Any]:
         from poolhouse import jobs
 
         log = optional.module("poolhouse.bench.underway").detach([sub, *args])
-        record = jobs.recorded("bench", home=state("bench") / "jobs")
-        return {"log": str(log), "pid": record.get("pid"), "argv": [sub, *args]}
+        found = jobs.newest("bench")
+        return {"log": str(log), "pid": found[1].pid if found else None, "argv": [sub, *args]}
     main = optional.module("poolhouse.bench.run")._main
     return captured(lambda: main([sub, *list(args)]))
 
@@ -239,28 +238,22 @@ def _bench_tool(sub: str, detach: bool) -> mcp.Tool:
 
 
 # -- jobs -------------------------------------------------------------------------------
-def _jobs_home(kind: str) -> Path | None:
-    return state("bench") / "jobs" if kind == "bench" else None
-
-
 def jobs_status() -> dict[str, Any]:
-    """Every long command this machine records -- the bench's and the rest -- running or
-    ended, since when, with its log."""
+    """Every job of the store -- bench, ingest, train and the rest -- running or ended, since when, with its log."""
     from poolhouse import jobs
 
     said: list[str] = []
-    for home in (jobs.home_dir(), state("bench") / "jobs"):
-        jobs.status(say=said.append, home=home)
+    jobs.describe(say=said.append)
     return {"text": "\n".join(said)}
 
 
 def jobs_wait(kind: str = "bench", every: float = 60.0) -> dict[str, Any]:
-    """Block until the recorded ``kind`` job (``bench``, ``ingest``, ``train``) has ended,
-    then return; the way to follow a command that detached."""
+    """Block until no job of ``kind`` (``bench``, ``ingest``, ``train``) is running, then return; the way to follow a command that
+    detached."""
     from poolhouse import jobs
 
     said: list[str] = []
-    code = jobs.wait(kind, say=said.append, every=every, home=_jobs_home(kind))
+    code = jobs.wait_kind(kind, say=said.append, every=every)
     return {"kind": kind, "ended": code == 0, "said": said}
 
 

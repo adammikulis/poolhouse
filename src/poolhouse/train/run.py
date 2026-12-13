@@ -3,7 +3,7 @@
 Every run that writes anything writes a ``manifest.json`` naming its training data by hash
 and example count. ``--lora`` trains an adapter, plans its cost before a weight loads, and
 ``--export-gguf`` merges, converts and preflights it. ``--detach`` re-runs the command in
-its own session, recorded through `poolhouse.jobs` as the ``train`` job, which ``wait``,
+its own session, a job of kind ``train`` in `poolhouse.jobs`, which ``wait``,
 ``stop`` and ``status`` read back; a second one beside a live run is refused.
 """
 
@@ -51,50 +51,49 @@ WORDS = ("wait", "stop", "status", "parity")
 
 
 def home_dir() -> Path:
-    """Where a detached run's log and its record of itself live, not its checkpoints."""
+    """Where a detached run's log lives, not its checkpoints."""
     return state("train")
 
 
-def _jobs_home(home: Path | None = None) -> Path:
-    """The `poolhouse.jobs` record directory under a training home."""
-    return Path(home) / "jobs" if home is not None else home_dir() / "jobs"
+def running() -> int:
+    """The pid of the detached training run's process, or 0 when none is alive (a run being stopped still holds the device)."""
+    held = jobs.holding(KIND)
+    return held[-1].pid if held else 0
 
 
-def running(*, home: Path | None = None) -> int:
-    """The pid of the detached training run, or 0 when none is alive."""
-    return jobs.alive(KIND, home=_jobs_home(home))
-
-
-def current(*, home: Path | None = None) -> dict[str, Any]:
-    """The live detached training run's record -- pid, argv, log, started -- or ``{}``."""
-    return jobs.recorded(KIND, home=_jobs_home(home)) if running(home=home) else {}
+def current() -> dict[str, Any]:
+    """The live detached training run -- pid, argv, log, started -- or ``{}``."""
+    held = jobs.holding(KIND)
+    if not held:
+        return {}
+    run = held[-1]
+    return {"pid": run.pid, "argv": list(jobs.load(run.job).argv), "log": run.log, "started": run.started}
 
 
 def detach(argv: Sequence[str]) -> Path:
-    """Run ``python -m poolhouse.train run argv`` owned by no terminal, and return the log it writes."""
+    """Run ``python -m poolhouse.train run argv`` as a job of kind `train`, owned by no terminal, and return the log it writes."""
     rest = [a for a in argv if a != "--detach"]
     log = home_dir() / "logs" / f"train-{time.strftime('%Y%m%dT%H%M%S')}.log"
-    return jobs.detach("poolhouse.train.run", rest, log=log, kind=KIND, home=_jobs_home()).log
+    return Path(jobs.run_module(KIND, ["poolhouse.train.run", *rest], log=log, same_interpreter=False).log)
 
 
-def wait(*, say: Callable[[str], None] = say, home: Path | None = None,
-         every: float = 60.0) -> int:
+def wait(*, say: Callable[[str], None] = say, every: float = 60.0) -> int:
     """``python -m poolhouse.train run wait``: block until the detached run this machine records has
     ended, saying so every minute -- so what follows it is `wait && next` rather than a
     loop written by hand."""
-    return jobs.wait(KIND, say=say, every=every, home=_jobs_home(home))
+    return jobs.wait_kind(KIND, say=say, every=every)
 
 
-def stop(*, say: Callable[[str], None] = say, home: Path | None = None) -> int:
+def stop(*, say: Callable[[str], None] = say) -> int:
     """``python -m poolhouse.train run stop``: end the detached run. Whatever it checkpointed stays
     where ``--out`` put it."""
-    return jobs.stop(KIND, say=say, home=_jobs_home(home))
+    return jobs.stop_kind(KIND, say=say)
 
 
-def status(*, say: Callable[[str], None] = say, home: Path | None = None) -> int:
-    """``python -m poolhouse.train run status``: what this machine records -- the training run and any
-    other long command, the same lines `poolhouse job status` prints."""
-    return jobs.status(say=say, home=_jobs_home(home))
+def status(*, say: Callable[[str], None] = say) -> int:
+    """``python -m poolhouse.train run status``: the jobs this machine records -- the training run and every other kind, the same
+    lines `poolhouse job status` prints."""
+    return jobs.describe(say=say)
 
 
 def parity(*, say: Callable[[str], None] = say, first: str = "torch",
