@@ -14,6 +14,8 @@ import review_verdicts
 
 @pytest.mark.parametrize("words", [
     ["poolhouse", "job", "grade", "quick-fix", "accept", "--critique", "right"],
+    ["python3", "-m", "poolhouse.agent_jobs", "grade", "quick-fix", "accept", "--critique", "right"],
+    ["python3", "-m", "poolhouse.agent_tasks", "grade", "quick-fix", "accept", "--critique", "right"],
 ])
 def test_a_grade_of_the_job_command_is_a_verdict(words: list[str]) -> None:
     assert review_verdicts.grades(words)
