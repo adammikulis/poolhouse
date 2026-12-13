@@ -29,10 +29,10 @@ from poolhouse.isolation.grants import Grant
 from poolhouse.isolation.spec import Spec
 from poolhouse.isolation.toolchain import system_toolchain
 from poolhouse.sandbox import Limits, Net, Policy
-from poolhouse.sandbox.policies import SYSTEM_EXEC
+from poolhouse.sandbox.policies import SYSTEM_EXEC, interpreter_programs
 from poolhouse.sandbox.run import fair_share
 
-__all__ = ["Profile", "build", "granted_reads", "interpreter_programs", "interpreter_reads", "search_path"]
+__all__ = ["Profile", "build", "granted_reads", "interpreter_reads", "search_path"]
 
 GIT_DIRECTORY = ".git"
 """The stage's git directory, which the launcher reads again after the run (its index names what is captured): a session reads it, so `git diff` and
@@ -80,13 +80,6 @@ def interpreter_reads() -> tuple[str, ...]:
     """The trees the interpreter that runs the bridge client and the probe reads: its own prefixes, and no more of Homebrew than the
     system toolchain already grants."""
     return tuple(sorted({os.path.realpath(sys.prefix), os.path.realpath(sys.base_prefix)}))
-
-
-def interpreter_programs() -> tuple[str, ...]:
-    """The programs that start the interpreter that runs the bridge client and the probe: its own, and for a macOS framework build (python.org's,
-    Apple's, Homebrew's) the app binary of that framework, which its `python` hands on to."""
-    app = Path(os.path.realpath(Path(sys.base_prefix, "Resources", "Python.app", "Contents", "MacOS", "Python")))
-    return (os.path.realpath(sys.executable), *((str(app),) if app.is_file() else ()))
 
 
 def _git_directory() -> tuple[str, ...]:
