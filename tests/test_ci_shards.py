@@ -11,6 +11,7 @@ import ci_shards
 import pytest
 import test_release_workflows as workflows
 import testhistory
+import testselectors
 
 REPO = Path(__file__).resolve().parents[1]
 CASE = '<testcase classname="{name}" name="test_x" time="{seconds}"></testcase>'
@@ -119,6 +120,19 @@ def test_the_committed_durations_file_assigns_the_real_tree_once():
     assert recorded and all(name.startswith("tests/") and seconds >= 0 for name, seconds in recorded.items())
     placed = [name for group in ci_shards.shard_files(REPO, 8) for name in group]
     assert sorted(placed) == ci_shards.collected_files(REPO)
+
+
+def test_a_file_marked_real_model_throughout_is_in_no_shard(tmp_path):
+    root = tree(tmp_path, {"tests/test_a.py": 5, "tests/test_b.py": 5})
+    (root / "tests/test_b.py").write_text("import pytest\npytestmark = [pytest.mark.slow, pytest.mark.real_model]\n\ndef test_x():\n    pass\n")
+    assert [n for group in ci_shards.shard_files(root, 2) for n in group] == ["tests/test_a.py"]
+
+
+def test_no_shard_of_the_real_tree_holds_a_file_scripts_test_refuses_to_be_asked_for():
+    """The nightly run as an agent runs it passes a shard's files to ``scripts/test all``, which refuses a whole-file real_model one with exit 4."""
+    for group in ci_shards.shard_files(REPO, 16):
+        for name in group:
+            testselectors.refuse_unrequested(REPO / name, name, [])
 
 
 def shards_job() -> dict:
