@@ -258,9 +258,9 @@ def test_each_unobservable_api_alone_bars_a_file(project, tmp_path, imports, cal
 def test_the_runner_takes_its_identity_from_the_environment_only():
     import inspect
 
-    import testjobs
+    import testkind
 
     text = (Path(__file__).resolve().parents[1] / "scripts" / "test").read_text()
     assert not inspect.signature(testboard.acting).parameters
     assert '"--agent"' not in text and '"--label"' not in text and not hasattr(testboard, "LABEL_ENV")
-    assert testjobs.Jobs.passthrough({"agent": "x", "label": "y", "task": "t"}) == ["--task", "t"]
+    assert testkind.Jobs.passthrough({"agent": "x", "label": "y", "task": "t"}) == ["--task", "t"]

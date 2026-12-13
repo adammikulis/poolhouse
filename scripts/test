@@ -67,7 +67,7 @@ import testapp
 import testcommand
 import testextras
 import testhistory
-import testjobs
+import testkind
 import testnode
 import testphases
 import testprelude
@@ -164,9 +164,9 @@ def reuse_store() -> testreuse_store.Store:
     return testreuse_store.Store(reuse.reuse_base() / testruns.scope(ROOT))
 
 
-def jobs_store() -> testjobs.Jobs:
+def jobs_store() -> testkind.Jobs:
     """This project's background jobs."""
-    return testjobs.Jobs(reuse_store().folder)
+    return testkind.Jobs(testruns.scope(ROOT))
 
 
 @dataclass
@@ -562,7 +562,7 @@ def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> i
         if args.tier == "submit":
             inner = argv[argv.index("submit") + 1:]
             if not inner or inner[0] not in FOREGROUND:
-                raise testjobs.Refused(f"submit takes a tier: {', '.join(FOREGROUND)}")
+                raise testkind.Refused(f"submit takes a tier: {', '.join(FOREGROUND)}")
             if inner[0] != "gate":
                 testselectors.validate(rest[1:], ROOT)
             print(jobs.submit(inner, run_owner(), ROOT, Path(__file__).resolve(), {"task": args.task}))
@@ -574,7 +574,7 @@ def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> i
         if args.tier == "status" and not rest:
             print(testqueue.longest(testslots.status()["runs"], time.time()))
             for job in jobs.ids():
-                print(show(job, jobs.state(job), jobs.read(job, "spec.json")) + followers_note(jobs, job))
+                print(show(job, jobs.state(job), jobs.spec(job)) + followers_note(jobs, job))
             return 0
         job = rest[0] if rest else ""
         if args.tier == "cancel":
@@ -582,17 +582,17 @@ def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> i
             return 0
         status = jobs.wait(job, args.timeout, beats=True) if args.tier == "wait" else jobs.state(job)
         if not status:
-            raise testjobs.Refused(f"no job {job}")
+            raise testkind.Refused(f"no job {job}")
         if args.tier == "result":
             print(json.dumps(jobs.result(job, ROOT), indent=2))
         else:
-            print(show(job, status, jobs.read(job, "spec.json")))
-        return int(status.get("exit", 3)) if args.tier == "wait" and status.get("state") in testjobs.TERMINAL else (
+            print(show(job, status, jobs.spec(job)))
+        return int(status.get("exit", 3)) if args.tier == "wait" and status.get("state") in testkind.TERMINAL else (
             3 if args.tier == "wait" else 0)
-    except testjobs.Busy as error:
+    except testkind.Busy as error:
         print(f"test: {error}", file=sys.stderr)
         return BUSY_EXIT
-    except (testjobs.Refused, ValueError, OSError) as error:
+    except (testkind.Refused, ValueError, OSError) as error:
         print(f"test: {error}", file=sys.stderr)
         return 4
 
@@ -601,30 +601,31 @@ def subscribe(args: argparse.Namespace) -> int:
     """Follow a task through the board's own subscription: its watchers hear how a job attached to it ends."""
     session = REUSE["session"]
     if session is None:
-        raise testjobs.Refused("subscribe needs a workspace agent: run it as the identity the harness assigned")
+        raise testkind.Refused("subscribe needs a workspace agent: run it as the identity the harness assigned")
     if not args.task:
-        raise testjobs.Refused("subscribe needs --task ID: a job is followed with `scripts/test wait` or `result`")
+        raise testkind.Refused("subscribe needs --task ID: a job is followed with `scripts/test wait` or `result`")
     print(Tasks(session).subscribe(args.task))
     return 0
 
 
-def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
+def run_job(jobs: testkind.Jobs, job: str, args: argparse.Namespace) -> int:
     """Run a recorded job in this detached process and record how it ended."""
-    spec = jobs.read(job, "spec.json")
-    me = {"pid": os.getpid(), "started": testreuse_store.process_start(os.getpid())}
+    spec = jobs.spec(job)
     if refusal := testscope.tier_refusal(spec["argv"][0], spec["argv"][1:], ROOT):
         print(f"test: {refusal}", file=sys.stderr)
-        jobs.finish(job, {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal, **me})
+        jobs.finish(job, {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal})
         return 4
-    jobs.mark_running(job, me)
+    if not jobs.mark_running(job, os.getpid()):
+        print(f"test: job {job} had ended before its runner started; it is not run", file=sys.stderr)
+        return 4
     for number in quit_signals():     # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows, where a cancel arrives as that
         signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     control = None
-    cancellation = testslots.CHECK_CANCELLED.set(testjobs.check_cancelled)
+    cancellation = testslots.CHECK_CANCELLED.set(testkind.check_cancelled)
     state, code = "failed", 1
     flags = ["--task", args.task] if args.task else []
     try:
-        if jobs.read(job).get("state") == "cancelling":
+        if jobs.read(job).get("state") == "stopping":
             raise KeyboardInterrupt
         control = jobs.watch_control(job)
         jobs.watch_follower(job)
@@ -632,7 +633,7 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
         code = main([*spec["argv"], *flags])
         state = "done"
     except KeyboardInterrupt:
-        state, code = "cancelled", 130
+        state, code = "stopped", 130
     except SystemExit as stop:
         state, code = "done", stop.code if isinstance(stop.code, int) else 1
     finally:
@@ -640,7 +641,7 @@ def run_job(jobs: testjobs.Jobs, job: str, args: argparse.Namespace) -> int:
         if control is not None:
             control.close()
         report = REUSE.get("report")
-        status = {"state": state, "exit": code, "finished": time.time(), **me,
+        status = {"state": state, "exit": code, "finished": time.time(),
                   **({"tree": tree_hash(ROOT)} if state == "done" and code == 0 else {}),
                   "queued_s": round(testslots_runner.QUEUED["seconds"], 1),
                   **(testphases.record(REUSE["phases"]) if REUSE.get("phases") else {}),
@@ -685,18 +686,18 @@ def follow(argv: list[str], args: argparse.Namespace) -> int:
     jobs = jobs_store()
     try:
         return jobs.follow(argv, run_owner(), ROOT, Path(__file__).resolve(), {"task": args.task, "key": join_key(jobs, argv)})
-    except (testjobs.Refused, OSError) as error:
+    except (testkind.Refused, OSError) as error:
         print(f"test: {error}", file=sys.stderr)
         return 4
 
 
-def join_key(jobs: testjobs.Jobs, argv: list[str]) -> dict:
+def join_key(jobs: testkind.Jobs, argv: list[str]) -> dict:
     """What makes two runs one job: the same arguments and tree. The tree is hashed only when a live job has the same arguments."""
     tree = tree_hash(ROOT) if jobs.candidates(argv) else ""
     return {"argv": argv, "tree": tree or None}
 
 
-def followers_note(jobs: testjobs.Jobs, job: str) -> str:
+def followers_note(jobs: testkind.Jobs, job: str) -> str:
     """`  followers N` for a live job that more than one process is following, else an empty string."""
     count = len(jobs.followers(job)) if jobs.state(job).get("state") in ("queued", "running") else 0
     return f"  followers {count}" if count > 1 else ""

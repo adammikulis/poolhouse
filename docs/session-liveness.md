@@ -84,7 +84,7 @@ Facts from code. "Blocks" means what a stale entry stops another agent doing.
 
 ### (d) Background jobs
 
-- Test jobs (`scripts/testjobs.py` on `feat/test-reuse`): detached runner,
+- Test jobs (`scripts/testkind.py` on `feat/test-reuse`): detached runner,
   `start_new_session=True` (`:130`), status stores `pid` and `started` (`:131`), `state()`
   compares pid + process start before trusting "running" (`:88-95`). The owner is recorded in
   `spec.json`; `cancel` is limited to the owner or holder of a secret (`:161-175`). A whole-tier
@@ -455,7 +455,7 @@ the epoch (`task_scheduler.py`, `task_integration.py`, `task_authority.py`). Fix
 
 ### Slice 6: orphan worktrees, background jobs, landing record
 
-`worktree_lifecycle.py` (`orphaned` state), `claims.handoff` for a dead owner, `scripts/testjobs.py`
+`worktree_lifecycle.py` (`orphaned` state), `claims.handoff` for a dead owner, `scripts/testkind.py`
 (`owner_session`, adopt/cancel by kind), `task_scheduler.py` (`landing:<id>` node), hooks adding the
 vacancy instruction.
 

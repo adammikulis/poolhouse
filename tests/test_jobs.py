@@ -294,6 +294,15 @@ def test_a_job_is_stored_as_job_json_with_its_runs_beside_it(tmp_path):
     assert [found.id for found in jobs.listed(home=tmp_path)] == [job.id]
 
 
+def test_a_folder_whose_job_json_cannot_be_read_is_not_a_job_and_does_not_stop_the_listing(tmp_path):
+    job = _job(tmp_path, argv=("echo", "hi"))
+    (tmp_path / "torn").mkdir()
+    (tmp_path / "torn" / "job.json").write_text("{not json")
+    (tmp_path / "bare").mkdir()
+    (tmp_path / "bare" / "job.json").write_text('{"id": "bare"}')
+    assert [found.id for found in jobs.listed(home=tmp_path)] == [job.id]
+
+
 def test_a_run_ends_done_failed_or_stopped_and_nothing_else(tmp_path):
     job = _job(tmp_path)
     run = jobs.begin(job, log="a.log")

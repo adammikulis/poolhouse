@@ -1,4 +1,4 @@
-"""Background test jobs: records, a detached runner, status, wait, result and cancel."""
+"""Background test jobs: jobs of kind `test` in the one job store, with their owner, key and root beside the job."""
 
 from __future__ import annotations
 
@@ -21,6 +21,12 @@ import testscope
 
 from poolhouse import files, jobs as runner, lock
 
+KIND = "test"
+SIDECAR = "test.json"
+"""What the farm keeps of a job beside ``job.json``: ``scope`` (the project), ``owner``, ``root``, ``key``, ``task``, ``followers``, ``runner``
+(the process that was started for it), ``stopping`` (a stop its runner has not yet honoured) and ``status`` (how it ended and what it measured)."""
+PRIVATE_FILE = "secret"
+"""The job's secret, a file of its own (mode 0600) beside the job; it is in no record, log or argument."""
 KEEP_S = 3 * 86400.0
 POLL_S = 0.4
 WATCH_S = 1.0
@@ -31,10 +37,12 @@ ENDS_S = 60.0
 STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, name))
 """The signals that end a run: SIGTERM and SIGHUP on POSIX; SIGTERM and SIGBREAK (Ctrl+Break, a closing console) on Windows."""
 RESEND_S = 10.0
-"""How long a job recorded ``cancelling`` is left to its cancel before another cancel stops its runner again."""
+"""How long a job recorded ``stopping`` is left to its stop before another stop is asked of its runner again."""
 CANCEL_REQUESTED = threading.Event()
-LIVE = ("queued", "running", "cancelling")
-TERMINAL = ("done", "failed", "cancelled")
+LIVE = ("queued", "running", "stopping")
+TERMINAL = ("done", "failed", "stopped")
+STARTS_S = 5.0
+"""How long a job whose runner has not recorded its run may be without a live runner before it is reported failed."""
 
 
 def check_cancelled() -> None:
@@ -107,7 +115,7 @@ class JobControl:
 
         def watch() -> None:
             while not self.done.wait(0.1):
-                if jobs.read(job).get("state") == "cancelling" and not self.done.is_set():
+                if jobs.read(job).get("state") == "stopping" and not self.done.is_set():
                     CANCEL_REQUESTED.set()
                     return
 
@@ -121,15 +129,21 @@ class JobControl:
 
 
 class Jobs:
-    """The jobs of one project, under ``folder``."""
+    """The test jobs of one project (``scope``) in the job store under ``folder``, the store every other kind of job is in too.
 
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder / "jobs"
+    A job is a `poolhouse.jobs.Job` of kind `test` (its argv, as ``job.json``) with one run; what the farm adds (`SIDECAR`) is the
+    project it belongs to, its owner, key and root, its followers and a cancel that is under way. A job ends ``done`` when the tests
+    passed, ``failed`` when they did not or its runner went, and ``stopped`` when it was asked to stop.
+    """
+
+    def __init__(self, scope: str, folder: Path | None = None) -> None:
+        self.scope = scope
+        self.folder = folder or runner.home_dir()
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
-        """Hold the job table's lock."""
-        with lock.held(self.folder / "lock"):
+        """Hold the project's test job lock."""
+        with lock.held(self.folder / f"test-{self.scope}.lock"):
             yield
 
     def path(self, job: str) -> Path:
@@ -138,33 +152,98 @@ class Jobs:
             raise Refused(f"no job {job!r}")
         return self.folder / job
 
-    def read(self, job: str, name: str = "status.json") -> dict:
-        """A job's status or spec; ``{}`` when absent, and ``{}`` with a line on stderr when the file is there and unreadable."""
+    def item(self, job: str) -> runner.Job | None:
+        """The stored job, or None when there is none of that id."""
         try:
-            with files.reading(self.path(job) / name) as handle:
+            return runner.load(self.path(job).name, home=self.folder)
+        except FileNotFoundError:
+            return None
+
+    def side(self, job: str) -> object:
+        """What the farm keeps of the job: ``{}`` when absent, and ``{}`` with a line on stderr when the file is there and unreadable.
+        Any other JSON is returned as it is, so a caller can fail closed on a record that is not an object."""
+        try:
+            with files.reading(self.path(job) / SIDECAR) as handle:
                 return json.load(handle)
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as error:
-            print(f"test: job {job}: {name} is unreadable ({type(error).__name__}); it is treated as missing", file=sys.stderr)
+            print(f"test: job {job}: {SIDECAR} is unreadable ({type(error).__name__}); it is treated as missing", file=sys.stderr)
             return {}
 
-    def write(self, job: str, name: str, data: dict) -> None:
-        """Replace a job's status or spec."""
-        storage.write_atomic(self.path(job) / name, json.dumps(data))
+    def details(self, job: str) -> dict:
+        """`side` when it is an object, else ``{}``."""
+        found = self.side(job)
+        return found if isinstance(found, dict) else {}
+
+    def keep(self, job: str, side: object) -> None:
+        """Replace what the farm keeps of the job."""
+        storage.write_atomic(self.path(job) / SIDECAR, json.dumps(side))
+
+    def update(self, job: str, **fields: object) -> None:
+        """Set ``fields`` in what the farm keeps of the job, under the lock."""
+        with self.locked():
+            self.keep(job, {**self.details(job), **fields})
+
+    def note(self, job: str, **fields: object) -> None:
+        """Add ``fields`` to the job's status (what it measured, how it ended), under the lock."""
+        with self.locked():
+            side = self.details(job)
+            self.keep(job, {**side, "status": {**(side.get("status") if isinstance(side.get("status"), dict) else {}), **fields}})
+
+    def spec(self, job: str) -> dict:
+        """The job as it was requested: ``id``, ``argv``, ``owner``, ``root``, ``created``, ``key`` and ``task``; ``{}`` when there is none."""
+        item, side = self.item(job), self.side(job)
+        if item is None or not isinstance(side, dict):
+            return {}
+        return {**{k: v for k, v in side.items() if k not in ("scope", "followers", "runner", "stopping", "status")},
+                "id": job, "argv": list(item.argv)}
 
     def ids(self) -> list[str]:
-        """Every job id, oldest first."""
-        return sorted(p.name for p in self.folder.iterdir() if p.is_dir()) if self.folder.is_dir() else []
+        """Every job id of this project, oldest first. A job whose record cannot be read counts as this project's."""
+        return sorted(item.id for item in runner.of_kind(KIND, home=self.folder) if self.details(item.id).get("scope", self.scope) == self.scope)
+
+    def read(self, job: str) -> dict:
+        """The job's status: its state (`LIVE` or `TERMINAL`), the process it runs in and what its record holds; ``{}`` when there is no job."""
+        item = self.item(job)
+        if item is None:
+            return {}
+        side = self.details(job)
+        status = side.get("status") if isinstance(side.get("status"), dict) else {}
+        run, stopping = runner.latest(item), side.get("stopping")
+        if run is not None and run.outcome:
+            return {**status, "state": run.outcome, "pid": run.pid, "started": run.process_started}
+        started = side.get("runner") if isinstance(side.get("runner"), dict) else {}
+        found = {"pid": run.pid, "started": run.process_started} if run else {"pid": started.get("pid", 0), "started": started.get("started", 0)}
+        if isinstance(stopping, dict):
+            return {**status, **found, "state": "stopping", "at": stopping.get("at", status.get("at", 0)), "was": stopping.get("was")}
+        return {**status, **found, "state": "running" if run else "queued"}
 
     def state(self, job: str) -> dict:
         """The job's status with a dead runner reported as failed."""
         status = self.read(job)
-        if status.get("state") in LIVE and not storage.alive(
-                int(status.get("pid", 0)), float(status.get("started", 0))) and time.time() - status.get("at", 0) > 5:
-            status = {**status, "state": "failed", "detail": "the runner process is gone"}
-            self.write(job, "status.json", status)
+        if status.get("state") in LIVE and self.gone(job, status):
+            self.end(job, {"state": "failed", "detail": "the runner process is gone"})
+            status = self.read(job)
         return status
+
+    def gone(self, job: str, status: dict) -> bool:
+        """Whether the process the job runs in has ended; a job that has none yet is given `STARTS_S` to have one."""
+        pid = int(status.get("pid") or 0)
+        if storage.alive(pid, float(status.get("started") or 0)):
+            return False
+        return bool(pid) or time.time() - self.born(job) > STARTS_S
+
+    def born(self, job: str) -> float:
+        """When the job was recorded, in seconds since the epoch; the time ``job.json`` gives when the farm's own record has none."""
+        made = self.details(job).get("created")
+        if isinstance(made, (int, float)):
+            return float(made)
+        item = self.item(job)
+        try:
+            return time.mktime(time.strptime(item.created, "%Y-%m-%dT%H:%M:%S")) if item else 0.0
+        except ValueError:
+            return 0.0
 
     def live_full(self) -> list[str]:
         """Ids of unfinished jobs that run a whole tier."""
@@ -172,14 +251,13 @@ class Jobs:
         for job in self.ids():
             if self.state(job).get("state") not in ("queued", "running"):
                 continue
-            spec = self.read(job, "spec.json")
-            if not isinstance(spec, dict):
+            item, side = self.item(job), self.side(job)
+            if item is None or not isinstance(side, dict):
                 held.append(job)
                 continue
-            directory, argv = spec.get("root"), spec.get("argv")
+            directory, argv = side.get("root"), list(item.argv)
             valid = (isinstance(directory, str) and Path(directory).is_absolute()
-                     and Path(directory).is_dir() and isinstance(argv, list) and bool(argv)
-                     and all(isinstance(argument, str) and argument for argument in argv))
+                     and Path(directory).is_dir() and bool(argv) and all(argument for argument in argv))
             if not valid or is_full(argv, Path(directory)):
                 held.append(job)
         return held
@@ -214,59 +292,67 @@ class Jobs:
         with self.locked():
             if key and key.get("tree") and (joined := self.matching(key)):
                 if follower:
-                    self.write(joined, "followers.json", [*self.followers(joined), follower])
+                    self.keep(joined, {**self.details(joined), "followers": [*self.followers(joined), follower]})
                 return joined, True
             held = self.live_full() if extra.get("exclusive", True) and is_full(argv, root) else []
             if held:
-                spec = self.read(held[0], "spec.json")
-                owner = spec.get("owner") if isinstance(spec, dict) else None
-                identity = owner.get("id") if isinstance(owner, dict) else None
+                owner_of = self.details(held[0]).get("owner")
+                identity = owner_of.get("id") if isinstance(owner_of, dict) else None
                 who = identity if isinstance(identity, str) and identity else "unknown"
                 raise Busy(f"job {held[0]} ({who}) already runs a whole tier; wait for it or cancel it")
-            self.write(job, "spec.json", {"id": job, "argv": argv, "owner": owner, "created": time.time(),
-                                          "secret": secrets.token_hex(16), **extra, **({"key": key} if key else {}),
-                                          "root": str(root.resolve())})
-            self.write(job, "status.json", {"state": "queued", "at": time.time()})
-            if follower:
-                self.write(job, "followers.json", [follower])
+            self.record(job, argv, owner, root, {**extra, **({"key": key} if key else {}), **({"followers": [follower]} if follower else {})})
         child = runner.launch([sys.executable, str(script), "_job", job, *self.passthrough(extra)], log=self.path(job) / "log",
                               cwd=str(root), env={**os.environ, "DEV_TEST_JOB": job})
         with self.locked():
-            current = self.read(job)
-            if not current.get("pid"):
-                self.write(job, "status.json", {**current, "pid": child.pid, "started": storage.process_start(child.pid), "at": time.time()})
+            if "runner" not in self.details(job):
+                self.keep(job, {**self.details(job), "runner": {"pid": child.pid, "started": storage.process_start(child.pid)}})
         return job, False
+
+    def record(self, job: str, argv: list[str], owner: dict, root: Path, extra: dict) -> None:
+        """Store the job: ``job.json`` as every job has it, what the farm keeps of it, and its secret in a file of its own."""
+        runner.save(runner.Job(kind=KIND, argv=tuple(argv), requester=str(owner.get("id") or ""), id=job, home=self.folder))
+        now = time.time()
+        self.keep(job, {**extra, "scope": self.scope, "owner": owner, "root": str(root.resolve()), "created": now, "status": {"at": now}})
+        with os.fdopen(os.open(self.path(job) / PRIVATE_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+            handle.write(secrets.token_hex(16))
 
     def matching(self, key: dict) -> str:
         """The id of a queued or running job whose key is ``key``, or an empty string."""
         for job in self.ids():
-            spec = self.read(job, "spec.json")
-            if spec.get("key") == key and self.state(job).get("state") in ("queued", "running"):
+            if self.details(job).get("key") == key and self.state(job).get("state") in ("queued", "running"):
                 return job
         return ""
 
     def followers(self, job: str) -> list[dict]:
         """The processes that are showing the job's output and are still running."""
-        found = self.read(job, "followers.json")
+        found = self.details(job).get("followers")
         return [f for f in (found if isinstance(found, list) else []) if storage.alive(int(f.get("pid", 0)), float(f.get("started", 0)))]
 
     def candidates(self, argv: list[str]) -> list[str]:
         """Ids of queued or running jobs with these arguments, whose tree may be the same."""
-        return [job for job in self.ids() if self.state(job).get("state") in ("queued", "running")
-                and self.read(job, "spec.json").get("argv") == argv]
+        return [job for job in self.ids() if self.state(job).get("state") in ("queued", "running") and self.spec(job).get("argv") == argv]
 
     def record_tree(self, job: str, tree: str) -> None:
         """Record the tree the job runs in as part of its key, so a run with the same arguments and tree can join it."""
         with self.locked():
-            spec = self.read(job, "spec.json")
-            if tree and isinstance(spec.get("key"), dict):
-                self.write(job, "spec.json", {**spec, "key": {**spec["key"], "tree": tree}})
+            side = self.details(job)
+            if tree and isinstance(side.get("key"), dict):
+                self.keep(job, {**side, "key": {**side["key"], "tree": tree}})
 
-    def mark_running(self, job: str, fields: dict) -> None:
-        """Record that the job's runner has started, keeping a ``cancelling`` mark that arrived first."""
+    def mark_running(self, job: str, pid: int) -> bool:
+        """Record that the job's runner, process ``pid``, has started its run, keeping a ``stopping`` mark that arrived first.
+        False, and nothing recorded, when the job has ended already (a stop or the queue doctor came first): it is not run."""
         with self.locked():
-            cancelling = self.read(job).get("state") == "cancelling"
-            self.write(job, "status.json", {**fields, "state": "cancelling" if cancelling else "running", "at": time.time()})
+            item = self.item(job)
+            if item is None:
+                raise Refused(f"no job {job}")
+            if (last := runner.latest(item)) is not None and last.outcome:
+                return False
+            side = self.details(job)
+            status = side.get("status") if isinstance(side.get("status"), dict) else {}
+            self.keep(job, {**side, "status": {**status, "at": time.time()}})
+            runner.begin(item, pid=pid, log=str(self.path(job) / "log"))
+        return True
 
     @staticmethod
     def passthrough(extra: dict) -> list[str]:
@@ -330,9 +416,31 @@ class Jobs:
         return JobControl(self, job)
 
     def finish(self, job: str, status: dict) -> None:
-        """Record the owner's terminal result under the cancellation lock."""
+        """Record how the job ended, under the lock: ``status['state']`` is ``done``, ``failed`` or ``stopped`` and the rest
+        (``exit``, ``tree``, ``summary``) is kept with the job."""
         with self.locked():
-            self.write(job, "status.json", status)
+            self.end(job, status)
+
+    def end(self, job: str, status: dict) -> None:
+        """End the job's run (beginning one for a job whose runner never did) as its status says; a run that has ended stays as it ended."""
+        item = self.item(job)
+        if item is None:
+            return
+        side = self.details(job)
+        kept = {**(side.get("status") if isinstance(side.get("status"), dict) else {}),
+                **{k: v for k, v in status.items() if k != "state"}}
+        kept.setdefault("finished", time.time())
+        self.keep(job, {**{k: v for k, v in side.items() if k != "stopping"}, "status": kept})
+        run = runner.latest(item) or runner.begin(item, log=str(self.path(job) / "log"))
+        code = kept.get("exit")
+        if status["state"] == "stopped":
+            outcome, reason = "stopped", "asked to stop"
+        elif status["state"] == "done" and code in (0, None):
+            outcome, reason = "done", ""
+        else:
+            outcome, reason = "failed", f"exit {code}" if code is not None else str(kept.get("detail") or "failed")
+        with contextlib.suppress(ValueError):
+            runner.finish(run, outcome, reason)
 
     def watch_follower(self, job: str) -> None:
         """Request cancellation when the last follower leaves."""
@@ -345,42 +453,45 @@ class Jobs:
             with self.locked():
                 status = self.read(job)
                 if status.get("state") in ("queued", "running"):
-                    self.write(job, "status.json", {**status, "state": "cancelling", "at": time.time()})
+                    self.keep(job, {**self.details(job), "stopping": {"at": time.time(), "was": status["state"]}})
             with contextlib.suppress(OSError), (self.path(job) / "log").open("a", encoding="utf-8") as log:
-                log.write("test: cancelled because the run that was following it ended\n")
+                log.write("test: stopped because the run that was following it ended\n")
 
         threading.Thread(target=watch, daemon=True).start()
 
     def cancel(self, job: str, who: str, leaving: int = 0) -> str:
         """Request cancellation from the owner of this job and wait for its result."""
-        if not self.read(job, "spec.json"):
+        if not self.spec(job):
             raise Refused(f"no job {job}")
         with self.locked():
             before = self.state(job)
             if before.get("state") in TERMINAL:
                 return f"job {job} already {before['state']}"
-            if before.get("state") == "cancelling":
+            was = before["state"]
+            if was == "stopping":
                 if time.time() - float(before.get("at", 0)) <= RESEND_S:
-                    return f"job {job} is already being cancelled"
-                before = {**before, "state": before.get("was", "running")}
+                    return f"job {job} is already being stopped"
+                was = before.get("was") or "running"
+            side = self.details(job)
             if leaving:
                 left = [f for f in self.followers(job) if f.get("pid") != leaving]
-                self.write(job, "followers.json", left)
+                self.keep(job, {**side, "followers": left})
                 if left:
                     return f"left job {job} running for {len(left)} other follower(s)"
-            self.write(job, "status.json", {**before, "state": "cancelling", "at": time.time(), "was": before.get("state")})
+                side = self.details(job)
+            self.keep(job, {**side, "stopping": {"at": time.time(), "was": was}})
         with (self.path(job) / "log").open("a", encoding="utf-8") as log:
-            log.write(f"test: cancelled by {who or 'a caller with no workspace identity'} running in {Path.cwd()}\n")
-        status = self.wait_cancelled(job)
-        if status.get("state") == "cancelled":
-            return f"job {job} cancelled"
+            log.write(f"test: stopped by {who or 'a caller with no workspace identity'} running in {Path.cwd()}\n")
+        status = self.wait_stopped(job)
+        if status.get("state") == "stopped":
+            return f"job {job} stopped"
         return f"job {job} already {status.get('state', 'ended')}"
 
-    def wait_cancelled(self, job: str) -> dict:
+    def wait_stopped(self, job: str) -> dict:
         """Wait for the owner to confirm its cancellation."""
         status = self.wait(job, ENDS_S)
         if status.get("state") not in TERMINAL:
-            raise OSError(f"job {job}: the owner did not finish cancelling")
+            raise OSError(f"job {job}: the owner did not finish stopping")
         return status
 
     def result(self, job: str, root: Path) -> dict:
