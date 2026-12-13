@@ -106,3 +106,19 @@ def test_a_project_with_only_margins_and_no_list_timeout_is_not_run_unguarded(tm
     with pytest.raises(ph.Error, match=r"\[list\] timeout is not set"):
         ph.test.units(root)
     assert core.CONFIG_NAME == "testfarm.toml"
+
+
+def test_a_project_command_may_run_the_app_a_framework_build_hands_on_to(tmp_path, monkeypatch):
+    """A python.org or Apple `python` re-executes Resources/Python.app; a policy that names only `python` ends every confined run of the
+    hosted macOS runner's interpreter with `posix_spawn: .../Python.app/Contents/MacOS/Python: Undefined error: 0`."""
+    import os
+    import sys
+
+    from poolhouse.testfarm.core import spawn
+
+    base = tmp_path.resolve() / "base"
+    app = base / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
+    app.parent.mkdir(parents=True)
+    app.write_bytes(b"")
+    monkeypatch.setattr(sys, "base_prefix", str(base))
+    assert {os.path.realpath(sys.executable), str(app)} <= set(spawn.confined_policy(str(tmp_path.resolve()), str(tmp_path.resolve()), 5).exec)

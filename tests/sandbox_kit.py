@@ -31,7 +31,7 @@ from poolhouse.sandbox.backend import (
     Availability,
     Wrapped,
 )
-from poolhouse.sandbox.policies import SYSTEM_EXEC
+from poolhouse.sandbox.policies import SYSTEM_EXEC, interpreter_programs
 from poolhouse.sandbox.seatbelt import Seatbelt
 
 
@@ -308,7 +308,7 @@ def policy(*, read: list[Path | str] = (), write: list[Path | str] = (), net: Ne
     runs = [*SYSTEM_EXEC, *exec_]
     reads = [str(p) for p in read]
     if python:
-        runs.append(os.path.realpath(sys.executable))
+        runs.extend(interpreter_programs())   # a framework build's `python` hands on to Python.app, which must run too
         reads += runtime_reads()
     return Policy(name, read=tuple(reads), write=tuple(str(p) for p in write), exec=tuple(runs),
                   net=net or Net.deny(), env={"PATH": "/usr/bin:/bin", **(env or {})},
