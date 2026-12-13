@@ -14,7 +14,7 @@ from poolhouse.cli.registry import registry
 from poolhouse.isolation import ancestry
 
 
-@pytest.mark.parametrize("module", ["poolhouse.agent_job_run", "poolhouse.delegate_run"])
+@pytest.mark.parametrize("module", ["poolhouse.agent_job_run", "poolhouse.agent_task_run", "poolhouse.delegate_run"])
 def test_running_jobs_keep_their_unattended_protection_across_the_public_rename(monkeypatch, module):
     # Process-table plumbing only; no agent or model is launched.
     def unreadable():   # a runner whose state cannot be told is taken to run on this one
