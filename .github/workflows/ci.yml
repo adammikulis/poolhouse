@@ -195,6 +195,11 @@ jobs:
           # The CPU index carries no macOS arm64 wheel; the default one is CPU-only here.
           python -m pip install torch
 
+      # fleet/dependency_proof refuses a managed interpreter its group can write, and the runner's python.org Python is 0775 root:admin: it is
+      # made 0755 as an installed one is (the check stays as it is).
+      - name: the interpreter its group cannot write
+        run: sudo chmod g-w "$(python -c 'import os, sys; print(os.path.realpath(sys.executable))')"
+
       - name: build the wheels the environment test installs
         run: python packaging/build.py
 
@@ -282,6 +287,10 @@ jobs:
           python -m spacy download en_core_web_sm
           python -m playwright install chromium
           python -m pip install torch
+
+      # as in the `macos` job: the managed-interpreter check refuses one its group can write
+      - name: the interpreter its group cannot write
+        run: sudo chmod g-w "$(python -c 'import os, sys; print(os.path.realpath(sys.executable))')"
 
       - name: what an agent's computer already holds
         run: |
