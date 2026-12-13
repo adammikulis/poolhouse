@@ -216,7 +216,7 @@ def test_benchmark_has_labelled_selection_and_preserves_form_across_poll(app):
 
 def test_settings_schedule_and_chat_remain_reachable(app):
     page, _, errors = app
-    page.get_by_role("link", name="Conversations", exact=True).click()
+    page.get_by_role("link", name="Chats and work", exact=True).click()
     page.locator("#chat-model-button").wait_for()
     assert page.locator("#chat-send").is_disabled()
     page.get_by_role("link", name="Settings", exact=True).click()
@@ -285,7 +285,7 @@ def streaming_chat(page, state):
         }}), {headers: {'Content-Type': 'text/event-stream'}}));
       };
     }""")
-    page.get_by_role("link", name="Conversations", exact=True).click()
+    page.get_by_role("link", name="Chats and work", exact=True).click()
     page.locator("#chat-askrow:not([hidden])").wait_for()
 
 

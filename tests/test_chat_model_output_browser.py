@@ -71,7 +71,7 @@ def test_page_is_served_with_a_policy_that_reads_only_itself(chat_browser):  # n
     response = page.goto(f"http://127.0.0.1:{served.port}/ui#chat")
     policy = response.headers["content-security-policy"]
     for directive in ("default-src 'none'", "connect-src 'self'", "form-action 'none'",
-                      "base-uri 'none'", "frame-ancestors 'none'", "frame-src 'none'"):
+                      "base-uri 'none'", "frame-ancestors 'none'", "frame-src blob:"):
         assert directive in policy
     assert "img-src 'self' data: blob:" in policy
     assert "*" not in policy and "http:" not in policy and "https:" not in policy
