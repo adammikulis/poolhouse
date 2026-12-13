@@ -50,7 +50,7 @@ def _real_git(*args, cwd=None, url=""):
 
 
 def _build_args(**over):
-    base = {"commit": "", "jobs": 1, "source": "", "force": False, "upstream_head": False}
+    base = {"commit": "", "threads": 1, "source": "", "force": False, "upstream_head": False}
     base.update(over)
     return SimpleNamespace(**base)
 
@@ -74,7 +74,7 @@ def upstream(tmp_path, monkeypatch):
     monkeypatch.setattr(build_source, "REPO_URL", str(bare))
     monkeypatch.setattr(build_source, "_git", _real_git)
     monkeypatch.setattr(build_source, "_configure", lambda source: None)
-    monkeypatch.setattr(build_source, "_compile", lambda source, jobs: None)
+    monkeypatch.setattr(build_source, "_compile", lambda source, threads: None)
 
     def install(build_dir, dest, commit, *, extra=None):
         dest.mkdir(parents=True, exist_ok=True)
