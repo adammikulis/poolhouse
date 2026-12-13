@@ -15,7 +15,7 @@ import shlex
 import time
 from pathlib import Path
 
-from poolhouse import jobs
+from poolhouse import isolation, jobs
 from poolhouse.command import flag
 from poolhouse.log import say
 from poolhouse.platform import is_windows
@@ -48,7 +48,9 @@ def _words(command: str) -> tuple[str, ...]:
 
 
 def add(args: argparse.Namespace) -> int:
-    """Queue a job: store it with the command it runs and the check a run must pass; nothing starts."""
+    """Queue a job: store it with the command it runs and the check a run must pass; nothing starts. An unattended agent queues none, as it
+    starts none: an agent, and whatever it starts, hands no work on."""
+    isolation.require_attended("queuing a job")
     if not KIND.fullmatch(args.kind):
         raise ValueError(f"{args.kind!r} is not a kind: a lower-case word")
     if args.check and args.check_file:

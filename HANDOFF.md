@@ -4,7 +4,7 @@ The backlog, highest priority first. Take work from the numbered tiers top down;
 
 A branch named below without a pull request is on GitHub and unmerged, except one called local. Every item needs an accepting review of its exact commit before it lands; security items also need an attack pass.
 
-A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse-agent cards`; a card has no place or state of its own.
+A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse job cards`; a card has no place or state of its own.
 
 ## 0. 0.3.0: core flows proven (active)
 
@@ -120,7 +120,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Design reviews | Open notes on session capabilities, pool keys and signed ordering | `docs/notes/attack-*.md` |
 | Strata pictures | Off: its server reads a file path or an address a request names. Limit it to `data:` pictures, test that a path and an http address are refused, then enable | `src/poolhouse/serve/strata/backend.py` |
 | Strata Windows install check | No CI job installs it | `src/poolhouse/serve/strata` |
-| Strata engine choice in the app and agents | Both serve llama.cpp unless a Strata server is already up, which a session or agent then takes; no start control in the app, no `poolhouse-agent start --engine` | `src/poolhouse/fleet/serving.py` |
+| Strata engine choice in the app and agents | Both serve llama.cpp unless a Strata server is already up, which a session or agent then takes; no start control in the app, no `poolhouse job start --engine` | `src/poolhouse/fleet/serving.py` |
 | Model sharing between devices | No node design: add-device with a model, join-with-code sharing, accept, remove and `fetch` | `docs/pool.md` |
 | Test shards between two real devices | Not driven on real hardware, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Canned node replies in tests | `test_fleet_plan.py`, `test_setup.py`, `test_fleet_tls.py`, `test_node_health_deadline.py`, `test_node_service_pool.py`, `test_fleet_pausing.py` and `test_fleet_roster.py` answer for the node; replacing them with `two_nodes` needs node-side service unbind | `tests/` |

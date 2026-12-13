@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from poolhouse import jobs
+from poolhouse import isolation, jobs
 from poolhouse.cli import main as poolhouse
 
 PY = sys.executable
@@ -130,3 +130,12 @@ def test_a_job_that_is_not_there_is_refused_by_name(capsys):
     assert "job-0000000000" in capsys.readouterr().err
     with pytest.raises(SystemExit):
         job("add")
+
+
+def test_an_unattended_agent_and_what_it_starts_can_neither_add_nor_start_a_job(monkeypatch, capsys):
+    ident = added(capsys, "--", PY, "-c", "print('never')")
+    monkeypatch.setattr(isolation.ancestry, "unattended", lambda: True)
+    for words in (("add", "--", PY, "-c", "print('queued by nobody')"), ("start", ident)):
+        assert job(*words) == 2, words
+    assert [stored.id for stored in jobs.listed()] == [ident]
+    assert jobs.runs(jobs.load(ident)) == []
