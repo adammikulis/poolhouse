@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
+from app_kit import app_tests_binary, macos_only  # noqa: F401
 from native_cargo import communicate, testnode
 
 from poolhouse.platform import start_process
@@ -28,10 +28,10 @@ def test_saved_geometry_restores_once_before_work_area_fit():
 
 
 @pytest.mark.slow
-def test_native_frame_geometry(tmp_path):
-    if sys.platform != 'darwin':
-        pytest.skip('native desktop tests run on macOS')
-    binary = Path(os.environ['DEV_TEST_APP_TESTS'])
+@macos_only
+@pytest.mark.timeout(120, func_only=True)
+def test_native_frame_geometry(tmp_path, app_tests_binary):  # noqa: F811
+    binary = app_tests_binary
     isolated = tmp_path / 'home'
     isolated.mkdir()
     environment = {**os.environ, 'HOME': str(isolated), 'TMPDIR': str(tmp_path),
