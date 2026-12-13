@@ -142,7 +142,7 @@ def heard(text: str) -> dict[str, str]:
     return json.loads(next(each for each in text.splitlines() if each.startswith("ASKED"))[len("ASKED"):])
 
 
-def ran_delegate(world, tmp_path, depth: int) -> tuple[dict[str, str], str, str]:
+def ran_agent_job(world, tmp_path, depth: int) -> tuple[dict[str, str], str, str]:
     """An agent run by the real runner as a process of its own: what its command ``depth`` shells down was told, what the runner was told of
     itself, and what a child with the runner's own arguments was told."""
     node, lead, project, _copy, program, bare = world
@@ -164,9 +164,9 @@ def ran_delegate(world, tmp_path, depth: int) -> tuple[dict[str, str], str, str]
 
 
 @pytest.mark.parametrize("depth", [0, 40, 70], ids=["its own command", "past what the node reads", "seventy shells down"])
-def test_a_delegate_and_what_it_starts_launch_widen_register_and_remove_nothing_though_the_node_places_them_under_the_lead(world, tmp_path, depth):
+def test_an_agent_job_and_what_it_starts_launch_widen_register_and_remove_nothing_though_the_node_places_them_under_the_lead(world, tmp_path, depth):
     _node, _lead, project, copy, program, bare = world
-    told, own, _twin = ran_delegate(world, tmp_path, depth)
+    told, own, _twin = ran_agent_job(world, tmp_path, depth)
     assert set(told) == {"widen", "launch", "register", "agent_jobs", "in place", "local agent", "web start", "policy", "remove"}
     assert {act: said for act, said in told.items() if NOBODY not in said or "passed" in said} == {}, told
     assert told["web start"].startswith("RuntimeError: 403 "), "the web route says it is refused, not that it broke"
@@ -182,9 +182,9 @@ def test_a_delegate_and_what_it_starts_launch_widen_register_and_remove_nothing_
 
 
 def test_a_child_of_the_runner_with_the_runners_own_arguments_is_still_one_it_started(world, tmp_path):
-    _told, own, twin = ran_delegate(world, tmp_path, 0)
+    _told, own, twin = ran_agent_job(world, tmp_path, 0)
     assert own == "passed" and NOBODY in twin, (own, twin)
 
 
-def test_the_runners_that_are_nobodys_are_the_modules_that_start_a_delegate_and_a_local_agent():
+def test_the_runners_that_are_nobodys_are_the_modules_that_start_an_agent_job_and_a_local_agent():
     assert set(ancestry.UNATTENDED) == {agent_job_run.__name__, "poolhouse.agent_task_run", "poolhouse.delegate_run", localharness.RUNNER, localstart.LOOP}

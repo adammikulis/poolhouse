@@ -32,7 +32,7 @@ def check(stage: Path, words: list[str]) -> int:
     runs = test_run.Runs(str(stage))
     try:
         result = runs([test_run.ENTRY, "all", *words])
-        while not result["digest"]:   # still going: ask by the id the launcher gave, as a delegate does
+        while not result["digest"]:   # still going: ask by the id the launcher gave, as an agent job does
             print(f"agent-job-suite: still running; asking for {runs.went[-1]}", flush=True)
             result = runs([test_run.ENTRY, "wait", runs.went[-1]])
         print(Path(result["log"]).read_text(encoding="utf-8", errors="replace"), flush=True)

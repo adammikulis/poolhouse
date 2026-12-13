@@ -76,14 +76,13 @@ def test_they_work_one_at_a_time_in_order_and_a_dead_or_stopped_one_holds_nobody
     assert heard(fourth) == "held"
 
 
-def test_the_line_is_kept_in_the_one_job_store_and_no_folder_of_an_old_name_is_made(asking):
+def test_the_line_is_kept_in_the_one_job_store(asking):
     from poolhouse import agent_job_queue, home
 
     first = asking("first", 1)
     assert heard(first) == "held"
     queue = home.state("jobs", ".queue")
     assert (queue / "first.ticket").exists() and [each.name for each in agent_job_queue.line(MODEL)] == ["first"]
-    assert not home.state("delegate-queue").exists()
     assert not list(home.state("jobs").glob("*/job.json")), "a ticket's folder is no job and no agent's folder"
 
 
@@ -109,7 +108,7 @@ def test_the_card_runner_reads_the_same_queue_and_gives_its_slot_to_one_that_wai
 
 @pytest.mark.skipif(sys.platform == "win32", reason="an agent's bounded shell is a POSIX one")
 @pytest.mark.parametrize("end", ["the one ahead dies", "it is stopped"])
-def test_a_delegate_behind_another_is_queued_until_that_one_ends_or_it_is_stopped(delegating, asking, monkeypatch, capsys, end):  # noqa: F811
+def test_an_agent_job_behind_another_is_queued_until_that_one_ends_or_it_is_stopped(delegating, asking, monkeypatch, capsys, end):  # noqa: F811
     node, lead, project, _outside = delegating
     assert started("--task", "mode:retries", "--project", str(project), "--edit") == 0
     [name] = agent_names(node, lead)

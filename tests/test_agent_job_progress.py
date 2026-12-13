@@ -1,4 +1,4 @@
-"""A delegate's work is cut off on evidence that it goes nowhere, never on a number of its own, and its shell takes what a model writes."""
+"""An agent job's work is cut off on evidence that it goes nowhere, never on a number of its own, and its shell takes what a model writes."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def test_a_model_that_cannot_be_taken_is_waited_for_however_long_it_takes(monkey
 
 def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progress(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    rec = store.AgentJob("canned-delegate", "lead", "board", "task", str(tmp_path), "m", review_rounds=None)
+    rec = store.AgentJob("canned-agent-job", "lead", "board", "task", str(tmp_path), "m", review_rounds=None)
     store.save(rec)
     ran: list[str] = []
 
@@ -87,8 +87,8 @@ def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progr
     assert ran == ["review", "fix", "review"] and not outcome.accepted and "no progress" in outcome.why, (ran, outcome)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="a delegate's bounded shell is a POSIX one")
-def test_a_delegates_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
+@pytest.mark.skipif(sys.platform == "win32", reason="an agent job's bounded shell is a POSIX one")
+def test_an_agent_jobs_shell_runs_a_separator_and_an_unmatched_pattern(tmp_path):
     command = "echo === && echo --include=*.none"
     argv = runtime.module_argv("poolhouse.agent_job_shell", tmp_path, "30", SHELL, command)
     done = subprocess.run(argv, cwd=tmp_path, capture_output=True, text=True, timeout=60,

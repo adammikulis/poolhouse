@@ -80,7 +80,7 @@ def _entry(root: Path, ident: str, reviewer: str) -> dict[str, Any]:
 def _same(entry: dict[str, Any], ident: str, work: tuple[str, str, str], number: str) -> None:
     """ValueError unless ``entry`` of card ``ident`` still holds ``work`` (agent, commit, lead) accepted, as it did when pull request
     ``number`` was begun."""
-    if entry.get("state") != "accepted" or (entry.get("delegate"), entry.get("commit"), entry.get("accepted_by")) != work:
+    if entry.get("state") != "accepted" or (entry.get("agent"), entry.get("commit"), entry.get("accepted_by")) != work:
         raise ValueError(f"card {ident} changed while pull request {number} was proposed (graded lower, retried or dropped): nothing here merges "
                          "it, so close it")
 
@@ -102,7 +102,7 @@ def propose(root: Path, ident: str, reviewer: str, *, call: Run = run) -> str:
     in, which must be the one whose checked grade accepted it; what was done, as a sentence. The card is then `landing` until `advance` merges
     it."""
     entry = _entry(root, ident, reviewer)
-    name, branch, commit = str(entry.get("delegate")), str(entry.get("branch") or ""), str(entry.get("commit") or "")
+    name, branch, commit = str(entry.get("agent")), str(entry.get("branch") or ""), str(entry.get("commit") or "")
     reviewed = note(name, reviewer)
     card = next((each for each in cards.load(root)[0] if each.id == ident), None)
     if card is None or not branch or not commit:
@@ -128,7 +128,7 @@ def propose(root: Path, ident: str, reviewer: str, *, call: Run = run) -> str:
     def keep(ledger: dict[str, Any]) -> None:
         found = ledger["cards"].get(ident) or {}
         _same(found, ident, work, number)
-        found["landing"] = {"pr": number, "delegate": name, "commit": commit, "state": "checks", "why": ""}
+        found["landing"] = {"pr": number, "agent": name, "commit": commit, "state": "checks", "why": ""}
 
     cards_ledger.edit(root, keep)
     return f"card {ident}: pull request {number} is open and reviewed at {commit[:12]}; it merges when its required checks pass"

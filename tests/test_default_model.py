@@ -67,7 +67,7 @@ def test_flash_next_installed_is_no_longer_the_default(installed_models_are_this
     assert harnessing.default_model(mac(128)) == harnessing.DEFAULT_MODEL
 
 
-def test_a_delegate_with_nothing_served_takes_the_same_default(installed_models_are_this_folder, monkeypatch):
+def test_an_agent_job_with_nothing_served_takes_the_same_default(installed_models_are_this_folder, monkeypatch):
     model_file(installed_models_are_this_folder, STANDARD, 40)
     monkeypatch.setattr("poolhouse.serve.suggest.machine_memory", lambda: mac(128))
     assert agent_jobs.standing_model() == STANDARD

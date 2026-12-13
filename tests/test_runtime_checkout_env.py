@@ -452,7 +452,7 @@ def test_an_agent_the_gate_holds_back_replaces_nothing_in_the_background_or_the_
     monkeypatch.setenv("CLAUDECODE", "1")
     assert runtime_cli.main(["ensure", "--no-update"]) == 0, capsys.readouterr().err
     assert holds_its_copy(environment)
-    authority_kit.delegate(["runtime.deploy"])
+    authority_kit.delegated(["runtime.deploy"])
     assert runtime_cli.main(["ensure", "--background"]) == 0, capsys.readouterr().err
     assert imported(environment) == current(repo) and not ran(repo)
 

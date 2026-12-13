@@ -13,7 +13,7 @@ from poolhouse import caller
 from poolhouse.caller import AgentRefused, refuse_agent
 
 HARNESS_SET = ("AI_AGENT", "AGENT", "OPENCODE", "OPENCODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT")
-"""What a coding tool sets besides poolhouse's own markers for the commands it runs: OpenCode in a delegate's box the first four."""
+"""What a coding tool sets besides poolhouse's own markers for the commands it runs: OpenCode in an agent job's box the first four."""
 
 
 def test_no_agent_marker_reaches_a_test_by_default():

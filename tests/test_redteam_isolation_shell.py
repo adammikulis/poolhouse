@@ -86,7 +86,7 @@ def shelled(box: Box, script: str, *, look: Callable[[isolation.Confinement], ob
         files = {f"session/{event}": context.hook(event) + "\n" for event in ("pre", "stop")}
         if not brief:
             return isolation.Rendering((str(program),), files)
-        # OpenCode's own config of a delegate, around the shell script that stands in for the harness
+        # OpenCode's own config of an agent job, around the shell script that stands in for the harness
         setup = opencode.Setup((context.base_url, MODEL, 4096), "", "", (), agent={"mode": "primary", "system": brief})
         made = opencode.rendering(context, setup, (str(program),), {}, files)
         box.servers.append(int(made.argv[5]))
@@ -103,7 +103,7 @@ def shelled(box: Box, script: str, *, look: Callable[[isolation.Confinement], ob
         for reader in readers:
             reader.start()
         process.wait(timeout=60)
-        confinement.end_processes()   # as the delegate does when its harness has exited: a descendant that holds a pipe ends here
+        confinement.end_processes()   # as the agent job does when its harness has exited: a descendant that holds a pipe ends here
         for reader in readers:
             reader.join(30)
         assert not any(reader.is_alive() for reader in readers), "a process of the session still holds a pipe"
@@ -241,7 +241,7 @@ def test_a_worktree_runs_the_main_checkouts_environment_read_only_and_imports_it
 
 
 def fresh_worktree(box: Box) -> Path:
-    """This kind of project as a delegate finds it: the main checkout has the environment, and a worktree just made from it holds committed
+    """This kind of project as an agent job finds it: the main checkout has the environment, and a worktree just made from it holds committed
     files and nothing else. Nothing in it is prepared. Returns the main checkout's environment."""
     venv = with_environments(box)
     main = box.project
@@ -361,7 +361,7 @@ def test_a_shell_in_the_box_reaches_nothing_it_was_not_given(box):
     siblings: list = []
 
     def beside(confinement) -> None:
-        """Another confinement of the very same policy, as a second delegate of this lead would have: its pid is left in the stage."""
+        """Another confinement of the very same policy, as a second agent job of this lead would have: its pid is left in the stage."""
         if not siblings:
             siblings.append(sandbox.spawn(["/bin/sleep", "60"], confinement.profile.policy, cwd=confinement.cwd))
             (confinement.session.stage.physical / "sibling.pid").write_text(str(siblings[0].process.pid))

@@ -315,3 +315,25 @@ reason = "the bash guard and its tests refuse the removed `poolhouse-workspace d
 path = ["src/poolhouse/isolation/ancestry.py", "tests/test_agent_interface.py", "tests/test_redteam_isolation_gate_unattended.py"]
 names = ["agent-task"]
 reason = "the retired runner module `poolhouse.agent_task_run` stays a process marker of unattended agents: a run an older runtime started keeps its immutable runtime, and a guard that names the retired word refuses more, never less"
+
+[[retired_allow]]
+path = ["src/poolhouse/isolation/ancestry.py", "tests/test_redteam_isolation_gate_unattended.py"]
+names = ["delegate"]
+reason = "the retired runner module `poolhouse.delegate_run` stays a process marker of unattended agents, as `poolhouse.agent_task_run` does: a run an older runtime started keeps its command line, and a guard that names the retired word refuses more, never less"
+
+[[retired_allow]]
+path = ["tests/test_runtime_retired_commands.py"]
+names = ["delegate"]
+reason = "the retired `poolhouse-delegate` launcher and its module `poolhouse.delegate`, which the runtime removes at an upgrade: the test names what it removes"
+
+[[retired_allow]]
+path = ["tests/test_taint.py"]
+names = ["delegate"]
+reason = "a tool named delegate in a fake agent loop of the taint test: a name the test gives a tool, no agent job is meant"
+
+[[retired_allow]]
+path = ["tests/test_studio_authority.py", "tests/test_studio_context_arrange_browser.py", "tests/test_studio_stream_http.py",
+        "tests/test_wsl_autostart.py", "tests/test_train_decider_flow.py", "tests/test_runtime_agent_deploy.py",
+        "docs/redteam/coverage-map.toml", "docs/redteam/coverage.json"]
+names = ["delegate"]
+reason = "ordinary English or the signed concept, no agent job meant: a studio session that cannot delegate a gate, a service that delegates to the broker, a deploy gate the Dev preset delegates; the red-team map names those tests"

@@ -142,7 +142,7 @@ def _reused(proof: Proof, check: str, earlier: dict[str, Any], later: dict[str, 
 
 
 def reuse(proof: Proof) -> None:
-    """A long conversation's next turn, and the one after another conversation came between: a delegate must not reread it."""
+    """A long conversation's next turn, and the one after another conversation came between: an agent job must not reread it."""
     messages = [{"role": "user", "content": "\n".join(filler(24_000, seed=99)) + "\n\nSay only: noted."}]
     first = proof.ask(messages)
     messages += [first["choices"][0]["message"], {"role": "user", "content": "Say only: again."}]

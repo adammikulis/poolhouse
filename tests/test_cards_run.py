@@ -253,7 +253,7 @@ def test_the_next_job_starts_as_soon_as_the_one_before_it_is_settled_with_no_wai
     assert slept == [(1, 4242), (2, 4242)], "after each start a pause the agent's end cuts short, and none between a settled card and the next"
 
 
-def test_the_runners_pause_ends_with_the_delegates_process_and_lasts_its_time_otherwise():
+def test_the_runners_pause_ends_with_the_agent_jobs_process_and_lasts_its_time_otherwise():
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])
     began = time.monotonic()
     cards_run.rest(60, child.pid)
@@ -469,7 +469,7 @@ def test_the_runner_yields_to_whoever_asks_or_waits_for_the_model_or_the_device_
     assert cards_run.step(root, host)[0] == "launched", "the minute counts from when they were last seen, not from this look"
 
 
-def test_a_hold_by_a_process_below_the_delegates_recorded_one_is_its_own(root):
+def test_a_hold_by_a_process_below_the_agent_jobs_recorded_one_is_its_own(root):
     release(root)
     computer = Computer()
     cards_run.step(root, computer.host())

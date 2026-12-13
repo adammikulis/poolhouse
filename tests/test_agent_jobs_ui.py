@@ -124,7 +124,7 @@ def a_run_on_the_board(node, lead):
     return child
 
 
-def test_the_owners_message_reaches_the_running_delegate_as_the_persons_and_is_recorded_delivered(lead_node, serving, monkeypatch):
+def test_the_owners_message_reaches_the_running_agent_job_as_the_persons_and_is_recorded_delivered(lead_node, serving, monkeypatch):
     node, lead, _project = lead_node
     child = a_run_on_the_board(node, lead)
     newer = "claude-ffffff"
@@ -257,7 +257,7 @@ def test_a_run_with_no_step_record_says_so_and_shows_why_it_failed_and_what_was_
 
 @pytest.mark.slow
 @pytest.mark.parametrize("width", [1280, 390])
-def test_the_delegates_view_lists_the_runs_follows_one_live_and_shows_box_text_as_text(serving, playwright, tmp_path, width):
+def test_the_agent_jobs_view_lists_the_runs_follows_one_live_and_shows_box_text_as_text(serving, playwright, tmp_path, width):
     name = a_live_run()
     with playwright.chromium.launch(headless=True) as browser:
         page = browser.new_page(viewport={"width": width, "height": 900})

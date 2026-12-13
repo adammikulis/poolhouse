@@ -119,7 +119,7 @@ def test_a_killed_run_has_its_changes_on_its_branch_at_the_next_look_and_nothing
 
 
 @pytest.mark.parametrize("where", ["on-its-branch", "detached", "another-branch", "diverged"])
-def test_commits_the_delegate_made_itself_are_never_lost(leading, where):
+def test_commits_the_agent_job_made_itself_are_never_lost(leading, where):
     node, lead, project = leading
     name, rec = run_one(node, lead, project)
     tree = Path(rec.workdir)
@@ -207,7 +207,7 @@ def test_a_worktree_git_cannot_commit_is_left_as_it_is(leading, monkeypatch, cap
     assert "could not be committed" in told and rec.workdir in told, told
 
 
-def test_in_place_and_a_delegate_that_only_reads_make_no_worktree(leading):
+def test_in_place_and_an_agent_job_that_only_reads_make_no_worktree(leading):
     node, lead, project = leading
     assert started("--task", "edit here", "--project", str(project), "--edit") == 0
     assert started("--task", "read", "--project", str(project), tree=True) == 0
@@ -216,7 +216,7 @@ def test_in_place_and_a_delegate_that_only_reads_make_no_worktree(leading):
     assert git(project, "branch", "--list", "agent/*") == ""
 
 
-def test_a_wait_returns_when_the_delegate_asks_and_again_when_it_ends(leading, monkeypatch, capsys):
+def test_a_wait_returns_when_the_agent_job_asks_and_again_when_it_ends(leading, monkeypatch, capsys):
     node, lead, project = leading
     working(monkeypatch)
     assert started("--task", "add made.py", "--project", str(project), "--edit", checked=True, tree=True) == 0

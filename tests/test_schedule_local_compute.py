@@ -65,7 +65,7 @@ def test_a_queue_with_nothing_ready_is_ok_because_no_job_was_due(root):
     card(root, "junk-card")
     card(root, "late-card", after='["junk-card"]')
     release(root)
-    cards_ledger.edit(root, lambda ledger: ledger["cards"].update({"junk-card": {"state": "review", "delegate": "run-1"}}))
+    cards_ledger.edit(root, lambda ledger: ledger["cards"].update({"junk-card": {"state": "review", "agent": "run-1"}}))
     state, why = used(root, time.time())
     assert state == "ok" and "no card is ready" in why and "1 review" in why
 
@@ -73,7 +73,7 @@ def test_a_queue_with_nothing_ready_is_ok_because_no_job_was_due(root):
 def test_a_card_that_is_running_is_ok(root):
     card(root, "junk-card")
     release(root)
-    cards_ledger.edit(root, lambda ledger: ledger["cards"].update({"junk-card": {"state": "running", "delegate": "run-1"}}))
+    cards_ledger.edit(root, lambda ledger: ledger["cards"].update({"junk-card": {"state": "running", "agent": "run-1"}}))
     assert used(root, time.time())[1].startswith("card junk-card is running")
 
 

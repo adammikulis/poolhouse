@@ -74,7 +74,7 @@ def _leads(action: str) -> None:
 
 
 def _line(row: dict) -> str:
-    run = f"  {row['delegate']}" if row.get("delegate") else ""
+    run = f"  {row['agent']}" if row.get("agent") else ""
     peak = f"  peak {row['peak']:,}" if row.get("peak") else ""
     why = f"  {row['why']}" if row.get("why") else ""
     return f"{row['state']:<9} {row['id']}  {row['budget']:,} tokens  {row['title']}{run}{peak}{why}"
@@ -186,7 +186,7 @@ def _retry(root: Path, args: argparse.Namespace) -> int:
     _leads("returning a card to the queue")
     each = _known(root, args.card)
     if each.state == "running":
-        raise ValueError(f"{args.card} is running; `poolhouse job stop {each.entry.get('delegate')}` ends it")
+        raise ValueError(f"{args.card} is running; `poolhouse job stop {each.entry.get('agent')}` ends it")
 
     def requeue(ledger: dict) -> dict:
         entry = ledger["cards"].setdefault(args.card, {})
@@ -270,7 +270,7 @@ def _answer(root: Path, args: argparse.Namespace) -> int:
     _leads("answering a card's agent")
     text = _reason(args)
     each = _known(root, args.card)
-    name = str(each.entry.get("delegate") or "")
+    name = str(each.entry.get("agent") or "")
     rec = store.load(name) if each.state == "running" and name else None
     if rec is None:
         raise ValueError(f"{args.card} is {each.state}: only a running card's agent is answered")
@@ -284,7 +284,7 @@ def _answer(root: Path, args: argparse.Namespace) -> int:
     if found.harness != cards_keep.HARNESS or found.parent or found.retired:
         raise ValueError(f"{name} answers to {rec.lead}, which is no card runner's session: its lead answers it")
     runner.post(name, "answer", text)
-    caller.record("cards.answer", project=str(root), card=args.card, delegate=name)
+    caller.record("cards.answer", project=str(root), card=args.card, agent=name)
     say(f"answered {name} as {rec.lead}")
     return 0
 

@@ -283,7 +283,7 @@ def test_this_repositorys_scripts_test_in_a_box_hands_its_whole_command_to_the_l
 
 
 @pytest.mark.parametrize("words", [["release", "--why", "go"], ["hold", "--why", "stop"], ["retry", "junk-card"], ["run", "--once"], ["wait"]])
-def test_a_delegate_and_what_it_starts_can_neither_release_hold_retry_run_nor_wait_on_the_cards(tmp_path, monkeypatch, capsys, words):
+def test_an_agent_job_and_what_it_starts_can_neither_release_hold_retry_run_nor_wait_on_the_cards(tmp_path, monkeypatch, capsys, words):
     root = card_project(tmp_path / "project")
     card(root, "junk-card")
     monkeypatch.setattr(isolation.ancestry, "unattended", lambda: True)

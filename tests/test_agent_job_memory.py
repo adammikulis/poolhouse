@@ -28,7 +28,7 @@ def memory(source):
     opened.close()
 
 
-def delegate(source, name: str = "run-1", **more) -> store.AgentJob:
+def an_agent_job(source, name: str = "run-1", **more) -> store.AgentJob:
     rec = store.AgentJob(name, "lead-main", "board", "Fix the card tests.", str(source), "canned.gguf", source=str(source), edit=True,
                          memory=True, card="toy-card", **more)
     store.save(rec)
@@ -44,17 +44,17 @@ def test_the_facts_of_the_project_alone_are_told_at_the_start_in_the_first_messa
     memory.store("user").add("the person likes short answers about card tests", "preference", "user-said")
     told = agent_job_memory.opened("run-1", str(source), "card tests")
     assert "the card tests need the toy backlog" in told and "short answers" not in told
-    rec = delegate(source, recalled=told)
+    rec = an_agent_job(source, recalled=told)
     assert rec.message().endswith(told) and told not in agent_job_passes.brief_of(rec), "the system prompt stays the same for every agent"
     assert len(agent_job_memory.held("run-1")["recalled"]) == 1
     assert agent_job_memory.opened("run-2", str(source), "zzz qqq") == ""
     assert agent_job_memory.opened("run-3", "", "card tests") == ""
 
 
-def test_a_delegate_with_memory_and_a_project_has_its_two_tools_and_a_proposal_saves_nothing(source, memory):
+def test_an_agent_job_with_memory_and_a_project_has_its_two_tools_and_a_proposal_saves_nothing(source, memory):
     plain = store.AgentJob("run-2", "lead-main", "board", "task", str(source), "canned.gguf", source=str(source), edit=True)
     assert "lead_recall" not in agent_job_passes.work_pass(plain).tools
-    rec = delegate(source)
+    rec = an_agent_job(source)
     assert agent_job_passes.work_pass(rec).tools[-2:] == ("lead_recall", "lead_remember")
     assert "lead_remember(fact)" in agent_job_passes.brief_of(rec)
     assert agent_job_memory.propose("run-1", FACT) == agent_job_memory.PROPOSED
@@ -72,13 +72,13 @@ def test_a_delegate_with_memory_and_a_project_has_its_two_tools_and_a_proposal_s
     ("", "empty"),
 ])
 def test_a_proposal_that_is_status_a_secret_personal_or_an_order_is_not_kept(source, fact, said):
-    delegate(source)
+    an_agent_job(source)
     answer = agent_job_memory.propose("run-1", fact)
     assert answer.startswith("Not kept") and said in answer and agent_job_memory.held("run-1")["proposed"] == []
 
 
 def test_a_task_proposes_a_bounded_number_of_facts_once_each(source):
-    delegate(source)
+    an_agent_job(source)
     for number in range(agent_job_memory.LIMIT):
         assert agent_job_memory.propose("run-1", f"module number {number} holds the parser") == agent_job_memory.PROPOSED
     assert agent_job_memory.propose("run-1", "module number 0 holds the parser") == agent_job_memory.PROPOSED
@@ -87,7 +87,7 @@ def test_a_task_proposes_a_bounded_number_of_facts_once_each(source):
 
 
 def test_only_the_leads_checked_correct_saves_and_the_fact_names_the_card_and_the_commit(source, memory):
-    rec = delegate(source)
+    rec = an_agent_job(source)
     agent_job_memory.propose("run-1", FACT)
     store.save_result("run-1", {"tree": {"commit": "0a1b2c3d4e5f60718293"}})
     assert "wait for the grade of its lead" in agent_job_memory.settle(rec, False, "correct", True)
@@ -102,7 +102,7 @@ def test_only_the_leads_checked_correct_saves_and_the_fact_names_the_card_and_th
 
 
 def test_a_grade_saves_only_the_proposals_its_lead_was_shown_every_one_of_them(source, memory):
-    rec = delegate(source)
+    rec = an_agent_job(source)
     agent_job_memory.propose("run-1", FACT)
     agent_job_memory.propose("run-1", "the parser of the toy project lives in one module")
     accepting = {"verdict": "correct", "verified": True}
@@ -119,7 +119,7 @@ def test_a_grade_saves_only_the_proposals_its_lead_was_shown_every_one_of_them(s
 
 
 def test_a_lead_may_accept_work_and_drop_what_it_proposed(source, memory):
-    rec = delegate(source)
+    rec = an_agent_job(source)
     agent_job_memory.propose("run-1", FACT)
     assert "dropped" in agent_job_memory.settle(rec, True, "correct", True, agent_job_memory.DROP)
     assert facts(memory) == [] and agent_job_memory.proposals("run-1") == ("", "")
@@ -127,7 +127,7 @@ def test_a_lead_may_accept_work_and_drop_what_it_proposed(source, memory):
 
 @pytest.mark.parametrize("verdict", ["partly", "wrong", "unusable"])
 def test_rejected_work_saves_nothing(source, memory, verdict):
-    rec = delegate(source)
+    rec = an_agent_job(source)
     agent_job_memory.propose("run-1", FACT)
     assert "discarded" in agent_job_memory.settle(rec, True, verdict, True)
     assert facts(memory) == [] and agent_job_memory.settle(rec, True, "correct", True) == "" and facts(memory) == []

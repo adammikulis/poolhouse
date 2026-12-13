@@ -1,5 +1,5 @@
 """Qwen3.8-Flash-Next UD-IQ2_XS is served by default in the settings it was measured in: `poolhouse-serve up`,
-a harness start and a delegate all read the record that ships.
+a harness start and an agent job all read the record that ships.
 
 The records read are the shipped ones; this machine's own file, the Hub cache and the server are stood in for,
 so nothing is loaded and nothing real is written."""
@@ -68,7 +68,7 @@ def test_up_for_the_measured_workload_takes_the_measured_context(leases, tmp_pat
 
 
 @pytest.mark.parametrize("ctx", [0, 262144], ids=["fitted-context", "named-context"])
-def test_a_harness_start_and_a_delegate_serve_what_was_measured(monkeypatch, ctx):
+def test_a_harness_start_and_an_agent_job_serve_what_was_measured(monkeypatch, ctx):
     """Both take `harnessing.config_for`; a fitted context also takes the fit's own ``-ub``, a named one the record's."""
     fit = SimpleNamespace(context=262144, verdict="green", n_gpu_layers="auto", kv_cache_type="q8_0",
                           flash_attn=True, batch=2048)

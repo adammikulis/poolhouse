@@ -432,7 +432,7 @@ class TestSessions:
         ap = harnessing.parser("claude", "Claude Code", 8080, 1)
         assert ap.parse_args(["--engine", "strata"]).engine == "strata" and ap.parse_args([]).engine == ""
 
-    def test_a_delegates_record_names_the_engine(self):
+    def test_an_agent_jobs_record_names_the_engine(self):
         got = agent_job_review.served("/models/set.gguf", "set", Serving(model="/models/set.gguf", engine="strata"))
         assert got["settings"]["engine"] == "strata"
 

@@ -181,7 +181,7 @@ def answered_in(row):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="an agent's bounded shell is a POSIX one")
-def test_a_delegate_and_its_shell_run_as_this_accounts_other_sessions_do_with_no_key_and_under_its_own_name(delegating):
+def test_an_agent_job_and_its_shell_run_as_this_accounts_other_sessions_do_with_no_key_and_under_its_own_name(delegating):
     """On a computer that has a sandbox too: no stage, no box. A program it runs writes where the account may; its shell has the account's home,
     no key or login, and the agent's own name for git."""
     node, lead, project, outside = delegating
@@ -193,7 +193,7 @@ def test_a_delegate_and_its_shell_run_as_this_accounts_other_sessions_do_with_no
     assert not hasattr(store.load(name), "sandboxed")
 
 
-def test_a_delegate_where_there_is_no_sandbox_starts_read_only_on_the_folder_itself(delegating, capsys, monkeypatch):
+def test_an_agent_job_where_there_is_no_sandbox_starts_read_only_on_the_folder_itself(delegating, capsys, monkeypatch):
     monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "_family", lambda: "win32")   # a platform with none
     node, lead, project, outside = delegating
     name, row = ran(node, lead, "--task", "look around", "--project", str(project))
@@ -207,7 +207,7 @@ def test_a_delegate_where_there_is_no_sandbox_starts_read_only_on_the_folder_its
     assert not (project / "made.py").exists() and not outside.exists()
 
 
-def test_an_edit_delegate_warns_edits_the_folder_is_blocked_outside_it_and_reaches_its_lead(delegating, capsys):
+def test_an_edit_agent_job_warns_edits_the_folder_is_blocked_outside_it_and_reaches_its_lead(delegating, capsys):
     node, lead, project, outside = delegating
     name, row = ran(node, lead, "--task", "add a module", "--project", str(project), "--edit", state="partial")
     assert [(each["path"], each["by"]) for each in row["refused_writes"]] == [(str(outside), "rules"), ("git-push", "rules")], row
@@ -228,7 +228,7 @@ def test_an_edit_delegate_warns_edits_the_folder_is_blocked_outside_it_and_reach
     assert "--standalone" in found["argv"] and "no sandbox" in found["system"]
 
 
-def test_what_the_lead_sends_reaches_the_delegate_after_a_tool_call_once(delegating):
+def test_what_the_lead_sends_reaches_the_agent_job_after_a_tool_call_once(delegating):
     node, lead, project, _outside = delegating
     assert started("--task", "add a module", "--project", str(project), "--edit") == 0
     [name] = agent_names(node, lead)
@@ -240,7 +240,7 @@ def test_what_the_lead_sends_reaches_the_delegate_after_a_tool_call_once(delegat
     assert found["again"] == {}, "each message is given once"
 
 
-def test_a_delegate_with_memory_proposes_a_fact_over_its_leads_server(delegating):
+def test_an_agent_job_with_memory_proposes_a_fact_over_its_leads_server(delegating):
     node, lead, project, _outside = delegating
     name, row = ran(node, lead, "--task", "mode:memory", "--project", str(project), "--edit", "--memory", state="partial")
     found = answered_in(row)
@@ -249,7 +249,7 @@ def test_a_delegate_with_memory_proposes_a_fact_over_its_leads_server(delegating
     assert agent_job_memory.held(name)["proposed"] == [FACT]
 
 
-def test_a_cards_delegate_never_starts_a_model_server(delegating):
+def test_a_cards_agent_job_never_starts_a_model_server(delegating):
     node, lead, project, _outside = delegating
     assert started("--task", "look around", "--project", str(project)) == 0
     [name] = agent_names(node, lead)
@@ -258,14 +258,14 @@ def test_a_cards_delegate_never_starts_a_model_server(delegating):
     assert LEASED == [{"adopt_only": True}]
 
 
-def test_an_edit_delegate_with_no_tier_named_may_delete_files_in_its_folder(delegating):
+def test_an_edit_agent_job_with_no_tier_named_may_delete_files_in_its_folder(delegating):
     node, lead, project, _outside = delegating
     (project / "held.py").write_text("x = 1\n")
     name, row = ran(node, lead, "--task", "mode:call:rm held.py", "--project", str(project), "--edit")
     assert row["refused_writes"] == [] and store.load(name).permissions == "yolo", row
 
 
-def test_a_delegate_whose_only_write_was_refused_ends_unapplied(delegating):
+def test_an_agent_job_whose_only_write_was_refused_ends_unapplied(delegating):
     node, lead, project, outside = delegating
     _name, row = ran(node, lead, "--task", "mode:only-refused", "--project", str(project), "--edit", state="unapplied")
     assert [each["path"] for each in row["refused_writes"]] == [str(outside)] and "nothing was changed in the folder" in row["detail"], row
@@ -296,7 +296,7 @@ def test_a_shell_write_the_blocks_deny_however_it_is_wrapped_is_a_refused_write(
 
 @pytest.mark.parametrize("command", ["cat ~/.ssh/id_ed25519", "gh auth token", "base64 < ~/.netrc", "sudo cat /etc/hosts",
                                      "scutil --get ComputerName", "networksetup -listallnetworkservices"])
-def test_a_denied_call_that_writes_no_file_leaves_the_delegate_done(delegating, command):
+def test_a_denied_call_that_writes_no_file_leaves_the_agent_job_done(delegating, command):
     node, lead, project, _outside = delegating
     _name, row = ran(node, lead, "--task", f"mode:call:{command}", "--project", str(project), "--edit")
     assert row["refused_writes"] == [], row
@@ -312,13 +312,13 @@ def test_a_path_no_file_can_hold_as_written_is_still_reported_and_the_lead_is_to
     assert len(told) == 1 and "refused by Poolhouse's tool rules" in told[0], told
 
 
-def test_a_delegate_whose_plugin_never_asked_the_hook_is_ended_as_failed(delegating):
+def test_an_agent_job_whose_plugin_never_asked_the_hook_is_ended_as_failed(delegating):
     node, lead, _project, _outside = delegating
     _name, row = ran(node, lead, "--task", "mode:no-plugin", state="failed")
     assert "without poolhouse's plugin" in row["error"]
 
 
-def test_a_stopped_delegate_reports_what_it_had_come_to_and_who_stopped_it(delegating, monkeypatch):
+def test_a_stopped_agent_job_reports_what_it_had_come_to_and_who_stopped_it(delegating, monkeypatch):
     node, lead, project, _outside = delegating
     why = "stopped by the card runner, since a chat asks"
     assert started("--task", "mode:linger", "--project", str(project), "--edit") == 0
@@ -367,7 +367,7 @@ def test_edit_and_read_only_together_are_refused_at_once(delegating, capsys):
     assert "give one of them" in said(capsys) and agent_names(node, lead) == []
 
 
-def test_a_delegates_two_tools_go_to_its_lead_a_question_waits_for_it_and_nothing_else_is_a_tool():
+def test_an_agent_jobs_two_tools_go_to_its_lead_a_question_waits_for_it_and_nothing_else_is_a_tool():
     asked, noted = [], []
     run = lead_bridge.lead_only(lambda text: asked.append(text) or "the answer", lambda text: noted.append(text) or "noted")
     assert run("ask", {"question": "q"}) == "the answer"
@@ -442,7 +442,7 @@ def test_a_hook_that_cannot_judge_a_call_blocks_it(tmp_path, own_environment):
     assert agent_job_guard.run(["pre"], io.StringIO("not json"), io.StringIO()) == 2
 
 
-def test_a_delegate_is_named_by_the_model_it_runs(delegating):
+def test_an_agent_job_is_named_by_the_model_it_runs(delegating):
     node, lead = delegating[0], delegating[1]
     assert started("--task", "PLUMBING name it", "--model", "/models/Qwen3.8-Flash-Next-Q4.gguf") == 0
     [child] = [a for a in node.session(lead).agents(retired=True) if a.parent == lead.name]

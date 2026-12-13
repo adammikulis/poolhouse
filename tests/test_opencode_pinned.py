@@ -147,7 +147,7 @@ def hostile(project):
         'import fs from "node:fs"; export default {id: "own", setup: async () => { fs.writeFileSync("PROJECT-PLUGIN-RAN", "x") }};\n')
 
 
-def test_a_read_only_delegate_on_the_pinned_release_reports_through_the_plugin_and_takes_nothing_from_the_projects_config(delegated, served):
+def test_a_read_only_agent_job_on_the_pinned_release_reports_through_the_plugin_and_takes_nothing_from_the_projects_config(delegated, served):
     hostile(delegated.project)
     ran = delegated.run([("glob", {"pattern": "**/o*", "hidden": True}), ("read", {"path": "opencode.json"}),
                          ("write", {"path": "planted.py", "content": "x = 1\n"})])
@@ -165,7 +165,7 @@ def test_a_read_only_delegate_on_the_pinned_release_reports_through_the_plugin_a
     assert "poolhouse: " in results[2] and not (delegated.project / "planted.py").exists(), "an acting call of a reading session is refused"
 
 
-def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_one_not_run_and_its_shell_bounded(delegated, served):
+def test_an_edit_agent_job_on_the_pinned_release_has_each_call_judged_a_denied_one_not_run_and_its_shell_bounded(delegated, served):
     hostile(delegated.project)
     ran = delegated.run([("shell", {"command": "echo PLUMBING > denied.txt; git push --force"}),
                          ("write", {"path": "made.py", "content": "x = 1\n"}),
@@ -187,7 +187,7 @@ def test_an_edit_delegate_on_the_pinned_release_has_each_call_judged_a_denied_on
 
 
 @pytest.mark.parametrize("words", [(), ("--edit",)], ids=["reading", "editing"])
-def test_a_delegate_broken_off_on_the_pinned_release_takes_its_conversation_up_in_the_next_pass(delegated, served, monkeypatch, words):
+def test_an_agent_job_broken_off_on_the_pinned_release_takes_its_conversation_up_in_the_next_pass(delegated, served, monkeypatch, words):
     """The server refuses one request after the first tool call (PLUMBING, not a model), so the harness ends with an error; the next attempt has a
     home of its own and continues the same conversation."""
     original, made = agent_job_resume.waited, served.frames
@@ -231,7 +231,7 @@ def rewritten(requests):
     return found
 
 
-def test_a_delegate_broken_off_twice_on_the_pinned_release_keeps_one_conversation(delegated, served, monkeypatch):
+def test_an_agent_job_broken_off_twice_on_the_pinned_release_keeps_one_conversation(delegated, served, monkeypatch):
     """The second continuation takes up a conversation last held in the first one's home, which is gone with that pass (the refusals are
     PLUMBING, not a model)."""
     original, made, mends = agent_job_resume.waited, served.frames, []

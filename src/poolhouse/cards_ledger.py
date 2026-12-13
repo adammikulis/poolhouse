@@ -115,7 +115,7 @@ def landing(entry: dict[str, Any]) -> dict[str, Any]:
     found = entry.get("landing")
     if entry.get("state") != "accepted" or not isinstance(found, dict):
         return {}
-    return found if (found.get("delegate"), found.get("commit")) == (entry.get("delegate"), entry.get("commit")) else {}
+    return found if (found.get("agent"), found.get("commit")) == (entry.get("agent"), entry.get("commit")) else {}
 
 
 def _rejected(card: str, entry: dict[str, Any], grade: dict[str, Any]) -> str:
@@ -135,7 +135,7 @@ def graded(project: Path, card: str, name: str, grade: dict[str, Any], gone: Col
     the reasons."""
     def change(ledger: dict[str, Any]) -> str:
         entry = ledger["cards"].get(card)
-        if not entry or entry.get("delegate") != name or entry.get("state") not in ("review", "returned", "accepted"):
+        if not entry or entry.get("agent") != name or entry.get("state") not in ("review", "returned", "accepted"):
             return ""
         if grade["verdict"] != "correct":
             return _rejected(card, entry, grade)

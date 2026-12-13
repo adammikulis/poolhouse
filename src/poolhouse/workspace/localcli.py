@@ -175,7 +175,7 @@ def _start(args: argparse.Namespace, s: sessions.Session, base: Path) -> int:
         return 0
     say(f"it takes tasks from: the person, {s.name} which started it, any lead, "
         + ", ".join(la.check_orders(args.orders_from.split(",")))
-        + " (and their delegates); everything else is information only")
+        + " (and the agent jobs they started); everything else is information only")
     say(f"started {got.name} as {got.identity} (pid {got.pid}) on {got.model} as {got.role}; "
         f"log: {la.log_file(base, got.name)}")
     return 0 if args.no_wait else _wait(base, got.name, READY_WAIT_S)

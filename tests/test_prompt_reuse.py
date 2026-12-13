@@ -409,7 +409,7 @@ def test_a_prompt_cache_the_person_set_is_left_as_set(sizing, monkeypatch, flags
     assert sizing(40).serving.cache_ram_mb is None
 
 
-def test_a_delegate_and_its_reviewer_are_told_to_batch_reads_and_run_only_affected_tests():
+def test_an_agent_job_and_its_reviewer_are_told_to_batch_reads_and_run_only_affected_tests():
     for brief in (agent_job_passes.BRIEF, agent_job_review.BRIEF, agent_job_review.FIX):
         said = " ".join(brief.split())
         assert "in one step" in said and "never read again what the conversation already holds" in said
