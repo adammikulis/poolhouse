@@ -153,8 +153,8 @@ def test_ensure_never_prunes(monkeypatch):
 
 
 def cli(monkeypatch, fake, json=False):
-    monkeypatch.setattr(llamacpp_ensure, "default_env", lambda upstream, pipeline, jobs, say=None: fake.env())
-    args = argparse.Namespace(action="ensure", json=json, jobs=0, max_behind_hours=0.0)
+    monkeypatch.setattr(llamacpp_ensure, "default_env", lambda upstream, pipeline, threads, say=None: fake.env())
+    args = argparse.Namespace(action="ensure", json=json, threads=0, max_behind_hours=0.0)
     return llamacpp_cli.cmd_llama_cpp(args)
 
 

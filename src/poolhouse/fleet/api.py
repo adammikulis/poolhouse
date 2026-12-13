@@ -72,7 +72,7 @@ from .framing import (
 )
 from .infer_proxy import InferProxy
 from .jobs import DaemonError, JobRunner
-from .measuring import SHIPPED, BenchHost, Job as BenchJob, Refused
+from .measuring import SHIPPED, BenchHost, BenchRequest, Refused
 from .models import Models
 from .service_guard import ServiceGuard
 from .service_pool import Pool, default as default_pool
@@ -605,7 +605,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                     self._send(501, {"error": "this daemon takes no bench jobs"})
                     return
                 try:
-                    asked = BenchJob.from_request(self._object(body))
+                    asked = BenchRequest.from_request(self._object(body))
                     if self._requester():
                         # Another device's benchmark is its job: boxed, in its own folder, with a measuring store of its own.
                         bench.admit(asked)

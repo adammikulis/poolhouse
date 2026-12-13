@@ -52,7 +52,7 @@ def _make(*, force: bool) -> Path:
     tries: list[tuple[str, Callable[[argparse.Namespace], tuple[Path, str]], argparse.Namespace]] = []
     if can_build_from_source() and verified_upstream():
         tries.append(("from source", build_from_source, argparse.Namespace(
-            source="", commit="", upstream_head=False, force=force, jobs=0)))
+            source="", commit="", upstream_head=False, force=force, threads=0)))
     tries.append(("from the verified release", build_from_release, argparse.Namespace(force=force)))
     failed = []
     for how, build, args in tries:

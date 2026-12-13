@@ -27,7 +27,7 @@ from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.measuring import (
     BenchHost,
-    Job,
+    BenchRequest,
     Local,
     Refused,
     ended_badly,
@@ -147,7 +147,7 @@ def _job(*models: str, needs: dict | None = None, commit: str = COMMIT, label: s
     line = ["sweep", "--short"]
     for m in models:
         line += ["--serve", m]
-    return Job(argv=tuple(line), models=models, commit=commit, kept_label=label,
+    return BenchRequest(argv=tuple(line), models=models, commit=commit, kept_label=label,
                needs=needs or dict.fromkeys(models, 4 * G))
 
 
@@ -241,7 +241,7 @@ def test_a_model_of_unknown_size_goes_to_the_roomiest_idle_member(boxes):
 def test_jobs_from_gives_each_member_only_its_serves(boxes):
     roomy, small = boxes
     planned = {roomy.member: ["big.gguf"], small.member: ["tiny.gguf"]}
-    base = Job(argv=("sweep", "--short", "--shortlist", "8"), models=(), commit=COMMIT,
+    base = BenchRequest(argv=("sweep", "--short", "--shortlist", "8"), models=(), commit=COMMIT,
                kept_label="tuesday", needs={"big.gguf": 60 * G, "tiny.gguf": 4 * G},
                files={"--graph": "{}"})
     jobs = jobs_from(planned, base, drafts={"big.gguf": "auto"})
@@ -258,7 +258,7 @@ def test_jobs_from_gives_each_member_only_its_serves(boxes):
                                   "--questions"])
 def test_a_job_may_not_carry_what_the_member_owns(flag):
     with pytest.raises(ValueError, match=flag):
-        Job(argv=("sweep", flag, "x"), models=("m",), commit=COMMIT)
+        BenchRequest(argv=("sweep", flag, "x"), models=("m",), commit=COMMIT)
 
 
 # -- estimate ------------------------------------------------------------------------
@@ -369,11 +369,11 @@ def test_dispatch_and_wait_see_done_and_the_job_is_listed_like_any_other(boxes):
 
 def test_a_job_ships_its_graph_and_questions_and_the_member_reads_its_own_copy(boxes):
     roomy, _ = boxes
-    job = Job(argv=("sweep", "--short", "--serve", "big.gguf"), models=("big.gguf",),
+    job = BenchRequest(argv=("sweep", "--short", "--serve", "big.gguf"), models=("big.gguf",),
               commit=COMMIT, files={"--graph": '{"nodes": []}', "--questions": "q?\n"})
-    assert Job.from_request(json.loads(json.dumps(job.public()))) == job
+    assert BenchRequest.from_request(json.loads(json.dumps(job.public()))) == job
     with pytest.raises(ValueError, match="--store"):
-        Job(argv=("sweep",), models=(), commit=COMMIT, files={"--store": "x"})
+        BenchRequest(argv=("sweep",), models=(), commit=COMMIT, files={"--store": "x"})
 
     (handle,) = dispatch({roomy.member: job}, log=lambda _l: None)
 
@@ -568,7 +568,7 @@ def test_a_real_bench_that_refuses_its_only_model_is_failed_with_the_refusal(tmp
     host = BenchHost(runner, home=tmp_path / "bench", name="lone")
     host.poll_s = 0.2
     binary = canned_binary(tmp_path)
-    job = Job(argv=("sweep", "--serve", str(tmp_path / "absent.gguf"), "--plain-only",
+    job = BenchRequest(argv=("sweep", "--serve", str(tmp_path / "absent.gguf"), "--plain-only",
                     "--no-smoke", "--store", "", "--binary", str(binary), "--context", "4096"),
               models=("absent.gguf",), commit=host.commit)
     try:
@@ -898,7 +898,7 @@ def test_the_bench_home_moves_with_the_environment(tmp_path):
 #
 # `bench/ops.py` is the glue between `python -m poolhouse.bench sweep --fleet` and the fleet
 # functions above: it has to turn `--members` names (or none) into the real members `plan`
-# needs, and the placement `plan` returns into the ``{member: Job}`` mapping `dispatch`
+# needs, and the placement `plan` returns into the ``{member: BenchRequest}`` mapping `dispatch`
 # needs. Which devices the node lists is `tests/test_fleet_roster.py`'s job; here
 # `poolhouse.fleet.roster.members` and `poolhouse.fleet.roster.client_for` are stood in for, so
 # what is real is exactly what was broken: `plan`, `jobs_from`, `dispatch`,
@@ -917,7 +917,7 @@ def test_fleet_planned_and_measure_spread_real_jobs_over_discovered_members(boxe
                                                                           monkeypatch):
     """The bug: `fleet_planned` handed `sweeps.plan` the ``--members`` names as strings (or
     None), and `fleet_measure` handed `sweeps.dispatch` a list where it takes
-    ``{member: Job}``. Both are real members and a real mapping here."""
+    ``{member: BenchRequest}``. Both are real members and a real mapping here."""
     import poolhouse.fleet.sweeps as sweeps_module
     from poolhouse.bench import ops, runs
 
@@ -934,7 +934,7 @@ def test_fleet_planned_and_measure_spread_real_jobs_over_discovered_members(boxe
 
     by_member = {roomy.member: "roomy", small.member: "small"}
     named = {by_member[member]: job for member, job in planned.jobs.items()}
-    assert set(named) == {"roomy", "small"}, "one real Job per real member, not a list"
+    assert set(named) == {"roomy", "small"}, "one real BenchRequest per real member, not a list"
     assert named["roomy"].argv == ("sweep", "--plain-only", "--serve", "big.gguf"), \
         "--kept never rides to a member: it keeps its own runs in its own store"
     assert named["small"].argv == ("sweep", "--plain-only", "--serve", "tiny.gguf")

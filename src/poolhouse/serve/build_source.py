@@ -155,11 +155,11 @@ def _configure(source: Path) -> None:
         raise BuildFailed(f"cmake configure failed:\n{(done.stderr or '').strip()[-4000:]}")
 
 
-def _compile(source: Path, jobs: int) -> None:
+def _compile(source: Path, threads: int) -> None:
     cmake = _cmake()
     done = subprocess.run(
         [cmake, "--build", "build", "--config", "Release", "--target", CMAKE_TARGET,
-         "-j", str(jobs)],
+         "-j", str(threads)],
         cwd=source, capture_output=True, text=True)
     if done.returncode != 0:
         raise BuildFailed(f"build failed:\n{(done.stderr or '').strip()[-4000:]}")
@@ -231,11 +231,11 @@ def build_from_source(args) -> tuple[Path, str]:
     elif not args.source:
         _land_master(source)
     applied = _apply_patches(source)
-    jobs = args.jobs or (os.cpu_count() or 4)
+    threads = args.threads or (os.cpu_count() or 4)
     say(f"configuring {tag} ({', '.join(cmake_flags()) or 'CPU only'})")
     _configure(source)
-    say(f"building ({jobs} jobs) -- this takes several minutes")
-    _compile(source, jobs)
+    say(f"building ({threads} build threads) -- this takes several minutes")
+    _compile(source, threads)
     say("installing")
     _install_source_build(source / "build", dest, tag, extra={"patches": applied})
     return dest, tag
@@ -257,11 +257,11 @@ def build_from_source_named(args) -> tuple[Path, str]:
 
     check_patches(source, _full_commit(source, "HEAD"), _git)
     applied = _apply_patches(source)
-    jobs = args.jobs or (os.cpu_count() or 4)
+    threads = args.threads or (os.cpu_count() or 4)
     say(f"configuring {args.name}-{commit} ({', '.join(cmake_flags()) or 'CPU only'})")
     _configure(source)
-    say(f"building ({jobs} jobs) -- this takes several minutes")
-    _compile(source, jobs)
+    say(f"building ({threads} build threads) -- this takes several minutes")
+    _compile(source, threads)
     say("installing")
     _install_source_build(source / "build", dest, commit,
                           extra={"repo": args.repo, "ref": args.ref or commit,

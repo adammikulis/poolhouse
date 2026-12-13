@@ -19,7 +19,7 @@ from poolhouse.log import say
 from poolhouse.units import human_bytes
 
 from .jobs import DaemonError
-from .measuring import TAIL, Job, Local, Refused
+from .measuring import TAIL, BenchRequest, Local, Refused
 from .remote import MemberError
 from .sizing import estimate
 
@@ -30,7 +30,7 @@ UNANSWERED = (MemberError, DaemonError, ValueError, KeyError, OSError)
 """What asking a `Member`, or a `Local` answering as one, raises when it gets no answer."""
 
 
-def submit_bench(member: Any, job: Job) -> dict[str, Any]:
+def submit_bench(member: Any, job: BenchRequest) -> dict[str, Any]:
     """``POST /bench`` on ``member``: the daemon's job record, or `Refused`."""
     if isinstance(member, Local):
         return member.host.submit(job).public()
@@ -172,7 +172,7 @@ class Handle:
     """One dispatched job: where it went, the daemon's id for it, and how it stands."""
 
     member: Any
-    job: Job
+    job: BenchRequest
     id: str = ""
     name: str = ""
     state: str = "pending"
@@ -193,7 +193,7 @@ class Handle:
         return self.state in ("done", "failed", "stopped", "refused")
 
 
-def dispatch(jobs: Mapping[Any, Job], *, log: Callable[[str], None] = say) -> list[Handle]:
+def dispatch(jobs: Mapping[Any, BenchRequest], *, log: Callable[[str], None] = say) -> list[Handle]:
     """Send each job to its member. A refusal is a `Handle` in state ``refused`` with the
     reason, printed, not an exception: the rest of the sweep still goes out."""
     out: list[Handle] = []

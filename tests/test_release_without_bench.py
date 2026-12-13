@@ -100,11 +100,11 @@ def test_a_member_without_the_bench_refuses_a_measurement(tmp_path: Path) -> Non
     _run(f"""
 from pathlib import Path
 from poolhouse.fleet.jobs import JobRunner
-from poolhouse.fleet.measuring import BenchHost, Job, Refused
+from poolhouse.fleet.measuring import BenchHost, BenchRequest, Refused
 root = Path({str(tmp_path)!r})
 host = BenchHost(JobRunner(root / "traind", root / "files"), home=root / "bench", name="lone")
 try:
-    host.submit(Job(argv=("sweep",), models=("m.gguf",), commit=host.commit))
+    host.submit(BenchRequest(argv=("sweep",), models=("m.gguf",), commit=host.commit))
 except Refused as refused:
     assert refused.kind == "launch" and "no bench" in str(refused), refused
 else:
