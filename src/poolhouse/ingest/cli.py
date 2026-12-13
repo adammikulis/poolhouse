@@ -1,5 +1,5 @@
 """``python -m poolhouse.ingest``: the parser, the words it takes instead of a document, and the
-detached run's record."""
+detached run's job."""
 
 from __future__ import annotations
 
@@ -50,16 +50,11 @@ def _home() -> Path:
     return ingest.home_dir()
 
 
-def _jobs_home(home: Path | None = None) -> Path:
-    """The `poolhouse.jobs` record directory under an ingest home."""
-    return Path(home) / "jobs" if home is not None else _home() / "jobs"
-
-
 def detach(argv: Sequence[str]) -> Path:
-    """Run ``python -m poolhouse.ingest argv`` owned by no terminal, and return the log it writes."""
+    """Run ``python -m poolhouse.ingest argv`` as a job of kind `ingest`, owned by no terminal, and return the log it writes."""
     rest = [a for a in argv if a != "--detach"]
     log = _home() / "logs" / f"ingest-{time.strftime('%Y%m%dT%H%M%S')}.log"
-    return jobs.detach("poolhouse.ingest", rest, log=log, kind=KIND, home=_jobs_home()).log
+    return Path(jobs.run_module(KIND, ["poolhouse.ingest", *rest], log=log, same_interpreter=False).log)
 
 
 def retry(out: str | Path, *, say: Callable[[str], None] = say) -> int:
@@ -81,23 +76,21 @@ def retry(out: str | Path, *, say: Callable[[str], None] = say) -> int:
     return 0
 
 
-def stop(*, say: Callable[[str], None] = say, home: Path | None = None,
-         wait: float = STOP_WAIT) -> int:
+def stop(*, say: Callable[[str], None] = say, wait: float = STOP_WAIT) -> int:
     """``python -m poolhouse.ingest stop``: end the detached run and wait for its last fold to land.
 
     The run folds the source it is on before it exits -- minutes, for a source of thousands
     of nodes -- so this waits up to ``wait`` seconds for the process to go, saying so every
     half minute, and then says whether the store moved. The record is kept while the run
-    is still ending, so `detach` refuses to start another beside it. Whatever was read is
+    is still ending, so no new run starts beside it (`_recorded_alive`). Whatever was read is
     kept either way, and the same command with ``--resume`` reads on.
     """
-    where = _jobs_home(home)
-    record = jobs.recorded(KIND, home=where)
-    pid = int(record.get("pid") or 0)
-    if not pid:
+    held = jobs.holding(KIND)
+    if not held:
         say("no detached ingest is recorded on this machine")
         return 1
-    out = _out_of(record.get("argv") or ())
+    pid = held[-1].pid
+    out = _out_of(jobs.load(held[-1].job).argv)
     before = _folded_at(out)
 
     def waiting(line: str) -> None:
@@ -105,13 +98,10 @@ def stop(*, say: Callable[[str], None] = say, home: Path | None = None,
         if line.startswith("  "):
             say(line.replace("still ending", "still folding"))
 
-    if jobs.stop(KIND, say=waiting, wait=wait, home=where):
-        if jobs.recorded(KIND, home=where):
-            say(f"asked the detached ingest (pid {pid}) to stop; it had not ended after "
-                f"{wait:.0f}s, so its last fold is still being written -- its record stays, "
-                f"and no new run starts beside it until it has")
-        else:
-            say(f"the recorded ingest (pid {pid}) had already ended")
+    if jobs.stop_kind(KIND, say=waiting, wait=wait):
+        say(f"asked the detached ingest (pid {pid}) to stop; it had not ended after "
+            f"{wait:.0f}s, so its last fold is still being written -- "
+            f"no new run starts beside it until it has")
         return 1
     after = _folded_at(out)
     moved = [f"{slug} at unit {units}" for slug, units in sorted(after.items())
@@ -124,21 +114,20 @@ def stop(*, say: Callable[[str], None] = say, home: Path | None = None,
     return 0
 
 
-def wait(*, say: Callable[[str], None] = say, home: Path | None = None,
-         every: float = 60.0) -> int:
+def wait(*, say: Callable[[str], None] = say, every: float = 60.0) -> int:
     """``python -m poolhouse.ingest wait``: block until the detached run this machine records has
     ended, saying so every minute -- so the next command can follow it without a loop
     written by hand (`python -m poolhouse.ingest wait && python -m poolhouse.ingest tidy --out ... --model ...`)."""
-    where = _jobs_home(home)
-    if not jobs.alive(KIND, home=where):
+    if not jobs.holding(KIND):
         say("no detached ingest is running")
         return 0
-    return jobs.wait(KIND, say=say, every=every, home=where)
+    return jobs.wait_kind(KIND, say=say, every=every)
 
 
-def _recorded_alive(home: Path | None = None) -> int:
-    """The pid of the detached run this machine records, when it is still alive; else 0."""
-    return jobs.alive(KIND, home=_jobs_home(home))
+def _recorded_alive() -> int:
+    """The pid of the detached run's process, while it lives (a run being stopped holds the store until it has folded); else 0."""
+    held = jobs.holding(KIND)
+    return held[-1].pid if held else 0
 
 
 def _out_of(argv: Iterable[str]) -> str:

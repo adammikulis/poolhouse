@@ -1,12 +1,13 @@
 """When the model server goes away mid-sources, the run stops -- it does not write two hundred
 failures in a minute, and none of them count against the units."""
 
+import threading
 from pathlib import Path
 
 import pytest
 
 from poolhouse import hub, ingest, jobs
-from tests.test_ingest import a_reading
+from tests.test_ingest import a_reading, running_ingest
 
 
 def test_an_unreachable_server_is_not_the_units_attempt(tmp_path):
@@ -47,105 +48,58 @@ def test_the_run_stops_when_its_server_is_gone(tmp_path, server, monkeypatch, ca
     assert len(entries) == 1 and next(iter(entries.values()))["attempts"] == 0
 
 
-def test_detach_records_the_run_as_this_machines_ingest_job(tmp_path, monkeypatch, capsys):
-    """`detach` writes the pid, the argv and the log through `poolhouse.jobs`, and the same
-    record is what `stop`, `wait` and `poolhouse job status` read."""
-    import subprocess
-    import sys
-
-    monkeypatch.setenv("POOLHOUSE_INGEST_HOME", str(tmp_path))
-    started = {}
-    popen = subprocess.Popen
-
-    def sleeping(command, **kw):
-        started["command"] = list(command)
-        started["child"] = held = popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        return held
-
-    monkeypatch.setattr(subprocess, "Popen", sleeping)
+def test_detach_records_the_run_as_a_job_of_kind_ingest(tmp_path, monkeypatch, capsys):
+    """`detach` stores the job with its argv and starts its run, the log in the ingest home; `stop`, `wait` and `poolhouse job status`
+    read it. The run is real: there is no such document, so it ends `failed` at once."""
+    monkeypatch.setenv("POOLHOUSE_INGEST_HOME", str(tmp_path / "home"))
     argv = ["source.pdf", "--out", str(tmp_path / "s"), "--detach"]
-    try:
-        assert ingest.main(argv) == 0
-        assert started["command"][1:3] == ["-m", "poolhouse.ingest"], "the module, not a shell"
-        assert "--detach" not in started["command"]
-        record = jobs.recorded("ingest", home=tmp_path / "jobs")
-        assert record["pid"] == started["child"].pid
-        assert record["argv"] == [a for a in argv if a != "--detach"]
-        assert record["log"].endswith(".log") and Path(record["log"]).is_file()
-        assert jobs.alive("ingest", home=tmp_path / "jobs") == started["child"].pid
-    finally:
-        started["child"].kill()
-        started["child"].wait()
+    assert ingest.main(argv) == 0
+    (job,) = jobs.of_kind("ingest")
+    command = list(job.argv)
+    at = command.index("-m")
+    assert command[at:at + 2] == ["-m", "poolhouse.ingest"], "the module, not a shell"
+    assert command[at + 2:] == [a for a in argv if a != "--detach"], "the child does not detach again"
+    run = jobs.latest(job)
+    assert run is not None
+    log = Path(run.log)
+    assert log.parent == tmp_path / "home" / "logs" and log.is_file()
+    assert "detached; the log is" in capsys.readouterr().out
+    assert ingest.wait(say=lambda _: None) == 0
+    assert jobs.standing(job) == "failed"
 
 
-def test_a_second_detach_is_refused_while_the_recorded_run_is_still_ending(tmp_path, monkeypatch, capsys):
+def test_a_second_detach_is_refused_while_the_running_job_is_still_ending(tmp_path, monkeypatch, capsys):
     """A run beside one still folding its way out adopted its server and lost it."""
-    import subprocess
-    import sys
-
     monkeypatch.setenv("POOLHOUSE_INGEST_HOME", str(tmp_path))
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    job, run = running_ingest()
     try:
-        jobs.record("ingest", pid=child.pid, argv=[], home=tmp_path / "jobs")
         assert ingest.main(["source.pdf", "--out", str(tmp_path / "s"), "--detach"]) == 2
         assert "still running or still folding" in capsys.readouterr().err
+        assert jobs.of_kind("ingest") == [job]
     finally:
-        child.kill()
-        child.wait()
+        jobs.stop_run(run, grace_s=5)
 
 
-def test_stop_keeps_the_record_while_the_run_is_still_folding(tmp_path, capsys):
-    import subprocess
-    import sys
-
-    # a child that ignores SIGTERM for a while: a fold on its way out
-    child = subprocess.Popen([sys.executable, "-c",
-                              "import signal, sys, time; "
-                              "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                              "print('ready', flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
-    try:
-        assert child.stdout.readline().strip() == b"ready", "the handler is in place"
-        jobs.record("ingest", pid=child.pid, argv=[], home=tmp_path / "jobs")
-        assert ingest.stop(home=tmp_path, wait=1.0) == 1
-        out = capsys.readouterr().out
-        assert "still being written" in out and "no new run starts beside it" in out
-        assert (tmp_path / "jobs" / "ingest.json").exists(), "the record stays until it ends"
-        assert ingest._recorded_alive(tmp_path) == child.pid
-    finally:
-        child.kill()
-        child.wait()
-
-
-def test_wait_blocks_until_the_recorded_run_has_ended(tmp_path, capsys):
-    import subprocess
-    import sys
-    import threading
-
-    assert ingest.wait(home=tmp_path) == 0
+def test_wait_blocks_until_the_running_job_has_ended(capsys):
+    assert ingest.wait() == 0
     assert "no detached ingest is running" in capsys.readouterr().out
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
-    jobs.record("ingest", pid=child.pid, argv=[], home=tmp_path / "jobs")
+    job, _run = running_ingest(code="import time; time.sleep(2)")
     done = []
-    thread = threading.Thread(target=lambda: done.append(ingest.wait(home=tmp_path, every=1.0)))
+    thread = threading.Thread(target=lambda: done.append(ingest.wait(every=1.0)))
     thread.start()
     thread.join(timeout=30)
-    child.wait()
     assert done == [0] and "has ended" in capsys.readouterr().out
+    assert jobs.standing(job) == "done"
 
 
 def test_a_judged_tidy_refuses_beside_a_live_run(tmp_path, monkeypatch, capsys):
-    import subprocess
-    import sys
-
     monkeypatch.setenv("POOLHOUSE_INGEST_HOME", str(tmp_path))
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    _job, run = running_ingest()
     try:
-        jobs.record("ingest", pid=child.pid, argv=[], home=tmp_path / "jobs")
         assert ingest.main(["tidy", "--out", str(tmp_path / "s"), "--model", "x"]) == 2
         assert "wait` first" in capsys.readouterr().err
     finally:
-        child.kill()
-        child.wait()
+        jobs.stop_run(run, grace_s=5)
 
 
 def _leased(monkeypatch):

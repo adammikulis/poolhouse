@@ -585,7 +585,7 @@ def cmd_stop(args: Any) -> int:
                        "(python -m poolhouse.bench wait && python -m poolhouse.bench report --profile)",
                   options=options.wait_options, allow_abbrev=False)
 def cmd_wait(args: Any) -> int:
-    return jobs.wait("bench", every=args.every, home=bench.home_dir() / "jobs")
+    return jobs.wait_kind("bench", every=args.every)
 
 
 # The positional is `label` rather than `file`: `_named_in` reads it, so a detached

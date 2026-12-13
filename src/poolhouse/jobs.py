@@ -1,15 +1,12 @@
 """The one job record, its runs and its check; and starting a command that outlives the terminal.
 
-A `Job` is one unit of work told apart from every other only by its ``kind`` (docs/design-job-rename.md), stored at
-``<home>/<id>/job.json``. Each execution is a `Run` at ``<home>/<id>/runs/<n>.json`` that ends `done`, `failed` or `stopped`;
-a run that says `done` while the job's `Check` does not hold ends `failed`. A retry, a resume and a review round are new runs
-of the same job (`begin`).
+A `Job` is one unit of work told apart only by its ``kind`` (docs/design-job-rename.md), stored at ``<home>/<id>/job.json``. Each
+execution is a `Run` at ``<home>/<id>/runs/<n>.json`, `done`, `failed` or `stopped`; a `done` whose `Check` does not hold ends `failed`.
+A retry, a resume and a review round are new runs of the same job (`begin`).
 
-There is one runner. `launch` starts work in a process group of its own with its output in a log; `stop_group` ends that group as
-one unit; `execute`, `conclude` and `stop_run` run a job's argv through them and keep its runs. `detach` and `start` re-run a module
-or a command through `launch`, and the fleet daemon, the test farm and `scripts/detach` start their work through it too. Until bench,
-ingest and train move onto the store (J4), `detach` also writes a per-kind pid file (``<kind>.json``) that `status`, `wait` and
-`stop` read back, so a command that chains after another is always ``wait && next``.
+One runner: `launch` starts work in a process group of its own, `stop_group` ends it as one unit, `execute`, `conclude` and `stop_run`
+keep a job's runs, `run_detached` runs one under a watcher that outlives the terminal and `wait_kind`, `stop_kind` and `describe` read
+a kind back (``wait && next``). Until an agent and the cards runner move in (J5, J6), `detach` with a ``kind`` writes a pid file.
 """
 
 from __future__ import annotations
@@ -61,18 +58,26 @@ __all__ = [
     "alive",
     "begin",
     "conclude",
+    "describe",
     "detach",
     "ended",
     "execute",
     "finish",
     "group_of",
+    "holding",
     "home_dir",
     "latest",
     "launch",
     "listed",
     "load",
+    "module_command",
+    "newest",
+    "of_kind",
     "record",
     "recorded",
+    "run_detached",
+    "run_module",
+    "running",
     "runs",
     "save",
     "standing",
@@ -80,15 +85,18 @@ __all__ = [
     "status",
     "stop",
     "stop_group",
+    "stop_kind",
     "stop_run",
     "wait",
+    "wait_kind",
+    "watch",
 ]
 
 
 @dataclass(frozen=True, slots=True)
 class KindRecord:
-    """The pid file one kind of long command keeps (``<kind>.json``): its pid, argv, log and start. Bench, ingest and train
-    still write it; J4 moves them onto `Job` and `Run` and deletes this class with the functions that read it."""
+    """The pid file one kind of long command keeps (``<kind>.json``): its pid, argv, log and start. An agent and the cards
+    runner still write it; J5 and J6 move them onto `Job` and `Run` and delete this class with the functions that read it."""
 
     kind: str
     pid: int
@@ -197,6 +205,9 @@ OUTCOMES = ("done", "failed", "stopped")
 
 CHECK_WALL = 600.0
 """How long a check command may run before it counts as not holding."""
+
+UNFINISHED_S = CHECK_WALL + 10.0
+"""How long a run whose process has ended may wait without an outcome (its check runs then) before a command that waits says it has none."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -546,6 +557,19 @@ def start(command: Sequence[str], *, out: Any, disclaimed: bool = False) -> Deta
     return Detached(pid=pid, log=Path(), command=tuple(str(a) for a in command), started=time.strftime("%FT%T"), process=child)
 
 
+def module_command(module: str, argv: Sequence[str], *, same_interpreter: bool = False, chosen: Any = None) -> list[str]:
+    """The words of ``python -m module argv``: this process's own interpreter with ``same_interpreter`` (a source checkout's code
+    on its path, any other isolated), else the selected runtime's."""
+    if same_interpreter and getattr(sys, 'frozen', False):
+        raise ValueError('This detached task needs a Python compute interpreter')
+    if same_interpreter:
+        python, options = sys.executable, ['-B', '-u', *([] if source_checkout() else ['-I'])]
+    else:
+        chosen = chosen if chosen is not None else runtime.available()
+        python, options = (chosen.python, ['-I']) if chosen is not None else (runtime.python(), [])
+    return [str(python), *options, "-m", module, *[str(a) for a in argv]]
+
+
 def detach(module: str, argv: Sequence[str], *, log: Path, lines: Sequence[str] = (),
            kind: str = "", home: Path | None = None, same_interpreter: bool = False, disclaimed: bool = False) -> Detached:
     """Run ``python -m module argv`` owned by no terminal, its output appended to ``log``,
@@ -557,13 +581,9 @@ def detach(module: str, argv: Sequence[str], *, log: Path, lines: Sequence[str] 
     """
     started = time.strftime("%FT%T")
     rest = [str(a) for a in argv]
-    if same_interpreter and getattr(sys, 'frozen', False):
-        raise ValueError('This detached task needs a Python compute interpreter')
     source = source_checkout() if same_interpreter else None
     chosen = None if same_interpreter else runtime.available()
-    python = sys.executable if same_interpreter else chosen.python if chosen is not None else runtime.python()
-    options = ['-B', '-u', *([] if source else ['-I'])] if same_interpreter else ['-I'] if chosen is not None else []
-    command = [str(python), *options, "-m", module, *rest]
+    command = module_command(module, rest, same_interpreter=same_interpreter, chosen=chosen)
     environment = {**os.environ, "PYTHONUNBUFFERED": "1"}
     if chosen is not None or same_interpreter:
         environment = runtime.environment(environment)
@@ -584,16 +604,19 @@ def detach(module: str, argv: Sequence[str], *, log: Path, lines: Sequence[str] 
     return Detached(pid=pid, log=log, command=tuple(command), started=started, process=child)
 
 
-def execute(job: Job, *, env: dict[str, str] | None = None, cwd: str | None = None) -> tuple[Run, subprocess.Popen]:
-    """Start the next run of ``job``: its ``argv`` in a process group of its own, its output in ``runs/<n>.log`` beside the run, the
-    run recording its pid, group and log. The caller waits for the process (`conclude`) or ends it (`stop_run`)."""
+def execute(job: Job, *, env: dict[str, str] | None = None, cwd: str | None = None, log: str | Path | None = None,
+            lines: Sequence[str] = ()) -> tuple[Run, subprocess.Popen]:
+    """Start the next run of ``job``: its ``argv`` in a process group of its own, its output in ``runs/<n>.log`` beside the run (or in
+    ``log``, which a command that keeps its logs where its own reader looks names), after a header of its ``argv`` and start and then
+    ``lines``, the run recording its pid, group and log. The caller waits for the process (`conclude`) or ends it (`stop_run`)."""
     if not job.argv:
         raise ValueError(f"job {job.id} has no argv to run")
     with _held(job):
         number = _claim(job)
-        log = _folder(job.id, job.home) / "runs" / f"{number}.log"
+        log = Path(log) if log else _folder(job.id, job.home) / "runs" / f"{number}.log"
         started = _now()
-        child = launch(job.argv, log=log, env=_environment(env), cwd=cwd, header=[f"argv: {' '.join(job.argv)}", f"started: {started}"])
+        child = launch(job.argv, log=log, env=_environment(env), cwd=cwd,
+                       header=[f"argv: {' '.join(job.argv)}", f"started: {started}", *lines])
         run = Run(job=job.id, number=number, started=started, pid=child.pid, process_group=group_of(child.pid), log=str(log),
                   process_started=started_at(child.pid), home=job.home)
         return _write_run(run), child
@@ -624,6 +647,134 @@ def stop_run(run: Run, *, reason: str = "", grace_s: float = STOP_WAIT) -> Run:
     if is_process(run.pid, run.process_started):
         stop_group(run.pid, grace_s=grace_s)
     return stopped
+
+
+STARTS_S = 60.0
+"""How long `run_detached` waits for the watcher to record the run it started."""
+POLL_S = 0.25
+"""How often a command that waits looks at the store again."""
+
+
+def run_detached(job: Job, *, cwd: str | Path | None = None, log: str | Path | None = None, lines: Sequence[str] = (),
+                 same_interpreter: bool = True) -> Run:
+    """Start the next run of ``job`` under a watcher of its own (``python -m poolhouse.jobs ID``), which starts the argv in a process
+    group (`execute`) and writes how the run ended (`conclude`), so the run outlives the terminal that started it and `stop_run` ends
+    its group as one unit. The watcher runs on the interpreter the job's own command was made for (``same_interpreter``, as `module_command`
+    takes it). Returns once the run is recorded; `RuntimeError` says why when it did not start."""
+    before, where = len(runs(job)), _folder(job.id, job.home) / "watch.log"
+    words = [job.id, "--cwd", str(cwd or Path.cwd()), *(["--log", str(log)] if log else []), *[w for line in lines for w in ("--line", line)]]
+    watcher = detach(__name__, words, log=where, same_interpreter=same_interpreter)
+    deadline = time.monotonic() + STARTS_S
+    while len(runs(job)) <= before:
+        gone = watcher.process.poll() is not None if watcher.process is not None else ended(watcher.pid)
+        if gone or time.monotonic() > deadline:
+            seen = where.read_text(encoding="utf-8", errors="replace")[-400:] if where.exists() else ""
+            raise RuntimeError(f"{job.id} did not start{'' if gone else f' within {STARTS_S:.0f}s'}: {seen}")
+        time.sleep(POLL_S / 5)
+    return runs(job)[before]
+
+
+def run_module(kind: str, module_and_argv: Sequence[str], *, log: str | Path | None = None, lines: Sequence[str] = (),
+               same_interpreter: bool = True) -> Run:
+    """Store a job of ``kind`` that runs ``python -m MODULE ARGV`` (the module and its arguments, in one sequence) and start its first
+    run detached (`run_detached`)."""
+    module, *argv = module_and_argv
+    job = save(Job(kind=kind, argv=tuple(module_command(module, argv, same_interpreter=same_interpreter))))
+    return run_detached(job, log=log, lines=lines, same_interpreter=same_interpreter)
+
+
+def watch(argv: Sequence[str]) -> int:
+    """The watcher `run_detached` starts, ``ID --cwd C [--log L] [--line X]...``: start the job's argv, wait for it and record how the
+    run ended."""
+    words = list(argv)
+    given: dict[str, Any] = {"--cwd": None, "--log": None, "--line": []}
+    for flag, value in zip(words[1::2], words[2::2], strict=True):
+        if flag not in given:
+            raise SystemExit(f"python -m poolhouse.jobs: {flag} is not a flag")
+        if flag == "--line":
+            given[flag].append(value)
+        else:
+            given[flag] = value
+    run, child = execute(load(words[0]), cwd=given["--cwd"], log=given["--log"], lines=given["--line"])
+    return 0 if conclude(run, child).outcome == "done" else 1
+
+
+def of_kind(kind: str, *, home: Path | None = None) -> list[Job]:
+    """The jobs of ``kind`` in the store, oldest first."""
+    return [job for job in listed(home=home) if job.kind == kind]
+
+
+def running(kind: str, *, home: Path | None = None) -> list[Run]:
+    """The runs of jobs of ``kind`` that are running now (their process lives, no outcome yet), oldest first."""
+    return [run for job in of_kind(kind, home=home) if standing(job) == "running" and (run := latest(job)) is not None]
+
+
+def holding(kind: str, *, home: Path | None = None) -> list[Run]:
+    """The latest run of each job of ``kind`` whose process still lives, whatever the run's outcome: a run `stopped` whose process is
+    still folding what it read has not let go of what it holds (a store, a lock, the GPU) until the process has ended."""
+    return [run for job in of_kind(kind, home=home) if (run := latest(job)) is not None and run.pid
+            and is_process(run.pid, run.process_started) and not ended(run.pid)]
+
+
+def newest(kind: str, *, home: Path | None = None) -> tuple[Job, Run] | None:
+    """The job of ``kind`` whose latest run began last, with that run; None when no job of the kind has run."""
+    ran = [(job, run) for job in of_kind(kind, home=home) if (run := latest(job)) is not None]
+    return max(ran, key=lambda found: (found[1].started, found[1].number), default=None)
+
+
+def wait_kind(kind: str, *, say: Callable[[str], None] = say, every: float = 60.0, home: Path | None = None) -> int:
+    """Block until no process of a job of ``kind`` lives, saying so every ``every`` seconds, so the next command can follow it
+    (``poolhouse job wait bench && next``). A run whose process has ended without an outcome is going only for `UNFINISHED_S` (its
+    check runs then)."""
+    live = holding(kind, home=home)
+    if not live:
+        say(f"no {kind} job is running")
+        return 0
+    pid, began, said, unfinished = live[-1].pid, time.monotonic(), 0.0, {}
+    while True:
+        standings = {job.id: standing(job) for job in of_kind(kind, home=home)}
+        unfinished = {ident: unfinished.get(ident, time.monotonic()) for ident, now in standings.items() if now == "unfinished"}
+        if not holding(kind, home=home) and not any(time.monotonic() - since < UNFINISHED_S for since in unfinished.values()):
+            break
+        time.sleep(min(every, 5.0) or 5.0)
+        if time.monotonic() - began - said >= every:
+            said = time.monotonic() - began
+            say(f"  still running (pid {pid}) after {said / 60:.0f} min")
+    say(f"the {kind} job (pid {pid}) has ended")
+    return 0
+
+
+def stop_kind(kind: str, *, say: Callable[[str], None] = say, wait: float = STOP_WAIT, home: Path | None = None) -> int:
+    """End the running run of the newest job of ``kind`` and every process of its group (`stop_run`): asked first, killed when it has
+    not gone within ``wait`` seconds. 1 when no job of the kind is running."""
+    live = running(kind, home=home)
+    if not live:
+        say(f"no {kind} job is running")
+        return 1
+    run = live[-1]
+    stop_run(run, reason=f"stopped: `poolhouse job stop {kind}`", grace_s=wait)
+    if holding(kind, home=home):
+        say(f"asked the {kind} job (pid {run.pid}) to stop; it had not ended after {wait:.0f}s")
+        return 1
+    say(f"stopped the {kind} job (pid {run.pid})")
+    return 0
+
+
+def describe(kind: str = "", *, say: Callable[[str], None] = say, home: Path | None = None) -> int:
+    """One line per job of ``kind`` (every kind without it): its standing, since when its latest run began, and its log."""
+    found = [job for job in listed(home=home) if not kind or job.kind == kind]
+    if not found:
+        say("no job is recorded")
+        return 0
+    for job in found:
+        run = latest(job)
+        said = standing(job) + (f" (pid {run.pid})" if run and run.pid and standing(job) == "running" else "")
+        say(f"{job.kind} {job.id}: {said} since {run.started if run else job.created}")
+        if job.argv:
+            say(f"  argv: {' '.join(job.argv)}")
+        if run and run.log:
+            say(f"  log: {run.log}")
+    return 0
 
 
 def wait(kind: str, *, say: Callable[[str], None] = say, every: float = 60.0,
@@ -691,3 +842,7 @@ def status(*, say: Callable[[str], None] = say, home: Path | None = None, kind: 
             say(f"  log: {record['log']}")
     return 0
 
+
+
+if __name__ == "__main__":  # pragma: no cover - the entry point is the watcher `run_detached` starts
+    raise SystemExit(watch(sys.argv[1:]))

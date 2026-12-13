@@ -111,15 +111,15 @@ def test_stop_ends_the_run_and_the_group_it_started(capsys):
     assert job("wait", ident) == 1, "a stopped run is not a done one"
 
 
-def test_status_lists_the_jobs_of_the_store_and_the_old_records_of_a_kind(capsys):
+def test_status_lists_the_jobs_of_the_store_and_the_pid_files_of_the_kinds_not_yet_moved(capsys):
     ident = added(capsys, "--", PY, "-c", "pass")
     child = subprocess.Popen([PY, "-c", SLEEPS])
     try:
-        jobs.record("ingest", pid=child.pid, argv=["notes.pdf"], log="ingest.log")
+        jobs.record("runner", pid=child.pid, argv=["notes.pdf"], log="runner.log")
         assert job("status") == 0
         said = capsys.readouterr().out
         assert ident in said and "queued" in said
-        assert f"ingest: running (pid {child.pid})" in said
+        assert f"runner: running (pid {child.pid})" in said
     finally:
         child.kill()
         child.wait(timeout=10)

@@ -121,39 +121,31 @@ class TestTheTools:
         assert [r["port"] for r in rows] == [8083], "the recorded port and the asked one"
         assert rows[0]["model"] == "quince-2b.gguf" and rows[0]["recorded"] is True
 
-    def test_bench_run_detaches_and_returns_the_handle(self, tmp_path, monkeypatch):
-        """The measurement is hours; the call is milliseconds and hands back where to look."""
-        import subprocess
+    def test_bench_run_detaches_and_returns_the_handle(self, tmp_path):
+        """The measurement is hours; the call is milliseconds and hands back where to look. A real run:
+        `run tried --smoke` measures only the plumbing, and it is a job of kind bench in the one store."""
+        from poolhouse import jobs
 
-        spawned: list[list[str]] = []
-
-        class Child:
-            pid = 4242
-
-            def __init__(self, command, **kw):
-                spawned.append(list(command))
-                assert kw.get("start_new_session") or "creationflags" in kw, \
-                    "a measurement owned by this process dies with it"
-
-        monkeypatch.setattr(subprocess, "Popen", Child)
-        argv = ["sweep", "--serve", "quince-2b.gguf", "--smoke"]
+        argv = ["run", "tried", "--smoke"]
         (reply,) = drive(rpc(1, "tools/call", name="bench_run", arguments={"argv": argv}))
         handle = said(reply)
-        assert handle["pid"] == 4242 and handle["argv"] == argv
+        (job,) = jobs.of_kind("bench")
+        run = jobs.latest(job)
+        assert run is not None and handle["pid"] == run.pid and handle["argv"] == argv
+        assert run.process_group == run.pid, "a measurement owned by this process dies with it: it has a group of its own"
         assert Path(handle["log"]).is_file(), "the log exists before the call returns"
         assert Path(handle["log"]).parent == tmp_path / "bench" / "logs"
-        bench_line = next(c for c in spawned if "poolhouse.bench" in c)
-        assert bench_line[-len(argv):] == argv
-        assert "--detach" not in bench_line
+        assert list(job.argv)[-len(argv):] == argv and "--detach" not in job.argv
 
+        assert jobs.wait_kind("bench", every=0.05) == 0
         (reply,) = drive(rpc(2, "tools/call", name="bench_status", arguments={}))
         state = said(reply)
-        assert state["measuring"] is None, "pid 4242 is nobody; the run has ended"
-        assert "quince-2b.gguf" in state["text"]
+        assert state["measuring"] is None, "the run has ended"
+        assert "tried" in state["text"]
 
         (reply,) = drive(rpc(3, "tools/call", name="bench_history", arguments={}))
         rows = said(reply)
-        assert [r["subcommand"] for r in rows] == ["sweep"]
+        assert [r["subcommand"] for r in rows] == ["run"]
 
     def test_bench_show_answers_with_records_not_a_table(self):
         (reply,) = drive(rpc(1, "tools/call", name="bench_show", arguments={}))

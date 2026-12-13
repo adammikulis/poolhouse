@@ -122,20 +122,17 @@ def _named_in(argv: Sequence[str]) -> str:
 
 
 def detach(argv: Sequence[str]) -> Path:
-    """Run ``python -m poolhouse.bench argv`` owned by no terminal, and return the log it writes."""
+    """Run ``python -m poolhouse.bench argv`` as a job of kind `bench`, owned by no terminal, and return the log it writes."""
     rest = [a for a in argv if a != "--detach"]
     cmd = next((a for a in rest if a in MEASURING), "bench")
     log = (bench.home_dir() / "logs"
            / f"{cmd}-{_named_in(rest)}-{time.strftime('%Y%m%dT%H%M%S')}.log")
     commit = _commit()
-    # `history` reads the log's header back once `measuring.json` has moved on; a second
-    # `--detach` queues behind the measuring lock rather than being refused here
-    ran = jobs.detach("poolhouse.bench", rest, log=log, same_interpreter=True,
-                      lines=[f"commit: {commit}"] if commit else [])
-    remember(rest, pid=ran.pid, log=str(ran.log), started=ran.started, commit=commit)
-    jobs.record("bench", pid=ran.pid, argv=rest, log=str(ran.log), started=ran.started,
-                home=bench.home_dir() / "jobs", refuse_if_alive=False)
-    return ran.log
+    # a second `--detach` queues behind the measuring lock rather than being refused here: each is a job of its own
+    run = jobs.run_module("bench", ["poolhouse.bench", *rest], log=log, lines=[f"commit: {commit}"] if commit else [])
+    # `history` reads the log's header back once `measuring.json` has moved on
+    remember(rest, pid=run.pid, log=run.log, started=run.started, commit=commit)
+    return Path(run.log)
 
 
 def _last_line(log: Path) -> str:

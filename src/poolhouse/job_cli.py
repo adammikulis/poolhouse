@@ -1,11 +1,10 @@
 """``poolhouse job``'s verbs on the jobs of the one store (`poolhouse.jobs`): ``add``, ``list``, and ``start``, ``status``, ``follow``,
-``wait``, ``result`` and ``stop`` for a job named by its id or, until bench, ingest and train move onto the store, a long command named by
-its kind. The command itself is the group of the agent module, which also holds the verbs of a job of kind `agent` and sends a name that
+``wait``, ``result`` and ``stop`` for a job named by its id or by its kind (the newest job of that kind, or the running one for ``wait`` and
+``stop``). The command itself is the group of the agent module, which also holds the verbs of a job of kind `agent` and sends a name that
 is no agent's here.
 
-A started job runs under a watcher of its own, ``python -m poolhouse.job_cli ID``, which starts the argv in a process group of its own
-(`jobs.execute`) and writes how the run ended (`jobs.conclude`), so the job outlives the terminal that started it and ``stop`` ends the
-group as one unit.
+A started job runs under a watcher of its own (`jobs.run_detached`), which starts the argv in a process group of its own and writes how the
+run ended, so the job outlives the terminal that started it and ``stop`` ends the group as one unit.
 """
 
 from __future__ import annotations
@@ -13,7 +12,6 @@ from __future__ import annotations
 import argparse
 import re
 import shlex
-import sys
 import time
 from pathlib import Path
 
@@ -27,17 +25,13 @@ __all__ = ["ADD", "START", "add", "follow", "listing", "overview", "result", "st
 
 ID = re.compile(r"job-[0-9a-f]{10}")
 KIND = re.compile(r"[a-z][a-z0-9_-]*")
-KINDS = ("bench", "ingest", "train")
-"""The long commands recorded by kind until they move onto the store (J4): a name here is one even before it has run, so `wait KIND` of one
-that never started returns at once and a chain `wait KIND && next` goes on."""
+KINDS = ("bench", "ingest", "train", "test")
+"""The kinds whose jobs are in the store: a name here is one even before it has run, so `wait KIND` of one that never started returns at
+once and a chain `wait KIND && next` goes on."""
 POLL_S = 0.25
 """How often a command that waits looks at the store again."""
-STARTS_S = 60.0
-"""How long `start` waits for the watcher to record the run it started."""
 TAIL = 20000
 """The bytes of a run's log that `result` reads from its end."""
-UNFINISHED_S = jobs.CHECK_WALL + 10.0
-"""How long a run whose process has ended may wait without an outcome (its check runs then) before `wait` says it has none."""
 
 ADD = [
     flag("--kind", default="command", help="what the job is called among jobs (a word; default command)"),
@@ -91,15 +85,20 @@ def _known(name: str) -> jobs.Job | None:
     """The job ``name`` is the id of; None for a word that names a kind, and ValueError for a name that is neither."""
     if ID.fullmatch(name):
         return jobs.load(name)
-    if name in KINDS or (KIND.fullmatch(name) and jobs.recorded(name)):
+    if name in KINDS or (KIND.fullmatch(name) and (jobs.of_kind(name) or jobs.recorded(name))):
         return None
     raise ValueError(f"no agent or job {name}; `poolhouse job status` lists them")
 
 
+def _stored(kind: str) -> bool:
+    """Whether the jobs of ``kind`` are in the store; a kind that still keeps a pid file of its own is not (an agent's, the cards runner's)."""
+    return kind in KINDS or bool(jobs.of_kind(kind))
+
+
 def status(args: argparse.Namespace) -> int:
-    """A job's line and how its last run ended, or a recorded kind's pid, start and log."""
+    """A job's line and how its last run ended, or the jobs of a kind with their pid, start and log."""
     if (job := _known(args.name)) is None:
-        return jobs.status(kind=args.name)
+        return jobs.describe(args.name) if _stored(args.name) else jobs.status(kind=args.name)
     say(nudge_fence.fenced([_row(job)]))
     if (run := jobs.latest(job)) and run.reason:
         say(nudge_fence.clean(f"run {run.number}: {run.reason}"))
@@ -115,17 +114,11 @@ def start(args: argparse.Namespace) -> int:
     if jobs.standing(job) == "running":
         say(f"{job.id} is already running; `poolhouse job status {job.id}`")
         return 0
-    before, log = len(jobs.runs(job)), job.home / job.id / "watch.log"
-    watcher = jobs.detach(__name__, [job.id, str(Path.cwd())], log=log, same_interpreter=True)
-    deadline = time.monotonic() + STARTS_S
-    while len(jobs.runs(job)) <= before:
-        gone = watcher.process.poll() is not None if watcher.process is not None else jobs.ended(watcher.pid)
-        if gone or time.monotonic() > deadline:
-            seen = nudge_fence.clean(log.read_text(encoding="utf-8", errors="replace")[-400:]) if log.exists() else ""
-            raise RuntimeError(f"{job.id} did not start{'' if gone else f' within {STARTS_S:.0f}s'}: {seen}")
-        time.sleep(POLL_S / 5)
-    run = jobs.latest(job)
-    say(f"started {job.id} run {run.number if run else '?'} (pid {run.pid if run else 0}): `poolhouse job wait {job.id}` | "
+    try:
+        run = jobs.run_detached(job)
+    except RuntimeError as why:
+        raise RuntimeError(nudge_fence.clean(str(why))) from why
+    say(f"started {job.id} run {run.number} (pid {run.pid}): `poolhouse job wait {job.id}` | "
         f"follow {job.id} | result {job.id} | stop {job.id}")
     return _wait(job) if args.wait else 0
 
@@ -135,7 +128,7 @@ def _wait(job: jobs.Job) -> int:
     unfinished = 0.0
     while (standing := jobs.standing(job)) in ("running", "unfinished"):
         unfinished = (unfinished or time.monotonic()) if standing == "unfinished" else 0.0
-        if unfinished and time.monotonic() - unfinished > UNFINISHED_S:
+        if unfinished and time.monotonic() - unfinished > jobs.UNFINISHED_S:
             say(f"{job.id} ended without an outcome")
             return 1
         time.sleep(POLL_S)
@@ -150,7 +143,7 @@ def _wait(job: jobs.Job) -> int:
 def wait(args: argparse.Namespace) -> int:
     """Block until the job's run has an outcome, or the long command of that kind has ended."""
     if (job := _known(args.name)) is None:
-        return jobs.wait(args.name)
+        return jobs.wait_kind(args.name) if _stored(args.name) else jobs.wait(args.name)
     return _wait(job)
 
 
@@ -188,10 +181,13 @@ def follow(args: argparse.Namespace) -> int:
 
 
 def _job(name: str) -> jobs.Job:
-    """The job ``name``; a kind's long command has no run record to read, only the log `status` names."""
-    if (job := _known(name)) is None:
-        raise ValueError(f"{name} is a long command recorded by kind: `poolhouse job status {name}` names its log")
-    return job
+    """The job ``name`` is the id of, or the newest job of the kind it names; a long command that keeps a pid file by kind has no run
+    record to read, only the log `status` names."""
+    if (job := _known(name)) is not None:
+        return job
+    if found := jobs.newest(name):
+        return found[0]
+    raise ValueError(f"{name} is a long command recorded by kind: `poolhouse job status {name}` names its log")
 
 
 def result(args: argparse.Namespace) -> int:
@@ -210,7 +206,7 @@ def result(args: argparse.Namespace) -> int:
 def stop(args: argparse.Namespace) -> int:
     """End the job's running run and every process of its group, or the long command of that kind."""
     if (job := _known(args.name)) is None:
-        return jobs.stop(args.name)
+        return jobs.stop_kind(args.name) if _stored(args.name) else jobs.stop(args.name)
     run = jobs.latest(job)
     if run is None or run.outcome:
         say(f"{job.id} is not running: {jobs.standing(job)}")
@@ -218,13 +214,3 @@ def stop(args: argparse.Namespace) -> int:
     ended = jobs.stop_run(run, reason="stopped with `poolhouse job stop`")
     say(f"stopped {job.id} run {ended.number}")
     return 0
-
-
-def watch(argv: list[str]) -> int:
-    """The watcher `start` runs, ``ID [CWD]``: start the job's argv, wait for it and record how the run ended."""
-    run, child = jobs.execute(jobs.load(argv[0]), cwd=argv[1] if len(argv) > 1 else None)
-    return 0 if jobs.conclude(run, child).outcome == "done" else 1
-
-
-if __name__ == "__main__":  # pragma: no cover - the entry point is the watcher `start` detaches
-    raise SystemExit(watch(sys.argv[1:]))
