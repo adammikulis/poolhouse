@@ -193,6 +193,22 @@ def test_the_macos_run_has_the_same_timeout_and_uploads_its_junit_file_of_each_s
     assert [u["with"]["name"] for u in uploads] == ["junit-macos-${{ matrix.shard }}"]
 
 
+def test_the_macos_shards_restore_the_compiled_rust_targets_before_they_build_anything():
+    """Run 48980940052: each shard compiled its own native test targets cold (120 to 750 s in a fixture, and a hang to the step limit in shard 14)."""
+    def cache(job):
+        steps = workflows.CI["jobs"][job]["steps"]
+        found = [i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/cache@")]
+        assert len(found) == 1, job
+        return steps, found[0]
+    steps, at = cache("macos")
+    held = steps[at]["with"]
+    assert held["path"] == "~/.cache/test-cargo"
+    assert at < next(i for i, step in enumerate(steps) if step.get("name") == "build the node the tests start")
+    assert at < next(i for i, step in enumerate(steps) if step.get("name") == "tests")
+    gate_steps, gate_at = cache("gate-node")
+    assert held["key"] == gate_steps[gate_at]["with"]["key"], "one set of inputs names the compiled targets of both jobs"
+
+
 def test_the_check_the_repository_requires_is_the_job_that_waits_for_every_shard():
     named = re.search(r"^CHECKS = \((.*)\)$", (REPO / "scripts" / "github-protection-apply").read_text(
         encoding="utf-8"), re.M).group(1)

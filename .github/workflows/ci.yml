@@ -197,6 +197,20 @@ jobs:
       - name: build the wheels the environment test installs
         run: python packaging/build.py
 
+      # Every shard compiles the Rust test targets its own files need (a cold build is 2 to 12 minutes in a fixture), and a shard has no other runner's
+      # work to reuse. scripts/testnode.py names a build by the workspace's files and the compiler under ~/.cache/test-cargo; this key is the same
+      # inputs (as the gate-node job's), so a night that changes none of them restores every compiled target, and a changed source restores the newest
+      # cache of the same compiler and cargo recompiles only what changed. The shard that finishes first saves it.
+      - name: the compiler the Rust tests are built with
+        id: rust
+        run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/test-cargo
+          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/phone-governance-jni/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
+          restore-keys: |
+            test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+
       - name: build the node the tests start
         run: |
           binary=$(python scripts/testnode.py build)
