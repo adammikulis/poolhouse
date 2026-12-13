@@ -9,11 +9,10 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import sys
 import time
 
 import pytest
-from app_kit import app_tests_binary  # noqa: F401
+from app_kit import app_tests_binary, macos_only  # noqa: F401
 from launch_support import redeem
 from native_cargo import communicate, testnode
 from test_fleet_ui import Serving
@@ -45,10 +44,9 @@ def window_address(binary, tmp_path, machine, marker: str = "") -> str:
     return found.group(1)
 
 
+@macos_only
 @pytest.mark.timeout(120, func_only=True)
 def test_the_app_window_of_an_agent_opens_the_bare_page_and_anyone_elses_signs_in(tmp_path, app_tests_binary):  # noqa: F811
-    if sys.platform != "darwin":
-        pytest.skip("native desktop tests run on macOS")
     machine = Serving(tmp_path / "ui", secure=False)
     try:
         bare = f"http://127.0.0.1:{machine.port}/ui/"

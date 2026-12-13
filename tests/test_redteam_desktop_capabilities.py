@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
-from app_kit import app_tests_binary  # noqa: F401
+from app_kit import app_tests_binary, macos_only  # noqa: F401
 from native_cargo import communicate, testnode
 
 from poolhouse.platform import start_process
@@ -32,10 +31,9 @@ def test_desktop_grants_only_window_and_close_commands():
 
 @pytest.mark.slow
 @pytest.mark.parametrize("selector", ["security_tests", "daemon::tests", "identity::tests"])
+@macos_only
 @pytest.mark.timeout(120, func_only=True)
 def test_native_capability_authority_rejects_hostile_origins_and_commands(tmp_path, selector, app_tests_binary):  # noqa: F811
-    if sys.platform != "darwin":
-        pytest.skip("native desktop capability enforcement runs on macOS")
     binary = app_tests_binary
     assert binary.is_file() and not binary.is_symlink()
     isolated = tmp_path / "home"

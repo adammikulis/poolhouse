@@ -18,9 +18,13 @@ def app_tests_path(root: Path = ROOT) -> Path:
     return Path(os.environ[testapp.ENV]) if os.environ.get(testapp.ENV) else testapp.ensure(root)
 
 
+def macos_only(test):
+    """For a test that drives the window or the capability enforcement of the app: skipped before ``app_tests_binary`` builds anything.
+    A test that only runs the app's own unit tests (the native picker) takes no mark and runs on every platform ``scripts/test`` builds the app on."""
+    return pytest.mark.skipif(sys.platform != "darwin", reason="native desktop tests run on macOS")(test)
+
+
 @pytest.fixture(scope="session")
 def app_tests_binary() -> Path:
-    """``app_tests_path()``, built outside the timeout of a test that carries ``@pytest.mark.timeout(N, func_only=True)``."""
-    if sys.platform != "darwin":
-        pytest.skip("native desktop tests run on macOS")
+    """``app_tests_path()``, built outside the timeout of a test that carries ``@pytest.mark.timeout(N, func_only=True)``; it skips nothing."""
     return app_tests_path()
