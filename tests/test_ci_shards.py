@@ -122,6 +122,13 @@ def test_the_committed_durations_file_assigns_the_real_tree_once():
     assert sorted(placed) == ci_shards.collected_files(REPO)
 
 
+def test_no_shard_of_the_committed_times_is_longer_than_the_step_that_runs_it():
+    """The macOS shards measured about 10 percent over their summed times in run 48980940052; the step ends at 25 minutes."""
+    longest = max(sum(ci_shards.weights(group, ci_shards.load(REPO / ci_shards.DURATIONS)).values())
+                  for group in ci_shards.shard_files(REPO, 16))
+    assert longest * 1.15 < 25 * 60, f"a shard of {longest:.0f} s recorded time outlasts the 25-minute step"
+
+
 def test_a_file_marked_real_model_throughout_is_in_no_shard(tmp_path):
     root = tree(tmp_path, {"tests/test_a.py": 5, "tests/test_b.py": 5})
     (root / "tests/test_b.py").write_text("import pytest\npytestmark = [pytest.mark.slow, pytest.mark.real_model]\n\ndef test_x():\n    pass\n")
@@ -153,7 +160,7 @@ def test_the_workflow_runs_one_job_for_each_shard_the_script_is_asked_for():
 
 def test_the_shards_run_every_test_file_through_the_slow_tier_with_a_timeout_and_a_junit_file():
     command = next(line for line in run_of("tests").splitlines() if "-m pytest" in line).split()
-    assert {"--slow", "--timeout=120", "--junitxml=junit.xml"} <= set(command)
+    assert {"--slow", "--timeout=120", "--session-timeout=1380", "--junitxml=junit.xml"} <= set(command)
 
 
 def test_each_shard_uploads_its_junit_file_however_the_tests_ended():
@@ -188,7 +195,7 @@ def test_a_macos_step_uses_no_bash_4_builtin_since_the_runners_bash_is_3_2(job):
 def test_the_macos_run_has_the_same_timeout_and_uploads_its_junit_file_of_each_shard():
     macos = workflows.CI["jobs"]["macos"]["steps"]
     command = next(s["run"] for s in macos if s.get("name") == "tests")
-    assert "--timeout=120" in command and "--junitxml=junit.xml" in command and "-v" in command.split()
+    assert "--timeout=120" in command and "--session-timeout=1380" in command and "--junitxml=junit.xml" in command and "-v" in command.split()
     uploads = [s for s in macos if s.get("if") == "always()" and str(s.get("uses", "")).startswith("actions/upload-artifact@")]
     assert [u["with"]["name"] for u in uploads] == ["junit-macos-${{ matrix.shard }}"]
 
