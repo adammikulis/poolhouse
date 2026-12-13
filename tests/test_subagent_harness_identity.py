@@ -705,7 +705,7 @@ BY_HIDDEN_ROUTES = {
     "the library": "{python} -c \"from poolhouse.board import session; from poolhouse.workspace import landing; "
                    "landing.review(session.connect(), 'fix/x', '{sha}', 'accept')\"",
     "a task review": "{python} -c \"from poolhouse.board import session; session.connect().call('task_review', task='T1')\"",
-    "a grade": "printf '%s\\n' '{python} -m poolhouse.agent_tasks grade none correct --critique x' > step.sh && sh step.sh",
+    "a grade": "printf '%s\\n' '{python} -m poolhouse.agent_jobs grade none correct --critique x' > step.sh && sh step.sh",
 }
 
 
