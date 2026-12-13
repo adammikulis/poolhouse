@@ -8,7 +8,7 @@ from pathlib import Path
 
 from poolhouse.serve.backend import ServerFailed
 from poolhouse.serve.strata import pins
-from poolhouse.serve.strata.prepare import Job, Prepared, mapped_bytes
+from poolhouse.serve.strata.prepare import Prepared, Start, mapped_bytes
 
 __all__ = ["CONTEXTS", "Shape", "estimate_bytes", "fitted_context", "shape"]
 
@@ -83,7 +83,7 @@ def _pc_stream_need(chosen: pins.ModelSet, context: int) -> float:
     return min(chosen.ram_gb + kv + 1, chosen.experts_gb + PC_BESIDE_GIB + kv)
 
 
-def shape(job: Job, made: Prepared) -> Shape:
+def shape(job: Start, made: Prepared) -> Shape:
     """The engine arguments of one start."""
     if job.kind not in ("metal", "cuda") or not getattr(job.chosen, job.kind):
         raise ServerFailed(f"Strata has no {job.kind} support for {job.chosen.key}")
@@ -92,7 +92,7 @@ def shape(job: Job, made: Prepared) -> Shape:
     return make(job, made, profile)
 
 
-def _metal(job: Job, made: Prepared, profile: Path) -> Shape:
+def _metal(job: Start, made: Prepared, profile: Path) -> Shape:
     chosen, memory = job.chosen, job.memory
     streams =mapped_bytes(chosen) + MAC_OVERHEAD > mac_budget_bytes(memory)
     notes = []
@@ -118,7 +118,7 @@ def _metal(job: Job, made: Prepared, profile: Path) -> Shape:
     return Shape(tuple(args), {"STRATA_METAL_STREAM": "1" if streams else "0"}, False, tuple(notes))
 
 
-def _cuda(job: Job, made: Prepared, profile: Path) -> Shape:
+def _cuda(job: Start, made: Prepared, profile: Path) -> Shape:
     chosen, files, context, memory = job.chosen, job.files, job.context, job.memory
     ram = memory / GIB
     experts = chosen.experts_gb * 1e9 / GIB

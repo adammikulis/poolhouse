@@ -57,7 +57,7 @@ class Kept:
 
 @dataclass(frozen=True, slots=True)
 class Fleeted:
-    """The jobs a ``sweep --fleet`` would dispatch, one `fleet.measuring.Job` per member, and
+    """The jobs a ``sweep --fleet`` would dispatch, one `fleet.measuring.BenchRequest` per member, and
     the plan lines that say where each model goes."""
 
     jobs: dict[Any, Any] = field(default_factory=dict)
@@ -218,7 +218,7 @@ def serving_fields(args: Any) -> dict[str, Any]:
 # The flags `sweep --fleet` takes off the line before handing it to a member: what is about
 # this machine's session, not about the measuring -- a member keeps its own runs in its own
 # store, under its own detached process, so `--kept`, like `--detach` and `--no-queue`,
-# is never on a job's argv (`fleet.measuring.Job` refuses it).
+# is never on a job's argv (`fleet.measuring.BenchRequest` refuses it).
 _NOT_FOR_A_MEMBER = ("--fleet", "--detach", "--no-queue")
 _NOT_FOR_A_MEMBER_VALUED = ("--members", "--serve", "--serve-draft", "--kept",
                           *measuring.SHIPPED)
@@ -308,7 +308,7 @@ def fleet_planned(argv: Sequence[str], models: Sequence[str], *,
     `remote.Member` clients by `poolhouse.fleet.roster.client_for`), narrowed to
     ``members`` by name when given. `poolhouse.fleet.sweeps.plan` then places each model,
     largest first, and `poolhouse.fleet.measuring.jobs_from` turns the placement into one
-    `Job` per member. A member on another commit is refused before anything is dispatched.
+    `BenchRequest` per member. A member on another commit is refused before anything is dispatched.
     """
     if not models:
         raise Refused("error: --fleet spreads --serve models over the fleet; pass --serve "
@@ -344,7 +344,7 @@ def fleet_planned(argv: Sequence[str], models: Sequence[str], *,
                       "is refused, and its daemon would refuse too", *lines)
     rest, heads = _stripped(argv)
     drafts = {model: heads[n] for n, model in enumerate(models) if n < len(heads)}
-    base = measuring.Job(argv=tuple(rest), models=(), commit=mine, files=_shipped(argv))
+    base = measuring.BenchRequest(argv=tuple(rest), models=(), commit=mine, files=_shipped(argv))
     jobs = measuring.jobs_from(planned, base, drafts=drafts)
     return Fleeted(jobs=jobs, lines=lines, unplaced=list(planned.unplaced))
 

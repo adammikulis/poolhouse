@@ -165,7 +165,7 @@ class Build:
     work: Path
     number: int | None
     commit: str
-    jobs: int
+    threads: int
     tools: Toolchain
     wall_seconds: float = WALL_SECONDS
     target: str = CMAKE_TARGET
@@ -185,7 +185,7 @@ def compile_source(job: Build, say: Callable[[str], None] = lambda _text: None) 
         ("configure", [tools.cmake, "-S", str(source), "-B", str(build), *FIXED_FLAGS, *tools.arguments(),
                        *cmake_flags(), "-DLLAMA_CURL=OFF", *version, f"-DLLAMA_BUILD_COMMIT={job.commit[:9]}"]),
         ("compile", [tools.cmake, "--build", str(build), "--config", "Release", "--target",
-                     job.target, "-j", str(job.jobs)]),
+                     job.target, "-j", str(job.threads)]),
     )
     cached = tools.ccache
     say(f"  ccache: {cached.exe}, cache {cached.directory} (limit {llamacpp_ccache.MAX_SIZE})" if cached
