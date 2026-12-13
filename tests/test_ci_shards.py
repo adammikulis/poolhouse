@@ -149,12 +149,34 @@ def test_each_shard_uploads_its_junit_file_however_the_tests_ended():
     assert uploads[0]["with"]["name"] == "junit-${{ matrix.python }}-${{ matrix.shard }}"
 
 
-def test_the_macos_run_has_the_same_timeout_and_uploads_its_junit_file():
+SHARDED = ["shards", "macos", "agent-task-suite"]
+"""The jobs that run the whole suite, each a job of every shard so that none outlasts its limit."""
+
+
+@pytest.mark.parametrize("job", SHARDED)
+def test_a_job_that_runs_the_whole_suite_is_one_job_for_each_shard_and_ends_each_step_before_its_job(job):
+    body = workflows.CI["jobs"][job]
+    count = int(body["env"]["SHARDS"])
+    assert body["strategy"]["matrix"]["shard"] == list(range(1, count + 1))
+    assert body["strategy"]["fail-fast"] is False
+    running = next(s for s in body["steps"] if "ci_shards.py list" in s.get("run", ""))
+    assert 'ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}' in running["run"]
+    assert running["timeout-minutes"] < body["timeout-minutes"], "a stuck run ends in its step, which names it, and not at the job's limit"
+
+
+@pytest.mark.parametrize("job", SHARDED[1:])
+def test_a_macos_step_uses_no_bash_4_builtin_since_the_runners_bash_is_3_2(job):
+    """Run 48979509570: `mapfile: command not found` ended 16 shards of each macOS job in seconds, before any test."""
+    scripts = [step.get("run", "") for step in workflows.CI["jobs"][job]["steps"]]
+    assert [script for script in scripts if re.search(r"\b(mapfile|readarray)\b|declare -A", script)] == []
+
+
+def test_the_macos_run_has_the_same_timeout_and_uploads_its_junit_file_of_each_shard():
     macos = workflows.CI["jobs"]["macos"]["steps"]
     command = next(s["run"] for s in macos if s.get("name") == "tests")
-    assert "--timeout=120" in command and "--junitxml=junit.xml" in command
-    assert any(s.get("if") == "always()" and str(s.get("uses", "")).startswith("actions/upload-artifact@")
-               for s in macos)
+    assert "--timeout=120" in command and "--junitxml=junit.xml" in command and "-v" in command.split()
+    uploads = [s for s in macos if s.get("if") == "always()" and str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+    assert [u["with"]["name"] for u in uploads] == ["junit-macos-${{ matrix.shard }}"]
 
 
 def test_the_check_the_repository_requires_is_the_job_that_waits_for_every_shard():
