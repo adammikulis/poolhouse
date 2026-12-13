@@ -32,7 +32,8 @@ import testkind
 jobs = testkind.Jobs("project", Path(os.environ["POOLHOUSE_JOBS_HOME"]))
 job = sys.argv[2]
 spec = jobs.spec(job)
-jobs.mark_running(job, os.getpid())
+if not jobs.mark_running(job, os.getpid()):
+    sys.exit(4)
 signal.signal(signal.SIGTERM, lambda *_: testkind.CANCEL_REQUESTED.set())
 control = jobs.watch_control(job)
 print("working", flush=True)
