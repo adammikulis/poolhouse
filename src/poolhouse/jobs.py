@@ -335,9 +335,12 @@ def load(job_id: str, *, home: Path | None = None) -> Job:
 
 
 def listed(*, home: Path | None = None) -> list[Job]:
-    """Every job under ``home``, oldest first."""
+    """Every job under ``home``, oldest first; a folder whose ``job.json`` cannot be read is not a job and is passed over."""
     where = home or home_dir()
-    found = [load(path.parent.name, home=where) for path in sorted(where.glob("*/job.json"))] if where.exists() else []
+    found = []
+    for path in sorted(where.glob("*/job.json")) if where.exists() else []:
+        with contextlib.suppress(FileNotFoundError, KeyError):
+            found.append(load(path.parent.name, home=where))
     return sorted(found, key=lambda job: (job.created, job.id))
 
 

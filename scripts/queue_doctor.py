@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import queue_notice
-import testjobs
+import testkind
 import testreuse_store as storage
 
 QUIET_ALERT_S = 900.0
@@ -19,7 +19,7 @@ PASS_EVERY_S = 10.0
 AGE_ALERT_S = 5400.0
 
 
-def _log_age(jobs: testjobs.Jobs, job: str, now: float) -> float:
+def _log_age(jobs: testkind.Jobs, job: str, now: float) -> float:
     log = jobs.path(job) / "log"
     try:
         return now - log.stat().st_mtime
@@ -46,7 +46,7 @@ def estimate_text(status: dict) -> str:
 def estimate_cause(spec: dict, status: dict) -> str:
     """Why an estimate is too long: the estimate and, for a whole-suite run, who runs those."""
     argv, root = spec.get("argv"), spec.get("root")
-    whole = isinstance(argv, list) and isinstance(root, str) and testjobs.is_full([str(a) for a in argv], Path(root))
+    whole = isinstance(argv, list) and isinstance(root, str) and testkind.is_full([str(a) for a in argv], Path(root))
     return f"{estimate_text(status)}: " + ("a full suite; GitHub runs those" if whole else "too long to hold the queue; run fewer files")
 
 
@@ -64,9 +64,9 @@ def over_estimate(spec: dict, status: dict, now: float) -> str:
     return ""
 
 
-def alerts(jobs: testjobs.Jobs, job: str, now: float) -> list[tuple[str, str]]:
+def alerts(jobs: testkind.Jobs, job: str, now: float) -> list[tuple[str, str]]:
     """The notices an agent's running job calls for, as (kind, text): quiet, old or past its estimate. Nothing is ended for them."""
-    status, spec = jobs.read(job), jobs.read(job, "spec.json")
+    status, spec = jobs.read(job), jobs.spec(job)
     if status.get("state") != "running" or not isinstance(spec, dict) or person(spec):
         return []
     found = []
@@ -80,14 +80,13 @@ def alerts(jobs: testjobs.Jobs, job: str, now: float) -> list[tuple[str, str]]:
     return found
 
 
-def hung(jobs: testjobs.Jobs, job: str, now: float) -> str:
+def hung(jobs: testkind.Jobs, job: str, now: float) -> str:
     """Why ``job`` is hung (empty when it is not): it has no owner, or its runner process is gone."""
     status = jobs.read(job)
     if status.get("state") not in ("queued", "running"):
         return ""
-    spec = jobs.read(job, "spec.json")
-    owner = spec.get("owner") if isinstance(spec, dict) else None
-    if not testjobs.valid_owner(owner):
+    owner = jobs.spec(job).get("owner")
+    if not testkind.valid_owner(owner):
         return "it has no owner"
     pid = int(status.get("pid", 0))
     if pid and not storage.alive(pid, float(status.get("started", 0))):
@@ -95,7 +94,7 @@ def hung(jobs: testjobs.Jobs, job: str, now: float) -> str:
     return ""
 
 
-def sweep(jobs: testjobs.Jobs, now: float | None = None, say: Callable[[str], None] = print,
+def sweep(jobs: testkind.Jobs, now: float | None = None, say: Callable[[str], None] = print,
           tell: Callable[..., bool] = queue_notice.post) -> list[str]:
     """Record jobs whose runners have exited and notify owners of quiet, old or long jobs."""
     now = time.time() if now is None else now
@@ -112,32 +111,29 @@ def sweep(jobs: testjobs.Jobs, now: float | None = None, say: Callable[[str], No
                 continue
             status = jobs.read(job)
             gone = not storage.alive(int(status.get("pid", 0)), float(status.get("started", 0)))
-        except (testjobs.Refused, OSError, ValueError, TypeError) as error:
+        except (testkind.Refused, OSError, ValueError, TypeError) as error:
             say(f"queue doctor: skipped job {job}: {type(error).__name__}: {error}"[:200])
             continue
         if gone:
-            jobs.write(job, "status.json", {**status, "state": "failed", "exit": 3, "finished": now,
-                                            "detail": f"ended by the queue doctor: {why}"})
+            jobs.finish(job, {"state": "failed", "exit": 3, "finished": now, "detail": f"ended by the queue doctor: {why}"})
             say(f"queue doctor: ended job {job}: {why}")
             tell(jobs, job, "ended", f"ended by the queue doctor: {why}", say)
             ended.append(job)
     return ended
 
 
-def admitted(jobs: testjobs.Jobs, job: str, estimate_s: float, workers: int, say: Callable[[str], None] = print) -> None:
+def admitted(jobs: testkind.Jobs, job: str, estimate_s: float, workers: int, say: Callable[[str], None] = print) -> None:
     """Record the running job's estimate and tell the board about an admission over `ADMIT_NOTICE_S`; nothing is ended."""
-    with jobs.locked():
-        status = {**jobs.read(job), "estimate_s": estimate_s, "workers": workers}
-        jobs.write(job, "status.json", status)
-    if not person(jobs.read(job, "spec.json")) and estimate_s > ADMIT_NOTICE_S:
-        queue_notice.post(jobs, job, "admitted", f"admitted: {estimate_text(status)}", say)
+    jobs.note(job, estimate_s=estimate_s, workers=workers)
+    if not person(jobs.spec(job)) and estimate_s > ADMIT_NOTICE_S:
+        queue_notice.post(jobs, job, "admitted", f"admitted: {estimate_text(jobs.read(job))}", say)
 
 
 def check(root: Path, say: Callable[[str], None] = print, now: float | None = None) -> list[str]:
     """One doctor pass for the project at ``root``, at most one every ``PASS_EVERY_S``; a failure of the pass never stops the caller."""
     try:
         jobs = jobs_of(root)
-        stamp = jobs.folder / "doctor-pass"
+        stamp = jobs.folder / f"doctor-pass-{jobs.scope}"
         moment = time.time() if now is None else now
         if stamp.exists() and moment - stamp.stat().st_mtime < PASS_EVERY_S:
             return []
@@ -150,11 +146,10 @@ def check(root: Path, say: Callable[[str], None] = print, now: float | None = No
     return mend(root, say, now)
 
 
-def jobs_of(root: Path) -> testjobs.Jobs:
+def jobs_of(root: Path) -> testkind.Jobs:
     """The background jobs of the project at ``root``."""
-    from poolhouse.activity import reuse
     from poolhouse.workspace import testruns
-    return testjobs.Jobs(reuse.reuse_base() / testruns.scope(root))
+    return testkind.Jobs(testruns.scope(root))
 
 
 def mend(root: Path, say: Callable[[str], None] = print, now: float | None = None) -> list[str]:

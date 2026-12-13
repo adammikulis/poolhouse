@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -15,9 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import queue_doctor  # noqa: E402
-import testjobs  # noqa: E402
+import testkind  # noqa: E402
 import testqueue  # noqa: E402
-import testreuse_store as storage  # noqa: E402
 
 from poolhouse.workspace import testboard  # noqa: E402
 
@@ -26,20 +24,17 @@ AGENT = {"source": "workspace-session"}
 PERSON = {"id": "person", "source": "terminal"}
 
 
-def make_job(folder: Path, name: str, owner: dict, process: subprocess.Popen | None = None, **options) -> str:
-    """A running job record; ``options`` are estimate, workers, ran (seconds since it started), quiet (seconds its log is quiet) and argv."""
-    where = folder / "jobs" / name
-    where.mkdir(parents=True)
-    pid = process.pid if process else 0
+def make_job(jobs: testkind.Jobs, name: str, owner: dict, process: subprocess.Popen | None = None, **options) -> str:
+    """A running job; ``options`` are estimate, workers, ran (seconds since it started), quiet (seconds its log is quiet) and argv."""
     ran = options.get("ran", 60.0)
-    status = {"state": "running", "pid": pid, "started": storage.process_start(pid) if pid else 0.0, "at": time.time() - ran}
+    jobs.record(name, list(options.get("argv", ("full",))), owner, ROOT, {})
+    jobs.update(name, created=time.time() - ran)
+    jobs.mark_running(name, process.pid if process else 0)
+    jobs.note(name, at=time.time() - ran)
     if options.get("estimate") is not None:
-        status.update(estimate_s=options["estimate"], workers=options.get("workers", 15))
-    (where / "status.json").write_text(json.dumps(status))
-    (where / "spec.json").write_text(json.dumps({"id": name, "argv": list(options.get("argv", ("full",))), "created": time.time() - ran,
-                                                 "root": str(ROOT), "owner": owner}))
-    (where / "log").write_text("x")
-    os.utime(where / "log", (time.time() - options.get("quiet", 5.0),) * 2)
+        jobs.note(name, estimate_s=options["estimate"], workers=options.get("workers", 15))
+    (jobs.path(name) / "log").write_text("x")
+    os.utime(jobs.path(name) / "log", (time.time() - options.get("quiet", 5.0),) * 2)
     return name
 
 
@@ -61,9 +56,9 @@ def words(entries) -> str:
 
 def test_an_agent_job_estimated_at_two_hours_keeps_running_and_its_owner_is_told_once(tmp_path, board):
     node, owner, doctor = board
-    jobs, process = testjobs.Jobs(tmp_path), sleeper()
+    jobs, process = testkind.Jobs("project", tmp_path), sleeper()
     try:
-        name = make_job(tmp_path, "j1", {"id": owner.name, **AGENT}, estimate=7200.0 * 1.4, process=process)
+        name = make_job(jobs, "j1", {"id": owner.name, **AGENT}, estimate=7200.0 * 1.4, process=process)
         assert queue_doctor.sweep(jobs) == []
         assert queue_doctor.sweep(jobs) == []
         assert process.poll() is None and jobs.read(name)["state"] == "running"
@@ -77,9 +72,9 @@ def test_an_agent_job_estimated_at_two_hours_keeps_running_and_its_owner_is_told
 
 
 def test_a_persons_run_is_never_ended(tmp_path, board):
-    jobs, process = testjobs.Jobs(tmp_path), sleeper()
+    jobs, process = testkind.Jobs("project", tmp_path), sleeper()
     try:
-        make_job(tmp_path, "j1", PERSON, estimate=9000.0, quiet=queue_doctor.QUIET_ALERT_S + 600, ran=99999.0, process=process)
+        make_job(jobs, "j1", PERSON, estimate=9000.0, quiet=queue_doctor.QUIET_ALERT_S + 600, ran=99999.0, process=process)
         assert queue_doctor.sweep(jobs) == []
         assert process.poll() is None
         assert queue_doctor.hung(jobs, "j1", time.time()) == ""
@@ -89,9 +84,9 @@ def test_a_persons_run_is_never_ended(tmp_path, board):
 
 
 def test_an_agent_job_twenty_minutes_past_its_estimate_keeps_running_and_its_owner_is_told(tmp_path, board):
-    jobs, process = testjobs.Jobs(tmp_path), sleeper()
+    jobs, process = testkind.Jobs("project", tmp_path), sleeper()
     try:
-        name = make_job(tmp_path, "j1", {"id": board[1].name, **AGENT}, estimate=600.0, ran=600.0 + queue_doctor.OVERRUN_ALERT_S + 60,
+        name = make_job(jobs, "j1", {"id": board[1].name, **AGENT}, estimate=600.0, ran=600.0 + queue_doctor.OVERRUN_ALERT_S + 60,
                         argv=("all", "tests/test_x.py"), process=process)
         assert queue_doctor.sweep(jobs) == []
         assert process.poll() is None and jobs.read(name)["state"] == "running"
@@ -103,9 +98,9 @@ def test_an_agent_job_twenty_minutes_past_its_estimate_keeps_running_and_its_own
 
 
 def test_a_job_inside_its_estimate_is_left_running(tmp_path, board):
-    jobs, process = testjobs.Jobs(tmp_path), sleeper()
+    jobs, process = testkind.Jobs("project", tmp_path), sleeper()
     try:
-        make_job(tmp_path, "j1", {"id": board[1].name, **AGENT}, estimate=900.0, ran=1000.0, process=process)
+        make_job(jobs, "j1", {"id": board[1].name, **AGENT}, estimate=900.0, ran=1000.0, process=process)
         assert queue_doctor.sweep(jobs) == []
     finally:
         process.kill()
@@ -114,25 +109,25 @@ def test_a_job_inside_its_estimate_is_left_running(tmp_path, board):
 
 def test_a_run_admitted_over_ten_minutes_is_announced_once_and_none_is_ended(tmp_path, board):
     node, owner, doctor = board
-    jobs = testjobs.Jobs(tmp_path)
-    make_job(tmp_path, "slow", {"id": owner.name, **AGENT}, argv=("all", "tests/test_x.py"))
+    jobs = testkind.Jobs("project", tmp_path)
+    make_job(jobs, "slow", {"id": owner.name, **AGENT}, argv=("all", "tests/test_x.py"))
     assert queue_doctor.admitted(jobs, "slow", 900.0, 4) is None
     assert queue_doctor.admitted(jobs, "slow", 900.0, 4) is None
     assert jobs.read("slow")["estimate_s"] == 900.0
     assert f"test job slow (owner {owner.name}) admitted: estimated 15 min on 4 workers" in words(node.session(owner).read_all(inbox=True))
     assert words(node.session(doctor).read_all(channel="#announcements")).count("slow") == 1
-    make_job(tmp_path, "huge", {"id": owner.name, **AGENT})
+    make_job(jobs, "huge", {"id": owner.name, **AGENT})
     assert queue_doctor.admitted(jobs, "huge", 10080.0, 15) is None
     assert jobs.read("huge")["estimate_s"] == 10080.0 and jobs.read("huge")["state"] == "running"
-    make_job(tmp_path, "short", {"id": owner.name, **AGENT}, argv=("all", "tests/test_x.py"))
+    make_job(jobs, "short", {"id": owner.name, **AGENT}, argv=("all", "tests/test_x.py"))
     assert queue_doctor.admitted(jobs, "short", 60.0, 2) is None
     assert "short" not in words(node.session(owner).read_all(inbox=True))
 
 
 def test_a_person_run_admitted_over_ten_minutes_posts_nothing(tmp_path, board):
     node, owner, _ = board
-    jobs = testjobs.Jobs(tmp_path)
-    make_job(tmp_path, "mine", PERSON)
+    jobs = testkind.Jobs("project", tmp_path)
+    make_job(jobs, "mine", PERSON)
     assert queue_doctor.admitted(jobs, "mine", 90000.0, 15) is None
     assert node.session(owner).read_all(inbox=True) == []
 
@@ -155,7 +150,8 @@ def run_record(directory: Path, label: str, estimate: float, owner: str, state: 
 
 def environment(tmp_path: Path) -> dict[str, str]:
     base = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE"))}
-    return {**base, "DEV_TEST_SLOTS_DIR": str(tmp_path / "slots"), "DEV_TEST_REUSE_DIR": str(tmp_path / "reuse")}
+    return {**base, "DEV_TEST_SLOTS_DIR": str(tmp_path / "slots"), "DEV_TEST_REUSE_DIR": str(tmp_path / "reuse"),
+            "POOLHOUSE_JOBS_HOME": str(tmp_path / "jobs")}
 
 
 @pytest.mark.parametrize("command", [["scripts/testslots.py", "status"], ["scripts/test", "status"]])
@@ -178,17 +174,17 @@ def test_every_status_starts_with_the_longest_run(tmp_path, command):
 def test_a_scripts_test_call_runs_the_doctor_and_leaves_an_agents_two_hour_job_running(tmp_path):
     from poolhouse.workspace import testruns
     env = environment(tmp_path)
-    store = Path(env["DEV_TEST_REUSE_DIR"]) / testruns.scope(ROOT)
+    jobs = testkind.Jobs(testruns.scope(ROOT), Path(env["POOLHOUSE_JOBS_HOME"]))
     process = sleeper()
     try:
-        name = make_job(store, "j1", {"id": "claude-aaaaaa", **AGENT}, estimate=10080.0, process=process)
+        name = make_job(jobs, "j1", {"id": "claude-aaaaaa", **AGENT}, estimate=10080.0, process=process)
         done = subprocess.run([sys.executable, str(ROOT / "scripts/test"), "status"], cwd=ROOT, env=env,
                               capture_output=True, text=True, timeout=120, check=False)
         assert done.returncode == 0, done.stderr
         assert "queue doctor: ended job" not in done.stderr
         assert "no board identity here, so the estimate notice for job j1 is not sent" in done.stderr
         assert process.poll() is None
-        assert testjobs.Jobs(store).read(name)["state"] == "running"
+        assert jobs.read(name)["state"] == "running"
     finally:
         if process.poll() is None:
             process.kill()

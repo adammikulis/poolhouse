@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.activity import reuse
 from poolhouse.board import session as board_session
 from poolhouse.workspace import testruns
 
@@ -64,8 +63,8 @@ path.write_text(json.dumps(calls))
         monkeypatch.setenv("HOOK_CALLS", str(self.calls))
         monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(tmp_path / "hookstate"))
         sys.path.insert(0, str(ROOT / "scripts"))
-        import testjobs
-        self.table = testjobs.Jobs(reuse.reuse_base() / testruns.scope(self.primary))
+        import testkind
+        self.table = testkind.Jobs(testruns.scope(self.primary))
         self.runner = tmp_path / "runner.py"
         self.runner.write_text(SLEEPER)
         node.member(AGENT, model="claude-haiku-4-5")
@@ -75,7 +74,7 @@ path.write_text(json.dumps(calls))
         return self.table.submit(["all", "tests/x.py"], {"id": owner}, root, self.runner, {"exclusive": False})
 
     def state(self, job: str) -> str:
-        return self.table.read(job, "status.json").get("state", "")
+        return self.table.read(job).get("state", "")
 
     def stop(self, cwd: Path) -> subprocess.CompletedProcess:
         event = {"agent_type": "general-purpose", "agent_id": AGENT, "cwd": str(cwd)}
@@ -114,9 +113,9 @@ def test_a_turn_end_preserves_queued_and_running_test_jobs(scene):
 def test_stopping_twice_changes_nothing_more(scene):
     job = scene.job(scene.name, scene.primary)
     scene.stop(scene.worktree)
-    first = scene.table.read(job, "status.json")
+    first = scene.table.read(job)
     again = scene.stop(scene.worktree)
-    assert again.returncode == 0 and scene.table.read(job, "status.json") == first
+    assert again.returncode == 0 and scene.table.read(job) == first
 
 
 def test_turn_end_does_not_attempt_to_cancel_or_report_a_job(scene, monkeypatch):

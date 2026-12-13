@@ -109,7 +109,7 @@ class BoardEvents(Events):
         if not named:
             return
         state = status.get("state")
-        outcome = "pass" if status.get("exit") == 0 else state if state in ("cancelled", "failed") else "fail"
+        outcome = "pass" if status.get("exit") == 0 else state if state in ("stopped", "failed") else "fail"
         summary = status.get("summary", {})
         body = (f"test-job job={job} tier={(spec.get('argv') or ['?'])[0]} outcome={outcome} "
                 f"exit={status.get('exit')} ran={summary.get('ran', '?')} reused={summary.get('reused', '?')} "

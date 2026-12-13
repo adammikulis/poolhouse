@@ -142,7 +142,7 @@ via = ["guarded", "state"]
 
 [[folder]]
 name = "jobs"
-concept = "the one job store: `<id>/job.json` and `<id>/runs/<n>.json` per job, plus the per-kind pid files of the long commands not yet moved in (an agent, the cards runner: J5, J6)"
+concept = "the one job store: `<id>/job.json` and `<id>/runs/<n>.json` per job (a job of kind test adds its owner and key in `<id>/test.json`, its secret in `<id>/secret` and its junit files), plus the per-kind pid files of the long commands not yet moved in (an agent, the cards runner: J5, J6)"
 via = ["state"]
 
 [[folder]]

@@ -462,4 +462,4 @@ step = "J9"
 paths = ["src/poolhouse/jobs.py", "src/poolhouse/fleet/job*.py", "src/poolhouse/fleet/setup_jobs.py", "src/poolhouse/fleet/measuring.py",
          "src/poolhouse/fleet/web/components/workspace-jobs.html", "src/poolhouse/isolation/member_jobs.py",
          "src/poolhouse/agent_task*.py", "src/poolhouse/api/node_contract/_jobs.py", "src/poolhouse/serve/llamacpp_compile.py",
-         "src/poolhouse/serve/strata/prepare.py", "scripts/testjobs.py", "scripts/hooks/stop_jobs.py", "app/poolhouse-node/src/managed_jobs/*"]
+         "src/poolhouse/serve/strata/prepare.py", "scripts/testkind.py", "scripts/hooks/stop_jobs.py", "app/poolhouse-node/src/managed_jobs/*"]
