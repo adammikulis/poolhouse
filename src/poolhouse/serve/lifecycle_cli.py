@@ -620,8 +620,8 @@ OPTIONS_BUILD = [
          help="take upstream's newest instead of the verified version: master's tip from "
               "source (the patches may not apply to it), or the newest release, held only "
               "to the digests GitHub reports"),
-    flag("--jobs", type=int, default=0, metavar="N",
-         help="parallel compile jobs (default: every core)"),
+    flag("--threads", type=int, default=0, metavar="N",
+         help="build threads (default: every core)"),
     flag("--source", default="", metavar="DIR",
          help="reuse a checkout here instead of cloning/updating the managed one"),
     flag("--force", action="store_true",

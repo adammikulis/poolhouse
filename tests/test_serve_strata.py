@@ -185,7 +185,7 @@ class TestInstall:
 
 def job_for(tmp_path: Path, model: tuple[pins.ModelSet, tuple[Path, ...]], kind: str, memory: int, context: int = 262144):
     engine = install.Engine(tmp_path / "engine", tmp_path / "engine" / "source", tmp_path / "engine" / "strata")
-    return prepare.Job(engine, *model, kind, memory, context)
+    return prepare.Start(engine, *model, kind, memory, context)
 
 
 def made_for(tmp_path: Path, files: tuple[Path, ...], drafter: str = "mtp") -> prepare.Prepared:

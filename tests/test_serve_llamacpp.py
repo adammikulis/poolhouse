@@ -63,7 +63,7 @@ def run(site, pipe, ref="master", smoke=passes, **more):
 
 
 def cli(site, pipe, *argv):
-    args = argparse.Namespace(action=argv[0], build="", ref="master", jobs=2, force=False, model="", off=False,
+    args = argparse.Namespace(action=argv[0], build="", ref="master", threads=2, force=False, model="", off=False,
                               keep=3, offline=False, yes=False, json=False)
     rest = list(argv[1:])
     while rest:

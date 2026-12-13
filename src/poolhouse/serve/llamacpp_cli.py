@@ -28,7 +28,7 @@ OPTIONS = [
     flag("build", nargs="?", default="", help="the build to pin (see 'list')"),
     flag("--ref", default="master", metavar="BRANCH_TAG_OR_SHA",
          help="update: what to build (default master)"),
-    flag("--jobs", type=int, default=0, metavar="N", help="update: parallel compile jobs"),
+    flag("--threads", type=int, default=0, metavar="N", help="update: build threads"),
     flag("--force", action="store_true", help="update: rebuild a commit that is already built"),
     flag("--model", default="", metavar="GGUF",
          help="update: the model the smoke test loads (default: the smallest local GGUF)"),
@@ -79,7 +79,7 @@ def _status(args, upstream, pipeline) -> int:
 
 
 def _update(args, upstream, pipeline) -> int:
-    env = llamacpp_update.Env(jobs=args.jobs, say=say)
+    env = llamacpp_update.Env(threads=args.threads, say=say)
     if upstream is not None:
         env.upstream = upstream
     if pipeline is not None:
@@ -98,7 +98,7 @@ def _update(args, upstream, pipeline) -> int:
 
 
 def _ensure(args, upstream, pipeline) -> int:
-    env = llamacpp_ensure.default_env(upstream, pipeline, args.jobs, say=warn)
+    env = llamacpp_ensure.default_env(upstream, pipeline, args.threads, say=warn)
     result = llamacpp_ensure.ensure(env, max_behind_hours=getattr(args, "max_behind_hours", 0.0))
     if args.json:
         say(json.dumps({"state": result.state, "line": result.line, "build": result.build, "exit": result.code}))

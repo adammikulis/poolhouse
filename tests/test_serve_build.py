@@ -118,7 +118,7 @@ def _isolated(tmp_path, monkeypatch):
 
 
 def _args(**over):
-    base = {"commit": "", "jobs": 0, "source": "", "force": False, "check": False,
+    base = {"commit": "", "threads": 0, "source": "", "force": False, "check": False,
             "rollback": False, "persist": False, "source_kind": "source", "adopt": "",
             "repo": "", "ref": "", "tag": "", "name": "", "list": False}
     base.update(over)

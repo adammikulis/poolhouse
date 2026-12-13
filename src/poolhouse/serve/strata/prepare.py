@@ -17,7 +17,7 @@ from poolhouse.serve.logs import tail
 from poolhouse.serve.strata import fetch, pins
 from poolhouse.serve.strata.install import Engine, root
 
-__all__ = ["DRAFTERS", "Job", "Prepared", "data_dir", "drafter_for", "experts_file", "mapped_bytes", "prepare"]
+__all__ = ["DRAFTERS", "Prepared", "Start", "data_dir", "drafter_for", "experts_file", "mapped_bytes", "prepare"]
 
 DRAFTERS = ("mtp", "dflash2", "off")
 """The drafters a start may name."""
@@ -30,7 +30,7 @@ Say = Callable[[str], None]
 
 
 @dataclass(frozen=True, slots=True)
-class Job:
+class Start:
     """One start: the installed engine, the model set and its files, and the device."""
 
     engine: Engine
@@ -204,7 +204,7 @@ def _dflash2(engine: Engine, pin: dict, say: Say) -> None:
     _vocabulary(engine, where)
 
 
-def drafter_for(job: Job, asked: str, say: Say, pin: dict) -> tuple[str, str]:
+def drafter_for(job: Start, asked: str, say: Say, pin: dict) -> tuple[str, str]:
     """``(drafter, why)``: the drafter's files made present and the value Strata's config takes. ``asked`` empty is Strata's own
     default for the set and device, and MTP where DFlash2 cannot draft or its files may not be fetched. A start drafts unless
     ``asked`` is ``off``; a drafter that was named and cannot be had fails the start rather than being replaced."""
@@ -236,7 +236,7 @@ def drafter_for(job: Job, asked: str, say: Say, pin: dict) -> tuple[str, str]:
     return "auto", "Strata chooses between DFlash2 and MTP by the card"
 
 
-def prepare(job: Job, asked: str = "", say: Say = lambda _line: None) -> Prepared:
+def prepare(job: Start, asked: str = "", say: Say = lambda _line: None) -> Prepared:
     """Everything a start of ``job`` needs, made when it is not here."""
     data = data_dir()
     data.mkdir(parents=True, exist_ok=True, mode=0o700)

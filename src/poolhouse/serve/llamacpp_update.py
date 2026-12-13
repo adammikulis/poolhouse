@@ -79,12 +79,12 @@ def _version(binary: Path) -> str:
 @dataclass(slots=True)
 class Env:
     """What an update runs with: where upstream is, the net pipeline, the toolchain (found
-    when unset), compile jobs, the smoke test and where progress goes."""
+    when unset), build threads, the smoke test and where progress goes."""
 
     upstream: Upstream = field(default_factory=Upstream)
     pipeline: net.Pipeline = field(default_factory=net.default)
     tools: llamacpp_compile.Toolchain | None = None
-    jobs: int = 0
+    threads: int = 0
     smoke: Callable[..., llamacpp_smoke.Result] = llamacpp_smoke.run
     say: Callable[[str], None] = lambda _text: None
 
@@ -147,10 +147,10 @@ def _stage(env: Env, tools: llamacpp_compile.Toolchain, stamp: Stamp, work: Path
     """Fetch and compile the commit into ``work/out`` and write its ``BUILD.json``."""
     env.say(f"fetching {stamp.sha} from {env.upstream.git_url}")
     llamacpp_compile.checkout(env.upstream, stamp.sha, work / "src", env.pipeline)
-    jobs = env.jobs or _jobs()
-    env.say(f"building {stamp.name} ({jobs} jobs); this takes several minutes")
+    threads = env.threads or _threads()
+    env.say(f"building {stamp.name} ({threads} build threads); this takes several minutes")
     (work / "scratch").mkdir()
-    job = llamacpp_compile.Build(work / "src", work / "scratch", stamp.number, stamp.sha, jobs, tools)
+    job = llamacpp_compile.Build(work / "src", work / "scratch", stamp.number, stamp.sha, threads, tools)
     built = llamacpp_compile.compile_source(job, env.say)
     binary = work / "out" / server_name()
     shutil.copy2(built, binary)
@@ -179,7 +179,7 @@ def _install(staged: Path, name: str, digest: str) -> None:
     llamacpp_state.activate(next(b for b in llamacpp_state.builds() if b.name == name))
 
 
-def _jobs() -> int:
+def _threads() -> int:
     return max(2, (os.cpu_count() or 4) - 2)
 
 

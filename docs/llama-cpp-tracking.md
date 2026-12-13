@@ -10,7 +10,7 @@ trails master by days or weeks; the newest `bNNNN` tag is cut from master roughl
 | Action | Does |
 |---|---|
 | `status [--json] [--offline]` | The active binary, its origin (env override, managed build, homebrew, PATH), version, build, commit; the newest build tag, the newest stable release and master upstream; `newer upstream commit: yes / no / unknown (offline)`. One check: three small GitHub API reads through `poolhouse.net`. |
-| `update [--ref master\|TAG\|SHA] [--force] [--jobs N] [--model GGUF]` | Resolves the ref to a full commit, fetches that commit, builds it, smoke-tests it, pins it and makes it active. Default ref is master. |
+| `update [--ref master\|TAG\|SHA] [--force] [--threads N] [--model GGUF]` | Resolves the ref to a full commit, fetches that commit, builds it, smoke-tests it, pins it and makes it active. Default ref is master. |
 | `ensure [--max-behind-hours N] [--json]` | Runs `status` (one upstream check) and, when upstream master is ahead of the active build and the track is not pinned, `update`. Safe to schedule: see "Keeping up to date". |
 | `rollback` | Back to the most recent earlier build that is still installed and still matches its pin. |
 | `pin BUILD` / `pin --off` | Makes BUILD active and stops tracking: `update` refuses until `pin --off`. |
