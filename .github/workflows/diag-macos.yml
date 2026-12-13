@@ -7,7 +7,7 @@ permissions:
 jobs:
   diag:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,21 +20,21 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
-      - name: machine
+          python -m playwright install chromium
+      - name: open box proof, with the probe's own record
+        continue-on-error: true
+        run: python scripts/diag_p11.py 2>&1 | grep -E 'DIAG|passed|failed' | cut -c1-1500
+      - name: testreuse narrow (slow)
+        continue-on-error: true
+        run: python -m pytest tests/test_testreuse_narrow.py tests/test_testreuse_fstat.py -x --slow --tb=short -p no:cacheprovider 2>&1 | tail -50
+      - name: small checks
+        continue-on-error: true
+        run: python -m pytest tests/test_machine_guard.py tests/test_sandbox_kit_lock.py tests/test_conftest_guard.py tests/test_macos_child.py tests/test_pdf_engine.py tests/test_managed_alignment.py -x --slow --tb=short -p no:cacheprovider 2>&1 | tail -80
+      - name: native approval window (swiftc)
+        continue-on-error: true
+        run: python -m pytest tests/test_native_approval_window.py -x --slow --tb=short -p no:cacheprovider 2>&1 | tail -60
+      - name: crates and toolchain
+        continue-on-error: true
         run: |
-          sw_vers; id; DevToolsSecurity -status || true; csrutil status || true; ls -ld /Library/Frameworks/Python.framework/Versions/3.13 /Library/Frameworks/Python.framework/Versions /Library/Frameworks/Python.framework /Library/Frameworks || true
-          ls -ld /Library/Frameworks/Python.framework/Versions/3.13/bin /Library/Frameworks/Python.framework/Versions/3.13/bin/python3* || true
-          which python python3; python -c "import sys; print(sys.executable, sys.prefix)"
-          xcode-select -p; ls /Applications | head -20
-      - name: open box proof
-        continue-on-error: true
-        run: python -m pytest tests/test_redteam_open_box.py -x -l --tb=long -p no:cacheprovider 2>&1 | tail -150
-      - name: dependency proof
-        continue-on-error: true
-        run: python -m pytest tests/test_dependency_proof.py -x -l --tb=short -p no:cacheprovider 2>&1 | tail -60
-      - name: runtime identity
-        continue-on-error: true
-        run: python -m pytest tests/test_runtime_identity.py -x --tb=short -p no:cacheprovider 2>&1 | tail -40
-      - name: testreuse narrow
-        continue-on-error: true
-        run: python -m pytest tests/test_testreuse_narrow.py -x --tb=short -p no:cacheprovider 2>&1 | tail -60
+          cargo fetch --locked --manifest-path app/Cargo.toml
+          python -m pytest tests/test_authority_channel.py tests/test_native_service_bridge.py -x --slow --tb=short -p no:cacheprovider 2>&1 | tail -80
