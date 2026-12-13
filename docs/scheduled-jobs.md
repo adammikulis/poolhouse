@@ -50,7 +50,7 @@ One command a line, read like a bench queue file (`poolhouse.joblines`): `#` com
 | line | runs |
 |---|---|
 | `[bench] SUBCOMMAND ...` | `python -m poolhouse.bench`: `run`, `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, `quants`, `show`, `report`, `compare`. A bench queue file works unchanged |
-| `agent-task --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours N]` | the same task to an agent task on each model, one after the other, so the two never compute at once. Each is a `poolhouse job` run: `poolhouse job record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
+| `agent-job --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours N]` | the same task to an agent job on each model, one after the other, so the two never compute at once. Each is a `poolhouse job` run: `poolhouse job record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
 | `check NAME` | one of the daily checks of the core flows, below. The repository's own job files use it; it names no program |
 | `remove-model hf:owner/repo/file.gguf` | `poolhouse-models remove`: every shard of that build, only after usable results (below). A build a running process names stays |
 
@@ -60,7 +60,7 @@ There is no shell line. A bench line may not name a program or module to run (`-
 A model is removed only when every step before it passed and the steps before it came to something. A measuring step (`run`,
 `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, and `quants speed`, `fidelity` or `tasks`) must have kept at least one
 run, and each thing it kept must hold a row that was measured with the machine to itself and without an error; an exit of 0 is
-not enough. At least one step before the removal must be such a measurement or an agent task that finished: a report alone is
+not enough. At least one step before the removal must be such a measurement or an agent job that finished: a report alone is
 not. A step that kept nothing usable says so, and the removal is `skipped` with why. A job whose only lines are removals runs
 them.
 
@@ -87,7 +87,7 @@ the report does): a job planted under a daily job's name changes nothing.
 | check | flow | answers |
 |---|---|---|
 | `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse-serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when the broker shows no server and no claim but this job's own reservation, and `down` exits 0, or exits 1 only because it left a request waiting behind the reservation (named in the answer, not signalled) |
-| `agent-round-trip` | a local agent task takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
+| `agent-round-trip` | a local agent job takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
 | `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds (a cancel ends the wait); skipped with no installed runtime or no host |
 | `app-answers` | the app answers and its log is clean | the port answers and `traind.log` holds no traceback after the daemon's last start line; skipped when there is no log |
 | `kill-helper` | the helper that ends a run's processes leaves the others alone | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own (not a test run) that starts a child and ends its tree with Poolhouse's own helper (`kill_process_tree`); every one must be alive and not stopped after, and no process that ran before may be stopped. **It does not prove that an ordinary test run signals nothing outside itself**: that stays a live proof (HANDOFF.md, section 0). A process the owner stops or ends by hand in those seconds reads as signalled and fails it |
@@ -113,7 +113,7 @@ A job runs later, so what it runs and reads as settings is copied when it is sch
   build ships no benchmark, so from one `--code` is required.
 - An input file a bench line names is copied into the job. One over 64 MiB (a model) is recorded by size and time, and the
   step fails if it has changed.
-- An agent task's task is read then.
+- An agent job's task is read then.
 - The environment: the search path, the model cache variables and where Poolhouse keeps its state, so a process started again
   by the daemon runs with them and not with the daemon's.
 
@@ -130,8 +130,8 @@ Each job has a process of its own. At the start time it asks the model broker to
 node's GPU lease is free; load alone decides nothing. A job with bench steps measures the device alone: the broker is asked
 to stop each server nobody holds (it refuses one in use, and a server put up with `poolhouse-serve up` holds itself), and the
 job waits while any model stays resident. While the reservation is held, only the job's own steps may start or lease a model
-or claim the GPU; others wait and are told who holds it. Nothing in use is ever stopped. An agent task step and a model removal
-hold no reservation: an agent task leases its model like any other.
+or claim the GPU; others wait and are told who holds it. Nothing in use is ever stopped. An agent job step and a model removal
+hold no reservation: an agent job leases its model like any other.
 
 `show` and the app say why a job is waiting. A job that has not started by its latest start ends `missed`, with why: the
 device was not free, or nothing checked it (the computer was asleep or off, or no process of the job was running).
@@ -169,15 +169,15 @@ whose session is gone, is announced on the project's board. A notice that cannot
 A stored job is a command that runs later with the account's reach.
 
 - `add` and `cancel` are decided at once (`poolhouse.schedule.who`): refused to a process under a sandbox the system reports
-  (macOS: any; Windows: an AppContainer), to an agent task or
+  (macOS: any; Windows: an AppContainer), to an agent job or
   a board's local agent and whatever they start, to a process marked as an agent's that the node places in no session, and when
   the node cannot say who asks. An agent session in no sandbox, lead or helper, and a person's terminal pass.
-- An agent task step's gates are decided when the job is made and again before every run, as for the session that scheduled it:
-  a gate held back from agents later fails the next run of an agent's job, and an agent's job takes no agent task model from a
+- An agent job step's gates are decided when the job is made and again before every run, as for the session that scheduled it:
+  a gate held back from agents later fails the next run of an agent's job, and an agent's job takes no agent job model from a
   publisher an agent may not take one from.
 - The bench steps of an agent's job run marked as an agent's (`POOLHOUSE_NONINTERACTIVE`), so a model is fetched with an
   agent's trust and nothing prompts.
-- A cancel, the job's time limit, a replacement or the end of the job's process stops the agent task a step waits for.
+- A cancel, the job's time limit, a replacement or the end of the job's process stops the agent job a step waits for.
 - No page and no network request creates or changes a job. The app's routes list, show and cancel, on this computer alone,
   and only for a window signed in with a credential.
 - Only the kinds above run, as argument lists, never through a shell.

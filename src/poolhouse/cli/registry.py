@@ -31,7 +31,7 @@ ROUTED: dict[str, str] = {
     "credentials": "poolhouse.credentials.cli:command",
     "features": "poolhouse.features_cli:main",
     "schedule": "poolhouse.schedule.cli:main",
-    "job": "poolhouse.agent_tasks:main",
+    "job": "poolhouse.agent_jobs:main",
     "test": "poolhouse.testfarm.cli:command",
     "test-devices": "poolhouse.testfarm.devices:command",
 }

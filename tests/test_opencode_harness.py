@@ -335,7 +335,7 @@ def test_no_summary_is_written_beside_the_run_in_a_sandbox_or_in_place(tmp_path)
     assert json.loads(made.env[opencode.INLINE])["compaction"] == {"background": False}
 
 
-SHELL_PROGRAM = "poolhouse.agent_task_shell"
+SHELL_PROGRAM = "poolhouse.agent_job_shell"
 """The program the plugin runs every shell command under."""
 
 

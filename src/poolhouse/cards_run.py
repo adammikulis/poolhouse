@@ -25,10 +25,10 @@ from urllib.parse import urlsplit
 import psutil
 
 from poolhouse import (
-    agent_task_queue,
-    agent_task_record,
-    agent_task_store as store,
-    agent_task_tree,
+    agent_job_queue,
+    agent_job_record,
+    agent_job_store as store,
+    agent_job_tree,
     cards,
     cards_check,
     cards_keep,
@@ -264,7 +264,7 @@ def needs(root: Path, quote: Callable[[object], str] = _data) -> list[str]:
     for each in standing(root):
         name = str(each.entry.get("delegate") or "")
         landing = cards_ledger.landing(each.entry)
-        if each.state == "running" and name and agent_task_record.state_of(name)[0] == "asking":
+        if each.state == "running" and name and agent_job_record.state_of(name)[0] == "asking":
             found.append(f"{each.card.id}: {name} asks its lead something (`poolhouse job follow {name}`); unanswered, it goes on or "
                          "reports when its wait is over")
         elif each.state == "accepted" and landing.get("state") == "failed":
@@ -296,15 +296,15 @@ def _window(events: list[dict[str, Any]]) -> int:
 def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, Any]:
     """What the ended run of agent ``name`` on ``card`` came to: the ledger fields of a card in `review`, or `returned` with why. Its commit
     has to stay within the card and the card's check has to pass on it, run here; what the run's record says of a check counts for nothing."""
-    state, detail = agent_task_record.state_of(name)
-    result, events = store.result(name), agent_task_record.every(name)
+    state, detail = agent_job_record.state_of(name)
+    result, events = store.result(name), agent_job_record.every(name)
     tree, rec = result.get("tree") or {}, store.load(name)
     commit = str(tree.get("commit") or "")
     peak = _peak(events)   # a context that reached the window was compacted by the harness and the run went on: no size of it sends work back
     if state != "done":
-        why = f"the run ended {state}: {agent_task_record.cleaned(result.get('error') or detail, 300)}"
-        if rec is not None and (kept := agent_task_tree.recovered(rec)):   # a runner that is gone left its changes in the worktree
-            why = f"{why}; {agent_task_record.cleaned(kept, 600)}"
+        why = f"the run ended {state}: {agent_job_record.cleaned(result.get('error') or detail, 300)}"
+        if rec is not None and (kept := agent_job_tree.recovered(rec)):   # a runner that is gone left its changes in the worktree
+            why = f"{why}; {agent_job_record.cleaned(kept, 600)}"
     elif not commit or rec is None:
         why = "it changed nothing"
     else:
@@ -401,7 +401,7 @@ def _taken(host: Host, why: str) -> tuple[str, str]:
 def _not_free(host: Host, need: int = 0) -> tuple[str, str]:
     """``(why the model is not free, the model to run on)``: one of the two is empty. The model is `SERVE` when no server is up at all and the
     runner holds no lease, so it may ask the broker for the job model."""
-    if why := agent_task_queue.taken(host.model):
+    if why := agent_job_queue.taken(host.model):
         return _taken(host, why)
     try:
         if host.measuring() is not None:
@@ -434,7 +434,7 @@ def _not_free(host: Host, need: int = 0) -> tuple[str, str]:
 
 def _delegate_pid(name: str) -> int:
     """The process recorded as running agent ``name``; 0 for none."""
-    return int(jobs.recorded(agent_task_record.JOB, home=agent_task_record.folder(name)).get("pid") or 0)
+    return int(jobs.recorded(agent_job_record.JOB, home=agent_job_record.folder(name)).get("pid") or 0)
 
 
 def _intruder(host: Host, name: str) -> str:
@@ -445,7 +445,7 @@ def _intruder(host: Host, name: str) -> str:
     try:
         if host.measuring() is not None:
             return "a measurement holds the device"
-        if behind := [each.name for each in agent_task_queue.line(host.model) if each.waiting and each.name != name]:
+        if behind := [each.name for each in agent_job_queue.line(host.model) if each.waiting and each.name != name]:
             return f"{behind[0]} waits for the model's slot"
         return _others(host.status(), mine, urlsplit(_serving(host)[1]).port)
     except UNAVAILABLE:
@@ -474,8 +474,8 @@ def _given_up(root: Path, host: Host, each: Standing, why: str) -> tuple[str, st
 def _watched(root: Path, host: Host, each: Standing) -> tuple[str, str]:
     """One look at the running card ``each``: give the model up to someone else, or record what its ended run came to."""
     name = str(each.entry.get("delegate"))
-    state, asked = agent_task_record.state_of(name)[0], str(each.entry.get("yielding") or "")
-    if state in agent_task_record.LIVE:
+    state, asked = agent_job_record.state_of(name)[0], str(each.entry.get("yielding") or "")
+    if state in agent_job_record.LIVE:
         if why := asked or _intruder(host, name):
             return _given_up(root, host, each, why)
         return "running", f"{each.card.id}: running as {name}"
@@ -518,7 +518,7 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     task = cards.brief(root, card, lead, reasons)
     before = set(store.names())
     earlier = str(each.entry.get("delegate") or each.entry.get("before") or "")   # the run of this job before, which a stop by the runner left too
-    went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_task_tree.continuable(prior)   # its branch holds work: go on from it
+    went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_job_tree.continuable(prior)   # its branch holds work: go on from it
     words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "card", "--card", card.id, "--model", model,
              *(["--continue", earlier] if went_on else []),
              *(["--memory", "--about", f"{card.title} {' '.join(card.write)}"] if card.memory else [])]
@@ -571,7 +571,7 @@ def step(root: Path, host: Host) -> tuple[str, str]:
         return "waiting", f"waiting: {why}"
     seen = cards_ledger.last_seen()
     if seen is not None and abs(host.clock() - seen) < host.idle_s:   # a clock set back holds the runner no longer than this either
-        return "waiting", f"waiting: someone else had the model; a card starts once it has been left unused for {agent_task_record.span(host.idle_s)}"
+        return "waiting", f"waiting: someone else had the model; a card starts once it has been left unused for {agent_job_record.span(host.idle_s)}"
     if model == SERVE:   # nothing is up and nobody else asks for the device: asked for at once, given back to whoever asks
         return "serving", host.serve()
     lead = host.session(cards_ledger.read(root)["release"], root).name
@@ -593,7 +593,7 @@ def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = Fals
     try:
         with lock.only_one(cards_ledger.folder() / "run.lock", wait=False, announce=say):
             while True:
-                agent_task_tree.repush_all(say)   # a branch no network took at the end of its run goes to origin at a later look, in a thread
+                agent_job_tree.repush_all(say)   # a branch no network took at the end of its run goes to origin at a later look, in a thread
                 try:
                     kind, text = step(root, host)
                 except (Error, OSError, RuntimeError, ValueError) as why:   # a refused ask for the model too (`holding.Refusal`)

@@ -390,8 +390,8 @@ name = "card"
 words = ["card", "cards"]
 say = "job (a job posted to the board); a card's backlog file is a job file in `docs/jobs/*.toml`"
 step = "J6"
-paths = ["src/poolhouse/cards*.py", "src/poolhouse/agent_task*.py", "src/poolhouse/fleet/agent_task_routes.py", "src/poolhouse/cli/reference.py",
-         "src/poolhouse/cli/daemon.py", "src/poolhouse/fleet/daemon.py", "tests/test_cards*.py", "tests/cards_kit.py", "tests/test_agent_task*.py",
+paths = ["src/poolhouse/cards*.py", "src/poolhouse/agent_job*.py", "src/poolhouse/fleet/agent_job_routes.py", "src/poolhouse/cli/reference.py",
+         "src/poolhouse/cli/daemon.py", "src/poolhouse/fleet/daemon.py", "tests/test_cards*.py", "tests/cards_kit.py", "tests/test_agent_job*.py",
          "tests/test_redteam_cards.py", "tests/test_daemon_composition.py", "tests/test_layers.py", "docs/cards/*", "docs/design-pool-cards.md",
          "docs/commands.md", "docs/harnesses.md", "docs/landing.md", "docs/redteam/coverage-map.toml", "scripts/lead-review"]
 
@@ -415,6 +415,7 @@ name = "agent-task"
 pattern = '(?<![A-Za-z])agent[ _-]?tasks?(?![a-z])'
 say = "job of kind agent"
 step = "J5"
+landed = true
 
 [[retired]]
 name = "poolhouse-agent"
@@ -461,5 +462,5 @@ say = "a run's outcome is done, failed or stopped (stopping while it ends); an i
 step = "J9"
 paths = ["src/poolhouse/jobs.py", "src/poolhouse/fleet/job*.py", "src/poolhouse/fleet/setup_jobs.py", "src/poolhouse/fleet/measuring.py",
          "src/poolhouse/fleet/web/components/workspace-jobs.html", "src/poolhouse/isolation/member_jobs.py",
-         "src/poolhouse/agent_task*.py", "src/poolhouse/api/node_contract/_jobs.py", "src/poolhouse/serve/llamacpp_compile.py",
+         "src/poolhouse/agent_job*.py", "src/poolhouse/api/node_contract/_jobs.py", "src/poolhouse/serve/llamacpp_compile.py",
          "src/poolhouse/serve/strata/prepare.py", "scripts/testkind.py", "scripts/hooks/stop_jobs.py", "app/poolhouse-node/src/managed_jobs/*"]

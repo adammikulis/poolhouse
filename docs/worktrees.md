@@ -44,7 +44,7 @@ ends with the tidy. Exit 0: nothing is open; 1: a check failed; 3: something is 
 ## The tidy
 
 Nobody tidies by hand. `poolhouse.tidy` fetches origin, removes the trees that are due and deletes the branches
-development holds. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local agent task,
+development holds. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local agent job,
 a `gh pr merge` command of a Claude session and a `git merge` or `git pull` (the `post-merge` hook): only on the person's
 machine and in a repository whose hooks are installed (log: `<git-common-dir>/poolhouse-tidy.log`).
 `scripts/worktrees sweep` runs the same tidy in the foreground.

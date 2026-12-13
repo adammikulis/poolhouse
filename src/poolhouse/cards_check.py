@@ -18,9 +18,9 @@ import time
 from pathlib import Path
 
 from poolhouse import (
-    agent_task_candidate,
-    agent_task_passes,
-    agent_task_record,
+    agent_job_candidate,
+    agent_job_passes,
+    agent_job_record,
     cards,
     platform,
 )
@@ -37,12 +37,12 @@ FAILED = (Denied, OSError, RuntimeError, ValueError)
 
 
 def _text(root: Path, commit: str, path: str) -> str:
-    return agent_task_candidate.git(root, "show", f"{commit}:{path}").decode("utf-8")
+    return agent_job_candidate.git(root, "show", f"{commit}:{path}").decode("utf-8")
 
 
 def _held(root: Path, base: str) -> dict[str, cards.Card]:
     """The cards the commit ``base`` holds, by id."""
-    names = agent_task_candidate.git(root, "ls-tree", "-z", "--name-only", base, f"{cards.FOLDER}/").split(b"\0")
+    names = agent_job_candidate.git(root, "ls-tree", "-z", "--name-only", base, f"{cards.FOLDER}/").split(b"\0")
     paths = [os.fsdecode(name) for name in names if name.endswith(b".toml")]
     return {Path(path).stem: cards.card_from(Path(path).stem, _text(root, base, path)) for path in paths}
 
@@ -72,9 +72,9 @@ def outside(root: Path, card: cards.Card, base: str, commit: str) -> str:
     """Why the work ``commit``, made on ``base``, is not the card's to hand over: it is no single commit on that base, or it changes a path that is
     neither one the card writes or creates nor an edit that lands it. Empty when it is."""
     try:
-        if agent_task_candidate.git(root, "rev-list", "--parents", "-n", "1", commit).decode().split()[1:] != [base]:
+        if agent_job_candidate.git(root, "rev-list", "--parents", "-n", "1", commit).decode().split()[1:] != [base]:
             return "its work is not one commit on the commit it started from"
-        words = agent_task_candidate.git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, commit).split(b"\0")
+        words = agent_job_candidate.git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, commit).split(b"\0")
         allowed = {*card.write, *(each for each in card.creates if "::" not in each)}
         extra = []
         for status, name in zip(words[::2], words[1::2], strict=False):
@@ -85,7 +85,7 @@ def outside(root: Path, card: cards.Card, base: str, commit: str) -> str:
                 extra.append(path)
     except FAILED as why:
         return f"what it changed could not be read: {why}"
-    return f"it changed what its card does not allow: {agent_task_record.cleaned(', '.join(extra), SAID)}" if extra else ""
+    return f"it changed what its card does not allow: {agent_job_record.cleaned(', '.join(extra), SAID)}" if extra else ""
 
 
 def _end(process: subprocess.Popen[bytes]) -> None:
@@ -103,7 +103,7 @@ def _run(tree: Path, check: str, name: str, log: Path, quiet: float) -> str:
     seconds it has printed nothing and used no processor time."""
     shell = (shutil.which("bash") or "bash") if platform.is_windows() else SHELL
     with log.open("wb") as out:
-        process = platform.start_process([shell, "-c", check], cwd=tree, env={**agent_task_passes.shell_environment(name), "PWD": str(tree)},
+        process = platform.start_process([shell, "-c", check], cwd=tree, env={**agent_job_passes.shell_environment(name), "PWD": str(tree)},
                                          stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         try:
             silence, size = Silence(process.pid, quiet), 0
@@ -119,7 +119,7 @@ def _run(tree: Path, check: str, name: str, log: Path, quiet: float) -> str:
     if not status:
         return ""
     lines = [line.strip() for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
-    said = agent_task_record.cleaned(" | ".join(lines[-3:])[-SAID:], SAID)
+    said = agent_job_record.cleaned(" | ".join(lines[-3:])[-SAID:], SAID)
     return f"its check does not pass on the committed tree (exit {status}): {said}"
 
 
@@ -129,11 +129,11 @@ def rerun(root: Path, card: cards.Card, commit: str, name: str, log: Path) -> st
     try:
         with tempfile.TemporaryDirectory(prefix="poolhouse-card-check-") as held:
             tree = Path(os.path.realpath(held)) / "tree"
-            agent_task_candidate.git(root, "worktree", "add", "--quiet", "--detach", str(tree), commit)
+            agent_job_candidate.git(root, "worktree", "add", "--quiet", "--detach", str(tree), commit)
             try:
                 return _run(tree, card.check, name, log, SHELL_DEFAULT_S)
             finally:
                 with contextlib.suppress(OSError, ValueError):
-                    agent_task_candidate.git(root, "worktree", "remove", "--force", str(tree))
+                    agent_job_candidate.git(root, "worktree", "remove", "--force", str(tree))
     except FAILED as why:
-        return f"its check could not be rerun: {agent_task_record.cleaned(why, SAID)}"
+        return f"its check could not be rerun: {agent_job_record.cleaned(why, SAID)}"

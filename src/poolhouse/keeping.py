@@ -1,5 +1,5 @@
 """What keeps the work of a run that ended: the push of its branch to origin, and the words that tell the next run of the job what the run before
-did. The branch and its worktree are the run's (`agent_task_tree`); nothing here knows a run, only a folder, branch names and what happened.
+did. The branch and its worktree are the run's (`agent_job_tree`); nothing here knows a run, only a folder, branch names and what happened.
 
 The push never runs what the repository's own configuration says: the project's `.git/config` is shared with every worktree, so a run that
 writes it (it works with the account's whole reach) could name a program there as a remote's `receivepack`, a `credential.helper`, a

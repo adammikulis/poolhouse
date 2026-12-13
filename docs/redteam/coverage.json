@@ -641,7 +641,7 @@
   {
    "id": "cli:poolhouse-job",
    "kind": "cli",
-   "source": "poolhouse.agent_tasks:main",
+   "source": "poolhouse.agent_jobs:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "partial",
@@ -3833,9 +3833,9 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:agent_tasks.py:start",
+   "id": "human:agent_jobs.py:start",
    "kind": "human",
-   "source": "agent_tasks.py:start",
+   "source": "agent_jobs.py:start",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4396,9 +4396,9 @@
    "note": "both authority gates, authenticated main-session identity, exact queue review and source commit are rechecked at runtime selection and node admission"
   },
   {
-   "id": "human:schedule/who.py:agent_task_gates",
+   "id": "human:schedule/who.py:agent_job_gates",
    "kind": "human",
-   "source": "schedule/who.py:agent_task_gates",
+   "source": "schedule/who.py:agent_job_gates",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4800,7 +4800,7 @@
    "attacker": "a failure path leaks, downgrades or overwrites a secret",
    "status": "covered",
    "tests": [
-    "tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
+    "tests/test_agent_job_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
    ],
    "note": "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
   },
@@ -10884,9 +10884,9 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:agent_task_candidate.py:_run_git",
+   "id": "spawn:agent_job_candidate.py:_run_git",
    "kind": "spawn",
-   "source": "agent_task_candidate.py:_run_git",
+   "source": "agent_job_candidate.py:_run_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",

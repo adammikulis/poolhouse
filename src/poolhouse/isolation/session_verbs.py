@@ -43,7 +43,7 @@ MEMORY: Mapping[str, Verb] = {
     "remember": Verb("fact", "Propose one short fact that stays true about this project; it is saved only if your lead accepts your work. Never the "
                      "state of the work, a secret or anything about a person.", "one line, in plain words"),
 }
-"""The two tools an agent with project memory has besides `LEAD` (`poolhouse.agent_task_memory`): the parent holds the store and answers both."""
+"""The two tools an agent with project memory has besides `LEAD` (`poolhouse.agent_job_memory`): the parent holds the store and answers both."""
 
 
 def check(name: str, arguments: object, table: Mapping[str, Verb] = LEAD) -> dict[str, str]:

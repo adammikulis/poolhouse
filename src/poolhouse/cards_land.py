@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_task_store as store, cards, cards_ledger, devbranch, runtime_trust
+from poolhouse import agent_job_store as store, cards, cards_ledger, devbranch, runtime_trust
 
 __all__ = ["Run", "advance", "body", "merged", "note", "propose", "run"]
 

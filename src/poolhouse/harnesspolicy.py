@@ -24,7 +24,7 @@ from poolhouse.interventions import Call
 __all__ = ["CATALOG", "LEAD_TOOLS", "SHELL_TOOLS", "Decision", "confined_decision", "decide", "workspace_authority"]
 
 LEAD_TOOLS = ("mcp__lead__ask", "mcp__lead__note")
-"""The two tools of an agent a session started (`poolhouse.lead_bridge`; a read-only agent's are `poolhouse.agent_task_run`): a message to the one
+"""The two tools of an agent a session started (`poolhouse.lead_bridge`; a read-only agent's are `poolhouse.agent_job_run`): a message to the one
 session that started it, and the wait for its reply."""
 
 CATALOG: dict[str, str] = {

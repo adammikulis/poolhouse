@@ -227,21 +227,21 @@ def kill_helper(*, tests: Callable[[], int] | None = None, run: Any = None) -> R
             child.wait()
 
 
-# -- a local agent task round trip --------------------------------------------------------------------------------------------
+# -- a local agent job round trip --------------------------------------------------------------------------------------------
 
 def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], list[Any]] | None = None,
                      blockers: Callable[[], list[str]] | None = None) -> Result:
-    """When a model is installed and nothing holds the card, a local agent task answers a one-line task on the smallest installed
+    """When a model is installed and nothing holds the card, a local agent job answers a one-line task on the smallest installed
     model, through the broker's lease like any other; otherwise the check is skipped, and says why."""
     installed = [one for one in (models or discover.discover)() if str(one.format) == "gguf"]
     if not installed:
-        return "skipped", "no model is installed, so no local agent task can be asked"
+        return "skipped", "no model is installed, so no local agent job can be asked"
     if busy := (blockers or device.blockers)():
         return "skipped", "the card is not free: " + "; ".join(busy)
     model = min(installed, key=lambda one: one.size_bytes)
     asked = {"models": [str(model.path)], "task": TASK, "project": str(run.folder / "work"), "edit": False, "kind": "check",
              "name": "daily-check", "no_review": True, "hours": TASK_HOURS}
-    return execute._one_agent_task(run, asked, str(model.path), f"daily-check-{run.job['id'][-4:]}-{step['n']}")
+    return execute._one_agent_job(run, asked, str(model.path), f"daily-check-{run.job['id'][-4:]}-{step['n']}")
 
 
 # -- the definitions and what the device does with them ----------------------------------------------------------------------
