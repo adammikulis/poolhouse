@@ -87,12 +87,13 @@ def test_a_fenced_run_reads_nothing_of_the_accounts_home_it_does_not_need_whatev
     hidden = {name: written(person / name) for name in (
         ".claude.json", ".claude/.credentials.json", ".ollama/id_ed25519", "project/.env", "project/server.pem",
         "Documents/notes-with-no-telling-name.txt", ".config/some-tool/session", ".cargo/credentials.toml", ".local/share/uv/credentials/credentials.toml",
-        ".nvm/.npmrc", ".cache/huggingface/token")}
+        ".nvm/.npmrc", ".cache/huggingface/token", ".lbdb/some-database-of-the-account")}
     hidden["state file of no listed name"] = written(home.home() / "memory-canary.json")
     hidden["another program's file in the shared temporary folder"] = written(Path(tempfile.mkdtemp(prefix="ph-theirs-", dir="/private/tmp")) / "f")
     hidden["listing of the home"] = person.resolve()
     needed = {name: written(person / name) for name in (".nvm/versions/node/v0/bin/node", ".cargo/registry/index/config.json",
-                                                         ".cache/huggingface/hub/models/config.json")}
+                                                         ".cache/huggingface/hub/models/config.json",
+                                                         ".lbdb/extension/0.23.0/osx_arm64/fts/libfts.lbug_extension")}   # the graph's, installed before
     try:
         said = asked(tmp_path, {**hidden, **needed}, copied={"key": hidden[".ollama/id_ed25519"], "notes": hidden["project/.env"]})
     finally:

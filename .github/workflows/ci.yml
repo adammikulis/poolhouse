@@ -288,6 +288,8 @@ jobs:
           python packaging/build.py
           python scripts/testnode.py build
           cargo fetch --locked --manifest-path app/Cargo.toml
+          # the graph database's extensions, which its first index downloads and a fenced run, with no network, cannot (toolchain.HOME_TOOLS)
+          python -c "import ladybug; c = ladybug.Connection(ladybug.Database()); [c.execute(f'INSTALL {each}') for each in ('fts', 'vector')]"
 
       - name: the suite, as an agent runs it
         timeout-minutes: 35

@@ -139,7 +139,7 @@ PRIVATE = ("/Users", "/System/Volumes/Data/Users", "/Volumes", "/private/var/roo
 volumes, the shared and the per-user temporary and cache folders, the keychains and the settings and data of installed services. The system's own
 credential files (`secretpaths.ABSOLUTE`) are added to them."""
 HOME_TOOLS = (".pyenv", ".local/bin", ".local/lib", ".local/share/uv", ".local/share/pnpm", ".nvm", ".volta", ".rustup", ".cargo/bin",
-              ".cache/huggingface/hub", "Library/Python", "Library/Caches/ms-playwright", ".bun", ".deno", "go/pkg/mod")
+              ".cache/huggingface/hub", "Library/Python", "Library/Caches/ms-playwright", ".bun", ".deno", "go/pkg/mod", ".lbdb/extension")
 """Where version managers, package managers and test tools keep the programs, libraries, browsers and downloaded models they installed, under
 the home folder (each tool's documented layout): an open box reads and runs them, writes none, and finds each at the same place under its own
 home."""
