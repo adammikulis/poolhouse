@@ -11,6 +11,7 @@ import ci_shards
 import pytest
 import test_release_workflows as workflows
 import testhistory
+import testselectors
 
 REPO = Path(__file__).resolve().parents[1]
 CASE = '<testcase classname="{name}" name="test_x" time="{seconds}"></testcase>'
@@ -126,6 +127,19 @@ def test_no_shard_of_the_committed_times_is_longer_than_the_step_that_runs_it():
     longest = max(sum(ci_shards.weights(group, ci_shards.load(REPO / ci_shards.DURATIONS)).values())
                   for group in ci_shards.shard_files(REPO, 16))
     assert longest * 1.15 < 25 * 60, f"a shard of {longest:.0f} s recorded time outlasts the 25-minute step"
+
+
+def test_a_file_marked_real_model_throughout_is_in_no_shard(tmp_path):
+    root = tree(tmp_path, {"tests/test_a.py": 5, "tests/test_b.py": 5})
+    (root / "tests/test_b.py").write_text("import pytest\npytestmark = [pytest.mark.slow, pytest.mark.real_model]\n\ndef test_x():\n    pass\n")
+    assert [n for group in ci_shards.shard_files(root, 2) for n in group] == ["tests/test_a.py"]
+
+
+def test_no_shard_of_the_real_tree_holds_a_file_scripts_test_refuses_to_be_asked_for():
+    """The nightly run as an agent runs it passes a shard's files to ``scripts/test all``, which refuses a whole-file real_model one with exit 4."""
+    for group in ci_shards.shard_files(REPO, 16):
+        for name in group:
+            testselectors.refuse_unrequested(REPO / name, name, [])
 
 
 def shards_job() -> dict:

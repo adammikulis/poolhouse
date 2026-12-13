@@ -28,20 +28,27 @@ def relative(arguments: list[str], root: Path) -> list[str]:
     return [canonical(word, root) for word in arguments]
 
 
-def refuse_unrequested(target: Path, shown: str, arguments: list[str]) -> None:
-    """Refuse a named file whose every test is marked real_model when --real-model is not given: the run would
-    deselect all of it and report nothing, which hides a real-model test that was asked for."""
-    if "--real-model" in arguments or not target.is_file() or target.suffix != ".py":
-        return
+def marks_every_test_real_model(target: Path) -> bool:
+    """True when ``target`` is a test file whose module-level ``pytestmark`` carries ``real_model``: all of it is left out without ``--real-model``."""
+    if not target.is_file() or target.suffix != ".py":
+        return False
     try:
         body = ast.parse(target.read_text(encoding="utf-8")).body
     except (OSError, SyntaxError, UnicodeDecodeError):
-        return
+        return False
     for node in body:
         marked = isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "pytestmark" for t in node.targets)
         if marked and any(isinstance(n, ast.Attribute) and n.attr == "real_model" for n in ast.walk(node.value)):
-            raise ValueError(f"{shown} marks every test real_model, so a run without --real-model leaves all of it out "
-                             f"and says nothing; ask for it: scripts/test all {shown} --real-model")
+            return True
+    return False
+
+
+def refuse_unrequested(target: Path, shown: str, arguments: list[str]) -> None:
+    """Refuse a named file whose every test is marked real_model when --real-model is not given: the run would
+    deselect all of it and report nothing, which hides a real-model test that was asked for."""
+    if "--real-model" not in arguments and marks_every_test_real_model(target):
+        raise ValueError(f"{shown} marks every test real_model, so a run without --real-model leaves all of it out "
+                         f"and says nothing; ask for it: scripts/test all {shown} --real-model")
 
 
 def validate(arguments: list[str], root: Path) -> None:
