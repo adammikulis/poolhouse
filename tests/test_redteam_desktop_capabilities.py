@@ -26,6 +26,8 @@ def test_desktop_grants_only_window_and_close_commands():
     assert set(capability["permissions"]) == {
         "core:default", "window-state:default", "allow-close-choice", "allow-on-closing",
         "allow-choose-studio-watch-source", "allow-renew-session",
+        # The native folder picker, added on purpose in 675994e7fb: daemon-claimed, opaque id, own origin only.
+        "allow-choose-coding-project",
     }
 
 
