@@ -15,7 +15,7 @@ import shlex
 import time
 from pathlib import Path
 
-from poolhouse import isolation, jobs
+from poolhouse import agent_job_record, isolation, jobs
 from poolhouse.command import flag
 from poolhouse.log import say
 from poolhouse.platform import is_windows
@@ -75,8 +75,8 @@ def listing(_args: argparse.Namespace) -> int:
 
 
 def overview() -> list[str]:
-    """The lines `status` adds to its agents: the jobs of the store, then the long commands recorded by kind."""
-    rows = [_row(job) for job in jobs.listed()]
+    """The lines `status` adds to its agents: the jobs of the store that are no agent's, then the long commands recorded by kind."""
+    rows = [_row(job) for job in jobs.listed() if job.kind != agent_job_record.KIND]
     said = [nudge_fence.fenced(rows)] if rows else []
     if sorted(jobs.home_dir().glob("*.json")):
         jobs.status(say=said.append)
@@ -113,6 +113,8 @@ def start(args: argparse.Namespace) -> int:
     if args.task:
         raise ValueError("a job and --task are two different starts: give one of them")
     job = jobs.load(args.job)
+    if job.kind == agent_job_record.KIND:
+        raise ValueError(f"{job.id} is an agent, which one start ran: `poolhouse job start --task TEXT --continue {job.id}` goes on from its work")
     if jobs.standing(job) == "running":
         say(f"{job.id} is already running; `poolhouse job status {job.id}`")
         return 0

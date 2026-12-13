@@ -611,7 +611,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   (some writes went through and others were refused), `unapplied` (a write was refused and none went through, or its changes could not be
   committed), `rejected` (the self-check never accepted it), `failed` or `stopped`. Only `done` makes `result` exit 0. `status` names the phase
   and round of a running agent; `result` lists each pass with its time and tokens.
-- **Files.** `~/.poolhouse/delegates/NAME/` holds `record.json`, `status.json`, `result.json`, `grading.json`, `events.jsonl`, `start/` and `log`.
+- **Files.** An agent is a job of kind `agent` whose id is its name: `~/.poolhouse/jobs/NAME/` holds the job's own `job.json` and `runs/<n>.json` (its runner is a run, which a stop ends `stopped` and an exit without a result ends `failed`) and beside them `agent.json`, `status.json`, `result.json`, `grading.json`, `events.jsonl`, `start/` and `log`. The line for a model's slots is kept in `~/.poolhouse/jobs/.queue/`.
 
 ## What is not covered
 

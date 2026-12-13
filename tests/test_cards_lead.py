@@ -50,7 +50,7 @@ def ran(carded, monkeypatch):
     computer = Computer()
     computer.board = node.board
     host = computer.host()
-    monkeypatch.setattr(agent_job_record.jobs, "alive", lambda _kind, home: 4242)
+    monkeypatch.setattr(agent_job_record, "alive", lambda _name: True)
     release(root, lead.name)
     assert cards_run.step(root, host)[0] == "launched"
     monkeypatch.setattr(cards_run, "Host", lambda *_a, **_k: host)
@@ -64,7 +64,7 @@ sys.path[:0] = %(paths)r
 import pytest  # a test run: the state root may be moved to the node of the test
 import json, os, time
 from pathlib import Path
-from poolhouse import cards_run, agent_jobs, agent_job_store as store, jobs, node_launch
+from poolhouse import cards_run, agent_jobs, agent_job_record, agent_job_store as store, jobs, node_launch
 from poolhouse.isolation import ancestry
 deadline = time.monotonic() + 30
 while os.getppid() == int(sys.argv[1]) and time.monotonic() < deadline:   # the command that started it has not ended yet
@@ -72,18 +72,16 @@ while os.getppid() == int(sys.argv[1]) and time.monotonic() < deadline:   # the 
 node_launch.default_state = lambda: Path(%(state)r)
 
 
-def detach(module, argv, **more):   # the agent's own runner is recorded and not run: nothing leases a model
-    jobs.record(more["kind"], pid=os.getpid(), argv=argv, log=str(more["log"]), home=more["home"], refuse_if_alive=False)
-    return jobs.Detached(pid=os.getpid(), log=more["log"], command=(module, *argv), started="now")
-
-
-jobs.detach = detach
+agent_jobs.runner_argv = lambda _name: (sys.executable, "-c", "import time; time.sleep(300)")   # a stand-in, not a model: nothing leases one
 host = cards_run.Host(agent_jobs.main, status=lambda: {"claims": {}, "servers": []}, land=lambda _root: [], tell=lambda _root, _news: [],
                       servers=lambda: {8080: {"model": %(model)r, "context": 262144, "parallel": 1}}, live=lambda _entry: True,
                       measuring=lambda: None, busy=lambda _url: False, queued=lambda _url: 0, takes=lambda _model: True, idle_s=0.0)
 placed = ancestry.attest().agent   # asked, as the widening is, before a start registers the card agent's session from this process
 step = cards_run.step(Path(%(root)r), host)
 made = [store.load(name) for name in store.names()]
+for job in jobs.of_kind("agent"):   # the stand-ins end with this script
+    if run := agent_job_record.runner(job.id):
+        jobs.stop_run(run, grace_s=0.0)
 runner = host.session({"board": %(board)r}, Path(%(root)r)).whoami()
 print("RESULT " + json.dumps({"placed": placed, "step": step, "runner": [runner.name, runner.parent, runner.harness],
                               "made": [[each.lead, each.source, each.card] for each in made]}), flush=True)

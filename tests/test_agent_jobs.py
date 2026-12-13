@@ -9,7 +9,8 @@ The run itself is tested in tests/test_agent_job_run.py.
 from __future__ import annotations
 
 import json
-import subprocess
+import os
+import signal
 import sys
 import threading
 import time
@@ -22,6 +23,7 @@ from harness_kit import hook, verdict
 
 from poolhouse import (
     agent_job_passes,
+    agent_job_record,
     agent_job_run,
     agent_job_store as store,
     agent_jobs,
@@ -76,10 +78,66 @@ def test_start_registers_the_agent_as_a_subagent_of_the_lead_and_detaches_its_ru
     [name] = agent_names(node, lead)
     rec = store.load(name)
     assert (rec.lead, rec.board, rec.task, rec.edit, rec.source) == (lead.name, node.board, "list the python files here", False, "")
-    assert detached == [{"module": "poolhouse.agent_job_run", "argv": [name], "same_interpreter": True}]
+    assert detached == [{"module": "poolhouse.agent_job_run", "argv": [name]}]
     assert name in said(capsys)
     assert Path(rec.workdir).is_dir() and rec.native[1] == "opencode"
     assert next(agent for agent in node.session(lead).agents() if agent.name == name).harness == "opencode"
+
+
+def test_a_started_agent_is_a_job_of_kind_agent_in_the_one_store_with_its_runner_as_a_run(lead_node, detached, capsys):
+    node, lead, _project = lead_node
+    assert started("--task", "list the python files here") == 0
+    [name] = agent_names(node, lead)
+    job = jobs.load(name)
+    assert (job.kind, job.id, job.requester) == ("agent", name, lead.name)
+    run = jobs.latest(job)
+    assert run.number == 1 and run.pid and jobs.standing(job) == "running" and Path(run.log) == store.log_file(name)
+    assert [each.id for each in jobs.of_kind("agent")] == [name]
+    assert store.folder(name) == home.state("jobs", name) and (store.folder(name) / agent_job_record.RECORD).is_file()
+    assert not home.state("delegates").exists(), "nothing of an agent is kept in a folder of its own beside the job store"
+    capsys.readouterr()
+    assert agent_jobs.main(["list"]) == 0 and name in said(capsys)
+
+
+def test_a_stop_ends_the_agents_run_stopped_and_every_process_of_its_group(lead_node, detached):
+    node, lead, project = lead_node
+    started("--task", "read", "--project", str(project))
+    [name] = agent_names(node, lead)
+    run = agent_job_record.runner(name)
+    assert run is not None and jobs.group_of(run.pid) == run.process_group
+    assert agent_jobs.main(["stop", name, "--why", "the lead asked"]) == 0
+    ended = jobs.latest(jobs.load(name))
+    assert (ended.outcome, ended.reason) == ("stopped", "the lead asked") and jobs.ended(run.pid)
+    assert not agent_job_record.alive(name) and store.status(name)["state"] == "stopped"
+
+
+def test_a_runner_that_exits_without_a_result_is_a_failed_run_and_the_agent_reads_as_failed(lead_node, monkeypatch, capsys):
+    node, lead, _project = lead_node
+    monkeypatch.setattr(agent_jobs, "runner_argv", lambda _name: (sys.executable, "-c", "raise SystemExit(3)"))   # canned: a runner that dies at once
+    started("--task", "anything")
+    [name] = agent_names(node, lead)
+    job = jobs.load(name)
+    deadline = time.time() + 60
+    while not (jobs.latest(job) and jobs.latest(job).outcome) and time.time() < deadline:
+        time.sleep(0.05)
+    ended = jobs.latest(job)
+    assert ended.outcome == "failed" and ended.reason
+    capsys.readouterr()
+    assert agent_jobs.main(["status", name]) == 0
+    assert " failed " in said(capsys)
+
+
+def test_a_start_that_does_not_take_leaves_the_agent_failed_with_why_and_not_starting(lead_node, monkeypatch, capsys):
+    node, lead, _project = lead_node
+
+    def refused(*_args, **_more):
+        raise RuntimeError("the watcher did not start: out of processes")
+
+    monkeypatch.setattr(agent_jobs.jobs, "run_detached", refused)
+    assert started("--task", "anything") == 2
+    assert "out of processes" in said(capsys)
+    [name] = agent_names(node, lead)
+    assert agent_job_record.state_of(name)[0] == "failed" and "out of processes" in store.status(name)["detail"]
 
 
 def test_a_start_that_is_still_running_is_returned_not_repeated(lead_node, detached):
@@ -296,9 +354,11 @@ def test_a_delegate_whose_process_is_gone_with_no_end_written_reads_as_failed_wi
     started("--task", "anything")
     [name] = agent_names(node, lead)
     store.set_status(name, "working", "alias")
-    child = subprocess.Popen([sys.executable, "-c", "pass"])
-    child.wait()
-    jobs.record(agent_jobs.JOB, pid=child.pid, home=store.folder(name), refuse_if_alive=False)
+    runner = agent_job_record.runner(name)
+    os.kill(runner.pid, signal.SIGKILL)   # the runner is gone and wrote no end
+    deadline = time.time() + 60
+    while agent_job_record.alive(name) and time.time() < deadline:
+        time.sleep(0.05)
     capsys.readouterr()
     assert agent_jobs.main(["status", name]) == 0
     text = said(capsys)

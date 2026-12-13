@@ -17,7 +17,7 @@ __all__ = ["from_person", "steer"]
 
 def from_person(name: str, text: str) -> str:
     """Send the owner's ``text`` to running agent ``name``; for the app's signed-in page only. The tag its delivery is known by."""
-    board = str(agent_job_record.held(name, "record.json")["board"])
+    board = str(agent_job_record.held(name, agent_job_record.RECORD)["board"])
     return _send(name, text, person.session(agent_job_record.folder(name), board=board), owner=True)
 
 

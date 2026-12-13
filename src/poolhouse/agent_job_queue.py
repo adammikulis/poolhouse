@@ -39,7 +39,7 @@ def slots(model: str) -> int:
 
 
 def _folder() -> Path:
-    path = home.state("delegate-queue")   # stored state, kept under its old name: a runtime from before the rename may hold a ticket here
+    path = home.state("jobs", ".queue")   # in the job store, where no agent's folder can be: a name starts with a letter or a digit
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     return path
 

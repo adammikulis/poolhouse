@@ -12,6 +12,7 @@ import os
 import time
 
 import pytest
+from agent_job_kit import began
 from browser_expect import expect
 from test_fleet_ui import Serving
 
@@ -19,7 +20,6 @@ from poolhouse import (
     agent_job_guard,
     agent_job_record,
     agent_job_store as store,
-    jobs,
     lead_bridge,
     lead_mcp,
 )
@@ -37,7 +37,7 @@ def a_live_run() -> str:
     """A run as its runner leaves it while a command runs: its record, a status, a live process record and the events so far."""
     store.save(store.AgentJob(NAME, "lead-1", "board", "make the PLUMBING tests pass", "/tmp/work", "Plumbing-Q4.gguf", edit=True,
                               permissions="guarded", branch=f"agent/{NAME}"))
-    jobs.record(agent_job_record.JOB, pid=os.getpid(), home=store.folder(NAME))
+    began(NAME)
     store.set_status(NAME, "working", "alias")
     tests = {"passed": 12, "failed": 1, "errors": 0, "skipped": 0, "exit": 1, "ok": False, "setup": "", "at": time.time() - 30}
     store.note(NAME, turns=27, tests=tests, heard=time.time(), spent={"input_tokens": 100, "cache_read_tokens": 300, "output_tokens": 42},
@@ -119,7 +119,7 @@ def a_run_on_the_board(node, lead):
     """A live run whose agent and lead are sessions of a real board, so a message to it is a real message."""
     child = node.member(NAME, harness="poolhouse", parent=lead)
     store.save(store.AgentJob(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
-    jobs.record(agent_job_record.JOB, pid=os.getpid(), home=store.folder(child.name))
+    began(child.name)
     store.set_status(child.name, "working", "alias")
     return child
 

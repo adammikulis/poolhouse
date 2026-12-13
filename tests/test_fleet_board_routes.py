@@ -2,14 +2,14 @@
 
 import http.client
 import json
-import os
 from pathlib import Path
 
 import pytest
+from agent_job_kit import began
 from launch_support import signed
 from test_fleet_ui import Serving
 
-from poolhouse import agent_job_record, agent_job_store as store, jobs, node_launch
+from poolhouse import agent_job_record, agent_job_store as store, node_launch
 from poolhouse.board import person
 
 pytest_plugins = ["node_kit"]
@@ -95,7 +95,7 @@ def test_only_the_signed_in_page_steers_a_running_agent_as_the_owner(board, atta
     server, node, _worker = board
     child = node.member('claude-0b0b0b', harness='poolhouse', parent=node.worker)
     store.save(store.AgentJob(child.name, node.worker.name, node.board, 'PLUMBING task', '/tmp/work', 'Plumbing-Q4.gguf'))
-    jobs.record(agent_job_record.JOB, pid=os.getpid(), home=store.folder(child.name))
+    began(child.name)
     store.set_status(child.name, 'working', 'alias')
 
     def steers():

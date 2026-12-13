@@ -303,8 +303,7 @@ def test_stop_removes_nothing_of_a_run_that_has_not_ended(lead_node, detached, m
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
     store.set_status(name, "working", "alias")
-    monkeypatch.setattr(agent_jobs.jobs, "alive", lambda *_a, **_k: True)
-    monkeypatch.setattr(agent_jobs.jobs, "stop", lambda *_a, **_k: 1)
+    monkeypatch.setattr(agent_jobs.jobs, "stop_run", lambda run, **_more: run)   # the runner is asked and does not end
     removed = []
     monkeypatch.setattr(agent_jobs.shutil, "rmtree", lambda path, **_: removed.append(path))
     capsys.readouterr()

@@ -18,11 +18,10 @@ import time
 from pathlib import Path
 
 import pytest
-from agent_job_kit import agent_names, said, started
+from agent_job_kit import agent_names, killed, said, started
 from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
 
 from poolhouse import (
-    agent_job_record as record,
     agent_job_recorder as recorder,
     agent_job_review as review,
     agent_job_run as runner,
@@ -89,7 +88,7 @@ def test_a_runner_that_was_killed_leaves_what_it_edited_committed_and_pushed_at_
     name, rec = run_one(node, lead, project)
     written(rec.workdir)
     store.set_status(name, "working")
-    monkeypatch.setattr(record.jobs, "alive", lambda _kind, home: None)   # no runner is left to settle anything
+    killed(name)   # no runner is left to settle anything
     capsys.readouterr()
     assert cli.main(["result", name]) == 1
     sha = git(project, "rev-parse", rec.branch)

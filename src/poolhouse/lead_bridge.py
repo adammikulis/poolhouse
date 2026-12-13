@@ -91,7 +91,7 @@ class Bridge:
         self._inbox = threading.Lock()
         """Held while the inbox is read and what was read is shared out: calls overlap, since the session bridge answers each connection in a thread."""
         self._cursor: dict[str, int] = dict(cursor or {})
-        self._run = bool(agent_job_record.NAME.fullmatch(name)) and agent_job_record.folder(name).is_dir()
+        self._run = bool(agent_job_record.NAME.fullmatch(name)) and (agent_job_record.folder(name) / agent_job_record.RECORD).is_file()
         """Whether this is an agent with a record, which outlives its lead; ``name`` stays its record's name when its session changes."""
         self._news: list[tuple[str, str]] = []
         """Messages not yet given, each as ``(the line in front of it, its text)``."""

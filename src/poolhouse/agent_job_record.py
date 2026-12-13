@@ -26,9 +26,11 @@ from poolhouse.redact.secrets import MARK, env_secrets, redact
 __all__ = [
     "ENDED",
     "FILE",
-    "JOB",
+    "KIND",
     "LIVE",
     "NAME",
+    "RECORD",
+    "alive",
     "append",
     "cleaned",
     "counts",
@@ -39,8 +41,11 @@ __all__ = [
     "held",
     "hidden",
     "hide",
+    "job",
     "names",
+    "pid",
     "read",
+    "runner",
     "runs",
     "span",
     "state_of",
@@ -49,8 +54,10 @@ __all__ = [
 ]
 
 FILE = "events.jsonl"
-JOB = "job"
-"""The kind of the process record of an agent's runner (`poolhouse.jobs`), kept in the agent's folder."""
+KIND = "agent"
+"""The kind of the job (`poolhouse.jobs`) an agent is: its id is the agent's name and its runs are its runner's executions."""
+RECORD = "agent.json"
+"""What the lead asked for (`poolhouse.agent_job_store.AgentJob`), kept in the agent's folder of the job store beside the job's own `job.json`."""
 LIVE = ("starting", "queued", "loading", "working", "asking")
 ENDED = ("done", "partial", "unapplied", "rejected", "failed", "stopped")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
@@ -99,7 +106,42 @@ _HIDDEN: dict[str, set[str]] = {}
 
 
 def folder(name: str) -> Path:
-    return home.state("delegates", name)
+    """The folder of agent ``name`` in the one job store: the job's own record and runs, and everything an agent keeps beside them."""
+    return home.state("jobs", name)
+
+
+def job(name: str) -> jobs.Job | None:
+    """The job agent ``name`` is, or None when its start has not stored one."""
+    try:
+        return jobs.load(name) if NAME.fullmatch(name) else None
+    except FileNotFoundError:
+        return None
+
+
+def _lives(run: jobs.Run) -> bool:
+    return bool(run.pid and jobs.is_process(run.pid, run.process_started) and not jobs.ended(run.pid))
+
+
+def runner(name: str) -> jobs.Run | None:
+    """The run of agent ``name`` that has no outcome and whose process lives: the runner to stop, or None."""
+    found = job(name)
+    run = jobs.latest(found) if found else None
+    return run if run and not run.outcome and _lives(run) else None
+
+
+def pid(name: str) -> int:
+    """The process of the latest run of agent ``name``, whether it still lives; 0 when it has not run."""
+    found = job(name)
+    run = jobs.latest(found) if found else None
+    return run.pid if run else 0
+
+
+def alive(name: str) -> bool:
+    """Whether agent ``name`` has a runner process: its latest run's process lives, whatever the run's outcome (a run `stop` ended `stopped` is
+    still finishing its record until the process is gone), or its job is stored and its first run has not begun."""
+    found = job(name)
+    run = jobs.latest(found) if found else None
+    return found is not None and (run is None or _lives(run))
 
 
 def held(name: str, file: str) -> dict[str, Any]:
@@ -110,10 +152,10 @@ def held(name: str, file: str) -> dict[str, Any]:
 
 def names() -> list[str]:
     """Every agent with a record, oldest first."""
-    root = home.state("delegates")
+    root = home.state("jobs")
     if not root.is_dir():
         return []
-    found = [(held(each.name, "record.json"), each.name) for each in root.iterdir() if each.is_dir()]
+    found = [(held(each.name, RECORD), each.name) for each in root.iterdir() if each.is_dir() and NAME.fullmatch(each.name)]
     return [name for _started, name in sorted((_number(row.get("started")), name) for row, name in found if row.get("name") == name)]
 
 
@@ -247,7 +289,7 @@ def state_of(name: str) -> tuple[str, str]:
     """``(state, detail)`` of ``name``: a process that is gone with no end written is a failure, said so."""
     row = held(name, "status.json")
     state, detail = str(row.get("state") or "starting"), str(row.get("detail") or "")
-    if state in LIVE and not jobs.alive(JOB, home=folder(name)):
+    if state in LIVE and not alive(name):
         return "failed", f"the process ended without a result; its log is {folder(name) / 'log'}"
     return state, detail
 
@@ -334,7 +376,7 @@ def execution_identity(name: str, record: Mapping[str, Any]) -> dict[str, str]:
 def view(name: str, now: float | None = None, *, whole: bool = True) -> dict[str, Any]:
     """What a page shows of run ``name`` now: what was asked, its state, what it is doing, its last test run, what it spent and, with ``whole``
     (one run, not a row of a list), the final answer; ``{}`` for a name with no record."""
-    record = held(name, "record.json")
+    record = held(name, RECORD)
     if not record:
         return {}
     now = time.time() if now is None else now

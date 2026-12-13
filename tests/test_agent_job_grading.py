@@ -21,6 +21,7 @@ from agent_job_kit import agent_names, said, started
 from poolhouse import (
     agent_job_grade,
     agent_job_passes,
+    agent_job_record,
     agent_job_resume,
     agent_job_review,
     agent_job_run,
@@ -129,10 +130,10 @@ def test_a_run_made_before_runs_had_a_grading_record_still_reads_and_can_be_grad
     assert started("--task", "old") == 0
     [name] = agent_names(node, lead)
     folder = store.folder(name)
-    record = json.loads((folder / "record.json").read_text())
+    record = json.loads((folder / agent_job_record.RECORD).read_text())
     for field in ("kind", "review_rounds", "commit", "resumes"):
         del record[field]
-    (folder / "record.json").write_text(json.dumps(record))
+    (folder / agent_job_record.RECORD).write_text(json.dumps(record))
     (folder / "grading.json").unlink()
     store.save_result(name, {"state": "done", "text": f"{CANNED} old", "error": "", "turns": 1, "input_tokens": 3, "output_tokens": 1,
                              "cache_read_tokens": 0, "model_seconds": 1.0, "seconds": 2.0})

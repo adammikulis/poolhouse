@@ -6,11 +6,11 @@ PLUMBING ONLY: the node, its board, the sessions and the records on disk (the te
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 
 import pytest
+from agent_job_kit import began
 
 from poolhouse import (
     agent_job_lead,
@@ -19,7 +19,6 @@ from poolhouse import (
     agent_job_steer,
     agent_job_store as store,
     agent_jobs,
-    jobs,
     lead_bridge,
 )
 from poolhouse.board import person, session as sessions
@@ -34,7 +33,7 @@ def running(node, lead, state="working"):
     """A run on the board under a live lead, and the bridge that hands it what is sent to it."""
     child = node.member(NAME, harness="poolhouse", parent=lead)
     store.save(store.AgentJob(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
-    jobs.record(agent_job_record.JOB, pid=os.getpid(), home=store.folder(child.name))
+    began(child.name)
     store.set_status(child.name, state, "alias")
     return child, lead_bridge.Bridge(node.session(child), lead.name, child.name)
 

@@ -48,8 +48,8 @@ runner that is gone with no result as `failed`. `agent_job_record.LIVE` and `END
 | `status.timestamp` | `status.json` `since` | when the state began |
 | `status.message` | `status.json` `detail`; for an ended run `result.json` `error` and `detail` | an A2A `Message` needs a `message_id`; derive it from the name, state and `since` |
 | `artifacts` | `result.json` | next table; empty while the run is live |
-| `history` | `record.json` `task`, then the record's `text` events and the lead's board messages | tool calls, results and usage are not A2A messages |
-| `metadata` | `record.json` and `status.json` | model file name, tier, `edit`, `phase`, `round`, `turns`, tokens, last test run, under keys that begin `poolhouse/` |
+| `history` | `agent.json` `task`, then the record's `text` events and the lead's board messages | tool calls, results and usage are not A2A messages |
+| `metadata` | `agent.json` and `status.json` | model file name, tier, `edit`, `phase`, `round`, `turns`, tokens, last test run, under keys that begin `poolhouse/` |
 
 `agent_job_record.view(name)` already joins the record, status and result and cleans every text; an
 adapter starts from it and `result.json`.
