@@ -152,7 +152,7 @@ long. A server is stopped or replaced only when nothing is shown to use it: no r
 live holder, no request is on it, and what cannot be read counts as use. `down PORT` run by a
 person stops it; run by an agent, a server others hold is left running. Every stop is written
 to the activity log with who asked and why: `poolhouse-log tail --kind model.stop`.
-`poolhouse-claude`, `poolhouse-agent` and `agent start` take their servers through the
+`poolhouse-claude`, `poolhouse job` and `agent start` take their servers through the
 same broker. The low-level start (`ServerManager`, `LlamaServerBackend.start`) needs a
 `Lease`, and a `Lease` cannot be made outside the broker's grant (`poolhouse.serve.grant`):
 calling it by hand raises `NoGrant`. `tests/test_serve_no_bypass.py`, the hard

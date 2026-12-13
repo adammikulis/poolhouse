@@ -327,8 +327,6 @@ def execution_identity(name: str, record: Mapping[str, Any]) -> dict[str, str]:
     actual_model = served.get("alias") or Path(str(served.get("file") or "")).name
     harness = (execution.get("harness") if isinstance(execution, dict) else "") or (
         native[1] if isinstance(native, list) and len(native) == 3 else "")
-    # The historic command label does not identify which harness executed the task.
-    harness = "" if harness == "poolhouse-agent" else harness
     return {"model": cleaned(actual_model, 120), "requested_model": cleaned(Path(str(record.get("model") or "")).name, 120),
             "harness": cleaned(harness, 80)}
 

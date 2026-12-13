@@ -4,6 +4,6 @@ from __future__ import annotations
 
 __all__ = ["OWN", "PI", "RUNNER"]
 
-OWN = "poolhouse-agent"
+OWN = "poolhouse"
 PI = "pi"
 RUNNER = "poolhouse.workspace.localcoding"

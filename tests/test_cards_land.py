@@ -273,7 +273,7 @@ def test_only_the_landing_of_the_work_the_card_holds_now_is_merged(accepted, cha
     github = proposed(root, commit)
     cards_ledger.edit(root, lambda ledger: ledger["cards"]["junk-card"].update(change))
     assert cards_land.advance(root, call=github) == [] and merges(github) == []
-    assert any("accepted; `poolhouse-agent cards land junk-card`" in line for line in cards_run.needs(root)), cards_run.needs(root)
+    assert any("accepted; `poolhouse job cards land junk-card`" in line for line in cards_run.needs(root)), cards_run.needs(root)
 
 
 @pytest.mark.parametrize(("verdict", "checked"), [("wrong", True), ("partly", False)])

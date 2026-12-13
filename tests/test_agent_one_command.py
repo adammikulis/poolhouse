@@ -1,4 +1,4 @@
-"""`poolhouse-agent` on a machine where the model is already served: it takes the server that is up.
+"""`poolhouse job` on a machine where the model is already served: it takes the server that is up.
 
 The servers here are `CannedServer`s, loopback look-alikes that say in every reply that they are not a model
 (`poolhouse.testing.canned`); what is under test is the decision about which server a session uses, never what a

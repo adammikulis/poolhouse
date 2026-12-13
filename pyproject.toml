@@ -52,7 +52,7 @@ test = [
     "pytest-xdist>=3.8.0", "pytest-timeout>=2.3", "pytest-testmon>=2.2", "pyyaml>=6.0", "defusedxml>=0.7",
 ]
 
-# `poolhouse.harness` (`poolhouse-agent ask`): the SDK bundles the Claude Code binary it drives, about 170 MB
+# `poolhouse.harness` (`poolhouse job ask`): the SDK bundles the Claude Code binary it drives, about 170 MB
 # per platform wheel. It is in `installed.STANDARD`, so every runtime and installer carries it.
 claude = ["claude-agent-sdk>=0.2.152"]
 arrays = ["numpy>=1.24"]
@@ -193,8 +193,6 @@ poolhouse-workspace = "poolhouse.workspace.cli:main"
 poolhouse-claude = "poolhouse.claude:main"
 poolhouse-codex = "poolhouse.codex:launch"
 poolhouse-opencode = "poolhouse.opencode:launch"
-# Foreground tasks (`ask`) and agents working on a task (`start`, `status`, `result`, `stop`).
-poolhouse-agent = "poolhouse.agent_tasks:main"
 # a conversation with a served model that operates poolhouse, asking before it changes anything;
 # the chat policy recognises the commands it may run by these names
 poolhouse-chat = "poolhouse.chat:main"
@@ -214,8 +212,6 @@ poolhouse-speech = "poolhouse.speech.cli:main"
 poolhouse-store = "poolhouse.graph.store_cli:main"
 # a rendered graph page served on loopback, with the model behind it
 poolhouse-graph = "poolhouse.graph.serve:main"
-# the long commands this machine has recorded: what is running, waiting on one, stopping it
-poolhouse-jobs = "poolhouse.jobs:main"
 # every tracked file read for a person's details, reported and never blocked
 poolhouse-audit = "poolhouse.redact.audit:main"
 

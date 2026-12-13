@@ -313,7 +313,7 @@ def test_the_gpu_is_claimed_for_the_block_and_given_back_even_on_error():
 
 def test_a_held_server_or_a_second_run_refuses_the_hold():
     busy = Wire([{"model": "big", "port": 1, "loading": False,
-                  "holders": [{"label": "poolhouse-agent", "pid": 3}]}])
+                  "holders": [{"label": "poolhouse job", "pid": 3}]}])
     with pytest.raises(DecideError, match=r"in use.*big"), gpu.hold("t", wire=busy):
         pass
     assert busy.calls == []

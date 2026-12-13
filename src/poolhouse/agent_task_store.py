@@ -81,7 +81,7 @@ class AgentTask:
 def folder(name: str) -> Path:
     """The owner-only folder of agent ``name``; ValueError for a name no session has."""
     if not valid_name(name):
-        raise ValueError(f"{name!r} is not an agent's name; `poolhouse-agent status` lists them")
+        raise ValueError(f"{name!r} is not an agent's name; `poolhouse job status` lists them")
     path = home.state("delegates", name)
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.chmod(0o700)

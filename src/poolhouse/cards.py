@@ -176,7 +176,7 @@ def held(root: Path, ledger: dict[str, Any]) -> str:
     release = ledger["release"]
     if release and release.get("hold") == digest(stated(root)):
         return ""
-    return stated(root) or "no lead has released the runner: `poolhouse-agent cards release --why TEXT`"
+    return stated(root) or "no lead has released the runner: `poolhouse job cards release --why TEXT`"
 
 
 def guarded(path: str) -> bool:

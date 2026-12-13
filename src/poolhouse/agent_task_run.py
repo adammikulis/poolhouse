@@ -1,6 +1,6 @@
 """The process behind one agent: the model's sessions on the lead's task (the work and its self-check) and the two tools that reach the lead.
 
-``python -m poolhouse.agent_task_run NAME`` is what `poolhouse-agent start` detaches. It hands the task to `poolhouse.agent_task_passes` (OpenCode on
+``python -m poolhouse.agent_task_run NAME`` is what `poolhouse job start` detaches. It hands the task to `poolhouse.agent_task_passes` (OpenCode on
 the folder itself), writes the result, keeps what an agent with a branch of its own changed on it (`agent_task_tree`) and tells the lead on the
 board. While it runs it keeps the run's record (`agent_task_recorder`) and tells the lead what goes wrong (`agent_task_notices`).
 """
@@ -92,7 +92,7 @@ def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str
     body = "\n".join(each for each in parts if each)
     waiting = " (review waiting)" if state in ("done", "partial") and (row.get("tree") or {}).get("commit") else ""
     try:
-        bridge.post(kind, f"{state}: {body}\nall of it: poolhouse-agent result {bridge.name}", subject=f"agent {state}{waiting}")
+        bridge.post(kind, f"{state}: {body}\nall of it: poolhouse job result {bridge.name}", subject=f"agent {state}{waiting}")
     except ValueError as why:
         say(f"the lead was not told: {why}")
 

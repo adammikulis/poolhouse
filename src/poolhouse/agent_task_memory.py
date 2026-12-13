@@ -168,7 +168,7 @@ def settle(rec: store.AgentTask, from_lead: bool, verdict: str, verified: bool, 
         why = "the work was not accepted" if verdict in REJECTS else "its lead dropped them"
         return f"{count} proposed fact(s) discarded: {why}"
     if seen != proposals(rec.name)[0]:
-        return f"{count} proposed fact(s) wait until its lead has read them: `poolhouse-agent result {rec.name}`"
+        return f"{count} proposed fact(s) wait until its lead has read them: `poolhouse job result {rec.name}`"
     commit = str((store.result(rec.name).get("tree") or {}).get("commit") or "")[:12]
     about = [f"task:{rec.card or rec.name}", *([f"task:commit {commit}"] if commit else [])]
     try:

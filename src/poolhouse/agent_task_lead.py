@@ -48,7 +48,7 @@ def take_over(session: Session) -> list[str]:
         open_said = f"; {len(asked)} open question(s), the last: {' '.join(asked[-1].split())[:200]}" if asked else ""
         child = Session(session.client, session.board, made.token, made.name)
         child.post(session.name, "status", f"you lead agent {rec.name} now ({state}), since {rec.lead} ended{open_said}; "
-                   f"see poolhouse-agent status {rec.name}", subject="agent handed over")
+                   f"see poolhouse job status {rec.name}", subject="agent handed over")
         agent_task_record.append(rec.name, "lead", lead=session.name)
         taken.append(rec.name)
     return taken

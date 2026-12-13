@@ -93,7 +93,7 @@ def stop(*, say: Callable[[str], None] = say, home: Path | None = None) -> int:
 
 def status(*, say: Callable[[str], None] = say, home: Path | None = None) -> int:
     """``python -m poolhouse.train run status``: what this machine records -- the training run and any
-    other long command, the same lines `poolhouse-jobs status` prints."""
+    other long command, the same lines `poolhouse job status` prints."""
     return jobs.status(say=say, home=_jobs_home(home))
 
 

@@ -1284,7 +1284,7 @@ status = "covered"
 tests = ["tests/test_redteam_graph_serve.py::test_the_page_server_answers_hostile_requests_without_failing_or_leaking"]
 
 [[group]]
-match = ["cli:poolhouse-chat", "cli:poolhouse-agent"]
+match = ["cli:poolhouse-chat", "cli:poolhouse-job"]
 status = "partial"
 tests = ["tests/test_roles.py", "tests/test_redteam_chat.py"]
 note = "roles, rules and the taint rail are attacked; hostile --resume session files are tested only for shape in tests/test_chat.py"

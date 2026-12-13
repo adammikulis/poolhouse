@@ -247,11 +247,11 @@ def test_source_compute_detach_constructs_only_the_trusted_source_path(tmp_path,
     monkeypatch.setenv('PYTHONPATH', str(tmp_path / 'injected'))
     monkeypatch.setattr(jobs.subprocess, 'Popen', spawn)
     try:
-        result = jobs.detach('poolhouse.jobs', ['--help'], log=tmp_path / 'source.log', same_interpreter=True)
+        result = jobs.detach('poolhouse.agent_tasks', ['--help'], log=tmp_path / 'source.log', same_interpreter=True)
         assert children[0].wait(timeout=10) == 0
         assert result.command[:4] == (sys.executable, '-B', '-u', '-m')
         assert observed[0]['PYTHONPATH'] == str(source / 'src')
-        assert 'usage: poolhouse jobs' in result.log.read_text()
+        assert 'usage: poolhouse job' in result.log.read_text()
     finally:
         for child in children:
             if child.poll() is None:

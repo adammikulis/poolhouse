@@ -65,7 +65,7 @@ harness="codex", **options)` (options: `sandbox`, `name`, `orders_from`, `harnes
 `run_codex` / `run_claude`, `context`); it returns the harness's exit code. A turn started in the browser's coding chat
 and the workspace's own coding workers run sandboxed.
 
-`poolhouse-agent ask "task" --model MODEL` (`poolhouse.harness.session`) runs one agentic task through the
+`poolhouse job ask "task" --model MODEL` (`poolhouse.harness.session`) runs one agentic task through the
 Claude Agent SDK on the same lease. Every full install and installed runtime carries the SDK (the `claude`
 extra in `poolhouse.installed.STANDARD`) and, with it, the Claude Code binary it bundles, so the command
 needs no install step; a missing SDK is reported as a defective install, never as a `pip install` to run.
@@ -370,7 +370,7 @@ about a quarter of an hour. Every harness that points at a local model keeps to 
 
 ## An agent
 
-`poolhouse-agent` is how a session (a Claude Code or Codex session or a helper of one, or any registered session) hands a task to a
+`poolhouse job` is how a session (a Claude Code or Codex session or a helper of one, or any registered session) hands a task to a
 local coding agent and gets the answer, with no setup step; the session that starts it is its lead. Every agent is OpenCode on the
 model this machine serves, so a server already up is taken as it stands and nothing else is loaded. It runs on the folder itself, as this
 computer's other agent sessions do, with no sandbox or fence around it or its test runs, on every platform and with no switch (the owner:
@@ -379,17 +379,17 @@ changes no project's record; a command whose parent has already ended is not rec
 (docs/design-isolated-launcher.md, 8.3).
 
 ```
-poolhouse-agent start --task "list the python files here and say what each does" [--project DIR] [--name LABEL] [--edit] [--model ID] [--as AGENT]
+poolhouse job start --task "list the python files here and say what each does" [--project DIR] [--name LABEL] [--edit] [--model ID] [--as AGENT]
                          [--kind WORD] [--review-rounds N | --no-review] [--resumes N] [--in-place] [--continue AGENT] [--wait]
-poolhouse-agent warm [--model ID] [--edit]
-poolhouse-agent wait NAME
-poolhouse-agent status [NAME]
-poolhouse-agent follow NAME [--once]
-poolhouse-agent result NAME
-poolhouse-agent stop NAME [--why TEXT]
-poolhouse-agent grade NAME correct|partly|wrong|unusable --critique TEXT [--check "RUN => SAW"] [--survived PERCENT] [--facts DIGEST|drop] [--as AGENT]
-poolhouse-agent record NAME
-poolhouse-agent summary [--model TEXT] [--kind WORD] [--json]
+poolhouse job warm [--model ID] [--edit]
+poolhouse job wait NAME
+poolhouse job status [NAME]
+poolhouse job follow NAME [--once]
+poolhouse job result NAME
+poolhouse job stop NAME [--why TEXT]
+poolhouse job grade NAME correct|partly|wrong|unusable --critique TEXT [--check "RUN => SAW"] [--survived PERCENT] [--facts DIGEST|drop] [--as AGENT]
+poolhouse job record NAME
+poolhouse job summary [--model TEXT] [--kind WORD] [--json]
 ```
 
 ### One agent on each model slot
@@ -455,7 +455,7 @@ never shown. "About how many" is the size of the conversation at the last step, 
 it is posted as the person's own session, reaches the agent after its next tool call (or answers a question it is waiting on) headed
 `lead_bridge.FROM_OWNER`, and shows in the timeline as sent, then delivered. The label comes only from the ids the app keeps in the run's
 `owner.json`, never from a message's subject, text or sender; the same words inside any message are defused (`nudge_fence.clean`).
-**`poolhouse-agent steer NAME TEXT`** sends as the session the command runs in and never as the owner: the lead's message is headed as the
+**`poolhouse job steer NAME TEXT`** sends as the session the command runs in and never as the owner: the lead's message is headed as the
 lead's, any other session's with its name as data (`lead_bridge.FROM_AGENT`). An ended run cannot be steered.
 
 When the node retires an agent's lead, the run goes on and leads itself (`lead_bridge.ON_YOUR_OWN`): its questions are recorded as open and not
@@ -531,7 +531,7 @@ what it changed. A run whose runner's own process ended (a restart of the comput
 
 ### The grading record
 
-Every run keeps one record in its folder (`grading.json`, `poolhouse-agent record NAME`), which `stop` and the end of a run never remove: the
+Every run keeps one record in its folder (`grading.json`, `poolhouse job record NAME`), which `stop` and the end of a run never remove: the
 task and its kind (`--kind`, else `edit` or `read`), the model file and serving settings, the tier, the project and its starting commit, the files
 that differed from that commit when it started (copied under `start/`, credential names aside, at most 32 MB), times, tokens, publication, each pass
 and one list of entries in one shape: every self-check round (`kind` `self-check`) beside the grades others add (`kind` `grade`).
@@ -601,7 +601,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   commit, only when the lead's checked `correct` grade accepts the run and names the digest of the proposals it was shown (`result NAME` prints
   them; `--facts DIGEST` saves, `--facts drop` discards); any lower grade discards it. A lead's grade of a run with memory or of a job comes from the
   lead's own live session, and no unattended agent grades. Nobody is asked.
-- **Session cards.** `poolhouse-agent cards` works the backlog's cards one at a time, each agent bound to the lead that released the runner
+- **Session cards.** `poolhouse job cards` works the backlog's cards one at a time, each agent bound to the lead that released the runner
   (docs/cards/README.md). A job runs as any agent does, its agent takes a model server already up and never starts one, and its finished
   work is checked again by the runner. A job agent's result reaches that lead as a `handoff` message.
 - **Result.** When the run ends the lead gets one status message (the state, why it failed, where its changes are and the writes refused, then the

@@ -1,4 +1,4 @@
-"""``poolhouse-agent cards ACTION``: the session cards of the project's backlog, and the runner that works them (`poolhouse.cards_run`).
+"""``poolhouse job cards ACTION``: the session cards of the project's backlog, and the runner that works them (`poolhouse.cards_run`).
 
     list     check     show ID     next     split ID
     release --why TEXT [--tier N ...]     hold --why TEXT     retry ID     run [--once | --detach]     wait     land ID [--once]
@@ -109,7 +109,7 @@ def _check(root: Path, _args: argparse.Namespace) -> int:
 def _known(root: Path, ident: str) -> cards_run.Standing:
     found = next((each for each in cards_run.standing(root) if each.card.id == ident), None)
     if found is None:
-        raise ValueError(f"no card {ident!r}; `poolhouse-agent cards list` lists them")
+        raise ValueError(f"no card {ident!r}; `poolhouse job cards list` lists them")
     return found
 
 
@@ -164,7 +164,7 @@ def _release(root: Path, args: argparse.Namespace) -> int:
     cards_ledger.edit(root, lambda ledger: ledger.update(release=release, hold=""))
     caller.record("cards.release", lead=lead, project=str(root), why=why, tiers=release["tiers"])
     say(f"released: ready cards run as agents of {lead}" + (f", paused tier(s) {', '.join(release['tiers'])} included" if args.tier else ""))
-    say("`poolhouse-agent cards run --detach` starts the runner, which needs no session after this; the device's Poolhouse host starts it "
+    say("`poolhouse job cards run --detach` starts the runner, which needs no session after this; the device's Poolhouse host starts it "
         "again after a restart. Any live lead is told what waits for one")
     for line in cards_run.needs(root):
         say(f"waits for you: {line}")
@@ -177,7 +177,7 @@ def _hold(root: Path, args: argparse.Namespace) -> int:
     why = _reason(args)
     cards_ledger.hold(root, why, time.time())
     caller.record("cards.hold", project=str(root), why=why)
-    say("held: no further card starts and nothing lands; an agent that is running goes on (`poolhouse-agent stop NAME` ends it)")
+    say("held: no further card starts and nothing lands; an agent that is running goes on (`poolhouse job stop NAME` ends it)")
     cards_run.listing(root)
     return 0
 
@@ -186,7 +186,7 @@ def _retry(root: Path, args: argparse.Namespace) -> int:
     _leads("returning a card to the queue")
     each = _known(root, args.card)
     if each.state == "running":
-        raise ValueError(f"{args.card} is running; `poolhouse-agent stop {each.entry.get('delegate')}` ends it")
+        raise ValueError(f"{args.card} is running; `poolhouse job stop {each.entry.get('delegate')}` ends it")
 
     def requeue(ledger: dict) -> dict:
         entry = ledger["cards"].setdefault(args.card, {})
@@ -303,7 +303,7 @@ def _wait(root: Path, host: cards_run.Host) -> int:
 
 
 def command(args: argparse.Namespace, start: Callable[[list[str]], int]) -> int:
-    """Run the action ``args`` names; ``start`` is `poolhouse-agent`'s own command line, which the runner starts and stops agents by."""
+    """Run the action ``args`` names; ``start`` is `poolhouse job`'s own command line, which the runner starts and stops agents by."""
     root = project_of(args.project)
     if args.action == "wait":
         return _wait(root, cards_run.Host(start))

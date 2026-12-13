@@ -64,7 +64,7 @@ def asked(call):
     return "passed"
 
 
-none = argparse.Namespace(task="", project="", name="", parent="", model="", edit=False, permissions="", continues="")
+none = argparse.Namespace(task="", project="", name="", parent="", model="", edit=False, permissions="", continues="", job="")
 print("ASKED" + json.dumps({name: asked(call) for name, call in (
     ("widen", lambda: require_widening("a wider launch", None, PROJECT)),
     ("launch", lambda: decide_launch(Arguments(), project=PROJECT)),

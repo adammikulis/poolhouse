@@ -11,8 +11,8 @@ from poolhouse import runtime, runtime_bridges, runtime_launchers
 def versions(tmp_path, monkeypatch):
     old = runtime.Runtime(tmp_path / "old", "a" * 40, "0", runtime.identity())
     new = runtime.Runtime(tmp_path / "new", "b" * 40, "0", runtime.identity())
-    old_entries = {"poolhouse-agent": "poolhouse.harness:main", "poolhouse-delegate": "poolhouse.delegate:main"}
-    new_entries = {"poolhouse-agent": "poolhouse.agent_tasks:main"}
+    old_entries = {"poolhouse-chat": "poolhouse.harness:main", "poolhouse-delegate": "poolhouse.delegate:main"}
+    new_entries = {"poolhouse-chat": "poolhouse.chat:main"}
     monkeypatch.setattr(runtime, "available", lambda: old)
     monkeypatch.setattr(runtime, "verify", lambda chosen: chosen)
     monkeypatch.setattr(runtime_launchers, "entrypoints", lambda chosen: old_entries if chosen == old else new_entries)
@@ -41,7 +41,7 @@ def test_install_removes_only_the_exact_retired_owned_launcher(versions):
     runtime_launchers.install(directory, new)
     assert not target.exists()
     assert (old.python.parent / target.name).read_bytes() == original
-    assert (directory / ("poolhouse-agent.exe" if os.name == "nt" else "poolhouse-agent")).is_file()
+    assert (directory / ("poolhouse-chat.exe" if os.name == "nt" else "poolhouse-chat")).is_file()
 
 
 def test_a_foreign_file_with_the_retired_command_name_is_preserved(versions):
@@ -110,7 +110,7 @@ def test_a_launcher_of_a_command_removed_long_ago_is_retired_whatever_template_w
     runtime_launchers.install(directory, new)
     assert not ancient.exists()
     assert not target.exists()
-    assert (directory / "poolhouse-agent").is_file()
+    assert (directory / "poolhouse-chat").is_file()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
@@ -135,7 +135,7 @@ def test_the_bridge_of_a_long_retired_command_is_planned_for_removal(versions, m
     bridge.write_bytes(runtime_bridges._body(ancient))
     bridge.chmod(0o700)
     monkeypatch.setattr(runtime_launchers, "directory", lambda: directory)
-    monkeypatch.setattr(runtime_bridges, "declared", lambda checkout, commit: {"poolhouse-agent": "poolhouse.agent_tasks:main"})
+    monkeypatch.setattr(runtime_bridges, "declared", lambda checkout, commit: {"poolhouse-chat": "poolhouse.chat:main"})
     monkeypatch.setattr(runtime, "directory", lambda: tmp_path / "deep" / "runtimes" / "x")
     monkeypatch.setattr(runtime_bridges.home, "account_roots", lambda: [tmp_path / "deep"])
     monkeypatch.setattr(runtime, "confine_tests", lambda path: None)
@@ -180,9 +180,9 @@ def test_a_file_whose_name_is_no_command_name_is_never_retired(versions, name):
 
 @pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
 def test_a_launcher_named_in_another_case_never_takes_the_declared_one_with_it(versions):
-    """On a case-insensitive folder `Poolhouse-Agent` is the file `poolhouse-agent`: retiring the one must not delete what install wrote."""
+    """On a case-insensitive folder `Poolhouse-Chat` is the file `poolhouse-chat`: retiring the one must not delete what install wrote."""
     directory, _target, old, new = versions
-    runtime.write_launcher(directory / "Poolhouse-Agent", "poolhouse.agent_tasks", "main", old, follow_selection=True)
+    runtime.write_launcher(directory / "Poolhouse-Chat", "poolhouse.chat", "main", old, follow_selection=True)
     runtime_launchers.install(directory, new)
-    assert (directory / "poolhouse-agent").is_file()
-    assert runtime_launchers.managed_target(directory / "poolhouse-agent") == "poolhouse.agent_tasks:main"
+    assert (directory / "poolhouse-chat").is_file()
+    assert runtime_launchers.managed_target(directory / "poolhouse-chat") == "poolhouse.chat:main"

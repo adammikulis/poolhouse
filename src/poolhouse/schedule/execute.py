@@ -128,7 +128,7 @@ def _own(module: str, *words: str) -> list[str]:
 
 
 def start_words(asked: dict[str, Any], model: str, label: str) -> list[str]:
-    """The words of ``poolhouse-agent`` that start the step's task on ``model``. Nothing wider than ``--edit`` is passed."""
+    """The words of ``poolhouse job`` that start the step's task on ``model``. Nothing wider than ``--edit`` is passed."""
     words = ["start", f"--task={asked['task']}", f"--model={model}", f"--name={label}"]
     words += [f"--project={asked['project']}"] if asked["project"] else []
     words += ["--edit"] if asked["edit"] else []
@@ -184,7 +184,7 @@ def _one_agent_task(run: Run, asked: dict[str, Any], model: str, label: str) -> 
 
 def agent_task(run: Run, step: dict[str, Any]) -> tuple[str, str]:
     """The step's task to an agent task on each of its models, one after the other, so the two never compute at once; what each came
-    to is in the log and in the step's result, to compare. `poolhouse-agent record NAME` has the rest."""
+    to is in the log and in the step's result, to compare. `poolhouse job record NAME` has the rest."""
     asked = step["agent-task"]
     who.agent_task_gates([step], run.job["by"].get("sessions") or [])
     outcomes = [_one_agent_task(run, asked, model, f"{asked['name']}-{run.job['id'][-4:]}-{step['n']}-{index}")
