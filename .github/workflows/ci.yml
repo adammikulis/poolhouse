@@ -82,7 +82,7 @@ jobs:
           # runner is given what Poolhouse's installation adds on a person's computer, so the sandbox tests run
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           python -m pip install --upgrade pip build
-          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
+          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           # the store, the Hub client and the page reader: 150 tests build a real store,
@@ -186,7 +186,7 @@ jobs:
       - name: install test dependencies
         run: |
           python -m pip install --upgrade pip build
-          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
+          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
@@ -276,7 +276,7 @@ jobs:
       - name: install test dependencies
         run: |
           python -m pip install --upgrade pip build
-          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
+          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
@@ -700,7 +700,7 @@ jobs:
       - name: install test dependencies
         run: |
           python -m pip install --upgrade pip build
-          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
+          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update,redteam]"
