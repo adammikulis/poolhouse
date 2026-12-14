@@ -247,8 +247,8 @@ def test_close_is_once_terminal_and_never_constructs_or_adopts(setup):
     assert setup.state['factory'] == 1
 
 
-def test_real_weak_origin_is_denied_before_metadata_factory(request):
-    app, cookie, _ = request.getfixturevalue('served')
+def test_real_weak_origin_is_denied_before_metadata_factory(served):  # noqa: F811
+    app, cookie, _ = served
     assert app.call('/ui/studio/sources', cookie=cookie)[0] == 200
     service = app.ui.studio_streams
     attempts = []
