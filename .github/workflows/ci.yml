@@ -210,7 +210,10 @@ jobs:
       - name: the compiler the Rust tests are built with
         id: rust
         run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      # Restored here and saved after the tests whether they passed or not (the cache action saves only for a job that passed, and no macOS shard
+      # had, so no shard ever found a cache and each built every Rust test target cold: shard 4 of the night ran its step out in that build).
+      - id: cargo-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ~/.cache/test-cargo
           key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/phone-governance-jni/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
@@ -241,6 +244,13 @@ jobs:
         env:
           MACOS_PYTEST: ${{ inputs.macos-pytest }}
           PYTHONUNBUFFERED: "1"
+
+      - name: keep the compiled Rust test targets
+        if: always() && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/test-cargo
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
