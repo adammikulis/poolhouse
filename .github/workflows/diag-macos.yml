@@ -12,10 +12,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
       - name: a standalone (non-framework) python and a venv from it
         run: |
-          python3 -m pip install uv
-          python3 -m uv python install 3.13 --install-dir "$RUNNER_TEMP/py"
+          python -m pip install uv
+          python -m uv python install 3.13 --install-dir "$RUNNER_TEMP/py"
           standalone=$(ls -d "$RUNNER_TEMP"/py/*/bin/python3.13 | head -1)
           "$standalone" -m venv "$RUNNER_TEMP/venv"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
