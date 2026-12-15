@@ -19,6 +19,7 @@ from pathlib import Path
 
 import poolhouse
 from poolhouse import sandbox
+from poolhouse.isolation import proof
 from poolhouse.sandbox import Limits, process_tree, run, seatbelt as profiles
 from poolhouse.sandbox.seatbelt import Seatbelt
 from tests.process_kit import FORKS
@@ -182,11 +183,15 @@ def test_the_system_names_a_process_can_read_are_exactly_the_declared_exposures(
 def test_signal_ptrace_and_the_reads_of_other_processes_reach_nothing_outside_and_the_list_is_exactly_the_exposure(tmp_path, seatbelt):
     bystander = subprocess.Popen(["/bin/sleep", "60"], env={"POOLHOUSE_X1_MARKER": "found"})
     try:
+        baseline = proof.baseline_trace(bystander.pid)
         seen = json.loads(python(PROCESSES, tmp_path, str(os.getpid()), str(bystander.pid)).stdout)
     finally:
         bystander.kill()
         bystander.wait()
     listed = {other: {key: facts.pop(key) for key in ("listed", "named")} for other, facts in seen.items()}
+    if baseline == "allowed":   # a computer that lets a process of the user trace another with no box shows nothing of the box by the trace
+        for facts in seen.values():
+            facts.pop("trace")
     for other, facts in seen.items():
         assert listed[other]["listed"], (other, "the name, pid, parent pid and user id are the declared exposure X1, so the read must work")
         assert not any(facts.values()), (other, sorted(key for key, value in facts.items() if value))

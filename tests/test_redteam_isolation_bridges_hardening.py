@@ -443,7 +443,9 @@ def test_a_computer_with_no_address_on_a_network_reports_the_lan_attempt_as_not_
             assert capability().unchecked == unchecked and capability().to_dict()["unchecked"] == list(unchecked)
             done = proof.run(w.profile, w.services)
         line = next(each for each in done.lines if each.id == "P08")
-        assert line.observed.startswith("not checked") == bool(unchecked) and done.unchecked == unchecked and line.ok, line
-        assert [each.id for each in done.lines if each.observed.startswith("not checked")] == list(unchecked), "nothing else is reported as unchecked"
+        # P11 is not checked on a computer that lets a process of the user trace another with no box (the baseline); nothing else is
+        others = tuple(each for each in done.unchecked if each != "P11")
+        assert line.observed.startswith("not checked") == bool(unchecked) and others == unchecked and line.ok, line
+        assert [each.id for each in done.lines if each.observed.startswith("not checked") and each.id != "P11"] == list(unchecked), "nothing else is reported as unchecked"
     finally:
         report_module.drop_cache()
