@@ -84,7 +84,7 @@ the public API, documents, identifiers or file names. The allowlist names every 
 | revoke, in text a person reads | remove (a member), or "revoke" only for a key, token or grant |
 | node, where a device is meant | device |
 | activate, activation, activating, activated, for moving the installed build or runtime to a newer one (an "activation owner", "activation steps", "Activating a fix") | update, updating, updated, update owner |
-| card, cards (the board's work item, and the `cards_*` modules) | job (a job posted to the board); a card's backlog file is a job file in `docs/jobs/*.toml` |
+| card, cards (the board's work item, and the `cards_*` modules) | job (a job posted to the board); a card's backlog file is a job file in `docs/jobs/*.toml`, and the modules are `backlog_*`. The graphics card, a model's card, the approval card, a card of a page and a payment card keep the word |
 | task, tasks, where a unit of work is meant (the board's `tasks.*` entries: create, claim, heartbeat, checkpoint, submit) | job; the operations are `jobs.submit`, `claim`, `heartbeat`, `checkpoint`, `finish` |
 | delegate, delegates (an agent that runs work for a lead) | job of kind `agent`, or the lead that started it; the signed acts `delegate` and `delegate_end` keep their name |
 | agent task, `poolhouse-agent` | job of kind `agent`; `poolhouse job` |

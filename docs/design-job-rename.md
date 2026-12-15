@@ -1,7 +1,8 @@
 # The one-job rename
 
-Status: planned. Step J0 (this document, the glossary rows and the gates) is the only step that has landed; every other step is
-a pull request still to come. `docs/glossary.md` holds the target vocabulary and says which names the code still uses.
+Status: in progress. Step J0 (this document, the glossary rows and the gates) has landed, and J1 to J5 are on `integration/jobs`; J6
+(the backlog's `cards_*` modules and `docs/cards/*.toml` become `backlog_*` and `docs/jobs/*.toml`, a ready job is posted to the board and the
+`card` rule has landed) is in pull requests; every other step is still to come. `docs/glossary.md` holds the target vocabulary and says which names the code still uses.
 
 ## Owner decisions
 
@@ -106,5 +107,7 @@ for it.
 
 ## Open points for the owner
 
-- The old boards (above): confirm that re-founding is accepted, or say which entries must stay readable.
-- `card` and `task` are ordinary English too, so J0 counts `card` only in the files of the board's cards and `task` only by the names of the board's work-request domain (its operations, `domain_tasks`, the `task_*` workspace modules, the board's tasks module and views). J6 widens the `card` rule to every file and J9 widens `task` to every use that means a unit of work, each allowlisting the ordinary uses it finds before it sets `landed = true`.
+- Decided by the owner on 2026-12-14, no longer open: the install founds a new pool and converts nothing. All old state is cleared; no step
+  writes a reader, a converter or a compatibility path for old boards, cards, delegate folders or ledgers. Old entries are not read, and J10's
+  reset removes them.
+- `card` and `task` are ordinary English too, so J0 counts `card` only in the files of the board's cards and `task` only by the names of the board's work-request domain (its operations, `domain_tasks`, the `task_*` workspace modules, the board's tasks module and views). J6 widened the `card` rule to every file (the files where `card` means a graphics card, a model's card, an approval card, a card of a page or a payment card are named in `contracts/glossary-allowlist.toml`, each with its meaning) and J9 widens `task` to every use that means a unit of work, each allowlisting the ordinary uses it finds before it sets `landed = true`.

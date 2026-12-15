@@ -84,7 +84,7 @@ def test_an_ordinary_word_that_only_contains_one_is_not_counted(tmp_path: Path, 
 def test_the_parts_of_an_identifier_are_found_and_counted_once_each(tmp_path: Path) -> None:
     root = tree(tmp_path)
     plant(root, "src/poolhouse/cards_x.py", "def cards_land(ProjectCard, delegates_of): pass")
-    assert sorted(d.split(" ")[0] for d in found(root) if d.endswith("(card)") or d.endswith("(delegate)")) == [
+    assert sorted(f.detail.split(" ")[0] for f in glossary_words.find(root) if f.detail.endswith(("(card)", "(delegate)"))) == [
         "ProjectCard", "cards_land", "delegates_of"]
 
 
@@ -117,11 +117,11 @@ def test_an_allowlisted_place_is_not_counted_and_its_neighbour_is(tmp_path: Path
     root = tree(tmp_path)
     plant(root, "app/poolhouse-node/src/gov/x.rs", "the signed act delegate")
     plant(root, "src/poolhouse/cards_run.py", "the delegate of a card")
-    assert sorted(found(root)) == ["card (card)", "delegate (delegate)"]
+    assert sorted(f.detail for f in glossary_words.find(root)) == ["card (card)", "delegate (delegate)"]
     path = root / "contracts" / FILES[1]
     path.write_text(path.read_text() + '\n[[retired_allow]]\npath = "src/poolhouse/cards_run.py"\n'
                     'names = ["card", "delegate"]\nreason = "a test of the allowance"\n')
-    assert found(root) == []
+    assert glossary_words.find(root) == []
 
 
 def test_an_excluded_file_is_outside_the_count(tmp_path: Path) -> None:
@@ -132,13 +132,27 @@ def test_an_excluded_file_is_outside_the_count(tmp_path: Path) -> None:
 
 def test_a_rule_that_has_landed_fails_the_vocabulary_check_and_leaves_the_count(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    plant(root, "src/poolhouse/cards_x.py", "the card")
-    assert found(root) == ["card (card)"] and glossary_words.find(root) == []
+    plant(root, "src/poolhouse/workspace/x.py", "the board calls tasks.claim")
+    assert found(root) == ["tasks.claim (task)"] and glossary_words.find(root) == []
     path = root / "contracts" / FILES[0]
-    path.write_text(path.read_text().replace('name = "card"\nwords = ["card", "cards"]',
-                                             'name = "card"\nlanded = true\nwords = ["card", "cards"]'))
+    path.write_text(path.read_text().replace('name = "task"\npattern =', 'name = "task"\nlanded = true\npattern ='))
     assert found(root) == []
-    assert [f.detail for f in glossary_words.find(root)] == ["card (card)"]
+    assert [f.detail for f in glossary_words.find(root)] == ["tasks.claim (task)"]
+
+
+def test_the_card_rule_has_landed_for_every_file_and_the_other_senses_are_named_in_the_allowlist(tmp_path: Path) -> None:
+    """J6: a job-meaning `card` anywhere is refused by `glossary-words`; the graphics card, a model's card, the approval card, a card of a
+    page and a payment card stay where the allowlist names them."""
+    assert "card" in LANDED
+    root = tree(tmp_path)
+    plant(root, "src/poolhouse/anywhere/new.py", "the card of the backlog")
+    plant(root, "docs/anywhere.md", "a backlog card")
+    assert [f.detail for f in glossary_words.find(root)] == ["card (card)", "card (card)"]
+    for where, text in (("src/poolhouse/serve/plan.py", "a larger card"), ("src/poolhouse/hub/cards.py", "a model card"),
+                        ("app/native-approval/Card.swift", "the approval card"), ("src/poolhouse/fleet/web/components/x.html", '<div class="card">'),
+                        ("src/poolhouse/redact/audit.py", "CREDIT_CARD")):
+        plant(root, where, text)
+    assert [f.path for f in glossary_words.find(root)] == ["docs/anywhere.md", "src/poolhouse/anywhere/new.py"]
 
 
 @pytest.mark.parametrize("change", [
