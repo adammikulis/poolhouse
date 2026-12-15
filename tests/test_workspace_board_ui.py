@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
+from launch_support import board_requests_over, short_board_waits
 
 from poolhouse import node_launch
 from poolhouse.board import person
@@ -35,10 +36,12 @@ class Port(int):
 def served(team):
     server = boardroute.serve(lambda: person.session(Path.cwd(), team.client))
     server.start()
+    short_board_waits()
     port = Port(server.port)
     port.session = server.session
     yield port
     server.stop()
+    board_requests_over()
 
 
 def test_the_page_is_served_with_a_policy_that_forbids_eval_and_other_origins(team, served):

@@ -41,6 +41,13 @@ def test_objects_of_the_standard_library_that_this_nm_cannot_read_are_tolerated(
     assert b"_ph_authority_channel_connect" in check(tmp_path)
 
 
+def test_a_member_with_no_symbols_is_said_and_is_no_error(tmp_path, monkeypatch):
+    stand_in_nm(tmp_path, monkeypatch, f"/build/debug/{ARCHIVE}:compiler_builtins-7d3c.compiler_builtins.f792-cgu.247.rcgu.o: no symbols\n"
+                + refusal("std-3bb7.std.fc2d-cgu.0.rcgu.o"), 1)
+
+    assert b"_ph_authority_channel_connect" in check(tmp_path)
+
+
 @pytest.mark.parametrize("member", ["poolhouse_authority-1a2b.poolhouse_authority.3c4d-cgu.0.rcgu.o", "channel_probe-5e6f.channel_probe.7a8b-cgu.0.rcgu.o"])
 def test_an_object_of_poolhouse_s_own_crates_that_cannot_be_read_fails_the_check(tmp_path, monkeypatch, member):
     stand_in_nm(tmp_path, monkeypatch, refusal("std-3bb7.std.fc2d-cgu.0.rcgu.o") + refusal(member), 1)

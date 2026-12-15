@@ -61,7 +61,7 @@ def production_symbols(archive, environment, destination):
         checked = subprocess.run([NM, "-g", str(archive)], stdout=symbols, stderr=subprocess.PIPE, env=environment, timeout=60)
     errors = checked.stderr.decode(errors="replace")
     if checked.returncode != 0:
-        unreadable = [line for line in errors.splitlines() if line.strip()]
+        unreadable = [line for line in errors.splitlines() if line.strip() and not line.endswith(": no symbols")]   # a member with none is said, not an error
         opening = f"{Path(archive).name}("
         theirs = [line for line in unreadable if "Unknown attribute kind" in line and opening in line
                   and not line.split(opening, 1)[1].startswith(OURS)]
