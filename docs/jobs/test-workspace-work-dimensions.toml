@@ -1,6 +1,7 @@
 title = "tests/test_workspace_work_dimensions.py tests the actor and model-runtime views"
+kind = "agent"
 row = "The local model's jobs never run dry"
-task = """
+prompt = """
 Problem. src/poolhouse/workspace/work_dimensions.py (53 lines) derives two views of the same reviewed outcomes: `views` (line 37) groups them per
 agent and per exact model, runtime and artifact (the group id is a fingerprint of the provenance fields, made in the board package), pages each group's
 evidence by `offset` (20 at a time) and says how many are held back. workspace/work_reputation.py calls it (line 65), and no test names the module

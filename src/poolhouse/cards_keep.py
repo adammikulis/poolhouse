@@ -159,7 +159,7 @@ def notices(listing: dict[str, Any], needs: list[str]) -> dict[str, str]:
     left = [row["id"] for row in listing.get("cards", []) if row.get("state") in ("ready", "waiting", "running", "unreleased")]
     if len(left) <= LOW and not listing.get("held"):
         told[f"low {','.join(sorted(left))}"] = (f"the card queue is low: {len(left)} card(s) left to run ({', '.join(left) or 'none'}). Write the "
-                                                 "next cards from HANDOFF.md (docs/cards/README.md); landed by a reviewed pull request, they run "
+                                                 "next cards from HANDOFF.md (docs/jobs/README.md); landed by a reviewed pull request, they run "
                                                  "without another release")
     return told
 

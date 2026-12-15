@@ -1,6 +1,7 @@
 title = "Waiting for another process's OpenCode fetch is not ended by a fixed time"
+kind = "agent"
 row = "An agent is cut off only for want of progress"
-task = """
+prompt = """
 Problem. `ensure` in src/poolhouse/opencode_install.py (line 119) waits for `fetch.lock` with `only_one(..., wait=True, timeout=WAIT_S)`, and
 `WAIT_S = 1800.0` is at line 64. After 30 minutes an agent that needs OpenCode fails with "still held" while another process is still downloading it.
 `only_one` (src/poolhouse/lock.py line 158) waits as long as it takes when `timeout` is 0 (its default), and a lock whose holder has ended is freed

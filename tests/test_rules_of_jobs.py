@@ -1,4 +1,4 @@
-"""The rules the written jobs (docs/cards/*.toml) hand the local model, held as tests that pass on the tree as it is and must go on passing.
+"""The rules the written jobs (docs/jobs/*.toml) hand the local model, held as tests that pass on the tree as it is and must go on passing.
 
 A job's `check` runs the rule tests of its job beside the tests the model writes for the outcome, so a rule the task states that the model breaks
 fails the check; that its own tests pass is not enough. A pin here (a digest of what a function makes today) is changed on purpose, in the change

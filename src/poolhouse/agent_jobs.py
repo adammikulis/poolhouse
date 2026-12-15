@@ -641,7 +641,7 @@ def _followed(rec: store.AgentJob, lead: bool, made: dict, seen: str, gone: set[
         say(told)
 
 
-@COMMANDS.command("cards", help="the session cards of the project's backlog and the runner that works them (docs/cards/README.md)",
+@COMMANDS.command("cards", help="the session cards of the project's backlog and the runner that works them (docs/jobs/README.md)",
                   options=cards_cli.OPTIONS)
 def cards(args: argparse.Namespace) -> int:
     """List, check, split, release, hold and run the cards (`poolhouse.cards_cli`)."""

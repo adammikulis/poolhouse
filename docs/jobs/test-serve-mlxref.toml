@@ -1,6 +1,7 @@
 title = "tests/test_serve_mlxref.py tests how a model reference is told to be MLX weights"
+kind = "agent"
 row = "The local model's jobs never run dry"
-task = """
+prompt = """
 Problem. src/poolhouse/serve/mlxref.py (21 lines) holds `is_mlx` (line 15) and `PREFIX = "mlx:"`: a reference names MLX weights when it starts with
 `mlx:` or is a directory (after `~` is expanded by `poolhouse.home.expand`) that holds a `config.json`. The cache-type rules ask it so as not to
 import the MLX backend, and no test names the module (`git grep -w mlxref tests` and `git grep -w is_mlx tests` find nothing).

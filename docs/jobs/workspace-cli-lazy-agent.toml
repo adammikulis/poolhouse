@@ -1,6 +1,7 @@
 title = "A workspace command loads the local agent code only when it runs it"
+kind = "agent"
 row = "A workspace command a hook runs"
-task = """
+prompt = """
 Problem. src/poolhouse/workspace/cli.py imports `localcli` (the `agent` command, line 29; used at lines 99 and 101) and `localroute`
 (`board-serve`) at the top, so every `poolhouse-workspace` command, hooks included, loads about 165 modules it does not use. Today, in a fresh
 process, after `import poolhouse.workspace.cli` both `poolhouse.workspace.localcli` and `poolhouse.workspace.localroute` are in `sys.modules`.

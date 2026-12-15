@@ -392,7 +392,7 @@ say = "job (a job posted to the board); a card's backlog file is a job file in `
 step = "J6"
 paths = ["src/poolhouse/cards*.py", "src/poolhouse/agent_job*.py", "src/poolhouse/fleet/agent_job_routes.py", "src/poolhouse/cli/reference.py",
          "src/poolhouse/cli/daemon.py", "src/poolhouse/fleet/daemon.py", "tests/test_cards*.py", "tests/cards_kit.py", "tests/test_agent_job*.py",
-         "tests/test_redteam_cards.py", "tests/test_daemon_composition.py", "tests/test_layers.py", "docs/cards/*", "docs/design-pool-cards.md",
+         "tests/test_redteam_cards.py", "tests/test_daemon_composition.py", "tests/test_layers.py", "docs/jobs/*", "docs/design-pool-jobs.md",
          "docs/commands.md", "docs/harnesses.md", "docs/landing.md", "docs/redteam/coverage-map.toml", "scripts/lead-review"]
 
 # `task` is ordinary English everywhere, so J0 counts only the names of the board's work-request domain: its operations (`tasks.create`,

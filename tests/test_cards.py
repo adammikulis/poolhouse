@@ -54,7 +54,7 @@ def test_no_job_of_this_repository_writes_what_judges_it_or_verifies_the_runtime
     ({"write": '["pyproject.toml"]', "creates": '["pyproject.toml"]'}, "not for the local model"),
     ({"write": '["src/poolhouse/runtime_store.py"]', "creates": '["src/poolhouse/runtime_store.py"]'}, "not for the local model"),
     ({"write": '["src/poolhouse/cards_run.py"]', "creates": '["src/poolhouse/cards_run.py"]'}, "not for the local model"),
-    ({"write": '["junk.txt"]', "creates": '["docs/cards/other-card.toml"]'}, "not for the local model"),
+    ({"write": '["junk.txt"]', "creates": '["docs/jobs/other-card.toml"]'}, "not for the local model"),
     ({"write": '["missing.py"]'}, "does not exist"),
     ({"check": "test ! -e gone.txt"}, "already holds"),
     ({"check": "pytest tests/test_x.py"}, "a check is"),
@@ -108,7 +108,7 @@ def test_a_brief_says_how_to_reach_the_lead_quotes_the_rules_as_they_are_now_and
     said = cards.brief(root, found, "lead-main", ["wrong: the file was kept"])
     for part in ("Your lead is lead-main", "lead_ask(question)", "lead_note(text)", "lead_remember(fact)", "test ! -e junk.txt",
                  "- **Fail first.** (as this project says it).", "fail-first: <test id>", "pull request work\nare lead-main's",
-                 "wrong: the file was kept", "delete docs/cards/junk-card.toml", "docs/cards/next-card.toml",
+                 "wrong: the file was kept", "delete docs/jobs/junk-card.toml", "docs/jobs/next-card.toml",
                  "delete the row of HANDOFF.md that begins \"Make the junk go away\""):
         assert part in said, part
     (root / "AGENTS.md").write_text("- Another rule altogether.\n", encoding="utf-8")

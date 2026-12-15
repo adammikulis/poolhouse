@@ -1,6 +1,7 @@
 title = "serve/chat_template.py and backend/determinism.py catch the exceptions they mean"
+kind = "agent"
 row = "The local model's jobs never run dry"
-task = """
+prompt = """
 Problem. The `broad-excepts` gate (budgets.json: 147) counts `except Exception`. Four of them can name what the call raises, and keep what the code does today:
 - src/poolhouse/serve/chat_template.py:29 (`template_of`): `read_gguf_header(Path(model)).get("tokenizer.chat_template") or ""`, else `return ""`.
 - src/poolhouse/serve/chat_template.py:70 (`trained_context`): `layout(Path(model))` (poolhouse.serve.layout) and `int(getattr(..., "context_length", 0) or 0)`, else `return 0`.

@@ -1,6 +1,7 @@
 title = "Split fleet/work.py run into a small class of steps"
+kind = "agent"
 row = "The local model's jobs never run dry"
-task = """
+prompt = """
 Problem. `run` in src/poolhouse/fleet/work.py (line 66 to the end, 212) has 118 statements, over the 80 the `long-functions` gate allows. It is one
 function around shared state (`results`, `pending`, `strikes`, `cooldown`, `lock`, `stop`, `live`, `admits`, `emit`) with three closures inside it:
 `take` (line 90: the next unit a machine may run), `_admitting` (line 101) and `worker` (line 105 to 170: one thread per member slot, which runs a

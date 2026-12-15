@@ -2,17 +2,21 @@
 
 A card is one session of one row of [HANDOFF.md](../../HANDOFF.md), written for the local model (Qwen4-35B-A3B, served as UD-Q6_K_XL with its whole 1,048,576-token window, multi-token head two ahead and q8_0 KV
 cache, by `poolhouse.cards_keep.JOB_SERVE`; run by `poolhouse job`). A card is also called a job. Its `check` machine-checks every explicit rule of its
-`task` (rule tests in tests/test_rules_of_jobs.py that pass on the tree as it is, and the tests the model writes first for the outcome): a model's
+`prompt` (rule tests in tests/test_rules_of_jobs.py that pass on the tree as it is, and the tests the model writes first for the outcome): a model's
 own tests passing is not enough.
 HANDOFF.md stays the only backlog: a card has no priority and no state of its own. Its place is its row's (tier, row, `step`), and the change that
 lands it deletes it. Where each run stands is kept under Poolhouse's state, and the app shows it under Agent jobs. How one queue feeds every member
-of the pool, with one claim for each card: [design-pool-cards.md](../design-pool-cards.md).
+of the pool, with one claim for each card: [design-pool-jobs.md](../design-pool-jobs.md).
 
-## A card file, `docs/cards/ID.toml`
+## A card file, `docs/jobs/ID.toml`
+
+A card file is a job file, in the one format every job written in a repository shares (`poolhouse.jobfile`): `kind`, `title` and `check`
+come first, and the kind says the rest. A card is a job of kind `agent`.
 
 | Field | Holds |
 |---|---|
-| `title`, `task` | What is to be done |
+| `kind` | `agent`, the only kind this runner works |
+| `title`, `prompt` | What is to be done |
 | `row` | The first words of its HANDOFF.md row |
 | `read` | Files to read, or `path:first-last` lines of one |
 | `write` | Files it may change. Work that changes anything else, beside the edits that land the card, is sent back |
@@ -55,7 +59,7 @@ poolhouse job cards wait                       # optional: returns when a card n
 poolhouse job cards split ID | retry ID | hold --why TEXT
 ```
 
-The runner is held until a lead releases it, and again when `docs/cards/hold.txt` states a new reason. A release records each job as it stands. A
+The runner is held until a lead releases it, and again when `docs/jobs/hold.txt` states a new reason. A release records each job as it stands. A
 job added or changed since runs once its file, as it stands, is on the development branch on origin: it got there by a pull request a lead reviewed.
 Any other change is `unreleased` and waits for the next release. The runner works on any computer, and nothing of a job's run or its check is sandboxed or fenced.
 
@@ -109,7 +113,7 @@ A job's run is never started over from the base once it has changed something. W
 runner giving the model up to someone else, a restart of the computer), what it changed is committed on its branch `agent/NAME` and pushed to origin,
 and its worktree is kept until the work has landed. The job's next run (a retry, a lower grade, the runner's re-pick) is started with
 `start --continue NAME`: on that branch and in that worktree, told what the run before changed, what its last test run said and why it ended.
-`cards hold`, or a new reason in `docs/cards/hold.txt`, stops every landing until the next release. A grade given once the pull request has merged is
+`cards hold`, or a new reason in `docs/jobs/hold.txt`, stops every landing until the next release. A grade given once the pull request has merged is
 recorded and withdraws nothing.
 
 ## What still needs a lead

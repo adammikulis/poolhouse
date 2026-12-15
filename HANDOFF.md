@@ -4,7 +4,7 @@ The backlog, highest priority first. Take work from the numbered tiers top down;
 
 A branch named below without a pull request is on GitHub and unmerged, except one called local. Every item needs an accepting review of its exact commit before it lands; security items also need an attack pass.
 
-A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse job cards`; a card has no place or state of its own.
+A row's sessions for the local model are cards in [docs/jobs](docs/jobs/README.md), worked by `poolhouse job cards`; a card has no place or state of its own.
 
 ## 0. 0.3.0: core flows proven (active)
 
@@ -26,7 +26,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | Talk to the local model from the phone | Check app chat from the phone against a pool device's model | `src/poolhouse/fleet/chat_routes.py` |
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
 | Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
-| The local model's jobs never run dry | Mechanical jobs (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/cards/` |
+| The local model's jobs never run dry | Mechanical jobs (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/jobs/` |
 
 | Release step, after the flows | Next | Where |
 |---|---|---|
