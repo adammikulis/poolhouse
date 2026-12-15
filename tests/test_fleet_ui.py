@@ -18,7 +18,7 @@ import urllib.error
 from pathlib import Path
 
 import pytest
-from launch_support import arm, disarm
+from launch_support import arm, board_requests_over, disarm, short_board_waits
 
 from poolhouse.api import pool as pool_actions
 from poolhouse.fleet import tls
@@ -29,7 +29,6 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.session import Sessions, Throttle, parse_cookie
 from poolhouse.fleet.ui import UI, asset_bytes
 from poolhouse.http import Server
-from poolhouse.workspace import boardroute
 from tests.remote_client_support import REMOTE_ADDRESS, RemoteClientServer
 
 
@@ -71,14 +70,8 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-LONGEST_WAIT = boardroute.WAIT_MAX_S
-
-
 class Serving:
     """A daemon with local and simulated-remote loopback listeners."""
-
-    open = 0
-    """How many of them are up: the board's long poll is shortened while any is."""
 
     def __init__(self, tmp_path, name="studio", setup_token="", schedule=None, secure=True,  # noqa: PLR0913 - one daemon's options
                  pool=None, service_identity=None):
@@ -100,8 +93,7 @@ class Serving:
         self.ui.report = lambda: {"cpus": 8, "accelerator": False}
         self.rows = arm(self)
         self.closed = False
-        Serving.open += 1
-        boardroute.WAIT_MAX_S = 1   # a page's long poll of the board ends within this, so that it is over soon after its daemon is (`close`)
+        short_board_waits()
         identity = tls.identity(tmp_path / "tls", name) if secure else None
         context = tls.server_context(identity) if identity else None
         self.httpd = LimitedServer(
@@ -165,13 +157,7 @@ class Serving:
         if self.lan_httpd:
             self.lan_httpd.shutdown()
             self.lan_httpd.server_close()
-        Serving.open -= 1
-        # A request a page was still waiting on (the board's long poll) is answered by a thread that outlives the listener, and when it asks the
-        # board after the node was stopped it starts the node again: a supervisor nothing owns. The requests are over before this returns.
-        for handler in [each for each in threading.enumerate() if each.name.endswith("(process_request_thread)")]:
-            handler.join(timeout=boardroute.WAIT_MAX_S + 5)
-        if not Serving.open:
-            boardroute.WAIT_MAX_S = LONGEST_WAIT
+        board_requests_over()
 
 
 @pytest.fixture

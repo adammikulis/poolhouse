@@ -3,15 +3,40 @@
 from __future__ import annotations
 
 import contextlib
+import threading
 import urllib.parse
 from collections.abc import Iterator
 
 from poolhouse.fleet.launch_secret import HEADER, LaunchSecret
+from poolhouse.workspace import boardroute
 
 ARMED: dict[int, object] = {}
 """Test daemons by port, for the pages that open them."""
 
 _hand_typed = False
+
+LONGEST_WAIT = boardroute.WAIT_MAX_S
+"""How long the board's long poll lasts when no daemon of a test is up."""
+SHORT_WAIT = 1
+_serving = 0
+
+
+def short_board_waits() -> None:
+    """A daemon of a test is up: the page's long poll of the board ends within a second, so it is over soon after the daemon is (`board_requests_over`)."""
+    global _serving
+    _serving += 1
+    boardroute.WAIT_MAX_S = SHORT_WAIT
+
+
+def board_requests_over() -> None:
+    """A daemon of a test was closed: wait for its request threads. One the page was still waiting on is answered after the listener is gone, and
+    when it asks the board after the node was stopped, the client starts the node again: a supervisor nothing stops."""
+    global _serving
+    _serving -= 1
+    for handler in [each for each in threading.enumerate() if each.name.endswith("(process_request_thread)")]:
+        handler.join(timeout=LONGEST_WAIT)
+    if not _serving:
+        boardroute.WAIT_MAX_S = LONGEST_WAIT
 
 
 def arm(served) -> list[dict]:
