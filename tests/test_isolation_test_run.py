@@ -532,6 +532,10 @@ def tried(path):
         return "absent"
 own = os.path.join(os.environ["TMPDIR"], "own")
 mine = socket.socket(socket.AF_UNIX); mine.bind(own); mine.listen()
+import tempfile
+named = os.path.join(tempfile.mkdtemp(prefix="ml", dir="/private/tmp"), "n")   # a test's node serves in a name of the shared folder
+tagged = socket.socket(socket.AF_UNIX); tagged.bind(named); tagged.listen()
+print("tagged", tried(named))
 print("canary", tried("{there / "s"}"))
 print("resolver", tried("/private/var/run/mDNSResponder"))
 print("own", tried(own))
@@ -545,7 +549,7 @@ EOF
         runs.stop()
         server.close()
         shutil.rmtree(there)
-    assert said == {"canary": "refused", "resolver": "refused", "own": "done", "localhost": "True"}, said
+    assert said == {"tagged": "done", "canary": "refused", "resolver": "refused", "own": "done", "localhost": "True"}, said
 
 
 def test_the_sweep_removes_only_the_tags_the_launcher_kept_never_one_a_folder_name_gives():

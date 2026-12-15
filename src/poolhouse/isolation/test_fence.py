@@ -320,8 +320,11 @@ def _unwritten(fence: Fence, writes: Iterable[str] = ()) -> str:
 
 def _sockets(fence: Fence, writes: Iterable[str] = ()) -> str:
     """The rule that refuses a connection to a Unix socket anywhere but in the folders the run writes (`_written`): an SSH agent's, Docker's,
-    the name resolver's and every other service of the account or the system are not reached."""
-    own = " ".join(f'(require-not (remote unix-socket (path-regex #"^{re.escape(each)}(/|$)")))' for each in _written(fence, writes))
+    the name resolver's and every other service of the account or the system are not reached. The names the run makes in the shared
+    temporary folders (`_own_names`) are its own folders too: a test's node serves on a socket in one of them."""
+    places = [f"^{re.escape(each)}(/|$)" for each in _written(fence, writes)]
+    places += [f"^{re.escape(each)}/[^/]*{fence.tag}[^/]*(/|$)" for each in _tagged_folders()]
+    own = " ".join(f'(require-not (remote unix-socket (path-regex #"{each}")))' for each in places)
     return f"(deny network-outbound (require-all (remote unix-socket) {own}))"
 
 
