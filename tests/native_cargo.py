@@ -46,6 +46,30 @@ def communicate(process, deadline):
         raise
 
 
+NM = "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/nm"
+OURS = ("channel_probe", "listener_probe", "poolhouse_authority", "poolhouse_manifest")
+"""The first words of an archive member of Poolhouse's own crates and of the probe built to link them."""
+
+
+def production_symbols(archive, environment, destination):
+    """The exported symbols of ``archive`` written to ``destination`` (a path), the size of that file checked, and what it holds returned.
+
+    The Xcode `nm` cannot read an object a newer Rust compiler wrote (its LLVM is older: 'Unknown attribute kind'), and it says so for each
+    member of the standard library, which holds none of ours. Those members are the only errors it may report: an error about a member of
+    Poolhouse's own crates, or of any other kind, fails here as before."""
+    with destination.open("wb") as symbols:
+        checked = subprocess.run([NM, "-g", str(archive)], stdout=symbols, stderr=subprocess.PIPE, env=environment, timeout=60)
+    errors = checked.stderr.decode(errors="replace")
+    if checked.returncode != 0:
+        unreadable = [line for line in errors.splitlines() if line.strip()]
+        opening = f"{Path(archive).name}("
+        theirs = [line for line in unreadable if "Unknown attribute kind" in line and opening in line
+                  and not line.split(opening, 1)[1].startswith(OURS)]
+        assert unreadable and len(theirs) == len(unreadable), errors
+    assert destination.stat().st_size <= 32 * 1024 * 1024
+    return destination.read_bytes()
+
+
 class NodeUnits:
     def __init__(self, work, temporary, app=ROOT / "app"):
         self.work = work
