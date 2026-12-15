@@ -7,7 +7,7 @@ permissions:
 jobs:
   diag:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -15,41 +15,5 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
-      - name: a conda-forge python (a plain prefix build, no framework)
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/mf.sh" https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-MacOSX-arm64.sh
-          bash "$RUNNER_TEMP/mf.sh" -b -p "$RUNNER_TEMP/mf"
-          "$RUNNER_TEMP/mf/bin/conda" create -y -p "$RUNNER_TEMP/cenv" python=3.13
-          echo "$RUNNER_TEMP/cenv/bin" >> "$GITHUB_PATH"
-          echo "PIP_BREAK_SYSTEM_PACKAGES=1" >> "$GITHUB_ENV"
-      - name: install
-        run: |
-          python -m pip install --upgrade pip build
-          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
-          python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
-          python scripts/diag_name.py
-          ls -l "$(python -c 'import os, sys; print(os.path.realpath(sys.executable))')"
-      - name: node, crates, browser
-        run: |
-          python -m playwright install chromium
-          binary=$(python scripts/testnode.py build)
-          echo "DEV_TEST_NODE_BINARY=$binary" >> "$GITHUB_ENV"
-          cargo fetch --locked --manifest-path app/Cargo.toml
-      - name: leaking browser tests, with where each leaked supervisor was started
-        continue-on-error: true
-        run: |
-          python -m pytest tests/test_board_focus_browser.py tests/test_ci_watch.py --slow --tb=line -p no:cacheprovider 2>&1 | tail -12
-          cat /tmp/diag_leak.txt | head -120
-      - name: native tests
-        continue-on-error: true
-        run: python -m pytest tests/test_native_nm_symbols.py tests/test_authority_channel.py tests/test_authority_listener.py tests/test_native_service_bridge.py tests/test_native_approval_window.py tests/test_macos_child.py --slow --tb=short -rfE -p no:cacheprovider 2>&1 | grep -E '^(FAILED|ERROR)|^E  |error:|passed|failed' | cut -c1-600 | head -60
-      - name: where the libc rlib is
-        continue-on-error: true
-        run: |
-          ls -d ~/.cache/test-cargo/targets/*/debug/deps/liblibc-* 2>&1 | head; echo "DEV_TEST_NODE_BINARY=$DEV_TEST_NODE_BINARY"; ls ~/.cache/test-cargo/targets | head
-      - name: the tests the framework python broke
-        continue-on-error: true
-        run: python -m pytest tests/test_runtime_identity.py tests/test_machine_guard.py tests/test_managed_alignment.py tests/test_dependency_proof.py tests/test_sandbox_kit_lock.py --slow --tb=short -p no:cacheprovider 2>&1 | tail -60
-      - name: the fstat test, native traceback
-        continue-on-error: true
-        run: python -m pytest tests/test_sandbox_kit_lock.py -k descriptor_validation --tb=native -p no:cacheprovider 2>&1 | tail -50
+      - name: ptrace resume
+        run: python scripts/diag_resume.py 2>&1
