@@ -10,8 +10,8 @@ from poolhouse.fleet import studio_epoch
 
 
 @pytest.fixture
-def configured(request, tmp_path):
-    app, cookie, session = request.getfixturevalue('served')
+def configured(served, tmp_path):  # noqa: F811
+    app, cookie, session = served
     app.call('/ui/studio/sources', cookie=cookie)
     server, thread, _ = _serve(tmp_path, app.ui, 'unused')
     app.ui.studio_endpoint = lambda: f'https://127.0.0.1:{server.server_port}'
@@ -110,8 +110,8 @@ def test_current_epoch_and_tls_identity_control_availability(configured):
     assert send(app, cookie, source, sub)[0] == 403
 
 
-def test_registration_no_tls_never_persists_source(request):
-    app, cookie, _ = request.getfixturevalue('served')
+def test_registration_no_tls_never_persists_source(served):  # noqa: F811
+    app, cookie, _ = served
     app.call('/ui/studio/sources', cookie=cookie)
     status, body, _ = app.call('/ui/studio/sources', method='POST', cookie=cookie,
         body={'kind': 'webhook', 'provider': 'local-synthetic', 'label': 'secure listener unavailable', 'idempotency_key': 'source'})
