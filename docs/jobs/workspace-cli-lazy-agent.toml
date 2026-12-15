@@ -28,7 +28,7 @@ project's src: after `import poolhouse.workspace.cli`, neither `poolhouse.worksp
 `__all__`, not an attribute (`test_options_live_in_localoptions_only`). Agent tests start the node and run here too: run the check below.
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
-HANDOFF.md stays until its last card lands. Landing deletes this job's file; add that deletion to your commit.
+HANDOFF.md stays until its last job lands. Landing deletes this job's file; add that deletion to your commit.
 """
 read = ["src/poolhouse/lazy.py", "src/poolhouse/workspace/cli.py:20-110"]
 write = ["src/poolhouse/workspace/cli.py", "src/poolhouse/workspace/localcli.py", "src/poolhouse/workspace/localoptions.py", "tests/test_workspace_cli_imports.py"]

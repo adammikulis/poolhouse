@@ -7,7 +7,7 @@ Design of the sandbox of a coding agent: isolation the operating system enforces
 and network (docs/harnesses.md, "In place"), on every platform and in any folder. This design is what `--sandbox` (`sandbox=True`)
 asks for, and what a coding turn started in the browser (it is reached through Poolhouse's web surface), the workspace's own coding
 workers run in; where that sandbox cannot be used (a nested one, a missing tool, a failed probe) they are refused. An agent job
-(`poolhouse job`) and a session card are not launches of this design: on every platform they run on the folder itself, with no sandbox
+(`poolhouse job`) and a backlog job are not launches of this design: on every platform they run on the folder itself, with no sandbox
 (the owner: "ugh omg get rid of the effing sandbox"), behind the blocks of docs/harnesses.md ("An agent"), which are not a boundary. In
 the rest of this document a
 launch means a sandboxed one: a platform that cannot enforce what is claimed refuses it, with the exact reason, and no sandboxed

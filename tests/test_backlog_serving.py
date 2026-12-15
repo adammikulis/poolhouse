@@ -1,6 +1,6 @@
-"""The card runner's own model server against the real `serve.public.up` and broker: a broker daemon, a holder process for every hold and the
+"""The backlog runner's own model server against the real `serve.public.up` and broker: a broker daemon, a holder process for every hold and the
 records they keep, so every id the runner compares is one those wrote. The runner knows its own ask and server, and keeps neither from anybody.
-The model server is the test's canned plumbing stand-in, which loads and runs no model; no card is run."""
+The model server is the test's canned plumbing stand-in, which loads and runs no model; no job is run."""
 
 from __future__ import annotations
 
@@ -16,11 +16,11 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from cards_kit import card, project
+from backlog_kit import project, spec
 from machine_guard import stop_started
-from test_cards_run import release
+from test_backlog_run import release
 
-from poolhouse import cards_keep, cards_ledger, cards_run, limits
+from poolhouse import backlog_keep, backlog_ledger, backlog_run, limits
 from poolhouse.serve import broker_wire, holding, ops, public
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
@@ -31,7 +31,7 @@ pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
 SRC = str(Path(__file__).resolve().parent.parent / "src")
 MIB = 1024 * 1024
 CONTEXT = 262_144
-"""The window the job model is asked for in: room for a card's session."""
+"""The window the job model is asked for in: room for a job's session."""
 
 DAEMON = """
 import poolhouse.serve.unmanaged as unmanaged
@@ -103,7 +103,7 @@ def device(tmp_path, monkeypatch) -> Iterator[Callable[[str], str]]:
 @pytest.fixture
 def root(tmp_path):
     found = project(tmp_path / "project")
-    card(found, "junk-card")
+    spec(found, "junk-job")
     release(found)
     return found
 
@@ -111,44 +111,44 @@ def root(tmp_path):
 @pytest.fixture
 def served(device, monkeypatch) -> str:
     """The job model as a stand-in file the runner is to ask for, in a window this test's memory holds."""
-    path = device(f"{cards_keep.JOB_SERVE['model']}.gguf")
-    monkeypatch.setattr(cards_keep, "JOB_SERVE", {"model": path, "context": CONTEXT, "parallel": 1, "ahead": 0})
+    path = device(f"{backlog_keep.JOB_SERVE['model']}.gguf")
+    monkeypatch.setattr(backlog_keep, "JOB_SERVE", {"model": path, "context": CONTEXT, "parallel": 1, "ahead": 0})
     return path
 
 
-def runner() -> cards_run.Host:
+def runner() -> backlog_run.Host:
     """A runner whose broker, records, hold and server are the real ones; only what is no part of serving is given."""
     def start(words: list[str]) -> int:
-        raise AssertionError(f"no card is run here: {words}")
+        raise AssertionError(f"no job is run here: {words}")
 
-    return cards_run.Host(start, takes=lambda _model: True, code=lambda: "one code", land=lambda _root: [],
-                          session=lambda _release, _root: types.SimpleNamespace(name="cards-runner-1"), tell=lambda _root, _news: [],
-                          model=cards_keep.JOB_MODEL)
+    return backlog_run.Host(start, takes=lambda _model: True, code=lambda: "one code", land=lambda _root: [],
+                          session=lambda _release, _root: types.SimpleNamespace(name="backlog-runner-1"), tell=lambda _root, _news: [],
+                          model=backlog_keep.JOB_MODEL)
 
 
 def ready_hold() -> holding.Hold:
-    return until(lambda: (found := cards_keep.own_hold()) and found.status == "ready" and found, "the runner's server is ready")
+    return until(lambda: (found := backlog_keep.own_hold()) and found.status == "ready" and found, "the runner's server is ready")
 
 
 def nothing_to_run(root: Path) -> None:
-    cards_ledger.edit(root, lambda ledger: ledger["cards"].setdefault("junk-card", {}).update(state="accepted"))
+    backlog_ledger.edit(root, lambda ledger: ledger["jobs"].setdefault("junk-job", {}).update(state="accepted"))
 
 
 def test_the_runners_queued_ask_is_its_own_and_is_withdrawn_for_whoever_else_asks(root, device, served):
     blocker = public.up(device("blocker.gguf"), context=4096)   # a person's server holds the memory
-    assert cards_keep.serve().endswith("queued")
+    assert backlog_keep.serve().endswith("queued")
     until(queue, "the runner's ask waits")
-    own = cards_keep.own_hold()
+    own = backlog_keep.own_hold()
     [ask] = broker_wire.status()["queue"]
     assert ask["pid"] == own.pid != os.getpid() and ask["lease"] != own.id, "the queue names no hold's id"
     host = runner()
-    assert cards_run._wanted_elsewhere(host, own) == ""
-    kind, text = cards_run.step(root, host)
-    assert kind == "waiting" and "asked for is queued" in text and cards_keep.own_hold().id == own.id
+    assert backlog_run._wanted_elsewhere(host, own) == ""
+    kind, text = backlog_run.step(root, host)
+    assert kind == "waiting" and "asked for is queued" in text and backlog_keep.own_hold().id == own.id
     theirs = public.up(device("theirs.gguf"), context=4096, wait=False)
     their = next(each for each in holding.holds() if each.id == theirs.lease)
     until(lambda: their.pid in queue(), "their ask waits")
-    kind, text = cards_run.step(root, host)
+    kind, text = backlog_run.step(root, host)
     assert kind == "serving" and "waited for by" in text
     until(lambda: queue() == [their.pid], "the runner's ask has left the broker's queue", 10.0)
     assert {each.id for each in holding.holds()} == {blocker.lease, theirs.lease}, "its holder and record are gone"
@@ -159,20 +159,20 @@ def test_the_runners_queued_ask_is_its_own_and_is_withdrawn_for_whoever_else_ask
 
 def test_a_person_who_asks_for_the_job_model_in_the_runners_shape_keeps_it_when_the_runner_gives_back(root, served):
     host = runner()
-    assert cards_run.step(root, host)[0] == "serving"
+    assert backlog_run.step(root, host)[0] == "serving"
     own = ready_hold()
     [server] = broker_wire.status()["servers"]
     [holder] = server["holders"]
     assert holder["pid"] == own.pid != os.getpid() and holder["lease"] == own.lease != own.id, "a holder process and the broker's own lease id"
-    assert cards_run._wanted_elsewhere(host, own) == ""
-    until(lambda: cards_run._not_free(host) == ("", served), "its own server is free to run a card on")
-    assert cards_ledger.last_seen() is None, "nothing of its own counted as somebody else's use"
+    assert backlog_run._wanted_elsewhere(host, own) == ""
+    until(lambda: backlog_run._not_free(host) == ("", served), "its own server is free to run a job on")
+    assert backlog_ledger.last_seen() is None, "nothing of its own counted as somebody else's use"
     theirs = public.up(served, context=CONTEXT, parallel=1, reason="a person at work")
     assert not theirs.adopted and theirs.lease != own.id and theirs.port == own.port, "a hold of their own on the one server"
-    assert cards_run._wanted_elsewhere(host, own) == ""
+    assert backlog_run._wanted_elsewhere(host, own) == ""
     nothing_to_run(root)
-    kind, text = cards_run.step(root, host)
-    assert kind == "serving" and "no card is ready" in text and cards_keep.own_hold() is None
+    kind, text = backlog_run.step(root, host)
+    assert kind == "serving" and "no job is ready" in text and backlog_keep.own_hold() is None
     [their] = holding.holds()
     assert their.id == theirs.lease and their.idle_s == 0, "on their own terms, not the runner's idle time"
     [server] = broker_wire.status()["servers"]
@@ -189,16 +189,16 @@ def test_a_refused_ask_for_the_job_model_leaves_the_runner_waiting_with_the_reas
     limits.changed(memory_bytes=256 * MIB)   # the job model no longer fits this device at all
     host, said = dataclasses.replace(runner(), sleep=looked), []
     with pytest.raises(Looked):   # it comes to rest between looks instead of ending
-        cards_run.run(root, host, said.append)
+        backlog_run.run(root, host, said.append)
     assert any("refused:" in line and "this machine lets a model use" in line for line in said), said
     assert holding.holds() == []
 
 
 def test_the_runner_never_takes_a_persons_hold_for_its_own(root, served):
     theirs = public.up(served, context=CONTEXT, parallel=1, reason="a person at work")
-    cards_keep.serve()   # their server came up between the runner's look and its ask
+    backlog_keep.serve()   # their server came up between the runner's look and its ask
     own = ready_hold()
     assert own.id != theirs.lease
-    assert cards_keep.unserve() == f"gave back its hold {own.id}"
+    assert backlog_keep.unserve() == f"gave back its hold {own.id}"
     [their] = holding.holds()
     assert their.id == theirs.lease and listening(theirs.port)

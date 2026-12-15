@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import subprocess
 
-from cards_kit import committed, git
+from backlog_kit import committed, git
 
 from poolhouse import keeping
 

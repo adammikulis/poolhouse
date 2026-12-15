@@ -142,7 +142,7 @@ def warning(chosen: str, folder: str) -> str:
 def leased(model: str, say: Callable[[str], None], adopt_only: bool = False) -> Iterator[tuple[str, Any, str]]:
     """The model served for the run (a server already up is taken as it stands), as ``(base URL, serving config, model file)``; a device that cannot
     hold the model refuses with the reason, and a stop (`SystemExit` with the stop signal set) passes through. With ``adopt_only`` (a session
-    card's agent) no server is ever started: ValueError where none up can be taken."""
+    job's agent) no server is ever started: ValueError where none up can be taken."""
     try:
         with harnessing.serving(model, harnessing.Want(keep=True, adopt_only=adopt_only), say, "agent") as served:
             yield served
@@ -197,7 +197,7 @@ def environment(own: Path, binary: str) -> dict[str, str]:
 
 
 def shell_environment(name: str, binary: str = "") -> dict[str, str]:
-    """The environment of what agent ``name`` runs, its shell's commands and a card's check: the account's own places (`PERSON`) and the
+    """The environment of what agent ``name`` runs, its shell's commands and a job's check: the account's own places (`PERSON`) and the
     system's names (`KEPT`), as its other agent sessions have them, no variable that carries a key or a login, the marks of an agent and the
     agent's own name for git."""
     env = {each: os.environ[each] for each in (*KEPT, *PERSON) if os.environ.get(each)}
@@ -262,7 +262,7 @@ def converse(rec: store.AgentJob, bridge: Any, mine: Any, say: Callable[[str], N
     what the run had come to. ``mine`` is the agent's own session."""
     binary = harnessing.binary_for("opencode", pinned=True) or opencode_install.ensure()
     store.set_status(rec.name, "loading", rec.model)
-    only_up = {"adopt_only": True} if rec.card else {}   # a card's agent never starts a server, at its start or when it is broken off
+    only_up = {"adopt_only": True} if rec.spec else {}   # a job's agent never starts a server, at its start or when it is broken off
     taken = agent_job_resume.Model(lambda: leased(rec.model, say, **only_up), lambda model: told(rec, mine, model))
     with taken as model, tempfile.TemporaryDirectory(prefix="poolhouse-job-check-") as scratch:
         return _Passes(rec, binary, model, say, Path(scratch).resolve()).run()

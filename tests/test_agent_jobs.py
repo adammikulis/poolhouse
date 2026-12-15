@@ -377,7 +377,7 @@ def test_a_stop_says_in_the_record_who_stopped_the_agent_job_and_why_when_it_is_
     started("--task", "read", "--project", str(project))
     started("--task", "read again", "--project", str(project))
     told, untold = agent_names(node, lead)
-    why = "stopped by the card runner, since port 8080 is in use by the app's chat"
+    why = "stopped by the backlog runner, since port 8080 is in use by the app's chat"
     assert agent_jobs.main(["stop", told, "--why", why]) == 0 and agent_jobs.main(["stop", untold]) == 0
     assert [store.status(name)["detail"] for name in (told, untold)] == [why, "stopped by the lead"]
 

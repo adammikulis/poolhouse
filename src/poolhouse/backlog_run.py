@@ -1,13 +1,13 @@
-"""The card runner: when the served model is free it takes the next ready card, runs it as an agent on a branch of its own, and records the result.
+"""The backlog runner: when the served model is free it takes the next ready job, runs it as an agent on a branch of its own, and records the result.
 One at a time on a device, and with no session open: nothing it does waits for a lead to be live.
 
-It is held until a lead releases it, runs the cards that release recorded and those landed on the development branch since by a reviewed pull
-request, and takes a paused tier only when the release names it. It runs a card on any computer, from the project's folder, as a subagent of its
-own session on the board (`cards_keep.runner_session`). Only after someone else was seen with the model does it leave
+It is held until a lead releases it, runs the jobs that release recorded and those landed on the development branch since by a reviewed pull
+request, and takes a paused tier only when the release names it. It runs a job on any computer, from the project's folder, as a subagent of its
+own session on the board (`backlog_keep.runner_session`). Only after someone else was seen with the model does it leave
 it to them for `IDLE_S`. With no server up it asks the broker for the job model, and gives that lease back to anyone else who asks and whenever no
-card is ready. An ended run waits for review only when its commit stays within the card and the card's check passes, run again here
-(`cards_check`). A lead grades (`cards_ledger.graded`) and reviews (`cards_land.propose`); the runner merges once checks pass
-(`cards_land.advance`), runs again on new code between cards and tells each live lead what waits (`cards_keep.Teller`).
+job is ready. An ended run waits for review only when its commit stays within the job and the job's check passes, run again here
+(`backlog_check`). A lead grades (`backlog_ledger.graded`) and reviews (`backlog_land.propose`); the runner merges once checks pass
+(`backlog_land.advance`), runs again on new code between jobs and tells each live lead what waits (`backlog_keep.Teller`).
 """
 
 from __future__ import annotations
@@ -29,11 +29,11 @@ from poolhouse import (
     agent_job_record,
     agent_job_store as store,
     agent_job_tree,
-    cards,
-    cards_check,
-    cards_keep,
-    cards_land,
-    cards_ledger,
+    backlog,
+    backlog_check,
+    backlog_keep,
+    backlog_land,
+    backlog_ledger,
     devbranch,
     harnessing,
     lock,
@@ -49,12 +49,30 @@ from poolhouse.serve.matching import model_matches
 from poolhouse.serve.reclaim import busy_now
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["IDLE_S", "Host", "Standing", "broker_status", "card_digest", "family", "landed_as", "listing", "needs", "outcome", "pause", "queued",
-           "rest", "run", "standing", "step", "tier_number", "watch"]
+__all__ = [
+    "IDLE_S",
+    "Host",
+    "Standing",
+    "broker_status",
+    "family",
+    "landed_as",
+    "listing",
+    "needs",
+    "outcome",
+    "pause",
+    "queued",
+    "rest",
+    "run",
+    "spec_digest",
+    "standing",
+    "step",
+    "tier_number",
+    "watch",
+]
 
 IDLE_S = 60.0
-"""The seconds a model someone else was seen using is left to them before a card starts: a minute covers the gap between one client's calls, so a
-card is not started only to be stopped and its work lost. A model nobody else was seen with is taken at once."""
+"""The seconds a model someone else was seen using is left to them before a job starts: a minute covers the gap between one client's calls, so a
+job is not started only to be stopped and its work lost. A model nobody else was seen with is taken at once."""
 POLL_S = 10.0
 TELL_EVERY = 30
 """Looks between tellings of what waits for a lead when nothing has changed, so a lead that comes later is told too."""
@@ -119,38 +137,38 @@ class Host:
     queued: Callable[[str], int] = queued
     takes: Callable[[str], bool] = harnessing.takes_up
     family: Callable[[int], set[int]] = family
-    recheck: Callable[[Path, cards.Card, str, str, Path], str] = cards_check.rerun
+    recheck: Callable[[Path, backlog.Spec, str, str, Path], str] = backlog_check.rerun
     session: Callable[[dict[str, Any], Path], Any] = dataclasses.field(default=None)   # type: ignore[assignment]
-    """The runner's own session on the board of a release (`cards_keep.runner_session`), which its agents are started under."""
-    code: Callable[[], str] = cards_keep.code
+    """The runner's own session on the board of a release (`backlog_keep.runner_session`), which its agents are started under."""
+    code: Callable[[], str] = backlog_keep.code
     started: str = ""
-    """What `code` said when this runner started; a runner whose code has changed since runs again (`reexec`) between cards."""
-    reexec: Callable[[], None] = cards_keep.reexec
-    serve: Callable[[], str] = cards_keep.serve
-    unserve: Callable[[], str] = cards_keep.unserve
-    hold: Callable[[], Any] = cards_keep.own_hold
-    """The runner's own hold on the job model's server (`cards_keep.serve`, a `holding.Hold`); None for none."""
-    land: Callable[[Path], list[str]] = cards_land.advance
+    """What `code` said when this runner started; a runner whose code has changed since runs again (`reexec`) between jobs."""
+    reexec: Callable[[], None] = backlog_keep.reexec
+    serve: Callable[[], str] = backlog_keep.serve
+    unserve: Callable[[], str] = backlog_keep.unserve
+    hold: Callable[[], Any] = backlog_keep.own_hold
+    """The runner's own hold on the job model's server (`backlog_keep.serve`, a `holding.Hold`); None for none."""
+    land: Callable[[Path], list[str]] = backlog_land.advance
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
-    """Tells each live lead, once, what waits for one (`cards_keep.Teller`)."""
+    """Tells each live lead, once, what waits for one (`backlog_keep.Teller`)."""
     clock: Callable[[], float] = time.time
-    """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`cards_ledger.saw_others`)."""
+    """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`backlog_ledger.saw_others`)."""
     sleep: Callable[[float, int], None] = rest
-    model: str = cards_keep.JOB_MODEL
+    model: str = backlog_keep.JOB_MODEL
     idle_s: float = IDLE_S
 
     def __post_init__(self) -> None:
         if self.session is None:
             held: dict[str, Any] = {}
-            self.session = lambda release, root: cards_keep.runner_session(release, root, held)
+            self.session = lambda release, root: backlog_keep.runner_session(release, root, held)
         if self.tell is None:
-            tellers: dict[Path, cards_keep.Teller] = {}
+            tellers: dict[Path, backlog_keep.Teller] = {}
 
             def tell(root: Path, news: dict[str, str]) -> list[str]:
-                release = cards_ledger.read(root)["release"]
+                release = backlog_ledger.read(root)["release"]
                 if not release:
                     return []
-                teller = tellers.setdefault(root, cards_keep.Teller(lambda: self.session(release, root)))
+                teller = tellers.setdefault(root, backlog_keep.Teller(lambda: self.session(release, root)))
                 return teller.tell(news)
 
             self.tell = tell
@@ -159,38 +177,38 @@ class Host:
 
 @dataclass(frozen=True, slots=True)
 class Standing:
-    """Where one card stands: its state, why, and its entry in the ledger."""
+    """Where one job stands: its state, why, and its entry in the ledger."""
 
-    card: cards.Card
+    spec: backlog.Spec
     state: str
     why: str
     entry: dict[str, Any]
-    row: cards.Row | None
+    row: backlog.Row | None
 
 
-def tier_number(row: cards.Row) -> str:
+def tier_number(row: backlog.Row) -> str:
     """The number a tier's heading starts with, which a release names it by; empty for a heading with none."""
     head = row.tier.split(".", 1)[0]
     return head if head.isdigit() else ""
 
 
-def card_digest(root: Path, card: cards.Card) -> str:
-    return cards.digest((root / cards.FOLDER / f"{card.id}.toml").read_text(encoding="utf-8"))
+def spec_digest(root: Path, spec: backlog.Spec) -> str:
+    return backlog.digest((root / backlog.FOLDER / f"{spec.id}.toml").read_text(encoding="utf-8"))
 
 
-def landed_as(root: Path, card: cards.Card) -> str:
-    """The digest of ``card``'s file as the development branch on origin holds it: a change that lands there came by a pull request a lead
-    reviewed, so a release covers it as it covers the cards it recorded. Empty where git holds no such file."""
+def landed_as(root: Path, spec: backlog.Spec) -> str:
+    """The digest of ``job``'s file as the development branch on origin holds it: a change that lands there came by a pull request a lead
+    reviewed, so a release covers it as it covers the jobs it recorded. Empty where git holds no such file."""
     branch = devbranch.development_branch(root)
     try:
-        done = subprocess.run(["git", "-C", str(root), "show", f"refs/remotes/origin/{branch}:{cards.FOLDER}/{card.id}.toml"],
+        done = subprocess.run(["git", "-C", str(root), "show", f"refs/remotes/origin/{branch}:{backlog.FOLDER}/{spec.id}.toml"],
                               capture_output=True, encoding="utf-8", errors="replace", timeout=30, check=False)
     except (OSError, subprocess.SubprocessError):
         return ""
-    return cards.digest(done.stdout) if done.returncode == 0 else ""
+    return backlog.digest(done.stdout) if done.returncode == 0 else ""
 
 
-def _state(root: Path, card: cards.Card, entry: dict[str, Any], found: tuple[cards.Row | None, list[str], set[str], dict[str, Any]],
+def _state(root: Path, spec: backlog.Spec, entry: dict[str, Any], found: tuple[backlog.Row | None, list[str], set[str], dict[str, Any]],
            ) -> tuple[str, str]:
     row, wrong, ids, release = found
     state = str(entry.get("state") or "")
@@ -198,50 +216,50 @@ def _state(root: Path, card: cards.Card, entry: dict[str, Any], found: tuple[car
         return state, str(entry.get("why") or "")
     if wrong or row is None:
         return "invalid", "; ".join(wrong)
-    now = card_digest(root, card)
-    if release and release.get("cards", {}).get(card.id) != now and landed_as(root, card) != now:
+    now = spec_digest(root, spec)
+    if release and release.get("jobs", {}).get(spec.id) != now and landed_as(root, spec) != now:
         return "unreleased", ("added or changed since the release and not landed on the development branch as it stands; a reviewed pull request "
-                              "or `poolhouse job cards release` releases it")
-    if state == "returned" and entry.get("card") == now:
+                              "or `poolhouse job backlog release` releases it")
+    if state == "returned" and entry.get("spec") == now:
         return state, str(entry.get("why") or "")
     if row.paused and tier_number(row) not in release.get("tiers", ()):
         return "paused", f"its tier is paused: {row.tier}"
-    if waiting := [each for each in card.after if each in ids]:
+    if waiting := [each for each in spec.after if each in ids]:
         return "waiting", f"after {', '.join(waiting)}"
     return "ready", ""
 
 
 def standing(root: Path) -> list[Standing]:
-    """Every card of the project at ``root`` in backlog order, with where it stands."""
-    wrong, ledger, rows = cards.problems(root), cards_ledger.read(root), cards.backlog(root)
-    found = cards.ordered(root)
-    ids = {card.id for card in found}
+    """Every job of the project at ``root`` in backlog order, with where it stands."""
+    wrong, ledger, rows = backlog.problems(root), backlog_ledger.read(root), backlog.pending(root)
+    found = backlog.ordered(root)
+    ids = {spec.id for spec in found}
     out = []
-    for card in found:
-        entry = ledger["cards"].get(card.id) or {}
-        row = cards.row_of(card, rows)
-        state, why = _state(root, card, entry, (row, wrong.get(card.id, []), ids, ledger["release"]))
-        out.append(Standing(card, state, why, entry, row))
+    for spec in found:
+        entry = ledger["jobs"].get(spec.id) or {}
+        row = backlog.row_of(spec, rows)
+        state, why = _state(root, spec, entry, (row, wrong.get(spec.id, []), ids, ledger["release"]))
+        out.append(Standing(spec, state, why, entry, row))
     return out
 
 
 def listing(root: Path) -> dict[str, Any]:
-    """The cards of ``root`` as the commands and the web page show them, kept for the page as it is made. What was kept of accepted work whose card
+    """The jobs of ``root`` as the commands and the web page show them, kept for the page as it is made. What was kept of accepted work whose job
     has landed (its file is gone) is dropped."""
-    cards_ledger.landed(root, {card.id for card in cards.load(root)[0]})
-    ledger, rows = cards_ledger.read(root), []
+    backlog_ledger.landed(root, {spec.id for spec in backlog.load(root)[0]})
+    ledger, rows = backlog_ledger.read(root), []
     for each in standing(root):
         try:
-            tokens = cards.estimate(root, each.card).total
+            tokens = backlog.estimate(root, each.spec).total
         except (OSError, ValueError):
             tokens = 0
-        rows.append({"id": each.card.id, "title": each.card.title, "state": each.state, "why": each.why,
-                     "tier": each.row.tier if each.row else "", "row": each.card.row, "budget": tokens,
+        rows.append({"id": each.spec.id, "title": each.spec.title, "state": each.state, "why": each.why,
+                     "tier": each.row.tier if each.row else "", "row": each.spec.row, "budget": tokens,
                      **{key: each.entry.get(key) for key in ("agent", "branch", "commit", "peak", "window", "tokens", "memory", "attempts")}})
-    broken = [{"id": ident, "title": "", "state": "invalid", "why": "; ".join(why)} for ident, why in cards.problems(root).items()
+    broken = [{"id": ident, "title": "", "state": "invalid", "why": "; ".join(why)} for ident, why in backlog.problems(root).items()
               if ident not in {row["id"] for row in rows}]
-    shown = {"project": str(root), "at": time.time(), "held": cards.held(root, ledger), "release": ledger["release"], "cards": [*rows, *broken]}
-    cards_ledger.publish(shown)
+    shown = {"project": str(root), "at": time.time(), "held": backlog.held(root, ledger), "release": ledger["release"], "jobs": [*rows, *broken]}
+    backlog_ledger.publish(shown)
     return shown
 
 
@@ -257,26 +275,26 @@ def _quoted(text: object) -> str:
 
 
 def needs(root: Path, quote: Callable[[object], str] = _data) -> list[str]:
-    """What waits for the lead: a card's agent asking, work to review and cards sent back; one entry each, what a model or its work said
+    """What waits for the lead: a job's agent asking, work to review and jobs sent back; one entry each, what a model or its work said
     given by ``quote``: fenced as data where it is printed, `_quoted` where it is sent as a message."""
     found = []
     for each in standing(root):
         name = str(each.entry.get("agent") or "")
-        landing = cards_ledger.landing(each.entry)
+        landing = backlog_ledger.landing(each.entry)
         if each.state == "running" and name and agent_job_record.state_of(name)[0] == "asking":
-            found.append(f"{each.card.id}: {name} asks its lead something (`poolhouse job follow {name}`); unanswered, it goes on or "
+            found.append(f"{each.spec.id}: {name} asks its lead something (`poolhouse job follow {name}`); unanswered, it goes on or "
                          "reports when its wait is over")
         elif each.state == "accepted" and landing.get("state") == "failed":
-            found.append(f"{each.card.id}: pull request {landing.get('pr')} did not land: {landing.get('why')}. Correct it, then `poolhouse job "
-                         f"cards land {each.card.id}` again, or `poolhouse job cards retry {each.card.id}`")
+            found.append(f"{each.spec.id}: pull request {landing.get('pr')} did not land: {landing.get('why')}. Correct it, then `poolhouse job "
+                         f"backlog land {each.spec.id}` again, or `poolhouse job backlog retry {each.spec.id}`")
         elif each.state == "accepted" and not landing:
-            found.append(f"{each.card.id}: accepted; `poolhouse job cards land {each.card.id}` opens, reviews and merges its pull request")
+            found.append(f"{each.spec.id}: accepted; `poolhouse job backlog land {each.spec.id}` opens, reviews and merges its pull request")
         elif each.state == "review":
-            found.append(f"{each.card.id}: review branch {each.entry.get('branch')} at {each.entry.get('commit')}, read `poolhouse job result "
+            found.append(f"{each.spec.id}: review branch {each.entry.get('branch')} at {each.entry.get('commit')}, read `poolhouse job result "
                          f"{name}`, then `poolhouse job grade {name} correct|partly|wrong --critique TEXT --check \"RUN => SAW\" [--land]`; "
                          "--land then opens, reviews and merges its pull request")
         elif each.state == "returned":
-            found.append(f"{each.card.id}: sent back. Split it, correct it, or `poolhouse job cards retry {each.card.id}`. Why:\n"
+            found.append(f"{each.spec.id}: sent back. Split it, correct it, or `poolhouse job backlog retry {each.spec.id}`. Why:\n"
                          f"{quote(each.why)}")
     return found
 
@@ -292,9 +310,9 @@ def _window(events: list[dict[str, Any]]) -> int:
     return max((int(row.get("window") or 0) for row in events if row.get("kind") == "model"), default=0)
 
 
-def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, Any]:
-    """What the ended run of agent ``name`` on ``card`` came to: the ledger fields of a card in `review`, or `returned` with why. Its commit
-    has to stay within the card and the card's check has to pass on it, run here; what the run's record says of a check counts for nothing."""
+def outcome(root: Path, host: Host, spec: backlog.Spec, name: str) -> dict[str, Any]:
+    """What the ended run of agent ``name`` on ``job`` came to: the ledger fields of a job in `review`, or `returned` with why. Its commit
+    has to stay within the job and the job's check has to pass on it, run here; what the run's record says of a check counts for nothing."""
     state, detail = agent_job_record.state_of(name)
     result, events = store.result(name), agent_job_record.every(name)
     tree, rec = result.get("tree") or {}, store.load(name)
@@ -307,14 +325,14 @@ def outcome(root: Path, host: Host, card: cards.Card, name: str) -> dict[str, An
     elif not commit or rec is None:
         why = "it changed nothing"
     else:
-        why = (cards_check.outside(root, card, rec.commit, commit)
-               or host.recheck(root, card, commit, name, store.folder(name) / "recheck.log"))
+        why = (backlog_check.outside(root, spec, rec.commit, commit)
+               or host.recheck(root, spec, commit, name, store.folder(name) / "recheck.log"))
     return {"state": "returned" if why else "review", "why": why, "branch": tree.get("branch") or "", "commit": commit,
             "peak": peak, "window": _window(events), "tokens": {key: result.get(key, 0) for key in ("input_tokens", "output_tokens", "cache_read_tokens")}}
 
 
 def _serving(host: Host, need: int = 0) -> tuple[str, str]:
-    """``(model, base URL)`` of a live server of the job model whose slot holds ``need`` tokens (`cards.room`); empty when there is none."""
+    """``(model, base URL)`` of a live server of the job model whose slot holds ``need`` tokens (`backlog.room`); empty when there is none."""
     for port, entry in host.servers().items():
         window = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
         if not entry.get("embedding") and window >= need and model_matches(str(entry.get("model") or ""), host.model) and host.live(entry):
@@ -393,7 +411,7 @@ SERVE = "serve"
 
 def _taken(host: Host, why: str) -> tuple[str, str]:
     """Not free, since ``why``: someone else has the model or the device, so the time it is left to them counts from now."""
-    cards_ledger.saw_others(host.clock())
+    backlog_ledger.saw_others(host.clock())
     return why, ""
 
 
@@ -417,7 +435,7 @@ def _not_free(host: Host, need: int = 0) -> tuple[str, str]:
         if not model and not status.get("servers") and not host.servers() and hold is None:
             return "", SERVE
         if not model:
-            return (f"{host.model} is not being served with room for a card's session, and another server is up or the runner's own is coming; "
+            return (f"{host.model} is not being served with room for a job's session, and another server is up or the runner's own is coming; "
                     "the runner starts none beside it"), ""
         busy, waiting = host.busy(url), host.queued(url)
         if busy is False and not waiting:
@@ -453,49 +471,49 @@ def _intruder(host: Host, name: str) -> str:
 
 def _record(root: Path, ident: str, **fields: Any) -> None:
     def change(ledger: dict[str, Any]) -> None:
-        ledger["cards"][ident] = {**ledger["cards"].get(ident, {}), **fields}
+        ledger["jobs"][ident] = {**ledger["jobs"].get(ident, {}), **fields}
 
-    cards_ledger.edit(root, change)
+    backlog_ledger.edit(root, change)
 
 
 def _given_up(root: Path, host: Host, each: Standing, why: str) -> tuple[str, str]:
-    """Stop the agent of card ``each`` since ``why``. A run still ending when `stop` gives up on it keeps its card, and the next look asks
-    again; the card is ready once the run has ended."""
+    """Stop the agent of job ``each`` since ``why``. A run still ending when `stop` gives up on it keeps its job, and the next look asks
+    again; the job is ready once the run has ended."""
     name = str(each.entry.get("agent"))
-    cards_ledger.saw_others(host.clock())   # before the stop: the runner, in this process or not, reads it as soon as the run has ended
-    if host.start(["stop", name, "--why",f"stopped by the card runner, since {why}"]) == 1:
-        _record(root, each.card.id, yielding=why)
-        return "running", f"{each.card.id}: {name} is still ending, asked to stop since {why}"
-    _record(root, each.card.id, state="", why=f"it gave the model up: {why}", agent="", before=name, yielding="")
-    return "waiting", f"{each.card.id}: stopped {name}, since {why}; the card is ready again"
+    backlog_ledger.saw_others(host.clock())   # before the stop: the runner, in this process or not, reads it as soon as the run has ended
+    if host.start(["stop", name, "--why",f"stopped by the backlog runner, since {why}"]) == 1:
+        _record(root, each.spec.id, yielding=why)
+        return "running", f"{each.spec.id}: {name} is still ending, asked to stop since {why}"
+    _record(root, each.spec.id, state="", why=f"it gave the model up: {why}", agent="", before=name, yielding="")
+    return "waiting", f"{each.spec.id}: stopped {name}, since {why}; the job is ready again"
 
 
 def _watched(root: Path, host: Host, each: Standing) -> tuple[str, str]:
-    """One look at the running card ``each``: give the model up to someone else, or record what its ended run came to."""
+    """One look at the running job ``each``: give the model up to someone else, or record what its ended run came to."""
     name = str(each.entry.get("agent"))
     state, asked = agent_job_record.state_of(name)[0], str(each.entry.get("yielding") or "")
     if state in agent_job_record.LIVE:
         if why := asked or _intruder(host, name):
             return _given_up(root, host, each, why)
-        return "running", f"{each.card.id}: running as {name}"
+        return "running", f"{each.spec.id}: running as {name}"
     if asked and state != "done":   # a run that finished before the stop took effect is settled like any other
         return _given_up(root, host, each, asked)
-    now = card_digest(root, each.card)
-    if now != each.entry.get("card"):
-        came: dict[str, Any] = {"state": "returned", "why": "its card changed while it ran",
+    now = spec_digest(root, each.spec)
+    if now != each.entry.get("spec"):
+        came: dict[str, Any] = {"state": "returned", "why": "its job changed while it ran",
                                 "branch": str((store.result(name).get("tree") or {}).get("branch") or "")}
     else:
-        came = outcome(root, host, each.card, name)
-    _record(root, each.card.id, **came, card=now, yielding="")
-    cards_ledger.ran(root, each.card.id, came["state"], host.clock())
+        came = outcome(root, host, each.spec, name)
+    _record(root, each.spec.id, **came, spec=now, yielding="")
+    backlog_ledger.ran(root, each.spec.id, came["state"], host.clock())
     said = f"; why:\n{_data(came['why'])}" if came["why"] else f", branch {came['branch']}"
-    return "settled", f"{each.card.id}: {came['state']}{said}"
+    return "settled", f"{each.spec.id}: {came['state']}{said}"
 
 
 def watch(root: Path, host: Host) -> tuple[str, str] | None:
-    """One look at the card of ``root`` that is running, by whoever asks (the runner, `cards wait`, a grade), one at a time: an ended run is
-    settled, and a live one gives the model up to anyone else. None when no card is running."""
-    with lock.held(cards_ledger.watching(root)), sessions.only_existing():
+    """One look at the job of ``root`` that is running, by whoever asks (the runner, `backlog wait`, a grade), one at a time: an ended run is
+    settled, and a live one gives the model up to anyone else. None when no job is running."""
+    with lock.held(backlog_ledger.watching(root)), sessions.only_existing():
         for each in standing(root):
             if each.state == "running":
                 return _watched(root, host, each)
@@ -504,53 +522,53 @@ def watch(root: Path, host: Host) -> tuple[str, str] | None:
 
 def _held_for(root: Path, why: str) -> tuple[str, str]:
     """Hold the runner of ``root`` until a lead releases it again, so nothing is tried again every few seconds."""
-    cards_ledger.hold(root, why, time.time())
+    backlog_ledger.hold(root, why, time.time())
     return "held", f"held: {why}"
 
 
 def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tuple[str, str]:
-    """Start the agent of card ``each`` on ``model`` as a subagent of the runner's own session ``lead``, which outlives every other session."""
-    released = str(cards_ledger.read(root)["release"].get("lead"))
-    card = each.card
+    """Start the agent of job ``each`` on ``model`` as a subagent of the runner's own session ``lead``, which outlives every other session."""
+    released = str(backlog_ledger.read(root)["release"].get("lead"))
+    spec = each.spec
     reasons = [str(one) for one in each.entry.get("reasons") or []]
-    pinned = card_digest(root, card)
-    task = cards.brief(root, card, lead, reasons)
+    pinned = spec_digest(root, spec)
+    task = backlog.brief(root, spec, lead, reasons)
     before = set(store.names())
     earlier = str(each.entry.get("agent") or each.entry.get("before") or "")   # the run of this job before, which a stop by the runner left too
     went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_job_tree.continuable(prior)   # its branch holds work: go on from it
-    words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "card", "--card", card.id, "--model", model,
+    words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "backlog", "--spec", spec.id, "--model", model,
              *(["--continue", earlier] if went_on else []),
-             *(["--memory", "--about", f"{card.title} {' '.join(card.write)}"] if card.memory else [])]
+             *(["--memory", "--about", f"{spec.title} {' '.join(spec.write)}"] if spec.memory else [])]
     with contextlib.chdir(root):   # a start from the project's own folder works on that project, as a lead's does
         status = host.start(words)
-    new = [name for name in store.names() if name not in before and (rec := store.load(name)) and rec.card == card.id]
+    new = [name for name in store.names() if name not in before and (rec := store.load(name)) and rec.spec == spec.id]
     if status or not new:
-        return _held_for(root, f"{card.id}: no agent started under {lead}; a lead releases the runner again once what it said is settled")
-    _record(root, card.id, state="running", agent=new[-1], why="", card=pinned, memory=card.memory, landing={}, accepted_by="",
+        return _held_for(root, f"{spec.id}: no agent started under {lead}; a lead releases the runner again once what it said is settled")
+    _record(root, spec.id, state="running", agent=new[-1], why="", spec=pinned, memory=spec.memory, landing={}, accepted_by="",
             attempts=int(each.entry.get("attempts") or 0) + 1)
     again = f", continuing the work of {earlier}" if went_on else ""
-    return "launched", f"{card.id}: started {new[-1]} under {lead}, released by {released}{again}"
+    return "launched", f"{spec.id}: started {new[-1]} under {lead}, released by {released}{again}"
 
 
 def _nothing_to_run(root: Path, host: Host) -> str:
-    """Why the runner has no use for a server of its own now, empty while it has: it is held, or no card is ready to start."""
-    if why := cards.held(root, cards_ledger.read(root)):
+    """Why the runner has no use for a server of its own now, empty while it has: it is held, or no job is ready to start."""
+    if why := backlog.held(root, backlog_ledger.read(root)):
         return f"the runner is held: {why}"
-    return "" if any(each.state == "ready" for each in standing(root)) else "no card is ready"
+    return "" if any(each.state == "ready" for each in standing(root)) else "no job is ready"
 
 
 def _room(root: Path, next_up: Standing) -> int:
-    """The tokens a server's slot must hold to be given the run of ``next_up`` (`cards.room`)."""
+    """The tokens a server's slot must hold to be given the run of ``next_up`` (`backlog.room`)."""
     try:
-        return cards.room(cards.estimate(root, next_up.card))
+        return backlog.room(backlog.estimate(root, next_up.spec))
     except (OSError, ValueError):
         return harnessing.MIN_WINDOW
 
 
 def step(root: Path, host: Host) -> tuple[str, str]:
     """Do the next thing for the project at ``root`` and say what: ``running``, ``settled``, ``landed`` (a reviewed pull request moved),
-    ``update`` (new code is installed and no card runs), ``serving`` (it asked the broker for the job model or gave its lease back),
-    ``launched``, ``waiting`` for the model, ``held`` or ``idle`` (no card is ready). Nothing it does registers an ended session again."""
+    ``update`` (new code is installed and no job runs), ``serving`` (it asked the broker for the job model or gave its lease back),
+    ``launched``, ``waiting`` for the model, ``held`` or ``idle`` (no job is ready). Nothing it does registers an ended session again."""
     if looked := watch(root, host):
         return looked
     if moved := host.land(root):
@@ -560,37 +578,37 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     with contextlib.suppress(*UNAVAILABLE):
         if (hold := host.hold()) and (why := _wanted_elsewhere(host, hold) or _nothing_to_run(root, host)):
             return "serving", f"{host.unserve()}, since {why}"
-    if why := cards.held(root, cards_ledger.read(root)):
+    if why := backlog.held(root, backlog_ledger.read(root)):
         return "held", f"held: {why}"
     ready = [each for each in standing(root) if each.state == "ready"]
     if not ready:
-        return "idle", "no card is ready"
+        return "idle", "no job is ready"
     why, model = _not_free(host, _room(root, ready[0]))
     if why:
         return "waiting", f"waiting: {why}"
-    seen = cards_ledger.last_seen()
+    seen = backlog_ledger.last_seen()
     if seen is not None and abs(host.clock() - seen) < host.idle_s:   # a clock set back holds the runner no longer than this either
-        return "waiting", f"waiting: someone else had the model; a card starts once it has been left unused for {agent_job_record.span(host.idle_s)}"
+        return "waiting", f"waiting: someone else had the model; a job starts once it has been left unused for {agent_job_record.span(host.idle_s)}"
     if model == SERVE:   # nothing is up and nobody else asks for the device: asked for at once, given back to whoever asks
         return "serving", host.serve()
-    lead = host.session(cards_ledger.read(root)["release"], root).name
+    lead = host.session(backlog_ledger.read(root)["release"], root).name
     with sessions.only_existing():
         return _launch(root, host, ready[0], model, lead)
 
 
 def pause(root: Path, host: Host) -> None:
-    """Until the next look at the cards of ``root``: `POLL_S`, or only until the running card's agent ends, so its end is seen at once."""
-    entries = cards_ledger.read(root)["cards"].values()
+    """Until the next look at the jobs of ``root``: `POLL_S`, or only until the running job's agent ends, so its end is seen at once."""
+    entries = backlog_ledger.read(root)["jobs"].values()
     name = next((str(entry.get("agent")) for entry in entries if entry.get("state") == "running"), "")
     host.sleep(POLL_S, _agent_pid(name) if name else 0)
 
 
 def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = False) -> int:
-    """Work the cards of ``root`` until stopped, or with ``once`` until one card has an outcome or none can start. One runner a device: a second
+    """Work the jobs of ``root`` until stopped, or with ``once`` until one job has an outcome or none can start. One runner a device: a second
     one ends at once."""
     said, looks = "", 0
     try:
-        with lock.only_one(cards_ledger.folder() / "run.lock", wait=False, announce=say):
+        with lock.only_one(backlog_ledger.folder() / "run.lock", wait=False, announce=say):
             while True:
                 agent_job_tree.repush_all(say)   # a branch no network took at the end of its run goes to origin at a later look, in a thread
                 try:
@@ -602,17 +620,17 @@ def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = Fals
                         say(text)
                     said = text
                     shown = listing(root)
-                    if told := host.tell(root, cards_keep.notices(shown, needs(root, _quoted))):
+                    if told := host.tell(root, backlog_keep.notices(shown, needs(root, _quoted))):
                         say(f"told {', '.join(told)} what waits for a lead")
                 looks += 1
                 if kind == "update":
                     break
                 if once and kind in ("settled", "held", "idle"):
                     return 0
-                if kind != "settled":   # a settled card leaves the model free: the next one starts now
+                if kind != "settled":   # a settled job leaves the model free: the next one starts now
                     pause(root, host)
     except lock.Busy as why:
-        say(f"a card runner already runs on this device ({why})")
+        say(f"a backlog runner already runs on this device ({why})")
         return 1
     host.reexec()   # the lock is given up first, so the runner it becomes takes it again
     return 0

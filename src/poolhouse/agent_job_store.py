@@ -56,8 +56,8 @@ class AgentJob:
     progress, and a number is the limit the lead named."""
     branch: str = ""
     """The branch of the worktree it edits, which is then ``workdir`` (`agent_job_tree`); empty for one that edits no worktree of its own."""
-    card: str = ""
-    """The session card it works (`poolhouse.cards`); empty for an agent of no card."""
+    spec: str = ""
+    """The backlog job it works (`poolhouse.backlog`); empty for an agent of no job."""
     memory: bool = False
     """Whether it has its project's memory: the `recall` and `remember` tools (`agent_job_memory`)."""
     recalled: str = ""

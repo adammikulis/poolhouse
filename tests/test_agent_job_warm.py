@@ -133,7 +133,7 @@ def test_a_lease_that_only_takes_a_server_already_up_starts_none(machine, tmp_pa
     assert not listening(port)
 
 
-def test_only_a_session_cards_agent_job_leases_a_server_already_up_and_nothing_else(monkeypatch):
+def test_only_a_session_jobs_agent_job_leases_a_server_already_up_and_nothing_else(monkeypatch):
     asked: list[dict] = []
 
     @contextlib.contextmanager
@@ -144,8 +144,8 @@ def test_only_a_session_cards_agent_job_leases_a_server_already_up_and_nothing_e
 
     monkeypatch.setattr(agent_job_passes, "leased", leased)
     monkeypatch.setattr(harnessing, "binary_for", lambda _name, pinned=False: "/bin/true")
-    for name, card in (("claude-plain1", ""), ("claude-card01", "junk-card")):
-        rec = dataclasses.replace(an_agent_job(name, edit=True), card=card)
+    for name, spec in (("claude-plain1", ""), ("claude-job01", "junk-job")):
+        rec = dataclasses.replace(an_agent_job(name, edit=True), spec=spec)
         store.save(rec)
         with pytest.raises(RuntimeError, match="the lease was asked for"):
             agent_job_passes.converse(rec, None, None, lambda _line: None)

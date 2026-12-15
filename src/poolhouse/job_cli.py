@@ -93,7 +93,7 @@ def _known(name: str) -> jobs.Job | None:
 
 
 def _stored(kind: str) -> bool:
-    """Whether the jobs of ``kind`` are in the store; a kind that still keeps a pid file of its own is not (an agent's, the cards runner's)."""
+    """Whether the jobs of ``kind`` are in the store; a kind that still keeps a pid file of its own is not (an agent's, the jobs runner's)."""
     return kind in KINDS or bool(jobs.of_kind(kind))
 
 

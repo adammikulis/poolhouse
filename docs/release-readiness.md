@@ -9,7 +9,7 @@ it exists; a passing test alone is not live proof.
 | Step | Required | State | How checked |
 | --- | --- | --- | --- |
 | 1 | Ready work is merged | Open: #290 (updates), #318 (CI), #319 (leftover processes), #268 (draft, WSL pool check) | `gh pr list --base 0.3dev` |
-| 2 | The card-to-job rename is finished ([design-job-rename.md](design-job-rename.md)) | Only step J0 is in. No `integration/jobs` branch; five classes named `Job`; 4,843 retired words | `git ls-remote --heads origin`; `grep -rn "class Job" src/poolhouse`; `budgets.json` |
+| 2 | The one-job rename is finished ([design-job-rename.md](design-job-rename.md)) | Only step J0 is in. No `integration/jobs` branch; five classes named `Job`; 4,843 retired words | `git ls-remote --heads origin`; `grep -rn "class Job" src/poolhouse`; `budgets.json` |
 | 3 | The core flows work live on Mac and Windows (the WSL runtime) | See [Core flows](#core-flows) | |
 | 4 | The full suites and the installers pass, with an upgrade over v0.2.1 | See [Suites and installers](#suites-and-installers) | |
 | 5 | The release signing key exists and GitHub protection is applied (owner approval) | `RELEASE_KEY` is empty. The server differs from the target in 12 places; the files in the tree in none | `src/poolhouse/fleet/signing.py`; `scripts/github-protection --check`, `--check --local` |

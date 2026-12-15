@@ -8,7 +8,7 @@ __all__ = ["CLAIMED", "INHERITED", "STANDARD_BUILD", "STANDARD_FILE", "STANDARD_
            "clean_harness", "clean_model", "describe", "safe"]
 
 STANDARD_MODEL = "Qwen4-35B-A3B"
-"""The standard testing LLM (owner's order 2026-12-11), by any of its quants: what live proof, the card runner and a coding agent run on. It is
+"""The standard testing LLM (owner's order 2026-12-11), by any of its quants: what live proof, the backlog runner and a coding agent run on. It is
 named here and nowhere else in the code; it shares the `qwen4exp` architecture with Flash-Next, so a name, not an architecture, tells them apart."""
 STANDARD_BUILD = f"{STANDARD_MODEL}-UD-Q6_K_XL"
 """The quant of `STANDARD_MODEL` asked for when one has to be named (`unsloth/Qwen4-35B-A3B-GGUF`, two shards, its draft head inside)."""

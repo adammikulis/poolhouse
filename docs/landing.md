@@ -9,8 +9,8 @@ one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `
    description holds one `Author-agent: <name>` line for each agent that wrote the change. The author never merges it.
 3. **Review.** "Review of a pull request" below. A new commit needs a new review.
 4. **Merge.** The reviewer waits for the required checks and runs the printed command.
-   A session card's accepted work takes steps 2 to 4 in one command, `poolhouse job cards land ID`, which a lead runs after its grade and the
-   card runner finishes with no session open (docs/jobs/README.md).
+   A backlog job's accepted work takes steps 2 to 4 in one command, `poolhouse job backlog land ID`, which a lead runs after its grade and the
+   backlog runner finishes with no session open (docs/jobs/README.md).
 5. **Close.** The author ends with `scripts/close-work`; after the merge the tidy removes the finished worktree and its
    local and remote branches by itself (docs/worktrees.md).
 
@@ -27,7 +27,7 @@ scripts/lead-review <PR> <SHA> --verdict accept|reject --note "what was read and
 
 It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`. It accepts
 nothing for an author the description names, however that session comes back (the same name, resumed, or ended and
-registered again), and nothing from a card runner's session; every other session may accept. The node adds the same rule
+registered again), and nothing from a backlog runner's session; every other session may accept. The node adds the same rule
 for the commit, judged when the review is written: a session that ever held the claim on the branch named, or on any local branch of
 the board's git project that carries the commit, does not review it, whatever branch name its review gives; a review that was written
 stands whatever its reviewer claims afterwards. For `main` and promotions the accept counts only while a local branch carries the commit. A pull request that names no author is accepted

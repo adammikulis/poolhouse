@@ -33,10 +33,10 @@ from poolhouse import (
     agent_job_timeline,
     agent_job_tree,
     authority,
-    cards_cli,
-    cards_keep,
-    cards_ledger,
-    cards_run,
+    backlog_cli,
+    backlog_keep,
+    backlog_ledger,
+    backlog_run,
     coding_policy,
     harness,
     harnessid,
@@ -129,7 +129,7 @@ def tier_of(edit: bool, permissions: str) -> str:
          help="give it the project's memory: what matches is in its first message, it has recall and remember, and what it proposes is saved "
               "when your checked grade accepts its work"),
     flag("--about", default="", help="with --memory: the words its first recall is made with (default: the task)"),
-    flag("--card", default="", metavar="ID", help="the session card it works (`poolhouse job cards`)"),
+    flag("--spec", default="", metavar="ID", help="the backlog job it works (`poolhouse job backlog`)"),
     flag("--continue", dest="continues", default="", metavar="AGENT",
          help="go on from the work of an earlier agent that ended: its branch and worktree, with what it did and why it ended in the brief; "
               "nothing is started over from the project's commit"),
@@ -171,7 +171,7 @@ def start(args: argparse.Namespace) -> int:
         rec = store.AgentJob(made.name, lead, board, task, workdir, model, args.name, source, edit,
                              native=[made.native.model, made.native.harness, made.native.id], permissions=tier, kind=kind,
                              review_rounds=rounds, commit=before.commit if before else agent_job_grade.commit_of(source), resumes=args.resumes,
-                             branch=branch, card=args.card, memory=args.memory, recalled=remembered, continues=before.name if before else "")
+                             branch=branch, spec=args.spec, memory=args.memory, recalled=remembered, continues=before.name if before else "")
         store.save(rec)
         if branch:
             agent_job_tree.record_origin(rec, before)
@@ -352,7 +352,7 @@ def warm(args: argparse.Namespace) -> int:
     """Run an agent on a trivial task: the server is leased and stays up, and its prompt cache holds the part every agent shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, edit=args.edit, permissions="",
                                     kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
-                                    memory=False, about="", card="", continues="", job=""))
+                                    memory=False, about="", spec="", continues="", job=""))
 
 
 @COMMANDS.command("status", help="one line per agent and job: what it is doing now and for how long, and how its last test run went or its last run ended",
@@ -549,8 +549,8 @@ def _came_to(rec: store.AgentJob, row: dict) -> str:
     flag("--facts", default="", metavar="DIGEST", help="with the lead's checked correct: the digest of the proposed facts it was shown, which "
                                                        "saves them; `drop` discards them"),
     flag("--as", dest="parent", default="", metavar="AGENT", help="the session that grades (default: the session this command runs in)"),
-    flag("--land", action="store_true", help="a card's work the grade accepts: push it, open its pull request, record your review and merge it "
-                                             "when its checks pass (`poolhouse job cards land`)")])
+    flag("--land", action="store_true", help="a job's work the grade accepts: push it, open its pull request, record your review and merge it "
+                                             "when its checks pass (`poolhouse job backlog land`)")])
 def grade(args: argparse.Namespace) -> int:
     """Add one grade to the run's record, from a session that is neither the run's nor one it started. No unattended agent grades, and a lead's grade
     comes from the lead's own live session."""
@@ -573,11 +573,11 @@ def grade(args: argparse.Namespace) -> int:
     model = next((each.model for each in agents if each.name == grader.name), "")
     made = agent_job_grade.entry((grader.name, model), args.verdict, args.critique, args.check, args.survived)
     rec = store.load(args.name)
-    lead = rec is not None and (grader.name in _leads(rec) or (bool(rec.card) and _main(grader.name, agents)))
-    if lead and (rec.card or rec.memory) and own != grader.name:
+    lead = rec is not None and (grader.name in _leads(rec) or (bool(rec.spec) and _main(grader.name, agents)))
+    if lead and (rec.spec or rec.memory) and own != grader.name:
         raise Denied(f"{grader.name} leads {args.name}, and its grade comes from its own live session: this command does not run in it")
-    if rec and rec.card:
-        cards_run.watch(Path(rec.source), cards_run.Host(main))   # an ended run is settled before any grade acts on its card
+    if rec and rec.spec:
+        backlog_run.watch(Path(rec.source), backlog_run.Host(main))   # an ended run is settled before any grade acts on its job
     if rec and (why := agent_job_memory.unseen(rec, lead, made, args.facts)):
         say(why)
         return 1
@@ -590,25 +590,25 @@ def grade(args: argparse.Namespace) -> int:
 
 
 def _land_graded(rec: store.AgentJob | None, lead: bool, made: dict) -> int:
-    """`grade --land`: land the card of ``rec``, only with a lead's checked `correct` grade ``made`` of the work the card holds accepted."""
-    entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {} if rec and rec.card else {}
+    """`grade --land`: land the job of ``rec``, only with a lead's checked `correct` grade ``made`` of the work the job holds accepted."""
+    entry = backlog_ledger.read(Path(rec.source))["jobs"].get(rec.spec) or {} if rec and rec.spec else {}
     checked = lead and made["verified"] and made["verdict"] == "correct"
     if not (rec and checked and (entry.get("state"), entry.get("agent")) == ("accepted", rec.name)):
-        say("--land: nothing to land, since this is no lead's checked `correct` grade of a card's accepted work")
+        say("--land: nothing to land, since this is no lead's checked `correct` grade of a job's accepted work")
         return 1
-    return cards_cli.land(Path(rec.source), rec.card)
+    return backlog_cli.land(Path(rec.source), rec.spec)
 
 
 def _runners(graders: list[str], agents: list) -> str:
-    """Why none of ``graders`` may grade when one is a card runner's own session, which starts agents and judges nothing; empty when none is."""
-    return next((f"{each.name} is a card runner's session, which grades nothing: a lead's own session judges the work" for each in agents
-                 if each.name in graders and each.harness == cards_keep.HARNESS), "")
+    """Why none of ``graders`` may grade when one is a backlog runner's own session, which starts agents and judges nothing; empty when none is."""
+    return next((f"{each.name} is a backlog runner's session, which grades nothing: a lead's own session judges the work" for each in agents
+                 if each.name in graders and each.harness == backlog_keep.HARNESS), "")
 
 
 def _main(name: str, agents: list) -> bool:
     """Whether ``name`` is a live main session of the board that runs on a known model outside the job model's family: any such lead may judge a
-    card's work, so work that waits for judgement is picked up by whichever lead comes, and a local model's session never judges a card."""
-    return any(each.name == name and not each.parent and not each.retired and each.model and not model_matches(each.model, cards_keep.JOB_MODEL)
+    job's work, so work that waits for judgement is picked up by whichever lead comes, and a local model's session never judges a job."""
+    return any(each.name == name and not each.parent and not each.retired and each.model and not model_matches(each.model, backlog_keep.JOB_MODEL)
                for each in agents)
 
 
@@ -621,31 +621,31 @@ def _own(client: Client, board: str) -> str:
 
 
 def _leads(rec: store.AgentJob) -> set[str]:
-    """The sessions whose grade of ``rec`` decides: its lead, and for a card the session that has released the runner since."""
-    return {rec.lead, str(cards_ledger.read(Path(rec.source))["release"].get("lead"))} if rec.card else {rec.lead}
+    """The sessions whose grade of ``rec`` decides: its lead, and for a job the session that has released the runner since."""
+    return {rec.lead, str(backlog_ledger.read(Path(rec.source))["release"].get("lead"))} if rec.spec else {rec.lead}
 
 
 def _followed(rec: store.AgentJob, lead: bool, made: dict, seen: str, gone: set[str]) -> None:
-    """What a grade decides beyond the record, when it is the lead's: the run's card is accepted or rejected, and the facts it proposed for the
-    project's memory are saved or discarded. A card's facts are saved only once the card's work is accepted. ``gone`` are the ended sessions."""
-    if rec.card and lead:
-        if told := cards_ledger.graded(Path(rec.source), rec.card, rec.name, made, gone):
+    """What a grade decides beyond the record, when it is the lead's: the run's job is accepted or rejected, and the facts it proposed for the
+    project's memory are saved or discarded. A job's facts are saved only once the job's work is accepted. ``gone`` are the ended sessions."""
+    if rec.spec and lead:
+        if told := backlog_ledger.graded(Path(rec.source), rec.spec, rec.name, made, gone):
             say(told)
-        entry = cards_ledger.read(Path(rec.source))["cards"].get(rec.card) or {}
+        entry = backlog_ledger.read(Path(rec.source))["jobs"].get(rec.spec) or {}
         accepted = entry.get("agent") == rec.name and entry.get("state") == "accepted"
         if made["verdict"] == "correct" and not accepted:
             if agent_job_memory.proposals(rec.name)[0]:
-                say(f"its proposed facts stay unsaved: card {rec.card} has not accepted this run")
+                say(f"its proposed facts stay unsaved: job {rec.spec} has not accepted this run")
             return
     if told := agent_job_memory.settle(rec, lead, made["verdict"], made["verified"], seen):
         say(told)
 
 
-@COMMANDS.command("cards", help="the session cards of the project's backlog and the runner that works them (docs/jobs/README.md)",
-                  options=cards_cli.OPTIONS)
-def cards(args: argparse.Namespace) -> int:
-    """List, check, split, release, hold and run the cards (`poolhouse.cards_cli`)."""
-    return cards_cli.command(args, main)
+@COMMANDS.command("backlog", help="the backlog jobs of the project's backlog and the runner that works them (docs/jobs/README.md)",
+                  options=backlog_cli.OPTIONS)
+def specs(args: argparse.Namespace) -> int:
+    """List, check, split, release, hold and run the jobs (`poolhouse.backlog_cli`)."""
+    return backlog_cli.command(args, main)
 
 
 @COMMANDS.command("record", help="print an agent's grading record: the run, its passes, the self-check and the grades", options=[flag("name")])

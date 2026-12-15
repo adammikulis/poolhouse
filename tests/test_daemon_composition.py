@@ -1,6 +1,6 @@
 """The device daemon's command hands its arguments to the daemon."""
 
-from poolhouse import cards_keep
+from poolhouse import backlog_keep
 from poolhouse.api import pool
 from poolhouse.board import model_uploads, service_binding
 from poolhouse.cli import daemon as composition
@@ -22,7 +22,7 @@ def test_daemon_entrypoint_runs_the_daemon_with_its_arguments(monkeypatch):
     handed = services["handed"]
     assert argv == ["--no-web"]
     assert (handed.pool_actions, handed.announcer, handed.compute_service, handed.member_jobs, handed.keepers) == (
-        pool, model_uploads.board_notice, service_binding.Keeper, member_jobs, (cards_keep.keep, keeper.keep))
+        pool, model_uploads.board_notice, service_binding.Keeper, member_jobs, (backlog_keep.keep, keeper.keep))
 
 
 def test_autostart_uses_composed_daemon(monkeypatch):
