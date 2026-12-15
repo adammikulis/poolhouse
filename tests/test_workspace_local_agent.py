@@ -57,7 +57,7 @@ def kit(team, monkeypatch):  # noqa: F811
     return team
 
 
-def sleeper(module, argv, *, log, kind, home):
+def sleeper(module, argv, *, log):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
