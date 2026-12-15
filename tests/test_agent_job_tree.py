@@ -12,11 +12,10 @@ import shutil
 from pathlib import Path
 
 import pytest
-from agent_job_kit import agent_names, said, started
+from agent_job_kit import agent_names, killed, said, started
 from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
 
 from poolhouse import (
-    agent_job_record,
     agent_job_review,
     agent_job_run,
     agent_job_store as store,
@@ -107,7 +106,7 @@ def test_a_killed_run_has_its_changes_on_its_branch_at_the_next_look_and_nothing
     name, rec = run_one(node, lead, project)
     written(rec.workdir)
     store.set_status(name, "working")
-    monkeypatch.setattr(agent_job_record.jobs, "alive", lambda _kind, home: None)   # the runner was killed: no result, no settling
+    killed(name)   # the runner was killed: no result, no settling
     capsys.readouterr()
     assert agent_jobs.main(["result", name]) == 1
     told = said(capsys)

@@ -1,23 +1,25 @@
-"""What the tests of `poolhouse job` share: a real node with a project and a lead session, and a `detach` that records instead of running.
+"""What the tests of `poolhouse job` share: a real node with a project and a lead session, and a runner that is a stand-in process.
 
     pytest_plugins = ["node_kit", "agent_job_kit"]
 """
 
 from __future__ import annotations
 
-import contextlib
 import os
-import subprocess
+import signal
 import sys
+import time
 
 import psutil
 import pytest
 from harness_kit import checkouts
 
-from poolhouse import agent_jobs, caller, jobs, node_launch
+from poolhouse import agent_job_record, agent_job_run, agent_jobs, caller, jobs, node_launch
 from poolhouse.board import place, session
 
 STAND_IN = "import time; time.sleep(300)"
+STOP_RUN = jobs.stop_run
+"""The real end of a run: a test that gives `stop` another one (`this_process_runs`) must still end the stand-ins with it."""
 
 
 @pytest.fixture
@@ -37,32 +39,51 @@ def lead_node(workspace_node, tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def detached(monkeypatch, tmp_path):
-    """`jobs.detach` as a record of what it was asked to run: the "process" is a sleeping child, no module runs and nothing leases a model."""
+def detached(monkeypatch):
+    """The agent's runner as a stand-in (canned plumbing, not a model): `agent_jobs.runner_argv` still builds the real command of the runner,
+    which is recorded, but the job's argv is a sleeping interpreter, so no module runs and nothing leases a model. The job, its run, the
+    watcher and the process group are the real ones, and every run still going is stopped with the test."""
     asked: list[dict] = []
-    children: list[subprocess.Popen] = []
-    here, forked = os.getpid(), tmp_path / "forked-stand-ins"   # a fork of the test has its own `children`, so what it starts is written down
 
-    def fake(module, argv, **more):
-        asked.append({"module": module, "argv": list(argv), "same_interpreter": more["same_interpreter"]})
-        child = subprocess.Popen([sys.executable, "-c", STAND_IN])
-        children.append(child)
-        if os.getpid() != here:
-            with forked.open("a") as out:
-                out.write(f"{child.pid}\n")
-        jobs.record(more["kind"], pid=child.pid, argv=argv, log=str(more["log"]), home=more["home"])
-        return jobs.Detached(pid=child.pid, log=more["log"], command=(module, *argv), started="now")
+    def stand_in(name):
+        real = jobs.module_command(agent_job_run.__name__, [name], same_interpreter=True)
+        asked.append({"module": real[real.index("-m") + 1], "argv": real[real.index("-m") + 2:]})
+        return (sys.executable, "-c", STAND_IN)
 
-    monkeypatch.setattr(agent_jobs.jobs, "detach", fake)
+    monkeypatch.setattr(agent_jobs, "runner_argv", stand_in)
     yield asked
-    for child in children:
-        child.kill()
-        child.wait()
-    for pid in forked.read_text().split() if forked.exists() else ():
-        with contextlib.suppress(psutil.NoSuchProcess):
-            orphan = psutil.Process(int(pid))
-            if orphan.cmdline()[-1:] == [STAND_IN]:
-                orphan.kill()
+    for job in jobs.of_kind(agent_job_record.KIND):
+        if run := agent_job_record.runner(job.id):
+            if run.pid == os.getpid():   # this process stands in for the runner (`this_process_runs`): its run ends, and it is not signalled
+                jobs.finish(run, "stopped")
+            else:
+                STOP_RUN(run, grace_s=0.0)
+
+
+def began(name: str, pid: int | None = None) -> jobs.Run:
+    """Agent ``name`` as a job of kind `agent` with a run begun for the process ``pid`` (this test's own by default): what a run that
+    is going has in the store, for a test that writes its record by hand."""
+    job = jobs.save(jobs.Job(kind=agent_job_record.KIND, argv=("stand-in",), id=name))
+    return jobs.begin(job, pid=os.getpid() if pid is None else pid)
+
+
+def killed(name: str) -> None:
+    """The runner of agent ``name`` is killed, leaving no end and no result: its run ends `failed` by the watcher and nothing settles its work."""
+    run = agent_job_record.runner(name)
+    assert run is not None, f"{name} has no runner to kill"
+    psutil.Process(run.pid).kill()
+    deadline = time.time() + 60
+    while agent_job_record.alive(name) and time.time() < deadline:
+        time.sleep(0.05)
+    assert not agent_job_record.alive(name)
+
+
+def this_process_runs(monkeypatch, name: str) -> None:
+    """The agent's run goes on in this process (a test that calls `agent_job_run.run` itself): its stand-in's run ends and this process's is the
+    next, and `stop` is given it as the runner: it signals this process, as it would the runner, and finds it still ending."""
+    STOP_RUN(agent_job_record.runner(name), grace_s=0.0)
+    began(name)
+    monkeypatch.setattr(agent_jobs.jobs, "stop_run", lambda run, **_more: os.kill(os.getpid(), signal.SIGTERM) or run)
 
 
 def said(capsys) -> str:

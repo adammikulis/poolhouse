@@ -80,7 +80,7 @@ def accepted(tmp_path, monkeypatch):
     (root / "scripts" / "lead-review").write_text("# the project's review command\n", encoding="utf-8")
     (root / "scripts" / "primary_sync.py").write_text("# the project's sync\n", encoding="utf-8")
     monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
-    monkeypatch.setattr(agent_job_record.jobs, "alive", lambda _kind, home: 4242)
+    monkeypatch.setattr(agent_job_record, "alive", lambda _name: True)
     committed(root)
     release(root)
     computer = Computer()

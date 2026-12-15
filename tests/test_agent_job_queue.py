@@ -6,14 +6,13 @@ PLUMBING ONLY where an agent runs: no model is served, and the stand-in for Open
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 import threading
 import time
 
 import pytest
-from agent_job_kit import agent_names, started
+from agent_job_kit import agent_names, started, this_process_runs
 from test_agent_job_run import LEASED, delegating  # noqa: F401 - the fixture
 
 from poolhouse import (
@@ -29,17 +28,6 @@ MODEL = "Qwen3.8-Flash-Next"
 HOLD = """import sys, time
 from poolhouse import agent_job_queue
 with agent_job_queue.turn(sys.argv[1], sys.argv[2], float(sys.argv[3]), lambda at: print("queued", at, flush=True)):
-    print("held", flush=True)
-    time.sleep(600)
-"""
-EARLIER = """import sys, time
-from poolhouse import home, lock
-from poolhouse.files import write_json
-folder = home.state("delegate-queue")   # where a runtime from before the rename keeps its tickets
-folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-ticket = folder / "earlier.ticket"
-write_json(ticket.with_suffix(".json"), {"model": sys.argv[1], "since": 0, "held": True})
-with lock.only_one(ticket, wait=False):
     print("held", flush=True)
     time.sleep(600)
 """
@@ -88,32 +76,15 @@ def test_they_work_one_at_a_time_in_order_and_a_dead_or_stopped_one_holds_nobody
     assert heard(fourth) == "held"
 
 
-def test_a_ticket_an_earlier_runtime_holds_still_holds_the_slot_so_a_second_start_waits(asking):
-    from poolhouse import agent_job_queue
+def test_the_line_is_kept_in_the_one_job_store_and_no_folder_of_an_old_name_is_made(asking):
+    from poolhouse import agent_job_queue, home
 
-    earlier = subprocess.Popen([sys.executable, "-c", EARLIER, MODEL], stdout=subprocess.PIPE, text=True)
-    try:
-        assert heard(earlier) == "held"
-        assert "earlier is running" in agent_job_queue.taken(MODEL)
-        told: list[int] = []
-        entered = threading.Event()
-
-        def start():
-            with agent_job_queue.turn(MODEL, "later", 1, told.append):
-                entered.set()
-
-        starting = threading.Thread(target=start, daemon=True)
-        starting.start()
-        deadline = time.time() + 60
-        while time.time() < deadline and not told:
-            time.sleep(0.05)
-        assert told == [1] and not entered.is_set(), "a start next to a held ticket of the earlier runtime must wait for it"
-        earlier.kill()
-        starting.join(60)
-        assert entered.is_set()
-    finally:
-        earlier.kill()
-        earlier.wait(30)
+    first = asking("first", 1)
+    assert heard(first) == "held"
+    queue = home.state("jobs", ".queue")
+    assert (queue / "first.ticket").exists() and [each.name for each in agent_job_queue.line(MODEL)] == ["first"]
+    assert not home.state("delegate-queue").exists()
+    assert not list(home.state("jobs").glob("*/job.json")), "a ticket's folder is no job and no agent's folder"
 
 
 def test_more_slots_allow_that_many(asking, monkeypatch):
@@ -144,8 +115,7 @@ def test_a_delegate_behind_another_is_queued_until_that_one_ends_or_it_is_stoppe
     [name] = agent_names(node, lead)
     ahead = asking("ahead", 0, store.load(name).model)
     assert heard(ahead) == "held"
-    monkeypatch.setattr(agent_jobs.jobs, "alive", lambda _kind, home: os.getpid())
-    monkeypatch.setattr(agent_jobs.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
+    this_process_runs(monkeypatch, name)
     seen: list[object] = []
 
     def act_when_queued():

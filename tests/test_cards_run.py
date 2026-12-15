@@ -19,6 +19,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from agent_job_kit import began
 from cards_kit import card, committed, git, project, work
 
 from poolhouse import (
@@ -86,7 +87,7 @@ class Computer:
                                   memory="--memory" in words, commit=committed(Path(source)), edit="--edit" in words,
                                   branch=f"agent/{name}" if "--edit" in words else ""))
         store.set_status(name, "working")
-        jobs.record(agent_job_record.JOB, pid=4242, argv=[], log="", home=store.folder(name), refuse_if_alive=False)
+        began(name, 4242)
         return 0
 
     def status(self) -> dict:
@@ -127,7 +128,7 @@ def root(tmp_path, monkeypatch):
     found = project(tmp_path / "project")
     card(found, "junk-card")
     card(found, "left-card", row="A paused row", write='["left.txt"]', check="test ! -e left.txt")
-    monkeypatch.setattr(agent_job_record.jobs, "alive", lambda _kind, home: 4242)   # the runners of these records are not processes
+    monkeypatch.setattr(agent_job_record, "alive", lambda _name: True)   # the runners of these records are not processes
     return found
 
 
@@ -305,7 +306,7 @@ import dataclasses, sys
 from pathlib import Path
 from test_cards_run import Computer
 from poolhouse import cards_run, agent_job_record
-agent_job_record.jobs.alive = lambda _kind, home: 4242
+agent_job_record.alive = lambda _name: True
 computer = Computer()
 computer.holders = [{"pid": 77, "label": "the app's chat"}]
 host = dataclasses.replace(computer.host(idle_s=60), clock=cards_run.Host(computer.start).clock)

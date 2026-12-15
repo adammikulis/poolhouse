@@ -19,7 +19,7 @@ from poolhouse import (
 def root(tmp_path, monkeypatch):
     found = project(tmp_path / "project")
     card(found, "junk-card")
-    monkeypatch.setattr(record.jobs, "alive", lambda _kind, home: 4242)   # the runners of these records are not processes
+    monkeypatch.setattr(record, "alive", lambda _name: True)   # the runners of these records are not processes
     return found
 
 

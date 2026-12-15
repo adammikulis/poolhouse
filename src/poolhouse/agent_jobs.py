@@ -61,7 +61,7 @@ from poolhouse.workspace import nudge_fence
 
 __all__ = ["main", "standing_model"]
 
-JOB, LIVE = agent_job_record.JOB, agent_job_record.LIVE
+LIVE = agent_job_record.LIVE
 Rec = store.AgentJob
 """A run's record."""
 
@@ -176,11 +176,26 @@ def start(args: argparse.Namespace) -> int:
         if branch:
             agent_job_tree.record_origin(rec, before)
         agent_job_grade.opened(rec)
-        job = jobs.detach(agent_job_run.__name__, [rec.name], log=store.log_file(rec.name), kind=JOB,
-                          home=store.folder(rec.name), same_interpreter=True)
+        run = _run(rec)
         store.set_status(rec.name, "starting", "")   # from here the run is a live one, which a second continuation sees
-    _announce(rec, job.pid)
+    _announce(rec, run.pid)
     return _waited(rec.name) if args.wait else 0
+
+
+def runner_argv(name: str) -> tuple[str, ...]:
+    """What the job of agent ``name`` runs: its runner (`agent_job_run`), on the interpreter this command runs on."""
+    return tuple(jobs.module_command(agent_job_run.__name__, [name], same_interpreter=True))
+
+
+def _run(rec: Rec) -> jobs.Run:
+    """Store the job of kind `agent` the record ``rec`` is (its id is the agent's name) and start its run detached, its log the agent's own.
+    A start that did not take leaves the agent `failed` with why, never `starting`."""
+    job = jobs.save(jobs.Job(kind=agent_job_record.KIND, argv=runner_argv(rec.name), requester=rec.lead, id=rec.name))
+    try:
+        return jobs.run_detached(job, log=store.log_file(rec.name))
+    except RuntimeError as why:
+        store.set_status(rec.name, "failed", nudge_fence.clean(str(why)))
+        raise
 
 
 def _claim(before: Rec | None) -> contextlib.AbstractContextManager[None]:
@@ -479,7 +494,7 @@ def result(args: argparse.Namespace) -> int:
 def steer(args: argparse.Namespace) -> int:
     if not agent_job_record.view(args.name).get("live"):
         raise ValueError(f"{args.name} is not running; `poolhouse job status` lists the runs")
-    sender = sessions.connect(board=str(agent_job_record.held(args.name, "record.json")["board"]))
+    sender = sessions.connect(board=str(agent_job_record.held(args.name, agent_job_record.RECORD)["board"]))
     say(f"sent to {args.name}: {agent_job_steer.steer(args.name, args.text, sender)}")
     return 0
 
@@ -493,12 +508,13 @@ def stop(args: argparse.Namespace) -> int:
     rec = store.load(args.name)
     if rec is None:
         return job_cli.stop(args)
-    here = store.folder(rec.name)
     if not store.finished(rec.name):
         store.ask_stop(rec.name, agent_job_record.cleaned(args.why, 300))
-    if jobs.alive(JOB, home=here) and jobs.stop(JOB, home=here, say=say) and jobs.alive(JOB, home=here):
-        say(f"{rec.name} is still ending: nothing was removed and it is not marked stopped; run stop again once `status` shows it has ended")
-        return 1
+    if (run := agent_job_record.runner(rec.name)) is not None:
+        jobs.stop_run(run, reason=store.stop_why(rec.name))
+        if agent_job_record.alive(rec.name):
+            say(f"{rec.name} is still ending: nothing was removed and it is not marked stopped; run stop again once `status` shows it has ended")
+            return 1
     if not store.finished(rec.name):
         store.set_status(rec.name, "stopped", store.stop_why(rec.name))
     if not store.graded(rec.name)["run"].get("state"):   # a runner that ended wrote its own

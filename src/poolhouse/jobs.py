@@ -6,7 +6,7 @@ A retry, a resume and a review round are new runs of the same job (`begin`).
 
 One runner: `launch` starts work in a process group of its own, `stop_group` ends it as one unit, `execute`, `conclude` and `stop_run`
 keep a job's runs, `run_detached` runs one under a watcher that outlives the terminal and `wait_kind`, `stop_kind` and `describe` read
-a kind back (``wait && next``). Until an agent and the cards runner move in (J5, J6), `detach` with a ``kind`` writes a pid file.
+a kind back (``wait && next``). Until the cards runner moves in (J6), `detach` with a ``kind`` writes a pid file.
 """
 
 from __future__ import annotations
@@ -95,8 +95,8 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class KindRecord:
-    """The pid file one kind of long command keeps (``<kind>.json``): its pid, argv, log and start. An agent and the cards
-    runner still write it; J5 and J6 move them onto `Job` and `Run` and delete this class with the functions that read it."""
+    """The pid file one kind of long command keeps (``<kind>.json``): its pid, argv, log and start. The cards
+    runner still writes it; J6 moves it onto `Job` and `Run` and deletes this class with the functions that read it."""
 
     kind: str
     pid: int

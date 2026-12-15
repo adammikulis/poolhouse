@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_job_record, home, lock, safetext
+from poolhouse import agent_job_record, lock, safetext
 from poolhouse.agent_job_record import ENDED
 from poolhouse.board.names import valid_name
 from poolhouse.files import read_json, write_json
@@ -82,7 +82,7 @@ def folder(name: str) -> Path:
     """The owner-only folder of agent ``name``; ValueError for a name no session has."""
     if not valid_name(name):
         raise ValueError(f"{name!r} is not an agent's name; `poolhouse job status` lists them")
-    path = home.state("delegates", name)
+    path = agent_job_record.folder(name)
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.chmod(0o700)
     return path
@@ -93,12 +93,12 @@ def log_file(name: str) -> Path:
 
 
 def save(record: AgentJob) -> None:
-    write_json(folder(record.name) / "record.json", asdict(record))
+    write_json(folder(record.name) / agent_job_record.RECORD, asdict(record))
 
 
 def load(name: str) -> AgentJob | None:
     """The record of ``name``, or None when there is none."""
-    row = read_json(home.state("delegates", name) / "record.json", None) if valid_name(name) else None
+    row = read_json(agent_job_record.folder(name) / agent_job_record.RECORD, None) if valid_name(name) else None
     if not isinstance(row, dict):
         return None
     try:
@@ -157,7 +157,7 @@ def set_phase(name: str, phase: str, round_: int) -> None:
 def graded(name: str) -> dict[str, Any]:
     """The grading record of ``name``: ``run``, what was asked, served and came of it, and ``grades``, one list of entries in one shape for the
     self-check's rounds (``kind`` "self-check") and the grades others gave (``kind`` "grade"). Empty parts for a run that has none."""
-    found = read_json(home.state("delegates", name) / "grading.json", None) if valid_name(name) else None
+    found = read_json(agent_job_record.folder(name) / "grading.json", None) if valid_name(name) else None
     found = found if isinstance(found, dict) else {}
     run, grades = found.get("run"), found.get("grades")
     return {"run": run if isinstance(run, dict) else {}, "grades": grades if isinstance(grades, list) else []}
@@ -183,7 +183,7 @@ def save_result(name: str, row: dict[str, Any]) -> None:
 
 def result(name: str) -> dict[str, Any]:
     """The final text and what it cost, or ``{}`` while the agent has none."""
-    found = read_json(home.state("delegates", name) / "result.json", {}) if valid_name(name) else {}
+    found = read_json(agent_job_record.folder(name) / "result.json", {}) if valid_name(name) else {}
     return found if isinstance(found, dict) else {}
 
 

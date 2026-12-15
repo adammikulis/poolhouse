@@ -36,7 +36,6 @@ from poolhouse import (
     cards_ledger,
     devbranch,
     harnessing,
-    jobs,
     lock,
 )
 from poolhouse.board import session as sessions
@@ -432,16 +431,16 @@ def _not_free(host: Host, need: int = 0) -> tuple[str, str]:
         return f"the model broker could not be asked: {why}", ""
 
 
-def _delegate_pid(name: str) -> int:
-    """The process recorded as running agent ``name``; 0 for none."""
-    return int(jobs.recorded(agent_job_record.JOB, home=agent_job_record.folder(name)).get("pid") or 0)
+def _agent_pid(name: str) -> int:
+    """The process of the latest run of agent ``name``; 0 for none."""
+    return agent_job_record.pid(name)
 
 
 def _intruder(host: Host, name: str) -> str:
     """Why agent ``name`` must give the model up: a process outside its family holds a server, claims the device, waits for either or has a
     request on the job model's server; empty while none does. The server's own count of waiting requests stops nothing: the agent's second
     request and Poolhouse's canary wait there too."""
-    mine = host.family(_delegate_pid(name))
+    mine = host.family(_agent_pid(name))
     try:
         if host.measuring() is not None:
             return "a measurement holds the device"
@@ -583,7 +582,7 @@ def pause(root: Path, host: Host) -> None:
     """Until the next look at the cards of ``root``: `POLL_S`, or only until the running card's agent ends, so its end is seen at once."""
     entries = cards_ledger.read(root)["cards"].values()
     name = next((str(entry.get("delegate")) for entry in entries if entry.get("state") == "running"), "")
-    host.sleep(POLL_S, _delegate_pid(name) if name else 0)
+    host.sleep(POLL_S, _agent_pid(name) if name else 0)
 
 
 def run(root: Path, host: Host, say: Callable[[str], None], *, once: bool = False) -> int:

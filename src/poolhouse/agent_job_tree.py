@@ -27,7 +27,6 @@ from poolhouse import (
     agent_job_record,
     agent_job_store as store,
     branches,
-    jobs,
     keeping,
     secretpaths,
     tidy,
@@ -402,9 +401,8 @@ def _settled(rec: store.AgentJob, state: str) -> tuple[str, str, dict[str, str]]
 def recovered(rec: store.AgentJob) -> str:
     """For a run whose runner is gone with no result (killed, or the computer restarted): its changes committed to its branch, its worktree left as
     it is, since a program of the run may still use it. What the lead is told; empty for any other run and where nothing was changed."""
-    here = agent_job_record.folder(rec.name)
-    gone = (store.status(rec.name).get("state") in agent_job_record.LIVE and jobs.recorded(agent_job_record.JOB, home=here)
-            and not jobs.alive(agent_job_record.JOB, home=here))
+    gone = (store.status(rec.name).get("state") in agent_job_record.LIVE and agent_job_record.job(rec.name) is not None
+            and not agent_job_record.alive(rec.name))
     if not rec.branch or not gone or store.result(rec.name) or not Path(rec.workdir).is_dir():
         return ""
     try:

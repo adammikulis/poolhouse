@@ -21,7 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent_job_kit import agent_names, said, started
+from agent_job_kit import agent_names, said, started, this_process_runs
 
 from poolhouse import (
     agent_job_guard,
@@ -325,8 +325,7 @@ def test_a_stopped_delegate_reports_what_it_had_come_to_and_who_stopped_it(deleg
     [name] = agent_names(node, lead)
     asked: list[int] = []
     # The run goes on in this process, so `stop` is given it as the agent's: it signals it and finds it still ending.
-    monkeypatch.setattr(agent_jobs.jobs, "alive", lambda _kind, home: os.getpid())
-    monkeypatch.setattr(agent_jobs.jobs, "stop", lambda _kind, home, say: os.kill(os.getpid(), signal.SIGTERM) or True)
+    this_process_runs(monkeypatch, name)
 
     def stop_when_working():
         deadline = time.time() + 60
