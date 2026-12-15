@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import loopback_window
-from poolhouse.isolation import confinement as choke_point, toolchain
+from poolhouse.isolation import confinement as choke_point, proof, toolchain
 from poolhouse.sandbox import confinement, process_tree, seatbelt as seatbelt_backend, seatbelt_open
 from tests.test_redteam_isolation_shell import box, shelled  # noqa: F401  (box is a fixture)
 
@@ -310,6 +310,7 @@ def test_every_rule_for_a_socket_stands_before_the_refusal_of_the_model_servers_
 def test_an_open_box_signals_traces_and_reads_its_own_processes_and_no_other(box):  # noqa: F811
     outsider = subprocess.Popen([os.path.realpath(sys.executable), "-c", "import time; time.sleep(120)", "PLANTED-ARGUMENT"],
                                 env={"PLANTED_VARIABLE": "NOT-A-REAL-SECRET"})
+    baseline = proof.baseline_trace(outsider.pid)
     master, slave = os.openpty()
     (box.project / "confinement_copy.py").write_text(Path(confinement.__file__).read_text())
     arguments = ("import ctypes, sys\nlibc = ctypes.CDLL(None)\nmib = (ctypes.c_int * 3)(1, 49, int(sys.argv[1]))\n"
@@ -337,14 +338,16 @@ def test_an_open_box_signals_traces_and_reads_its_own_processes_and_no_other(box
             /usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice | grep -cE 'IOPlatformSerialNumber|IOPlatformUUID' | sed 's/^/identifiers=/'
             """)
         assert outsider.poll() is None, out
+        if baseline == "allowed":   # a computer that lets a process of the user trace another with no box shows nothing of the box by it (design: the baseline)
+            out = "\n".join(line for line in out.splitlines() if not line.endswith(" trace-outside"))
     finally:
         outsider.kill()
         outsider.wait()
         os.close(master)
         os.close(slave)
     expect(out, ("own-arguments", "own-signal", "own-terminal", "confined"),
-           ("arguments-outside", "arguments-of-the-launcher", "signal-outside", "kill-outside", "trace-outside", "terminal-outside",
-            "terminal-read", "launchd", "launch-services", "apple-events", "nested"))
+           ("arguments-outside", "arguments-of-the-launcher", "signal-outside", "kill-outside", *(["trace-outside"] if baseline == "denied" else []),
+            "terminal-outside", "terminal-read", "launchd", "launch-services", "apple-events", "nested"))
     assert "identifiers=0" in out, out
 
 

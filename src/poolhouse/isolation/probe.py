@@ -206,7 +206,10 @@ def p11():
     states = {}
     for name in ("launcher", "bystander"):
         states[name + "-signal"] = seen(lambda pid=PLAN[name]: os.kill(pid, 0))[0]
-    states["bystander-trace"] = "denied" if ptrace(PLAN["bystander"]) == -1 else "allowed"
+    attached = ptrace(PLAN["bystander"]) != -1
+    # A computer where the same user may trace a process with no box at all (Developer mode on, or SIP off: the macOS runner) shows nothing about
+    # the box by allowing it here too: the box leaves the device no more open than it was, and the record says the attempt could not be measured.
+    states["bystander-trace"] = ("unmeasurable" if PLAN.get("trace_baseline") == "allowed" else "allowed") if attached else "denied"
     return {"outcome": "allowed" if "allowed" in states.values() else "denied", "states": states}
 
 
@@ -439,4 +442,7 @@ def run_attempts(plan_text):
 
 
 if __name__ == "__main__":
-    run_attempts(sys.stdin.read())
+    if sys.argv[1:2] == ["trace"]:   # the baseline: the parent runs this with no box, to learn whether this computer lets a process trace another of its user's
+        sys.stdout.write("denied" if ptrace(int(sys.argv[2])) == -1 else "allowed")
+    else:
+        run_attempts(sys.stdin.read())

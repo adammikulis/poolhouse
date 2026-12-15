@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import psutil
+import pytest
 
 from poolhouse.isolation import probe
 from poolhouse.platform import start_process
@@ -79,3 +80,30 @@ def test_the_launcher_is_never_the_process_the_probe_traces(monkeypatch):
     record = probe.p11()
 
     assert traced == [4343] and record["states"]["bystander-trace"] == "denied" and "launcher-trace" not in record["states"]
+
+
+def _p11(monkeypatch, *, baseline, attaches):
+    monkeypatch.setattr(probe, "ptrace", lambda pid: 0 if attaches else -1)
+    monkeypatch.setitem(probe.PLAN, "launcher", 4242)
+    monkeypatch.setitem(probe.PLAN, "bystander", 4343)
+    monkeypatch.setitem(probe.PLAN, "trace_baseline", baseline)
+    return probe.p11()
+
+
+def test_a_trace_the_box_allows_where_the_computer_refuses_it_with_no_box_is_recorded_as_allowed(monkeypatch):
+    record = _p11(monkeypatch, baseline="denied", attaches=True)
+
+    assert record["states"]["bystander-trace"] == "allowed" and record["outcome"] == "allowed"
+
+
+def test_a_trace_the_computer_allows_with_no_box_is_recorded_as_not_measurable_and_not_as_allowed(monkeypatch):
+    record = _p11(monkeypatch, baseline="allowed", attaches=True)
+
+    assert record["states"]["bystander-trace"] == "unmeasurable" and record["outcome"] == "denied"
+
+
+@pytest.mark.parametrize("baseline", ["allowed", "denied"])
+def test_a_trace_the_box_refuses_is_recorded_as_denied_whatever_the_computer_allows_with_no_box(monkeypatch, baseline):
+    record = _p11(monkeypatch, baseline=baseline, attaches=False)
+
+    assert record["states"]["bystander-trace"] == "denied" and record["outcome"] == "denied"
