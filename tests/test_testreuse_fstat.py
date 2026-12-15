@@ -148,6 +148,10 @@ def test_library_fstat_of_descriptors_that_cannot_alias_a_checkout_file_is_ignor
         with observing(monkeypatch, project) as seen:
             namespace["library"](plugin._probe_fstat(FSTAT), descriptors["external.dat"])
             assert not seen["unobserved"] and not seen["fd_stats"]
+        (tmp_path / "external.dat").unlink()   # a temporary file the library opened and unlinked, as `tempfile.TemporaryFile` does on macOS
+        with observing(monkeypatch, project) as seen:
+            namespace["library"](plugin._probe_fstat(FSTAT), descriptors["external.dat"])
+            assert not seen["unobserved"] and not seen["fd_stats"]
         with observing(monkeypatch, project) as seen:
             namespace["library"](plugin._probe_fstat(FSTAT), descriptors["alias.bin"])
             assert seen["unobserved"] or "data.bin" in seen["fd_stats"]
