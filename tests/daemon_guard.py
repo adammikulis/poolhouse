@@ -20,6 +20,7 @@ class Started:
     kind: str
     owner: Any
     state: Path | None = None
+    why: tuple = ('?', '')
 
     @property
     def pid(self):
@@ -81,6 +82,9 @@ class _Spawns:
         kwargs.pop('start_new_session', None)
         owner = owned_process.start(command, *args, **kwargs)
         self._started.append(Started(name, owner, supervisor_state(command) if name == 'supervisor' else None))
+        import threading
+        import traceback
+        self._started[-1].why = (threading.current_thread().name, ''.join(traceback.format_stack(limit=14)))
         return owner
 
 
@@ -118,4 +122,8 @@ def daemons_stop_with_the_test():
         yield started
         left = remaining_supervisors(started)
     if left:
+        with open('/tmp/diag_leak.txt', 'a') as sink:
+            for child in started:
+                if child.pid in left:
+                    sink.write('LEAK ' + str(child.pid) + ' thread ' + str(getattr(child, 'why', ('?', ''))[0]) + '\n' + str(getattr(child, 'why', ('', ''))[1]) + '\n')
         pytest.fail('node supervisors left running by tests: ' + ', '.join(str(pid) for pid in left), pytrace=False)
