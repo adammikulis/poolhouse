@@ -316,7 +316,7 @@ def _note_descriptor(descriptor: int, result: os.stat_result, original, infrastr
             bucket["unobserved"].add("fstat changed during observation")
     except (OSError, ValueError, TypeError):
         import traceback
-        print("DIAGFSTAT", repr(locals().get("raw")), traceback.format_exc(), file=sys.__stderr__, flush=True)
+        open("/tmp/diag_fstat.txt", "a").write("DIAGFSTAT " + repr(locals().get("raw")) + "\n" + traceback.format_exc() + "\n")
         bucket["unobserved"].add("fstat observation unavailable")
     finally:
         BUSY.pop()
