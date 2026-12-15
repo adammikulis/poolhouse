@@ -29,11 +29,20 @@ jobs:
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python scripts/diag_name.py
           ls -l "$(python -c 'import os, sys; print(os.path.realpath(sys.executable))')"
+      - name: node, crates, browser
+        run: |
+          python -m playwright install chromium
+          binary=$(python scripts/testnode.py build)
+          echo "DEV_TEST_NODE_BINARY=$binary" >> "$GITHUB_ENV"
+          cargo fetch --locked --manifest-path app/Cargo.toml
       - name: leaking browser tests, with where each leaked supervisor was started
         continue-on-error: true
         run: |
           python -m pytest tests/test_board_focus_browser.py tests/test_ci_watch.py --slow --tb=line -p no:cacheprovider 2>&1 | tail -12
           cat /tmp/diag_leak.txt | head -120
+      - name: native tests
+        continue-on-error: true
+        run: python -m pytest tests/test_native_nm_symbols.py tests/test_authority_channel.py tests/test_authority_listener.py tests/test_native_service_bridge.py tests/test_native_approval_window.py tests/test_macos_child.py tests/test_testreuse_narrow.py tests/test_testreuse_fstat.py --slow --tb=short -p no:cacheprovider 2>&1 | tail -60
       - name: the tests the framework python broke
         continue-on-error: true
         run: python -m pytest tests/test_runtime_identity.py tests/test_machine_guard.py tests/test_managed_alignment.py tests/test_dependency_proof.py tests/test_sandbox_kit_lock.py --slow --tb=short -p no:cacheprovider 2>&1 | tail -60
