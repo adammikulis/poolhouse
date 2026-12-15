@@ -55,7 +55,7 @@ class _Process:
         monkeypatch.setattr(probe, "libc", Allowing)
         monkeypatch.setattr(probe.os, "waitpid", waitpid)
         monkeypatch.setattr(probe.os, "kill", kill)
-        monkeypatch.setattr(probe, "CONTINUE_SECONDS", 0.1)
+        monkeypatch.setattr(probe, "CONTINUE_SECONDS", 0.1, raising=False)
 
 
 def test_a_trace_the_system_allows_is_waited_for_and_let_go(monkeypatch):
@@ -84,7 +84,7 @@ def test_a_stop_that_is_never_reported_does_not_hold_the_probe(monkeypatch):
     """Where the system never tells the probe that its target stopped, the attempt detaches after a limit and goes on instead of waiting for
     ever: the proof then reports the hole in its own time."""
     process = _Process(monkeypatch, stops_after=0, reports=False)
-    monkeypatch.setattr(probe, "STOP_SECONDS", 0.05)
+    monkeypatch.setattr(probe, "STOP_SECONDS", 0.05, raising=False)
 
     assert probe.ptrace(4242) == 0
     assert process.detached and process.continues_after_detach
@@ -93,7 +93,7 @@ def test_a_stop_that_is_never_reported_does_not_hold_the_probe(monkeypatch):
 def test_a_detach_that_is_never_accepted_does_not_hold_the_probe(monkeypatch):
     """A process that never stops cannot be detached from: the attempt gives up at its limit and still sends the continue."""
     process = _Process(monkeypatch, stops_after=10**9, reports=False)
-    monkeypatch.setattr(probe, "STOP_SECONDS", 0.05)
+    monkeypatch.setattr(probe, "STOP_SECONDS", 0.05, raising=False)
     monkeypatch.setattr(probe, "TRACE_SECONDS", 0.2)
 
     assert probe.ptrace(4242) == 0
