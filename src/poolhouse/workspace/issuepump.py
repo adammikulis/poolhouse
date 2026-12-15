@@ -177,7 +177,7 @@ def start(s: Session, base: Path, name: str) -> int:
             return int(found["producer_pid"])
         (la.folder(base) / f"{name}.backlog-stop").unlink(missing_ok=True)
         job = jobs.detach("poolhouse.workspace.issuepump", [name, s.name],
-                          log=la.folder(base) / f"{name}.backlog.log", kind=f"{name}-backlog", home=la.folder(base) / "jobs")
+                          log=la.folder(base) / f"{name}.backlog.log")
         record = {"producer_pid": job.pid, "producer_started": int(started_at(job.pid) or 0), "authority": s.name}
         ledger.setdefault("producers", {})[key] = record
         _status(base, agent, **record, state="starting")

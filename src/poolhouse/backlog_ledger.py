@@ -13,12 +13,37 @@ from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from typing import Any
 
-from poolhouse import files, home, lock
+from poolhouse import files, home, jobs, lock
+from poolhouse.lock import Busy
 
-__all__ = ["VERSION", "edit", "folder", "graded", "hold", "known", "landed", "landing", "last_seen", "number", "publish", "published", "ran", "read",
-           "saw_others", "since", "unwatch", "watching"]
+__all__ = [
+    "RUNNER",
+    "VERSION",
+    "edit",
+    "folder",
+    "graded",
+    "hold",
+    "known",
+    "landed",
+    "landing",
+    "last_seen",
+    "number",
+    "publish",
+    "published",
+    "ran",
+    "read",
+    "runner_running",
+    "saw_others",
+    "since",
+    "start_runner",
+    "unwatch",
+    "watching",
+]
 
 VERSION = 1
+
+RUNNER = "job-bac109000a"
+"""The id of the one job of the store that is this device's backlog runner: each start of it is a new run of this job."""
 
 
 def folder() -> Path:
@@ -185,3 +210,21 @@ def published() -> dict[str, Any]:
     """The last listing `publish` kept, or ``{}`` when there is none."""
     found = files.read_json(home.state("backlog", "view.json"), {})
     return found if isinstance(found, dict) and found.get("version") == VERSION else {}
+
+
+def runner_running() -> bool:
+    """Whether a run of the backlog runner is going on this device."""
+    try:
+        return jobs.standing(jobs.load(RUNNER)) == "running"
+    except FileNotFoundError:
+        return False
+
+
+def start_runner(project: Path, argv: list[str], *, log: Path, same_interpreter: bool) -> jobs.Run:
+    """Start the backlog runner for ``project`` (``poolhouse job backlog run`` with ``argv``) as a run of the job `RUNNER`, which outlives the
+    terminal and the folder it was started from, and which `poolhouse job stop` ends as one group. `Busy` while one runs."""
+    if runner_running():
+        raise Busy("the backlog runner is already running")
+    command = jobs.module_command("poolhouse.agent_jobs", ["backlog", "run", "--project", str(project), *argv], same_interpreter=same_interpreter)
+    job = jobs.save(jobs.Job(kind="command", argv=tuple(command), id=RUNNER))
+    return jobs.run_detached(job, cwd=project, log=log, same_interpreter=same_interpreter)

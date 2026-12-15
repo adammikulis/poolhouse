@@ -123,6 +123,7 @@ def runner() -> backlog_run.Host:
 
     return backlog_run.Host(start, takes=lambda _model: True, code=lambda: "one code", land=lambda _root: [],
                           session=lambda _release, _root: types.SimpleNamespace(name="backlog-runner-1"), tell=lambda _root, _news: [],
+                          post=lambda _root, _found: {"task": "task-1", "requester": "lead-main", "claimant": "backlog-runner-1"},
                           model=backlog_keep.JOB_MODEL)
 
 

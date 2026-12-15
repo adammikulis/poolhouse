@@ -75,32 +75,24 @@ def listing(_args: argparse.Namespace) -> int:
 
 
 def overview() -> list[str]:
-    """The lines `status` adds to its agents: the jobs of the store that are no agent's, then the long commands recorded by kind."""
+    """The lines `status` adds to its agents: the jobs of the store that are no agent's."""
     rows = [_row(job) for job in jobs.listed() if job.kind != agent_job_record.KIND]
-    said = [nudge_fence.fenced(rows)] if rows else []
-    if sorted(jobs.home_dir().glob("*.json")):
-        jobs.status(say=said.append)
-    return said
+    return [nudge_fence.fenced(rows)] if rows else []
 
 
 def _known(name: str) -> jobs.Job | None:
     """The job ``name`` is the id of; None for a word that names a kind, and ValueError for a name that is neither."""
     if ID.fullmatch(name):
         return jobs.load(name)
-    if name in KINDS or (KIND.fullmatch(name) and (jobs.of_kind(name) or jobs.recorded(name))):
+    if name in KINDS or (KIND.fullmatch(name) and jobs.of_kind(name)):
         return None
     raise ValueError(f"no agent or job {name}; `poolhouse job status` lists them")
-
-
-def _stored(kind: str) -> bool:
-    """Whether the jobs of ``kind`` are in the store; a kind that still keeps a pid file of its own is not (an agent's, the jobs runner's)."""
-    return kind in KINDS or bool(jobs.of_kind(kind))
 
 
 def status(args: argparse.Namespace) -> int:
     """A job's line and how its last run ended, or the jobs of a kind with their pid, start and log."""
     if (job := _known(args.name)) is None:
-        return jobs.describe(args.name) if _stored(args.name) else jobs.status(kind=args.name)
+        return jobs.describe(args.name)
     say(nudge_fence.fenced([_row(job)]))
     if (run := jobs.latest(job)) and run.reason:
         say(nudge_fence.clean(f"run {run.number}: {run.reason}"))
@@ -145,9 +137,9 @@ def _wait(job: jobs.Job) -> int:
 
 
 def wait(args: argparse.Namespace) -> int:
-    """Block until the job's run has an outcome, or the long command of that kind has ended."""
+    """Block until the job's run has an outcome, or every job of that kind has ended."""
     if (job := _known(args.name)) is None:
-        return jobs.wait_kind(args.name) if _stored(args.name) else jobs.wait(args.name)
+        return jobs.wait_kind(args.name)
     return _wait(job)
 
 
@@ -185,13 +177,12 @@ def follow(args: argparse.Namespace) -> int:
 
 
 def _job(name: str) -> jobs.Job:
-    """The job ``name`` is the id of, or the newest job of the kind it names; a long command that keeps a pid file by kind has no run
-    record to read, only the log `status` names."""
+    """The job ``name`` is the id of, or the newest job of the kind it names that has run."""
     if (job := _known(name)) is not None:
         return job
     if found := jobs.newest(name):
         return found[0]
-    raise ValueError(f"{name} is a long command recorded by kind: `poolhouse job status {name}` names its log")
+    raise ValueError(f"no job of kind {name} has run: `poolhouse job status {name}` lists them")
 
 
 def result(args: argparse.Namespace) -> int:
@@ -208,9 +199,9 @@ def result(args: argparse.Namespace) -> int:
 
 
 def stop(args: argparse.Namespace) -> int:
-    """End the job's running run and every process of its group, or the long command of that kind."""
+    """End the job's running run and every process of its group, or the newest running job of that kind."""
     if (job := _known(args.name)) is None:
-        return jobs.stop_kind(args.name) if _stored(args.name) else jobs.stop(args.name)
+        return jobs.stop_kind(args.name)
     run = jobs.latest(job)
     if run is None or run.outcome:
         say(f"{job.id} is not running: {jobs.standing(job)}")

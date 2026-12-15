@@ -63,6 +63,9 @@ The runner is held until a lead releases it, and again when `docs/jobs/hold.txt`
 job added or changed since runs once its file, as it stands, is on the development branch on origin: it got there by a pull request a lead reviewed.
 Any other change is `unreleased` and waits for the next release. The runner works on any computer, and nothing of a job's run or its check is sandboxed or fenced.
 
+The runner is a run of the one job of the store `job-bac109000a` (`poolhouse job status job-bac109000a`, `poolhouse job stop job-bac109000a`), and it posts each
+ready job to the board of the release, its requester the lead that released it and its claimant the runner's own session ([design-pool-jobs.md](../design-pool-jobs.md)).
+
 Nothing in it waits for a session to stay open. The runner registers a main session of its own on the board (harness `backlog-runner`) and starts each
 agent as that session's subagent, so a run goes on after the lead that released it has ended. An agent's question waits in that session's inbox;
 any lead answers it with `backlog answer`, and unanswered, the agent goes on or reports when its wait is over. The runner tells each live main session

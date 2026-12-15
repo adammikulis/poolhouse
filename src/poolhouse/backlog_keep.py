@@ -25,7 +25,6 @@ from poolhouse import (
     backlog_ledger,
     files,
     hub,
-    jobs,
     modelid,
     node_launch,
     paths,
@@ -212,16 +211,14 @@ def keep(*, start: Callable[[Path], object] | None = None, every: float = KEEP_S
     """Start, from the device's own long-lived host, a look every ``every`` seconds for a runner that is wanted (`wanted`) and not running, and
     start it detached: after a reboot, an update of the host or the end of every session, the runner comes back by itself."""
     def begin(project: Path) -> object:
-        log = backlog_ledger.folder() / "runner.log"
-        with contextlib.chdir(project):
-            return jobs.detach("poolhouse.agent_jobs", ["backlog", "run", "--project", str(project)], log=log, kind="runner", home=backlog_ledger.folder())
+        return backlog_ledger.start_runner(project, [], log=backlog_ledger.folder() / "runner.log", same_interpreter=False)
 
     def loop() -> None:
         seen = 0
         while not rounds or seen < rounds:
             seen += 1
             with contextlib.suppress(OSError, ValueError, RuntimeError, Busy):
-                if (found := wanted()) and not jobs.alive("runner", home=backlog_ledger.folder()):
+                if (found := wanted()) and not backlog_ledger.runner_running():
                     (start or begin)(found[0])
                     say(f"  started the backlog runner for {found[0]}")
             time.sleep(every)

@@ -55,11 +55,9 @@ def test_windows_status_leaves_the_job_and_an_unrelated_process_running(tmp_path
                 for _ in range(2)]
     try:
         job, unrelated = children
-        jobs.record("probe", pid=job.pid, argv=[], log="", home=tmp_path)
         with monkeypatch.context() as patch:
             patch.setattr(os, "kill", lambda *_args: pytest.fail("status attempted to send a signal"))
             assert not jobs.ended(job.pid)
-            assert jobs.alive("probe", home=tmp_path) == job.pid
             assert not jobs.ended(unrelated.pid)
         assert job.poll() is None and unrelated.poll() is None
         job.terminate()

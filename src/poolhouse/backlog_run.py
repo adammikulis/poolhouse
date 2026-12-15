@@ -30,6 +30,7 @@ from poolhouse import (
     agent_job_store as store,
     agent_job_tree,
     backlog,
+    backlog_board,
     backlog_check,
     backlog_keep,
     backlog_land,
@@ -151,6 +152,8 @@ class Host:
     land: Callable[[Path], list[str]] = backlog_land.advance
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
     """Tells each live lead, once, what waits for one (`backlog_keep.Teller`)."""
+    post: Callable[[Path, backlog.Spec], dict[str, str]] = dataclasses.field(default=None)   # type: ignore[assignment]
+    """Posts a job to the board of the release, as the runner's own session (`backlog_board.post`): its board request, requester and claimant."""
     clock: Callable[[], float] = time.time
     """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`backlog_ledger.saw_others`)."""
     sleep: Callable[[float, int], None] = rest
@@ -172,6 +175,12 @@ class Host:
                 return teller.tell(news)
 
             self.tell = tell
+        if self.post is None:
+            def post(root: Path, spec: backlog.Spec) -> dict[str, str]:
+                release = backlog_ledger.read(root)["release"]
+                return backlog_board.post(self.session(release, root), release, root, spec)
+
+            self.post = post
         self.started = self.started or self.code()
 
 
@@ -550,6 +559,12 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     return "launched", f"{spec.id}: started {new[-1]} under {lead}, released by {released}{again}"
 
 
+def _posted(root: Path, host: Host, each: Standing) -> None:
+    """Post job ``each`` to the board unless it is there, and keep what the board said of it with its entry, whatever becomes of its runs."""
+    if not each.entry.get("posted"):
+        _record(root, each.spec.id, posted=host.post(root, each.spec))
+
+
 def _nothing_to_run(root: Path, host: Host) -> str:
     """Why the runner has no use for a server of its own now, empty while it has: it is held, or no job is ready to start."""
     if why := backlog.held(root, backlog_ledger.read(root)):
@@ -583,6 +598,11 @@ def step(root: Path, host: Host) -> tuple[str, str]:
     ready = [each for each in standing(root) if each.state == "ready"]
     if not ready:
         return "idle", "no job is ready"
+    try:
+        for each in ready:
+            _posted(root, host, each)
+    except (OSError, ValueError, RuntimeError, Error) as err:
+        return _held_for(root, f"{ready[0].spec.id} could not be posted to the board: {nudge_fence.clean(str(err))}; a lead releases the runner again")
     why, model = _not_free(host, _room(root, ready[0]))
     if why:
         return "waiting", f"waiting: {why}"

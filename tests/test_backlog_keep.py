@@ -62,12 +62,15 @@ def test_the_devices_host_starts_a_runner_that_is_wanted_and_not_running(tmp_pat
     assert backlog_keep.wanted() is None, "nothing released"
     release(root)
     assert backlog_keep.wanted() == (root.resolve(), "released")
-    monkeypatch.setattr(jobs, "alive", lambda _kind, home: 0)
+    assert not backlog_ledger.runner_running()
     backlog_keep.keep(start=started.append, every=0.0, rounds=1).join(10)
     assert started == [root.resolve()]
-    monkeypatch.setattr(jobs, "alive", lambda _kind, home: 4242)
+    run = jobs.begin(jobs.save(jobs.Job(kind="command", id=backlog_ledger.RUNNER)))   # a run of the runner's job, going
+    assert backlog_ledger.runner_running()
     backlog_keep.keep(start=started.append, every=0.0, rounds=1).join(10)
     assert started == [root.resolve()], "one runner a device"
+    jobs.finish(run, "stopped")
+    assert not backlog_ledger.runner_running()
     backlog_ledger.edit(root, lambda ledger: ledger.update(hold="a lead held it"))
     assert backlog_keep.wanted() is None, "held by a lead, it waits for the next release"
 
