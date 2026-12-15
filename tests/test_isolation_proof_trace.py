@@ -80,14 +80,18 @@ def test_the_baseline_is_what_a_process_with_no_box_says_and_denied_where_it_say
 
 
 def test_the_baseline_an_unboxed_process_reports_is_what_a_trace_of_a_real_process_does_on_this_computer():
-    target = subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    """Each probe traces a process of its own: one that was traced and let go again may refuse a second attach (the macOS runner), which is not
+    what the computer does with a process nothing has touched."""
+    first = subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    second = subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
     try:
-        answered = proof.baseline_trace(target.pid)
+        answered = proof.baseline_trace(first.pid)
         outright = subprocess.run([os.path.realpath(sys.executable), "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import probe; "
                                    "print('denied' if probe.ptrace(int(sys.argv[2])) == -1 else 'allowed')",
-                                   str(Path(probe.__file__).parent), str(target.pid)], capture_output=True, text=True, check=True).stdout.strip()
+                                   str(Path(probe.__file__).parent), str(second.pid)], capture_output=True, text=True, check=True).stdout.strip()
     finally:
-        target.kill()
-        target.wait()
-        target.stdin.close()
+        for each in (first, second):
+            each.kill()
+            each.wait()
+            each.stdin.close()
     assert answered in ("allowed", "denied") and answered == outright
