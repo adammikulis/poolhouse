@@ -18,7 +18,7 @@ import urllib.error
 from pathlib import Path
 
 import pytest
-from launch_support import arm, disarm
+from launch_support import arm, board_requests_over, disarm, short_board_waits
 
 from poolhouse.api import pool as pool_actions
 from poolhouse.fleet import tls
@@ -92,6 +92,8 @@ class Serving:
         self.ui.settings.save(self.ui.settings_path)
         self.ui.report = lambda: {"cpus": 8, "accelerator": False}
         self.rows = arm(self)
+        self.closed = False
+        short_board_waits()
         identity = tls.identity(tmp_path / "tls", name) if secure else None
         context = tls.server_context(identity) if identity else None
         self.httpd = LimitedServer(
@@ -145,6 +147,9 @@ class Serving:
             conn.close()
 
     def close(self):
+        if self.closed:
+            return
+        self.closed = True
         disarm(self)
         self.runner.shutdown()
         self.httpd.shutdown()
@@ -152,6 +157,7 @@ class Serving:
         if self.lan_httpd:
             self.lan_httpd.shutdown()
             self.lan_httpd.server_close()
+        board_requests_over()
 
 
 @pytest.fixture
