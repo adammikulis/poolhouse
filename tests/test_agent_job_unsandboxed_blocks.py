@@ -1,4 +1,4 @@
-"""The deterministic blocks of a delegate that runs on a computer with no sandbox (`poolhouse.guard.unboxed`): each is asked before every tool call
+"""The deterministic blocks of an agent job that runs on a computer with no sandbox (`poolhouse.guard.unboxed`): each is asked before every tool call
 and judged from the call alone. They are not a boundary: a program the model writes can get past them, and only a sandbox stops that.
 
 Each case is the text of a tool call; nothing it names is run.
@@ -171,7 +171,7 @@ def test_a_recursive_deletion_outside_the_project_is_refused(ground, command):
 
 
 @pytest.mark.parametrize("name", ["webfetch", "task", "execute", "mcp__other__write"])
-def test_a_tool_a_delegate_is_not_given_is_refused(ground, name):
+def test_a_tool_an_agent_job_is_not_given_is_refused(ground, name):
     assert judged(ground, name, url="https://example.test")
 
 
@@ -191,7 +191,7 @@ def test_ordinary_work_inside_the_project_is_not_refused(ground, name, args):
     assert judged(ground, name, **args) == ""
 
 
-def test_a_write_in_the_delegates_own_scratch_folder_is_not_refused(ground):
+def test_a_write_in_the_agent_jobs_own_scratch_folder_is_not_refused(ground):
     assert unboxed.refusal("Bash", {"command": f"echo x > {ground.scratch}/a"}, ground) == ""
 
 

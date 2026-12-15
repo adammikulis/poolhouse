@@ -240,7 +240,7 @@ def _giver(agent: Agent, known: dict[str, Registered], lead: Callable[[], frozen
         elif not who.parent and name in lead():
             reason = f"{name}, a lead the person gave the task authority"
         if reason:
-            return reason if name == sender else f"a delegate of {name}, {reason}"
+            return reason if name == sender else f"an agent job of {name}, {reason}"
         name = who.parent
     return ""
 

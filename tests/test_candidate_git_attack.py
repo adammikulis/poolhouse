@@ -77,7 +77,7 @@ def ran(traps: dict[str, Trap]) -> set[str]:
 @pytest.mark.parametrize("key", ["core.fsmonitor", "filter.x.clean", "filter.x.process"])
 @pytest.mark.parametrize("words", [("status", "--porcelain=v1", "-z"), ("diff", "--binary", "HEAD")],
                          ids=["status", "diff"])
-def test_a_delegates_reader_runs_nothing_a_nested_repository_configures(tmp_path, key, words):
+def test_an_agent_jobs_reader_runs_nothing_a_nested_repository_configures(tmp_path, key, words):
     root = repository(tmp_path / "project")
     inner = repository(root / "nested")
     (root / ".gitmodules").write_text('[submodule "nested"]\n\tpath = nested\n\turl = ./nested\n\tignore = none\n')
@@ -95,7 +95,7 @@ def test_a_delegates_reader_runs_nothing_a_nested_repository_configures(tmp_path
 
 @untried_on_windows
 @pytest.mark.parametrize("setting", ["diff", "log"])
-def test_a_delegates_diff_of_a_moved_nested_repository_opens_nothing_in_it(tmp_path, setting):
+def test_an_agent_jobs_diff_of_a_moved_nested_repository_opens_nothing_in_it(tmp_path, setting):
     root = repository(tmp_path / "project")
     inner = linked(root)
     git(root, "config", "diff.submodule", setting)

@@ -61,7 +61,7 @@ def test_a_caller_that_names_no_session_and_runs_in_none_is_given_one_and_the_he
     assert [a.parent for a in made.parent.agents() if a.name == made.name] == [made.parent.name]
 
 
-def test_a_delegate_started_in_a_project_the_lead_has_no_session_on_is_made_under_the_leads_session_there(lead_node, detached, tmp_path, monkeypatch, capsys):
+def test_an_agent_job_started_in_a_project_the_lead_has_no_session_on_is_made_under_the_leads_session_there(lead_node, detached, tmp_path, monkeypatch, capsys):
     node, lead, _project = lead_node
     fresh, board = _fresh_project(node, tmp_path)
     monkeypatch.setenv(session.AGENT_ENV, lead.name)

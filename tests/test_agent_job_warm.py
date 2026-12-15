@@ -33,7 +33,7 @@ MIB = 1024 * 1024
 iso_env = importlib.import_module("poolhouse.isolation.environment")
 
 
-def a_delegate(name: str, lead: str = "claude-lead", edit: bool = False) -> store.AgentJob:
+def an_agent_job(name: str, lead: str = "claude-lead", edit: bool = False) -> store.AgentJob:
     return store.AgentJob(name, lead, "board", "read the tests", "/tmp/work", "Qwen3.8-Flash-Next-UD-IQ2_XS", "", "", edit)
 
 
@@ -43,22 +43,22 @@ def test_the_attribution_line_that_changes_every_request_is_turned_off():
 
 
 @pytest.mark.parametrize("edit", [False, True])
-def test_two_delegates_of_one_lead_start_from_the_same_system_prompt_and_differ_in_the_message(edit):
-    one, two = a_delegate("claude-aaaaaa", edit=edit), a_delegate("claude-bbbbbb", edit=edit)
+def test_two_agent_jobs_of_one_lead_start_from_the_same_system_prompt_and_differ_in_the_message(edit):
+    one, two = an_agent_job("claude-aaaaaa", edit=edit), an_agent_job("claude-bbbbbb", edit=edit)
     assert agent_job_passes.brief_of(one) == agent_job_passes.brief_of(two)
     assert "claude-aaaaaa" not in agent_job_passes.brief_of(one)
     assert one.message() != two.message() and "claude-aaaaaa" in one.message() and "read the tests" in one.message()
 
 
-def test_an_editing_delegate_is_told_it_has_no_sandbox_and_one_with_a_branch_who_commits():
-    here = a_delegate("claude-aaaaaa", edit=True)
+def test_an_editing_agent_job_is_told_it_has_no_sandbox_and_one_with_a_branch_who_commits():
+    here = an_agent_job("claude-aaaaaa", edit=True)
     brief = agent_job_passes.brief_of(here)
     assert "with no sandbox" in brief and "committed for you" not in brief
     treed = agent_job_passes.brief_of(dataclasses.replace(here, branch="agent/claude-aaaaaa"))
     assert "what you change is committed for you" in treed and "claude-aaaaaa" not in treed
 
 
-def test_warm_hands_a_delegate_the_trivial_task_and_nothing_else(monkeypatch):
+def test_warm_hands_an_agent_job_the_trivial_task_and_nothing_else(monkeypatch):
     seen = []
     monkeypatch.setattr(agent_jobs, "start", lambda args: seen.append(args) or 0)
     assert agent_jobs.warm(argparse.Namespace(model="", edit=False)) == 0
@@ -101,7 +101,7 @@ def a_model(tmp_path):
     return str(path)
 
 
-def test_a_server_a_delegate_started_is_up_for_the_next_one_and_a_plain_lease_still_ends_with_its_block(machine, tmp_path):
+def test_a_server_an_agent_job_started_is_up_for_the_next_one_and_a_plain_lease_still_ends_with_its_block(machine, tmp_path):
     model = a_model(tmp_path)
     with serve(model, manager=machine, context=4096, keep=True) as kept:
         port = kept.port
@@ -133,7 +133,7 @@ def test_a_lease_that_only_takes_a_server_already_up_starts_none(machine, tmp_pa
     assert not listening(port)
 
 
-def test_only_a_session_cards_delegate_leases_a_server_already_up_and_nothing_else(monkeypatch):
+def test_only_a_session_cards_agent_job_leases_a_server_already_up_and_nothing_else(monkeypatch):
     asked: list[dict] = []
 
     @contextlib.contextmanager
@@ -145,7 +145,7 @@ def test_only_a_session_cards_delegate_leases_a_server_already_up_and_nothing_el
     monkeypatch.setattr(agent_job_passes, "leased", leased)
     monkeypatch.setattr(harnessing, "binary_for", lambda _name, pinned=False: "/bin/true")
     for name, card in (("claude-plain1", ""), ("claude-card01", "junk-card")):
-        rec = dataclasses.replace(a_delegate(name, edit=True), card=card)
+        rec = dataclasses.replace(an_agent_job(name, edit=True), card=card)
         store.save(rec)
         with pytest.raises(RuntimeError, match="the lease was asked for"):
             agent_job_passes.converse(rec, None, None, lambda _line: None)

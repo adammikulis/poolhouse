@@ -340,7 +340,7 @@ def _carried(broker, *, loading=False, holder=4242):
     """A standing server on port 7443 with a holder, and the node's lease row for it."""
     from poolhouse.serve.broker import Held
 
-    broker.servers[7443] = Held(port=7443, model="m.gguf", holders={"lease-1": (holder, "a delegate")}, loading=loading)
+    broker.servers[7443] = Held(port=7443, model="m.gguf", holders={"lease-1": (holder, "an agent job")}, loading=loading)
     row = {"id": "node-lease", "state": "held", "tag": "server.7443",
            "resources": [{"type": "memory_mb", "mb": 1}, {"type": "model_slot", "model": "m.gguf"}]}
     broker.table.listing = lambda: {"leases": [row]}
@@ -351,7 +351,7 @@ def test_a_broker_handing_over_carries_the_servers_its_holders_use_and_writes_wh
     _carried(broker)
     assert not retire(broker) and not broker._retiring, "an idle retirement still keeps a broker that has a server"
     assert retire(broker, carrying=True) and broker._retiring
-    assert broker._read_held()[7443]["holders"] == {"lease-1": [4242, "a delegate"]}
+    assert broker._read_held()[7443]["holders"] == {"lease-1": [4242, "an agent job"]}
 
 
 @pytest.mark.parametrize("change", ["loading", "queue", "claims", "cores", "another board's compute", "a row for no server"])
@@ -416,7 +416,7 @@ def test_ensure_asks_the_broker_on_its_socket_to_hand_over_only_when_it_runs_old
         assert broker_wire.replace_stale() == "current" and not broker._retiring
         verified.write_text(json.dumps({"verified_at": time.time() + 600}), encoding="utf-8")
         assert broker_wire.replace_stale() == "busy" and broker._retiring and server.closing.is_set()
-        assert broker._read_held()[7443]["holders"] == {"lease-1": [4242, "a delegate"]}
+        assert broker._read_held()[7443]["holders"] == {"lease-1": [4242, "an agent job"]}
     finally:
         server.closing.set()
         server.server_close()

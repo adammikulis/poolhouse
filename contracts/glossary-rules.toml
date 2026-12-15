@@ -409,6 +409,7 @@ name = "delegate"
 words = ["delegate", "delegates"]
 say = "job of kind agent, or the lead that started it; the signed acts `delegate` and `delegate_end` keep their name"
 step = "J5"
+landed = true
 
 [[retired]]
 name = "agent-task"

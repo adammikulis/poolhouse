@@ -340,7 +340,7 @@ def test_a_lead_the_person_gave_the_task_authority_is_obeyed_and_so_is_its_subag
         assert model.calls >= 2 and not status_of(kit).get("ignored")
 
 
-def test_a_delegate_of_a_session_nobody_named_is_not_obeyed(kit):
+def test_an_agent_job_of_a_session_nobody_named_is_not_obeyed(kit):
     other = kit.node.member("other-child", parent=kit.stranger)
     model = Script([done("never")])
     with Rig(kit, model) as rig:

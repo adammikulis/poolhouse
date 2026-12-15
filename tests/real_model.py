@@ -89,7 +89,7 @@ USES = {use.name: use for use in (
 
 def account() -> Path:
     """The account's home folder, where its models and its llama-server are, whatever ``HOME`` and ``POOLHOUSE_HOME`` say: a test run moves
-    both, and a delegate's fenced run has a home and state of its own (`isolation.test_fence`)."""
+    both, and an agent job's fenced run has a home and state of its own (`isolation.test_fence`)."""
     return home.account_roots()[0].parent
 
 

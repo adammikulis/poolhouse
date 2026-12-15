@@ -237,7 +237,7 @@ def listing(root: Path) -> dict[str, Any]:
             tokens = 0
         rows.append({"id": each.card.id, "title": each.card.title, "state": each.state, "why": each.why,
                      "tier": each.row.tier if each.row else "", "row": each.card.row, "budget": tokens,
-                     **{key: each.entry.get(key) for key in ("delegate", "branch", "commit", "peak", "window", "tokens", "memory", "attempts")}})
+                     **{key: each.entry.get(key) for key in ("agent", "branch", "commit", "peak", "window", "tokens", "memory", "attempts")}})
     broken = [{"id": ident, "title": "", "state": "invalid", "why": "; ".join(why)} for ident, why in cards.problems(root).items()
               if ident not in {row["id"] for row in rows}]
     shown = {"project": str(root), "at": time.time(), "held": cards.held(root, ledger), "release": ledger["release"], "cards": [*rows, *broken]}
@@ -261,7 +261,7 @@ def needs(root: Path, quote: Callable[[object], str] = _data) -> list[str]:
     given by ``quote``: fenced as data where it is printed, `_quoted` where it is sent as a message."""
     found = []
     for each in standing(root):
-        name = str(each.entry.get("delegate") or "")
+        name = str(each.entry.get("agent") or "")
         landing = cards_ledger.landing(each.entry)
         if each.state == "running" and name and agent_job_record.state_of(name)[0] == "asking":
             found.append(f"{each.card.id}: {name} asks its lead something (`poolhouse job follow {name}`); unanswered, it goes on or "
@@ -461,18 +461,18 @@ def _record(root: Path, ident: str, **fields: Any) -> None:
 def _given_up(root: Path, host: Host, each: Standing, why: str) -> tuple[str, str]:
     """Stop the agent of card ``each`` since ``why``. A run still ending when `stop` gives up on it keeps its card, and the next look asks
     again; the card is ready once the run has ended."""
-    name = str(each.entry.get("delegate"))
+    name = str(each.entry.get("agent"))
     cards_ledger.saw_others(host.clock())   # before the stop: the runner, in this process or not, reads it as soon as the run has ended
     if host.start(["stop", name, "--why",f"stopped by the card runner, since {why}"]) == 1:
         _record(root, each.card.id, yielding=why)
         return "running", f"{each.card.id}: {name} is still ending, asked to stop since {why}"
-    _record(root, each.card.id, state="", why=f"it gave the model up: {why}", delegate="", before=name, yielding="")
+    _record(root, each.card.id, state="", why=f"it gave the model up: {why}", agent="", before=name, yielding="")
     return "waiting", f"{each.card.id}: stopped {name}, since {why}; the card is ready again"
 
 
 def _watched(root: Path, host: Host, each: Standing) -> tuple[str, str]:
     """One look at the running card ``each``: give the model up to someone else, or record what its ended run came to."""
-    name = str(each.entry.get("delegate"))
+    name = str(each.entry.get("agent"))
     state, asked = agent_job_record.state_of(name)[0], str(each.entry.get("yielding") or "")
     if state in agent_job_record.LIVE:
         if why := asked or _intruder(host, name):
@@ -516,7 +516,7 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     pinned = card_digest(root, card)
     task = cards.brief(root, card, lead, reasons)
     before = set(store.names())
-    earlier = str(each.entry.get("delegate") or each.entry.get("before") or "")   # the run of this job before, which a stop by the runner left too
+    earlier = str(each.entry.get("agent") or each.entry.get("before") or "")   # the run of this job before, which a stop by the runner left too
     went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_job_tree.continuable(prior)   # its branch holds work: go on from it
     words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "card", "--card", card.id, "--model", model,
              *(["--continue", earlier] if went_on else []),
@@ -526,7 +526,7 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     new = [name for name in store.names() if name not in before and (rec := store.load(name)) and rec.card == card.id]
     if status or not new:
         return _held_for(root, f"{card.id}: no agent started under {lead}; a lead releases the runner again once what it said is settled")
-    _record(root, card.id, state="running", delegate=new[-1], why="", card=pinned, memory=card.memory, landing={}, accepted_by="",
+    _record(root, card.id, state="running", agent=new[-1], why="", card=pinned, memory=card.memory, landing={}, accepted_by="",
             attempts=int(each.entry.get("attempts") or 0) + 1)
     again = f", continuing the work of {earlier}" if went_on else ""
     return "launched", f"{card.id}: started {new[-1]} under {lead}, released by {released}{again}"
@@ -581,7 +581,7 @@ def step(root: Path, host: Host) -> tuple[str, str]:
 def pause(root: Path, host: Host) -> None:
     """Until the next look at the cards of ``root``: `POLL_S`, or only until the running card's agent ends, so its end is seen at once."""
     entries = cards_ledger.read(root)["cards"].values()
-    name = next((str(entry.get("delegate")) for entry in entries if entry.get("state") == "running"), "")
+    name = next((str(entry.get("agent")) for entry in entries if entry.get("state") == "running"), "")
     host.sleep(POLL_S, _agent_pid(name) if name else 0)
 
 

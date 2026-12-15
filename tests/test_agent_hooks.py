@@ -233,7 +233,7 @@ def test_the_install_command_follows_the_registry(machine, monkeypatch, workspac
         hooks_cli.install(args)
     assert not written.exists()
     assert [r["action"] for r in authority.audit_rows() if r["event"] == "refused"] == ["workspace install-hooks"]
-    authority_kit.delegate(["workspace.setup"])
+    authority_kit.delegated(["workspace.setup"])
     assert hooks_cli.install(args) == 0
     assert written.is_file()
     assert [r["agent"] for r in authority.audit_rows() if r["event"] == "authority.use"] == [lead.name]

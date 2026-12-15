@@ -53,9 +53,9 @@ Strata reads a reply's length from `max_tokens`, which Poolhouse's client sends 
 Memory admission and the context fit use Strata's own rules. One compute job runs per device, as with every engine.
 
 `poolhouse-claude`, `poolhouse-codex`, `poolhouse-opencode` and `poolhouse-pi` take `--engine strata`. A coding session or a
-delegate started without it takes a Strata server already up for its model, as it takes a llama-server; with none up it serves
+agent job started without it takes a Strata server already up for its model, as it takes a llama-server; with none up it serves
 with llama.cpp. A model's chat template is not replaced for this engine, which takes a late system message itself. A busy
-server's slots are not grown. `poolhouse-serve status` names the engine and its drafter, and a delegate's record names the engine.
+server's slots are not grown. `poolhouse-serve status` names the engine and its drafter, and an agent job's record names the engine.
 
 ## Drafting
 

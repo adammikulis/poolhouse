@@ -34,7 +34,7 @@ def test_a_job_that_is_ready_again_goes_on_from_the_work_of_the_run_before_it_no
         git(root, "update-ref", "refs/heads/agent/run-1", tip)
         computer.holders = [{"pid": 77, "label": "the app's chat"}]
         assert runner.step(root, host)[0] == "waiting"
-        assert ledger.read(root)["cards"]["junk-card"]["delegate"] == ""
+        assert ledger.read(root)["cards"]["junk-card"]["agent"] == ""
         computer.holders = []
         computer.now += 1000
     else:

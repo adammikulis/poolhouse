@@ -77,7 +77,7 @@ def test_the_idle_upkeep_keeps_a_server_only_the_file_of_holders_says_is_held(tm
     up = served(processes, manager.state_file, weights(tmp_path, "qwen.gguf", 1))
     broker = idle_broker(manager)
     broker.servers[up.port].holders.clear()
-    held(manager.state_file, up, {"lease-another-broker-wrote": [session.pid, "a delegate"]})
+    held(manager.state_file, up, {"lease-another-broker-wrote": [session.pid, "an agent job"]})
     broker.busy = lambda url: False
     assert broker.reap() == []
     assert up.process.poll() is None
@@ -85,7 +85,7 @@ def test_the_idle_upkeep_keeps_a_server_only_the_file_of_holders_says_is_held(tm
 
 def test_a_second_broker_over_the_same_records_keeps_the_first_ones_holders(tmp_path, manager, processes, session):  # noqa: F811
     up = served(processes, manager.state_file, weights(tmp_path, "qwen.gguf", 1))
-    held(manager.state_file, up, {"lease-of-the-machine-broker": [session.pid, "a delegate"]})
+    held(manager.state_file, up, {"lease-of-the-machine-broker": [session.pid, "an agent job"]})
     other = Broker(manager, scan=lambda: [])   # as a build's smoke test starts one over the machine's records
     with other._cond:
         other._write_held()
@@ -96,7 +96,7 @@ def test_an_orphaned_server_a_live_process_holds_survives_the_sweep(tmp_path, ma
     gone = subprocess.Popen(["sleep", "0"])
     gone.wait()
     up = served(processes, manager.state_file, weights(tmp_path, "qwen.gguf", 1), owner_pid=gone.pid)
-    held(manager.state_file, up, {"lease-carried-over": [session.pid, "a delegate"]})
+    held(manager.state_file, up, {"lease-carried-over": [session.pid, "an agent job"]})
     said: list[str] = []
     manager._sweep_orphans(0, said.append)
     assert up.process.poll() is None and any("left running" in line and "lease-carried-over" in line for line in said), said

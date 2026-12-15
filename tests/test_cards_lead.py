@@ -144,7 +144,7 @@ def test_a_release_records_each_card_as_it_stands(carded, capsys):
     assert cards_ledger.read(root)["release"]["cards"] == {"junk-card": cards_run.card_digest(root, found)}
 
 
-def test_a_cards_delegate_starts_where_there_is_no_sandbox(carded, detached, monkeypatch, capsys):
+def test_a_cards_agent_job_starts_where_there_is_no_sandbox(carded, detached, monkeypatch, capsys):
     node, lead, root = carded
     monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "_family", lambda: "win32")   # a platform with none
     assert agent_jobs.main(["start", "--task", "work it", "--edit", "--project", str(root), "--card", "junk-card", "--model", "canned.gguf"]) == 0, \
@@ -174,7 +174,7 @@ def test_a_live_main_session_that_did_not_release_the_runner_grades_and_accepts_
     assert state(root) == "accepted", "a main session's checked grade decides"
 
 
-def test_only_a_delegate_of_the_runners_own_session_is_answered_through_it(ran, monkeypatch, capsys):
+def test_only_an_agent_job_of_the_runners_own_session_is_answered_through_it(ran, monkeypatch, capsys):
     node, lead, root, _computer = ran
     rec = store.load("run-1")
     store.save(dataclasses.replace(rec, lead=lead.name))

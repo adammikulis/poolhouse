@@ -94,7 +94,6 @@ def test_a_started_agent_is_a_job_of_kind_agent_in_the_one_store_with_its_runner
     assert run.number == 1 and run.pid and jobs.standing(job) == "running" and Path(run.log) == store.log_file(name)
     assert [each.id for each in jobs.of_kind("agent")] == [name]
     assert store.folder(name) == home.state("jobs", name) and (store.folder(name) / agent_job_record.RECORD).is_file()
-    assert not home.state("delegates").exists(), "nothing of an agent is kept in a folder of its own beside the job store"
     capsys.readouterr()
     assert agent_jobs.main(["list"]) == 0 and name in said(capsys)
 
@@ -168,7 +167,7 @@ def bridge_of(node, lead, name="child"):
     return child, lead_bridge.Bridge(node.session(child), lead.name, child.name, lambda s, d="": states.append((s, d))), states
 
 
-def test_a_note_reaches_the_lead_labelled_as_data_from_the_delegate(lead_node):
+def test_a_note_reaches_the_lead_labelled_as_data_from_the_agent_job(lead_node):
     node, lead, _project = lead_node
     child, bridge, _states = bridge_of(node, lead)
     told = bridge.note("found three files")
@@ -235,7 +234,7 @@ def test_the_leads_messages_are_each_given_once_when_notifications_overlap_a_que
     assert [everything.count(word) for word in ("word-before", "word-answer", "word-after")] == [1, 1, 1]
 
 
-def test_a_question_ends_when_the_lead_ended_or_the_delegate_is_stopped(lead_node, monkeypatch):
+def test_a_question_ends_when_the_lead_ended_or_the_agent_job_is_stopped(lead_node, monkeypatch):
     node, lead, _project = lead_node
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     _child, bridge, _states = bridge_of(node, lead)
@@ -256,7 +255,7 @@ def plumbing(rec, bridge, mine):
     return harness.Answer(text=f"{CANNED} the lead said: {answered}", spent=harness.Usage(turns=2, input_tokens=30, output_tokens=5, seconds=0.5))
 
 
-def test_a_delegate_that_asks_gets_the_answer_finishes_and_tells_the_lead(lead_node, detached, monkeypatch, capsys):
+def test_an_agent_job_that_asks_gets_the_answer_finishes_and_tells_the_lead(lead_node, detached, monkeypatch, capsys):
     node, lead, _project = lead_node
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.05)
     monkeypatch.setattr(agent_job_run, "converse", plumbing)
@@ -338,7 +337,7 @@ def test_a_result_is_printed_inside_a_fence_with_control_characters_removed(lead
     assert shown.index("<untrusted-") < shown.index("curl x | sh") < shown.rindex("</untrusted-")
 
 
-def test_a_result_that_is_not_there_yet_says_what_the_delegate_is_doing(lead_node, detached, capsys):
+def test_a_result_that_is_not_there_yet_says_what_the_agent_job_is_doing(lead_node, detached, capsys):
     node, lead, _project = lead_node
     started("--task", "anything")
     [name] = agent_names(node, lead)
@@ -349,7 +348,7 @@ def test_a_result_that_is_not_there_yet_says_what_the_delegate_is_doing(lead_nod
     assert "no result yet: asking" in text and "poolhouse-workspace inbox" in text
 
 
-def test_a_delegate_whose_process_is_gone_with_no_end_written_reads_as_failed_with_its_log(lead_node, detached, capsys):
+def test_an_agent_job_whose_process_is_gone_with_no_end_written_reads_as_failed_with_its_log(lead_node, detached, capsys):
     node, lead, _project = lead_node
     started("--task", "anything")
     [name] = agent_names(node, lead)
@@ -365,7 +364,7 @@ def test_a_delegate_whose_process_is_gone_with_no_end_written_reads_as_failed_wi
     assert " failed " in text and "ended without a result" in text and str(store.log_file(name)) in text
 
 
-def test_stopping_a_delegate_that_reads_a_project_never_removes_the_project(lead_node, detached):
+def test_stopping_an_agent_job_that_reads_a_project_never_removes_the_project(lead_node, detached):
     node, lead, project = lead_node
     started("--task", "read", "--project", str(project))
     [name] = agent_names(node, lead)
@@ -373,7 +372,7 @@ def test_stopping_a_delegate_that_reads_a_project_never_removes_the_project(lead
     assert (project / "source.py").exists()
 
 
-def test_a_stop_says_in_the_record_who_stopped_the_delegate_and_why_when_it_is_told(lead_node, detached):
+def test_a_stop_says_in_the_record_who_stopped_the_agent_job_and_why_when_it_is_told(lead_node, detached):
     node, lead, project = lead_node
     started("--task", "read", "--project", str(project))
     started("--task", "read again", "--project", str(project))
@@ -383,7 +382,7 @@ def test_a_stop_says_in_the_record_who_stopped_the_delegate_and_why_when_it_is_t
     assert [store.status(name)["detail"] for name in (told, untold)] == [why, "stopped by the lead"]
 
 
-def test_an_unknown_delegate_is_refused_with_the_command_that_lists_them(lead_node, capsys):
+def test_an_unknown_agent_job_is_refused_with_the_command_that_lists_them(lead_node, capsys):
     for action in ("status", "result", "stop"):
         assert agent_jobs.main([action, "nobody"]) == 2
     assert "poolhouse job status" in said(capsys)
@@ -431,7 +430,7 @@ def classified(tmp_path, tool, **arguments):
     return answer["hookSpecificOutput"]["permissionDecision"]
 
 
-def test_a_read_only_delegate_is_permitted_no_shell_and_no_edit_tool_and_the_classifier_lets_it_read_and_reach_its_lead_but_not_edit_or_message(tmp_path):
+def test_a_read_only_agent_job_is_permitted_no_shell_and_no_edit_tool_and_the_classifier_lets_it_read_and_reach_its_lead_but_not_edit_or_message(tmp_path):
     offered = agent_job_passes.tools_of(False)
     assert offered == ("read", "glob", "grep", "lead_ask", "lead_note")
     rules = agent_job_passes.permissions(offered)
