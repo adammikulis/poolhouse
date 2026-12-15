@@ -30,7 +30,9 @@ pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("serve_leases")]
 SRC = str(Path(__file__).resolve().parent.parent / "src")
 GIB = 1024 ** 3
 
-CALLER = """
+ROOM = "import poolhouse.hub as hub\nhub.machine_room = lambda: 16 << 30   # the machine of the test: it has more than the ten GiB it is limited to\n"
+
+CALLER = ROOM + """
 import json, sys, time
 import poolhouse.serve.unmanaged as unmanaged
 unmanaged.every_server = lambda: []
@@ -49,7 +51,7 @@ time.sleep(float(sys.argv[2]))
 """
 
 
-DAEMON = """
+DAEMON = ROOM + """
 import poolhouse.serve.unmanaged as unmanaged
 from poolhouse.serve import broker, broker_wire
 unmanaged.every_server = lambda: []
@@ -74,6 +76,9 @@ def machine(tmp_path, monkeypatch):
     monkeypatch.setenv("LLAMA_CPP_SERVER", str(binary))
     monkeypatch.setenv("PYTHONPATH", SRC)
     monkeypatch.setenv(admission.ENV_WAIT, "2")
+    from poolhouse import hub
+
+    monkeypatch.setattr(hub, "machine_room", lambda: 16 * GIB)
     limits.changed(memory_bytes=10 * GIB)
     daemon = subprocess.Popen([sys.executable, "-c", DAEMON], stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL)
