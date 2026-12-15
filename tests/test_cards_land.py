@@ -16,10 +16,10 @@ from cards_kit import card, committed, git, project, work
 from test_cards_run import Computer, ended, release
 
 from poolhouse import (
-    agent_task_grade,
-    agent_task_record,
-    agent_task_store as store,
-    agent_tasks,
+    agent_job_grade,
+    agent_job_record,
+    agent_job_store as store,
+    agent_jobs,
     cards_cli,
     cards_land,
     cards_ledger,
@@ -80,7 +80,7 @@ def accepted(tmp_path, monkeypatch):
     (root / "scripts" / "lead-review").write_text("# the project's review command\n", encoding="utf-8")
     (root / "scripts" / "primary_sync.py").write_text("# the project's sync\n", encoding="utf-8")
     monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
-    monkeypatch.setattr(agent_task_record.jobs, "alive", lambda _kind, home: 4242)
+    monkeypatch.setattr(agent_job_record.jobs, "alive", lambda _kind, home: 4242)
     committed(root)
     release(root)
     computer = Computer()
@@ -88,7 +88,7 @@ def accepted(tmp_path, monkeypatch):
     commit = ended("run-1")
     git(root, "branch", "agent/run-1", commit)
     cards_run.step(root, computer.host())
-    made = agent_task_grade.entry(("a-lead", "claude"), "correct", "the file is gone", ["test ! -e junk.txt => exit 0"], None)
+    made = agent_job_grade.entry(("a-lead", "claude"), "correct", "the file is gone", ["test ! -e junk.txt => exit 0"], None)
     store.keep("run-1", grade=made)
     assert "accepted" in cards_ledger.graded(root, "junk-card", "run-1", made)
     return root, commit
@@ -201,8 +201,8 @@ def proposed(root: Path, commit: str, checks: str = "pass") -> GitHub:
 
 
 def graded(root: Path, grader: str, verdict: str, *, name: str = "run-1", checked: bool = True, **more) -> str:
-    """What a lead's grade of agent_tasks ``name`` is kept as, and what it does to the card."""
-    made = agent_task_grade.entry((grader, "claude"), verdict, "as it was read", ["test ! -e junk.txt => exit 0"] if checked else [], None)
+    """What a lead's grade of agent_jobs ``name`` is kept as, and what it does to the card."""
+    made = agent_job_grade.entry((grader, "claude"), verdict, "as it was read", ["test ! -e junk.txt => exit 0"] if checked else [], None)
     store.keep(name, grade=made)
     return cards_ledger.graded(root, "junk-card", name, made, **more)
 
@@ -216,7 +216,7 @@ def held(root: Path) -> None:
 
 
 def retried(root: Path) -> None:
-    assert agent_tasks.main(["cards", "retry", "junk-card", "--project", str(root)]) == 0
+    assert agent_jobs.main(["cards", "retry", "junk-card", "--project", str(root)]) == 0
 
 
 def dropped(root: Path) -> None:

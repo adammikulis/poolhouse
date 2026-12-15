@@ -19,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import (
-    agent_task_store as store,
+    agent_job_store as store,
     authority,
     caller,
     cards,
@@ -316,7 +316,7 @@ def command(args: argparse.Namespace, start: Callable[[list[str]], int]) -> int:
         words = ["cards", "run", "--project", str(root), "--idle-minutes", str(args.idle_minutes), *(["--once"] if args.once else [])]
         log = cards_ledger.folder() / "runner.log"
         with contextlib.chdir(root):   # it outlives the command and the folder that ran it, which may be a worktree removed later
-            job = jobs.detach("poolhouse.agent_tasks", words, log=log, kind=JOB, home=cards_ledger.folder(), same_interpreter=True)
+            job = jobs.detach("poolhouse.agent_jobs", words, log=log, kind=JOB, home=cards_ledger.folder(), same_interpreter=True)
         say(f"the card runner runs as pid {job.pid}; its output is in {log}")
         return 0
     return cards_run.run(root, cards_run.Host(start, idle_s=args.idle_minutes * 60), say, once=args.once)

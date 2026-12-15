@@ -18,7 +18,7 @@ from dataclasses import MISSING, dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_task_record, files, harnessing, lead_bridge, protectedwrites
+from poolhouse import agent_job_record, files, harnessing, lead_bridge, protectedwrites
 from poolhouse.cards_keep import window as served_window
 
 __all__ = [
@@ -66,7 +66,7 @@ WORK_TOKENS = 20_000
 GUARD_CODE = ("scripts/", "src/poolhouse/guard/", "src/poolhouse/isolation/", "src/poolhouse/sandbox/", "src/poolhouse/keystore",
               "src/poolhouse/credentials/", "src/poolhouse/protectedwrites.py", "src/poolhouse/worktreerules.py",
               "src/poolhouse/harnesspolicy.py", "src/poolhouse/authority", "src/poolhouse/runtime", "src/poolhouse/fleet/runtime_",
-              "src/poolhouse/cards", "src/poolhouse/agent_task", "src/poolhouse/activity/", "src/poolhouse/testing/", "src/poolhouse/testfarm/",
+              "src/poolhouse/cards", "src/poolhouse/agent_job", "src/poolhouse/activity/", "src/poolhouse/testing/", "src/poolhouse/testfarm/",
               "pyproject.toml", "pytest.ini", "tox.ini", "setup.py", "setup.cfg", ".github/", ".claude/", "budgets.json", "AGENTS.md", "CLAUDE.md",
               "docs/agent-policy.md", "docs/cards/")
 """What no card may change: guards, confinement, keys, authority, runtime verification, the test runner and what it is configured by, the code
@@ -420,7 +420,7 @@ def brief(root: Path, card: Card, lead: str, reasons: Sequence[str] = ()) -> str
         f"Change only: {', '.join(card.write)}, and what the last paragraph names.{made}\n"
         f"Acceptance check, run from the project root exactly as written, with no pipe after it:\n    {card.check}\n"
         "The work is done when that command exits 0. Do not weaken, skip or delete a test to make it pass.",
-        CONTACT.format(lead=lead, wait=agent_task_record.span(lead_bridge.ask_wait())) + (REMEMBER if card.memory else ""),
+        CONTACT.format(lead=lead, wait=agent_job_record.span(lead_bridge.ask_wait())) + (REMEMBER if card.memory else ""),
         PART.format(lead=lead),
         "Project rules, quoted from its rule files:\n" + "\n".join(rules(root)),
         REPORT,

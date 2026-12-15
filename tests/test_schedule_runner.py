@@ -230,7 +230,7 @@ def test_a_job_whose_process_ended_while_it_ran_is_failed_and_nothing_is_run_aga
     assert kept["results"]["1"]["state"] == "failed" and "2" not in kept["results"] and "quants" not in record.log_tail(made["id"])
 
 
-def test_an_agent_task_an_earlier_process_left_running_is_stopped_when_its_job_is_cancelled(device_broker, agent_task_command):
+def test_an_agent_job_an_earlier_process_left_running_is_stopped_when_its_job_is_cancelled(device_broker, agent_job_command):
     broker, _process = device_broker
     clock = Clock()
     made = job([bench(1, REPORT)], at=clock.now - 60, latest=clock.now + 600)
@@ -238,10 +238,10 @@ def test_an_agent_task_an_earlier_process_left_running_is_stopped_when_its_job_i
         state="running", started=clock.now - 30, awaiting="plumb-1", cancel={"by": "user tester", "at": clock.now},
         results={"1": {"state": "running", "why": "", "seconds": 0}}))
     assert drive(made, broker, clock) == "failed"
-    assert agent_task_command.exists() and not record.load(made["id"])["awaiting"]
+    assert agent_job_command.exists() and not record.load(made["id"])["awaiting"]
 
 
-def test_a_job_waits_for_an_agent_task_its_earlier_process_left_running(device_broker, agent_task_command):
+def test_a_job_waits_for_an_agent_job_its_earlier_process_left_running(device_broker, agent_job_command):
     broker, _process = device_broker
     clock = Clock()
     made = job([bench(1, REPORT)], at=clock.now - 60, latest=clock.now + 600)
@@ -251,7 +251,7 @@ def test_a_job_waits_for_an_agent_task_its_earlier_process_left_running(device_b
     def ends_after_a_while(seconds: float) -> None:
         sleep(seconds)
         if clock.slept >= 60:
-            agent_task_command.touch()
+            agent_job_command.touch()
 
     clock.sleep = ends_after_a_while
     assert drive(made, broker, clock) == "failed"

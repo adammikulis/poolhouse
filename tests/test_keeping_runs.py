@@ -18,22 +18,22 @@ import time
 from pathlib import Path
 
 import pytest
-from agent_task_kit import agent_names, said, started
+from agent_job_kit import agent_names, said, started
 from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
 
 from poolhouse import (
-    agent_task_record as record,
-    agent_task_recorder as recorder,
-    agent_task_review as review,
-    agent_task_run as runner,
-    agent_task_store as store,
-    agent_task_tree as tree,
-    agent_tasks as cli,
+    agent_job_record as record,
+    agent_job_recorder as recorder,
+    agent_job_review as review,
+    agent_job_run as runner,
+    agent_job_store as store,
+    agent_job_tree as tree,
+    agent_jobs as cli,
     harness,
     keeping,
 )
 
-pytest_plugins = ["node_kit", "agent_task_kit", "runs_kit"]
+pytest_plugins = ["node_kit", "agent_job_kit", "runs_kit"]
 
 
 @pytest.fixture

@@ -8,8 +8,8 @@ from cards_kit import card, git, project, work
 from test_cards_run import Computer, ended, release
 
 from poolhouse import (
-    agent_task_record as record,
-    agent_task_store as store,
+    agent_job_record as record,
+    agent_job_store as store,
     cards_ledger as ledger,
     cards_run as runner,
 )

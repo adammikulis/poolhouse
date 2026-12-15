@@ -23,7 +23,7 @@ PURPOSES = {
     "audit": "Audit redaction and data handling.", "credentials": "Manage credentials for model providers.",
     "doctor": "Check installation, dependencies and machine readiness.", "setup": "Configure the local installation.",
     "workspace": "Coordinate working directories and project tasks.", "jobs": "Inspect and manage queued work.",
-    "suite": "Run training and evaluation suites.", "agent": "Run model-driven agent tasks.",
+    "suite": "Run training and evaluation suites.", "agent": "Run model-driven agent jobs.",
     "claude": "Run the coding-agent bridge.",
     "mcp": "Expose tools through the Model Context Protocol.", "serve": "Serve models and manage inference.",
     "draft": "Manage speculative decoding draft heads.", "chat": "Converse with an agent, plan tasks and approve model-driven operations.",

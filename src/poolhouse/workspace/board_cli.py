@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_task_lead, node_launch
+from poolhouse import agent_job_lead, node_launch
 from poolhouse.board import credentials, person, person_key, place, session
 from poolhouse.board.client import Client, Conflict, NodeError
 from poolhouse.board.session import Entry, Native, Session
@@ -342,11 +342,11 @@ def digest(args: argparse.Namespace, s: Session) -> Any:
 
 def waiting(s: Session) -> dict[str, Any]:
     """What waits unread, as `nudge.Waiting` takes it; nothing is marked read. A main session first takes over the agents whose lead has ended
-    (`poolhouse.agent_task_lead`), so their notices are in what it is shown."""
+    (`poolhouse.agent_job_lead`), so their notices are in what it is shown."""
     try:
-        agent_task_lead.take_over(s)
+        agent_job_lead.take_over(s)
     except (Denied, NodeError, OSError, ValueError) as why:
-        sys.stderr.write(f"poolhouse: agent tasks could not be taken over now: {type(why).__name__}\n")
+        sys.stderr.write(f"poolhouse: agent jobs could not be taken over now: {type(why).__name__}\n")
     entries = s.read(s.cursor("inbox"), inbox=True, limit=nudge.PAGE).entries
     return waiting_entries(entries, s.name, s.clock())
 

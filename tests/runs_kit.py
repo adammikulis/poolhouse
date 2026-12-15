@@ -1,6 +1,6 @@
 """What the tests of a run's kept work share: a lead whose checkout holds a commit, a run that writes two files, and the git to read what it left.
 
-    pytest_plugins = ["node_kit", "agent_task_kit", "runs_kit"]
+    pytest_plugins = ["node_kit", "agent_job_kit", "runs_kit"]
 """
 
 from __future__ import annotations
@@ -9,9 +9,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from agent_task_kit import agent_names, started
+from agent_job_kit import agent_names, started
 
-from poolhouse import agent_task_store as store
+from poolhouse import agent_job_store as store
 
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
 WRITTEN = ["made.py", "unnamed.py"]

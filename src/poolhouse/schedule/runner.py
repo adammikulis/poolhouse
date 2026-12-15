@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from poolhouse import agent_task_record, caller, runtime, schedule_record as record
+from poolhouse import agent_job_record, caller, runtime, schedule_record as record
 from poolhouse.lock import Busy, only_one, pid_alive
 from poolhouse.log import say, warn
 from poolhouse.schedule import checks, execute, notice, spawn, steps, who
@@ -45,7 +45,7 @@ RUNS = 20
 """How many past runs of a job that repeats are kept."""
 LOG_MOST = 8 * 1024 * 1024
 """Past this size the log of a job that repeats keeps only its newer half."""
-STEPS = {"bench": execute.bench, "agent-task": execute.agent_task, "check": checks.step, "remove-model": execute.remove}
+STEPS = {"bench": execute.bench, "agent-job": execute.agent_job, "check": checks.step, "remove-model": execute.remove}
 Change = Callable[[dict[str, Any]], object]
 
 
@@ -296,7 +296,7 @@ class Runner:
                 began = self.world.clock()
                 state, why = self._one(run, step)
                 more: dict[str, Any] = {}
-                if state == "ok" and step["kind"] == "agent-task":
+                if state == "ok" and step["kind"] == "agent-job":
                     proven = True
                 elif state == "ok" and step.get("measures"):
                     lack = execute.unusable(run, step)
@@ -325,7 +325,7 @@ class Runner:
             if why := self._device_again():
                 return "failed", why
         else:
-            self.device.give_back()   # an agent task leases its own model, and a removal needs no device
+            self.device.give_back()   # an agent job leases its own model, and a removal needs no device
         if step.get("kind") not in STEPS:   # a record edited or from another Poolhouse: fail the step, never the process
             return "failed", f"this Poolhouse does not run a step of kind {step.get('kind')!r}"
         try:
@@ -340,13 +340,13 @@ class Runner:
         while True:
             alive = bool(child.get("pid") and child.get("started")
                          and pid_alive(child["pid"], child["started"], tolerance=1.0))
-            if not alive and not (name and agent_task_record.state_of(name)[0] in agent_task_record.LIVE):
+            if not alive and not (name and agent_job_record.state_of(name)[0] in agent_job_record.LIVE):
                 break
             if self._stop():
                 if alive:
                     kill_process_tree(child["pid"], grace_s=60.0)
                 if name:
-                    execute.stop_agent_task(self._step_run(job), name)
+                    execute.stop_agent_job(self._step_run(job), name)
                 break
             self._checked("a step an earlier process of this job started is still running")
             self.world.sleep(POLL_S)

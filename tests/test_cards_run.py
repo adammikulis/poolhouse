@@ -22,8 +22,8 @@ import pytest
 from cards_kit import card, committed, git, project, work
 
 from poolhouse import (
-    agent_task_record,
-    agent_task_store as store,
+    agent_job_record,
+    agent_job_store as store,
     cards,
     cards_keep,
     cards_ledger,
@@ -82,11 +82,11 @@ class Computer:
         name = f"run-{len(self.asked)}"
         source = given.get("--project") or str(Path.cwd())   # with no `--project`, an agent works on the project of the folder it starts in
         assert Path(source).resolve() != Path(__file__).resolve().parents[1], "the work below is committed: never in this repository"
-        store.save(store.AgentTask(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, card=given["--card"],
+        store.save(store.AgentJob(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, card=given["--card"],
                                   memory="--memory" in words, commit=committed(Path(source)), edit="--edit" in words,
                                   branch=f"agent/{name}" if "--edit" in words else ""))
         store.set_status(name, "working")
-        jobs.record(agent_task_record.JOB, pid=4242, argv=[], log="", home=store.folder(name), refuse_if_alive=False)
+        jobs.record(agent_job_record.JOB, pid=4242, argv=[], log="", home=store.folder(name), refuse_if_alive=False)
         return 0
 
     def status(self) -> dict:
@@ -127,7 +127,7 @@ def root(tmp_path, monkeypatch):
     found = project(tmp_path / "project")
     card(found, "junk-card")
     card(found, "left-card", row="A paused row", write='["left.txt"]', check="test ! -e left.txt")
-    monkeypatch.setattr(agent_task_record.jobs, "alive", lambda _kind, home: 4242)   # the runners of these records are not processes
+    monkeypatch.setattr(agent_job_record.jobs, "alive", lambda _kind, home: 4242)   # the runners of these records are not processes
     return found
 
 
@@ -148,9 +148,9 @@ def ended(name: str, state: str = "done", *, changes: dict | None = None, checke
     rec = store.load(name)
     changes = {"junk.txt": None} if changes is None else changes
     commit = work(Path(rec.source), rec.commit, changes) if changes else ""
-    agent_task_record.append(name, "usage", input_tokens=peak - 1000, cache_read_tokens=500, output_tokens=500)
+    agent_job_record.append(name, "usage", input_tokens=peak - 1000, cache_read_tokens=500, output_tokens=500)
     if checked is not None:
-        agent_task_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
+        agent_job_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
     store.save_result(name, {"state": state, "input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
                              "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"agent/{name}", "commit": commit}})
     store.set_status(name, state)
@@ -304,8 +304,8 @@ LOOKER = """
 import dataclasses, sys
 from pathlib import Path
 from test_cards_run import Computer
-from poolhouse import cards_run, agent_task_record
-agent_task_record.jobs.alive = lambda _kind, home: 4242
+from poolhouse import cards_run, agent_job_record
+agent_job_record.jobs.alive = lambda _kind, home: 4242
 computer = Computer()
 computer.holders = [{"pid": 77, "label": "the app's chat"}]
 host = dataclasses.replace(computer.host(idle_s=60), clock=cards_run.Host(computer.start).clock)

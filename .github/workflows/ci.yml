@@ -83,7 +83,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           # the store, the Hub client and the page reader: 150 tests build a real store,
           # and a title read without trafilatura is a different title
@@ -176,7 +176,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
@@ -219,8 +219,8 @@ jobs:
           vm_stat
 
   # An agent can run every test it is assigned: the whole suite, nightly, as an agent's launcher runs it (a copy of the commit inside the
-  # fence, scripts/agent_task_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
-  agent-task-suite:
+  # fence, scripts/agent_job_suite.py). The crates and the node's build are made first, since a fenced run reaches no other computer.
+  agent-job-suite:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 120
@@ -249,7 +249,7 @@ jobs:
           cargo fetch --locked --manifest-path app/Cargo.toml
 
       - name: the suite, as an agent runs it
-        run: python scripts/agent_task_suite.py -n 3
+        run: python scripts/agent_job_suite.py -n 3
         env:
           PYTHONUNBUFFERED: "1"
 
@@ -656,7 +656,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors
-          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update,redteam]"
           python -m spacy download en_core_web_sm

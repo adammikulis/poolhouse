@@ -94,11 +94,11 @@ class Answer:
     tried: bool = False
     """Whether the run called a tool that changes files."""
     refused_writes: tuple[Any, ...] = ()
-    """For an agent that edits, the writes it was refused (`agent_task_refusals.Refused`)."""
+    """For an agent that edits, the writes it was refused (`agent_job_refusals.Refused`)."""
     wrote: bool = False
     """For an agent, whether any writing call went through."""
     review: Any = None
-    """For an agent whose work was self-checked, what that came to (`agent_task_review.Outcome`); None for one that was not."""
+    """For an agent whose work was self-checked, what that came to (`agent_job_review.Outcome`); None for one that was not."""
     ended: str = ""
     """Why an agent's pass was ended for going nowhere before its session was asked where it was: ``text`` is then what it said, of work that
     may be unfinished."""
