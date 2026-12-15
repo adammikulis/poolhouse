@@ -46,3 +46,6 @@ jobs:
       - name: the tests the framework python broke
         continue-on-error: true
         run: python -m pytest tests/test_runtime_identity.py tests/test_machine_guard.py tests/test_managed_alignment.py tests/test_dependency_proof.py tests/test_sandbox_kit_lock.py --slow --tb=short -p no:cacheprovider 2>&1 | tail -60
+      - name: the fstat test, native traceback
+        continue-on-error: true
+        run: python -m pytest tests/test_sandbox_kit_lock.py -k descriptor_validation --tb=native -p no:cacheprovider 2>&1 | tail -50
