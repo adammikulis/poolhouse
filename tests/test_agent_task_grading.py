@@ -112,16 +112,18 @@ def test_a_grade_is_another_sessions_unverified_without_a_check_and_the_summary_
 
 
 @pytest.mark.redteam
-def test_neither_the_runs_session_nor_one_it_started_nor_its_model_grades_it():
+def test_neither_the_runs_session_nor_one_it_started_grades_it_but_another_session_of_its_model_may():
+    """A different session is a different context window, whatever model it runs on (docs/agent-policy.md: review by any other session)."""
     def agent(name, parent="", model=""):
         return SimpleNamespace(name=name, parent=parent, model=model)
 
     run = {"name": "run-1", "model": "Local-Q4.gguf", "served": {"file": "/m/Local-Q4-00001-of-00002.gguf", "alias": "local"}}
     agents = [agent("lead", model="claude"), agent("run-1", "lead", "local"), agent("child", "run-1", "claude"), agent("twin", "lead", "LOCAL-q4"),
               agent("alias", "lead", "local"), agent("other", "lead", "another-model")]
-    for graders in (["run-1"], ["child"], ["twin"], ["alias"], ["lead", "run-1"], ["other", "twin"], ["run-1.review1.0"]):
+    for graders in (["run-1"], ["child"], ["lead", "run-1"], ["other", "child"], ["run-1.review1.0"]):
         assert agent_task_grade.self_grade(run, graders, agents), graders
-    assert agent_task_grade.self_grade(run, ["lead", "other"], agents) == ""
+    for graders in (["lead", "other"], ["twin"], ["alias"], ["other", "twin"]):
+        assert agent_task_grade.self_grade(run, graders, agents) == "", graders
 
 
 def test_a_run_made_before_runs_had_a_grading_record_still_reads_and_can_be_graded(lead_node, detached, capsys):
