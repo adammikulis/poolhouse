@@ -450,7 +450,7 @@ returns recovered holdings to the hook. Files: `task_actions.py`, `claims.py`, `
 `coordinator-designate/-revoke` (after the person-delegation `consume` slice), `cli.py`
 (`coordinator who|promote|status`; keep the existing board-host `coordinator` command under a name that does not clash:
 it is `coordinator status|list` today, so the lease commands go under `lead`), coordinator-only calls take
-the epoch (`task_scheduler.py`, `task_integration.py`, `task_authority.py`). Fix the naming clash in docs
+the epoch (`task_scheduler.py`, `task_integration.py`, `job_authority.py`). Fix the naming clash in docs
 (board host vs coordinator role).
 
 ### Slice 6: orphan worktrees, background jobs, landing record

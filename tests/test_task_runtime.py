@@ -7,7 +7,7 @@ import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401
 from taskboard_kit import board  # noqa: F401
 
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.workspace import localagent as la, task_runtime, worktree_lifecycle
 
 PROPOSAL = {'artifacts': {'report.md': 'a' * 64}, 'checks': [{'name': 'Harness returned', 'passed': True}], 'summary': 'Proposed'}
@@ -37,7 +37,7 @@ def test_the_run_gets_the_allocated_checkout_and_its_checkpoints_and_proposal_ar
 def test_a_failed_heartbeat_cancels_and_blocks_without_resubmission(board, monkeypatch):  # noqa: F811
     def heartbeat(self, ident):
         raise RuntimeError('Broker holder expired')
-    monkeypatch.setattr(Tasks, 'heartbeat', heartbeat)
+    monkeypatch.setattr(Jobs, 'heartbeat', heartbeat)
 
     def run(task, project, stopped, checkpoint):
         for _ in range(100):
@@ -67,7 +67,7 @@ def test_native_cancellation_preserves_the_supervisor_cause(board, monkeypatch, 
     if 'heartbeat' in cause:
         def heartbeat(self, ident):
             raise RuntimeError('socket denied')
-        monkeypatch.setattr(Tasks, 'heartbeat', heartbeat)
+        monkeypatch.setattr(Jobs, 'heartbeat', heartbeat)
     else:
         options['wall_s'] = 0.2
 

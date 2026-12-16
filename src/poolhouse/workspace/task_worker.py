@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse.board.client import NodeError
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
 from poolhouse.workspace import localagent as la, localloop, localslot, task_coding, task_runtime
 from poolhouse.workspace.task_scheduler import execution_config
@@ -20,12 +20,12 @@ __all__ = ["assigned", "run"]
 def assigned(s: Session, runner: la.Agent, slot: str) -> dict[str, Any] | None:
     """The oldest queued task assigned to this worker on its model slot lease, with its allocation, or None."""
     found = []
-    for task in Tasks(s).list()['tasks']:
+    for task in Jobs(s).list()['jobs']:
         if task['state'] != 'queued':
             continue
         for assignment in reversed(task['assignments']):
             if assignment['worker'] == runner.identity and assignment['lease'] == slot:
-                found.append({'task': task['id'], 'allocation_id': assignment['id'], 'created_at': task['created_at'],
+                found.append({'job': task['id'], 'allocation_id': assignment['id'], 'created_at': task['created_at'],
                               'allocations': task['allocations']})
                 break
     return min(found, key=lambda row: row['created_at'], default=None)
@@ -64,18 +64,18 @@ def run(base: Path, name: str) -> None:
                 status.update(state='idle', detail='Waiting for a task assignment')
                 time.sleep(1)
                 continue
-            status.update(state='working', detail='Executing project task', task=allocation['task'])
+            status.update(state='working', detail='Executing project task', task=allocation['job'])
             _verified(agent, allocation)
 
             def native(task, project, stopped, checkpoint, bound=(agent, s)):
                 runner, board = bound
                 return task_coding.perform(board, base, runner, task, task_coding.Run(project, stopped, checkpoint))
 
-            outcome = task_runtime.execute(s, base, allocation['task'], allocation['allocation_id'], native,
+            outcome = task_runtime.execute(s, base, allocation['job'], allocation['allocation_id'], native,
                                            stopped=lambda: la.stop_file(base, name).exists(),
                                            wall_s=localloop.caps_of(agent).seconds)
             status.update(state=outcome.get('state', 'review'), detail=outcome.get('blocked_reason', 'Awaiting independent review'),
-                          task=allocation['task'])
+                          task=allocation['job'])
     finally:
         status.update(state='stopped', detail='Project worker stopped')
         keeper.close()

@@ -15,10 +15,10 @@ from pathlib import Path
 from poolhouse.board import autoapprove, place, session as sessions
 from poolhouse.board.approval import Approval, Ask
 from poolhouse.board.client import Client
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.terminal import terminal_id
 
-__all__ = ["Agent", "Approval", "Ask", "Board", "Claim", "Message", "Note", "Task", "connect"]
+__all__ = ["Agent", "Approval", "Ask", "Board", "Claim", "Message", "Note", "PostedJob", "connect"]
 
 ANNOUNCE = "#announcements"
 ANNOUNCE_KINDS = ("joined", "milestone", "done", "blocked")
@@ -80,11 +80,11 @@ class Agent:
 
 
 @dataclass(frozen=True, slots=True)
-class Task:
-    """A task of the board: what was asked, who holds it, and where it stands."""
+class PostedJob:
+    """A job posted to the board: what was asked, who holds it, and where it stands."""
 
     ref: str
-    """Short id (``task-3``); pass it to `Board.task` and `Board.review_task`."""
+    """Short id (``job-3``); pass it to `Board.job` and `Board.review_job`."""
     title: str
     state: str
     """queued, working, review, accepted, completed, rejected or blocked."""
@@ -96,8 +96,8 @@ class Task:
     at_ms: int
 
 
-def _task(raw: dict[str, object]) -> Task:
-    return Task(str(raw["id"]), str(raw["title"]), str(raw["state"]), str(raw["created_by"]), str(raw["worker"]),
+def _job(raw: dict[str, object]) -> PostedJob:
+    return PostedJob(str(raw["id"]), str(raw["title"]), str(raw["state"]), str(raw["created_by"]), str(raw["worker"]),
                 tuple(raw["acceptance"]), int(raw["failures"]), round(float(raw["created_at"]) * 1000))  # type: ignore[arg-type]
 
 
@@ -207,28 +207,28 @@ class Board:
         """The sessions registered on the board."""
         return [Agent(a.name, a.parent, a.model, a.harness, a.retired) for a in self._session.agents(retired)]
 
-    def tasks(self, state: str = "") -> list[Task]:
-        """The tasks of the board, newest first; only those in ``state`` when given."""
-        found = Tasks(self._session).list()["tasks"]
-        return [_task(t) for t in found if not state or t["state"] == state]
+    def jobs(self, state: str = "") -> list[PostedJob]:
+        """The jobs posted to the board, newest first; only those in ``state`` when given."""
+        found = Jobs(self._session).list()["jobs"]
+        return [_job(j) for j in found if not state or j["state"] == state]
 
-    def task(self, ref: str) -> Task:
-        """One task by its ref."""
-        return _task(Tasks(self._session).get(ref))
+    def job(self, ref: str) -> PostedJob:
+        """One job by its ref."""
+        return _job(Jobs(self._session).get(ref))
 
-    def add_task(self, title: str, acceptance: tuple[str, ...] | list[str], *, description: str = "", source_key: str = "") -> Task:
-        """Put a task on the board; the same ``source_key`` from the same session names the same task."""
+    def submit_job(self, title: str, acceptance: tuple[str, ...] | list[str], *, description: str = "", source_key: str = "") -> PostedJob:
+        """Post a job to the board; the same ``source_key`` from the same session names the same job."""
         spec = {"title": title, "acceptance": list(acceptance), "description": description, "source_key": source_key}
-        return _task(Tasks(self._session).create(spec))
+        return _job(Jobs(self._session).submit(spec))
 
-    def review_task(self, ref: str, accepted: bool, reason: str, checks: dict[str, bool]) -> Task:
-        """Decide a submitted task as an independent session: ``checks`` names each check you ran and whether it passed.
+    def review_job(self, ref: str, accepted: bool, reason: str, checks: dict[str, bool]) -> PostedJob:
+        """Decide a finished job as an independent session: ``checks`` names each check you ran and whether it passed.
 
-        Accepting needs every acceptance criterion among the passing checks; the worker never reviews its own task.
+        Accepting needs every acceptance criterion among the passing checks; the worker never reviews its own job.
         """
         listed = [{"name": name, "passed": passed} for name, passed in checks.items()]
-        Tasks(self._session).review(ref, {"accepted": accepted, "reason": reason, "checks": listed})
-        return self.task(ref)
+        Jobs(self._session).review(ref, {"accepted": accepted, "reason": reason, "checks": listed})
+        return self.job(ref)
 
     def link(self, to: str, *, channels: tuple[str, ...] = (), mode: str = "ro") -> dict[str, object]:
         """Let the sessions of board ``to``, a board the node hosts, use ``channels`` of this one (all when none) read-only (``ro``, needs the grant `link_read`) or read-write (``rw``, needs `link_write`); a board has at most 64 open."""
@@ -246,14 +246,14 @@ class Board:
         """The projects this device's node knows (each project is a board)."""
         return list(self._session.call("project_list"))
 
-    def request_approval(self, asks: Sequence[Ask], *, note: str = "", task: str = "", expect_policy: str = "") -> Approval:
+    def request_approval(self, asks: Sequence[Ask], *, note: str = "", job: str = "", expect_policy: str = "") -> Approval:
         """Ask for one to eight grants for this session; the `Approval`, decided before it is returned.
 
         This device's key signs at once what the caller may have. An agent asking for a grant it may not have
         (`poolhouse.board.autoapprove.refusal`), or anyone asking for one a pool counts only from its admin key, is refused at once with the
         reason (`Denied`), before any request exists. ``note`` is your own words (160 plain characters), shown as yours.
         """
-        return autoapprove.request(self._session, list(asks), note=note, task=task, expect_policy=expect_policy)
+        return autoapprove.request(self._session, list(asks), note=note, job=job, expect_policy=expect_policy)
 
 
 def connect(*, agent: str = "", token_file: str = "", board: str = "", cwd: str | Path | None = None) -> Board:

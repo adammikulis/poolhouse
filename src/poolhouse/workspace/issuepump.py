@@ -10,8 +10,8 @@ from typing import Any
 from poolhouse import activity, files, jobs
 from poolhouse.board import session as sessions
 from poolhouse.board.client import NodeError
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
 from poolhouse.lock import held
 from poolhouse.serve.process import pid_exists, started_at
@@ -62,7 +62,7 @@ def _say(s: Session, to: str, kind: str, text: str, subject: str) -> None:
         return
 
 
-def _reconcile(s: Session, base: Path, agent: la.Agent, tasks: Tasks) -> list[dict[str, Any]]:
+def _reconcile(s: Session, base: Path, agent: la.Agent, tasks: Jobs) -> list[dict[str, Any]]:
     active = []
     for row in _dispatches(base, agent.identity):
         task = tasks.get(row['task'])
@@ -91,13 +91,13 @@ def _reconcile(s: Session, base: Path, agent: la.Agent, tasks: Tasks) -> list[di
     return active
 
 
-def _enqueue(s: Session, base: Path, agent: la.Agent, tasks: Tasks, exclude: frozenset[str] | set[str] = frozenset()) -> dict[str, Any] | None:
+def _enqueue(s: Session, base: Path, agent: la.Agent, tasks: Jobs, exclude: frozenset[str] | set[str] = frozenset()) -> dict[str, Any] | None:
     issue, detail = backlog.pick(base, agent, exclude=exclude)
     if issue is None:
         _status(base, agent, state='blocked' if 'intake blocked' in detail.lower() else 'idle', detail=detail)
         return None
     source = f"github:{issue['repo']}:{issue['number']}:{issue.get('updatedAt', '')}"
-    task = tasks.create({'title': str(issue['title'])[:200], 'description': _task(issue), 'source_key': source,
+    task = tasks.submit({'title': str(issue['title'])[:200], 'description': _task(issue), 'source_key': source,
         'capabilities': ['coding'], 'limits': {'max_wall_s': 1200, 'max_retries': 0},
         'assignees': [agent.identity],
         'acceptance': ['Compare the issue with current source and owner decisions; explain obsolete or completed requests.',
@@ -141,7 +141,7 @@ def step(s: Session, base: Path, name: str) -> None:
     if not la.manages(s, agent):
         raise Denied('repository intake requires the registered worker parent')
     task_scheduler.integrate_completed(s, base, agent.identity)
-    tasks = Tasks(s)
+    tasks = Jobs(s)
     pending = _reconcile(s, base, agent, tasks)
     if la.pause_file(base, name).exists() or not la.alive(agent):
         _status(base, agent, state='paused', detail='The coding worker is paused or stopped')

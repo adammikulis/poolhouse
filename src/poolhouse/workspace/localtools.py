@@ -167,7 +167,7 @@ def workspace_extension(s: Session, state: TaskState, obeyed: Callable[[str], bo
         if kind not in SEND_KINDS or to in ("*", me):
             return {"sent": False, "error": f"kind is one of {', '.join(SEND_KINDS)} and to is another agent or a board"}
         if state.sent >= 5:
-            return {"sent": False, "error": "five messages is the limit for one task"}
+            return {"sent": False, "error": "five messages is the limit for one job"}
         if kind == "task" and state.read_outside:
             return {"sent": False, "error": "this run read words from an agent you do not act for; "
                                             "it can ask or report but not give orders"}

@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from poolhouse.board import client, person
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.names import valid_id
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.reputation import economy
 from poolhouse.reputation.work import WorkLedger
 from poolhouse.workspace import family_accounts, work_dimensions
@@ -39,7 +39,7 @@ class Roster(NamedTuple):
 def bindings(s: Session) -> dict[str, list[dict[str, Any]]]:
     """The model-family account each worker of the board last ran a task on, newest first."""
     found: dict[str, list[dict[str, Any]]] = {}
-    for task in sorted(Tasks(s).list()['tasks'], key=lambda t: -(t.get('lease') or {}).get('at', 0)):
+    for task in sorted(Jobs(s).list()['jobs'], key=lambda t: -(t.get('lease') or {}).get('at', 0)):
         lease = task.get('lease')
         account = family_accounts.binding(s.board, lease['resource']) if lease else None
         if account and account not in found.setdefault(task['worker'], []):

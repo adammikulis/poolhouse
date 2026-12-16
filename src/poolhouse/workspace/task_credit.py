@@ -1,9 +1,9 @@
 """Credit task outcomes using their independently authenticated review."""
 
 from poolhouse import activity
-from poolhouse.board import client, taskspec
+from poolhouse.board import client, jobspec
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.reputation import economy
 from poolhouse.workspace import family_accounts, work_reputation
 
@@ -26,11 +26,11 @@ def award(task, reviewer, scope, *, ledger=None):
     worker = proposal['worker']
     if reviewer == worker or review['verifier'] != reviewer:
         raise _denied('only the authenticated independent reviewer can award this task')
-    if review['task'] != task['id'] or proposal['task'] != task['id'] \
+    if review['job'] != task['id'] or proposal['job'] != task['id'] \
             or review['worker'] != worker or review['proposal_id'] != proposal['id'] \
             or review['proposal_hash'] != proposal['proposal_hash']:
         raise _denied('the accepted review must bind this exact worker proposal')
-    checks = taskspec.checks(review['checks'])
+    checks = jobspec.checks(review['checks'])
     if outcome == 'accepted' and not all(item['passed'] for item in checks):
         raise _denied('accepted task credit requires independently passing review checks')
     proof = {'checks': checks, 'artifacts': proposal['artifacts'],
@@ -51,7 +51,7 @@ def award(task, reviewer, scope, *, ledger=None):
             'task': task['id'], 'completion': review['id'], 'outcome': outcome,
             'reason': review['reason'], 'workspace': scope,
             'verified_at': review['reviewed_at'],
-            'task_hash': task.get('spec_hash') or taskspec.fingerprint({key: task[key] for key in taskspec.BOARD_FIELDS}),
+            'task_hash': task.get('spec_hash') or jobspec.fingerprint({key: task[key] for key in jobspec.BOARD_FIELDS}),
             'completion_hash': review['review_hash'],
             'proposal_id': proposal['id'], 'proposal_hash': proposal['proposal_hash'],
             'source': 'taskboard'}
@@ -67,4 +67,4 @@ def award(task, reviewer, scope, *, ledger=None):
 
 def verify_on_board(s: Session, task_id, *, ledger=None):
     """Award an accepted task of the session's board once."""
-    return award(Tasks(s).get(task_id), s.name, s.board, ledger=ledger)
+    return award(Jobs(s).get(task_id), s.name, s.board, ledger=ledger)

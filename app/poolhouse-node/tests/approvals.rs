@@ -38,7 +38,7 @@ fn asked(asks: Value) -> (Rig, FakePhone, String, String, Value) {
     let mut phone = FakePhone::new("Pixel");
     rig.add(&mut phone, None);
     let (name, token) = rig.session("demo", "agent-1");
-    let made = ok(rig.ask("demo", &token, asks, json!({"note": "adding the Linux box", "task": ""})));
+    let made = ok(rig.ask("demo", &token, asks, json!({"note": "adding the Linux box", "job": ""})));
     (rig, phone, name, token, made)
 }
 

@@ -134,8 +134,8 @@ names its end to the agent. The owner's orders: "I should never silently have th
 | `MAX_STAGED` | 8 | `app/poolhouse-node/src/files.rs:28` | uploads waiting to be finished: disk | the owner, in source |
 | `MAX_ITEMS` | 5000 | `app/poolhouse-node/src/quarantine.rs:25` | flagged entries a device holds: memory | the owner, in source |
 | `MAX_PER_CALL` | 100 | `app/poolhouse-node/src/quarantine.rs:26` | entries one quarantine call takes | the owner, in source |
-| `MAX_TASKS` | 5000 | `app/poolhouse-node/src/tasks/mod.rs:25` | tasks on a board: memory of the task fold | the owner, in source |
-| `HEARTBEAT_S` | 120 | `app/poolhouse-node/src/tasks/mod.rs:24` | seconds a task claim lives without a heartbeat: a dead worker's task is freed | the owner, in source |
+| `MAX_JOBS` | 5000 | `app/poolhouse-node/src/jobs/mod.rs:25` | jobs on a board: memory of the job fold | the owner, in source |
+| `HEARTBEAT_S` | 120 | `app/poolhouse-node/src/jobs/mod.rs:24` | seconds a job claim lives without a heartbeat: a dead worker's job is freed | the owner, in source |
 | `MAX_RESOURCES` | 8 | `app/poolhouse-node/src/lease/types.rs:14` | resources one lease request names | the owner, in source |
 | `max_leases_per_holder` | 512 | `app/poolhouse-node/src/lease/types.rs:253` | leases, held or queued, one session keeps: the table is swept whole on every lease call | the owner, `<state>/lease-config.json` |
 | `max_leases_per_lineage` | 1024 | `app/poolhouse-node/src/lease/types.rs:257` | leases, held or queued, the sessions of one process tree keep together, over every board: one tree cannot fill the table | the owner, `<state>/lease-config.json` |

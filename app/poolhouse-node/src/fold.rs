@@ -65,7 +65,7 @@ pub struct Context<'a> {
 }
 
 /// Channels that are not rooms: a room is never named like one of these.
-pub const FIXED_CHANNELS: [&str; 12] = [GENERAL, ANNOUNCE, DIRECT, "#notes", "#leases", "#landing", "#identity", "#audit", "#other", "#rooms", "#tasks", "#grants"];
+pub const FIXED_CHANNELS: [&str; 12] = [GENERAL, ANNOUNCE, DIRECT, "#notes", "#leases", "#landing", "#identity", "#audit", "#other", "#rooms", "#jobs", "#grants"];
 
 /// Whether ``name`` can be a room: `#` and a short lower-case word that is no fixed channel.
 pub fn valid_room(name: &str) -> bool {
@@ -91,7 +91,7 @@ pub fn channel_of(kind: Kind, fields: &Map<String, Value>) -> String {
         Kind::Note | Kind::Verify => "#notes".into(),
         Kind::Lease => "#leases".into(),
         Kind::Landing => "#landing".into(),
-        Kind::Task => "#tasks".into(),
+        Kind::Job => "#jobs".into(),
         Kind::Grant => "#grants".into(),
         Kind::Identity => "#identity".into(),
         Kind::Audit => "#audit".into(),
@@ -277,10 +277,10 @@ fn landing(row: &Row, ctx: &mut Context, foreign: bool) -> Result<(String, Map<S
     Ok((who, map))
 }
 
-fn task(row: &Row, ctx: &mut Context, foreign: bool) -> Result<(String, Map<String, Value>)> {
-    let map = only(&row.body, &crate::tasks::KEYS)?;
+fn job(row: &Row, ctx: &mut Context, foreign: bool) -> Result<(String, Map<String, Value>)> {
+    let map = only(&row.body, &crate::jobs::KEYS)?;
     let who = sender(row, None, ctx, foreign)?;
-    crate::tasks::check(&map)?;
+    crate::jobs::check(&map)?;
     Ok((who, map))
 }
 
@@ -302,7 +302,7 @@ fn entry(row: &Row, ctx: &mut Context) -> Result<Entry> {
         Kind::Lease => lease(row, ctx, foreign)?,
         Kind::Landing => landing(row, ctx, foreign)?,
         Kind::Room => room(row, ctx, foreign)?,
-        Kind::Task => task(row, ctx, foreign)?,
+        Kind::Job => job(row, ctx, foreign)?,
         Kind::Grant => grant(row, ctx, foreign)?,
         _ => return reject("this kind of entry is not accepted yet"),
     };

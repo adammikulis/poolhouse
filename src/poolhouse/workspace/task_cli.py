@@ -6,8 +6,8 @@ import argparse
 import json
 from typing import Any
 
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.command import flag
 from poolhouse.workspace import (
     backlog,
@@ -45,23 +45,23 @@ def _worktrees(args: argparse.Namespace, s: Session) -> Any:
 
 TABLE = (
     ("task-create", "create a task of this board (JSON or - for stdin)", [flag("payload")],
-     lambda a, s: Tasks(s).create(_payload(a))),
-    ("tasks", "the board's tasks and progress metrics", [FOR_AGENT], lambda a, s: Tasks(s).list()),
-    ("task", "task lease, checkpoints, proposal and independent review", [flag("id")], lambda a, s: Tasks(s).get(a.id)),
-    ("task-subscribe", "receive inbox status changes for a task", [flag("id")], lambda a, s: Tasks(s).subscribe(a.id)),
-    ("task-unsubscribe", "stop inbox status changes for a task", [flag("id")], lambda a, s: Tasks(s).unsubscribe(a.id)),
+     lambda a, s: Jobs(s).submit(_payload(a))),
+    ("tasks", "the board's tasks and progress metrics", [FOR_AGENT], lambda a, s: Jobs(s).list()),
+    ("task", "task lease, checkpoints, proposal and independent review", [flag("id")], lambda a, s: Jobs(s).get(a.id)),
+    ("task-subscribe", "receive inbox status changes for a task", [flag("id")], lambda a, s: Jobs(s).subscribe(a.id)),
+    ("task-unsubscribe", "stop inbox status changes for a task", [flag("id")], lambda a, s: Jobs(s).unsubscribe(a.id)),
     ("task-assign", "give a worker the task on the model lease it holds; the worker then claims the allocation printed",
      [flag("id"), flag("worker"), flag("lease", help="the id of the worker's lease of its model, from `lease_list`"),
       flag("--capability", dest="capabilities", action="append", default=[], metavar="NAME",
            help="a capability the allocation provides (repeat for each)")],
-     lambda a, s: Tasks(s).assign(a.id, a.worker, a.lease, a.capabilities)),
+     lambda a, s: Jobs(s).assign(a.id, a.worker, a.lease, a.capabilities)),
     ("task-claim", "claim a queued task on an allocation made to you", [flag("id"), flag("allocation_id")],
-     lambda a, s: Tasks(s).claim(a.id, a.allocation_id)),
-    ("task-heartbeat", "renew your working task's lease", [flag("id")], lambda a, s: Tasks(s).heartbeat(a.id)),
+     lambda a, s: Jobs(s).claim(a.id, a.allocation_id)),
+    ("task-heartbeat", "renew your working task's lease", [flag("id")], lambda a, s: Jobs(s).heartbeat(a.id)),
     ("task-checkpoint", "save your working task's checkpoint (JSON or - for stdin)", [flag("id"), flag("payload")],
-     lambda a, s: testruns.checkpoint(Tasks(s), a.id, _payload(a))),
+     lambda a, s: testruns.checkpoint(Jobs(s), a.id, _payload(a))),
     ("task-submit", "submit immutable artifact hashes for review (JSON or -)", [flag("id"), flag("payload")],
-     lambda a, s: testruns.submit(Tasks(s), a.id, _payload(a))),
+     lambda a, s: testruns.submit(Jobs(s), a.id, _payload(a))),
     ("task-review", "independently review a task (JSON or -)", [flag("id"), flag("payload")],
      lambda a, s: task_outcomes.session_review(s, a.id, _payload(a))),
     ("task-credit", "retry recording the credit of an independently reviewed outcome", [flag("id")],

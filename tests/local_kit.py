@@ -17,14 +17,14 @@ MODEL = "qwen3.8-27b"
 
 
 def build(node, monkeypatch) -> SimpleNamespace:
-    """The node's board with the person's session, a lead (`task_authority` granted), a stranger and the saved-agent folder:
+    """The node's board with the person's session, a lead (`job_authority` granted), a stranger and the saved-agent folder:
     ``kit.worker(name, **fields)`` registers and saves a local agent started by the person, and ``kit.project(path)`` makes
     ``path`` a git repository registered as a project of the board, which a local agent's project has to be."""
     monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
     base = limits.root()
     kit = SimpleNamespace(node=node, base=base, person=person.on(node.client, node.board))
     kit.lead = node.member("lead")
-    node.allow(kit.lead, "task_authority")
+    node.allow(kit.lead, "job_authority")
     kit.stranger = node.member("stranger")
     kit.session = lambda who: node.session(who)
 

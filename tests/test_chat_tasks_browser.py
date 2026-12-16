@@ -22,7 +22,7 @@ def test_workspace_tasks_remain_accessible_in_team_and_model_chat(activity_works
         if route.request.method == 'POST':
             route.fulfill(json={'id': 'one'})
         else:
-            route.fulfill(json={'tasks': [{'id': 'one', 'title': 'Ship the feature', 'description': 'Useful work',
+            route.fulfill(json={'jobs': [{'id': 'one', 'title': 'Ship the feature', 'description': 'Useful work',
                                           'acceptance': ['Tests pass'], 'state': 'queued'}]})
     page.route(f'**/ui/projects/{identifier}/tasks', tasks)
     page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
@@ -57,7 +57,7 @@ def test_workspace_tasks_remain_accessible_in_team_and_model_chat(activity_works
 def test_tasks_open_and_close_on_a_narrow_screen(activity_workspace, tmp_path):  # noqa: F811
     app, page, identifier, _member = activity_workspace
     page.set_viewport_size({'width': 390, 'height': 844})
-    page.route(f'**/ui/projects/{identifier}/tasks', lambda route: route.fulfill(json={'tasks': [
+    page.route(f'**/ui/projects/{identifier}/tasks', lambda route: route.fulfill(json={'jobs': [
         {'id': 'one', 'title': 'Review changes', 'description': 'Inspect the result',
          'acceptance': ['Changes are reviewed'], 'state': 'queued'}]}))
     page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')

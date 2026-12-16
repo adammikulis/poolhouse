@@ -8,7 +8,7 @@ from typing import Any
 
 from poolhouse import home
 from poolhouse.activity import reuse
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.memory import project as repository
 from poolhouse.net import git
 from poolhouse.workspace import project
@@ -81,7 +81,7 @@ def evidence(entry_ids: object, held: dict[str, Any], commit: str = "") -> list[
     return [verified(entry_id, scope(checkout), None, commit, checkout) for entry_id in entry_ids]
 
 
-def checkpoint(tasks: Tasks, ident: str, value: dict[str, Any]) -> dict[str, Any]:
+def checkpoint(tasks: Jobs, ident: str, value: dict[str, Any]) -> dict[str, Any]:
     """Save a checkpoint that may cite one runner entry as ``test_entry``: the entry is verified before anything is written and
     its facts are kept with the task as evidence of the checkpoint."""
     if type(value) is not dict:
@@ -94,7 +94,7 @@ def checkpoint(tasks: Tasks, ident: str, value: dict[str, Any]) -> dict[str, Any
     return {**saved, **({"test_evidence": facts} if facts else {})}
 
 
-def submit(tasks: Tasks, ident: str, value: dict[str, Any]) -> dict[str, Any]:
+def submit(tasks: Jobs, ident: str, value: dict[str, Any]) -> dict[str, Any]:
     """Submit a proposal that may cite runner entries as ``test_entries``: each is verified against the commit the proposal names
     before anything is written, and their facts are kept with the task as evidence of the proposal."""
     if type(value) is not dict:
@@ -103,7 +103,7 @@ def submit(tasks: Tasks, ident: str, value: dict[str, Any]) -> dict[str, Any]:
     provenance = fields.get("provenance")
     commit = str(provenance.get("commit", "")) if isinstance(provenance, dict) else ""
     facts = evidence(value.get("test_entries", []), tasks.get(ident).get("scope") or {}, commit)
-    saved = tasks.submit(ident, fields)
+    saved = tasks.finish(ident, fields)
     if facts:
         tasks.record(ident, "evidence", f"proposal:{saved['id']}", {"entries": facts, "commit": commit})
     return {**saved, **({"test_evidence": facts} if facts else {})}

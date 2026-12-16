@@ -16,21 +16,21 @@ fn clocked(path: &std::path::Path, seed: u8, clock: &Arc<AtomicU64>) -> Board {
 }
 
 #[test]
-fn original_task_id_and_task_number_accept_transitions_after_repeated_rotation() {
+fn original_job_id_and_job_number_accept_transitions_after_repeated_rotation() {
     let directory = tempdir().unwrap();
     let mut node = node(directory.path());
     let (name, token) = session(&mut node, "demo", "agent");
-    let made = ok(req(&mut node, "task_create", "demo", &token,
+    let made = ok(req(&mut node, "job_submit", "demo", &token,
         json!({"title": "Inspect records", "description": "Keep a stable logical reference", "acceptance": ["Records retained"]})));
     let id = made["id"].as_str().unwrap().to_string();
-    let before = ok(req(&mut node, "task_get", "demo", &token, json!({"task": id})));
+    let before = ok(req(&mut node, "job_get", "demo", &token, json!({"job": id})));
     node.host("demo").unwrap().board.rotate().unwrap();
-    assert_eq!(ok(req(&mut node, "task_get", "demo", &token, json!({"task": id}))), before);
-    ok(req(&mut node, "task_watch", "demo", &token, json!({"task": id, "on": true})));
+    assert_eq!(ok(req(&mut node, "job_get", "demo", &token, json!({"job": id}))), before);
+    ok(req(&mut node, "job_watch", "demo", &token, json!({"job": id, "on": true})));
     node.host("demo").unwrap().board.rotate().unwrap();
-    let watched = ok(req(&mut node, "task_watchers", "demo", &token, json!({"task": id})));
+    let watched = ok(req(&mut node, "job_watchers", "demo", &token, json!({"job": id})));
     assert_eq!(watched["watchers"], json!([name]));
-    assert_eq!(ok(req(&mut node, "task_get", "demo", &token, json!({"task": id})))["id"], json!(id));
+    assert_eq!(ok(req(&mut node, "job_get", "demo", &token, json!({"job": id})))["id"], json!(id));
 }
 
 #[test]

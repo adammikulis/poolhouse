@@ -10,7 +10,7 @@ from test_board_connection_existing import known as _known
 
 from poolhouse import harnessid
 from poolhouse.board import client, person
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.workspace import harness_session, localagent, localcli, localstart, task_authority
 
@@ -43,7 +43,7 @@ def test_unknown_project_authorization_or_connection_never_creates_project_or_pl
         base = tmp_path / 'metadata'
         localagent.save(base, localagent.Agent('task-source-worker', 'unused-model', identity=worker.name,
                                                   board=node.board, project=str(unknown)))
-        task = Tasks(s).create({'title': 'Existing task', 'description': 'Compare source ownership',
+        task = Jobs(s).submit({'title': 'Existing task', 'description': 'Compare source ownership',
                                'acceptance': ['Source preserved'], 'assignees': [worker.name]})
         call = partial(task_authority.authorize, s, base, worker.name, task['id'])
     before_projects = s.call('project_list')

@@ -33,7 +33,7 @@ fn text<'a>(p: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
 
 fn kind_of<'a>(p: &'a Map<String, Value>, required: bool) -> Result<&'a str> {
     let kind = text(p, "kind")?;
-    if kind.is_empty() && !required || CLAIM_KINDS.contains(&kind) && kind != "task" {
+    if kind.is_empty() && !required || CLAIM_KINDS.contains(&kind) && kind != "job" {
         Ok(kind)
     } else {
         Err(Error::Invalid("a claim kind is worktree, branch, area, port, server or install".into()))
@@ -231,7 +231,7 @@ fn claims(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     for l in node.leases.table.leases.iter().filter(|l| l.state == State::Held && l.board == board) {
         for r in &l.resources {
             if let Resource::Claim { kind: k, name } = r {
-                if (kind.is_empty() || kind == k) && k != "task" {
+                if (kind.is_empty() || kind == k) && k != "job" {
                     out.push(show(node, l, k, name, board));
                 }
             }
@@ -243,7 +243,7 @@ fn claims(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
 /// The claims a lease holds as (kind, key), as the holder named them.
 pub fn held_by(l: &Lease) -> Vec<(String, String)> {
     l.resources.iter().filter_map(|r| match r {
-        Resource::Claim { kind, name } if kind != "task" => Some((kind.clone(), shown_as(kind, &l.board, name).to_string())),
+        Resource::Claim { kind, name } if kind != "job" => Some((kind.clone(), shown_as(kind, &l.board, name).to_string())),
         _ => None,
     }).collect()
 }

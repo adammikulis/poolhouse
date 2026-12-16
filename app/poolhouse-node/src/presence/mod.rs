@@ -168,7 +168,7 @@ pub(crate) fn may_ask(node: &mut Node, holder: &crate::identity::Holder) -> bool
     matches!(node.firsts.kind(), "os" | "auto") && main_session(node, holder)
 }
 
-/// Whether ``holder`` is a live main session: it was registered with no parent (a subagent or a task worker a session started has one) and has not ended.
+/// Whether ``holder`` is a live main session: it was registered with no parent (a subagent or a job worker a session started has one) and has not ended.
 /// That is a claim any process of the account can make by registering with no parent token (a session that comes after `/clear` or a resume in the
 /// same process registers so too): it tells a main session from a helper that registered with its parent's token, and keeps a helper that did out of
 /// what a main session asks, and nothing more. What keeps any agent out of what only a person does is the person's own session (`person_session`).

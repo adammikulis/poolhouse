@@ -44,7 +44,7 @@ def released_on(root, lead, board):
 
 
 def on_the_board(runner):
-    return public.Board(runner).tasks()
+    return public.Board(runner).jobs()
 
 
 def test_a_job_is_posted_to_the_board_with_its_lead_as_requester_and_the_runner_as_claimant(released):
@@ -53,9 +53,9 @@ def test_a_job_is_posted_to_the_board_with_its_lead_as_requester_and_the_runner_
     posted = backlog_board.post(runner, made, root, found)
     assert posted["requester"] == lead.name and posted["claimant"] == runner.named != lead.name
     [row] = on_the_board(runner)
-    assert row.ref == posted["task"] and row.created_by == runner.named and row.title == found.title and row.state == "queued"
+    assert row.ref == posted["job"] and row.created_by == runner.named and row.title == found.title and row.state == "queued"
     assert found.check in row.acceptance[0], "the board says what the work is checked by"
-    assert backlog_board.post(runner, made, root, found)["task"] == posted["task"], "a second post names the same request"
+    assert backlog_board.post(runner, made, root, found)["job"] == posted["job"], "a second post names the same request"
     assert len(on_the_board(runner)) == 1
 
 
@@ -69,7 +69,7 @@ def test_the_runner_posts_the_ready_job_once_before_it_starts_it(released, monke
     assert kind == "launched", text + said(capsys)
     posted = backlog_ledger.read(root)["jobs"]["junk-job"]["posted"]
     assert posted["requester"] == lead.name and posted["claimant"] == runner.named
-    assert [row.ref for row in on_the_board(runner)] == [posted["task"]]
+    assert [row.ref for row in on_the_board(runner)] == [posted["job"]]
     assert backlog_run.step(root, host)[0] == "running", "its agent is going"
     assert len(on_the_board(runner)) == 1, "nothing is posted twice"
 

@@ -121,7 +121,7 @@ fn the_strong_keys_make_a_grant_count_and_the_recovery_key_and_the_weak_key_do_n
     }
     s.plant(D, "g-00000000000000e3", "note_verify");
     assert!(s.state("g-00000000000000e3").1.contains("the recovery key signs no grant"), "{:?}", s.state("g-00000000000000e3"));
-    s.plant(W, "g-00000000000000e4", "task_authority");
+    s.plant(W, "g-00000000000000e4", "job_authority");
     assert!(s.state("g-00000000000000e4").1.contains("counts for nothing"), "{:?}", s.state("g-00000000000000e4"));
     assert_eq!(s.state("g-00000000000000e4").0, "ignored");
 }

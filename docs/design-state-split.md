@@ -34,7 +34,7 @@ matter.
 
 ## 1. Every kind of state
 
-Surveyed in `app/poolhouse-node/src` (`lease/`, `claims.rs`, `sessions.rs`, `board.rs`, `landing.rs`, `tasks/`, `presence/`,
+Surveyed in `app/poolhouse-node/src` (`lease/`, `claims.rs`, `sessions.rs`, `board.rs`, `landing.rs`, `jobs/`, `presence/`,
 `rooms.rs`, `subs.rs`, `notes.rs`, `files.rs`, `scratch.rs`, `notice.rs`, `events.rs`, `api.rs`, `poolops.rs`, `grants/`,
 `approvals/`, `shard/`) and in the Python tools named in design-job-log section 2 (the files this design touches were opened;
 `trees.py`, `harness_claims.py` and `testboard.py` are under `src/poolhouse/` and `src/poolhouse/workspace/`). Every place the
@@ -51,10 +51,10 @@ a day in the 7.49-day tally.
 | Messages to `#general`, `#announcements`, a room, a session of another device; file messages | sessions; members | shared by definition | `status` to `#general` refused; a message between two sessions of one device leaves (section 1.B, mail) |
 | Rooms (`room`) | sessions; fold on every device | members must agree on who is in a room | one row, not a row and an audit copy (`rooms.rs:201-202`) |
 | Notes and `verify` rows | sessions; members | shared knowledge, and who ran the check | unchanged |
-| Tasks (`task`) | sessions; members that trust the writer (`device_trust`) | the shared task board; `tasks/fold.rs:344` also reads other devices' held claims | unchanged; no `enforcement.set` audit copy |
-| Grants: issue, revoke, use (`grants/`, `approvals/decide.rs`) | a person's signature or approval; members | four actions travel between devices (`task_authority`, `note_verify`, `sync_now`, `shard_call`) | unchanged; no volume (zero rows in the tally) |
+| Tasks (`task`) | sessions; members that trust the writer (`device_trust`) | the shared task board; `jobs/fold.rs:344` also reads other devices' held claims | unchanged; no `enforcement.set` audit copy |
+| Grants: issue, revoke, use (`grants/`, `approvals/decide.rs`) | a person's signature or approval; members | four actions travel between devices (`job_authority`, `note_verify`, `sync_now`, `shard_call`) | unchanged; no volume (zero rows in the tally) |
 | Landing reviews (`landing.rs`) | reviewer session; pre-push and `land_accepts` | an attributable verdict about a commit that any device may push | the `review` row only (was 43 a day, plus a 43 a day audit copy); queue kinds stay retired |
-| Pool-wide claims (`lease` rows) | the holder's device; every device that wants the same thing | `branch` and `area` name the shared repository (areas are `/.poolhouse-areas/<project>/<path>`, not device paths); `tasks/fold.rs:344` reads held `task` claims and `model_slot` leases to tell that a worker still holds its lease, counted only for the worker's own origin (section 3.1) | only these four keys (branch and area were 416 a day; the other keys 1,228 a day) |
+| Pool-wide claims (`lease` rows) | the holder's device; every device that wants the same thing | `branch` and `area` name the shared repository (areas are `/.poolhouse-areas/<project>/<path>`, not device paths); `jobs/fold.rs:344` reads held `task` claims and `model_slot` leases to tell that a worker still holds its lease, counted only for the worker's own origin (section 3.1) | only these four keys (branch and area were 416 a day; the other keys 1,228 a day) |
 | Authority audits: `device.trust`, `device.untrust`, `quarantine.release`, `authority.set_denied`, and a session ended for cause | node; every member | a record of a change of authority that no process of one device can rewrite | stay log rows (node class, a few a day) |
 | Heads | node; verifying members | every stored row hangs from one | unchanged |
 
@@ -95,7 +95,7 @@ a day in the 7.49-day tally.
 - Landing reviews count only on the device that wrote them (`landing.rs`, `e.origin == own`) and each also writes an audit copy.
 - No reader of `worktree` lease rows is left: `landing.rs::creators` and `lease::merge::ever_held` are deleted with the lander
   (`docs/notes/landing-deletion.md`), so those rows stop in S1 with no ledger behind them.
-- `tasks/fold.rs:344` reads other devices' held leases through `merge::view`, so `task` claims and `model_slot` stay rows.
+- `jobs/fold.rs:344` reads other devices' held leases through `merge::view`, so `task` claims and `model_slot` stay rows.
 - Direct messages replicate to every member today (`node.md`, "Direct messages"). A malicious member reads every conversation
   between two local sessions, and every absolute worktree path. This design closes both (section 7).
 - `HANDOFF.md` says to keep `branch` and `task` claims as rows. Confirmed; `area` (pool-wide on purpose) and `model_slot` stay too.
@@ -183,7 +183,7 @@ lease tick). So each of the rules below is new.
 4. **A foreign origin holds at most 512 pool-wide claims** (`max_leases_per_holder`); an acquire beyond it is stored, not folded,
    and recorded in `rejected`. `rejected` in `state.json` keeps the newest 1,000 ids and a count per origin.
 5. **A task counts a lease as held** only when its holder is the task's worker and its origin is the origin that wrote the
-   assignment (`tasks/fold.rs:344`), so a foreign row naming a dead worker's lease id keeps nothing alive.
+   assignment (`jobs/fold.rs:344`), so a foreign row naming a dead worker's lease id keeps nothing alive.
 6. **Rows are matched exactly.** A `lease` row is accepted only if every one of its (up to eight) resource lines has the kind
    `claim:branch:`, `claim:area:`, `claim:task:` or `model_slot:` exactly (not a prefix such as `claim:branchx`); one line outside
    rejects the whole row, so a row cannot mix a pool-wide and a device-only line.
@@ -288,7 +288,7 @@ until 1.0"):
 - S1: the `lease_takeover` audit in `mirror`; every `lease` line but
   `claim:branch`, `claim:area`, `claim:task` and `model_slot` from `fold::lease` (a foreign row with another key is rejected,
   not folded); the fold per tick in `lease/rpc.rs::foreign` (replaced by the incremental index of section 3.1).
-- S2: the `land.review` audit copy (`landing.rs`, `audit()` in `review`), the `board.*` audit (`rooms.rs:202`), `enforcement.set` (`tasks/calls.rs:483`), the `retire` audit
+- S2: the `land.review` audit copy (`landing.rs`, `audit()` in `review`), the `board.*` audit (`rooms.rs:202`), `enforcement.set` (`jobs/calls.rs:483`), the `retire` audit
   except for cause (`sessions.rs:178`), `rebind` (`sessions.rs:99`), `link`/`unlink` (`api.rs:168`), `file.delete`; `events.rs`
   writes `local/events.jsonl`. `device.trust`, `device.untrust`, `quarantine.release` and `authority.set_denied` stay log rows. All
   of `logbounds.rs` stays, `RESERVED_ROWS`, `RESERVED_BYTES` and `Class::Node` included: the node stretch holds the end rows of

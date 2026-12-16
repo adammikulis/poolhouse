@@ -72,15 +72,15 @@ class Approval:
         return f"{base}: {self.reason}" if self.state == "failed" and self.reason else base
 
 
-def wire(asks: list[Ask] | tuple[Ask, ...], *, note: str = "", task: str = "", expect_policy: str = "") -> dict[str, Any]:
+def wire(asks: list[Ask] | tuple[Ask, ...], *, note: str = "", job: str = "", expect_policy: str = "") -> dict[str, Any]:
     """The params of `approval_request` for ``asks``.
 
-    ``note`` is the agent's own words (up to 160 plain characters), shown as the agent's and checked by nobody; ``task`` names
+    ``note`` is the agent's own words (up to 160 plain characters), shown as the agent's and checked by nobody; ``job`` names
     the board entry the request came from; ``expect_policy`` is what the agent believes the pool's join policy is, and the node
     refuses the request if it is not.
     """
     params: dict[str, Any] = {"asks": [a.wire() for a in asks]}
-    for key, value in (("note", note), ("task", task), ("expect_policy", expect_policy)):
+    for key, value in (("note", note), ("job", job), ("expect_policy", expect_policy)):
         if value:
             params[key] = value
     return params

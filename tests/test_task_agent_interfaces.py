@@ -23,7 +23,7 @@ def actor(monkeypatch, who):
 def test_cli_lists_and_reads_task_with_fixed_actor(board):
     result = board.node.cli('tasks', '--json', who=board.worker)
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)['tasks'][0]['id'] == board.task['id']
+    assert json.loads(result.stdout)['jobs'][0]['id'] == board.task['id']
     result = board.node.cli('task', board.task['id'], '--json', who=board.worker)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)['acceptance'] == ['Replay passes']

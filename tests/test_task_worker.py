@@ -24,7 +24,7 @@ def slot_of(kit):
 
 def test_actual_board_assignment_proposal_and_no_repeat(board):
     allocation = task_worker.assigned(board.child, board.runner, slot_of(board))
-    assert allocation['allocation_id'] == board.allocation['allocation_id'] and allocation['task'] == board.task['id']
+    assert allocation['allocation_id'] == board.allocation['allocation_id'] and allocation['job'] == board.task['id']
 
     def run(task, project, stopped, checkpoint):
         assert str(project) == str(Path(board.allocation['project']).resolve())
@@ -71,9 +71,9 @@ def test_scheduler_reallocates_queued_work_after_worker_restart(board):
 def test_scheduler_takes_the_next_task_and_an_older_blocked_one_is_not_retried(board):
     board.work.claim(board.task['id'], board.allocation['allocation_id'])
     board.work.block(board.task['id'], 'Prior task awaiting review')
-    later = board.board.create({**board.spec, 'source_key': 'current-project'})
+    later = board.board.submit({**board.spec, 'source_key': 'current-project'})
     allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id)
-    assert allocation['task'] == later['id']
+    assert allocation['job'] == later['id']
     assert allocation['project'] != str(board.source)
     assert board.board.get(later['id'])['scope']['source_project'] == str(board.source)
     board.work.claim(later['id'], allocation['allocation_id'])

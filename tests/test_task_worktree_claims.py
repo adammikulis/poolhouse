@@ -9,7 +9,7 @@ from taskboard_kit import board, worker_on  # noqa: F401
 
 from poolhouse import harnesshook
 from poolhouse.board.client import Conflict
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
 from poolhouse.workspace import localagent, task_scheduler, task_worktrees
@@ -27,7 +27,7 @@ def native_task(board, tmp_path):  # noqa: F811
     git.run(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'baseline'], cwd=repository)
     git.run(['worktree', 'add', '-b', 'source', str(source)], cwd=repository)
     localagent.save(board.base, replace(board.runner, project=str(source)))
-    board.task = board.board.create({**board.spec, 'source_key': 'native-handoff'})
+    board.task = board.board.submit({**board.spec, 'source_key': 'native-handoff'})
     board.allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
     board.scope = board.board.get(board.task['id'])['scope']
     board.project = Path(board.scope['project'])
@@ -95,11 +95,11 @@ def test_a_checkout_nobody_claimed_yet_is_not_held_for_the_assigned_worker(nativ
 
 def test_unassigned_task_is_open_to_any_worker_and_assignment_closes_it_to_those_of_other_parents(board):  # noqa: F811
     other, _ = worker_on(board, board.source, name='second-worker', model='other-model', parent=board.stranger)
-    assigned = board.board.create({**board.spec, 'source_key': 'assigned-task', 'assignees': [board.worker_id]})
-    open_task = board.board.create({**board.spec, 'source_key': 'open-task'})
+    assigned = board.board.submit({**board.spec, 'source_key': 'assigned-task', 'assignees': [board.worker_id]})
+    open_task = board.board.submit({**board.spec, 'source_key': 'open-task'})
     second = task_scheduler.assign_next(board.reviewer, board.base, other.name)
-    assert second is not None and second['task'] == open_task['id']
-    first = Tasks(board.parent).get(assigned['id'])
+    assert second is not None and second['job'] == open_task['id']
+    first = Jobs(board.parent).get(assigned['id'])
     assert first['state'] == 'queued' and [a['worker'] for a in first['assignments']] == []
     mine = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=assigned['id'])
-    assert mine['task'] == assigned['id']
+    assert mine['job'] == assigned['id']

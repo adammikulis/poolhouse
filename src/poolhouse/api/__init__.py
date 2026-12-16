@@ -27,7 +27,7 @@ ERRORS = ("Error", "NotRunning", "Denied", "Conflict")
 SURFACE: dict[str, tuple[str, ...]] = {
     "pool": ("status", "members", "policy", "listen", "found", "add_device", "join", "share", "renew", "remove", "capacity",
              "Pool", "Member", "Nearby", "Capacity", "Founding", "Refusal"),
-    "board": ("connect", "register", "Board", "Message", "Note", "Claim", "Agent", "Task", "Ask", "Approval"),
+    "board": ("connect", "register", "Board", "Message", "Note", "Claim", "Agent", "PostedJob", "Ask", "Approval"),
     "leases": ("view", "acquire", "wait", "renew", "release", "cpu_slots", "memory_mb", "gpu", "model_slot", "claim", "LeaseRecord"),
     "test": ("devices", "run", "config", "units", "Device", "Result", "Config", "Unit"),
     "models": ("pull", "path", "cache_dir", "Trust"),

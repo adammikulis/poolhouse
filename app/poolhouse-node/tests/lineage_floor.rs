@@ -1,4 +1,4 @@
-//! A token is a bearer secret in a file its user can read, so what it does to a pool, a project, a file, a note or a task is bound to the lineage that
+//! A token is a bearer secret in a file its user can read, so what it does to a pool, a project, a file, a note or a job is bound to the lineage that
 //! registered it, with or without a grant: a token presented from another terminal still reads and sends, and does none of that. A stale token is
 //! answered in the words that make its client register again. Nothing in a refusal sends anyone to a terminal, a phone or a person.
 #![cfg(unix)]
@@ -47,7 +47,7 @@ fn a_token_read_from_its_file_changes_nothing_from_another_live_terminal_and_sti
     assert!(words.contains("still running") && words.contains("terminal"), "the refusal says why: {words}");
     assert!(!words.contains(&token), "{words}");
     for (method, board, params) in [("member_remove", "", json!({"fingerprint": "a".repeat(64)})), ("pool_leave", "", json!({})), ("device_trust", "demo", json!({"device": "a".repeat(64), "trusted": true})),
-                                    ("task_create", "demo", json!({"title": "x", "acceptance": ["y"]})), ("pool_found", "", json!({})), ("project_add", "", json!({"id": "demo", "kind": "folder", "path": "/"}))] {
+                                    ("job_submit", "demo", json!({"title": "x", "acceptance": ["y"]})), ("pool_found", "", json!({})), ("project_add", "", json!({"id": "demo", "kind": "folder", "path": "/"}))] {
         let refused = req_from(&mut n, &peer(&outside), method, board, &token, params);
         assert_eq!(code(&refused), "denied", "{method}: {refused}");
         assert!(said(&refused).contains("still running"), "{method}: {refused}");

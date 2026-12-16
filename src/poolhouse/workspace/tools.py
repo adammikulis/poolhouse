@@ -7,7 +7,7 @@ from argparse import Namespace
 from typing import Any
 
 from poolhouse.board import session
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.workspace import (
     board_cli,
     claims_cli,
@@ -235,32 +235,32 @@ def workspace_file_save(handle: str, path: str) -> dict[str, Any]:
 
 def workspace_tasks() -> dict[str, Any]:
     """List authorized tasks and verified progress metrics."""
-    return Tasks(_session()).list()
+    return Jobs(_session()).list()
 
 
 def workspace_task(id: str) -> dict[str, Any]:
     """Read an authorized task, its lease, checkpoints and review evidence."""
-    return Tasks(_session()).get(id)
+    return Jobs(_session()).get(id)
 
 
 def workspace_task_claim(id: str, allocation_id: str) -> dict[str, Any]:
     """Claim a queued task using its existing trusted resource allocation."""
-    return Tasks(_session()).claim(id, allocation_id)
+    return Jobs(_session()).claim(id, allocation_id)
 
 
 def workspace_task_heartbeat(id: str) -> dict[str, Any]:
     """Renew your active task lease while its resource remains valid."""
-    return Tasks(_session()).heartbeat(id)
+    return Jobs(_session()).heartbeat(id)
 
 
 def workspace_task_checkpoint(id: str, value: dict[str, Any]) -> dict[str, Any]:
     """Save a bounded checkpoint for your active task."""
-    return Tasks(_session()).checkpoint(id, value)
+    return Jobs(_session()).checkpoint(id, value)
 
 
 def workspace_task_submit(id: str, value: dict[str, Any]) -> dict[str, Any]:
     """Submit immutable artifact hashes and claimed checks for independent review."""
-    return Tasks(_session()).submit(id, value)
+    return Jobs(_session()).finish(id, value)
 
 
 def workspace_task_review(id: str, decision: dict[str, Any]) -> dict[str, Any]:

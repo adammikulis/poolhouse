@@ -7,13 +7,13 @@ use crate::row::{is_line, valid_name};
 
 /// The device this node is authoritative for.
 pub const LOCAL: &str = "local";
-/// Claim kinds, as `src/poolhouse/workspace/claims.py` names them (`install` and `task` are new; `task` is the node's own, taken by a task claim).
-pub const CLAIM_KINDS: [&str; 7] = ["worktree", "branch", "area", "port", "server", "install", "task"];
+/// Claim kinds, as `src/poolhouse/workspace/claims.py` names them (`install` and `job` are new; `job` is the node's own, taken by a job claim).
+pub const CLAIM_KINDS: [&str; 7] = ["worktree", "branch", "area", "port", "server", "install", "job"];
 /// Claim kinds named by an absolute path; two of them conflict when one path contains the other, whatever their kinds.
 pub const PATH_CLAIMS: [&str; 3] = ["worktree", "install", "area"];
 /// Claim kinds of things that exist on one device only (a path of its disk, a port or a server of its network, an area spelled under
 /// its repository's path): the device's table holds them and no board entry says so. `branch` is a name any device can claim and
-/// `task` is read by the other devices of the pool, so both are entries.
+/// `job` is read by the other devices of the pool, so both are entries.
 pub const DEVICE_CLAIMS: [&str; 5] = ["worktree", "area", "port", "server", "install"];
 pub const MAX_RESOURCES: usize = 8;
 /// The longest tag a request names itself with.

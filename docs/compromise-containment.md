@@ -133,7 +133,7 @@ Malware, or an attacker, running as the device's operating system user. No root.
 * Every board the device holds, in plaintext on disk, and every session token (a process that starts itself from the lead's
   terminal shares its lineage and spends its grants).
 * It can plant a person key (`enroll_secret.json`) and sign standing grants on this device. Those grants are local: a travelling
-  grant (`task_authority`, `note_verify`, `sync_now`, `shard_call`) counts on another device only if its signature verifies
+  grant (`job_authority`, `note_verify`, `sync_now`, `shard_call`) counts on another device only if its signature verifies
   against a key enrolled there, so a planted key signs nothing elsewhere.
 * It cannot sign an admin act: strong keys are the only ones that count and the laptop's keys are weak (`docs/pools-and-serving.md`
   1.3). A delegate on this device signs at most 3 admits an hour and 10 a day for 30 days, each written to the pool board as

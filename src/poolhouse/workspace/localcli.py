@@ -138,7 +138,7 @@ def _start(args: argparse.Namespace, s: sessions.Session, base: Path) -> int:
         runner = la.load(base, got.name)
         caps = localloop.caps_of(runner)
         if caps.seconds is None:
-            warn("Task wall time is None. Tasks could run indefinitely until you cancel them.")
+            warn("Task wall time is None. Jobs could run indefinitely until you cancel them.")
         say(f'{got.name}: {runner.model_name}; {runner.ctx} context; {runner.role}; {runner.harness}; '
             f'effort {runner.effort}, ceiling {runner.max_effort}; '
             f'{caps.rounds} turns, {caps.calls} tool calls, {caps.steps} model calls, {caps.seconds} seconds wall time')
@@ -157,7 +157,7 @@ def _start(args: argparse.Namespace, s: sessions.Session, base: Path) -> int:
             say(f"fetch it with: {pick.hint}")
         return 1
     if getattr(args, "max_task_seconds", None) is None:
-        warn("Task wall time is None. Tasks could run indefinitely until you cancel them.")
+        warn("Task wall time is None. Jobs could run indefinitely until you cancel them.")
     say(f"model: {pick.name} ({pick.note})")
     try:
         got = ls.start(s, ls.Ask(args.model, args.name, selected_role, args.effort, args.max_effort,

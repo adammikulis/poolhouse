@@ -9,9 +9,9 @@ from typing import Any
 from uuid import uuid4
 
 from poolhouse import worktreerules
+from poolhouse.board.jobs import Jobs
+from poolhouse.board.jobspec import text
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
-from poolhouse.board.taskspec import text
 from poolhouse.errors import Denied
 from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.workspace import integration_git as repo, localagent as la, task_authority
@@ -66,7 +66,7 @@ def exclusive(s: Session, scope: dict[str, Any]):
 def dematerialize(s: Session, base: Path, ident: str, reason: str) -> dict[str, Any]:
     """Remove an unchanged inactive task checkout while retaining its pending task history."""
     reason = text(reason, 'recovery reason', 2000)
-    tasks = Tasks(s)
+    tasks = Jobs(s)
     task = tasks.get(ident)
     scope = task.get('scope') or {}
     state = scope.get('state')

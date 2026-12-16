@@ -9,7 +9,7 @@ from node_kit import node_binary, workspace_node  # noqa: F401
 from taskboard_kit import board as _board_fixture
 
 from poolhouse import worktreerules
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
     integration_git as repo,
@@ -90,7 +90,7 @@ def test_source_rebind_refuses_unrelated_or_active_assignments(stopped, monkeypa
     elif kind == 'owner':
         kit.board.scope(kit.task['id'], {**scope, 'owner': kit.reviewer.name})
     elif kind == 'creator':
-        other = Tasks(kit.reviewer).create(dict(kit.spec, title='Another task', source_key='repo:demo/sim:issue:43'))
+        other = Jobs(kit.reviewer).submit(dict(kit.spec, title='Another task', source_key='repo:demo/sim:issue:43'))
         task_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=other['id'])
     else:
         kit.parent.retire(kit.worker_id)
@@ -120,16 +120,16 @@ def test_prepared_rebind_resumes_after_worker_file_interruption(stopped, monkeyp
 
 def test_failed_node_update_leaves_the_worker_and_resumes_the_prepared_log(stopped, monkeypatch):
     kit = stopped
-    original, real_scope = localagent.load(kit.base, 'native-worker'), Tasks.scope
+    original, real_scope = localagent.load(kit.base, 'native-worker'), Jobs.scope
 
     def fail(self, ident, scope):
         raise RuntimeError('Node write interrupted')
-    monkeypatch.setattr(Tasks, 'scope', fail)
+    monkeypatch.setattr(Jobs, 'scope', fail)
     with pytest.raises(RuntimeError, match='interrupted'):
         recovery.rebind(kit.parent, kit.base, kit.worker_id, str(kit.target), 'Recover source')
     assert localagent.load(kit.base, 'native-worker') == original
     assert kit.board.get(kit.task['id'])['scope']['source_project'] == str(kit.source) and log_of(kit)['state'] == 'prepared'
-    monkeypatch.setattr(Tasks, 'scope', real_scope)
+    monkeypatch.setattr(Jobs, 'scope', real_scope)
     assert recovery.rebind(kit.parent, kit.base, kit.worker_id, str(kit.target), 'Recover source')['verified']
     assert kit.board.get(kit.task['id'])['scope']['source_project'] == str(kit.target)
 
@@ -164,15 +164,15 @@ def test_cancelled_node_update_restores_the_worker_and_resumes_the_prepared_log(
     kit = stopped
     original = localagent.load(kit.base, 'native-worker')
     before = kit.board.get(kit.task['id'])
-    real_scope = Tasks.scope
+    real_scope = Jobs.scope
 
     def interrupt(self, ident, scope):
         real_scope(self, ident, scope)
         raise KeyboardInterrupt('Recovery cancelled')
-    monkeypatch.setattr(Tasks, 'scope', interrupt)
+    monkeypatch.setattr(Jobs, 'scope', interrupt)
     with pytest.raises(KeyboardInterrupt, match='cancelled'):
         recovery.rebind(kit.parent, kit.base, kit.worker_id, str(kit.target), 'Source recovery')
-    monkeypatch.setattr(Tasks, 'scope', real_scope)
+    monkeypatch.setattr(Jobs, 'scope', real_scope)
     assert localagent.load(kit.base, 'native-worker') == original
     after = kit.board.get(kit.task['id'])
     assert after['state'] == before['state'] and after['checkpoints'] == before['checkpoints']

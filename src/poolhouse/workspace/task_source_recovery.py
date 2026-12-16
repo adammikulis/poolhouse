@@ -9,9 +9,9 @@ from typing import Any
 from uuid import uuid4
 
 from poolhouse import worktreerules
+from poolhouse.board.jobs import Jobs
+from poolhouse.board.jobspec import text
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
-from poolhouse.board.taskspec import text
 from poolhouse.command import flag
 from poolhouse.errors import Denied
 from poolhouse.files import read_json, write_json
@@ -32,9 +32,9 @@ def _worker(s: Session, base: Path, worker: str) -> la.Agent:
 
 def _scopes(s: Session, base: Path, runner: la.Agent, sources: tuple[str, ...], target: Path) -> list[dict[str, Any]]:
     """The tasks of the worker whose checkout is bound to one of ``sources``, checked for relocation to ``target``."""
-    tasks = Tasks(s)
+    tasks = Jobs(s)
     found = []
-    for summary in tasks.list()['tasks']:
+    for summary in tasks.list()['jobs']:
         scope = summary.get('scope') or {}
         if scope.get('worker') == runner.identity and scope.get('source_project') in sources:
             found.append(tasks.get(summary['id']))
@@ -84,7 +84,7 @@ def rebind(s: Session, base: Path, worker: str, project: str, reason: str) -> di
                 raise Denied('the completed source recovery repository changed')
             repo.clean(target)
             if any((row.get('scope') or {}).get('worker') == runner.identity
-                   and (row.get('scope') or {}).get('source_project') == previous['source'] for row in Tasks(s).list()['tasks']):
+                   and (row.get('scope') or {}).get('source_project') == previous['source'] for row in Jobs(s).list()['jobs']):
                 raise Denied('the worker still has task scopes bound to its old source')
             return {'worker': runner.identity, 'project': str(target), 'tasks': previous['tasks'],
                     'recovery': previous['id'], 'verified': True}
@@ -101,7 +101,7 @@ def rebind(s: Session, base: Path, worker: str, project: str, reason: str) -> di
                    'target': str(target), 'primary': str(worktreerules.checkouts(target)[1]), 'reason': reason, 'at': _now(),
                    'state': 'prepared', 'tasks': [task['id'] for task in found]}
             write_json(_log(base, runner.name), log)
-        tasks = Tasks(s)
+        tasks = Jobs(s)
         for task in found:
             if task['scope']['source_project'] == log['source']:
                 tasks.scope(task['id'], {**task['scope'], 'source_project': str(target)})

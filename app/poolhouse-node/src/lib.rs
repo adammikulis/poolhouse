@@ -77,7 +77,7 @@ pub mod sharing;
 pub mod state;
 pub mod subs;
 pub mod sync;
-pub mod tasks;
+pub mod jobs;
 pub mod sys;
 pub mod tally;
 pub mod tls;

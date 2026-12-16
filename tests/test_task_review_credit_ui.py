@@ -4,7 +4,7 @@ import pytest
 from person_kit import person_session
 from task_kit import accepted, board, proposed
 
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.memory import vault
 from poolhouse.reputation.sealed import SealedGraph
 from poolhouse.reputation.work import WorkLedger
@@ -32,7 +32,7 @@ def test_person_review_records_credit_after_locked_store_retry_without_losing_re
     try:
         code, result, _ = post({'action': 'review', 'id': board.task['id'], 'decision': accepted()})
         assert code == 200 and result['credit']['state'] == 'pending'
-        saved = Tasks(person_session(node)).get(board.task['id'])
+        saved = Jobs(person_session(node)).get(board.task['id'])
         assert saved['state'] == 'completed' and saved['review']['accepted']
         available[0] = True
         code, result, _ = post({'action': 'credit', 'id': board.task['id']})

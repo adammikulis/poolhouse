@@ -44,7 +44,7 @@ device account remain available for the next start.
 
 The loop polls the node for the agent's inbox. A message is acted on only when it is a clear `task` or `question`
 (not held in quarantine, not to `*`; in a room it must `@name` the agent) from a live session that is the person's
-own session, the session that started the agent, a main session that holds the grant `task_authority` for itself
+own session, the session that started the agent, a main session that holds the grant `job_authority` for itself
 (a lead the person gave task authority), a session named with `--orders-from` (default none; name only sessions you
 control), or a subagent of one of those. Everything else is counted as information and never reaches the model. The task text goes to the model fenced as data. The result is sent back on the
 thread: `answer` when the model called `done`, `status` when it stopped.

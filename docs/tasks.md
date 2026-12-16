@@ -1,4 +1,4 @@
-# Tasks and independent outcomes
+# Jobs and independent outcomes
 
 ## On the node
 
@@ -13,22 +13,22 @@ A parent gives a worker a task with `task-assign ID WORKER LEASE`, where LEASE i
 the node that `task-heartbeat` renews; a lease that is not renewed is recovered by an independent session (`recover`),
 which spends one retry. A submission is stamped with the model of the lease and the worker's registration, and its
 review names the exact proposal. Any other session reviews. A task with a reserved scope stays `accepted` until its landing is
-recorded with `task_complete`; the credit of an independent review is recorded in the encrypted work ledger under the
+recorded with `job_complete`; the credit of an independent review is recorded in the encrypted work ledger under the
 board's id.
 
-The person's Tasks page is on the node too: the UI daemon reads and writes it as the person's own session on the board
+The person's Jobs page is on the node too: the UI daemon reads and writes it as the person's own session on the board
 (`docs/node.md`, "The person's session"), so a task made by `task-create` and a task made on the page are the same row.
 The local project task workers (scheduler, worktrees, integration, source recovery) and `task-integrate` run on the
 node as well: a worker is a registered session that holds a `model_slot` lease, its checkout, branch and baseline are
 the task's `scope`, and the integration, attempt, event, allocation and evidence records are kept on the task
-(`task_record`, `docs/project-task-workers.md`).
+(`job_record`, `docs/project-task-workers.md`).
 
-Open **Tasks** in the main UI to inspect structured work. Search or filter by status, select
+Open **Jobs** in the main UI to inspect structured work. Search or filter by status, select
 an item, and inspect its account, physical device, registered worker, bound model,
 resource lease, checkpoints, artifact hashes and independent reviews. The Board remains
 available for discussion; a discussion message does not acquire a task or resource lease.
 
-A person creates a task with a title and explicit acceptance criteria (`task-create`, or the Tasks page). The node
+A person creates a task with a title and explicit acceptance criteria (`task-create`, or the Jobs page). The node
 keeps it as `task` entries of the board, stamped with the session that wrote each one: the task, its assignments and
 allocations, leases, checkpoints, proposals, artifacts and reviews. A source key deduplicates an identical task;
 reusing it for a different specification is refused.

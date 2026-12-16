@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from local_kit import MODEL, team  # noqa: F401
 
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
 from poolhouse.workspace import (
@@ -157,24 +157,24 @@ def test_idle_dispatch_creates_task_and_notifies_worker_in_its_inbox(setup, monk
     pumped(monkeypatch, [issue()])
     la.Status(kit.base, agent.name).update(state="idle")
     issuepump.step(parent, kit.base, agent.name)
-    tasks = Tasks(parent).list()['tasks']
+    tasks = Jobs(parent).list()['jobs']
     assert len(tasks) == 1 and tasks[0]['created_by'] == kit.lead.name
     assert str(project) not in tasks[0]['description'] and 'bare pytest' in tasks[0]['description']
     assert tasks[0]['source_key'] == 'github:sample/project:1:revision1'
     assert tasks[0]['capabilities'] == ['coding'] and tasks[0]['limits']['max_retries'] == 0
-    Tasks(kit.person).subscribe(tasks[0]['id'])
-    assert sorted(Tasks(parent).watchers(tasks[0]['id'])) == sorted([agent.identity, kit.person.name])
+    Jobs(kit.person).subscribe(tasks[0]['id'])
+    assert sorted(Jobs(parent).watchers(tasks[0]['id'])) == sorted([agent.identity, kit.person.name])
     notices = inbox(kit, agent)
     assert [e.fields['type'] for e in notices[:2]] == ['task', 'status']
-    assert 'Assigned project task' in notices[0].text and f'{kit.person.name} subscribed task' in notices[1].text
+    assert 'Assigned project task' in notices[0].text and f'{kit.person.name} subscribed job' in notices[1].text
     assert all(tasks[0]['id'] in e.text for e in notices)
     issuepump.step(parent, kit.base, agent.name)
-    assert len(Tasks(parent).list()['tasks']) == 1
+    assert len(Jobs(parent).list()['jobs']) == 1
     kit.session(kit.node.adopt(agent.identity)).post(kit.lead.name, 'answer', 'Discussion claiming the patch is done')
     issuepump.step(parent, kit.base, agent.name)
-    assert Tasks(parent).get(tasks[0]['id'])['state'] == 'queued'
-    Tasks(kit.person).unsubscribe(tasks[0]['id'])
-    assert Tasks(parent).watchers(tasks[0]['id']) == [agent.identity]
+    assert Jobs(parent).get(tasks[0]['id'])['state'] == 'queued'
+    Jobs(kit.person).unsubscribe(tasks[0]['id'])
+    assert Jobs(parent).watchers(tasks[0]['id']) == [agent.identity]
 
 
 def test_producer_keeps_ahead_of_the_worker_with_a_durable_queue(setup, monkeypatch):
@@ -182,13 +182,13 @@ def test_producer_keeps_ahead_of_the_worker_with_a_durable_queue(setup, monkeypa
     pumped(monkeypatch, [issue(n) for n in range(1, 6)])
     la.Status(kit.base, agent.name).update(state="working")
     issuepump.step(parent, kit.base, agent.name)
-    tasks = Tasks(parent).list()['tasks']
+    tasks = Jobs(parent).list()['jobs']
     assert len(tasks) == issuepump.QUEUE_DEPTH
     notices = inbox(kit, agent)
     assert sum(e.fields['type'] == 'task' for e in notices) == issuepump.QUEUE_DEPTH
     monkeypatch.setattr(backlog, 'pid_exists', lambda _: False)
     issuepump.step(parent, kit.base, agent.name)
-    assert len(Tasks(parent).list()['tasks']) == issuepump.QUEUE_DEPTH
+    assert len(Jobs(parent).list()['jobs']) == issuepump.QUEUE_DEPTH
     assert len(inbox(kit, agent)) == len(notices)
     assert all(task['state'] == 'queued' for task in tasks)
 
@@ -205,7 +205,7 @@ def test_interrupted_projection_preserves_task_without_duplicate_dispatch(setup,
         issuepump.step(parent, kit.base, agent.name)
     monkeypatch.setattr(issuepump, '_status', previous)
     issuepump.step(parent, kit.base, agent.name)
-    assert len(Tasks(parent).list()['tasks']) == 1
+    assert len(Jobs(parent).list()['jobs']) == 1
     assert sum(e.fields['type'] == 'task' for e in inbox(kit, agent)) == 1
 
 

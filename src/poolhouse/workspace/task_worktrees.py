@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import worktreerules
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
 from poolhouse.net import git
 from poolhouse.workspace import integration_git as repo, localagent as la
@@ -107,5 +107,5 @@ def activate(s: Session, task: dict[str, Any]) -> dict[str, Any]:
             raise Denied("development changed after task reservation; refresh the parent resource assignment")
         git.run(["worktree", "add", "-b", scope["branch"], str(target), scope["baseline_commit"]], cwd=source)
     scope = {**scope, "state": "active"}
-    Tasks(s).scope(task["id"], scope)
+    Jobs(s).scope(task["id"], scope)
     return scope

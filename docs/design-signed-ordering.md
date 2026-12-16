@@ -3,7 +3,7 @@
 Design only; nothing here is built. The owner ordered it: races are ordered by signed counters that every member can check, not
 by clocks the signing device chooses. Words follow [glossary.md](glossary.md). Read at `bceddf929` (`origin/0.3dev`) in
 `app/poolhouse-node/src` (`row.rs`, `rules.rs`, `board.rs`, `log.rs`, `sync.rs`, `lease/merge.rs`, `lease/table.rs`,
-`tasks/fold.rs`, `grants/book.rs`, `gov/{act,chain,roster,pool,clock,logs}.rs`) and the Python side (`board/session.py`,
+`jobs/fold.rs`, `grants/book.rs`, `gov/{act,chain,roster,pool,clock,logs}.rs`) and the Python side (`board/session.py`,
 `workspace/board_page.py`); neighbours: [design-job-log.md](design-job-log.md) (job chain, segments, slice 0),
 [node.md](node.md) ("Board entries", "Who governs a pool"), [pools-and-serving.md](pools-and-serving.md) ("Time"). Not read in
 depth: `presence/`, `phone/`, Windows paths.
@@ -20,7 +20,7 @@ one order. Acts of governance have no log: the order of their effects is the awa
 | --- | --- | --- |
 | Every view and fold of a board (`Row::order`, `rules::merge`) | (wall, counter, origin, seq), all written by the author | sort first: write `(1, n, M)` (S1) |
 | Pool-wide branch and area claims (`lease/merge.rs` `view`, `Table::yield_to`) | the earliest acquire in the line above | win every claim (S1) |
-| A task claim (`tasks/fold.rs:173`) | the first claim in that order while the task is queued | win every task claim (S1) |
+| A task claim (`jobs/fold.rs:173`) | the first claim in that order while the task is queued | win every task claim (S1) |
 | A job's pool-wide hold (design-job-log 3.1, item 3) | the same order | the same |
 | Grants (`grants/book.rs:65`) | the same sort; a grant's removal entry applies in any order; a use is a count, not an order; a repeated `gid` keeps the first valid issue | nothing: each is signed by a person |
 | Repeats of one `idem` (`rules::merge`) | first in that order within one origin | nothing: one origin's wall never goes back |
@@ -123,7 +123,7 @@ X's own `at`), or infinity when fewer than k members have it. What it gives:
 **3.5 Rank.** For a contested key (a branch or area, a task, a job), the candidates are its open acquires or claims. Among the
 candidates that no other candidate demonstrably precedes (`saw`), the winner has the least q, then the least identity hash. The
 loser's device ends its lease `Lost` at its next tick, as `Table::yield_to` does today. Callers: `lease::merge::view` (best of the open
-acquires of a key in place of "first `or_insert` wins"), the claim of `tasks/fold.rs` (the best claim of a task, the rest refused),
+acquires of a key in place of "first `or_insert` wins"), the claim of `jobs/fold.rs` (the best claim of a task, the rest refused),
 and the job chain's `Index::apply` (design-job-log 3.1, item 3, which names `Row::order` and takes `Board::rank` instead).
 Releases and ends stay in their writer's chain, in `seq` order. A claim is *settled* when every active member has it; until then
 the entry says `provisional`, which the status word already exists for. Nothing waits for a quorum to be used: the local table

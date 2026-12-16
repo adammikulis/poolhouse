@@ -207,7 +207,7 @@ fn a_persons_approval_on_the_phone_writes_its_grants_when_the_log_is_full_for_se
     let mut phone = FakePhone::new("Pixel");
     rig.add(&mut phone, None);
     let (name, token) = rig.session("demo", "agent-1");
-    let made = ok(rig.ask("demo", &token, json!([ask("add_device", "*")]), json!({"note": "adding the Linux box", "task": ""})));
+    let made = ok(rig.ask("demo", &token, json!([ask("add_device", "*")]), json!({"note": "adding the Linux box", "job": ""})));
     fill(&mut rig.node.lock().unwrap(), "demo", &token);
     let seen = rig.get(&phone, made["id"].as_str().unwrap());
     let (status, reply) = rig.phone("POST", "decide", "", phone.decision(&seen, "approve"));

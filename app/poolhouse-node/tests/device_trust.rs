@@ -1,4 +1,4 @@
-//! A device named with `device_trust` is counted for tasks and grants and never for a landing review: two real nodes,
+//! A device named with `device_trust` is counted for jobs and grants and never for a landing review: two real nodes,
 //! joined over loopback TLS, and a review written on the other one counts for nothing here.
 
 mod kit;

@@ -174,7 +174,7 @@ normal failure should look. Infrastructure blocks stay neutral. [V `economy.summ
    refused). [V `workspace/enforcement.py`] Extend it from project mode to a per-identity cap.
 2. **Coordinator takeover.** The coordinator (or the person) can revoke a token and its tree
    (`revoke(name, tree=True)`) and reassign a task's worker. [V `Workspace.revoke` signature in
-   `service.py`; `task_authority.authorize`] Takeover is a reassignment of the claims, not a new
+   `service.py`; `job_authority.authorize`] Takeover is a reassignment of the claims, not a new
    power. [analysis]
 3. **Automatic suspension on anomaly.** Any of section 3.4 items 2 to 4 sets the identity to L0
    pending a person or coordinator look, with a notice raised through the sentinel's single-flight

@@ -217,7 +217,7 @@ def manages(s: Session, agent: Agent) -> bool:
 def leads(s: Session) -> frozenset[str]:
     """The sessions with no parent that hold a live grant of the task authority for themselves: the person's leads."""
     held = grants.listing(s).grants
-    return frozenset(g.to["name"] for g in held if g.action == "task_authority" and g.status == "live"
+    return frozenset(g.to["name"] for g in held if g.action == "job_authority" and g.status == "live"
                      and g.to.get("kind") == "session" and g.to.get("name"))
 
 

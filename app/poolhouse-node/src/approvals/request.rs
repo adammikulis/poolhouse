@@ -61,14 +61,14 @@ fn flags_of(base: Vec<String>, ctx: &Context, trusted: bool) -> Vec<String> {
 struct Checked {
     asks: Vec<Ask>,
     note: String,
-    task: String,
+    job: String,
     ttl: u64,
 }
 
 fn check(node: &mut Node, p: &Map<String, Value>) -> Result<Checked> {
     let asks = asks_of(p)?;
-    let (note, task, ttl) = (plain_line(text(p, "note")?, MOST_NOTE)?, plain_line(text(p, "task")?, 40)?, ttl_of(p)?);
-    if task.contains(' ') {
+    let (note, job, ttl) = (plain_line(text(p, "note")?, MOST_NOTE)?, plain_line(text(p, "job")?, 40)?, ttl_of(p)?);
+    if job.contains(' ') {
         return Err(plain_error());
     }
     let policy = node.members.policy.name();
@@ -76,7 +76,7 @@ fn check(node: &mut Node, p: &Map<String, Value>) -> Result<Checked> {
     if !claimed.is_empty() && claimed != policy {
         return Err(Error::Invalid(format!("The pool is {policy}, not {claimed} as you wrote; ask again with what is true.")));
     }
-    Ok(Checked { asks, note, task, ttl })
+    Ok(Checked { asks, note, job, ttl })
 }
 
 /// Make the request of a session that reached this node from the device ``source``: the asks, the text the node wrote for them and the
@@ -86,7 +86,7 @@ pub fn request_from(node: &mut Node, source: &str, board: &str, token: &str, p: 
     access.of_board(board, "asks for approvals")?;
     let name = access.actor.clone();
     sweep(node)?;
-    let Checked { asks, note, task, ttl } = check(node, p)?;
+    let Checked { asks, note, job, ttl } = check(node, p)?;
     let authority = Authority::of(node);
     if authority.governed() && !authority.any() {
         return Err(Error::Denied("No admin phone of this pool is added to this device, so there is nobody here to ask: add the admin's phone to this device, then ask again.".into()));
@@ -114,7 +114,7 @@ pub fn request_from(node: &mut Node, source: &str, board: &str, token: &str, p: 
     if repeat > 0 && asks.len() > 1 {
         return Err(Error::Invalid("A scope that was declined before is asked for on its own: make one request for it.".into()));
     }
-    let unknown = !task.is_empty() && !task_known(node, token, board, &task);
+    let unknown = !job.is_empty() && !job_known(node, token, board, &job);
     let ids: Vec<Asked> = asks.iter().map(|a| Asked { action: &a.action, resource: &a.resource, lasts_ms: a.lasts_ms, uses: a.uses }).collect();
     let policy = node.members.policy.name();
     let found = for_grants(node, board, &name, &ids, unknown)?;
@@ -131,7 +131,7 @@ pub fn request_from(node: &mut Node, source: &str, board: &str, token: &str, p: 
     let draft = Draft {
         who: Who { name: &name, model: &model, harness: &harness, verified, parent: &parent, board, device: &device },
         lines: asks.iter().map(|a| Line { action: &a.action, resource: &a.resource, lasts_ms: a.lasts_ms, uses: a.uses, review: a.review }).collect(),
-        policy, flags, notes: found.notes, ctx: &ctx, note: &note, task: &task, task_known: !unknown, created_ms: now, expires_ms,
+        policy, flags, notes: found.notes, ctx: &ctx, note: &note, job: &job, job_known: !unknown, created_ms: now, expires_ms,
     };
     let (title, text, risk) = grants_text(&draft);
     if !crate::approvals::challenge::plain_text(&text) {
@@ -158,9 +158,9 @@ fn grant_of(a: &Ask, device_fp: &str) -> Result<Value> {
     Ok(one)
 }
 
-/// Whether the board has the task ``task`` that the caller's token may read.
-fn task_known(node: &mut Node, token: &str, board: &str, task: &str) -> bool {
+/// Whether the board has the job ``job`` that the caller's token may read.
+fn job_known(node: &mut Node, token: &str, board: &str, job: &str) -> bool {
     let mut p = Map::new();
-    p.insert("task".into(), json!(task));
-    crate::tasks::calls::call(node, "task_get", board, token, &p).is_ok()
+    p.insert("job".into(), json!(job));
+    crate::jobs::calls::call(node, "job_get", board, token, &p).is_ok()
 }

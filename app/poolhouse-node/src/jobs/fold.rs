@@ -1,4 +1,4 @@
-//! The fold of a board's `task` entries into its tasks: who made each, what state it is in, who holds it and what has
+//! The fold of a board's `job` entries into its jobs: who made each, what state it is in, who holds it and what has
 //! been proposed and decided about it. Only this device's own entries and those of a device it trusts count; the
 //! others are kept and counted for nothing, as in the landing queue.
 
@@ -20,7 +20,7 @@ pub const COMPLETED: &str = "completed";
 pub const REJECTED: &str = "rejected";
 pub const BLOCKED: &str = "blocked";
 
-/// What a worker's claim holds: the node lease of the task and the assignment it rests on.
+/// What a worker's claim holds: the node lease of the job and the assignment it rests on.
 #[derive(Clone, Debug, Default)]
 pub struct Lease {
     pub id: String,
@@ -45,7 +45,7 @@ pub struct Assign {
 }
 
 #[derive(Clone, Debug)]
-pub struct Task {
+pub struct Job {
     pub id: String,
     pub shown: String,
     pub by: String,
@@ -76,7 +76,7 @@ pub struct Task {
     pub changed_at: u64,
 }
 
-impl Task {
+impl Job {
     pub fn list(&self, key: &str) -> Vec<String> {
         self.spec.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(String::from).collect()
     }
@@ -89,7 +89,7 @@ impl Task {
         self.spec.get("limits").and_then(|l| l.get(key))
     }
 
-    /// The most failures the task may have before it stops being retried.
+    /// The most failures the job may have before it stops being retried.
     pub fn retries(&self) -> u64 {
         self.limit("max_retries").and_then(Value::as_u64).unwrap_or(3)
     }
@@ -103,10 +103,10 @@ impl Task {
     }
 }
 
-/// The tasks of one board and what was left out of the count.
+/// The jobs of one board and what was left out of the count.
 #[derive(Default)]
 pub struct Board {
-    pub tasks: Vec<Task>,
+    pub jobs: Vec<Job>,
     pub ignored: usize,
     pub own: String,
     pub now: u64,
@@ -136,16 +136,16 @@ fn hashed(mut doc: Value, key: &str) -> Value {
 }
 
 impl Board {
-    pub fn find(&self, asked: &str) -> Option<&Task> {
-        self.tasks.iter().find(|t| t.id == asked || t.shown == asked)
+    pub fn find(&self, asked: &str) -> Option<&Job> {
+        self.jobs.iter().find(|t| t.id == asked || t.shown == asked)
     }
 
-    fn get(&mut self, e: &Entry) -> Option<&mut Task> {
-        let asked = field(e, "task");
-        self.tasks.iter_mut().find(|t| t.id == asked || t.shown == asked)
+    fn get(&mut self, e: &Entry) -> Option<&mut Job> {
+        let asked = field(e, "job");
+        self.jobs.iter_mut().find(|t| t.id == asked || t.shown == asked)
     }
 
-    fn create(&mut self, e: &Entry) {
+    fn submit(&mut self, e: &Entry) {
         let mut spec = Map::new();
         for key in ["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers"] {
             if let Some(v) = e.fields.get(key) {
@@ -159,8 +159,8 @@ impl Board {
             spec.entry(key).or_insert(json!([]));
         }
         spec.entry("limits").or_insert(json!({}));
-        let shown = if e.origin == self.own { format!("task-{}", e.seq) } else { e.id.clone() };
-        self.tasks.push(Task {
+        let shown = if e.origin == self.own { format!("job-{}", e.seq) } else { e.id.clone() };
+        self.jobs.push(Job {
             id: e.id.clone(), shown, by: e.sender.clone(), origin: e.origin.clone(), at: at(e), spec, state: QUEUED.into(), failures: 0, blocked_ms: 0,
             blocked_at: None, blocked_reason: String::new(), blocked_kind: String::new(), worker: String::new(), started_at: 0, lease: None, assigns: Vec::new(),
             proposals: Vec::new(), reviews: Vec::new(), proposal_id: String::new(), review_id: String::new(), checkpoints: Vec::new(), watchers: BTreeMap::new(), scope: Value::Null,
@@ -183,7 +183,7 @@ impl Board {
         (t.blocked_reason, t.blocked_kind, t.review_id, t.proposal_id) = (String::new(), String::new(), String::new(), String::new());
     }
 
-    fn submit(&mut self, e: &Entry) {
+    fn finish(&mut self, e: &Entry) {
         let when = at(e);
         let Some(t) = self.get(e) else { return };
         if t.state != WORKING || t.worker != e.sender {
@@ -197,7 +197,7 @@ impl Board {
         let observed = e.fields.get("observed").cloned().unwrap_or(json!({}));
         let mut provenance = claimed.as_object().cloned().unwrap_or_default();
         provenance.extend(observed.as_object().cloned().unwrap_or_default());
-        let doc = json!({"id": e.id, "task": t.shown, "worker": t.worker, "at": when, "lease_id": lease, "artifacts": e.fields["artifacts"], "checks": e.fields["checks"],
+        let doc = json!({"id": e.id, "job": t.shown, "worker": t.worker, "at": when, "lease_id": lease, "artifacts": e.fields["artifacts"], "checks": e.fields["checks"],
                          "usage": e.fields.get("usage").cloned().unwrap_or(json!({})), "summary": field(e, "summary"), "claimed_provenance": claimed,
                          "provenance": provenance});
         t.proposal_id = e.id.clone();
@@ -214,7 +214,7 @@ impl Board {
         }
         let accepted = e.fields.get("accepted").and_then(Value::as_bool).unwrap_or(false);
         let outcome = field(e, "outcome");
-        let mut doc = json!({"id": e.id, "task": t.shown, "worker": t.worker, "verifier": e.sender, "at": when, "reviewed_at": when, "proposal_id": proposal["id"],
+        let mut doc = json!({"id": e.id, "job": t.shown, "worker": t.worker, "verifier": e.sender, "at": when, "reviewed_at": when, "proposal_id": proposal["id"],
                              "proposal_hash": proposal["proposal_hash"], "accepted": accepted, "outcome": outcome, "reason": field(e, "reason"), "checks": e.fields["checks"]});
         for key in ["verified_usage", "quality", "review"] {
             if let Some(v) = e.fields.get(key) {
@@ -267,16 +267,16 @@ impl Board {
             t.blocked_ms += when.saturating_sub(b);
         }
         let lease = t.lease.as_ref().map(|l| l.id.clone());
-        t.checkpoints.push(json!({"id": e.id, "task": t.shown, "worker": t.worker, "at": when, "summary": field(e, "reason"),
+        t.checkpoints.push(json!({"id": e.id, "job": t.shown, "worker": t.worker, "at": when, "summary": field(e, "reason"),
                                   "transition": if expired { "recover" } else { "resume" }, "authorized_by": e.sender, "lease_id": lease}));
         (t.state, t.resumed_by, t.resume_reason, t.blocked_reason, t.blocked_kind, t.changed_at) = (QUEUED.into(), e.sender.clone(), field(e, "reason").into(), String::new(), String::new(), when);
     }
 
     fn apply(&mut self, e: &Entry) {
         match field(e, "op") {
-            "create" => self.create(e),
-            "claim" => self.claim(e),
             "submit" => self.submit(e),
+            "claim" => self.claim(e),
+            "finish" => self.finish(e),
             "review" => self.review(e),
             "block" => self.block(e),
             "ready" => self.ready(e),
@@ -293,7 +293,7 @@ impl Board {
                         model: field(e, "model").into(), capabilities: words(e, "capabilities"),
                     }),
                     "checkpoint" if t.state == WORKING && t.worker == e.sender => {
-                        let mut doc = json!({"id": e.id, "task": t.shown, "worker": t.worker, "at": when, "lease_id": t.lease.as_ref().map(|l| l.id.clone())});
+                        let mut doc = json!({"id": e.id, "job": t.shown, "worker": t.worker, "at": when, "lease_id": t.lease.as_ref().map(|l| l.id.clone())});
                         for key in ["summary", "progress", "commit", "environment"] {
                             if !field(e, key).is_empty() {
                                 doc[key] = json!(field(e, key));
@@ -323,7 +323,7 @@ impl Board {
     }
 }
 
-/// The tasks of ``board`` as the entries say, with the leases the board shows held now. The lease table is swept first, so
+/// The jobs of ``board`` as the entries say, with the leases the board shows held now. The lease table is swept first, so
 /// a worker that stopped renewing is seen to have lost its lease.
 pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
     crate::lease::rpc::tick(node, &[board])?;
@@ -331,7 +331,7 @@ pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
     let writers = crate::device_trust::writers(node, board)?;
     let own = node.host(board)?.board.origin().to_string();
     let mut out = Board { own: own.clone(), now: node.leases.now(), ..Board::default() };
-    for e in entries.iter().filter(|e| e.kind == Kind::Task) {
+    for e in entries.iter().filter(|e| e.kind == Kind::Job) {
         if e.origin == own || writers.trusted.contains(&e.origin) {
             out.apply(e);
         } else {

@@ -132,7 +132,7 @@ impl Board {
         let mandatory = |r: &Row| r.kind == Kind::Grant || service.as_deref() == Some(r.id().as_str());
         let live = |r: &Row| match r.kind {
             Kind::Grant if op(r) == "use" => limited.contains(&gid(r)) && !revoked.contains(&gid(r)),
-            Kind::Grant | Kind::Room | Kind::Task => true,
+            Kind::Grant | Kind::Room | Kind::Job => true,
             Kind::Audit => service.as_deref() == Some(r.id().as_str()),
             Kind::Note => {
                 let ttl = r.body.get("ttl_days").and_then(|v| v.as_u64()).unwrap_or(0);

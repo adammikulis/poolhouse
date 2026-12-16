@@ -52,7 +52,7 @@ def test_mobile_publishing_details_escape_evidence_and_survive_refresh(tmp_path,
     def respond(route):
         if route.request.method == 'POST':
             posts.append(route.request.post_data_json)
-        route.fulfill(json={'tasks': [task], 'overview': overview([task], 1791129615), 'metrics': {}})
+        route.fulfill(json={'jobs': [task], 'overview': overview([task], 1791129615), 'metrics': {}})
     try:
         with playwright.chromium.launch(headless=True) as browser:
             page = browser.new_page(viewport={'width': 390, 'height': 844})

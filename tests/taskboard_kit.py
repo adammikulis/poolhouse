@@ -7,7 +7,7 @@ import pytest
 from git_template import copy_checkout
 from local_kit import build
 
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.net import git
 from poolhouse.workspace import localagent as la, task_scheduler
 
@@ -51,11 +51,11 @@ def board(workspace_node, monkeypatch, tmp_path):
     kit.child = kit.session(kit.member)
     kit.worker_id = kit.member.name
     kit.reviewer = kit.session(kit.stranger)
-    kit.board = Tasks(kit.parent)
-    kit.work = Tasks(kit.child)
+    kit.board = Jobs(kit.parent)
+    kit.work = Jobs(kit.child)
     kit.spec = {'title': 'Inspect native simulation', 'description': 'Collect a reproducible replay.',
                 'acceptance': ['Replay passes'], 'source_key': 'repo:demo/sim:issue:42'}
-    kit.task = kit.board.create(kit.spec)
+    kit.task = kit.board.submit(kit.spec)
     kit.allocation = task_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
     return kit
 
@@ -64,7 +64,7 @@ def proposed(kit, allocation=None, ident=None):
     """The worker claims the task and submits a proposal; the proposal."""
     ident = ident or kit.task['id']
     kit.work.claim(ident, (allocation or kit.allocation)['allocation_id'])
-    return kit.work.submit(ident, {'artifacts': {'replay.json': 'a' * 64},
+    return kit.work.finish(ident, {'artifacts': {'replay.json': 'a' * 64},
                                    'checks': [{'name': 'Worker claims tests', 'passed': True}],
                                    'summary': 'Native replay proposed',
                                    'provenance': {'commit': 'abc123', 'environment': 'native-python',
