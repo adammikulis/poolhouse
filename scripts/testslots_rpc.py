@@ -261,6 +261,7 @@ class Handler(socketserver.StreamRequestHandler):
                 with lane, testslots.aging(server.age), testslots.lease(1, 1, label=str(request.get("label", "pytest")),
                                                                         say=lambda message: None, run_class=server.run_class):
                     identifier = secrets.token_hex(24)
+                    released = False
                     with server.guard:
                         granted = server.fixture_resources(request["label"], request["phase"]) if server.fixture_resources is not None else frozenset()
                         server.active_resources[identifier] = granted
@@ -272,6 +273,7 @@ class Handler(socketserver.StreamRequestHandler):
                             self.check_connection()
                         self.connection.settimeout(5)
                         validate_release(_read(self.rfile))
+                        released = True
                     finally:
                         with server.guard:
                             server.active.discard(identifier)
@@ -279,6 +281,9 @@ class Handler(socketserver.StreamRequestHandler):
             finally:
                 testslots.CHECK_CANCELLED.reset(cancel)
                 testslots.EXPORT_LEASE.reset(export)
+            if released:
+                with contextlib.suppress(OSError):
+                    _write(self.wfile, {"released": True})
         except testslots.WaitExpired as error:
             with contextlib.suppress(OSError):
                 _write(self.wfile, {"error": str(error), "expired": True})
@@ -326,6 +331,10 @@ def request(operation: str, *, label: str = "pytest", phase: str = "test", heavy
                     os.environ["DEV_TEST_REMOTE_LEASE"] = previous
                 if "lease" in response:
                     _write(stream, {"release": True})
+                    # The permit is free when the server says so: the next test of this worker asks at once, and a request that
+                    # arrives before its predecessor's release is processed finds the budget full and sleeps a polling interval.
+                    with contextlib.suppress(OSError, ValueError):
+                        _read(stream)
 
 
 def terminal_request(operation: str, **fields) -> dict:
