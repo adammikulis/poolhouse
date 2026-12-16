@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import loopback_window
-from poolhouse.isolation import confinement as choke_point, proof, toolchain
+from poolhouse.isolation import confinement as choke_point, proof, test_nest, toolchain
 from poolhouse.sandbox import confinement, process_tree, seatbelt as seatbelt_backend, seatbelt_open
 from tests.test_redteam_isolation_shell import box, shelled  # noqa: F401  (box is a fixture)
 
@@ -110,7 +110,8 @@ def test_an_open_box_writes_its_worktree_temporary_files_and_caches_and_nothing_
 
 
 def test_what_other_programs_make_in_the_shared_temporary_folder_after_the_launch_is_not_listed_read_written_or_reached(box):  # noqa: F811
-    later = Path(f"/private/tmp/later-{os.getpid()}")
+    later = Path(tempfile.mkdtemp(prefix="later-", dir="/private/tmp"))   # a name the run is tagged with (`test_site`), the only kind a fenced run makes there
+    later.rmdir()   # made again once the box's profile stands
     listener = socket.socket(socket.AF_UNIX)
 
     def made_meanwhile(_confinement) -> None:
@@ -440,7 +441,9 @@ def test_a_deny_list_of_another_program_is_no_box_of_the_engines():
         other.stdin.write(b"ready\n")
         other.stdin.flush()
         assert other.stdout.readline() == b"ready\n"
-        assert confinement.seatbelt_state(other.pid) == "allows" and confinement.seatbelt_state(os.getpid()) == "none"
+        # a process of a fenced test run is itself under the fence's deny-list, which is what this is told from: "allows", not a box and not none
+        own = "allows" if test_nest.outer() else "none"
+        assert confinement.seatbelt_state(other.pid) == "allows" and confinement.seatbelt_state(os.getpid()) == own
     finally:
         other.kill()
         other.wait()
