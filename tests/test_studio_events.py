@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse.studio import contracts, engine as scheduling
+from poolhouse.studio import contracts, engine as scheduling, run_records
 from poolhouse.studio.store import Conflict, StudioStore, digest
 
 PRINCIPAL = {"id": "studio-grant:test", "kind": "studio_subscription", "grant_id": "test", "scope": "scope"}
@@ -90,13 +90,10 @@ def test_event_injection_rejects_forged_or_malformed_envelope(setup, mutation):
 
 def test_run_event_identity_and_active_pointer_commit_atomically(setup, monkeypatch):
     store, engine, workflow, calls = setup
-    write = store.graph.put_doc
-    def fail(key, value):
-        if key.startswith("studio.submission:"):
-            raise OSError("crash at submission commit boundary")
-        return write(key, value)
+    def fail(job):
+        raise OSError("crash at submission commit boundary")
     with monkeypatch.context() as patch:
-        patch.setattr(store.graph, "put_doc", fail)
+        patch.setattr(run_records.runner, "save", fail)
         with pytest.raises(OSError):
             engine.submit_event(PRINCIPAL, workflow, event())
     assert store.records("run", "scope") == []
@@ -104,6 +101,7 @@ def test_run_event_identity_and_active_pointer_commit_atomically(setup, monkeypa
     result = engine.submit_event(PRINCIPAL, workflow, event())
     assert result["event"] == event()
     assert len(store.tracked_runs()) == 1
+    assert len(store.records("run", "scope")) == 1
     assert calls == []
 
 
@@ -127,11 +125,11 @@ def test_completed_history_does_not_participate_in_poll_or_child_admission(setup
     active["nodes"]["record"].update(state="running", job_id="owned-child")
     store.put("run", active)
     reads = []
-    original = store.graph.get_doc
-    def observed(key, *args):
-        reads.append(key)
-        return original(key, *args)
-    monkeypatch.setattr(store.graph, "get_doc", observed)
+    original = store.runs.get
+    def observed(ident):
+        reads.append(ident)
+        return original(ident)
+    monkeypatch.setattr(store.runs, "get", observed)
     def lookup():
         reads.clear()
         assert [run["id"] for run in engine._all_runs()] == ["active"]
@@ -142,6 +140,7 @@ def test_completed_history_does_not_participate_in_poll_or_child_admission(setup
         row = deepcopy(complete)
         row["id"] = "history-" + str(index)
         store.put("run", row)
+    reads.clear()
     assert lookup() == before
     assert not any("history-" in key for key in reads)
 
@@ -152,8 +151,12 @@ def test_inconsistent_child_or_missing_active_index_never_dispatches(setup):
     run["nodes"]["record"].update(state="running", job_id="owned-child")
     store.put("run", run)
     assert engine._admit_child(SimpleNamespace(id="owned-child"))
-    store.graph.put_doc("studio.child:owned-child", {"run": run["id"], "node": "forged"})
-    assert not engine._admit_child(SimpleNamespace(id="owned-child"))
+    assert not engine._admit_child(SimpleNamespace(id="another-child"))
+    run["nodes"]["record"].update(job_id="forged")
     store.put("run", run)
-    store.graph.query("MATCH (a:StudioRunActive {id:$id}) DELETE a", {"id": run["id"]})
+    assert not engine._admit_child(SimpleNamespace(id="owned-child"))
+    run["nodes"]["record"].update(job_id="owned-child")
+    store.put("run", run)
+    assert engine._admit_child(SimpleNamespace(id="owned-child"))
+    store.runs._marker(run["id"]).unlink()
     assert not engine._admit_child(SimpleNamespace(id="owned-child"))
