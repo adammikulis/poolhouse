@@ -102,4 +102,4 @@ def test_unassigned_task_is_open_to_any_worker_and_assignment_closes_it_to_those
     first = Jobs(board.parent).get(assigned['id'])
     assert first['state'] == 'queued' and [a['worker'] for a in first['assignments']] == []
     mine = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=assigned['id'])
-    assert mine['task'] == assigned['id']
+    assert mine['job'] == assigned['id']
