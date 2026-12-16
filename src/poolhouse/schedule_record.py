@@ -40,6 +40,7 @@ RUNS = 20
 """How many past runs of a job that repeats are kept in its record."""
 EXTRA = "schedule.json"
 MISSED = "missed: "
+PAST = "past"
 _OWN = ("id", "name", "created", "at", "latest", "every", "state", "runs")
 
 
@@ -85,48 +86,61 @@ def _ended(run: runner.Run) -> tuple[str, str]:
     return run.outcome, run.reason
 
 
-def _run(where: Path, number: int, state: str, why: str, times: tuple[float, float]) -> None:
+def _run(where: Path, number: int, ending: tuple[str, str], times: tuple[float, float], *, past: bool = False) -> None:
+    """Write one attempt's run. A ``past`` run is one of a job that repeats that has ended and left the job waiting again: that one write is
+    what says so, so there is no moment when the run has ended and the job is neither waiting nor ended."""
     started, ended = times
+    state, why = ending
     outcome, reason = _attempt(state, why) if state != "running" else ("", "")
+    (where / "runs").mkdir(exist_ok=True)
+    private_dir(where / "runs")
     runner.write_run(runner.Run(job=where.name, number=number, started=runner.stamp(started), ended=runner.stamp(ended) if outcome else "",
-                                outcome=outcome, reason=reason, home=root()))
+                                outcome=outcome, reason=reason, phase=PAST if past else "", home=root()))
     private_file(where / "runs" / f"{number}.json")
 
 
+def _in_hand(runs: list[runner.Run]) -> runner.Run | None:
+    """The attempt the job is in: the newest run when it is open or ended the job, None when the job waits for its next time."""
+    return runs[-1] if runs and (not runs[-1].outcome or runs[-1].phase != PAST) else None
+
+
 def _write(where: Path, record: dict[str, Any]) -> None:
-    """Keep ``record``: the job (with its schedule), a run for each attempt (the past ones and the one in hand) and the rest beside it."""
-    old = read_json(where / EXTRA, None)
-    held = old.get("current") if isinstance(old, dict) else None
+    """Keep ``record``. The runs go first, because they say where the job stands (cancelled, missed, ended, waiting again): a process
+    killed between two writes leaves that decision made, and what the files after it hold (the times, then the job's other fields) is in
+    its older form, never lost. A new job is written the other way: its job first and no run, and one with no ``schedule.json`` is
+    refused when read."""
     ident, state = where.name, record["state"]
     schedule = f"at={float(record['at'])!r} latest={float(record['latest'])!r} every={float(record.get('every') or 0.0)!r}"
     steps = tuple((str(step.get("words") or ""),) for step in record.get("steps") or [] if isinstance(step, dict))
-    runner.save(runner.Job(kind="sequence", name=str(record.get("name") or ""), schedule=schedule, steps=steps, id=ident,
-                           requester=str((record.get("by") or {}).get("who") or ""), created=runner.stamp(record.get("created") or 0.0),
-                           home=root()))
-    number = max((run.number for run in runner.runs(runner.load(ident, home=root()))), default=0) + 1
+    job = runner.Job(kind="sequence", name=str(record.get("name") or ""), schedule=schedule, steps=steps, id=ident,
+                     requester=str((record.get("by") or {}).get("who") or ""), created=runner.stamp(record.get("created") or 0.0), home=root())
+    fresh = not (where / "job.json").exists()
+    if fresh:
+        runner.save(job)
+    existing = runner.runs(job)
+    held = _in_hand(existing)
+    number = max((run.number for run in existing), default=0) + 1
     past: dict[str, Any] = {}
     adopted = False
     for entry in record.get("runs") or []:
         n = entry.get("n")
         if not isinstance(n, int):
-            if state == "waiting" and isinstance(held, int) and not adopted:   # the run in hand ended: it is the newest past run
-                n, adopted = held, True
+            if state == "waiting" and held is not None and not adopted:   # the attempt in hand ended: it is the newest past run
+                n, adopted = held.number, True
             else:
                 n, number = number, number + 1
             entry["n"] = n
-        _run(where, n, entry["state"], str(entry.get("why") or ""),
-             (entry.get("started") or entry.get("at") or 0.0, entry.get("ended") or 0.0))
+        _run(where, n, (entry["state"], str(entry.get("why") or "")), (entry.get("started") or entry.get("at") or 0.0, entry.get("ended") or 0.0),
+             past=True)
         past[str(n)] = {key: value for key, value in entry.items() if key not in ("n", "state", "why")}
-    current = None
     if state != "waiting":
-        current = held if isinstance(held, int) and not adopted else number
-        _run(where, current, state, str(record.get("why") or ""),
-             (record.get("started") or record.get("at") or 0.0, record.get("ended") or 0.0))
-    (where / "runs").mkdir(exist_ok=True)
-    private_dir(where / "runs")
+        current = held.number if held is not None and not adopted else number
+        _run(where, current, (state, str(record.get("why") or "")), (record.get("started") or record.get("at") or 0.0, record.get("ended") or 0.0))
+    if not fresh:
+        runner.save(job)
     side = {key: value for key, value in record.items() if key not in _OWN}
-    write_json(where / EXTRA, versioned({**side, "created": record.get("created") or 0.0, "name": record.get("name") or "",
-                                         "current": current, "past": past}, runner.VERSION))
+    write_json(where / EXTRA, versioned({**side, "created": record.get("created") or 0.0, "name": record.get("name") or "", "past": past},
+                                        runner.VERSION))
     for path in (where / "job.json", where / EXTRA):
         private_file(path)
 
@@ -150,15 +164,18 @@ def _read(job: str) -> dict[str, Any]:
     runs = runner.runs(stored)
     for run in runs:
         _private(where / "runs" / f"{run.number}.json")
-    current = next((run for run in runs if run.number == side.get("current")), None)
+    current = _in_hand(runs)
     past = side.get("past") if isinstance(side.get("past"), dict) else {}
     history = []
     for run in runs:
         if run is not current:
             state, why = _ended(run) if run.outcome else ("failed", run.reason)
-            history.append({**(past.get(str(run.number)) or {}), "n": run.number, "state": state, "why": why})
+            kept = {"at": runner.epoch(run.started), "started": runner.epoch(run.started), "ended": runner.epoch(run.ended), "results": {}}
+            history.append({**kept, **(past.get(str(run.number)) or {}), "n": run.number, "state": state, "why": why})
     state = "waiting" if current is None else _ended(current)[0] if current.outcome else "running"
-    record = {key: value for key, value in side.items() if key not in ("version", "current", "past")}
+    record = {key: value for key, value in side.items() if key not in ("version", "past")}
+    if current is not None and current.outcome:   # the run says how the job ended, whether or not the files after it were written
+        record.update(why=_ended(current)[1], ended=record.get("ended") or runner.epoch(current.ended))
     return {**record, "id": job, "state": state, "at": at, "latest": latest, "every": every, "runs": history[-RUNS:]}
 
 
