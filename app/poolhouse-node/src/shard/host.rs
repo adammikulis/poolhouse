@@ -71,7 +71,7 @@ enum Phase {
     Unresolved,
     Done,
     Failed,
-    Cancelled,
+    Stopped,
 }
 
 impl Phase {
@@ -82,7 +82,7 @@ impl Phase {
             Phase::Unresolved => "unresolved",
             Phase::Done => "done",
             Phase::Failed => "failed",
-            Phase::Cancelled => "cancelled",
+            Phase::Stopped => "stopped",
         }
     }
 
@@ -500,7 +500,7 @@ impl Shards {
             Phase::Uploading => {
                 let gone = jobs.remove(id);
                 gone.into_iter().for_each(|j| drop(std::fs::remove_dir_all(j.dir)));
-                Ok(json!({"id": id, "state": "cancelled"}))
+                Ok(json!({"id": id, "state": "stopped"}))
             }
             Phase::Running => {
                 job.cancel = true;
@@ -518,7 +518,7 @@ fn outcome(dir: &Path, code: Option<i32>, cancelled: bool, gone: bool) -> (Phase
         return (Phase::Unresolved, None, "the executor ended but a process of its group is still there after it was ended; its slots stay held".into());
     }
     if cancelled {
-        return (Phase::Cancelled, None, "cancelled; the executor and everything in its group are gone (a process that left the group on its own is not tracked)".into());
+        return (Phase::Stopped, None, "stopped; the executor and everything in its group are gone (a process that left the group on its own is not tracked)".into());
     }
     match runtime::read_result(dir) {
         Ok(Some(result)) => (Phase::Done, Some(result), String::new()),
@@ -557,8 +557,8 @@ mod custody_tests {
     fn a_cancelled_executor_is_unresolved_until_its_group_is_gone_and_cancelled_after() {
         let temp = tempfile::tempdir().unwrap();
         assert_eq!(outcome(temp.path(), Some(0), true, false).0, Phase::Unresolved);
-        assert_eq!(outcome(temp.path(), Some(0), true, true).0, Phase::Cancelled);
-        assert!(!Phase::Cancelled.open(), "a cancelled shard no longer counts toward what may run");
+        assert_eq!(outcome(temp.path(), Some(0), true, true).0, Phase::Stopped);
+        assert!(!Phase::Stopped.open(), "a stopped shard no longer counts toward what may run");
     }
 
     /// A node, its shard host and a held lease for the shard ``id``, with a running job whose executor wrote nothing and whose tree is on disk.
@@ -624,7 +624,7 @@ mod custody_tests {
         host.finish(&second, Some(0), false, true, "shard-fixture-two");
         assert_eq!(running_now(&host), 0, "two cancels no longer wedge the device");
         assert!(!dir.join("tree.tgz").exists() && !other.join("tree.tgz").exists(), "their trees are deleted");
-        assert!(host.jobs.lock().unwrap().values().all(|j| !j.phase.open() && j.phase == Phase::Cancelled));
+        assert!(host.jobs.lock().unwrap().values().all(|j| !j.phase.open() && j.phase == Phase::Stopped));
         let node = node.lock().unwrap();
         assert!(["shard-fixture-one", "shard-fixture-two"].iter().all(|l| node.leases.table.find(l).is_none_or(|l| l.state != State::Held)), "their slots are given back");
     }
@@ -643,7 +643,7 @@ mod custody_tests {
         host.watch(&id, (executor, String::new()), "shard-fixture-hung", 3600, Duration::from_millis(500), Duration::from_millis(800), Duration::from_millis(600));
         assert!(began.elapsed() < Duration::from_secs(20), "the watch ended the hung executor: {:?}", began.elapsed());
         let jobs = host.jobs.lock().unwrap();
-        assert_eq!(jobs.get(&id).unwrap().phase, Phase::Cancelled, "{}", jobs.get(&id).unwrap().error);
+        assert_eq!(jobs.get(&id).unwrap().phase, Phase::Stopped, "{}", jobs.get(&id).unwrap().error);
         assert!(!dir.join("tree.tgz").exists());
         assert!(node.lock().unwrap().leases.table.find("shard-fixture-hung").is_none_or(|l| l.state != State::Held), "its slots are given back");
     }
@@ -677,7 +677,7 @@ mod custody_tests {
         let until = Instant::now() + Duration::from_secs(10);
         while alive(run) && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
         assert!(!alive(run), "the run's own session is still there after the shard was called gone");
-        assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Cancelled);
+        assert_eq!(host.jobs.lock().unwrap().get(&id).unwrap().phase, Phase::Stopped);
         assert!(node.lock().unwrap().leases.table.find("shard-fixture-run").is_none_or(|l| l.state != State::Held));
     }
 
