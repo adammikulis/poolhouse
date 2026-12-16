@@ -299,6 +299,8 @@ markers = [
     "live_net: reaches a public endpoint; runs only when POOLHOUSE_LIVE_NET=1",
     "lan_network: binds a non-loopback address, joins multicast or sends to the LAN; runs only when POOLHOUSE_LAN_TESTS=1",
     "seatbelt: runs sandbox-exec itself, so it cannot run under the real-state write denial; listed in tests/seatbelt-modules.txt",
+    "needs_commands: reads the command of a grandchild under a sandbox of its own; left out of a fenced run, which may not (tests/fenced_probes.py)",
+    "unsandboxed: starts a schedule's process, which refuses to run in a sandbox; left out of a fenced run (tests/fenced_probes.py)",
     "gate: a scan of the whole tracked tree, the same one `scripts/test gate` makes; left out of fast and full unless --gate or --slow is given",
     "heavy: runs in the default tier and costs seconds a test; `scripts/test fast` leaves it out",
 ]

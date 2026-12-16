@@ -9,11 +9,12 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from importlib import import_module
 
 import pytest
 
 from poolhouse.sandbox import process_tree
-from tests.sandbox_kit import UnreadFollower, running
+from tests.sandbox_kit import UnreadFollower, policy, running
 
 
 @pytest.fixture(autouse=True)
@@ -296,3 +297,19 @@ def test_a_tree_that_was_not_followed_from_the_start_is_not_clean_though_every_m
     proc.wait()
     ended = process_tree.end(process_tree.follow(proc.pid), stalled=1.0)
     assert ended.survivors == () and ended.unseen and not ended.clean
+
+
+def test_a_grandchild_of_a_sandboxed_run_is_a_member_of_its_tree_though_a_fenced_run_may_not_look_at_it(tmp_path):
+    """In a fenced test run the system refuses a look at a process that is not the run's own child (its start time cannot be read), and the
+    bridges of a launch admit a process by its tree: the grandchild of the box, which the follower was told of and never of its end, is a member."""
+    held = policy(read=[tmp_path], python=True, env={"HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1"})
+    code = "import os, subprocess, time\nc = subprocess.Popen(['/bin/sleep', '30'])\nprint(c.pid, flush=True)\ntime.sleep(30)"
+    started = import_module("poolhouse.sandbox.run").spawn([os.path.realpath(sys.executable), "-I", "-c", code], held, cwd=str(tmp_path))
+    try:
+        grandchild = int(started.process.stdout.readline())
+        assert process_tree.member(started.tree, grandchild)
+        assert not process_tree.member(started.tree, os.getpid()), "a process outside the run is none"
+    finally:
+        started.process.kill()
+        started.process.wait()
+        process_tree.end(started.tree, stalled=5.0)

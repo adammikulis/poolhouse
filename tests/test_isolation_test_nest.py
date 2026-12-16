@@ -103,6 +103,42 @@ def test_a_loopback_port_a_profile_refuses_is_refused_though_the_fences_own_netw
     assert said == {"open": [0, "done"], "refused": [0, "refused"], "refused by tcp": [0, "refused"]}, said
 
 
+SOCKETS = '''#!/usr/bin/env python3
+# PLUMBING: a project's test runner, which listens on a unix socket in a folder of its own and says what a profile applied inside the fence lets
+# a command do with it
+import json, os, socket, subprocess, sys, tempfile
+program, tag = os.environ["POOLHOUSE_NESTED_SANDBOX"], os.environ["POOLHOUSE_TEST_TMP_TAG"]
+folder = os.path.realpath(tempfile.mkdtemp(prefix="pp-" + tag, dir="/private/tmp"))
+path, other = folder + "/s", folder + "/other"
+servers = []
+for each in (path, other):
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(each)
+    server.listen(4)
+    servers.append(server)
+tree = '(deny network-outbound (remote unix-socket (subpath "/private/tmp")))'
+code = ("import socket\\ntry:\\n    socket.socket(socket.AF_UNIX).connect(%r)\\n    print('done')\\n"
+        "except PermissionError:\\n    print('refused')")
+profiles = {"open": "(version 1)(allow default)", "tree refused": "(version 1)(allow default)" + tree,
+            "one granted": "(version 1)(allow default)" + tree + '(allow network-outbound (remote unix-socket (literal "%s")))' % path}
+out = {}
+for name, profile in profiles.items():
+    for label, target in (("granted", path), ("other", other)):
+        done = subprocess.run([program, "-p", profile, sys.executable, "-c", code % target], capture_output=True, text=True, timeout=60)
+        out[name + ": " + label] = [done.returncode, (done.stdout.strip() or done.stderr.strip())[-200:]]
+print(json.dumps(out))
+'''
+
+
+def test_a_socket_a_profile_allows_after_refusing_its_folder_is_reached_and_the_others_in_it_are_not(tmp_path):
+    """The profile's own refusals of the network are written again after the fence's rules (the one above), which must not put a refusal of a
+    folder's unix sockets after the allowance of one socket in it that the profile wrote later: a box's session bridge lives in the shared
+    temporary folder the box is refused as a whole, and every proof of a box in a fenced run ended at P21."""
+    said = inside(tmp_path, [], SOCKETS)
+    assert said == {"open: granted": [0, "done"], "open: other": [0, "done"], "tree refused: granted": [0, "refused"],
+                    "tree refused: other": [0, "refused"], "one granted: granted": [0, "done"], "one granted: other": [0, "refused"]}, said
+
+
 def test_a_rule_on_one_operation_does_not_outlive_the_fences_refusal_of_its_family(tmp_path, machine):
     """The kernel gives a rule on `file-write-create` or `file-read-data` the better of any later rule on `file-write*` or `file-read*`: each
     one the profile names is refused again by its own name."""

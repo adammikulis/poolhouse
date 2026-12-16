@@ -92,6 +92,7 @@ def pytest_sessionfinish(session, exitstatus) -> None:
 
 
 # ``src`` goes on the path above, so these cannot be imported with the rest.
+import fenced_probes  # noqa: E402
 import testbox  # noqa: E402
 import testsecrets  # noqa: E402
 import testslots  # noqa: E402
@@ -1329,7 +1330,8 @@ def pytest_collection_modifyitems(config, items) -> None:
             item.add_marker(pytest.mark.seatbelt)
             if boxed:
                 item.add_marker(pytest.mark.skip(reason=NO_NESTED_BOX))
-        reason = live.skip_reason((m.name for m in item.iter_markers()), os.environ)
+        names = {m.name for m in item.iter_markers()}
+        reason = live.skip_reason(names, os.environ) or fenced_probes.left_out(names)
         if reason:
             item.add_marker(pytest.mark.skip(reason=reason))
     wanted = {name: config.getoption(f"--{name.replace('_', '-')}") for name in ("slow", "gate", "redteam", "real_model")}

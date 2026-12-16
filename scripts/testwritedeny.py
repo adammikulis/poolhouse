@@ -183,12 +183,14 @@ def listed(repo: Path) -> frozenset[str]:
 
 
 def named(command: list[str]) -> set[str]:
-    """The test files a command selects by path or node id, relative to ``tests/``; empty when it
-    selects a directory or everything."""
+    """The test files a command selects by path or node id, relative to ``tests/`` (a file elsewhere by its path, which is no
+    listed module); empty when it selects a directory or everything."""
     out = set()
     for arg in command[command.index("pytest") + 1:]:
-        if arg.startswith("tests/") and ".py" in arg:
-            out.add(arg.split("::")[0][len("tests/"):])
+        if arg.startswith("-") or ".py" not in arg:
+            continue
+        path = arg.split("::")[0]
+        out.add(path[len("tests/"):] if path.startswith("tests/") else path)
     return out
 
 
