@@ -110,7 +110,8 @@ def test_an_open_box_writes_its_worktree_temporary_files_and_caches_and_nothing_
 
 
 def test_what_other_programs_make_in_the_shared_temporary_folder_after_the_launch_is_not_listed_read_written_or_reached(box):  # noqa: F811
-    later = Path(f"/private/tmp/later-{os.getpid()}")
+    later = Path(tempfile.mkdtemp(prefix="later-", dir="/private/tmp"))   # a name the run is tagged with (`test_site`), the only kind a fenced run makes there
+    later.rmdir()   # made again once the box's profile stands
     listener = socket.socket(socket.AF_UNIX)
 
     def made_meanwhile(_confinement) -> None:
