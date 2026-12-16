@@ -1,5 +1,8 @@
 """A setup is a job of kind `setup` in a store of its own: its state is its run's, and its stages are its run's steps."""
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -80,3 +83,32 @@ def test_a_setup_that_is_waiting_or_going_is_an_open_run_that_names_its_process(
     assert stored(tmp_path, waiting['id'])[1][0].phase == ''
     with pytest.raises(ValueError, match='not a state of a setup'):
         jobs._update(waiting, state='running')
+
+
+KILLED = """
+import os, sys
+from poolhouse import jobs as runner
+from poolhouse.fleet import setup_queue
+
+jobs = setup_queue.Jobs(sys.argv[1])
+row = jobs.start('libraries', {'install': ['core']}, None)
+jobs._update(row, state='installing')
+real = runner.write_run
+
+def write(run):
+    if run.outcome:
+        os._exit(9)   # the process is killed between the two writes of the ending
+    return real(run)
+
+runner.write_run = write
+jobs._update(row, state='done', note='Installation complete', result={'changed': {'core': {'ok': True}}})
+"""
+
+
+def test_a_process_killed_between_the_two_writes_of_an_ending_loses_neither_its_result_nor_its_state(tmp_path):
+    src = Path(__file__).resolve().parents[1] / 'src'
+    killed = subprocess.run([sys.executable, '-c', KILLED, str(tmp_path)], env={**__import__('os').environ, 'PYTHONPATH': str(src)}, check=False)
+    assert killed.returncode == 9
+    [row] = setup_queue.Jobs(tmp_path).all()
+    assert row['result'] == {'changed': {'core': {'ok': True}}}, 'the result was written before the run ended'
+    assert row['state'] == 'failed' and 'interrupted' in row['error'], 'a setup whose process is gone and whose run never ended is reported for retry'
