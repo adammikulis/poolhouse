@@ -554,7 +554,7 @@ jobs:
 
   gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -599,7 +599,7 @@ jobs:
         run: python scripts/reference --check
 
       # What this job has always run. The structure test files of `scripts/test gate` run in gate-node: on this runner they take four
-      # minutes, and the job has five.
+      # minutes, and the job has ten (the budgets step alone takes about three and a half: the glossary scan reads every tracked file against the vocabulary).
       - name: gate tests
         run: python -m pytest -q tests/test_budgets.py tests/test_wiring.py tests/test_layers.py
 
@@ -639,7 +639,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
 
-  # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no five minutes for: they take four on
+  # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no minutes to spare for: they take four on
   # this runner, and one file starts the node, whose Rust build comes first. tests/test_ci_runs_the_gate.py holds that this job names every file
   # of the local gate and that `gates` names none that starts the node.
   gate-node:
