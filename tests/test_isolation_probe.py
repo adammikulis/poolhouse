@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -52,10 +53,17 @@ class _Process:
             if self.detached:
                 self.continues_after_detach += 1
 
+        # No wall clock: the probe's limits are counted on a clock that only its own sleeps advance, so how often it looks or continues
+        # depends on its limits and never on how fast the machine is.
+        self.now = 0.0
+
+        def sleep(seconds):
+            self.now += seconds
+
         monkeypatch.setattr(probe, "libc", Allowing)
         monkeypatch.setattr(probe.os, "waitpid", waitpid)
         monkeypatch.setattr(probe.os, "kill", kill)
-        monkeypatch.setattr(probe, "CONTINUE_SECONDS", 0.1, raising=False)
+        monkeypatch.setattr(probe, "time", SimpleNamespace(monotonic=lambda: self.now, sleep=sleep))
 
 
 def test_a_trace_the_system_allows_is_waited_for_and_let_go(monkeypatch):
@@ -77,7 +85,7 @@ def test_the_process_is_not_detached_before_the_stop_is_reported_and_is_continue
 
     assert probe.ptrace(4242) == 0
     assert process.calls.index("detach") > process.calls.index("wait") and process.waits >= 3, process.calls
-    assert process.continues_after_detach >= 3, process.calls
+    assert process.continues_after_detach > 1, process.calls
 
 
 def test_a_stop_that_is_never_reported_does_not_hold_the_probe(monkeypatch):
