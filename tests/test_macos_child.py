@@ -97,14 +97,17 @@ def test_suspended_inert_fixture_is_cancelled_and_reaped(tmp_path):
     # The libc the node is built with, in the folder every Rust test of this Cargo.lock and compiler shares: built there when no test has yet.
     build = testnode.shared_build(ROOT / "app")
     dependencies = build.target / "debug/deps"
-    if not list(dependencies.glob("liblibc-*.rlib")):
-        cargo, native = testnode.tool("cargo"), {**testnode.account_environment(), "CARGO_TARGET_DIR": str(build.target), "CARGO_BUILD_JOBS": "1"}
-        testnode.fetch(cargo, build.staged, native)
-        built = subprocess.run([cargo, "build", "--offline", "--locked", "-p", "poolhouse-authority", "--lib"], cwd=build.staged, env=native,
-                               capture_output=True, text=True, timeout=600, check=False)
-        assert built.returncode == 0, built.stdout + built.stderr
-    candidates = list(dependencies.glob("liblibc-*.rlib"))
-    assert len(candidates) == 1, "one exact maintained libc artifact required"
+    # The folder holds one libc for each way a build has compiled it (a cache restored from another run holds several): the one this crate links is
+    # the one cargo reports for it.
+    cargo, native = testnode.tool("cargo"), {**testnode.account_environment(), "CARGO_TARGET_DIR": str(build.target), "CARGO_BUILD_JOBS": "1"}
+    testnode.fetch(cargo, build.staged, native)
+    built = subprocess.run([cargo, "build", "--offline", "--locked", "--message-format=json", "-p", "poolhouse-authority", "--lib"],
+                           cwd=build.staged, env=native, capture_output=True, text=True, timeout=600, check=False)
+    assert built.returncode == 0, built.stdout + built.stderr
+    reported = [json.loads(line) for line in built.stdout.splitlines() if line.startswith("{")]
+    candidates = [Path(name) for row in reported if row.get("reason") == "compiler-artifact" and (row.get("target") or {}).get("name") == "libc"
+                  for name in row.get("filenames", ()) if name.endswith(".rlib")]
+    assert len(candidates) == 1 and candidates[0].is_file() and candidates[0].parent == dependencies, "one exact maintained libc artifact required"
     image = tmp_path / "inert-child"
     _execute([str(clang), "-isysroot", str(sdk), "-fno-modules", "-fno-implicit-modules", "-std=c11",
               "-Wall", "-Wextra", "-Werror", str(ROOT / "tests/fixtures/native_inert_child.c"), "-o", str(image)], tmp_path, environment)
