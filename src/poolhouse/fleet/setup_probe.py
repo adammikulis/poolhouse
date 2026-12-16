@@ -10,7 +10,7 @@ from poolhouse.json_objects import unique_object
 from poolhouse.serve import broker_wire, startup
 from poolhouse.studio.store import digest
 
-from .setup_jobs import PreparationStopped
+from .setup_queue import PreparationStopped
 
 TOOL = {'type': 'function', 'function': {
     'name': 'poolhouse_setup_sum', 'description': 'Return the fixed sum for this setup check.',

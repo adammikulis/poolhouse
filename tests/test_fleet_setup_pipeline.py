@@ -16,7 +16,7 @@ BINDING = {'scope': 'one', 'device': 'device', 'principal': 'session'}
 
 
 def ui_for(tmp_path):
-    return SimpleNamespace(root=tmp_path, setup_jobs=None, _setup_jobs_lock=threading.Lock(),
+    return SimpleNamespace(root=tmp_path, setup_queue=None, _setup_queue_lock=threading.Lock(),
                            settings=SimpleNamespace(context=2048, download_sources='internet'), downloads=None)
 
 
@@ -25,7 +25,7 @@ def body():
 
 
 def finish(ui, ident):
-    jobs = preparation.setup_jobs.jobs(ui)
+    jobs = preparation.setup_queue.jobs(ui)
     worker = jobs._worker
     if worker is not None:
         worker.join(timeout=15)
@@ -38,7 +38,7 @@ def test_one_ui_has_one_cached_preparation_owner_without_starting_jobs(tmp_path)
     with ThreadPoolExecutor(max_workers=4) as executor:
         values = list(executor.map(lambda _: preparation.service(ui), range(8)))
     assert all(value is values[0] for value in values)
-    assert ui.setup_jobs is None and list(tmp_path.iterdir()) == []
+    assert ui.setup_queue is None and list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize('changed', [
@@ -50,7 +50,7 @@ def test_invalid_selection_never_resolves_models_or_enqueues(tmp_path, monkeypat
     monkeypatch.setattr(preparation, 'selected_model', lambda *args: pytest.fail('invalid selection resolved'))
     with pytest.raises(ValueError):
         preparation.service(ui).start({**body(), **changed}, binding=BINDING, current=lambda: True)
-    assert ui.setup_jobs is None
+    assert ui.setup_queue is None
 
 
 def test_same_key_attaches_interrupted_without_rediscovering_or_repeating(tmp_path, monkeypatch):
@@ -110,7 +110,7 @@ def test_authority_revoked_during_selection_never_submits_operation(tmp_path, mo
     monkeypatch.setattr(preparation, 'selected_model', resolve)
     with pytest.raises(PermissionError):
         preparation.service(ui).start(body(), binding=BINDING, current=lambda: active[0])
-    assert preparation.setup_jobs.jobs(ui).all() == []
+    assert preparation.setup_queue.jobs(ui).all() == []
 
 
 @pytest.fixture
@@ -145,7 +145,7 @@ def test_fixed_pipeline_reuses_native_resident_and_proves_current_status(native_
     row = service.start(case.request, binding=BINDING, current=lambda: True)
     final = finish(case.ui, row['id'])
     assert final['state'] == 'done', final['error']
-    assert final['stage'] == 'ready' and set(final['probes']) == set(preparation.setup_jobs.PROBES)
+    assert final['stage'] == 'ready' and set(final['probes']) == set(preparation.setup_queue.PROBES)
     assert final['serving_receipt']['artifact_digest'] == hashlib.sha256(case.native.model.read_bytes()).hexdigest()
     result = service.status(row['id'], binding=BINDING, current=lambda: True)
     assert result['result']['model'] == str(case.native.model)
@@ -284,7 +284,7 @@ def test_curated_target_replaced_after_verified_return_cannot_start(curated_prep
 def test_unknown_tool_request_retains_current_chat_proof_without_resending(native_preparation, monkeypatch):
     case = native_preparation
     service = preparation.service(case.ui)
-    jobs = preparation.setup_jobs.jobs(case.ui)
+    jobs = preparation.setup_queue.jobs(case.ui)
     probe = jobs._probe
 
     def lost_after_intent(row, phase, fingerprint, completion, current):

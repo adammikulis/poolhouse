@@ -46,11 +46,11 @@ class Projects:
         self.lock = threading.RLock()
 
     def _read(self, ident):
-        with only_one(self.root / 'setup-jobs.lock'), GraphStore(self.root / 'setup-jobs.db') as graph:
+        with only_one(self.root / 'setup.lock'), GraphStore(self.root / 'setup.db') as graph:
             return graph.get_doc('setup-project:' + ident)
 
     def _write(self, ident, row):
-        with only_one(self.root / 'setup-jobs.lock'), GraphStore(self.root / 'setup-jobs.db') as graph:
+        with only_one(self.root / 'setup.lock'), GraphStore(self.root / 'setup.db') as graph:
             graph.put_doc('setup-project:' + ident, row)
 
     @staticmethod

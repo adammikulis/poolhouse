@@ -96,7 +96,7 @@
       ]
     },
     {
-      "path": "src/poolhouse/fleet/setup_jobs.py",
+      "path": "src/poolhouse/fleet/setup_queue.py",
       "sha256": "381908464773d5181b782b228d864cda29ccb79ef1ad273241f59cbb3b5d96ac",
       "sites": [
         {
@@ -132,7 +132,7 @@
       "actual_sources": [
         "fleet/runtime_repair_routes.py:route",
         "fleet/runtime_repair.py:request/install",
-        "fleet/setup_jobs.py:prepare/cancel_preparation"
+        "fleet/setup_queue.py:prepare/cancel_preparation"
       ],
       "difference": "NEW intended durable semantics; no installed caller or native adapter implementation"
     },
@@ -141,7 +141,7 @@
       "actual_sources": [
         "fleet/runtime_repair_routes.py:route",
         "fleet/runtime_repair.py:request/install",
-        "fleet/setup_jobs.py:prepare/cancel_preparation"
+        "fleet/setup_queue.py:prepare/cancel_preparation"
       ],
       "difference": "NEW intended durable semantics; no installed caller or native adapter implementation"
     },
@@ -150,7 +150,7 @@
       "actual_sources": [
         "fleet/runtime_repair_routes.py:route",
         "fleet/runtime_repair.py:request/install",
-        "fleet/setup_jobs.py:prepare/cancel_preparation"
+        "fleet/setup_queue.py:prepare/cancel_preparation"
       ],
       "difference": "NEW intended durable semantics; no installed caller or native adapter implementation"
     },
@@ -159,7 +159,7 @@
       "actual_sources": [
         "fleet/runtime_repair_routes.py:route",
         "fleet/runtime_repair.py:request/install",
-        "fleet/setup_jobs.py:prepare/cancel_preparation"
+        "fleet/setup_queue.py:prepare/cancel_preparation"
       ],
       "difference": "NEW intended durable semantics; no installed caller or native adapter implementation"
     },
@@ -168,7 +168,7 @@
       "actual_sources": [
         "fleet/runtime_repair_routes.py:route",
         "fleet/runtime_repair.py:request/install",
-        "fleet/setup_jobs.py:prepare/cancel_preparation"
+        "fleet/setup_queue.py:prepare/cancel_preparation"
       ],
       "difference": "NEW intended durable semantics; no installed caller or native adapter implementation"
     }

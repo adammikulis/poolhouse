@@ -1,4 +1,4 @@
-"""Bounded, durable background installation jobs for the local UI."""
+"""Bounded, durable background installation jobs for the local UI: jobs of kind `setup` (`setup_records`)."""
 import hashlib
 import json
 import logging
@@ -8,14 +8,15 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
-from poolhouse.graph.store import GraphStore
 from poolhouse.lock import Busy, only_one
 from poolhouse.serve.process import pid_exists, started_at
 
 from . import llama
 from .session import parse_cookie
+from .setup_records import Records
 
 ACTIVE = {"queued", "installing"}
 PENDING = ACTIVE | {"waiting"}
@@ -98,31 +99,52 @@ class Jobs:
         self._pending = []
         self._running_preparations = {}
         self._worker = None
+        self._records = Records(self.root, preparation=PREPARATION)
+        self._undo = None
         self._recover()
 
-    def _store(self):
-        return GraphStore(self.root / "setup-jobs.db")
+    def _locked(self):
+        return only_one(self.root / "setup.lock")
+
+    @contextmanager
+    def _transaction(self):
+        """The setup's lock for a read and the changes after it: when it ends by an exception every job it changed is as it was."""
+        with self._mutex, self._locked():
+            outer = self._undo is None
+            if outer:
+                self._undo = {}
+            try:
+                yield
+            except BaseException:
+                if outer:
+                    for ident, found in self._undo.items():
+                        self._records.restore(ident, found)
+                raise
+            finally:
+                if outer:
+                    self._undo = None
 
     def _recover(self):
-        with self._mutex, only_one(self.root / "setup-jobs.lock"), self._store() as graph:
-            for node in graph.nodes("setup-job"):
-                row = node["attrs"]
+        with self._mutex, self._locked():
+            for row in self._records.all():
                 if row["state"] in ACTIVE and (not pid_exists(row["pid"]) or started_at(row["pid"]) != row["born"]):
                     row.update(state="interrupted" if row["kind"] == PREPARATION else "failed",
                                error="Preparation interrupted; check its current state before continuing." if row["kind"] == PREPARATION else "Installation interrupted; retry to continue.",
                                note="Preparation interrupted" if row["kind"] == PREPARATION else "Installation interrupted")
-                    self._save(graph, row)
+                    self._save(row)
 
-    @staticmethod
-    def _save(graph, row):
-        graph.upsert_node({"id": row["id"], "kind": "setup-job", "label": row["kind"], "attrs": row})
+    def _save(self, row):
+        if self._undo is not None and row["id"] not in self._undo:
+            self._undo[row["id"]] = self._records.snapshot(row["id"])
+        self._records.save(row)
 
     def all(self):
-        with self._mutex, only_one(self.root / "setup-jobs.lock"), self._store() as graph:
-            return sorted((node["attrs"] for node in graph.nodes("setup-job")), key=lambda row: row["created"])
+        with self._mutex, self._locked():
+            return self._records.all()
 
     def get(self, ident):
-        return next((row for row in self.all() if row["id"] == ident), None)
+        with self._mutex, self._locked():
+            return self._records.get(ident)
 
     def prepare(self, request, operation, *, current, provenance=None):
         """Trusted preparation only; terminal commands remain immutable dedup tombstones."""
@@ -147,13 +169,13 @@ class Jobs:
         if current() is not True:
             raise PermissionError("Current setup access is required.")
         with self._mutex:
-            with only_one(self.root / "setup-jobs.lock"), self._store() as graph, graph.transaction():
-                row = next((node["attrs"] for node in graph.nodes("setup-job") if node["id"] == ident), None)
+            with self._transaction():
+                row = self._records.get(ident)
                 if row is None or row["kind"] != PREPARATION or row["request"]["binding"] != binding:
                     raise KeyError(ident)
                 if row["state"] in ACTIVE:
                     row.update(cancel_requested=True)
-                    self._save(graph, row)
+                    self._save(row)
                 if current() is not True:
                     raise PermissionError("Current setup access is required.")
             active = self._running_preparations.get(ident)
@@ -172,10 +194,10 @@ class Jobs:
             raise ValueError("A runtime update is in progress; retry the installation shortly.") from None
 
     def _enqueue(self, kind, request, operation, *, provenance=None, current=None):
-        with self._mutex, only_one(self.root / "setup-jobs.lock"), self._store() as graph, graph.transaction():
+        with self._transaction():
             if current is not None and current() is not True:
                 raise PermissionError("Current setup access is required.")
-            rows = [node["attrs"] for node in graph.nodes("setup-job")]
+            rows = self._records.all()
             if kind == PREPARATION:
                 prior = next((row for row in rows if row["kind"] == kind
                               and row["request"]["binding"] == request["binding"]
@@ -194,11 +216,12 @@ class Jobs:
                 raise ValueError("The setup installation queue is full; wait for a job to finish.")
             finished = sorted((row for row in rows if row["state"] not in PENDING and row["kind"] != PREPARATION), key=lambda row: row["created"])
             for row in finished[:max(0, len(rows) - LIMIT + 1)]:
-                graph.query("MATCH (n:Node {id:$id}) DETACH DELETE n", {"id": row["id"]})
+                self._undo.setdefault(row["id"], self._records.snapshot(row["id"]))
+                self._records.remove(row["id"])
             row = {"id": uuid.uuid4().hex, "kind": kind, "request": request, "provenance": provenance or {}, "state": "queued" if operation else "waiting", "note": "Waiting to install", "error": "", "result": {}, "created": time.time(), "pid": os.getpid(), "born": started_at(os.getpid())}
             if kind == PREPARATION:
                 row.update(stage="", progress={"done": 0, "total": 0}, cancel_requested=False)
-            self._save(graph, row)
+            self._save(row)
             if current is not None and current() is not True:
                 raise PermissionError("Current setup access is required.")
         if operation:
@@ -223,27 +246,27 @@ class Jobs:
                                      error="The setup worker could not start.", note="Setup stopped")
 
     def _update(self, row, **changes):
-        with self._mutex, only_one(self.root / "setup-jobs.lock"), self._store() as graph:
-            latest = next((node["attrs"] for node in graph.nodes("setup-job") if node["id"] == row["id"]), None)
+        with self._mutex, self._locked():
+            latest = self._records.get(row["id"])
             if latest is not None:
                 row.update(latest)
             row.update(changes)
-            self._save(graph, row)
+            self._save(row)
 
     def _finish_preparation(self, row, result, current):
-        with self._mutex, only_one(self.root / "setup-jobs.lock"), self._store() as graph, graph.transaction():
-            latest = next(node["attrs"] for node in graph.nodes("setup-job") if node["id"] == row["id"])
+        with self._transaction():
+            latest = self._records.get(row["id"])
             if latest["cancel_requested"] or current() is not True:
                 raise PreparationStopped("Preparation stopped before completion.")
             latest.update(state="done", note="Preparation complete", result=result)
-            self._save(graph, latest)
+            self._save(latest)
             if current() is not True:
                 raise PreparationStopped("Preparation stopped before completion.")
             row.update(latest)
 
     def _probe(self, row, phase, request_digest, completion, current):
-        with self._mutex, only_one(self.root / "setup-jobs.lock"), self._store() as graph, graph.transaction():
-            latest = next(node['attrs'] for node in graph.nodes('setup-job') if node['id'] == row['id'])
+        with self._transaction():
+            latest = self._records.get(row['id'])
             if (latest['kind'] != PREPARATION or latest['state'] != 'installing'
                     or latest['cancel_requested'] or current() is not True):
                 raise PreparationStopped('Preparation stopped before probe receipt.')
@@ -269,7 +292,7 @@ class Jobs:
                 if old['status'] != 'intent' and any(old.get(key) != value for key, value in completion.items()):
                     raise ValueError('This fixed probe already has a different receipt.')
                 old.update(completion)
-            self._save(graph, latest)
+            self._save(latest)
             if current() is not True:
                 raise PreparationStopped('Preparation stopped before probe receipt.')
             result = {**old, 'fresh': fresh}
@@ -277,8 +300,8 @@ class Jobs:
         return result
 
     def _serving(self, row, receipt, current):
-        with self._mutex, only_one(self.root / "setup-jobs.lock"), self._store() as graph, graph.transaction():
-            latest = next(node['attrs'] for node in graph.nodes('setup-job') if node['id'] == row['id'])
+        with self._transaction():
+            latest = self._records.get(row['id'])
             if (latest['kind'] != PREPARATION or latest['state'] != 'installing'
                     or latest['cancel_requested'] or current() is not True):
                 raise PreparationStopped('Preparation stopped before serving receipt.')
@@ -286,7 +309,7 @@ class Jobs:
             if old is not None and old != receipt:
                 raise ValueError('Preparation already has a different serving receipt.')
             latest['serving_receipt'] = dict(receipt)
-            self._save(graph, latest)
+            self._save(latest)
             if current() is not True:
                 raise PreparationStopped('Preparation stopped before serving receipt.')
             row.update(latest)
@@ -338,10 +361,10 @@ class Jobs:
 
 
 def jobs(ui):
-    with ui._setup_jobs_lock:
-        if ui.setup_jobs is None:
-            ui.setup_jobs = Jobs(ui.root)
-        return ui.setup_jobs
+    with ui._setup_queue_lock:
+        if ui.setup_queue is None:
+            ui.setup_queue = Jobs(ui.root)
+        return ui.setup_queue
 
 
 def libraries(ui, vendor, add, drop, progress):

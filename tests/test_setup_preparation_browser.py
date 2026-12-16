@@ -66,7 +66,7 @@ def ready_device(tmp_path, monkeypatch, native_probe, lease_node):
         finally:
             with ui.sessions._lock:
                 ui.sessions._sessions.clear()
-            jobs = ui.setup_jobs
+            jobs = ui.setup_queue
             worker = jobs._worker if jobs is not None else None
             if worker is not None:
                 worker.join(timeout=5)
@@ -79,7 +79,7 @@ def capture(page, directory, name):
 
 
 def assert_preparation_receipts(case, submissions):
-    jobs = case.device.ui.setup_jobs.all()
+    jobs = case.device.ui.setup_queue.all()
     assert len(jobs) == 1 and jobs[0]['state'] == 'done'
     assert set(jobs[0]['probes']) == {'chat', 'tool-call', 'tool-result'}
     assert {proof['status'] for proof in jobs[0]['probes'].values()} == {'accepted'}
@@ -125,7 +125,7 @@ def test_first_run_uses_actual_preparation_http_then_explicitly_opens_selected_c
         page.get_by_role('button', name='Prepare and continue', exact=True).click()
         page.get_by_role('heading', name='Preparing your device', exact=True).wait_for()
         capture(page, tmp_path, '04-submitting')
-        assert len(held) == 1 and case.device.ui.setup_jobs is None
+        assert len(held) == 1 and case.device.ui.setup_queue is None
         held[0].continue_()
         page.get_by_role('button', name='Start chat', exact=True).wait_for()
         capture(page, tmp_path, '05-verified-ready')

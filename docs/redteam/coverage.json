@@ -9260,7 +9260,7 @@
    "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
    "status": "covered",
    "tests": [
-    "tests/test_fleet_initial_setup.py::test_setup_jobs_refuses_untrusted_readers_and_ignores_external_paths"
+    "tests/test_fleet_initial_setup.py::test_setup_queue_refuses_untrusted_readers_and_ignores_external_paths"
    ],
    "note": "Joined job history refuses anonymous and forged cookies, missing UI headers and rebound hosts; authenticated hostile path queries cannot read an external job store"
   },
@@ -9798,7 +9798,7 @@
     "tests/test_studio_decision_setup.py::test_revocation_between_libraries_and_model_fetch_stops_new_downloads",
     "tests/test_studio_decision_setup.py::test_duplicate_click_attaches_pending_install"
    ],
-   "note": "Explicit authenticated setup accepts an empty body and only the fixed dependency extra and compiled official model pins. Current resource and download policy are rechecked, while duplicate clicks attach to the durable setup job."
+   "note": "Explicit authenticated setup accepts an empty body and only the fixed dependency extra and compiled official model pins. Current resource and download policy are rechecked, while duplicate clicks attach to the durable setup."
   },
   {
    "id": "route:fleet/studio_routes.py:/ui/studio/runs",

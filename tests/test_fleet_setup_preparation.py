@@ -13,8 +13,8 @@ from poolhouse.hub.probe import GIB, MachineMemory
 
 
 def completed_preparation(tmp_path):
-    ui = SimpleNamespace(root=tmp_path, setup_jobs=None, _setup_jobs_lock=Lock())
-    jobs = preparation.setup_jobs.jobs(ui)
+    ui = SimpleNamespace(root=tmp_path, setup_queue=None, _setup_queue_lock=Lock())
+    jobs = preparation.setup_queue.jobs(ui)
     binding = {'scope': 'original-pool', 'device': 'original-device', 'principal': 'original-session'}
     request = {'idempotency_key': 'a' * 32, 'binding': binding,
                'selection': {'model_id': 'installed:' + 'b' * 64, 'download': False}}
@@ -98,10 +98,10 @@ def test_preparation_history_projects_exact_nested_scalars_without_internal_evid
     jobs._update(row, result={
         'model': private, 'model_id': private, 'artifact_digest': private,
         'serving': {**private, 'port': 12345, 'context': 4096, 'slot_context': True},
-        'transfer': {**private, 'owner': 'setup-job', 'id': ident, 'done': 5, 'total': 10}})
+        'transfer': {**private, 'owner': 'setup', 'id': ident, 'done': 5, 'total': 10}})
     result = service.status(ident, binding=binding, current=lambda: True)['result']
     assert result == {'serving': {'port': 12345, 'context': 4096},
-                      'transfer': {'owner': 'setup-job', 'id': ident, 'done': 5, 'total': 10},
+                      'transfer': {'owner': 'setup', 'id': ident, 'done': 5, 'total': 10},
                       'chat_ready': False, 'tools_ready': False, 'historical': True}
 
 

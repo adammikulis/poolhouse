@@ -9,7 +9,7 @@ from poolhouse.redact.secrets import redact
 from poolhouse.studio.decision_inventory import RESOURCE_ID, resource
 from poolhouse.studio.store import digest
 
-from .setup_jobs import jobs, provenance
+from .setup_queue import jobs, provenance
 
 REQUIRED = frozenset({'torch', 'transformers', 'peft', 'safetensors'})
 

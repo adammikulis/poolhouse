@@ -1,9 +1,9 @@
-"""Background setup jobs persist state and release HTTP callers."""
+"""Background setups persist state and release HTTP callers."""
 import threading
 import time
 from types import SimpleNamespace
 
-from poolhouse.fleet import setup_jobs
+from poolhouse.fleet import setup_queue
 from poolhouse.fleet.routes import ModelRoutes, SettingsRoutes
 
 
@@ -18,7 +18,7 @@ def wait_job(jobs, state):
 
 
 def test_install_returns_before_operation_finishes_and_deduplicates(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     entered, release = threading.Event(), threading.Event()
     def install(progress):
         entered.set()
@@ -34,11 +34,11 @@ def test_install_returns_before_operation_finishes_and_deduplicates(tmp_path):
     release.set()
     assert wait_job(jobs, 'done')['result']['server'] == 'managed/server'
     assert not jobs.active()
-    assert setup_jobs.Jobs(tmp_path).all()[0]['state'] == 'done'
+    assert setup_queue.Jobs(tmp_path).all()[0]['state'] == 'done'
 
 
 def test_failed_library_is_durable_and_retry_succeeds(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     first = jobs.start('libraries', {'install': ['core']}, lambda progress: {'changed': {'core': {'ok': False, 'error': 'offline'}}})
     assert wait_job(jobs, 'failed')['error'] == 'offline'
     second = jobs.start('libraries', {'install': ['core']}, lambda progress: {'changed': {'core': {'ok': True}}})
@@ -47,12 +47,11 @@ def test_failed_library_is_durable_and_retry_succeeds(tmp_path):
 
 
 def test_crashed_installer_is_reported_for_retry(tmp_path, monkeypatch):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     row = {'id': 'interrupted', 'kind': 'server', 'state': 'installing', 'pid': 987654, 'born': 0, 'created': 1}
-    with jobs._store() as graph:
-        jobs._save(graph, row)
-    monkeypatch.setattr(setup_jobs, 'pid_exists', lambda pid: False)
-    recovered = setup_jobs.Jobs(tmp_path).all()[0]
+    jobs._save(row)
+    monkeypatch.setattr(setup_queue, 'pid_exists', lambda pid: False)
+    recovered = setup_queue.Jobs(tmp_path).all()[0]
     assert recovered['state'] == 'failed'
     assert 'interrupted' in recovered['error']
 
@@ -63,7 +62,7 @@ def test_library_route_queues_without_reporting_installed(tmp_path):
         entered.set()
         assert release.wait(5)
         return {'core': {'ok': True}}
-    ui = SimpleNamespace(root=tmp_path, settings=None, setup_jobs=None, _setup_jobs_lock=threading.Lock(), environment=SimpleNamespace(install=install, state=lambda vendor: {'libraries': [{'name': 'core', 'installed': True}]}))
+    ui = SimpleNamespace(root=tmp_path, settings=None, setup_queue=None, _setup_queue_lock=threading.Lock(), environment=SimpleNamespace(install=install, state=lambda vendor: {'libraries': [{'name': 'core', 'installed': True}]}))
     route = SettingsRoutes()
     route.ui = ui
     route.body = lambda: {'install': ['core']}
@@ -74,7 +73,7 @@ def test_library_route_queues_without_reporting_installed(tmp_path):
     assert 'libraries' not in replies[0][1]
     assert entered.wait(5)
     release.set()
-    assert wait_job(ui.setup_jobs, 'done')['result']['libraries'][0]['installed']
+    assert wait_job(ui.setup_queue, 'done')['result']['libraries'][0]['installed']
 
 
 def test_server_route_queues_progress_and_failure(tmp_path, monkeypatch):
@@ -88,15 +87,15 @@ def test_server_route_queues_progress_and_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(llama, 'ensure_server', ensure)
     monkeypatch.setattr(routes, '_can_serve', lambda: True)
     route = ModelRoutes()
-    route.ui = SimpleNamespace(root=tmp_path, settings=None, setup_jobs=None, _setup_jobs_lock=threading.Lock())
+    route.ui = SimpleNamespace(root=tmp_path, settings=None, setup_queue=None, _setup_queue_lock=threading.Lock())
     replies = []
     route.send = lambda status, body: replies.append((status, body))
     assert route._install_server()
     assert replies[0][0] == 202
     assert entered.wait(5)
-    assert route.ui.setup_jobs.all()[0]['note'] == 'Downloading runtime'
+    assert route.ui.setup_queue.all()[0]['note'] == 'Downloading runtime'
     release.set()
-    assert wait_job(route.ui.setup_jobs, 'failed')['error'] == 'download interrupted'
+    assert wait_job(route.ui.setup_queue, 'failed')['error'] == 'download interrupted'
 
 
 def test_direct_environment_callers_share_the_install_lock(tmp_path, monkeypatch):
@@ -125,8 +124,8 @@ def test_direct_environment_callers_share_the_install_lock(tmp_path, monkeypatch
 
 
 def test_queue_and_history_are_bounded(tmp_path, monkeypatch):
-    monkeypatch.setattr(setup_jobs, 'LIMIT', 2)
-    jobs = setup_jobs.Jobs(tmp_path)
+    monkeypatch.setattr(setup_queue, 'LIMIT', 2)
+    jobs = setup_queue.Jobs(tmp_path)
     entered, release = threading.Event(), threading.Event()
     def blocking(progress):
         entered.set()
@@ -148,7 +147,7 @@ def test_queue_and_history_are_bounded(tmp_path, monkeypatch):
 
 
 def test_unexpected_install_failure_is_terminal_and_next_job_runs(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     def broken(progress):
         raise TypeError('invalid installer response')
     first = jobs.start('server', {'number': 1}, broken)
@@ -163,4 +162,4 @@ def test_queued_libraries_respect_changed_download_policy():
     import pytest
     ui = SimpleNamespace(settings=SimpleNamespace(download_sources='lan'), environment=SimpleNamespace(install=lambda *a, **k: (_ for _ in ()).throw(AssertionError('Internet install must not start'))))
     with pytest.raises(RuntimeError, match='Internet only or Both'):
-        setup_jobs.libraries(ui, 'cpu', ['core'], [], lambda note: None)
+        setup_queue.libraries(ui, 'cpu', ['core'], [], lambda note: None)

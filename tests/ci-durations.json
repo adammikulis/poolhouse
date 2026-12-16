@@ -328,7 +328,7 @@
   "tests/test_fleet_sdk_chat.py": 13.4,
   "tests/test_fleet_serve_context.py": 1.6,
   "tests/test_fleet_serving.py": 20.6,
-  "tests/test_fleet_setup_jobs.py": 2.8,
+  "tests/test_fleet_setup_queue.py": 2.8,
   "tests/test_fleet_setup_pipeline.py": 1.4,
   "tests/test_fleet_setup_preparation.py": 1.1,
   "tests/test_fleet_setup_preparation_jobs.py": 7.7,

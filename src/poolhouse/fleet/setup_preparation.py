@@ -15,7 +15,7 @@ from poolhouse.serve.process import every_server
 from poolhouse.serve.suggest import largest_fit
 from poolhouse.studio.store import digest
 
-from . import llama, model_components, setup_jobs, setup_probe, startup_models
+from . import llama, model_components, setup_probe, setup_queue, startup_models
 from .catalogue import SUGGESTED
 from .models import ModelTransfer
 
@@ -36,11 +36,11 @@ class Preparation:
     def start(self, body, *, binding, current):
         self._check(binding, current)
         selection = self._selection(body)
-        jobs = setup_jobs.jobs(self.ui)
+        jobs = setup_queue.jobs(self.ui)
         request = {'idempotency_key': body['idempotency_key'], 'binding': dict(binding), 'selection': selection}
         for row in jobs.all():
             original = row.get('request', {})
-            if (row['kind'] == setup_jobs.PREPARATION and original.get('binding') == binding
+            if (row['kind'] == setup_queue.PREPARATION and original.get('binding') == binding
                     and original.get('idempotency_key') == body['idempotency_key']):
                 if original != request:
                     raise ValueError('This preparation key already identifies a different selection.')
@@ -80,7 +80,7 @@ class Preparation:
             self._project(selection, progress.local_check)
             progress.stage('runtime')
             target = self._resident(model, progress) if model is not None else None
-            transfer = {'owner': 'setup-job', 'id': progress.row['id'], 'done': 0, 'total': 0}
+            transfer = {'owner': 'setup', 'id': progress.row['id'], 'done': 0, 'total': 0}
             if target is None:
                 progress.check()
                 # Installation is indivisible/shared; cancellation never undoes it.
@@ -102,7 +102,7 @@ class Preparation:
                 served = self.ui.start_serving(model, context=self._context(model), current=progress.local_check)
                 progress.check()
                 if type(served.context) is not int or served.context <= 0:
-                    raise setup_jobs.PreparationStopped('The current server context could not be verified.')
+                    raise setup_queue.PreparationStopped('The current server context could not be verified.')
                 target = {'model': str(path), 'artifact_digest': fingerprint,
                           'port': served.port, 'context': served.context}
             observed = setup_probe.observe(target, progress, control)
@@ -150,7 +150,7 @@ class Preparation:
     def _obtain(self, selection, progress):
         if selection['model_id'].startswith('installed:'):
             model, _ = selected_model(self.ui, selection['model_id'])
-            return model, {'owner': 'setup-job', 'id': progress.row['id'], 'done': 0, 'total': 0}
+            return model, {'owner': 'setup', 'id': progress.row['id'], 'done': 0, 'total': 0}
         pick = next(pick for pick in SUGGESTED if pick.file == selection['model_id'])
         if not selection['download']:
             raise ValueError('The selected model download was not authorized.')
@@ -187,7 +187,7 @@ class Preparation:
         model = self.ui.models.library_model(found[0]['path'])
         if model is None:
             raise ValueError('The selected model is no longer a complete current library selection.')
-        return replace(model, verified_reference=reference), {'owner': 'shared-download' if shared else 'setup-job',
+        return replace(model, verified_reference=reference), {'owner': 'shared-download' if shared else 'setup',
                        'id': shared.id if shared else progress.row['id'], 'done': last[1], 'total': last[2]}
 
     @staticmethod
@@ -203,10 +203,10 @@ class Preparation:
         self._check(binding, current)
         if not isinstance(ident, str) or re.fullmatch(r'[a-f0-9]{32}', ident) is None:
             raise ValueError('Invalid preparation identifier.')
-        row = setup_jobs.jobs(self.ui).get(ident)
+        row = setup_queue.jobs(self.ui).get(ident)
         self._check(binding, current)
         original = row.get('request', {}).get('binding', {}) if row else {}
-        if (row is None or row['kind'] != setup_jobs.PREPARATION
+        if (row is None or row['kind'] != setup_queue.PREPARATION
                 or any(original.get(key) != binding[key] for key in ('scope', 'device'))):
             raise KeyError(ident)
         self._check(binding, current)
@@ -229,13 +229,13 @@ class Preparation:
                                if type(serving.get(key)) is int and 0 < serving[key] <= (
                                    65535 if key == 'port' else 2**31 - 1)}
         transfer = result.get('transfer')
-        if (isinstance(transfer, dict) and transfer.get('owner') in ('setup-job', 'shared-download')
+        if (isinstance(transfer, dict) and transfer.get('owner') in ('setup', 'shared-download')
                 and isinstance(transfer.get('id'), str)
                 and re.fullmatch(r'(?:[a-f0-9]{32}|[0-9]{1,20}-[a-f0-9]{6})', transfer['id'])
                 and all(type(transfer.get(key)) is int and transfer[key] >= 0 for key in ('done', 'total'))):
             safe['transfer'] = {key: transfer[key] for key in ('owner', 'id', 'done', 'total')}
         safe.update(chat_ready=False, tools_ready=False, historical=True)
-        can_cancel = (row['request']['binding'] == binding and row['state'] in setup_jobs.ACTIVE
+        can_cancel = (row['request']['binding'] == binding and row['state'] in setup_queue.ACTIVE
                       and row['cancel_requested'] is False)
         return {**{key: copy.deepcopy(row[key]) for key in (
             'id', 'kind', 'state', 'stage', 'progress', 'cancel_requested', 'created', 'note', 'error')
@@ -252,7 +252,7 @@ class Preparation:
         row = self._row(ident, binding, current)
         if row['request']['binding'] != binding:
             raise PermissionError('Only the original current setup session may cancel preparation.')
-        row = setup_jobs.jobs(self.ui).cancel_preparation(ident, binding=binding, current=current)
+        row = setup_queue.jobs(self.ui).cancel_preparation(ident, binding=binding, current=current)
         with self._mutex:
             control = self._controls.get(ident)
         if control is not None:
@@ -291,7 +291,7 @@ class Preparation:
             public['result'].update(model=model['path'], chat_ready=True, historical=False,
                 tools_ready=all(probes.get(phase, {}).get('status') == 'accepted'
                                 and probes[phase].get('startup_id') == proof['startup_id']
-                                for phase in setup_jobs.PROBES))
+                                for phase in setup_queue.PROBES))
             return
 
 
@@ -409,7 +409,7 @@ def selected_model(ui, model_id):
 
 def service(ui):
     """One preparation owner per actual UI, without work during construction."""
-    with ui._setup_jobs_lock:
+    with ui._setup_queue_lock:
         if getattr(ui, '_setup_preparation', None) is None:
             ui._setup_preparation = Preparation(ui)
         return ui._setup_preparation

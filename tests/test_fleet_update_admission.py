@@ -6,7 +6,7 @@ import pytest
 
 from poolhouse.fleet import updates
 from poolhouse.fleet.daemon import DaemonRuntime
-from poolhouse.fleet.setup_jobs import Jobs
+from poolhouse.fleet.setup_queue import Jobs
 from poolhouse.hub import uploads
 from poolhouse.lock import only_one
 
