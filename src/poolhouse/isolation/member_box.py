@@ -7,7 +7,7 @@ it reads the system's libraries, the interpreter, Poolhouse's code and the folde
 the GPU, and has no network, no shared memory made outside it and no system service that answers for its caller. Where no box can be made
 the work is not run, and the member is told why (`unavailable`).
 
-The daemon's command hands this module to the daemon (`fleet.daemon.DaemonOptions.member_jobs`): the compute layer does not import the
+The daemon's command hands this module to the daemon (`fleet.daemon.DaemonOptions.member_box`): the compute layer does not import the
 isolation layer.
 """
 
@@ -80,7 +80,7 @@ def policy(member_home: Path, job_id: str, *, shared: Path | None = None, hidden
     out = member_home / OUT / job_id
     granted = [str(Path(os.path.realpath(shared.parent)) / shared.name)] if shared is not None and shared.is_dir() else []
     env = {**_environment(out, member_home, job_id, member_home), "PYTHONPATH": _package_root()}
-    return _box(f"member-job-{job_id}", read=(str(member_home), *_code(hidden), *granted), write=str(out),
+    return _box(f"member-box-{job_id}", read=(str(member_home), *_code(hidden), *granted), write=str(out),
                 programs=interpreter_programs(), env=env)
 
 

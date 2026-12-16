@@ -3,7 +3,7 @@
 A ``requester`` is the fingerprint of the member's compute certificate, or "" for the owner of this daemon, who sees everything. A member's files live in a
 folder of its own under the daemon's files root; it reads the outputs of the jobs it asked for and the ``shared`` folder, and nothing else.
 
-A member's jobs run in a box that writes only the ``out`` folder of its home (`isolation.member_jobs`). The daemon, which is not boxed,
+A member's jobs run in a box that writes only the ``out`` folder of its home (`isolation.member_box`). The daemon, which is not boxed,
 writes nothing there but a new job's own folders (`job_folder`). It makes those, and reads and writes a member's home (`open_mine`,
 `upload`), following no link: a job could otherwise point a name it made at a file of the owner between the daemon's check of a path and its
 use. A name is compared as the disk compares it, so ``Out`` and ``./out`` are the out folder too.

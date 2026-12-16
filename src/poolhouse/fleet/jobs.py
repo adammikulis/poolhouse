@@ -81,7 +81,7 @@ class Live:
     by = property(lambda self: self.job.requester, lambda self, value: self._amend(requester=value))
     """Who asked: the member device's fingerprint and, when it said so, the agent behind the request."""
     confined = property(lambda self: self.job.confined, lambda self, value: self._amend(confined=bool(value)))
-    """Whether it runs in the box another device's job runs in (`isolation.member_jobs`); such a job is never started without one."""
+    """Whether it runs in the box another device's job runs in (`isolation.member_box`); such a job is never started without one."""
     submitted_at = property(lambda self: runner.epoch(self.job.created), lambda self, value: self._amend(created=runner.stamp(value)))
 
     def _amend(self, **changes: Any) -> None:
@@ -248,7 +248,7 @@ class JobRunner:
         self._threads: list[threading.Thread] = []
         self._held_because = ""
         self._boxes: dict[str, Any] = {}
-        """The `isolation.member_jobs.Confined` start of each confined job not yet started; held in memory only, so a restart starts none."""
+        """The `isolation.member_box.Confined` start of each confined job not yet started; held in memory only, so a restart starts none."""
         self._records = Records(self.files_root / "jobs")
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(self._records.close)
@@ -411,7 +411,7 @@ class JobRunner:
                env: dict[str, str] | None = None, *, job_id: str | None = None, by: str = "",
                confine: Callable[[str], Any] | None = None) -> Live:
         """Queue ``argv`` to run in ``cwd``. ``by`` is who asked (`Live.by`). ``confine``, given the new job's id, makes the box it runs in
-        (`isolation.member_jobs.confine`): the job is then started with that box's command and environment alone, never without it."""
+        (`isolation.member_box.confine`): the job is then started with that box's command and environment alone, never without it."""
         argv = [str(a) for a in argv]
         if not argv:
             raise DaemonError("empty argv")
