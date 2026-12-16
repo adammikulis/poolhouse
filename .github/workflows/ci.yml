@@ -42,12 +42,12 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(github.event_name == 'schedule' && '["3.13", "3.14"]' || '["3.13"]') }}
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.python == '3.14' }}
     timeout-minutes: 30   # a stuck shard holds the run's concurrency group; the files are split so each ends well before this
     env:
-      SHARDS: "16"
+      SHARDS: "24"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,13 +168,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     # ladybug's macOS wheels are tagged macosx_15_0; on an older runner pip falls back to
     # the sdist and compiles the graph database from source.
     runs-on: macos-15
     timeout-minutes: 45
     env:
-      SHARDS: "16"
+      SHARDS: "24"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -270,11 +270,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     runs-on: macos-15
     timeout-minutes: 50
     env:
-      SHARDS: "16"
+      SHARDS: "24"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -122,13 +122,6 @@ def test_the_committed_durations_file_assigns_the_real_tree_once():
     assert sorted(placed) == ci_shards.collected_files(REPO)
 
 
-def test_no_shard_of_the_committed_times_is_longer_than_the_step_that_runs_it():
-    """The macOS shards measured about 10 percent over their summed times in run 48980940052; the step ends at 25 minutes."""
-    longest = max(sum(ci_shards.weights(group, ci_shards.load(REPO / ci_shards.DURATIONS)).values())
-                  for group in ci_shards.shard_files(REPO, 16))
-    assert longest * 1.15 < 25 * 60, f"a shard of {longest:.0f} s recorded time outlasts the 25-minute step"
-
-
 def test_a_file_marked_real_model_throughout_is_in_no_shard(tmp_path):
     root = tree(tmp_path, {"tests/test_a.py": 5, "tests/test_b.py": 5})
     (root / "tests/test_b.py").write_text("import pytest\npytestmark = [pytest.mark.slow, pytest.mark.real_model]\n\ndef test_x():\n    pass\n")
@@ -172,6 +165,16 @@ def test_each_shard_uploads_its_junit_file_however_the_tests_ended():
 
 SHARDED = ["shards", "macos", "agent-task-suite"]
 """The jobs that run the whole suite, each a job of every shard so that none outlasts its limit."""
+
+
+@pytest.mark.parametrize("job", SHARDED)
+def test_no_shard_of_the_committed_times_is_longer_than_the_step_that_runs_it(job):
+    """Run 49692424684 on macOS: the committed times were a Mac's, 16 shards of them ran 1.15 to 2.4 times that on a runner, and nine of the
+    16 ended at the 23-minute cap with files unrun. The times are now the runner's and each job splits them by its own shard count."""
+    count = int(workflows.CI["jobs"][job]["env"]["SHARDS"])
+    longest = max(sum(ci_shards.weights(group, ci_shards.load(REPO / ci_shards.DURATIONS)).values())
+                  for group in ci_shards.shard_files(REPO, count))
+    assert longest * 1.15 < 25 * 60, f"a shard of {longest:.0f} s recorded time outlasts the 25-minute step of {job}"
 
 
 @pytest.mark.parametrize("job", SHARDED)
