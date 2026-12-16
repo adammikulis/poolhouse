@@ -428,3 +428,8 @@ path = ["contracts/node/domain-evidence/*", "docs/earned-trust.md", "docs/board-
         "docs/redteam/coverage-map.toml", "docs/redteam/coverage.json"]
 names = ["task"]
 reason = "history pinned to the commit it was measured at: the evidence files name the source paths and operations of that commit, the earned-trust document cites 0.2dev, the redteam coverage map names the hand-matched source ids of that code, the replication note and the test-time table name the old module and test names they describe"
+
+[[retired_allow]]
+path = ["src/poolhouse/state_reset.py", "tests/test_state_reset.py"]
+names = ["card", "delegate"]
+reason = "the install-time reset removes the folders of the retired names (`cards`, `delegates`, `delegate-queue`) by name: the names are what it deletes, and nothing else reads them"
