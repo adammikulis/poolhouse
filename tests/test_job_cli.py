@@ -120,8 +120,8 @@ def test_status_lists_the_jobs_of_the_store(capsys):
 def test_a_job_that_is_not_there_is_refused_by_name(capsys):
     assert job("start", "job-0000000000") == 2
     assert "job-0000000000" in capsys.readouterr().err
-    with pytest.raises(SystemExit):
-        job("add")
+    assert job("add") == 2
+    assert "runs a command after" in capsys.readouterr().err
 
 
 def test_an_unattended_agent_and_what_it_starts_can_neither_add_nor_start_a_job(monkeypatch, capsys):
