@@ -6,17 +6,20 @@ import pytest
 from native_cargo import native_node_units, native_targets_built  # noqa: F401
 
 
+@pytest.mark.timeout(120, func_only=True)
 @pytest.mark.parametrize("target", ["contract"])
 def test_native_contract_vectors(target, native_targets_built):  # noqa: F811
     native_targets_built.run_targets((target,))
 
 
+@pytest.mark.timeout(120, func_only=True)
 @pytest.mark.parametrize("target", ["lib"])
 def test_private_contract_vectors_stay_inside_the_node_crate(target, native_targets_built):  # noqa: F811
     output = native_targets_built.start_built(target, ["contract_private_tests::"])
     assert "4 passed; 0 failed" in output, output
 
 
+@pytest.mark.timeout(120, func_only=True)
 @pytest.mark.parametrize("target", ["contract"])
 def test_rust_consumer_can_use_public_contract_but_not_private_data(target, native_targets_built, tmp_path):  # noqa: F811
     from pathlib import Path
@@ -51,6 +54,7 @@ def test_rust_consumer_can_use_public_contract_but_not_private_data(target, nati
     assert code != 0 and all(any(f"`{name}`" in message for message in refused) for name in private), errors
 
 
+@pytest.mark.timeout(120, func_only=True)
 @pytest.mark.parametrize("target", ["lib"])
 def test_reference_transcript_signature_math_has_no_issuer(target, native_targets_built):  # noqa: F811
     output = native_targets_built.start_built(target, ["contract_transcripts::tests::"])

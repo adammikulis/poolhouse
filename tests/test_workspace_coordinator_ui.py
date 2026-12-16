@@ -33,8 +33,8 @@ def test_mobile_shared_workspace_failure_never_falls_back_and_escapes_labels(tmp
             assert page.locator('#conversation-sidebar img').count() == 0
             expect(page.get_by_label('Workspace', exact=True)).to_have_value(project)
             assert requested and all(f'/ui/projects/{project}/board/' in url for url in requested)
-            expect(page.locator('chat-view poolhouse-board')).to_have_attribute('endpoint', f'/ui/projects/{project}/board')
-            assert page.locator('chat-view poolhouse-board[endpoint="/ui/board"]').count() == 0
+            # a workspace that cannot be connected mounts no board, and never the device-local one in its place
+            assert page.locator('chat-view poolhouse-board').count() == 0
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.screenshot(path=str(tmp_path / 'mobile-workspace-connection-error.png'))
             page.get_by_role('button', name='Channels and model chats').click()

@@ -234,7 +234,8 @@ class Jobs:
         """The job's status with a dead runner reported as failed."""
         status = self.read(job)
         if status.get("state") in LIVE and self.gone(job, status):
-            self.end(job, {"state": "failed", "detail": "the runner process is gone"})
+            # A stop asked of a runner that is gone is as good as confirmed: nobody is left to confirm it.
+            self.end(job, {"state": TERMINAL[-1] if status["state"] == LIVE[-1] else "failed", "detail": "the runner process is gone"})
             status = self.read(job)
         return status
 

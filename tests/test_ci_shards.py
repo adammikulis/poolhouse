@@ -11,6 +11,7 @@ import ci_shards
 import pytest
 import test_release_workflows as workflows
 import testhistory
+import testselectors
 
 REPO = Path(__file__).resolve().parents[1]
 CASE = '<testcase classname="{name}" name="test_x" time="{seconds}"></testcase>'
@@ -121,6 +122,19 @@ def test_the_committed_durations_file_assigns_the_real_tree_once():
     assert sorted(placed) == ci_shards.collected_files(REPO)
 
 
+def test_a_file_marked_real_model_throughout_is_in_no_shard(tmp_path):
+    root = tree(tmp_path, {"tests/test_a.py": 5, "tests/test_b.py": 5})
+    (root / "tests/test_b.py").write_text("import pytest\npytestmark = [pytest.mark.slow, pytest.mark.real_model]\n\ndef test_x():\n    pass\n")
+    assert [n for group in ci_shards.shard_files(root, 2) for n in group] == ["tests/test_a.py"]
+
+
+def test_no_shard_of_the_real_tree_holds_a_file_scripts_test_refuses_to_be_asked_for():
+    """The nightly run as an agent runs it passes a shard's files to ``scripts/test all``, which refuses a whole-file real_model one with exit 4."""
+    for group in ci_shards.shard_files(REPO, 16):
+        for name in group:
+            testselectors.refuse_unrequested(REPO / name, name, [])
+
+
 def shards_job() -> dict:
     return workflows.CI["jobs"]["shards"]
 
@@ -139,7 +153,7 @@ def test_the_workflow_runs_one_job_for_each_shard_the_script_is_asked_for():
 
 def test_the_shards_run_every_test_file_through_the_slow_tier_with_a_timeout_and_a_junit_file():
     command = next(line for line in run_of("tests").splitlines() if "-m pytest" in line).split()
-    assert {"--slow", "--timeout=120", "--junitxml=junit.xml"} <= set(command)
+    assert {"--slow", "--timeout=120", "--session-timeout=1380", "--junitxml=junit.xml"} <= set(command)
 
 
 def test_each_shard_uploads_its_junit_file_however_the_tests_ended():
@@ -149,12 +163,66 @@ def test_each_shard_uploads_its_junit_file_however_the_tests_ended():
     assert uploads[0]["with"]["name"] == "junit-${{ matrix.python }}-${{ matrix.shard }}"
 
 
-def test_the_macos_run_has_the_same_timeout_and_uploads_its_junit_file():
+SHARDED = ["shards", "macos", "agent-job-suite"]
+"""The jobs that run the whole suite, each a job of every shard so that none outlasts its limit."""
+
+
+@pytest.mark.parametrize("job", SHARDED)
+def test_no_shard_of_the_committed_times_is_longer_than_the_step_that_runs_it(job):
+    """Run 49692424684 on macOS: the committed times were a Mac's, 16 shards of them ran 1.15 to 2.4 times that on a runner, and nine of the
+    16 ended at the 23-minute cap with files unrun. The times are now the runner's and each job splits them by its own shard count."""
+    count = int(workflows.CI["jobs"][job]["env"]["SHARDS"])
+    longest = max(sum(ci_shards.weights(group, ci_shards.load(REPO / ci_shards.DURATIONS)).values())
+                  for group in ci_shards.shard_files(REPO, count))
+    assert longest * 1.15 < 25 * 60, f"a shard of {longest:.0f} s recorded time outlasts the 25-minute step of {job}"
+
+
+@pytest.mark.parametrize("job", SHARDED)
+def test_a_job_that_runs_the_whole_suite_is_one_job_for_each_shard_and_ends_each_step_before_its_job(job):
+    body = workflows.CI["jobs"][job]
+    count = int(body["env"]["SHARDS"])
+    assert body["strategy"]["matrix"]["shard"] == list(range(1, count + 1))
+    assert body["strategy"]["fail-fast"] is False
+    running = next(s for s in body["steps"] if "ci_shards.py list" in s.get("run", ""))
+    assert 'ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}' in running["run"]
+    assert running["timeout-minutes"] < body["timeout-minutes"], "a stuck run ends in its step, which names it, and not at the job's limit"
+
+
+@pytest.mark.parametrize("job", SHARDED[1:])
+def test_a_macos_step_uses_no_bash_4_builtin_since_the_runners_bash_is_3_2(job):
+    """Run 48979509570: `mapfile: command not found` ended 16 shards of each macOS job in seconds, before any test."""
+    scripts = [step.get("run", "") for step in workflows.CI["jobs"][job]["steps"]]
+    assert [script for script in scripts if re.search(r"\b(mapfile|readarray)\b|declare -A", script)] == []
+
+
+def test_the_macos_run_has_the_same_timeout_and_uploads_its_junit_file_of_each_shard():
     macos = workflows.CI["jobs"]["macos"]["steps"]
     command = next(s["run"] for s in macos if s.get("name") == "tests")
-    assert "--timeout=120" in command and "--junitxml=junit.xml" in command
-    assert any(s.get("if") == "always()" and str(s.get("uses", "")).startswith("actions/upload-artifact@")
-               for s in macos)
+    assert "--timeout=120" in command and "--session-timeout=1380" in command and "--junitxml=junit.xml" in command and "-v" in command.split()
+    uploads = [s for s in macos if s.get("if") == "always()" and str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+    assert [u["with"]["name"] for u in uploads] == ["junit-macos-${{ matrix.shard }}"]
+
+
+def test_the_macos_shards_restore_the_compiled_rust_targets_before_they_build_anything():
+    """Run 48980940052: each shard compiled its own native test targets cold (120 to 750 s in a fixture, and a hang to the step limit in shard 14).
+    The cache action saves only for a job that passed and no macOS shard had, so the shards restore it first and save it after the tests, pass or fail."""
+    def steps_of(job, action):
+        steps = workflows.CI["jobs"][job]["steps"]
+        found = [i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith(action)]
+        assert len(found) == 1, (job, action)
+        return steps, found[0]
+    steps, at = steps_of("macos", "actions/cache/restore@")
+    held = steps[at]["with"]
+    assert held["path"] == "~/.cache/test-cargo"
+    assert at < next(i for i, step in enumerate(steps) if step.get("name") == "build the node the tests start")
+    assert at < next(i for i, step in enumerate(steps) if step.get("name") == "tests")
+    kept_steps, kept_at = steps_of("macos", "actions/cache/save@")
+    kept = kept_steps[kept_at]
+    assert kept["with"]["path"] == held["path"] and kept_at > next(i for i, step in enumerate(steps) if step.get("name") == "tests")
+    assert kept["with"]["key"] == "${{ steps." + steps[at]["id"] + ".outputs.cache-primary-key }}", "it saves under the key it looked for"
+    assert str(kept["if"]).startswith("always()"), "after a failed test step too: the targets are what the next run lacks"
+    gate_steps, gate_at = steps_of("gate-node", "actions/cache@")
+    assert held["key"] == gate_steps[gate_at]["with"]["key"], "one set of inputs names the compiled targets of both jobs"
 
 
 def test_the_check_the_repository_requires_is_the_job_that_waits_for_every_shard():
@@ -213,3 +281,16 @@ def test_a_timeout_that_is_not_one_number_of_seconds_is_refused(arguments):
 def test_a_timeout_of_whole_seconds_is_accepted(arguments):
     marks = timeout_marks(f"@pytest.mark.timeout({arguments})\ndef test_x():\n    pass\n")
     assert len(marks) == 1 and names_seconds(marks[0])
+
+
+def test_a_test_that_builds_native_targets_counts_its_timeout_after_the_build():
+    """The module's fixture compiles the Rust test targets inside the test's setup, which a runner with a cold or foreign build cache takes
+    minutes over; the 120 s default would end the setup, and the build with it, in every test of the module."""
+    unmarked = []
+    for path in sorted((REPO / "tests").glob("test_*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            builds = isinstance(node, ast.FunctionDef) and any(argument.arg == "native_targets_built" for argument in node.args.args)
+            if builds and not any(ast.unparse(mark.func) == "pytest.mark.timeout" and any(word.arg == "func_only" for word in mark.keywords)
+                                  for mark in node.decorator_list if isinstance(mark, ast.Call)):
+                unmarked.append(f"{path.name}::{node.name}")
+    assert unmarked == []

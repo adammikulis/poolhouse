@@ -31,7 +31,8 @@ with_members = fleet_page.with_members
 VOCABULARIES = ("professional", "friendly")
 #: each screen and the element that shows it
 SCREENS = {"chat": "#chat", "pool": "#pool", "projects": "#projects", "settings": "#settings", "fit": "#fit"}
-RAW_ID = re.compile(r"\b(?:" + "|".join(sorted({k.split(".")[0] for k in CATALOGUE})) + r")\.[a-z0-9_.]*[a-z0-9]\b")
+#: a catalogue id shown raw; a release such as ``0.3.0-dev.1`` is not one
+RAW_ID = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted({k.split(".")[0] for k in CATALOGUE})) + r")\.[a-z0-9_.]*[a-z0-9]\b")
 
 
 def visit(open_page, served, vocab, route):
@@ -142,17 +143,19 @@ def test_the_content_security_policy_is_unchanged(with_members, browser):
     ctx.close()
 
 
+def test_a_release_label_is_not_read_as_a_raw_catalogue_id():
+    assert RAW_ID.findall("Poolhouse 0.3.0-dev.1") == []
+    assert RAW_ID.findall("shows nav.devices raw") == ["nav.devices"]
+
+
 @pytest.mark.parametrize("vocab", VOCABULARIES)
 def test_first_run_setup_loads_in_both_vocabularies_and_flips_live(daemon, open_page, vocab):
     page, errors = open_page(daemon, path=f"/ui/?vocab={vocab}")
     page.wait_for_selector("#first-run-card h1")
     assert vocab_of(page) == vocab
-    if vocab == "professional":
-        assert "Poolhouse setup · 1 of 9 · Device" in page.inner_text("#first-run")
-        assert page.inner_text("#first-run-card h1").split("\n")[0] == "Set up this machine"
-    else:
-        assert "1 of 9" in page.inner_text("#first-run")
-        assert page.inner_text("#first-run-card h1").split("\n")[0] == "Settle into your room"
+    # the setup page is the same three steps in both vocabularies: it draws no catalogue wording
+    assert "Step 1 of 3" in page.inner_text("#first-run")
+    assert page.inner_text("#first-run-card h1").split("\n")[0] == "Welcome to Poolhouse"
     assert RAW_ID.findall(page.inner_text("#first-run")) == []
     page.evaluate(f"() => window.fleetModel.setVocab('{'friendly' if vocab == 'professional' else 'professional'}')")
     assert RAW_ID.findall(page.inner_text("#first-run")) == []

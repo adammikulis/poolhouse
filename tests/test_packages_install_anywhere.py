@@ -47,7 +47,8 @@ allowed = {module for module, distributions in packages_distributions().items()
 """ + f"import poolhouse.{name}\n" + """
 outside = {module.split('.')[0] for module in sys.modules
            if not module.startswith('_') and module.split('.')[0] not in sys.stdlib_module_names}
-print(sorted(outside - allowed - {'poolhouse'}))
+# a site hook of the interpreter itself (conda's Python has a sitecustomize) is no dependency of the package
+print(sorted(outside - allowed - {'poolhouse', 'sitecustomize', 'usercustomize'}))
 """
     done = subprocess.run([sys.executable, "-c", program], cwd=REPO,
                           capture_output=True, text=True, check=False)

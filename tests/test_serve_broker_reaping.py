@@ -32,13 +32,23 @@ def defunct() -> list[int]:
     return [one.pid for one in psutil.Process().children() if one.status() == psutil.STATUS_ZOMBIE]
 
 
+def waitable(pid: int) -> bool:
+    """Whether ``pid`` has ended and a wait on it would return now. A process whose threads are still
+    exiting shows as defunct before that on Linux, where a wait on it still finds nothing; macOS has
+    no ``waitid`` and its defunct status is the wait's."""
+    if not hasattr(os, "waitid"):
+        return pid in defunct()
+    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+
 def killed_from_outside(pid: int) -> None:
     """SIGKILL ``pid`` from here, as a person's ``kill -9`` would, and wait until it is a corpse."""
     os.kill(pid, signal.SIGKILL)
     deadline = time.monotonic() + 10
-    while pid not in defunct():
+    while not waitable(pid):
         assert time.monotonic() < deadline, "the killed server never became a corpse"
         time.sleep(0.02)
+    assert pid in defunct()
 
 
 def test_a_server_killed_from_outside_is_waited_on_and_reported_with_its_exit_status(broker, models, holders):

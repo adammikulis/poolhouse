@@ -6,6 +6,7 @@ are PLUMBING scripts in place of a project's `scripts/test`."""
 from __future__ import annotations
 
 import json
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -77,6 +78,95 @@ def test_a_sandbox_applied_inside_a_fenced_run_works_and_keeps_every_refusal_of_
         "own": "done", "denied by the test": "refused", "outside": "refused", "key": "refused", "far": "refused", "near": "done",
         "near denied by the test": "refused"}, said
     assert not list(outside.iterdir())
+
+
+def test_a_profile_too_long_for_an_argument_is_applied_as_the_short_ones_are(tmp_path):
+    """The program hands the system's `sandbox-exec` a profile longer than an argument takes as a file; macOS reads `/dev/fd/N` of a file
+    with no name by its (gone) name and refuses it (`/dev/fd/profile.xxxx: No such file`), which ended every box proof in a fenced run."""
+    long = ALL + "".join(f'(allow file-read* (literal "/poolhouse-long-profile-{each:05d}"))' for each in range(7000))
+    assert len(long) > 200 << 10
+    mine = tried("open(os.environ['TMPDIR'] + '/mine', 'w').write('x')").replace("try:", "import os\ntry:")
+    said = inside(tmp_path, [("long", long, mine), ("long and a rule", long + '(deny file-write* (subpath "/private/tmp"))', mine)])
+    assert said == {"long": [0, "done"], "long and a rule": [0, "refused"]}, said
+
+
+def test_a_loopback_port_a_profile_refuses_is_refused_though_the_fences_own_network_rule_follows_it(tmp_path):
+    """The fence's rule on the network that refuses what is beyond this machine undoes every earlier refusal of a port (checked on macOS 26.6),
+    so the box proof's refusal of the model server's port ended at P07 in a fenced run: the profile's refusals are written again after it."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        reach = "import socket\n" + tried(f"socket.create_connection(('127.0.0.1', {port}), 2)")
+        said = inside(tmp_path, [("open", ALL, reach), ("refused", ALL + f'(deny network-outbound (remote ip "localhost:{port}"))', reach),
+                                 ("refused by tcp", ALL + f'(deny network-outbound (remote tcp "localhost:{port}"))', reach)])
+    assert said == {"open": [0, "done"], "refused": [0, "refused"], "refused by tcp": [0, "refused"]}, said
+
+
+SOCKETS = '''#!/usr/bin/env python3
+# PLUMBING: a project's test runner, which listens on a unix socket in a folder of its own and says what a profile applied inside the fence lets
+# a command do with it
+import json, os, socket, subprocess, sys, tempfile
+program, tag = os.environ["POOLHOUSE_NESTED_SANDBOX"], os.environ["POOLHOUSE_TEST_TMP_TAG"]
+folder = os.path.realpath(tempfile.mkdtemp(prefix="pp-" + tag, dir="/private/tmp"))
+path, other = folder + "/s", folder + "/other"
+servers = []
+for each in (path, other):
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(each)
+    server.listen(4)
+    servers.append(server)
+tree = '(deny network-outbound (remote unix-socket (subpath "/private/tmp")))'
+code = ("import socket\\ntry:\\n    socket.socket(socket.AF_UNIX).connect(%r)\\n    print('done')\\n"
+        "except PermissionError:\\n    print('refused')")
+profiles = {"open": "(version 1)(allow default)", "tree refused": "(version 1)(allow default)" + tree,
+            "one granted": "(version 1)(allow default)" + tree + '(allow network-outbound (remote unix-socket (literal "%s")))' % path}
+out = {}
+for name, profile in profiles.items():
+    for label, target in (("granted", path), ("other", other)):
+        done = subprocess.run([program, "-p", profile, sys.executable, "-c", code % target], capture_output=True, text=True, timeout=60)
+        out[name + ": " + label] = [done.returncode, (done.stdout.strip() or done.stderr.strip())[-200:]]
+print(json.dumps(out))
+'''
+
+
+def test_a_socket_a_profile_allows_after_refusing_its_folder_is_reached_and_the_others_in_it_are_not(tmp_path):
+    """The profile's own refusals of the network are written again after the fence's rules (the one above), which must not put a refusal of a
+    folder's unix sockets after the allowance of one socket in it that the profile wrote later: a box's session bridge lives in the shared
+    temporary folder the box is refused as a whole, and every proof of a box in a fenced run ended at P21."""
+    said = inside(tmp_path, [], SOCKETS)
+    assert said == {"open: granted": [0, "done"], "open: other": [0, "done"], "tree refused: granted": [0, "refused"],
+                    "tree refused: other": [0, "refused"], "one granted: granted": [0, "done"], "one granted: other": [0, "refused"]}, said
+
+
+LISTENING = '''#!/usr/bin/env python3
+# PLUMBING: a project's test runner, which hands a command a socket it bound (as a launch hands a box one of its window's ports) and says
+# whether the command may listen on it under a profile that refuses every inbound connection but those of the one port
+import json, os, socket, subprocess, sys
+program = os.environ["POOLHOUSE_NESTED_SANDBOX"]
+made = []
+for _ in range(2):
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    made.append(sock)
+granted, other = (each.getsockname()[1] for each in made)
+profile = ('(version 1)(allow default)(deny network-inbound (local ip "*:*"))(allow network-inbound (local tcp "localhost:%d"))'
+           '(deny network-bind (local ip "*:*"))' % granted)
+code = ("import socket, sys\\ntry:\\n    socket.socket(fileno=int(sys.argv[1])).listen(4)\\n    print('done')\\n"
+        "except PermissionError:\\n    print('refused')")
+out = {}
+for label, sock in (("granted", made[0]), ("other", made[1])):
+    done = subprocess.run([program, "-p", profile, sys.executable, "-c", code, str(sock.fileno())], pass_fds=[sock.fileno()],
+                          capture_output=True, text=True, timeout=60)
+    out[label] = [done.returncode, (done.stdout.strip() or done.stderr.strip())[-200:]]
+print(json.dumps(out))
+'''
+
+
+def test_a_port_a_profile_allows_inbound_after_refusing_every_one_may_be_listened_on_and_the_others_may_not(tmp_path):
+    """A box listens on a socket the launch handed it, on a port of the window its profile allows after refusing every inbound connection; the
+    refusal written again after the fence must not outlast that allowance."""
+    assert inside(tmp_path, [], LISTENING) == {"granted": [0, "done"], "other": [0, "refused"]}
 
 
 def test_a_rule_on_one_operation_does_not_outlive_the_fences_refusal_of_its_family(tmp_path, machine):

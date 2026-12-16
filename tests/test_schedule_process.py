@@ -20,7 +20,7 @@ from poolhouse import caller, procscan, runtime, schedule_record as record
 from poolhouse.schedule import cli, spawn, who
 
 REPO = Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.unsandboxed]
 ASK = "from poolhouse.schedule import who; print(who.refused_here() or 'free')"
 
 

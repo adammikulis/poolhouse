@@ -22,11 +22,11 @@ from pathlib import Path
 
 from poolhouse import home as state_home
 from poolhouse.fleet.member_view import OUT, job_folder
-from poolhouse.isolation.profile import interpreter_programs, interpreter_reads
+from poolhouse.isolation.profile import interpreter_reads
 from poolhouse.log import warn
 from poolhouse.sandbox import Net, Policy, SandboxUnavailable, backend, process_tree
 from poolhouse.sandbox.hold import Hold
-from poolhouse.sandbox.policies import SYSTEM_EXEC
+from poolhouse.sandbox.policies import SYSTEM_EXEC, interpreter_programs
 from poolhouse.sandbox.policy import Limits
 
 __all__ = ["Confined", "confine", "confine_work", "policy", "unavailable", "work_policy"]

@@ -157,6 +157,21 @@ def owned(state: Path, run: dict, role: str) -> psutil.Process | None:
     return proc if fits else None
 
 
+def holder(state: Path) -> psutil.Process | None:
+    """The live process that answers for ``state`` and runs ``<program> run --state DIR``, whatever the run record says.
+
+    A later start that the node's lock refused overwrites the record with its own dead pids, and a supervisor that died leaves its node
+    running; the node still holds the state, answers, and is the one thing that must end before another can take its place."""
+    said = node_health(state)
+    pid = said.get("pid") if said else None
+    if type(pid) is not int:
+        return None
+    try:
+        return owned(state, {"pid": pid, "started_at": psutil.Process(pid).create_time()}, "pid")
+    except (psutil.Error, OSError, SystemError):
+        return None
+
+
 def _runs(proc: psutil.Process, argv: list[str], words: tuple[str, ...], state: Path, *, at: int | None = None) -> bool:
     """Whether ``argv`` holds ``words``, ``--state`` and a path to ``state``, at index ``at`` or anywhere."""
     n = len(words)

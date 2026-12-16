@@ -79,7 +79,7 @@ struct SessionTests {
         xpc_dictionary_set_string(challenge, "kind", "challenge")
         xpc_dictionary_set_string(challenge, "authority_id", id)
         let cardBytes = try JSONSerialization.data(withJSONObject: fields)
-        cardBytes.withUnsafeBytes { xpc_dictionary_set_data(challenge, "card", $0.baseAddress, $0.count) }
+        cardBytes.withUnsafeBytes { xpc_dictionary_set_data(challenge, "card", $0.baseAddress!, $0.count) }
         let decodedChallenge = try ChallengeFields.decode(challenge, authorityID: id, requestID: id, now: 100)
         precondition(decodedChallenge == card)
         refused { _ = try ChallengeFields.decode(challenge, authorityID: String(repeating: "8", count: 64), requestID: id, now: 100) }

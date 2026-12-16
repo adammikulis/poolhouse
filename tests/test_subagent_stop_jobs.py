@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from jobs_owner_kit import OWNER
 
 from poolhouse.board import session as board_session
 from poolhouse.workspace import testruns
@@ -18,7 +19,6 @@ from poolhouse.workspace import testruns
 pytest_plugins = ["node_kit"]
 ROOT = Path(__file__).resolve().parents[1]
 GIT = ["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid"]
-SLEEPER = "import time\ntime.sleep(120)\n"
 AGENT = "abcdef12345"
 
 
@@ -64,9 +64,12 @@ path.write_text(json.dumps(calls))
         monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(tmp_path / "hookstate"))
         sys.path.insert(0, str(ROOT / "scripts"))
         import testkind
-        self.table = testkind.Jobs(testruns.scope(self.primary))
+        store = tmp_path / "jobs"
+        monkeypatch.setenv("JOBS_HOME", str(store))
+        monkeypatch.setenv("POOLHOUSE_JOBS_HOME", str(store))
+        self.table = testkind.Jobs(testruns.scope(self.primary), store)
         self.runner = tmp_path / "runner.py"
-        self.runner.write_text(SLEEPER)
+        self.runner.write_text(OWNER)
         node.member(AGENT, model="claude-haiku-4-5")
         self.name = board_session.find("claude-code", AGENT, client=node.client)
 

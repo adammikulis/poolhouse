@@ -273,7 +273,7 @@ def _note_probe(path: object, dir_fd: object) -> None:
 def _cannot_alias(result: os.stat_result, raw: str) -> bool:
     """True when no checkout file can be read through the descriptor.
 
-    A pipe, socket or device is never a file. A directory or a regular file with a single link whose canonical
+    A pipe, socket or device is never a file. A directory or a regular file with at most one link (none: it was unlinked, as a library's temporary file is) whose canonical
     path lies outside the checkout is not a checkout file, and a hard link to one would have a second link.
     """
     mode = result.st_mode
@@ -281,7 +281,7 @@ def _cannot_alias(result: os.stat_result, raw: str) -> bool:
         return True
     if not raw or not Path(raw).is_absolute() or _under(Path(os.path.realpath(raw)), ROOT):
         return False
-    return stat.S_ISDIR(mode) or result.st_nlink == 1
+    return stat.S_ISDIR(mode) or result.st_nlink <= 1   # no other name (none left, once it is unlinked) is a name under the checkout
 
 
 def _note_descriptor(descriptor: int, result: os.stat_result, original, infrastructure: bool = False) -> None:

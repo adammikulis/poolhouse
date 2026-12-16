@@ -8,11 +8,12 @@ import time
 from pathlib import Path
 
 import pytest
+from launch_support import board_requests_over, short_board_waits
 
 from poolhouse import node_launch
 from poolhouse.board import person
 from poolhouse.ui import assets_dir
-from poolhouse.workspace import boardroute
+from poolhouse.workspace import board_page, boardroute
 
 pytest_plugins = ["node_kit"]
 
@@ -35,10 +36,12 @@ class Port(int):
 def served(team):
     server = boardroute.serve(lambda: person.session(Path.cwd(), team.client))
     server.start()
+    short_board_waits()
     port = Port(server.port)
     port.session = server.session
     yield port
     server.stop()
+    board_requests_over()
 
 
 def test_the_page_is_served_with_a_policy_that_forbids_eval_and_other_origins(team, served):
@@ -201,8 +204,12 @@ def test_a_subagent_is_listed_with_its_parent_and_its_message_keeps_its_exact_na
     team.session(child).post("#general", "note", "child message", subject="Readable child")
     page = browser.new_context(bypass_csp=True).new_page()
     page.goto(f'http://127.0.0.1:{served}/?session={served.session}')
-    page.get_by_role('button', name=team.alice.name, exact=True).wait_for()
-    page.get_by_role('button', name=child.name, exact=True).wait_for()
+    # an agent is shown as its model, harness and name (agent_display.label); its id is the button's title and its parent is on the route
+    listed = page.locator('poolhouse-board nav button[title$=" · unknown"]')
+    page.locator(f'poolhouse-board nav button[title^="{team.alice.name} "]').wait_for()
+    page.locator(f'poolhouse-board nav button[title^="{child.name} "]').wait_for()
+    assert listed.filter(has_text=f"({child.name})").count() == 1
+    assert [each["parent"] for each in board_page.agents(team.me)["agents"] if each["id"] == child.name] == [team.alice.name]
     page.get_by_role('combobox', name='Message an agent').select_option(child.name)
     page.get_by_role('button', name='Open', exact=True).click()
     page.wait_for_function("name => document.querySelector('poolhouse-board').view.b === name", arg=child.name)
@@ -210,6 +217,6 @@ def test_a_subagent_is_listed_with_its_parent_and_its_message_keeps_its_exact_na
     page.get_by_role('button', name='Readable child', exact=False).click()
     author = page.locator('poolhouse-board .who')
     author.wait_for()
-    assert author.inner_text().startswith(child.name)
+    assert child.name in author.inner_text()
     assert author.get_attribute('title') == child.name
     page.close()

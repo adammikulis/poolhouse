@@ -15,7 +15,7 @@ from poolhouse.sandbox.run import fair_share
 if os.name == "nt":
     import win32api
 
-__all__ = ["SYSTEM_EXEC", "bash", "local_net", "mcp_server", "model_server", "runtime_reads", "scratch",
+__all__ = ["SYSTEM_EXEC", "bash", "interpreter_programs", "local_net", "mcp_server", "model_server", "runtime_reads", "scratch",
            "system_env"]
 
 SYSTEM_EXEC = ((os.path.realpath(win32api.GetSystemDirectory()),) if os.name == "nt" else
@@ -42,6 +42,13 @@ def runtime_reads() -> tuple[str, ...]:
     if Path("/opt/homebrew").is_dir():
         found.add("/opt/homebrew")
     return tuple(sorted(found))
+
+
+def interpreter_programs() -> tuple[str, ...]:
+    """The programs that start this interpreter: its own, and for a macOS framework build (python.org's,
+    Apple's, Homebrew's) the app binary of that framework, which its `python` hands on to."""
+    app = Path(os.path.realpath(Path(sys.base_prefix, "Resources", "Python.app", "Contents", "MacOS", "Python")))
+    return (os.path.realpath(sys.executable), *((str(app),) if app.is_file() else ()))
 
 
 @contextmanager

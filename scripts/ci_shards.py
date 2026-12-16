@@ -24,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import testhistory
+import testselectors
 
 ROOT = Path(__file__).resolve().parents[1]
 DURATIONS = "tests/ci-durations.json"
@@ -32,8 +33,13 @@ CASE = re.compile(r'<testcase\b[^>]*?\bclassname="([^"]*)"[^>]*?\btime="([^"]+)"
 
 
 def collected_files(root: Path = ROOT) -> list[str]:
-    """Every test file pytest collects from ``tests/``, sorted, as repository-relative paths."""
-    return sorted(p.relative_to(root).as_posix() for p in (root / "tests").rglob("test_*.py"))
+    """Every test file the shards run, from ``tests/``, sorted, as repository-relative paths.
+
+    A file whose every test is marked ``real_model`` is in no shard: a shard runs without ``--real-model``, so it would deselect all of it,
+    and ``scripts/test`` refuses to be asked for such a file. The ``real-model`` job of ``ci.yml`` names the ones that run on a runner.
+    """
+    return sorted(p.relative_to(root).as_posix() for p in (root / "tests").rglob("test_*.py")
+                  if not testselectors.marks_every_test_real_model(p))
 
 
 def load(path: Path) -> dict[str, float]:

@@ -172,7 +172,10 @@ def test_descriptor_validation_error_closes_the_opened_lock(tmp_path, monkeypatc
         opened.append(descriptor)
         return descriptor
 
-    def refused(_descriptor):
+    def refused(descriptor):
+        # `sandbox_kit.os` is the os module: only the lock's own descriptor is refused, the capture of pytest asks fstat of its own files too
+        if descriptor not in opened:
+            return original_stat(descriptor)
         raise OSError("Descriptor validation unavailable")
 
     monkeypatch.setattr(sandbox_kit.os, "open", recorded)

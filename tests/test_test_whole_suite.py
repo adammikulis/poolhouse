@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from jobs_owner_kit import OWNER
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
@@ -18,7 +19,6 @@ import testkind  # noqa: E402
 
 LINE = "the whole suite runs on a schedule and on pull requests; name the test files your change affects"
 MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")
-RUNNER = "import time\ntime.sleep(60)\n"
 GIT = ["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid"]
 
 
@@ -99,7 +99,8 @@ def table(tmp_path, scratch, monkeypatch):
     for name in MARKERS:
         monkeypatch.delenv(name, raising=False)
     script = tmp_path / "runner.py"
-    script.write_text(RUNNER)
+    script.write_text(OWNER)
+    monkeypatch.setenv("JOBS_HOME", str(tmp_path / "store"))
     return testkind.Jobs("project", tmp_path / "store"), script, scratch
 
 

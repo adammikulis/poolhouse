@@ -23,7 +23,31 @@ def import_page(served, studio_browser):  # noqa: F811
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{app.port}/ui/#studio')
         page.get_by_role('button', name='Import n8n / Paste JSON', exact=True).wait_for()
+        expect(page.locator('#studio-live')).to_be_enabled(timeout=30000)
         yield app, cookie, page, errors
+
+
+def test_import_waits_for_the_initial_workflow_load(served, studio_browser):  # noqa: F811
+    """A preview approved before the first load would be voided when the load replaces the canvas."""
+    app, cookie, _ = served
+    with studio_browser() as page:
+        page.context.add_cookies([{'name': 'poolhouse_ui', 'value': cookie.split('=', 1)[1],
+                                  'url': f'http://127.0.0.1:{app.port}'}])
+        held = []
+        page.route('**/studio/workflows', lambda route: held.append(route))
+        page.goto(f'http://127.0.0.1:{app.port}/ui/#studio')
+        button = page.get_by_role('button', name='Import n8n / Paste JSON', exact=True)
+        button.wait_for()
+        button.click()
+        expect(page.get_by_text('Studio is still loading', exact=False)).to_be_visible()
+        expect(page.get_by_role('dialog', name='Import n8n workflow', exact=True)).to_have_count(0)
+        page.wait_for_function('() => true')
+        for route in held:
+            route.continue_()
+        page.unroute('**/studio/workflows')
+        expect(page.locator('#studio-live')).to_be_enabled(timeout=30000)
+        button.click()
+        expect(page.get_by_role('dialog', name='Import n8n workflow', exact=True)).to_be_visible()
 
 
 def open_import(page, value):
@@ -99,6 +123,7 @@ def test_delayed_preview_success_and_error_cannot_mutate_another_workflow(import
         page.evaluate("history.replaceState(null, '', '#studio')")
         page.evaluate("fleetModel.go('studio')")
         page.get_by_role('button', name='Import n8n / Paste JSON', exact=True).wait_for()
+        expect(page.locator('#studio-live')).to_be_enabled(timeout=30000)
         held.clear()
         dialog = open_import(page, workflow())
         dialog.get_by_role('button', name='Preview translation', exact=True).click()
