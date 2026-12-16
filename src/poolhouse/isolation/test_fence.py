@@ -199,6 +199,11 @@ def environment(fence: Fence, copy: Path, marker: str) -> dict[str, str]:
                 "MAC_CHROMIUM_TMPDIR": str(fence.temp),   # else a Chromium browser makes its socket folder in the account's temporary folder
                 "xcrun_nocache": "1",   # Apple's compiler shims keep a cache in the account's temporary folder, which a run does not write
                 "GIT_CONFIG_NOSYSTEM": "1"})   # a package manager's git reads its system settings in a folder no run reads, and ends there
+    if "DEVELOPER_DIR" not in out and (Path(toolchain.COMMAND_LINE_TOOLS) / "usr/bin/clang").is_file():
+        # Apple's shims (`cc`, `clang`, `ld`, `xcrun`) ask the developer tools' selector at every call, and where it cannot write its cache (a
+        # run does not write the account's temporary folder) each ask takes two to three seconds: a Rust build runs them hundreds of times.
+        # Asked for the command line tools' folder, they run its programs at once (0.01 to 0.15 s, checked on 26.6)
+        out["DEVELOPER_DIR"] = toolchain.COMMAND_LINE_TOOLS
     if program := fence.program(marker):
         out[test_nest.ENV] = str(program)
     return out

@@ -25,7 +25,13 @@ use tempfile::TempDir;
 /// A scratch directory whose path is short enough for a Unix socket inside it.
 pub fn short_dir() -> TempDir {
     #[cfg(unix)]
-    return tempfile::Builder::new().prefix("pn").tempdir_in("/tmp").unwrap();
+    {
+        // /tmp keeps the path short; a fenced test run writes there only names that carry its own tag, so a run whose own temporary folder is
+        // short enough for a socket too (the fence's is) makes the directory there
+        let own = std::env::temp_dir();
+        let base = if own.as_os_str().len() <= 60 { own } else { std::path::PathBuf::from("/tmp") };
+        return tempfile::Builder::new().prefix("pn").tempdir_in(base).unwrap();
+    }
     #[cfg(windows)]
     return tempfile::Builder::new().prefix("pn").tempdir().unwrap();
 }

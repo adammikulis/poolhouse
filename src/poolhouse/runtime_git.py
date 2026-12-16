@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -15,6 +16,10 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 # Seconds a build waits for another cutover to leave the boundary, and the most any caller may ask for.
 BOUNDARY_WAIT_S = 5.0
 BOUNDARY_WAIT_MAX_S = 10.0
+
+
+APPLE_GIT = Path("/Library/Developer/CommandLineTools/usr/bin/git")
+"""Apple's own git, which the `/usr/bin/git` shim hands every call to."""
 
 
 class DeployError(RuntimeError):
@@ -38,9 +43,16 @@ def object_view(checkout: Path, directory: Path, *, branch: str = "runtime-sourc
     (directory / ".git/objects/info/alternates").write_bytes(str(objects).encode() + b"\n")
 
 
+def program() -> str:
+    """The git a call runs: Apple's own where the machine has it, not the `/usr/bin/git` shim. The shim asks the developer tools' selector for
+    every call, and where that selector may not write its cache (a fenced test run) each ask takes over a second, which a supervisor's
+    admission of a runtime repeats until the cutover it waits on is long past."""
+    return str(APPLE_GIT) if sys.platform == "darwin" and APPLE_GIT.is_file() else "git"
+
+
 def git(checkout: Path, *words: str, check: bool = True) -> str:
     """Run git in a checkout and return stdout."""
-    done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(checkout), *words], capture_output=True, text=True, timeout=60, env=environment())
+    done = subprocess.run([program(), "-c", "core.fsmonitor=false", "-C", str(checkout), *words], capture_output=True, text=True, timeout=60, env=environment())
     if check and done.returncode:
         raise DeployError(f"git {words[0]} failed: {(done.stderr or done.stdout).strip()[:300]}")
     return done.stdout.strip() if done.returncode == 0 else ""
