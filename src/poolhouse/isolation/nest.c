@@ -381,12 +381,13 @@ static int names_a_unix_socket(const struct node *node) {
 
 /* The fence's one rule on the network that only refuses what is beyond this machine ends every refusal of a port before it, whatever the
    profile asked (checked on 26.6): a refusal the profile names is written again after the fence, which only refuses more.
-   A refusal of unix sockets is left where the profile wrote it: the fence's rule does not end it, and a profile that refuses a folder's sockets
-   and then allows one of them (a box's session bridge in the shared temporary folder) must keep the allowance it wrote after. */
+   A refusal of unix sockets, or of anything but the outbound connections that rule is on, is left where the profile wrote it: the fence's rule
+   does not end it, and a profile that refuses a folder's sockets or every inbound connection and then allows one (a box's session bridge in the
+   shared temporary folder; a port of its window handed to it) must keep the allowance it wrote after. */
 static void remember_network_refusal(const struct node *form) {
     if (!is(form->first, "deny") || refusals >= MOST_NAMED || names_a_unix_socket(form->first)) return;
     for (const struct node *each = form->first->next; each; each = each->next)
-        if (each->kind == SYMBOL && begins(each, "network")) {
+        if (is(each, "network-outbound")) {
             refusing[refusals++] = form;
             return;
         }
