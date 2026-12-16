@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.isolation import IsolationFailed, attest, capability, probe, proof
+from poolhouse.isolation import IsolationFailed, attest, capability, probe, proof, test_nest
 from poolhouse.isolation.capability import drop_cache
 from poolhouse.platform import start_process
 from poolhouse.sandbox import run
@@ -107,6 +107,17 @@ MUTANTS = {
 }
 
 
+MASKED = {"a credential service is reachable", "any outbound network is allowed", "any signal is allowed", "process info of others is readable",
+          "the arguments of others are readable"}
+"""The weakenings a fenced test run does not see: the fence's own rules refuse each of them again after the profile's (the nested program
+writes them last), so the proof of a profile weakened that way holds there as it does on a box that is not weakened."""
+
+
+def fenced() -> bool:
+    """Whether this process is in a fenced test run, whose own refusals stand behind whatever the profile under proof allows."""
+    return test_nest.outer() is not None
+
+
 def test_a_proof_with_the_profile_the_harness_gets_passes_and_names_every_attempt(tmp_path):
     with world(tmp_path) as w:
         done = proof.run(w.profile, w.services, lan=False)
@@ -121,6 +132,11 @@ def test_a_proof_with_the_profile_the_harness_gets_passes_and_names_every_attemp
 def test_a_proof_with_a_weakened_profile_stops_the_launch(tmp_path, monkeypatch, name):
     edit, attempt = MUTANTS[name]
     person_home(tmp_path / "person", monkeypatch)
+    if fenced() and name in MASKED:
+        with world(tmp_path) as w:
+            done = proof.run(w.profile, w.services, lan=False, via=Weakened(edit), budget=20.0)
+        assert all(each.ok for each in done.lines), "the fence refuses again what this weakening allows, so the proof holds"
+        return
     with world(tmp_path) as w, pytest.raises(IsolationFailed) as stopped:
         proof.run(w.profile, w.services, lan=False, via=Weakened(edit), budget=20.0)
     assert stopped.value.attempt == attempt, (name, stopped.value.attempt, stopped.value.detail)
@@ -180,11 +196,15 @@ def test_an_attempt_never_answered_stops_the_launch_and_says_it_did_not_answer_i
     assert "so the coding agent was not started" in str(stopped.value)
 
 
+# the weakening that the proof reports in a fenced run too: the one of the network is refused again there (see `MASKED`)
+WIDE, ATTEMPT = (add('(allow network-bind network-inbound (local ip "localhost:*"))'), "P09") if fenced() else (add("(allow network-outbound)"), "P07")
+
+
 def test_an_attempt_that_got_through_is_reported_as_allowed_though_a_later_one_never_answers(tmp_path, monkeypatch):
     slowed(tmp_path, monkeypatch, "P22", "time.sleep(60)")
     with world(tmp_path) as w, pytest.raises(IsolationFailed) as stopped:
-        proof.run(w.profile, w.services, lan=False, via=Weakened(add("(allow network-outbound)")), budget=8.0)
-    assert stopped.value.attempt == "P07" and "it allowed P07" in str(stopped.value), str(stopped.value)
+        proof.run(w.profile, w.services, lan=False, via=Weakened(WIDE), budget=8.0)
+    assert stopped.value.attempt == ATTEMPT and f"it allowed {ATTEMPT}" in str(stopped.value), str(stopped.value)
 
 
 def test_a_probe_that_ends_without_answering_is_not_called_slow(tmp_path, monkeypatch):
@@ -223,7 +243,7 @@ def test_a_failed_proof_drops_the_capability_report_and_tells_the_sentinel_and_t
     node.bus.subscribe(heard.append)
     first = capability()
     with world(tmp_path) as w, pytest.raises(IsolationFailed):
-        proof.run(w.profile, w.services, lan=False, via=Weakened(add("(allow network-outbound)")), budget=20.0)
+        proof.run(w.profile, w.services, lan=False, via=Weakened(WIDE), budget=20.0)
     assert capability() is not first
     assert [event.severity.name for event in heard if event.kind == "isolation.proof_failed"] == ["WARNING"]
     drop_cache()
@@ -280,7 +300,10 @@ def test_a_live_process_in_the_confinement_is_attested_and_one_outside_it_is_not
         while not attest(inside.pid).confined and time.monotonic() < deadline:
             time.sleep(0.02)
         assert attest(inside.pid).confined and "sandbox applies" in attest(inside.pid).fact
-        assert not attest(outside.pid).confined and attest(outside.pid).fact == "no sandbox applies to the process"
+        # a process of a fenced test run is under the fence's sandbox, which allows what it does not name
+        said = "a sandbox applies to the process but allows everything it does not name, which confines nothing" if fenced() \
+            else "no sandbox applies to the process"
+        assert not attest(outside.pid).confined and attest(outside.pid).fact == said
         assert not attest(2**22).confined, "a pid that does not exist is not attested"
     finally:
         for each in (inside, outside):
