@@ -432,7 +432,7 @@ def test_a_body_is_read_within_a_line_and_a_time_budget_and_the_rest_is_counted_
     from poolhouse.sentinel import member_work
 
     lines = "\n".join(['K = "~/.ssh/id_rsa"'] * (member_work.MOST_LINES + 10))
-    found, complete = member_work.scan(lines)
+    found, complete = member_work.scan(lines, seconds=3600.0)   # the line cap ends this read: a slow machine would end the default time budget first
     assert not complete and len(found) == member_work.MOST_LINES
     found, complete = member_work.scan('K = "~/.ssh/id_rsa"\n' * 5, seconds=0.0)
     assert not complete and found == []
