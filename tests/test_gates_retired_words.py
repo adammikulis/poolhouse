@@ -1,6 +1,7 @@
-"""The retired words of the one-job rename: refused by the vocabulary check, and every one named in the glossary.
+"""The retired words of the one-job rename: counted until their step lands, refused after, and every one named in the glossary.
 
-A planted use of each retired word turns `glossary-words` red and a use in an allowlisted place does not.
+A planted use of each retired word turns the gate red, a use in an allowlisted place does not, and a rule marked `landed` moves
+from the budgeted count to the hard vocabulary check.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
-from gates import glossary_words  # noqa: E402
+from gates import glossary_words, retired_words  # noqa: E402
 
 FILES = ("glossary-rules.toml", "glossary-allowlist.toml")
 RULES = tomllib.loads((REPO / "contracts" / FILES[0]).read_text(encoding="utf-8"))["retired"]
@@ -52,7 +53,10 @@ def plant(root: Path, where: str, text: str) -> None:
 
 
 def found(root: Path) -> list[str]:
-    return [f.detail for f in glossary_words.find(root)]
+    return [f.detail for f in retired_words.find(root)]
+
+
+LANDED = {r["name"] for r in RULES if r.get("landed")}
 
 
 def test_every_retired_word_has_a_planted_case() -> None:
@@ -61,10 +65,10 @@ def test_every_retired_word_has_a_planted_case() -> None:
 
 @pytest.mark.parametrize("name", sorted(PLANTED))
 def test_a_planted_use_of_a_retired_word_is_counted(tmp_path: Path, name: str) -> None:
-    """Refused by `glossary-words`."""
+    """Counted by `retired-words` until its step lands, and failed by `glossary-words` once it has."""
     root = tree(tmp_path)
     plant(root, "src/poolhouse/cards_x.py" if name == "card" else JOB_MODULE, PLANTED[name])
-    seen = [f.detail for f in glossary_words.find(root)]
+    seen = [f.detail for f in (glossary_words if name in LANDED else retired_words).find(root)]
     assert [d for d in seen if d.endswith(f"({name})")], seen
 
 
@@ -96,18 +100,19 @@ def test_the_ordinary_senses_of_card_and_task_are_not_counted(tmp_path: Path, wh
     assert found(root) == []
 
 
-def test_the_board_work_request_names_are_refused(tmp_path: Path) -> None:
+def test_the_board_work_request_names_are_counted(tmp_path: Path) -> None:
     root = tree(tmp_path)
     plant(root, "src/poolhouse/workspace/x.py", "import task_runtime\nimport poolhouse.board.tasks as domain_tasks")
+    assert "task" in LANDED and found(root) == []
     assert sorted(f.detail.split(" ")[0] for f in glossary_words.find(root)) == ["domain_tasks", "poolhouse.board.tasks", "task_runtime"]
 
 
-def test_the_job_state_words_count_only_inside_the_job_modules(tmp_path: Path) -> None:
+def test_the_job_state_words_are_refused_only_inside_the_job_modules(tmp_path: Path) -> None:
     root = tree(tmp_path)
     plant(root, "src/poolhouse/elsewhere.py", "the walk was interrupted and a flight was missed")
-    assert found(root) == []
+    assert glossary_words.find(root) == []
     plant(root, JOB_MODULE, "the run was interrupted")
-    assert found(root) == ["interrupted (job-state)"]
+    assert [f.detail for f in glossary_words.find(root)] == ["interrupted (job-state)"]
 
 
 def test_an_allowlisted_place_is_not_counted_and_its_neighbour_is(tmp_path: Path) -> None:
@@ -127,9 +132,19 @@ def test_an_excluded_file_is_outside_the_count(tmp_path: Path) -> None:
     assert found(root) == []
 
 
-def test_the_card_rule_covers_every_file_and_the_other_senses_are_named_in_the_allowlist(tmp_path: Path) -> None:
+def test_a_rule_that_has_landed_fails_the_vocabulary_check_and_leaves_the_count(tmp_path: Path) -> None:
+    root = tree(tmp_path)
+    plant(root, JOB_MODULE, "the run was cancelled")
+    assert found(root) == [] and [f.detail for f in glossary_words.find(root)] == ["cancelled (job-state)"]
+    path = root / "contracts" / FILES[0]
+    path.write_text(path.read_text().replace('name = "job-state"\nsay', 'name = "job-state"\nlanded = false\nsay'))
+    assert found(root) == ["cancelled (job-state)"] and glossary_words.find(root) == []
+
+
+def test_the_card_rule_has_landed_for_every_file_and_the_other_senses_are_named_in_the_allowlist(tmp_path: Path) -> None:
     """J6: a job-meaning `card` anywhere is refused by `glossary-words`; the graphics card, a model's card, the approval card, a card of a
     page and a payment card stay where the allowlist names them."""
+    assert "card" in LANDED
     root = tree(tmp_path)
     plant(root, "src/poolhouse/anywhere/new.py", "the card of the backlog")
     plant(root, "docs/anywhere.md", "a backlog card")
@@ -153,7 +168,7 @@ def test_an_invalid_retired_rule_is_refused(tmp_path: Path, change: str) -> None
     path = root / "contracts" / FILES[0]
     path.write_text(path.read_text() + change)
     with pytest.raises(ValueError):
-        glossary_words.find(root)
+        retired_words.find(root)
 
 
 def test_an_allowance_for_an_unknown_retired_word_is_refused(tmp_path: Path) -> None:
@@ -161,7 +176,7 @@ def test_an_allowance_for_an_unknown_retired_word_is_refused(tmp_path: Path) -> 
     path = root / "contracts" / FILES[1]
     path.write_text(path.read_text() + '\n[[retired_allow]]\npath = "x.py"\nnames = ["nothing"]\nreason = "r"\n')
     with pytest.raises(ValueError):
-        glossary_words.find(root)
+        retired_words.find(root)
 
 
 def test_every_allowance_says_why_and_still_matches_a_tracked_file() -> None:
@@ -187,3 +202,17 @@ def test_the_glossary_names_every_retired_word_and_the_design_names_its_step() -
     for word in ("card", "task", "delegate", "agent task", "poolhouse-agent", "poolhouse-jobs", "scheduled job", "test job",
                  "member job", "setup job", "studio's own run record", "cancelled", "interrupted", "missed", "windows job object", "build threads"):
         assert word in banned, word
+
+
+@pytest.mark.parametrize("word", ["job", "run", "kind", "step", "build threads", "check"])
+def test_the_glossary_defines_each_job_word_and_says_the_code_still_uses_the_old_names(word: str) -> None:
+    row = next((line for line in GLOSSARY.splitlines() if line.startswith(f"| **{word}** |")), "")
+    assert row, word
+    assert re.search(r"Code today|code still uses", row), word
+    assert "| **task** |" not in GLOSSARY
+
+
+def test_every_rule_has_landed_and_the_count_is_zero() -> None:
+    import json
+    assert all(rule.get("landed") for rule in RULES)
+    assert json.loads((REPO / "budgets.json").read_text(encoding="utf-8"))["retired-words"] == 0

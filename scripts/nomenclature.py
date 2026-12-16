@@ -130,7 +130,7 @@ def policy(root: Path) -> tuple[dict, dict]:
     _entries(rules, "gate", {"pattern": _text, "family": _text, "say": _text}, {"pattern", "family", "say"})
     if not rules["gate"]:
         raise ValueError("Missing vocabulary gates")
-    _entries(rules, "retired", {"name": _text, "say": _text, "step": _text, "words": _strings,
+    _entries(rules, "retired", {"name": _text, "say": _text, "step": _text, "landed": _boolean, "words": _strings,
                                 "pattern": _text, "paths": _strings}, {"name", "say", "step"})
     retired = rules.get("retired", [])
     if len({row["name"] for row in retired}) != len(retired) or any(("words" in row) == ("pattern" in row) for row in retired):
@@ -153,11 +153,12 @@ def policy(root: Path) -> tuple[dict, dict]:
 
 
 class Retired(NamedTuple):
-    """A word or phrase the glossary retires: no code or document uses it, and the vocabulary check refuses a new use."""
+    """A word or phrase the glossary retires: ``landed`` once the code and the documents no longer use it, until then counted by a budget."""
 
     name: str
     say: str
     step: str
+    landed: bool
     words: frozenset[str]
     pattern: re.Pattern | None
     paths: tuple[str, ...]
@@ -194,14 +195,14 @@ class Vocabulary:
         self.keep_tokens = {t["token"] for t in allow.get("token", [])}
         self.renames: dict[str, str] = rules.get("renames", {})
         self.gates = [(re.compile(g["pattern"], re.I), g["family"], g["say"]) for g in rules.get("gate", [])]
-        self.retired = [Retired(r["name"], r["say"], r["step"], frozenset(w.lower() for w in r.get("words", ())),
+        self.retired = [Retired(r["name"], r["say"], r["step"], r.get("landed", False), frozenset(w.lower() for w in r.get("words", ())),
                                 re.compile(r["pattern"], re.I) if "pattern" in r else None, tuple(r.get("paths", ())))
                         for r in rules.get("retired", [])]
         self.retired_allow = [(pattern, tuple(a["names"]), a["reason"]) for a in allow.get("retired_allow", [])
                               for pattern in ([a["path"]] if isinstance(a["path"], str) else a["path"])]
 
-    def retired_hits(self, text: str, path: str) -> list[tuple[int, str, str]]:
-        """Every use of a retired word in a file as ``(line, found, name)``.
+    def retired_hits(self, text: str, path: str, *, landed: bool) -> list[tuple[int, str, str]]:
+        """Every use of a retired word in a file as ``(line, found, name)``, for the rules whose rename has (``landed``) or has not landed.
 
         A rule names ``words`` (parts of an identifier, cut as the rest of the vocabulary cuts them) or a ``pattern`` over a line, and
         may be limited to ``paths``; a use in a file the allowlist names for the rule does not count.
@@ -209,7 +210,7 @@ class Vocabulary:
         kept = {n for pattern, names, _ in self.retired_allow if fnmatch.fnmatch(path, pattern) for n in names}
         found: list[tuple[int, str, str]] = []
         for rule in self.retired:
-            if rule.name in kept:
+            if rule.landed != landed or rule.name in kept:
                 continue
             if rule.paths and not any(fnmatch.fnmatch(path, pattern) for pattern in rule.paths):
                 continue
@@ -317,7 +318,7 @@ class Vocabulary:
                     found.append((n, word, family))
             found += [(n, m.group(0), fam) for pattern, fam, _ in self.gates if fam not in keep
                       for m in pattern.finditer(line)]
-        return found + self.retired_hits(text, path)
+        return found + self.retired_hits(text, path, landed=True)
 
 
 def plain_word(text: str, match: re.Match) -> bool:

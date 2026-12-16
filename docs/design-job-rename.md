@@ -1,7 +1,7 @@
 # The one-job rename
 
 Status: every step J0 to J10 is on `integration/jobs`: no retired word remains outside the allowlist, `glossary-words` refuses a new
-use, and the `retired-words` budget is gone. What is left is the one install: merge `integration/jobs` into `0.3dev`, run `poolhouse runtime ensure`,
+use, and the `retired-words` count is zero (its gate and budget line are removed in a later step, because the pull request check runs the base commit's gates and budget rules). What is left is the one install: merge `integration/jobs` into `0.3dev`, run `poolhouse runtime ensure`,
 and check live that a job of each kind runs, stops and shows in the app. The daemon's first start on the new build clears the old state once
 (`poolhouse.state_reset`) and the device founds its new pool with `poolhouse pool found`. `docs/glossary.md` holds the vocabulary.
 
@@ -100,7 +100,7 @@ for it.
 ## The gates J0 adds
 
 - `retired-words` (budgeted): counted every use of a retired word that `contracts/glossary-allowlist.toml` does not name until each step had
-  removed its words. J10 deleted it with its budget: every rule is now part of `glossary-words`.
+  removed its words; every rule has landed and the count is zero.
 - `job-types` (budgeted): counts classes named `Job` under `src/poolhouse`; it falls to 1 and no further.
 - `tests/test_command_names.py`: every current name in `contracts/command-names.toml` is a console script or an umbrella
   subcommand, every console script is listed, and no retired name resolves.

@@ -95,7 +95,7 @@ the public API, documents, identifiers or file names. The allowlist names every 
 | "Windows Job object", in text about stopping work | process group |
 | "jobs" or `-j` for a compile's parallelism | build threads |
 
-The retired job words are refused: one use the allowlist (`contracts/glossary-allowlist.toml`) does not name fails the vocabulary check (`glossary-words`).
+The retired job words are refused: one use the allowlist (`contracts/glossary-allowlist.toml`) does not name fails the vocabulary check (`glossary-words`); the `retired-words` count is zero.
 
 Two pieces of design text may name the cryptographic handshake: "the join-code handshake (SPAKE2)". It is never
 called pairing.

@@ -43,7 +43,11 @@ path = "contracts/state-folders.toml"
 reason = "lists every state folder under its present name and the concept it holds, the retired names among them"
 
 [[exclude]]
-path = "tests/test_glossary_retired_words.py"
+path = "scripts/gates/retired_words.py"
+reason = "the gate's own description names the retired words"
+
+[[exclude]]
+path = "tests/test_gates_retired_words.py"
 reason = "the check quotes retired words to prove it finds them"
 
 [[exclude]]
