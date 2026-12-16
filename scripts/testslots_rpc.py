@@ -238,6 +238,37 @@ class Handler(socketserver.StreamRequestHandler):
         _write(self.wfile, {operation: True})
         return True
 
+    def held(self, server: Admission, request: dict) -> bool:
+        """Hold the request's permit until its worker releases it; whether the worker did, with the permit free again on return."""
+        export = testslots.EXPORT_LEASE.set(False)
+        cancel = testslots.CHECK_CANCELLED.set(self.check_connection)
+        released = False
+        try:
+            lane = testslots.heavy_lane(str(request.get("label"))) if request.get("heavy") else contextlib.nullcontext()
+            with lane, testslots.aging(server.age), testslots.lease(1, 1, label=str(request.get("label", "pytest")),
+                                                                    say=lambda message: None, run_class=server.run_class):
+                identifier = secrets.token_hex(24)
+                with server.guard:
+                    granted = server.fixture_resources(request["label"], request["phase"]) if server.fixture_resources is not None else frozenset()
+                    server.active_resources[identifier] = granted
+                    server.active.add(identifier)
+                try:
+                    self.connection.settimeout(5)
+                    _write(self.wfile, {"lease": identifier})
+                    while not select.select([self.connection], [], [], .05)[0]:
+                        self.check_connection()
+                    self.connection.settimeout(5)
+                    validate_release(_read(self.rfile))
+                    released = True
+                finally:
+                    with server.guard:
+                        server.active.discard(identifier)
+                        server.active_resources.pop(identifier, None)
+        finally:
+            testslots.CHECK_CANCELLED.reset(cancel)
+            testslots.EXPORT_LEASE.reset(export)
+        return released
+
     def handle(self):
         server = self.server
         if not isinstance(server, Admission):
@@ -254,34 +285,7 @@ class Handler(socketserver.StreamRequestHandler):
             gate = server.admitted if request.get("phase") == "collection" else server.collected
             while not gate.wait(.01):
                 self.check_connection()
-            export = testslots.EXPORT_LEASE.set(False)
-            cancel = testslots.CHECK_CANCELLED.set(self.check_connection)
-            try:
-                lane = testslots.heavy_lane(str(request.get("label"))) if request.get("heavy") else contextlib.nullcontext()
-                with lane, testslots.aging(server.age), testslots.lease(1, 1, label=str(request.get("label", "pytest")),
-                                                                        say=lambda message: None, run_class=server.run_class):
-                    identifier = secrets.token_hex(24)
-                    released = False
-                    with server.guard:
-                        granted = server.fixture_resources(request["label"], request["phase"]) if server.fixture_resources is not None else frozenset()
-                        server.active_resources[identifier] = granted
-                        server.active.add(identifier)
-                    try:
-                        self.connection.settimeout(5)
-                        _write(self.wfile, {"lease": identifier})
-                        while not select.select([self.connection], [], [], .05)[0]:
-                            self.check_connection()
-                        self.connection.settimeout(5)
-                        validate_release(_read(self.rfile))
-                        released = True
-                    finally:
-                        with server.guard:
-                            server.active.discard(identifier)
-                            server.active_resources.pop(identifier, None)
-            finally:
-                testslots.CHECK_CANCELLED.reset(cancel)
-                testslots.EXPORT_LEASE.reset(export)
-            if released:
+            if self.held(server, request):
                 with contextlib.suppress(OSError):
                     _write(self.wfile, {"released": True})
         except testslots.WaitExpired as error:
