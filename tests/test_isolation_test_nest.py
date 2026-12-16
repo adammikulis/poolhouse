@@ -150,8 +150,8 @@ for _ in range(2):
     sock.bind(("127.0.0.1", 0))
     made.append(sock)
 granted, other = (each.getsockname()[1] for each in made)
-profile = ('(version 1)(allow default)(deny network-inbound (local ip "*:*"))(deny network-bind (local ip "*:*"))'
-           '(allow network-inbound (local tcp "localhost:%d"))' % granted)
+profile = ('(version 1)(allow default)(deny network-inbound (local ip "*:*"))(allow network-inbound (local tcp "localhost:%d"))'
+           '(deny network-bind (local ip "*:*"))' % granted)
 code = ("import socket, sys\\ntry:\\n    socket.socket(fileno=int(sys.argv[1])).listen(4)\\n    print('done')\\n"
         "except PermissionError:\\n    print('refused')")
 out = {}
