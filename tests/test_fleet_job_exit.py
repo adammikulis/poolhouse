@@ -6,9 +6,10 @@ import time
 
 import pytest
 
+from poolhouse import jobs
 from poolhouse.fleet import job_exit
 from poolhouse.fleet.job_records import process_started
-from poolhouse.fleet.jobs import Job, JobRunner
+from poolhouse.fleet.jobs import JobRunner, Live
 
 
 def wait_for(check, timeout=10):
@@ -88,10 +89,10 @@ def test_exit_record_for_another_process_is_not_trusted(tmp_path):
 def test_a_launch_in_progress_looks_queued_to_clients_but_is_recorded_exactly(tmp_path):
     runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
     try:
-        job = Job('launching', 'Launching', [sys.executable, '-c', 'pass'], str(tmp_path), state='launching')
+        job = Live('launching', 'Launching', [sys.executable, '-c', 'pass'], str(tmp_path), state='launching')
         runner.record(job)
         assert job.public()['state'] == 'queued'
-        saved = json.loads((runner.job_dir(job.id) / 'job.json').read_text())
-        assert saved['state'] == 'launching'
+        saved = jobs.latest(jobs.load(job.id, home=runner.job_dir(job.id).parent))
+        assert (saved.phase, saved.outcome, saved.pid) == ('launching', '', 0), 'a run with no process yet, that its runner is about to start'
     finally:
         runner.shutdown()

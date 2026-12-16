@@ -36,7 +36,7 @@ from poolhouse.paths import repo_root
 from poolhouse.units import human_bytes
 
 from .environment import Environment
-from .jobs import DaemonError, Job as DaemonJob, JobRunner
+from .jobs import DaemonError, JobRunner, Live
 
 __all__ = [
     "FAILED_MARKS",
@@ -362,7 +362,7 @@ class BenchHost:
         self.launch = launch
         self.name = name or socket.gethostname()
         self.machine = machine_id()
-        self._mine: dict[str, DaemonJob] = {}
+        self._mine: dict[str, Live] = {}
         self._lock = threading.Lock()
 
     # -- what this machine says about itself --
@@ -417,7 +417,7 @@ class BenchHost:
                     raise Refused("room", f"{model} needs {human_bytes(need)} and {self.name} may "
                                           f"use {human_bytes(room)}")
 
-    def submit(self, job: BenchRequest) -> DaemonJob:
+    def submit(self, job: BenchRequest) -> Live:
         """Start ``job`` here, or raise `Refused` saying why not (`admit`). Then `launch` starts the bench detached, the pid is adopted into
         the runner under ``bench:<label>`` with the bench's own log, and a thread watches the pid and settles the job."""
         self.admit(job)
@@ -426,8 +426,8 @@ class BenchHost:
         prepared.parent.mkdir(parents=True, exist_ok=True)
         prepared.write_text("preparing: finding the interpreter to run python -m poolhouse.bench with\n",
                             encoding="utf-8")
-        mine = DaemonJob(id=job_id, name=job.name, argv=["python", "-m", "poolhouse.bench", *job.argv],
-                         cwd=str(self.home), submitted_at=time.time(), log=str(prepared))
+        mine = Live(id=job_id, name=job.name, argv=["python", "-m", "poolhouse.bench", *job.argv], kind="bench",
+                    cwd=str(self.home), submitted_at=time.time(), log=str(prepared), home=self.runner.job_dir(job_id).parent)
         self.runner.hold(mine)
         with self._lock:
             self._mine[mine.id] = mine
@@ -437,7 +437,7 @@ class BenchHost:
                          name=f"bench-start-{mine.id}").start()
         return accepted
 
-    def _start(self, mine: DaemonJob, job: BenchRequest) -> None:
+    def _start(self, mine: Live, job: BenchRequest) -> None:
         """Find the interpreter, write what the job shipped, launch the bench and watch
         it; a job that cannot start ends ``failed`` with the reason at the end of its log."""
         try:
@@ -472,7 +472,7 @@ class BenchHost:
             out += [flag, str(where)]
         return out
 
-    def _watch(self, job: DaemonJob) -> None:
+    def _watch(self, job: Live) -> None:
         """Wait for the detached pid to go, then settle the job from its log and remove
         what it shipped. A job `stop` already marked ``stopped`` stays so."""
         while pid_alive(int(job.pid or 0)):
