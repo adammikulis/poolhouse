@@ -1,6 +1,6 @@
 title = "Split the graph tidy pass by its numbered steps"
 kind = "agent"
-row = "The `absorb` and `tidy` splits are not carded"
+row = "The `absorb` and `tidy` splits are not in the backlog"
 prompt = """
 Problem. `tidy` in src/poolhouse/graph/tidy.py (line 86) has 171 statements, over the 80 the `long-functions` gate allows. After its setup (lines 86
 to 125) it is eight numbered steps, each under its own comment: 1 duplicate nodes within a kind (126 to 218, with the chains followed at 198), 2
@@ -39,7 +39,7 @@ tests/test_graph_tidy.py and tests/test_graph_tidy_judge.py (about 80 tests on r
 refactor otherwise: say in your report that those tests are exempt from fail first (the split test is not).
 
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. Landing
-finishes the row: delete the row "The `absorb` and `tidy` splits are not carded" from HANDOFF.md and this job's file in your commit.
+finishes the row: delete the row "The `absorb` and `tidy` splits are not in the backlog" from HANDOFF.md and this job's file in your commit.
 """
 read = ["src/poolhouse/graph/tidy.py:1-353"]
 write = ["src/poolhouse/graph/tidy.py", "tests/test_graph_tidy_split.py"]
