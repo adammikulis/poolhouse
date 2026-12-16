@@ -113,15 +113,15 @@ class Jobs:
             outer = self._undo is None
             if outer:
                 self._undo = {}
+            done = False
             try:
                 yield
-            except BaseException:
-                if outer:
-                    for ident, found in self._undo.items():
-                        self._records.restore(ident, found)
-                raise
+                done = True
             finally:
                 if outer:
+                    if not done:
+                        for ident, found in self._undo.items():
+                            self._records.restore(ident, found)
                     self._undo = None
 
     def _recover(self):
