@@ -470,6 +470,7 @@ name = "job-state"
 words = ["cancelled", "cancelling", "interrupted", "missed"]
 say = "a run's outcome is done, failed or stopped (stopping while it ends); an interruption is a failed run with its reason, and `missed` is the reason of a failed run whose scheduled start did not happen"
 step = "J9"
+landed = true
 paths = ["src/poolhouse/jobs.py", "src/poolhouse/fleet/job*.py", "src/poolhouse/fleet/setup_queue.py", "src/poolhouse/fleet/measuring.py",
          "src/poolhouse/fleet/web/components/workspace-jobs.html", "src/poolhouse/isolation/member_box.py",
          "src/poolhouse/agent_job*.py", "src/poolhouse/api/node_contract/_jobs.py", "src/poolhouse/serve/llamacpp_compile.py",

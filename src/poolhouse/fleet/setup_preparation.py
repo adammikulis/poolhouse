@@ -264,7 +264,7 @@ class Preparation:
     def _ready(self, row, public, current):
         proof = row.get('serving_receipt')
         probes = row.get('probes', {})
-        if (not proof or row['cancel_requested'] or row['state'] not in ('done', 'interrupted')
+        if (not proof or row['cancel_requested'] or not (row['state'] == 'done' or (row['state'] == 'failed' and row.get('broke')))
                 or probes.get('chat', {}).get('status') != 'accepted'
                 or probes['chat'].get('startup_id') != proof['startup_id']):
             return

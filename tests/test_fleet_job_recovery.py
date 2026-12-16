@@ -100,10 +100,10 @@ def test_uncertain_or_reused_process_records_are_never_replayed_or_signalled(tmp
     monkeypatch.setattr('poolhouse.jobs.stop_group', lambda *args, **kwargs: pytest.fail('signalled unrelated process'))
     restored = JobRunner(tmp_path / 'runner')
     try:
-        assert restored.jobs[job.id].state == 'interrupted'
+        assert restored.jobs[job.id].broke
         assert restored.status()['queued'] == 0
         if state == 'running':
-            assert restored.stop(job.id).state == 'interrupted'
+            assert restored.stop(job.id).broke
         else:
             assert restored.status()['busy']
             with pytest.raises(DaemonError, match='verified process recovery'):
@@ -276,7 +276,7 @@ def test_uncertain_launch_reserves_capacity_across_restarts(tmp_path):
     for _ in range(2):
         restored = JobRunner(tmp_path / 'runner')
         try:
-            assert restored.jobs[uncertain.id].state == 'interrupted'
+            assert restored.jobs[uncertain.id].broke
             assert restored.status()['busy'] and restored.status()['free'] == 0
             assert restored.status()['queued'] == 1 and not marker.exists()
         finally:
@@ -296,7 +296,7 @@ def test_inaccessible_process_identity_holds_capacity_without_signalling(tmp_pat
     monkeypatch.setattr('poolhouse.jobs.stop_group', lambda *args, **kwargs: pytest.fail('signalled inaccessible process'))
     restored = JobRunner(tmp_path / 'runner')
     try:
-        assert restored.jobs[job.id].state == 'interrupted'
+        assert restored.jobs[job.id].broke
         assert restored.status()['busy'] and restored.status()['free'] == 0
         with pytest.raises(DaemonError):
             restored.stop(job.id)
@@ -362,7 +362,7 @@ def test_another_devices_queued_job_is_not_started_again_without_its_box(tmp_pat
     restored = JobRunner(tmp_path / 'runner')
     try:
         again = restored.jobs[job.id]
-        assert again.state == 'interrupted' and again.by == 'member-fingerprint' and again.confined
+        assert again.broke and again.by == 'member-fingerprint' and again.confined
         assert 'not started again' in again.recovery_note
         assert restored.status()['queued'] == 0
         restored._wake.set()

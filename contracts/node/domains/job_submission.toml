@@ -59,7 +59,7 @@ name = "JobPreparationEffect"
 kind = "union"
 visibility = "public"
 tag = "kind"
-variants = [{tag = "not_committed", type = "Empty"}, {tag = "cancelled_before_commit", type = "Empty"}, {tag = "failed_before_commit", type = "Empty"}, {tag = "commit_fenced", type = "Empty"}, {tag = "outcome_unknown", type = "Empty"}, {tag = "failed_after_commit", type = "Empty"}, {tag = "verified_installed", type = "Empty"}]
+variants = [{tag = "not_committed", type = "Empty"}, {tag = "stopped_before_commit", type = "Empty"}, {tag = "failed_before_commit", type = "Empty"}, {tag = "commit_fenced", type = "Empty"}, {tag = "outcome_unknown", type = "Empty"}, {tag = "failed_after_commit", type = "Empty"}, {tag = "verified_installed", type = "Empty"}]
 
 [[type]]
 name = "JobPreparationProtectedAuthority"

@@ -65,7 +65,7 @@ def test_same_key_attaches_interrupted_without_rediscovering_or_repeating(tmp_pa
 
     monkeypatch.setattr(service, '_execute', unknown)
     first = service.start(body(), binding=BINDING, current=lambda: True)
-    assert finish(ui, first['id'])['state'] == 'interrupted'
+    assert finish(ui, first['id'])['state'] == 'failed'
     monkeypatch.setattr(preparation, 'selected_model', lambda *_: pytest.fail('attached command resolved model again'))
     assert service.start(body(), binding=BINDING, current=lambda: True)['id'] == first['id']
     with pytest.raises(ValueError, match='different selection'):
@@ -179,7 +179,7 @@ def test_cancel_during_indivisible_runtime_leaves_runtime_and_stops_future_stage
         assert cancelled['cancel_requested'] is True and cancelled['can_cancel'] is False
     finally:
         release.set()
-    assert finish(case.ui, row['id'])['state'] == 'cancelled'
+    assert finish(case.ui, row['id'])['state'] == 'stopped'
     assert case.starts == [] and case.native.info.process.poll() is None
     assert service._controls == {}
 
@@ -193,7 +193,7 @@ def test_changed_queued_installed_selection_refuses_before_runtime_side_effect(n
         row = service.start(case.request, binding=BINDING, current=lambda: True)
         case.native.model.write_bytes(case.native.model.read_bytes() + b'changed while queued')
     final = finish(case.ui, row['id'])
-    assert final['state'] == 'interrupted' and installs == [] and case.starts == []
+    assert final['state'] == 'failed' and installs == [] and case.starts == []
     assert case.native.info.process.poll() is None
 
 
@@ -256,7 +256,7 @@ def test_concurrent_curated_filename_requires_actual_pinned_bytes(curated_prepar
         inode = case.target.stat().st_ino
     finally:
         release.set()
-    assert finish(case.ui, row['id'])['state'] == 'interrupted'
+    assert finish(case.ui, row['id'])['state'] == 'failed'
     assert len(case.starts) == (1 if same_source else 0)
     if same_source:
         assert case.starts[0].verified_reference.source == case.pick.ref
@@ -277,7 +277,7 @@ def test_curated_target_replaced_after_verified_return_cannot_start(curated_prep
 
     monkeypatch.setattr(case.ui.models, 'library_model', replace_after_lookup)
     row = preparation.service(case.ui).start(case.request, binding=BINDING, current=lambda: True)
-    assert finish(case.ui, row['id'])['state'] == 'interrupted'
+    assert finish(case.ui, row['id'])['state'] == 'failed'
     assert case.starts == [] and case.target.read_bytes() == foreign
 
 
@@ -296,7 +296,7 @@ def test_unknown_tool_request_retains_current_chat_proof_without_resending(nativ
     monkeypatch.setattr(jobs, '_probe', lost_after_intent)
     row = service.start(case.request, binding=BINDING, current=lambda: True)
     stored = finish(case.ui, row['id'])
-    assert stored['state'] == 'interrupted' and stored['probes']['tool-call']['status'] == 'intent'
+    assert stored['state'] == 'failed' and stored['probes']['tool-call']['status'] == 'intent'
     renewed = {**BINDING, 'principal': 'renewed'}
     result = service.status(row['id'], binding=renewed, current=lambda: True)
     assert result['result']['chat_ready'] is True and result['result']['tools_ready'] is False
@@ -341,7 +341,7 @@ def test_runtime_current_revocation_stops_transfer_and_serve(native_preparation,
     row = service.start(case.request, binding=BINDING, current=lambda: active[0])
     assert entered.wait(5)
     release.set()
-    assert finish(case.ui, row['id'])['state'] == 'interrupted'
+    assert finish(case.ui, row['id'])['state'] == 'failed'
     assert case.starts == [] and case.native.info.process.poll() is None
     assert service._controls == {}
 
@@ -420,7 +420,7 @@ def test_revoked_queued_project_refuses_before_runtime_or_serve(native_preparati
         row = preparation.service(case.ui).start({**case.request, 'project_id': 'd' * 32},
                                                  binding=BINDING, current=lambda: True)
         active[0] = False
-    assert finish(case.ui, row['id'])['state'] == 'interrupted'
+    assert finish(case.ui, row['id'])['state'] == 'failed'
     assert installs == [] and case.starts == []
 
 
@@ -440,5 +440,5 @@ def test_revocation_during_empty_resident_discovery_prevents_runtime_install(nat
     row = preparation.service(case.ui).start(case.request, binding=BINDING, current=lambda: active[0])
     assert entered.wait(5)
     release.set()
-    assert finish(case.ui, row['id'])['state'] == 'interrupted'
+    assert finish(case.ui, row['id'])['state'] == 'failed'
     assert installs == [] and case.starts == []

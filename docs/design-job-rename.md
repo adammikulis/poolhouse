@@ -1,8 +1,9 @@
 # The one-job rename
 
-Status: in progress. Step J0 (this document, the glossary rows and the gates) has landed, and J1 to J5 are on `integration/jobs`; J6
-(the backlog's `cards_*` modules and `docs/cards/*.toml` become `backlog_*` and `docs/jobs/*.toml`, a ready job is posted to the board and the
-`card` rule has landed) is in pull requests, and so is J8 (a Studio run is a job of kind `studio` in `studio/run_records.py`, each node's execution a step of its runs, and the `studio-run-record` rule has landed); every other step is still to come. `docs/glossary.md` holds the target vocabulary and says which names the code still uses.
+Status: every step J0 to J10 is on `integration/jobs`: no retired word remains outside the allowlist, `glossary-words` refuses a new
+use, and the `retired-words` count is zero (its gate and budget line are removed in a later step, because the pull request check runs the base commit's gates and budget rules). What is left is the one install: merge `integration/jobs` into `0.3dev`, run `poolhouse runtime ensure`,
+and check live that a job of each kind runs, stops and shows in the app. The daemon's first start on the new build clears the old state once
+(`poolhouse.state_reset`) and the device founds its new pool with `poolhouse pool found`. `docs/glossary.md` holds the vocabulary.
 
 ## Owner decisions
 
@@ -98,9 +99,8 @@ for it.
 
 ## The gates J0 adds
 
-- `retired-words` (budgeted): counts every use of a retired word that `contracts/glossary-allowlist.toml` does not name. The count
-  may only fall (`scripts/budgets`, `budgets.json`). A step sets `landed = true` on its rules when it has removed the words; from
-  then one use fails `glossary-words`.
+- `retired-words` (budgeted): counted every use of a retired word that `contracts/glossary-allowlist.toml` does not name until each step had
+  removed its words; every rule has landed and the count is zero.
 - `job-types` (budgeted): counts classes named `Job` under `src/poolhouse`; it falls to 1 and no further.
 - `tests/test_command_names.py`: every current name in `contracts/command-names.toml` is a console script or an umbrella
   subcommand, every console script is listed, and no retired name resolves.

@@ -621,7 +621,7 @@ def run_job(jobs: testkind.Jobs, job: str, args: argparse.Namespace) -> int:
     for number in quit_signals():     # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows, where a cancel arrives as that
         signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     control = None
-    cancellation = testslots.CHECK_CANCELLED.set(testkind.check_cancelled)
+    cancellation = testslots.CHECK_CANCELLED.set(testkind.check_stopped)
     state, code = "failed", 1
     flags = ["--task", args.task] if args.task else []
     try:

@@ -53,7 +53,7 @@ def test_crashed_installer_is_reported_for_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(setup_queue, 'pid_exists', lambda pid: False)
     recovered = setup_queue.Jobs(tmp_path).all()[0]
     assert recovered['state'] == 'failed'
-    assert 'interrupted' in recovered['error']
+    assert 'broke off' in recovered['error']
 
 
 def test_library_route_queues_without_reporting_installed(tmp_path):

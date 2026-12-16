@@ -27,7 +27,7 @@ fn durable_attach_conflict_cancel_cas_and_reopen() {
     assert!(matches!(book.cancel_pending(&o,&r,4),Err(Failure::Conflict)));
     book.cancel_pending(&o,&r,0).unwrap();drop(book);
     let mut reopened=Book::open(dir,Registry::new()).unwrap();
-    assert_eq!(reopened.inspect_pending(&o,&r).unwrap().unwrap().state,PendingState::CancelledPending);
+    assert_eq!(reopened.inspect_pending(&o,&r).unwrap().unwrap().state,PendingState::StoppedPending);
     assert_eq!(reopened.remember_pending(o,r,i).unwrap(),Remembered::Attached);
 }
 #[test]
@@ -44,7 +44,7 @@ fn injected_write_failures_preserve_old_or_candidate_without_ready_work() {
         } else { assert!(matches!(result,Err(Failure::Io(_)))); }
         drop(book);let recovered=Book::open(dir,Registry::new()).unwrap();
         let record=recovered.inspect_pending(&o,&r).unwrap().unwrap();
-        assert_eq!(record.state,if point=="after_rename"{PendingState::CancelledPending}else{PendingState::PendingSourceAdmission});
+        assert_eq!(record.state,if point=="after_rename"{PendingState::StoppedPending}else{PendingState::PendingSourceAdmission});
     }
 }
 #[test]
@@ -110,7 +110,7 @@ fn existing_activity_gate_denies_new_mutation_without_hiding_pending_data() {
     let (_,_,intent)=data();
     assert!(matches!(book.remember_pending(o.clone(),next,intent),Err(Failure::Unavailable)));
     book.cancel_pending(&o,&r,0).unwrap();
-    assert_eq!(book.inspect_pending(&o,&r).unwrap().unwrap().state,PendingState::CancelledPending);
+    assert_eq!(book.inspect_pending(&o,&r).unwrap().unwrap().state,PendingState::StoppedPending);
 }
 fn demand()->allocations::Demand {allocations::Demand{cpu_slots:1,memory_bytes:4096,storage_bytes:8192,output_bytes:1024,work_units:32}}
 #[test]

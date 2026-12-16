@@ -18,7 +18,7 @@ pub(super) struct OwnerObservation {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all="snake_case")]
-pub(super) enum PendingState { PendingSourceAdmission, CancelledPending }
+pub(super) enum PendingState { PendingSourceAdmission, StoppedPending }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Record {
@@ -80,10 +80,10 @@ impl Book {
         let old=&self.records[index];
         if old.revision!=revision { return Err(Failure::Conflict); }
         if self.allocations.as_ref().is_some_and(|a|a.blocks_pending_cancel(old)) {return Err(Failure::Unavailable);}
-        if old.state==PendingState::CancelledPending { return Ok(()); }
+        if old.state==PendingState::StoppedPending { return Ok(()); }
         let mut candidate=self.records.clone();
         candidate[index].revision=revision.checked_add(1).ok_or(Failure::Invalid)?;
-        candidate[index].state=PendingState::CancelledPending;
+        candidate[index].state=PendingState::StoppedPending;
         let _writer=self.activity.local_maintenance().map_err(|_|Failure::Unavailable)?;
         self.publish(candidate)
     }
@@ -115,7 +115,7 @@ fn validate(records:&[Record])->Result<(),Failure> {
         if r.owner.installation!=r.intent.source.installation ||
             (r.revision,r.state.clone()) != match r.state {
                 PendingState::PendingSourceAdmission=>(0,PendingState::PendingSourceAdmission),
-                PendingState::CancelledPending=>(1,PendingState::CancelledPending),
+                PendingState::StoppedPending=>(1,PendingState::StoppedPending),
             } || records[..i].iter().any(|old| old.owner==r.owner && old.request==r.request) {
             return Err(Failure::Invalid);
         }

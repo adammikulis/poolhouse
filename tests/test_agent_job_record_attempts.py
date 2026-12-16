@@ -35,8 +35,8 @@ def test_a_run_broken_off_is_recorded_attempt_by_attempt_and_the_lead_is_told_of
     attempts = [(each["phase"], each["attempt"]) for each in events(run.name, "attempt")]
     assert attempts[:2] == [("work", 0), ("work", 1)], attempts
     first = events(run.name, "attempt_end")[0]
-    assert "the model server went away" in first["interrupted"] and first["why"], first
-    assert any("interrupted:" in each["detail"] and each["state"] == "loading" for each in events(run.name, "state"))
+    assert "the model server went away" in first["broke"] and first["why"], first
+    assert any("broke:" in each["detail"] and each["state"] == "loading" for each in events(run.name, "state"))
     assert events(run.name, "model") and events(run.name, "call")
     subjects = [subject for subject, _text in told(checked, run.name)]
     assert subjects[:2] == ["agent notice: attempt ended in error", "agent notice: restart"], subjects
@@ -46,7 +46,7 @@ def test_a_run_broken_off_is_recorded_attempt_by_attempt_and_the_lead_is_told_of
     capsys.readouterr()
     assert agent_jobs.main(["follow", run.name]) == 0
     shown = capsys.readouterr().out
-    assert "restart: work pass, attempt 1" in shown and "interrupted: the harness reported an error" in shown, shown
+    assert "restart: work pass, attempt 1" in shown and "broke: the harness reported an error" in shown, shown
 
 
 def test_the_runs_own_token_is_never_written_to_the_record(checked, tmp_path):

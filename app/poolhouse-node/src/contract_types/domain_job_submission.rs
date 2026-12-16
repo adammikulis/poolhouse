@@ -39,8 +39,8 @@ pub struct JobInstallationRef {
 pub enum JobPreparationEffect {
     #[serde(rename = "not_committed")]
     NotCommitted(Empty),
-    #[serde(rename = "cancelled_before_commit")]
-    CancelledBeforeCommit(Empty),
+    #[serde(rename = "stopped_before_commit")]
+    StoppedBeforeCommit(Empty),
     #[serde(rename = "failed_before_commit")]
     FailedBeforeCommit(Empty),
     #[serde(rename = "commit_fenced")]

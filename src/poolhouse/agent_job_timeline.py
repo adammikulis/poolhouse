@@ -79,8 +79,8 @@ def _said(event: Mapping[str, Any]) -> tuple[str, list[str]]:
         return f"error: {_line(event.get('why'))}", []
     if kind == "attempt_end":
         took = agent_job_record.span(float(event.get("seconds") or 0))
-        why = event.get("interrupted") or event.get("why")
-        came = f"interrupted: {_line(why)}" if event.get("interrupted") else f"error: {_line(why)}" if why else "finished"
+        why = event.get("broke") or event.get("why")
+        came = f"broke: {_line(why)}" if event.get("broke") else f"error: {_line(why)}" if why else "finished"
         return f"ended: {named}, after {took}, {event.get('turns')} turn(s): {came}", []
     if kind == "notice":
         sent = "told the lead" if event.get("delivered") else "could not tell the lead"

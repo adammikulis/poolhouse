@@ -386,7 +386,7 @@
     },
     {
       "case": "cancellation wins before submit fence",
-      "expected": "cancelled_before_commit; no handoff",
+      "expected": "stopped_before_commit; no handoff",
       "status": "runtime enforcement required; not a codec assertion"
     },
     {

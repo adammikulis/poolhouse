@@ -215,7 +215,7 @@ if "mode:break" in task or "mode:no-session" in task:
             status = 0
         event("error", error={{"type": "provider", "message": f"the model server went away (PLUMBING, status {{status}})"}})
         sys.exit(1)
-    how = f"taken-up={{taken_up}} remembered={{remembered}} told={{'interrupted from outside' in said_now}} anew={{'An earlier session' in said_now}}"
+    how = f"taken-up={{taken_up}} remembered={{remembered}} told={{'cut off from outside' in said_now}} anew={{'An earlier session' in said_now}}"
     write("src/rest.py", "rest = 2\n")
     ended("WORKER-WORDS continued: " + how)
 write("src/feature.py", "def feature():\n    return 0\n")
@@ -366,7 +366,7 @@ def test_a_run_whose_model_server_goes_away_is_continued_with_its_files_and_conv
     assert (checked.project / "src" / "part.py").exists() and (checked.project / "src" / "rest.py").exists()
     assert checked.leases == ["breaks", "up"], "the model is taken again once its server is gone"
     broken = run.row["phases"][0]
-    assert "the model server went away" in broken["interrupted"] and broken["attempt"] == 0
+    assert "the model server went away" in broken["broke"] and broken["attempt"] == 0
     text = run.row["text"]
     if mode == "break":
         assert run.passes == [("work", 0, 0), ("work", 0, 1), ("review", 1, 0)], run.row
@@ -383,7 +383,7 @@ def test_a_run_whose_model_server_goes_away_is_continued_with_its_files_and_conv
 def test_a_run_whose_continuations_make_no_progress_fails_says_why_and_keeps_what_it_wrote(checked, words):
     run = ran(checked, "dies", *words)
     assert run.status == 1 and run.row["state"] == "failed", run.row
-    assert "interrupted: the harness reported an error" in run.row["error"] and "no progress" in run.row["error"], run.row
+    assert "broke: the harness reported an error" in run.row["error"] and "no progress" in run.row["error"], run.row
     assert (checked.project / "src" / "part.py").exists() and run.rounds == []
 
 

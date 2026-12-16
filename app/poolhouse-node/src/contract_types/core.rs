@@ -713,18 +713,16 @@ pub enum JobState {
     Launching(Empty),
     #[serde(rename = "running")]
     Running(Empty),
-    #[serde(rename = "cancelling")]
-    Cancelling(Empty),
-    #[serde(rename = "interrupted")]
-    Interrupted(Empty),
+    #[serde(rename = "stopping")]
+    Stopping(Empty),
     #[serde(rename = "recovery_required")]
     RecoveryRequired(Empty),
     #[serde(rename = "done")]
     Done(Empty),
     #[serde(rename = "failed")]
     Failed(Empty),
-    #[serde(rename = "cancelled")]
-    Cancelled(Empty),
+    #[serde(rename = "stopped")]
+    Stopped(Empty),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

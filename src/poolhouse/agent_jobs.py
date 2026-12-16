@@ -426,9 +426,9 @@ def _passes(name: str, row: dict) -> list[str]:
     for each in row.get("phases") or []:
         title = f"{each['phase']} {each['round']}" if each["round"] else each["phase"]
         title += f", attempt {each['attempt']} to continue" if each.get("attempt") else ""
-        broke = str(each.get("interrupted") or "")
+        broke = str(each.get("broke") or "")
         verdict = rounds.get(each["round"], {}) if each["phase"] == "review" and not broke else {}
-        found = f": {verdict.get('verdict')}, {len(verdict.get('findings', []))} finding(s)" if verdict else ": interrupted" if broke else ""
+        found = f": {verdict.get('verdict')}, {len(verdict.get('findings', []))} finding(s)" if verdict else ": broke" if broke else ""
         why = str(broke or verdict.get("critique") or each.get("error") or "")
         said.append(f"  {title}{found}; {each['turns']} turn(s), {each['input_tokens']} read, {each['output_tokens']} written, {each['seconds']}s"
                     + (f"; {nudge_fence.clean(why)[:300]}" if why else ""))

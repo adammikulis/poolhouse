@@ -194,7 +194,7 @@ class DeviceExecutions:
             if job is None:
                 row.update(state="interrupted", error="The execution outcome is unknown; it was not repeated.")
             else:
-                row["state"] = {"stopped": "cancelled"}.get(job.state, job.state)
+                row["state"] = "interrupted" if job.broke else {"stopped": "cancelled"}.get(job.state, job.state)
             self.store.put("execution", row)
             return self._public(row)
 
