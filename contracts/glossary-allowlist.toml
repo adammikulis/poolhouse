@@ -432,3 +432,19 @@ reason = "the rule file's \"card queue\" is the backlog's job queue: a rule file
 path = ["docs/commands.md", "src/poolhouse/cli/reference.py"]
 names = ["card"]
 reason = "the command table describes `models find` (a model's card), `serve fit` and `traind` (the graphics card) and `audit` (a payment card): ordinary English, no job meant"
+
+# The retired word `task` (J9). The retired names are the board's work-request domain: its operations, `domain_tasks`, the `task_*`
+# workspace modules, CLI commands and MCP tools, the Jobs view and its classes. Ordinary English `task` (a person's order to an agent,
+# a dataset's ML task, a scheduled task of the operating system) is not matched by the rule; these files quote the old names of the
+# domain as history.
+
+[[retired_allow]]
+path = ["contracts/node/domain-evidence/*", "docs/earned-trust.md", "docs/board-replication.md", "docs/test-time.md",
+        "docs/redteam/coverage-map.toml", "docs/redteam/coverage.json"]
+names = ["task"]
+reason = "history pinned to the commit it was measured at: the evidence files name the source paths and operations of that commit, the earned-trust document cites 0.2dev, the redteam coverage map names the hand-matched source ids of that code, the replication note and the test-time table name the old module and test names they describe"
+
+[[retired_allow]]
+path = ["scripts/hooks/review_verdicts.py", "scripts/hooks/claude-tool-guard"]
+names = ["task"]
+reason = "CI scores a pull request with the base commit's hook scripts copied over the tree, and the base's name the review tool as `workspace_task_review` until this step lands; the tree's own copies already say `workspace_job_review`"

@@ -393,11 +393,11 @@ never replicated) decides whose `task` and `grant` entries count besides this de
 (`device` the certificate fingerprint, `trusted` a boolean): any session of the board, the device must be an active member and not this one, and the change is an audit entry (`device.trust`,
 `device.untrust`).
 
-**The task board** is the `task` entries of the board (channel `#tasks`), one kind with an `op` field: `create` (title,
+**The job board** is the `job` entries of the board (channel `#jobs`), one kind with an `op` field: `submit` (title,
 description, acceptance criteria, `deps`, `capabilities`, `limits` of `model`, `max_wall_s` and `max_retries`, a
-`source_key`, `assignees`, `reviewers`), `watch`, `assign`, `claim`, `checkpoint`, `submit`, `review`, `block`, `ready`
+`source_key`, `assignees`, `reviewers`), `watch`, `assign`, `claim`, `checkpoint`, `finish`, `review`, `block`, `ready`
 (a recovery or a resumption), `scope`, `record` and `complete`. `job_list` and `job_get` fold them
-into tasks named `task-N` (the entry id from another device); a task is `queued`, `working`, `review`, `accepted`,
+into tasks named `job-N` (the entry id from another device); a task is `queued`, `working`, `review`, `accepted`,
 `completed`, `rejected` or `blocked`, and each step moves it only from the state that allows it. The node stamps every
 entry with the caller's name and the time, and checks the rest before it writes: a session of this board only, a worker
 needs an `assign` entry that names it and a model lease of this device's table that it still holds (`job_assign`, by the
@@ -1190,12 +1190,12 @@ question (inbox, announcements); `session.Session` is one token's typed API (`po
 board's tasks as one session uses them (`create`, `assign`, `claim`, `checkpoint`, `submit`, `review`, `block`, `recover`, `resume`,
 `scope`, `record`, `complete`). `board.names` says what a session name may look like. Every workspace command runs on the node
 (`workspace/cli.py` lists them; `board_cli.py`, `claims_cli.py`, `notes_cli.py`, `mail_cli.py`, `rooms_cli.py`, `scratch_cli.py`,
-`filecli.py`, `status_cli.py`, `landing_cli.py`, `task_cli.py`, `grants_cli.py`, `authority_cli.py`, `localcli.py`), and so do the local
+`filecli.py`, `status_cli.py`, `landing_cli.py`, `job_cli.py`, `grants_cli.py`, `authority_cli.py`, `localcli.py`), and so do the local
 agent loop (`localloop.py`, `localinbox.py`, `localtools.py`, `localstart.py`: a local worker is a registered session whose inbox, sends,
-claims and tasks are the node's, started as a subagent of the session that starts it) and the task worker (`task_scheduler.py` assigns
-a queued task to a worker that holds its model's `model_slot` lease, `task_worker.py` and `task_runtime.py` claim and run it, `task_worktrees.py`
-reserves and takes its checkout as `worktree` and `branch` claims, `task_integration.py` lands it and `task_worktree_recovery.py` and
-`task_source_recovery.py` recover a stopped worker's checkout and source). The checkout of a task, the branch and the baseline are the
+claims and tasks are the node's, started as a subagent of the session that starts it) and the task worker (`job_scheduler.py` assigns
+a queued task to a worker that holds its model's `model_slot` lease, `job_worker.py` and `job_runtime.py` claim and run it, `job_worktrees.py`
+reserves and takes its checkout as `worktree` and `branch` claims, `job_integration.py` lands it and `job_worktree_recovery.py` and
+`job_source_recovery.py` recover a stopped worker's checkout and source). The checkout of a task, the branch and the baseline are the
 task's `scope`; what git does stays in `integration_git.py`. Text from other
 sessions is fenced as untrusted data on the way out and a credential in outgoing text is refused on the way in
 (`screen`, still Python). Tests use `tests/node_kit.py`: a real node on a short `/tmp` root.
@@ -1221,8 +1221,8 @@ node refuses a call of the page for want of one, the person's key (kept beside t
 (`<state>/client/<board>/`), never in a page; a page's request is checked (loopback, credentialed launch session, same
 origin) and then answered by that session. `root` is a project's checkout: `place.resolve` makes it the board, so a
 directory that is no project is refused (`403`) and never given another project's board. The Tasks page
-(`workspace/task_routes.py`) and the Board page (`workspace/boardroute.py`, `board_page.py`, `fleet_routes.py`) read and
-write the node only; a task made by `poolhouse-workspace task-create` and a task made on the page are the same row.
+(`workspace/job_routes.py`) and the Board page (`workspace/boardroute.py`, `board_page.py`, `fleet_routes.py`) read and
+write the node only; a task made by `poolhouse-workspace job-submit` and a task made on the page are the same row.
 
 The Board page counts messages with whole numbers, which the node does not have: a message's number is its time in
 milliseconds times 4096 plus its tick, moved up past the number before it when two share one (`board_page.Log`), the same

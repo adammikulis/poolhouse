@@ -17,7 +17,7 @@ def test_protected_unicode_token_directory_denied_for_every_argument_spelling(tm
     arguments = {"path": path.get(spelling, str(directory)) + "/lead"}
     if spelling == "nested":
         arguments = {"value": {"paths": [str(directory)]}}
-    assert permit.agent_may("workspace_tasks", arguments)
+    assert permit.agent_may("workspace_jobs", arguments)
     assert permit.agent_may("Read", {"path": str(directory.parent / "public")}) == ""
 
 

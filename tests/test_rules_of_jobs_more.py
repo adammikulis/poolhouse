@@ -393,7 +393,7 @@ def test_the_service_note_says_work_dimensions_landed():
 
 def test_the_service_note_keeps_its_credit_and_reputation_rows():
     text = (ROOT / SERVICE).read_text(encoding="utf-8")
-    for kept in ("| Verified completion credit |", "workspace/task_credit.py", "| Work reputation |", "tests/test_work_reputation.py", "## 1. Product definition"):
+    for kept in ("| Verified completion credit |", "workspace/job_credit.py", "| Work reputation |", "tests/test_work_reputation.py", "## 1. Product definition"):
         assert kept in text, kept
 
 

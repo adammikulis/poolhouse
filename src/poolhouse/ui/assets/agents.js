@@ -182,7 +182,7 @@ class PoolhouseAgents extends PoolhouseElement {
         model: this.modelField.value.trim() || "auto", name: this.nameField.value.trim(),
         role: this.roleControl.value, profile: this.profile.value || "chat", effort: this.effort.value || "off", max_effort: this.ceiling.value || "high", project: this.projectField.value.trim(),
         harness:this.harness.value, ctx:this.contextField.value.trim(), max_output_tokens:this.outputField.value === "" ? null : Number(this.outputField.value),
-        task_caps:Object.fromEntries(Object.entries(this.capFields).map(([key, field]) => [key, field.value === "" ? null : Number(field.value)])) });
+        job_caps:Object.fromEntries(Object.entries(this.capFields).map(([key, field]) => [key, field.value === "" ? null : Number(field.value)])) });
       this.say(got.already ? `${line(got.name, 48)} is already running.` : `${line(got.name, 48)} started.`, false);
     } catch (e) {
       this.say(`${line(e.message, 300)}${e.hint ? ` Run: ${line(e.hint, 200)}` : ""}`, true);
@@ -199,7 +199,7 @@ class PoolhouseAgents extends PoolhouseElement {
     this.ceiling.value = saved.max_effort; this.harness.value = saved.harness;
     this.contextField.value = saved.ctx ? String(saved.ctx) : "";
     this.outputField.value = saved.max_output_tokens ?? "";
-    for (const [key, field] of Object.entries(this.capFields)) field.value = saved.task_caps?.[key] ?? "";
+    for (const [key, field] of Object.entries(this.capFields)) field.value = saved.job_caps?.[key] ?? "";
     this.update();
   }
 

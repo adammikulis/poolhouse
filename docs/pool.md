@@ -273,7 +273,7 @@ branch landed before the next starts. Dependencies name slice numbers.
 |---|---|---|---|---|
 | 1 | `poolhouse-pool devices` shows the route per device | S | none | `fleet/onboard/lan.py:in_tailnet`; `tests/test_onboard_tailnet.py` |
 | 2 | Device capability block in `Daemon.report()` (test capacity, platform key, checkouts, awake/asleep) and a `Requires` filter on it | S-M | none | `fleet/pool.py`, `fleet/daemon.py:report`, `scripts/testslots.py status` |
-| 3 | Board-fed landing reviews (built: `land-review`, the push hook) | done | none (single device) | `docs/landing.md`; `docs/node.md`; `workspace/task_integration.py` |
+| 3 | Board-fed landing reviews (built: `land-review`, the push hook) | done | none (single device) | `docs/landing.md`; `docs/node.md`; `workspace/job_integration.py` |
 | 4 | Phone person credential: device-key enrollment from the owner page, named capabilities, expiry, revoke, read-only status and board | M-L | 1 | `docs/person-delegation.md` |
 | 5 | Remote test runner: a person-granted job kind for `scripts/test` on a named commit, result posted as evidence by the runner's own agent | L | 2, 3 | `fleet/commands.py`, `docs/test-execution.md`, `docs/test-reuse.md`, `workspace/testruns.py`; branches `docs/linux-wsl-current`, `fix/linux-admission-stdio-current`, `fix/linux-immutable-runner` to be reviewed first |
 | 6 | Replica board: logs between devices, outbox, no agent-settable host (built by the node) | done | none, but ahead of any N>2 claim | `docs/node.md`; `docs/board-replication.md` (the design record) |

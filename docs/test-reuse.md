@@ -173,7 +173,7 @@ the broker. A job without a workspace agent can be cancelled only by the process
 - A job, lease and entry carry the authenticated workspace agent (id, label, parent). Leases carry
   it as `agent`; the board's testslots view shows `agent/label (lease label)` and `registered`,
   which says whether the workspace has that identity.
-- Entries, in-flight claims and jobs sit under a per-project directory. `task-checkpoint`/`task-submit`
+- Entries, in-flight claims and jobs sit under a per-project directory. `job-checkpoint`/`job-finish`
   verification is project-scoped by the board's own membership.
 - Notices go out under the submitting agent's own authenticated identity (the identity the harness assigned
   this process through its environment; the runner takes no `--agent` or `--label`). Running tests creates no identity, token file or credential; without a workspace
@@ -183,9 +183,9 @@ the broker. A job without a workspace agent can be cancelled only by the process
   with no watcher stay in the runner's own directory: the submitter learns through
   `scripts/test wait|result|status`, which read the job's status file, and a waiter polls the claim
   of the run it waits on.
-- `scripts/test subscribe --task ID` is the task board's `task-subscribe`; the watchers of a task hear
+- `scripts/test subscribe --task ID` is the task board's `job-subscribe`; the watchers of a task hear
   how a job attached to it ends.
-- `task-checkpoint` takes `test_entry` and `task-submit` takes `test_entries`: runner entry ids. The
+- `job-checkpoint` takes `test_entry` and `job-finish` takes `test_entries`: runner entry ids. The
   board verifies each in the store of the project of the task's assigned checkout (not the caller's
   working directory, and never a store chosen by the service's environment), requires `outcome == pass`
   and, when the checkpoint or provenance names a commit, the same commit, and records the entry's file,

@@ -10,7 +10,7 @@ from test_trees import commit, git, make_repo, tree
 
 from poolhouse import runtime_git, trees
 from poolhouse.errors import Denied
-from poolhouse.workspace import cli, task_cli, worktree_archive, worktree_lifecycle as lifecycle
+from poolhouse.workspace import cli, job_cli, worktree_archive, worktree_lifecycle as lifecycle
 
 
 def build(tmp_path, manual=False):
@@ -398,8 +398,8 @@ def stub_session(name, *claims):
 
 
 def worktrees_command(kit, monkeypatch, session, *words):
-    monkeypatch.setattr(task_cli.limits, 'root', lambda: kit.base)
-    return task_cli._worktrees(cli.COMMANDS.parser().parse_args(['worktrees', *words]), session)
+    monkeypatch.setattr(job_cli.limits, 'root', lambda: kit.base)
+    return job_cli._worktrees(cli.COMMANDS.parser().parse_args(['worktrees', *words]), session)
 
 
 def test_cli_records_the_bundle_disposition_and_nothing_else(trial, monkeypatch):

@@ -330,7 +330,7 @@ def test_a_task_naming_a_giver_the_person_listed_is_obeyed_but_a_stranger_is_not
     assert model.calls >= 1 and status_of(kit)["ignored"] >= 1
 
 
-def test_a_lead_the_person_gave_the_task_authority_is_obeyed_and_so_is_its_subagent(kit):
+def test_a_lead_the_person_gave_the_job_authority_is_obeyed_and_so_is_its_subagent(kit):
     child = kit.node.member("lead-child", parent=kit.lead)
     model = Script([done("ok")])
     with Rig(kit, model) as rig:
@@ -734,7 +734,7 @@ def test_coding_entrypoint_uses_worker(kit, monkeypatch):
     monkeypatch.setenv('POOLHOUSE_AGENT', '1')
     monkeypatch.setenv('POOLHOUSE_NONINTERACTIVE', '1')
     monkeypatch.setattr(localcoding.limits, 'root', lambda: kit.base)
-    monkeypatch.setattr(localcoding.task_worker, 'run', lambda base, name: seen.append((base, name)))
+    monkeypatch.setattr(localcoding.job_worker, 'run', lambda base, name: seen.append((base, name)))
     assert localcoding.run_detached(['local-qwen']) == 0
     assert seen == [(kit.base, 'local-qwen')]
 
@@ -748,13 +748,13 @@ def records_besides_status(kit, name):
 @pytest.mark.redteam
 @pytest.mark.parametrize("harness", ["pi", "claude"])
 def test_native_task_refuses_before_history_checkpoint_or_artifact_effects(kit, monkeypatch, tmp_path, harness):
-    from poolhouse.workspace import localslot, task_coding, task_runtime, task_worker
+    from poolhouse.workspace import job_coding, job_runtime, job_worker, localslot
 
     def forbidden(*args, **kwargs):
         pytest.fail("native task reached an effect")
     for owner, name in ((localloop.hub, "located"), (localloop.harnessing, "config_for"), (localloop, "serve"),
-                        (localslot, "acquire"), (task_worker, "assigned"), (task_runtime, "execute"),
-                        (task_coding, "Conversations"), (task_coding, "TaskManager"), (task_coding.git, "head")):
+                        (localslot, "acquire"), (job_worker, "assigned"), (job_runtime, "execute"),
+                        (job_coding, "Conversations"), (job_coding, "TaskManager"), (job_coding.git, "head")):
         monkeypatch.setattr(owner, name, forbidden)
     project = tmp_path / "checkout"
     project.mkdir()
@@ -763,7 +763,7 @@ def test_native_task_refuses_before_history_checkpoint_or_artifact_effects(kit, 
     before = records_besides_status(kit, agent.name)
     for _ in range(2):
         with pytest.raises(IsolationRefused, match=re.escape(sentence)):
-            task_worker.run(kit.base, agent.name)
+            job_worker.run(kit.base, agent.name)
     assert list(project.iterdir()) == []
     assert records_besides_status(kit, agent.name) == before
     assert not la.status_of(kit.base, agent.name).get("lease")
@@ -836,7 +836,7 @@ def test_stop_restart_retains_identity_and_preferences_across_models(kit):
         restored = la.load(kit.base, got.name)
         assert restored.identity == agent.identity and got.identity == agent.identity
         assert restored.extra['preference'] == 'saved'
-        assert all(value is None for value in restored.extra['task_caps'].values())
+        assert all(value is None for value in restored.extra['job_caps'].values())
         assert restored.model == PICK.ref
         assert kit.session(SimpleNamespace(token=credentials.load(kit.node.state, kit.node.board, agent.identity), name=agent.identity)).name == agent.identity
     finally:

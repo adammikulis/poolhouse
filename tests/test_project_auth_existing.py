@@ -12,7 +12,7 @@ from poolhouse import harnessid
 from poolhouse.board import client, person
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
-from poolhouse.workspace import harness_session, localagent, localcli, localstart, task_authority
+from poolhouse.workspace import harness_session, job_authority, localagent, localcli, localstart
 
 pytest_plugins = ['node_kit']
 known = _known
@@ -45,7 +45,7 @@ def test_unknown_project_authorization_or_connection_never_creates_project_or_pl
                                                   board=node.board, project=str(unknown)))
         task = Jobs(s).submit({'title': 'Existing task', 'description': 'Compare source ownership',
                                'acceptance': ['Source preserved'], 'assignees': [worker.name]})
-        call = partial(task_authority.authorize, s, base, worker.name, task['id'])
+        call = partial(job_authority.authorize, s, base, worker.name, task['id'])
     before_projects = s.call('project_list')
     before_names = {who.name for who in s.agents(True)}
     mutations = []

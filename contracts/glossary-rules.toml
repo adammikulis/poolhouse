@@ -397,9 +397,10 @@ landed = true
 # and the board's tasks module and views. J9 widens it to every use that means a unit of work and allowlists the prose before it lands.
 [[retired]]
 name = "task"
-pattern = '(?<![A-Za-z.])tasks\.(?:create|claim|heartbeat|checkpoint|submit)(?![a-z])|domain_tasks?(?:_extensions)?|(?<![A-Za-z])task_extensions|(?<![A-Za-z])task_(?:integration|runtime|scheduler|routes|cli|source_recovery|worktree_recovery)(?![a-z])|poolhouse\.board\.tasks|(?<![A-Za-z-])(?:agent-)?tasks-view(?![a-z])|(?<![A-Za-z-])task-panel(?![a-z])'
+pattern = '(?<![A-Za-z.])tasks\.(?:create|claim|heartbeat|checkpoint|submit)(?![a-z])|domain_tasks?(?:_extensions)?|(?<![A-Za-z])task_extensions|(?<![A-Za-z])task_(?:authority|caps|cli|coding|credit|integration|launch|outcomes|routes|runtime|scheduler|source_recovery|worker|worktree_recovery|worktrees)(?![a-z])|poolhouse\.board\.task(?:s|spec)|(?<![A-Za-z-])(?:agent-)?tasks-view(?![a-z])|(?<![A-Za-z-])task-(?:panel|publishing|review-quality|create|submit|subscribe|unsubscribe|assign|claim|heartbeat|checkpoint|review|credit|integrate|rebind-source|dematerialize)(?![a-z])|chat-task-|(?<![A-Za-z0-9_-])\.task-(?:row|list|detail|metrics|column|context|controls|layout|overview|project|remaining|report|worker-list|eta|total|state|refresh|composer|dependencies)|workspace_tasks?(?![a-z_])|workspace_task_[a-z]+|(?<![A-Za-z])task(?:board)?_kit|taskboard|/ui/(?:projects/[^/\s]*/)?tasks(?![a-z])|#tasks(?![a-z])'
 say = "job (a unit of work, including one posted to a board); the board's operations are `jobs.submit`, `claim`, `heartbeat`, `checkpoint` and `finish`"
 step = "J9"
+landed = true
 
 [[retired]]
 name = "delegate"

@@ -134,7 +134,7 @@ elapsed time. **Runs are free**; credits are not spent and ratings do not restri
 access. Model names in actions describe the work performed, not separate balances.
 
 Structured tasks use the workspace coordination graph. The authenticated Tasks API at
-`/ui/tasks` lists tasks and accepted-outcome metrics; `?id=task:…` returns the task's
+`/ui/jobs` lists tasks and accepted-outcome metrics; `?id=task:…` returns the task's
 resource lease, checkpoints, proposal artifacts and independent reviews. Person requests
 can create a specification or review a submitted proposal. Browser requests cannot claim
 worker resources or supply a worker identity. Worker claims require a live scheduler

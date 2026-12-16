@@ -24,6 +24,7 @@ from poolhouse.workspace import (
     filecli,
     grants_cli,
     hooks_cli,
+    job_cli,
     landing_cli,
     limits,
     localcli,
@@ -36,7 +37,6 @@ from poolhouse.workspace import (
     rooms_cli,
     scratch_cli,
     status_cli,
-    task_cli,
 )
 from poolhouse.workspace.cli_options import NODE_COMMON
 
@@ -89,7 +89,7 @@ for _name, _help, _options, _handler in (
           flag("--backlog", type=int, default=20),
           flag("--board", default="", help="the board to use (default: the project this directory belongs to)")], _chat)):
     COMMANDS.add(_name, board_cli.guarded(_handler), help=_help, options=[*NAMED, *_options])
-for _name, _help, _options, _handler in (*board_cli.TABLE, *claims_cli.TABLE, *notes_cli.TABLE, *landing_cli.TABLE, *mail_cli.TABLE, *rooms_cli.TABLE, *filecli.TABLE, *scratch_cli.TABLE, *status_cli.TABLE, *task_cli.TABLE):
+for _name, _help, _options, _handler in (*board_cli.TABLE, *claims_cli.TABLE, *notes_cli.TABLE, *landing_cli.TABLE, *mail_cli.TABLE, *rooms_cli.TABLE, *filecli.TABLE, *scratch_cli.TABLE, *status_cli.TABLE, *job_cli.TABLE):
     COMMANDS.add(_name, board_cli.runner(_handler), help=_help, options=[*NODE_COMMON, *_options])
 for _name, _help, _options, _handler in cli_setup.TABLE:
     COMMANDS.add(_name, board_cli.exiting(_handler), help=_help, options=[*NODE_COMMON, *_options])

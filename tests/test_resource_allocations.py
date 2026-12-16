@@ -2,12 +2,12 @@
 from dataclasses import replace
 
 import pytest
+from jobboard_kit import board  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
-from taskboard_kit import board  # noqa: F401
 
 from poolhouse.board.client import Denied
 from poolhouse.errors import Denied as Refused
-from poolhouse.workspace import localagent, localslot, task_scheduler, task_worker
+from poolhouse.workspace import job_scheduler, job_worker, localagent, localslot
 
 
 def test_a_worker_holding_its_slot_is_allocated_and_a_changed_configuration_or_lease_is_refused(board):  # noqa: F811
@@ -17,13 +17,13 @@ def test_a_worker_holding_its_slot_is_allocated_and_a_changed_configuration_or_l
     stored = board.board.get(board.task['id'])['allocations']
     assert [row['id'] for row in stored] == [allocation['allocation_id']]
     seen = {'task': board.task['id'], 'allocation_id': allocation['allocation_id'], 'allocations': stored}
-    task_worker._verified(board.runner, seen)
+    job_worker._verified(board.runner, seen)
     for fields in ({'model': 'other'}, {'harness': 'claude'}, {'ctx': 65536}, {'effort': 'high'},
                    {'max_effort': 'low'}, {'max_output_tokens': 16384}, {'role': 'manual'}):
         with pytest.raises(Refused, match='execution configuration changed'):
-            task_worker._verified(replace(board.runner, **fields), seen)
+            job_worker._verified(replace(board.runner, **fields), seen)
     with pytest.raises(Refused, match='configuration changed'):
-        task_worker._verified(board.runner, {**seen, 'allocation_id': 'another'})
+        job_worker._verified(board.runner, {**seen, 'allocation_id': 'another'})
 
 
 def test_only_a_lease_the_worker_holds_is_assigned_and_any_session_of_the_board_assigns(board):  # noqa: F811
@@ -44,7 +44,7 @@ def test_a_released_slot_ends_the_allocation_and_the_worker_cannot_claim(board):
         board.work.claim(board.task['id'], board.allocation['allocation_id'])
     assert board.board.get(board.task['id'])['state'] == 'queued'
     assert localslot.held(board.child, board.worker_id) is None
-    assert task_scheduler.assign_next(board.parent, board.base, board.worker_id) is None
+    assert job_scheduler.assign_next(board.parent, board.base, board.worker_id) is None
 
 
 def test_the_slot_of_a_model_is_held_by_one_session_on_a_device(board):  # noqa: F811

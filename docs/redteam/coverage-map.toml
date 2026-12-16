@@ -634,11 +634,11 @@ count = 1
 note = "The open command, every launcher path and the bundle smoke walk get no ticket from a live daemon for a marked or confined process; a process with no marker gets an address that signs in once"
 
 [[group]]
-match = ["human:workspace/taskboard.py:TaskBoard._reviewer", "human:workspace/taskboard.py:TaskBoard._scope", "human:workspace/taskboard.py:TaskBoard.create", "human:workspace/task_actions.py:block", "human:workspace/task_routes.py:route", "parser:workspace/task_routes.py"]
+match = ["human:workspace/taskboard.py:TaskBoard._reviewer", "human:workspace/taskboard.py:TaskBoard._scope", "human:workspace/taskboard.py:TaskBoard.create", "human:workspace/task_actions.py:block", "human:workspace/job_routes.py:route", "parser:workspace/job_routes.py"]
 status = "covered"
-tests = ["tests/test_fleet_task_routes.py::test_foreign_page_cannot_create_tasks",
-         "tests/test_fleet_task_routes.py::test_joined_unsigned_and_browser_claims_are_refused",
-         "tests/test_fleet_task_routes.py::test_malformed_requests_and_identity_overrides_do_not_mutate"]
+tests = ["tests/test_fleet_job_routes.py::test_foreign_page_cannot_create_tasks",
+         "tests/test_fleet_job_routes.py::test_joined_unsigned_and_browser_claims_are_refused",
+         "tests/test_fleet_job_routes.py::test_malformed_requests_and_identity_overrides_do_not_mutate"]
 note = "Native coordinator graphs and Fleet sockets reject self-review, same-device economic review, missing read/project authority, altered task/proposal/review hashes, browser identity overrides and foreign-page mutations"
 
 [[group]]
@@ -646,7 +646,7 @@ match = ["mcp-tool:workspace_reputation"]
 status = "covered"
 tests = [
          "tests/test_work_reputation.py::test_local_tools_read_reputation_and_task_frame_contains_team_awareness",
-         "tests/test_board_task_credit.py::test_the_reputation_tool_reads_the_boards_own_standings"]
+         "tests/test_board_job_credit.py::test_the_reputation_tool_reads_the_boards_own_standings"]
 note = "Reputation reads use the authenticated caller token and delegated read capability; local and MCP tools expose evidence without any self-award operation"
 
 [[group]]
@@ -793,7 +793,7 @@ note = "file names, notes, text and snippets are agent text: fenced, bounded, ac
 match = ["parser:workspace/localroute.py"]
 status = "covered"
 tests = [
-  "tests/test_task_coding.py::test_native_turn_and_output_limits_preserve_authority",
+  "tests/test_posted_job_coding.py::test_native_turn_and_output_limits_preserve_authority",
   "tests/test_workspace_local_agent.py::test_stop_never_releases_a_foreign_holder",
   "tests/test_workspace_local_agent.py::test_start_and_stop_refuse_a_process_an_agent_started",
   "tests/test_workspace_local_agent.py::test_paused_own_chat_worker_keeps_tasks_queued_until_resume",
@@ -1368,9 +1368,9 @@ match = ["spawn:workspace/integration_git.py:git", "spawn:workspace/integration_
          "spawn:workspace/integration_git.py:gates"]
 status = "covered"
 tests = [
-  "tests/test_task_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-  "tests/test_task_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-  "tests/test_task_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"]
+  "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
+  "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
+  "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"]
 note = "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
 
 [[group]]

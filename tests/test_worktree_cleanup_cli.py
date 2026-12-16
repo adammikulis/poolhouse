@@ -8,14 +8,14 @@ from test_worktree_lifecycle import claim, setup as _setup
 
 from poolhouse.board.client import Conflict
 from poolhouse.errors import Denied
-from poolhouse.workspace import integration_git as repo, task_cli, worktree_lifecycle as lifecycle
+from poolhouse.workspace import integration_git as repo, job_cli, worktree_lifecycle as lifecycle
 
 pytest_plugins = ['node_kit']
 setup = _setup
 
 
 def cleanup(kit, path=None):
-    return task_cli._worktrees(argparse.Namespace(cleanup=str(path or kit.checkout), archive_obsolete='', bundle=''), kit.s)
+    return job_cli._worktrees(argparse.Namespace(cleanup=str(path or kit.checkout), archive_obsolete='', bundle=''), kit.s)
 
 
 def held(kit):

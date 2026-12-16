@@ -80,7 +80,7 @@ a day in the 7.49-day tally.
 | --- | --- | --- |
 | Test permits, cores for pytest workers | `~/.cache/dev-test-slots`; `testslots*.py`, `testqueue.py`, `testing/cores.py`, broker `cores`; read by `runstatus.py`, `scripts/test status`, `queue_doctor.py` | `test` jobs, a `cpu_slots` grant (S5) |
 | Test jobs, reuse marks | job folders (`testkind.py`, 3 days), `inflight/*.json` (`testreuse_run.py`) | `test` jobs and one `hold` per run; logs and junit files stay (S5) |
-| Worktree locks and ownership | `git worktree lock`, `worktree-lifecycle.json`, `local-agents/*.assigned` (`trees.py`, `task_worktrees.py`, `harness_claims.py`) | `work` and `tidy` jobs; the git lock mirrors the job (S6) |
+| Worktree locks and ownership | `git worktree lock`, `worktree-lifecycle.json`, `local-agents/*.assigned` (`trees.py`, `job_worktrees.py`, `harness_claims.py`) | `work` and `tidy` jobs; the git lock mirrors the job (S6) |
 | Landing locks and history, primary sync | `<git-common>/land/*.lock`, `landings.jsonl`, `primary-sync.*` (`land_steps.py`, `primary_sync.py`) | `land` and `sync` jobs; `landings.jsonl` stays (S7) |
 | CI watcher | `<git-common>/ci-watch/<sha>.json` (`ci_watch.py`) | `ci` jobs (S7) |
 | Install claims of a runtime switch | none: the deploy holds the OS lock `deploy.lock` | no row |
@@ -305,7 +305,7 @@ until 1.0"):
 `testslots_policy.py`, `testqueue.py`, `queue_doctor.py`, `queue_notice.py`, `src/poolhouse/workspace/slots.py`,
 `src/poolhouse/testing/cores.py`, the file locks of `testslots_pytest.py` and `testslots_runner.py`, the record files of
 `testkind.py`, `take_cores` and `give_back_cores` of `serve/broker_holds.py` and the op `cores` of `broker_wire.py` (S5);
-`workspace/worktree_lifecycle.py`, `task_worktree_recovery.py`, the record half of `worktree_archive.py`, the `stale_lock` field of
+`workspace/worktree_lifecycle.py`, `job_worktree_recovery.py`, the record half of `worktree_archive.py`, the `stale_lock` field of
 `trees.py` (S6); the state of
 `ci_watch.py`, the locks of `land_steps.py` and `primary_sync.py` (S7). Kept: `announce` and its posters (those named in table C
 change recipient), `landings.jsonl`, `servers.json`, `broker.json`, `lease-history.ladybug`, `testreap.py`. The `news` view is not

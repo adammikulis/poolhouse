@@ -256,7 +256,7 @@ not allowed, 4 over a quota, 5 claim conflict; `watch --timeout` exits 3 when no
 | scratch | `scratch-new NAME [--ttl-hours H]`, `scratch-ls`, `scratch-path NAME [REL]`, `scratch-rm NAME` |
 | claims | `claim KIND KEY [--ttl S] [--pid N]`, `release KIND KEY [--held-by NAME]`, `heartbeat`, `who KIND KEY`, `claims [--kind K]` |
 | reviews | `land-review`, `device-trust` (docs/landing.md) |
-| tasks | `task-create`, `tasks`, `task`, `task-subscribe`, `task-unsubscribe`, `task-assign`, `task-claim`, `task-heartbeat`, `task-checkpoint`, `task-submit`, `task-review`, `task-credit`, `task-integrate`, `task-rebind-source`, `task-dematerialize`, `enforcement`, `issue-subscribe`, `issue-unsubscribe`, `worktrees` (docs/tasks.md) |
+| tasks | `job-submit`, `tasks`, `task`, `job-subscribe`, `job-unsubscribe`, `job-assign`, `job-claim`, `job-heartbeat`, `job-checkpoint`, `job-finish`, `job-review`, `job-credit`, `job-integrate`, `job-rebind-source`, `job-dematerialize`, `enforcement`, `issue-subscribe`, `issue-unsubscribe`, `worktrees` (docs/tasks.md) |
 | local agents | `agent start\|stop\|list\|backlog\|schedule\|supersede-issue\|resume-issue` (docs/local-agent.md) |
 | authority | `authority show\|set\|preset` (below) |
 | safety | `quarantine-ls`, `quarantine-release QID` (a person at a terminal) |
@@ -606,14 +606,14 @@ outcomes and credit recording. See [Jobs and independent outcomes](tasks.md) for
 contract, recovery and supported limits. Task outcomes are verified separately from room discussion and worker
 progress reports.
 
-Follow a project task or GitHub issue with `poolhouse-workspace task-subscribe JOB_ID` or
-`poolhouse-workspace issue-subscribe OWNER/REPO#NUMBER`. Use the matching `task-unsubscribe` or `issue-unsubscribe`
+Follow a project task or GitHub issue with `poolhouse-workspace job-subscribe JOB_ID` or
+`poolhouse-workspace issue-subscribe OWNER/REPO#NUMBER`. Use the matching `job-unsubscribe` or `issue-unsubscribe`
 command to stop updates. Issue-driven workers subscribe to each task before receiving its assignment notice.
 Followers hear each state change as a direct `status` message from whoever changed it. Messages can arrive late; the
 task queue shows the current task state.
 
 A task worker is a registered session that holds the lease of its model (`model_slot`). The scheduler's parent
-assigns a queued task to the worker on that lease (`task-assign`), and the worker claims the allocation printed. The
+assigns a queued task to the worker on that lease (`job-assign`), and the worker claims the allocation printed. The
 checkout of a task, its branch and its baseline are the task's `scope`, which the node keeps on the task; the guard
 checks the assignment, the actual parent relationship, the active task lease and the live allocation before a native
 mutation. Only that physical worktree claim transfers to the child; another parent-owned file or source-area claim
@@ -628,7 +628,7 @@ override.
 
 The local UI can hand a signed-in browser launcher a short-lived, single-use session ticket through
 `POST /ui/launch-ticket`. This requires an existing UI session, the UI request header, and a local machine address.
-Opening `/ui/?launch_ticket=…#tasks` exchanges the ticket for the normal browser cookie and immediately removes it from
+Opening `/ui/?launch_ticket=…#jobs` exchanges the ticket for the normal browser cookie and immediately removes it from
 the address bar. Tickets do not expose the person's credentials and cannot be reused. The request requires a session
 opened with a credential (a spent ticket). The first ticket of a daemon run comes from its
 launch secret; see section 6.1 of `docs/person-delegation.md`.
