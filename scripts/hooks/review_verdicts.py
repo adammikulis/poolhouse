@@ -35,7 +35,7 @@ VERDICT_TOOL = re.compile(r"mcp__.+__workspace_job_review")
 
 WRITTEN_BY_API = re.compile(r"/statuses/|/reviews\b|\bcontext=lead-review\b")
 MUTATIONS = re.compile(r"(?:addPullRequestReview|submitPullRequestReview|dismissPullRequestReview|createCommitStatus)\b")
-WITHOUT_RULES = re.compile(r"\b(?:lead|land|task)-review\b|\bgrade\b|\bgh\b[^\n]*(?:\breview|/statuses/)")
+WITHOUT_RULES = re.compile(r"\b(?:lead|land|job)-review\b|\bgrade\b|\bgh\b[^\n]*(?:\breview|/statuses/)")
 """What is refused when the shell rules cannot be loaded to read the command."""
 
 
