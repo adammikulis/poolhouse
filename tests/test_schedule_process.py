@@ -20,7 +20,10 @@ from poolhouse import caller, procscan, runtime, schedule_record as record
 from poolhouse.schedule import cli, spawn, who
 
 REPO = Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow,
+              pytest.mark.skipif(who.refused_here() == who.SANDBOXED,
+                                 reason="a scheduled job's process refuses to run in a sandbox (`schedule.who`) and so does this one: a fenced test run "
+                                        "is one, and has no process outside it to hold a job; the unfenced macOS jobs run these")]
 ASK = "from poolhouse.schedule import who; print(who.refused_here() or 'free')"
 
 

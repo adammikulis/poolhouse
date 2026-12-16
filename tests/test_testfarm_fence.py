@@ -19,6 +19,7 @@ from testfarm_tree import make_tree
 
 from poolhouse import home
 from poolhouse.fleet import shard_box, shard_run, shard_tree
+from poolhouse.isolation import test_nest
 from poolhouse.sandbox import confinement
 
 CANARY_TEXT = "CANARY-THIS-IS-NOT-A-KEY"
@@ -138,6 +139,9 @@ def left_running(tmp_path: Path, how: str) -> tuple[dict, list[str]]:
 @pytest.mark.parametrize("how", ["plain", "nested"])
 def test_a_process_of_the_run_is_gone_when_the_run_has_ended_even_under_a_sandbox_of_its_own(fence, tmp_path, how):
     """What the run left running in its process group, a program under the sandbox it applied to it included, ends with the run."""
+    if test_nest.outer() is not None:
+        pytest.skip("the end of a run is checked by the records of every process of its group, and a fenced test run reads those of its own "
+                    "children only, not of the processes they started; the unfenced macOS jobs run this")
     result, left = left_running(tmp_path, how)
     assert "started " + how in result["output_tail"], result["output_tail"]
     assert left == [], f"a process of the run outlived it ({how})"

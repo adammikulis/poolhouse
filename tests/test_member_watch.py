@@ -48,6 +48,26 @@ CODE = ('# never imported: these lines are only read\n'
         'GONE = "rm -rf ~/Documents"\n')
 
 
+def _commands_of_children_unreadable() -> bool:
+    """Whether this process may not read the command of a process it started: a fenced test run withholds `kern.procargs`, which the watch of
+    the run's processes reads, so a command it would find there is not to be found."""
+    import psutil
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "a-marker-word"])
+    try:
+        time.sleep(0.5)
+        with contextlib.suppress(psutil.Error):
+            return "a-marker-word" not in psutil.Process(child.pid).cmdline()
+        return True
+    finally:
+        child.kill()
+        child.wait()
+
+
+needs_commands = pytest.mark.skipif(_commands_of_children_unreadable(), reason="a fenced test run may not read the commands of the processes it "
+                                    "starts, which is what the watch of a shard's processes samples; the unfenced macOS jobs run this")
+
+
 @pytest.fixture
 def shared_keys(tmp_path, monkeypatch):
     """One file keyring for this process and the ones it starts, so both read the activity log."""
@@ -98,6 +118,7 @@ def eventually(what, seconds: float = 30.0):
     return got
 
 
+@needs_commands
 def test_a_shard_s_sender_commands_and_harmful_code_reach_the_owner_and_it_runs_as_before(tmp_path, shared_keys):
     code, result = execute(sent_shard(tmp_path, CODE))
     assert code == 0 and result["state"] == "done" and result["exit"] == 0, result
@@ -619,6 +640,7 @@ def test_a_run_that_prints_a_decoy_value_is_held_because_the_output_is_read_befo
     assert not (tmp_path / "job" / "output.log").exists(), "the output file is still deleted"
 
 
+@needs_commands
 def test_the_runs_scratch_checkout_outside_the_job_folder_is_the_runs_own_and_what_the_watch_sees_in_it_is_no_deletion(tmp_path, shared_keys):
     node = sentinel.default()
     code, result = execute(sent_shard(tmp_path, "pass\n", removes_in_its_own_checkout()))
