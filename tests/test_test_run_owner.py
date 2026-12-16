@@ -34,7 +34,7 @@ def test_an_agent_run_with_no_workspace_identity_runs_through_the_local_queue(tm
     done = run_test_script(tmp_path, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="a-native-session-no-board-knows")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "passed" in done.stdout
-    specs = [json.loads(path.read_text()) for path in (tmp_path / "reuse").rglob("spec.json")]
+    specs = [json.loads(path.read_text()) for path in (tmp_path / "home").rglob("test.json")]
     assert any(spec.get("owner", {}).get("source") == "local-process" and spec["owner"]["id"] == ""
                for spec in specs)
 

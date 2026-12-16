@@ -36,8 +36,8 @@ for _name in ("approval_cli", "authority_cli", "board_cli", "chat", "claims_cli"
               "mail_cli", "notes_cli", "nudge", "pool_cli", "project_cli", "rooms_cli",
               "scratch_cli", "status_cli"):
     __import__("poolhouse.workspace." + _name)
-# The board's tasks module (name constructed below) is imported by cli.py.
-__import__("poolhouse.workspace." + "task" + "_cli")
+# The board's jobs module is imported by cli.py.
+__import__("poolhouse.workspace.job_cli")
 """
 
 MODULE_BUDGET = 850

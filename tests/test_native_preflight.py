@@ -19,6 +19,7 @@ def test_real_declaration_node_selector_has_no_unrelated_native_preflight(monkey
     observed = []
     monkeypatch.setattr(module, 'build_node', lambda files=None: observed.append(files) or 0)
     monkeypatch.setattr(module, 'run', lambda *args, **kwargs: 0)
+    monkeypatch.setattr(module, 'doctor_admits', lambda verdict: None)
     assert module.main(['fast', DECLARATION]) == 0
     assert observed == [['tests/test_node_contract.py']]
     assert not testnode.needed(ROOT, observed[0])
