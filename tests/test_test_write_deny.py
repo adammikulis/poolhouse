@@ -99,6 +99,11 @@ def test_naming_only_ordinary_files_is_one_denied_pass_and_only_marked_ones_one_
     assert [p.denied for p in marked] == [False]
 
 
+def test_a_file_outside_tests_is_an_ordinary_file_and_runs_in_one_denied_pass(usable, tmp_path):
+    outside = deny.passes([sys.executable, "-m", "pytest", "-q", str(tmp_path / "elsewhere" / "test_x.py")], {}, usable)
+    assert [p.denied for p in outside] == [True]
+
+
 def test_no_marked_modules_means_the_command_runs_once_unchanged(usable):
     (usable / "tests" / "seatbelt-modules.txt").write_text("# none\n")
     command = [sys.executable, "-m", "pytest", "-q", "tests"]
