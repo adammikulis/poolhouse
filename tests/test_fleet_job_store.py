@@ -23,8 +23,9 @@ def test_a_submitted_job_is_a_job_of_the_store_and_its_launch_is_a_run(tmp_path)
     runner = JobRunner(tmp_path / 'runner')
     try:
         live = runner.submit('say hi', [sys.executable, '-c', 'print("hi")'], str(tmp_path), {'WHO': 'me'}, by='member-1')
-        wait_for(lambda: live.state == 'done')
-        stored = jobs.load(live.id, home=runner.job_dir(live.id).parent)
+        store = runner.job_dir(live.id).parent
+        wait_for(lambda: live.state == 'done' and (ran := jobs.latest(jobs.load(live.id, home=store))) is not None and ran.outcome == 'done')
+        stored = jobs.load(live.id, home=store)
         assert (stored.kind, stored.name, stored.cwd, stored.env, stored.requester) == ('command', 'say hi', str(tmp_path), {'WHO': 'me'}, 'member-1')
         assert stored.argv == tuple(live.argv) and not stored.confined
         (run,) = jobs.runs(stored)
@@ -52,9 +53,9 @@ def test_a_job_put_back_in_the_queue_has_a_second_run_and_is_not_a_second_job(tm
         release.touch()
         open_['now'] = True
         runner._wake.set()
-        wait_for(lambda: live.state == 'done')
-        again = jobs.runs(jobs.load(live.id, home=runner.job_dir(live.id).parent))
-        assert [(each.number, each.outcome) for each in again] == [(1, 'stopped'), (2, 'done')]
+        store = runner.job_dir(live.id).parent
+        wait_for(lambda: [each.outcome for each in jobs.runs(jobs.load(live.id, home=store))] == ['stopped', 'done'])
+        assert [each.number for each in jobs.runs(jobs.load(live.id, home=store))] == [1, 2]
     finally:
         release.touch()
         runner.shutdown()
