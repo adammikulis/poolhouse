@@ -1,15 +1,15 @@
-"""The scheduled jobs of this account as they are kept, read by `poolhouse schedule`, a job's own process and the page.
+"""The jobs with a schedule of this account as they are kept, read by `poolhouse schedule`, a job's own process and the page.
 
-One folder per job under ``<state>/schedule``, this account's alone: ``job.json`` (what runs, when, who asked, its state and
-results), ``log`` (what its steps printed), ``work`` (where they run) and the files copied in when it was scheduled. A stored job
-is a command that runs later, so a record or folder another account can write, a link, or another account's file is never read.
+Each is a `poolhouse.jobs.Job` (kind ``sequence``) whose ``schedule`` says when it starts (``at``, ``latest``, ``every``), in a store under
+``<state>/schedule`` this account's alone: ``job.json`` (the job), ``runs/<n>.json`` (each attempt: one that did not start is a `failed`
+run whose reason begins ``missed: ``, a cancelled one a `stopped` run), ``schedule.json`` (who asked, its steps and what each came to,
+the notice, the process that holds it), ``log``, ``work`` and the files copied in. A stored job is a command that runs later, so a
+record or folder another account can write, a link, or another account's file is never read.
 
-A job is ``waiting`` until its process finds the device free between ``at`` and ``latest``, then ``running``; it ends ``done``,
-``failed``, ``missed`` (the time passed and it never started) or ``cancelled``. Nothing is deleted when it ends. Who may create
-one is `poolhouse.schedule.who`'s; this module only keeps them.
-
-A job with ``every`` (seconds; 0 for a job that runs once) repeats: what each run came to goes to ``runs``, and the job is
-``waiting`` again for its next time until it is cancelled.
+The dict the scheduler and the page work with has a ``state`` read off the runs: ``waiting`` until its process finds the device free
+between ``at`` and ``latest``, ``running`` while a run is open, then ``done``, ``failed``, ``missed`` or ``cancelled``; nothing is
+deleted when it ends. A job with ``every`` (seconds) repeats: its ended runs are ``runs`` and it is ``waiting`` again until cancelled.
+Who may create one is `poolhouse.schedule.who`'s; this module only keeps them.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import caller, home, private_path
-from poolhouse.files import read_json, write_json
+from poolhouse import caller, home, jobs as runner, private_path
+from poolhouse.files import read_json, versioned, write_json
 from poolhouse.lock import held_by, only_one
 from poolhouse.platform import private_dir, private_file
 
@@ -36,6 +36,12 @@ ID = re.compile(r"s-\d{8}-[0-9a-f]{8}")
 RUNNER_LOCK = "runner.lock"
 """Held by the one process that waits for and runs a job, so a job never has two and a dead one is seen to be gone."""
 LOG_TAIL = 16_000
+RUNS = 20
+"""How many past runs of a job that repeats are kept in its record."""
+EXTRA = "schedule.json"
+MISSED = "missed: "
+PAST = "past"
+_OWN = ("id", "name", "created", "at", "latest", "every", "state", "runs")
 
 
 class Refused(ValueError):
@@ -66,9 +72,111 @@ def _locked():
     return only_one(top / ".lock", timeout=30.0, announce=lambda _line: None)
 
 
+def _attempt(state: str, why: str) -> tuple[str, str]:
+    """The outcome and reason of a run that ended as ``state``."""
+    return {"done": ("done", why), "failed": ("failed", why), "missed": ("failed", MISSED + why), "cancelled": ("stopped", why)}[state]
+
+
+def _ended(run: runner.Run) -> tuple[str, str]:
+    """The state and the why of a run that ended."""
+    if run.outcome == "stopped":
+        return "cancelled", run.reason
+    if run.outcome == "failed" and run.reason.startswith(MISSED):
+        return "missed", run.reason[len(MISSED):]
+    return run.outcome, run.reason
+
+
+def _run(where: Path, number: int, ending: tuple[str, str], times: tuple[float, float], *, past: bool = False) -> None:
+    """Write one attempt's run. A ``past`` run is one of a job that repeats that has ended and left the job waiting again: that one write is
+    what says so, so there is no moment when the run has ended and the job is neither waiting nor ended."""
+    started, ended = times
+    state, why = ending
+    outcome, reason = _attempt(state, why) if state != "running" else ("", "")
+    (where / "runs").mkdir(exist_ok=True)
+    private_dir(where / "runs")
+    runner.write_run(runner.Run(job=where.name, number=number, started=runner.stamp(started), ended=runner.stamp(ended) if outcome else "",
+                                outcome=outcome, reason=reason, phase=PAST if past else "", home=root()))
+    private_file(where / "runs" / f"{number}.json")
+
+
+def _in_hand(runs: list[runner.Run]) -> runner.Run | None:
+    """The attempt the job is in: the newest run when it is open or ended the job, None when the job waits for its next time."""
+    return runs[-1] if runs and (not runs[-1].outcome or runs[-1].phase != PAST) else None
+
+
 def _write(where: Path, record: dict[str, Any]) -> None:
-    write_json(where / "job.json", record)
-    private_file(where / "job.json")
+    """Keep ``record``. The runs go first, because they say where the job stands (cancelled, missed, ended, waiting again): a process
+    killed between two writes leaves that decision made, and what the files after it hold (the times, then the job's other fields) is in
+    its older form, never lost. A new job is written the other way: its job first and no run, and one with no ``schedule.json`` is
+    refused when read."""
+    ident, state = where.name, record["state"]
+    schedule = f"at={float(record['at'])!r} latest={float(record['latest'])!r} every={float(record.get('every') or 0.0)!r}"
+    steps = tuple((str(step.get("words") or ""),) for step in record.get("steps") or [] if isinstance(step, dict))
+    job = runner.Job(kind="sequence", name=str(record.get("name") or ""), schedule=schedule, steps=steps, id=ident,
+                     requester=str((record.get("by") or {}).get("who") or ""), created=runner.stamp(record.get("created") or 0.0), home=root())
+    fresh = not (where / "job.json").exists()
+    if fresh:
+        runner.save(job)
+    existing = runner.runs(job)
+    held = _in_hand(existing)
+    number = max((run.number for run in existing), default=0) + 1
+    past: dict[str, Any] = {}
+    adopted = False
+    for entry in record.get("runs") or []:
+        n = entry.get("n")
+        if not isinstance(n, int):
+            if state == "waiting" and held is not None and not adopted:   # the attempt in hand ended: it is the newest past run
+                n, adopted = held.number, True
+            else:
+                n, number = number, number + 1
+            entry["n"] = n
+        _run(where, n, (entry["state"], str(entry.get("why") or "")), (entry.get("started") or entry.get("at") or 0.0, entry.get("ended") or 0.0),
+             past=True)
+        past[str(n)] = {key: value for key, value in entry.items() if key not in ("n", "state", "why")}
+    if state != "waiting":
+        current = held.number if held is not None and not adopted else number
+        _run(where, current, (state, str(record.get("why") or "")), (record.get("started") or record.get("at") or 0.0, record.get("ended") or 0.0))
+    if not fresh:
+        runner.save(job)
+    side = {key: value for key, value in record.items() if key not in _OWN}
+    write_json(where / EXTRA, versioned({**side, "created": record.get("created") or 0.0, "name": record.get("name") or "", "past": past},
+                                        runner.VERSION))
+    for path in (where / "job.json", where / EXTRA):
+        private_file(path)
+
+
+def _read(job: str) -> dict[str, Any]:
+    """The record of ``job`` from its job, its runs and what lies beside them."""
+    where = folder(job)
+    try:
+        stored = runner.load(job, home=root())
+    except FileNotFoundError:
+        raise Refused(f"the record of {job} is not in the form a job with a schedule is kept in") from None
+    found = read_json(where / "job.json", None)
+    side = read_json(where / EXTRA, None)
+    if not isinstance(side, dict) or not isinstance(found, dict) or found.get("version") != runner.VERSION or side.get("version") != runner.VERSION:
+        raise Refused(f"the record of {job} is not in the form a job with a schedule is kept in")
+    try:
+        times = dict(word.split("=", 1) for word in stored.schedule.split())
+        at, latest, every = float(times["at"]), float(times["latest"]), float(times["every"])
+    except (KeyError, ValueError):
+        raise Refused(f"the schedule of {job} is not in the form a job with a schedule is kept in") from None
+    runs = runner.runs(stored)
+    for run in runs:
+        _private(where / "runs" / f"{run.number}.json")
+    current = _in_hand(runs)
+    past = side.get("past") if isinstance(side.get("past"), dict) else {}
+    history = []
+    for run in runs:
+        if run is not current:
+            state, why = _ended(run) if run.outcome else ("failed", run.reason)
+            kept = {"at": runner.epoch(run.started), "started": runner.epoch(run.started), "ended": runner.epoch(run.ended), "results": {}}
+            history.append({**kept, **(past.get(str(run.number)) or {}), "n": run.number, "state": state, "why": why})
+    state = "waiting" if current is None else _ended(current)[0] if current.outcome else "running"
+    record = {key: value for key, value in side.items() if key not in ("version", "past")}
+    if current is not None and current.outcome:   # the run says how the job ended, whether or not the files after it were written
+        record.update(why=_ended(current)[1], ended=record.get("ended") or runner.epoch(current.ended))
+    return {**record, "id": job, "state": state, "at": at, "latest": latest, "every": every, "runs": history[-RUNS:]}
 
 
 def create(record: dict[str, Any], prepare: Callable[[Path], None] | None = None) -> dict[str, Any]:
@@ -104,10 +212,9 @@ def load(job: str) -> dict[str, Any] | None:
         return None
     for path in (root(), where, where / "job.json"):
         _private(path)
-    record = read_json(where / "job.json", None)
-    if not isinstance(record, dict) or record.get("id") != job or record.get("state") not in STATES:
-        raise Refused(f"the record of {job} is not in the form a scheduled job is kept in")
-    return record
+    for path in (where / EXTRA,):
+        _private(path)
+    return _read(job)
 
 
 def jobs() -> list[dict[str, Any]]:
