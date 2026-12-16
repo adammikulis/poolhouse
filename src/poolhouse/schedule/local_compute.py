@@ -22,7 +22,6 @@ from poolhouse import (
     backlog_keep,
     backlog_ledger,
     backlog_run,
-    jobs,
     paths,
     schedule_record as record,
 )
@@ -128,7 +127,7 @@ def used(*, projects: Callable[[], list[Path]] | None = None, now: Callable[[], 
     found = (projects or _projects)()
     if not found:
         return "skipped", "no project with a job queue is known on this device, so there is nothing for local compute to work on"
-    alive = runner or (lambda: bool(jobs.alive("runner", home=backlog_ledger.folder())))
+    alive = runner or (backlog_ledger.runner_running)
     answers = {each: _look(each, now(), alive, models) for each in found}
     failures = {each: why for each, (state, why) in answers.items() if state == "failed"}
     if failures:

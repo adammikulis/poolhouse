@@ -29,6 +29,7 @@ from poolhouse import (
     isolation,
     jobs,
 )
+from poolhouse.lock import Busy
 
 pytest_plugins = ["node_kit", "agent_job_kit"]
 ACCEPTING = ["grade", "run-1", "correct", "--critique", "the file is gone", "--check", "test ! -e junk.txt => exit 0"]
@@ -122,15 +123,19 @@ def test_a_detached_runner_starts_in_its_project_so_the_folder_it_was_started_fr
     _node, _lead, root = backlogged
     asked: list[tuple[list[str], Path]] = []
 
-    def detach(_module: str, argv: list[str], *, log: Path, **_more) -> jobs.Detached:
-        asked.append((argv, Path.cwd()))
-        return jobs.Detached(pid=4242, log=log, command=tuple(argv), started="now")
+    def run_detached(job: jobs.Job, *, cwd: Path, log: Path, **_more) -> jobs.Run:   # no process: the watcher would start the real runner
+        asked.append((list(job.argv), Path(cwd)))
+        return jobs.begin(job, log=str(log))
 
-    monkeypatch.setattr(jobs, "detach", detach)
+    monkeypatch.setattr(jobs, "run_detached", run_detached)
     monkeypatch.chdir(tmp_path)
     assert agent_jobs.main(["backlog", "run", "--detach", "--project", str(root)]) == 0, said(capsys)
     [(argv, folder)] = asked
-    assert argv[:2] == ["backlog", "run"] and folder == root and Path.cwd() == tmp_path.resolve()
+    assert argv[argv.index("backlog"):][:2] == ["backlog", "run"] and folder == root and Path.cwd() == tmp_path.resolve()
+    assert backlog_ledger.runner_running(), "the runner is a run of a job of the store"
+    assert jobs.load(backlog_ledger.RUNNER).argv == tuple(argv)
+    with pytest.raises(Busy, match="already running"):
+        backlog_ledger.start_runner(root, [], log=tmp_path / "again.log", same_interpreter=True)
 
 
 def state(root) -> str:

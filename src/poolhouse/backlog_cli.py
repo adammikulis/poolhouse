@@ -12,7 +12,6 @@ everything after a lead's accepting grade (`poolhouse.backlog_land`), for that l
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import time
 from collections.abc import Callable
@@ -29,7 +28,6 @@ from poolhouse import (
     caller,
     harnessid,
     isolation,
-    jobs,
     node_launch,
 )
 from poolhouse.board import place, session as sessions
@@ -54,7 +52,6 @@ OPTIONS = (
     flag("--idle-minutes", type=float, default=backlog_run.IDLE_S / 60,
          help="run: how long a model someone else used is left to them before a job starts (default: %(default)g)"),
     option("json", help="list: print the listing as JSON"))
-JOB = "runner"
 LAND_WAIT_S = 45 * 60.0
 """How long `land` waits in the foreground for the checks and the merge; the runner carries on after it."""
 
@@ -313,10 +310,9 @@ def command(args: argparse.Namespace, start: Callable[[list[str]], int]) -> int:
         return actions[args.action](root, args)
     _leads("running the backlog jobs")
     if args.detach:
-        words = ["backlog", "run", "--project", str(root), "--idle-minutes", str(args.idle_minutes), *(["--once"] if args.once else [])]
         log = backlog_ledger.folder() / "runner.log"
-        with contextlib.chdir(root):   # it outlives the command and the folder that ran it, which may be a worktree removed later
-            job = jobs.detach("poolhouse.agent_jobs", words, log=log, kind=JOB, home=backlog_ledger.folder(), same_interpreter=True)
-        say(f"the backlog runner runs as pid {job.pid}; its output is in {log}")
+        run = backlog_ledger.start_runner(root, ["--idle-minutes", str(args.idle_minutes), *(["--once"] if args.once else [])], log=log,
+                                          same_interpreter=True)   # it outlives the command and the folder that ran it, which may be a worktree removed later
+        say(f"the backlog runner runs as pid {run.pid} (`poolhouse job status {backlog_ledger.RUNNER}`); its output is in {log}")
         return 0
     return backlog_run.run(root, backlog_run.Host(start, idle_s=args.idle_minutes * 60), say, once=args.once)

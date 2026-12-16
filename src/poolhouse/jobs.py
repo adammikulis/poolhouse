@@ -6,13 +6,12 @@ A retry, a resume and a review round are new runs of the same job (`begin`).
 
 One runner: `launch` starts work in a process group of its own, `stop_group` ends it as one unit, `execute`, `conclude` and `stop_run`
 keep a job's runs, `run_detached` runs one under a watcher that outlives the terminal and `wait_kind`, `stop_kind` and `describe` read
-a kind back (``wait && next``). Until the cards runner moves in (J6), `detach` with a ``kind`` writes a pid file.
+a kind back (``wait && next``).
 """
 
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import secrets
 import signal
@@ -41,11 +40,11 @@ from poolhouse.platform import (
 
 
 def home_dir() -> Path:
-    """Where a record lives when a caller names no ``home`` of its own: ``<kind>.json``."""
+    """Where the jobs live when a caller names no ``home`` of its own: ``<id>/job.json``."""
     return state("jobs")
 
 STOP_WAIT = 60.0
-"""How long `stop` waits for the pid to end before saying it is still going."""
+"""How long `stop_group` and `stop_run` wait for a process to end before killing it."""
 
 __all__ = [
     "OUTCOMES",
@@ -53,9 +52,7 @@ __all__ = [
     "Check",
     "Detached",
     "Job",
-    "KindRecord",
     "Run",
-    "alive",
     "begin",
     "conclude",
     "describe",
@@ -73,8 +70,6 @@ __all__ = [
     "module_command",
     "newest",
     "of_kind",
-    "record",
-    "recorded",
     "run_detached",
     "run_module",
     "running",
@@ -82,46 +77,12 @@ __all__ = [
     "save",
     "standing",
     "start",
-    "status",
-    "stop",
     "stop_group",
     "stop_kind",
     "stop_run",
-    "wait",
     "wait_kind",
     "watch",
 ]
-
-
-@dataclass(frozen=True, slots=True)
-class KindRecord:
-    """The pid file one kind of long command keeps (``<kind>.json``): its pid, argv, log and start. The cards
-    runner still writes it; J6 moves it onto `Job` and `Run` and deletes this class with the functions that read it."""
-
-    kind: str
-    pid: int
-    argv: tuple[str, ...] = field(default_factory=tuple)
-    log: str = ""
-    started: str = ""
-    created: float = 0.0
-    """When the process began (`started_at`): a pid is the recorded process only while it began then."""
-    home: Path = field(default_factory=home_dir)
-
-    def as_dict(self) -> dict[str, Any]:
-        return {"pid": self.pid, "argv": list(self.argv), "log": self.log,
-                "started": self.started, "created": self.created}
-
-
-def _path(kind: str, home: Path | None) -> Path:
-    return (home or home_dir()) / f"{kind}.json"
-
-
-def _read(path: Path) -> dict[str, Any]:
-    try:
-        found = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return found if isinstance(found, dict) else {}
 
 
 def ended(pid: int) -> bool:
@@ -143,12 +104,6 @@ def ended(pid: int) -> bool:
     return False
 
 
-def recorded(kind: str, *, home: Path | None = None) -> dict[str, Any]:
-    """The record ``kind`` last wrote -- pid, argv, log, started -- or ``{}`` when there is
-    none. Says nothing about whether the pid is still running; `alive` does that."""
-    return _read(_path(kind, home))
-
-
 def started_at(pid: int) -> float:
     """When the process ``pid`` began, in seconds since the epoch; 0.0 when there is no such process."""
     import psutil
@@ -163,38 +118,6 @@ def is_process(pid: int, started: float) -> bool:
     """Whether ``pid`` is the process that began at ``started``: a number a record holds is reused by another process once
     the first has ended, and nothing is signalled on a number alone."""
     return bool(pid and started) and abs(started_at(pid) - started) < 1.0
-
-
-def alive(kind: str, *, home: Path | None = None) -> int:
-    """The pid recorded for ``kind`` while that process is still running; 0 when there is none, or the
-    recorded pid has ended or belongs to another process now."""
-    record = _read(_path(kind, home))
-    pid = int(record.get("pid") or 0)
-    if not pid or ended(pid):
-        return 0
-    return pid if is_process(pid, float(record.get("created") or 0)) else 0
-
-
-def record(kind: str, *, pid: int, argv: Sequence[str] = (), log: str = "", started: str = "",
-          home: Path | None = None, refuse_if_alive: bool = True) -> KindRecord:
-    """Write ``kind``'s record for a command already started (``pid``): what it was called
-    with and where its log is.
-
-    Refuses with `Busy` when a previous ``kind`` is still alive -- so a caller checks
-    `alive` before spawning a second one and never overwrites a run still running. A caller
-    whose own concurrency is handled elsewhere (the bench queues a second `--detach` behind
-    a file lock rather than refusing it) passes ``refuse_if_alive=False``.
-    """
-    home = home or home_dir()
-    if refuse_if_alive:
-        running = alive(kind, home=home)
-        if running:
-            raise Busy(f"a {kind} job (pid {running}) is already running")
-    home.mkdir(parents=True, exist_ok=True)
-    written = KindRecord(kind=kind, pid=int(pid), argv=tuple(str(a) for a in argv), log=str(log),
-                         started=started or time.strftime("%FT%T"), created=started_at(int(pid)), home=home)
-    _path(kind, home).write_text(json.dumps(written.as_dict(), indent=1), encoding="utf-8")
-    return written
 
 
 VERSION = 1
@@ -574,12 +497,11 @@ def module_command(module: str, argv: Sequence[str], *, same_interpreter: bool =
 
 
 def detach(module: str, argv: Sequence[str], *, log: Path, lines: Sequence[str] = (),
-           kind: str = "", home: Path | None = None, same_interpreter: bool = False, disclaimed: bool = False) -> Detached:
+           same_interpreter: bool = False, disclaimed: bool = False) -> Detached:
     """Run ``python -m module argv`` owned by no terminal, its output appended to ``log``,
     whose header is its ``argv:`` and ``started:`` lines and then ``lines``.
 
-    With a ``kind`` the run is recorded under ``home``, so `status`, `wait` and `stop`
-    find it; without one the caller keeps whatever record it keeps. ``disclaimed`` makes a
+    The caller keeps whatever record it keeps (a job's run, `run_detached`). ``disclaimed`` makes a
     process macOS holds responsible for itself, not for the terminal or app that ran this.
     """
     started = time.strftime("%FT%T")
@@ -602,8 +524,6 @@ def detach(module: str, argv: Sequence[str], *, log: Path, lines: Sequence[str] 
         out.write(("\n".join(head) + "\n").encode("utf-8"))
         out.flush()
         pid, child = _start(command, sentinel.default().scrub_env(environment), out, disclaimed)
-    if kind:
-        record(kind, pid=pid, argv=rest, log=str(log), started=started, home=home)
     return Detached(pid=pid, log=log, command=tuple(command), started=started, process=child)
 
 
@@ -778,73 +698,6 @@ def describe(kind: str = "", *, say: Callable[[str], None] = say, home: Path | N
         if run and run.log:
             say(f"  log: {run.log}")
     return 0
-
-
-def wait(kind: str, *, say: Callable[[str], None] = say, every: float = 60.0,
-         home: Path | None = None) -> int:
-    """Block until the ``kind`` job this machine records has ended, saying so every
-    ``every`` seconds -- so the next command can follow it without a loop written by hand
-    (``python -m poolhouse.bench wait && python -m poolhouse.bench report --profile``)."""
-    pid = alive(kind, home=home)
-    if not pid:
-        say(f"no {kind} job is running")
-        return 0
-    waited = 0.0
-    step = min(every, 5.0) or 5.0
-    while alive(kind, home=home):
-        time.sleep(step)
-        waited += step
-        if waited % every < step:
-            say(f"  still running (pid {pid}) after {waited / 60:.0f} min")
-    say(f"the {kind} job (pid {pid}) has ended")
-    return 0
-
-
-def stop(kind: str, *, say: Callable[[str], None] = say, wait: float = STOP_WAIT,
-         home: Path | None = None) -> int:
-    """End the recorded ``kind`` process and its process group (`stop_group`): asked first, killed when it has not gone within
-    ``wait`` seconds. The record is removed once it has ended, or when the pid was already gone."""
-    home = home or home_dir()
-    path = _path(kind, home)
-    pid = int(_read(path).get("pid") or 0)
-    if not pid:
-        say(f"no {kind} job is recorded")
-        return 1
-    if ended(pid) or not is_process(pid, float(_read(path).get("created") or 0)):
-        say(f"the recorded {kind} job (pid {pid}) had already ended")
-        path.unlink(missing_ok=True)
-        return 1
-    stop_group(pid, grace_s=wait)
-    if not ended(pid):
-        say(f"asked the {kind} job (pid {pid}) to stop; it had not ended after {wait:.0f}s -- "
-            f"its record stays, and `alive` still says it is running")
-        return 1
-    path.unlink(missing_ok=True)
-    say(f"stopped the {kind} job (pid {pid})")
-    return 0
-
-
-def status(*, say: Callable[[str], None] = say, home: Path | None = None, kind: str = "") -> int:
-    """Every kind's record under ``home`` (only ``kind``'s with it): running or ended, since when, its log."""
-    home = home or home_dir()
-    records = sorted(home.glob(f"{kind or '*'}.json")) if home.exists() else []
-    if not records:
-        say("no job is recorded")
-        return 0
-    for path in records:
-        kind = path.stem
-        record = _read(path)
-        pid = int(record.get("pid") or 0)
-        running = bool(pid) and not ended(pid)
-        said = f"running (pid {pid})" if running else (f"ended (pid {pid})" if pid else "unknown")
-        say(f"{kind}: {said} since {record.get('started', '?')}")
-        argv = " ".join(str(a) for a in (record.get("argv") or ()))
-        if argv:
-            say(f"  argv: {argv}")
-        if record.get("log"):
-            say(f"  log: {record['log']}")
-    return 0
-
 
 
 if __name__ == "__main__":  # pragma: no cover - the entry point is the watcher `run_detached` starts

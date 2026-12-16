@@ -65,6 +65,7 @@ class Computer:
         self.below: set[int] = set()
         self.rechecked: list[tuple[str, str]] = []
         self.only_existing: list[bool] = []
+        self.posted: list[str] = []
         self.board = "board"
         self.runner = "backlog-runner-1"
         self.code, self.reexecs, self.served, self.given_back, self.told = "code one", 0, [], [], []
@@ -94,6 +95,11 @@ class Computer:
         return {"claims": self.claims, "claim_waiters": self.claim_waiters, "queue": self.queue, "requests": self.requests,
                 "servers": [{"port": 8080, "pid": 900, "holders": self.holders}]}
 
+    def post(self, _root: Path, found: backlog.Spec) -> dict[str, str]:
+        """What the board says of a job posted to it: this stands in for the board, which `test_backlog_board` asks for real."""
+        self.posted.append(found.id)
+        return {"task": f"task-{len(self.posted)}", "requester": "lead-main", "claimant": self.runner}
+
     def recheck(self, _root: Path, found: backlog.Spec, commit: str, _name: str, _log: Path) -> str:
         self.rechecked.append((found.id, commit))
         return self.fails
@@ -120,7 +126,7 @@ class Computer:
             family=lambda pid: {pid, *self.below}, recheck=self.recheck,
             session=lambda _release, _root: types.SimpleNamespace(name=self.runner), code=lambda: self.code, reexec=self.reexec,
             serve=self.serve, unserve=self.unserve, hold=lambda: self.hold, land=lambda _root: [],
-            tell=lambda _root, news: self.told.append(news) or [], clock=lambda: self.now, sleep=lambda _s, _pid=0: None, idle_s=idle_s)
+            post=self.post, tell=lambda _root, news: self.told.append(news) or [], clock=lambda: self.now, sleep=lambda _s, _pid=0: None, idle_s=idle_s)
 
 
 @pytest.fixture

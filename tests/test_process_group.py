@@ -122,20 +122,6 @@ def _unrelated_group(tmp_path):
     return leader, int(marker.read_text())
 
 
-def test_a_record_naming_a_number_another_process_has_now_signals_nothing(tmp_path):
-    leader, child = _unrelated_group(tmp_path)
-    try:
-        jobs.record("old", pid=leader.pid, argv=["sweep"], log="o.log", home=tmp_path)
-        _stale(tmp_path / "old.json", "created")
-        assert jobs.alive("old", home=tmp_path) == 0, "the number is another process's now"
-
-        assert jobs.stop("old", home=tmp_path, wait=1.0) == 1
-        assert not (tmp_path / "old.json").exists()
-        assert leader.poll() is None and not _gone(child), "an unrelated group was signalled"
-    finally:
-        jobs.stop_group(leader, grace_s=2.0)
-
-
 def test_a_run_naming_a_number_another_process_has_now_ends_stopped_and_signals_nothing(tmp_path):
     leader, child = _unrelated_group(tmp_path)
     try:

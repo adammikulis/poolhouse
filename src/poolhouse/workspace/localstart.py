@@ -193,7 +193,7 @@ def start(s: Session, ask: Ask, **options: Unpack[StartOptions]) -> Started:
                          max_output_tokens=output_tokens)
         la.save(base, agent)
         entry = lh.RUNNER if prof.name == "coding" else LOOP
-        job = (options.get("spawn") or jobs.detach)(entry, [name], log=la.log_file(base, name), kind=name, home=la.folder(base) / "jobs")
+        job = (options.get("spawn") or jobs.detach)(entry, [name], log=la.log_file(base, name))
         la.save(base, replace(agent, pid=job.pid, process_started=started_at(job.pid) or 0.0, log=str(job.log)))
     repo = ask.repo or (backlog.repository(folder_) if prof.name == "coding" and folder_ else "")
     if repo:
@@ -236,7 +236,7 @@ def stop(base: Path, name: str, *, release: Callable[[str], Any] | None = None,
             notes.append(f"the lease was not released now ({err}); it ends with the process")
     la.save(base, replace(agent, pid=0, process_started=0.0))
     la.Status(base, name).update(state='stopped', detail='Session and preferences retained', lease={})
-    for path in (la.stop_file(base, name), la.pause_file(base, name), la.folder(base) / "jobs" / f"{name}.json"):
+    for path in (la.stop_file(base, name), la.pause_file(base, name)):
         path.unlink(missing_ok=True)
     return Stopped(name, running, forced, freed, notes)
 

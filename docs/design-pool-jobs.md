@@ -5,19 +5,32 @@ runner works one device: its release, its hold and each job's ledger entry sit i
 replicates them, so two members given one release would run the same job twice. Nothing here needs a person: membership is the rule (as for test
 shards, #191), and a member admitted as `open` holds no board, so it gets nothing.
 
+## Done: a ready job is posted to the board
+
+The runner posts each ready job to the board of its release before it starts one (`backlog_board.post`, in `backlog_run.step`). A job posted is a
+job of the board (docs/design-job-rename.md, J6): its requester is the lead that released the runner, its claimant is the runner's own session,
+and the request is named by the source key `backlog:ID`, so a runner that starts again, or another look, posts nothing twice. The request carries
+the title, the check the work must pass and the pointer to the job file; the ledger entry keeps what the board said (`posted`). A board that
+refuses the post holds the runner until a lead releases it again. Tested on a real node in `tests/test_backlog_board.py`.
+
+Not yet: the review of a job's work and its landing do not move the board's request to `submitted`, `accepted` and `completed`; that is the
+board's own job lifecycle, which J9 renames from `tasks.*` to `jobs.*`. Until then a lead's grade and the landing stay in the ledger.
+
+The rest of this note is the design of one queue for the pool: the claims and the shared state below. Nothing of it is built.
+
 ## Decisions
 
 1. The queue is the project's board. Devices of one project share a board (the project key is the normalised `origin` remote), and a board is
    shared only with invited members (`docs/sentinel-open-join.md`).
 2. The lead's decisions, the release and the hold, are one `decision` note of the board, titled `backlog jobs state`, whose body is JSON:
-   `{release, hold, at}`. A new one supersedes the last. Every runner adopts the newest into its own ledger (`cards_pool.adopt`), so the rest of
+   `{release, hold, at}`. A new one supersedes the last. Every runner adopts the newest into its own ledger (`backlog_pool.adopt`), so the rest of
    the runner reads the ledger as before. The note counts only when its author is a main session of the board: a helper's note (an agent job's) is
    ignored.
 3. A job is claimed before its agent job starts, by a pool-wide `branch` claim named `jobs/ID`. It is the one claim kind the node writes to the
    board for other devices (`lease/types.rs`), so the earliest claim from any device wins, with no change to the node.
 4. A device that claimed a job keeps its claim for the job's whole life with it: while it runs, waits for a grade, is accepted and until it
    lands, or while it is sent back and waits for a lead. The work, its branch and its worktree are in that device's repository, so the same
-   device lands it. The claim is let go when the job is ready again or gone. The runner makes claims mirror its ledger (`cards_pool.sync`),
+   device lands it. The claim is let go when the job is ready again or gone. The runner makes claims mirror its ledger (`backlog_pool.sync`),
    never the other way round.
 5. A running job is never ended because of a claim. A lapsed or lost claim changes only who may start the job next.
 6. Per job ledger entries stay on the device that holds the claim. Replicating them, so any lead grades from any device, is a later step.
@@ -25,7 +38,7 @@ shards, #191), and a member admitted as `open` holds no board, so it gets nothin
 ## Runner, one look (`backlog_run.step`)
 
 1. `adopt`: read the newest state note; when it is newer than what the ledger last took (`pool_at`) take it, and when the ledger holds a release
-   or a hold the board never saw (a release made before this), write it. Nothing to migrate: the first look of the new code publishes.
+   or a hold the board never saw, write it.
 2. `sync`: renew the claims for the jobs the ledger keeps (`running`, `review`, `accepted`, `returned`), take one that lapsed when it is free, and
    give up a claim for a job the ledger no longer keeps. When another device holds a job this device's ledger keeps, the job is left as it is:
    a running agent job finishes, and the runner says in its log that the job ran twice.
@@ -73,8 +86,8 @@ record, worktree and branch, the recheck, the landing of its own pull requests, 
 
 ## Slices
 
-1. This note.
-2. `cards_pool.py` (state note, claims), its sync in `backlog_run.step`, publish from `backlog release` and `backlog hold`, with tests on an in-process
+1. Done: this note, and the posting of a ready job above.
+2. `backlog_pool.py` (state note, claims), its sync in `backlog_run.step`, publish from `backlog release` and `backlog hold`, with tests on an in-process
    board.
 3. Later: ledger entries replicated, so any lead grades from any device; a member's server as the model (after the reach is shown); a sweep of the
    claims of a device the pool has lost (`board-replication.md`, "Recovery sweep").
