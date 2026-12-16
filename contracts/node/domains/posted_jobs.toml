@@ -1,0 +1,1010 @@
+version = 1
+status = "proposal"
+
+[[type]]
+name = "PostedJobContractSnapshotId"
+kind = "scalar"
+visibility = "public"
+encoding = "uuid"
+issuer = "node"
+
+[[type]]
+name = "PostedJobContentDigest"
+kind = "scalar"
+visibility = "public"
+encoding = "hex32"
+issuer = "data"
+
+[[type]]
+name = "PostedJobEntryId"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "node"
+min_bytes = 1
+max_bytes = 128
+
+[[type]]
+name = "PostedJobCoordinationLeaseId"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "node"
+min_bytes = 1
+max_bytes = 64
+
+[[type]]
+name = "PostedJobTitle"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 1
+max_bytes = 200
+
+[[type]]
+name = "PostedJobDescription"
+kind = "scalar"
+visibility = "public"
+encoding = "utf8"
+issuer = "data"
+min_bytes = 0
+max_bytes = 20000
+
+[[type]]
+name = "PostedJobLine500"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 1
+max_bytes = 500
+
+[[type]]
+name = "PostedJobOptionalLine500"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 0
+max_bytes = 500
+
+[[type]]
+name = "PostedJobLine1024"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 0
+max_bytes = 1024
+
+[[type]]
+name = "PostedJobLine2000"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 0
+max_bytes = 2000
+
+[[type]]
+name = "PostedJobSummary"
+kind = "scalar"
+visibility = "public"
+encoding = "utf8"
+issuer = "data"
+min_bytes = 1
+max_bytes = 2000
+
+[[type]]
+name = "PostedJobReason"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 1
+max_bytes = 2000
+
+[[type]]
+name = "PostedJobCommitText"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 0
+max_bytes = 64
+
+[[type]]
+name = "PostedJobClaimKey"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 1
+max_bytes = 300
+
+[[type]]
+name = "PostedJobUsageSource"
+kind = "scalar"
+visibility = "public"
+encoding = "utf8"
+issuer = "data"
+min_bytes = 0
+max_bytes = 800
+
+[[type]]
+name = "PostedJobMeasuredSource"
+kind = "scalar"
+visibility = "public"
+encoding = "utf8"
+issuer = "data"
+min_bytes = 1
+max_bytes = 2000
+
+[[type]]
+name = "PostedJobRetryCount"
+kind = "scalar"
+visibility = "public"
+encoding = "u64"
+issuer = "data"
+minimum = 0
+maximum = 10
+
+[[type]]
+name = "PostedJobReportedCount"
+kind = "scalar"
+visibility = "public"
+encoding = "u64"
+issuer = "data"
+minimum = 0
+maximum = 1000000000000
+
+[[type]]
+name = "PostedJobMeasuredCount"
+kind = "scalar"
+visibility = "public"
+encoding = "u64"
+issuer = "data"
+minimum = 0
+maximum = 1000000000
+
+[[type]]
+name = "PostedJobRating"
+kind = "scalar"
+visibility = "public"
+encoding = "u64"
+issuer = "data"
+minimum = 0
+maximum = 100
+
+[[type]]
+name = "PostedJobPositiveSeconds"
+kind = "scalar"
+visibility = "public"
+encoding = "u64"
+issuer = "data"
+minimum = 1
+maximum = 18446744073709551615
+
+[[type]]
+name = "PostedJobOptionalRetryCount"
+kind = "optional"
+visibility = "public"
+item = "PostedJobRetryCount"
+
+[[type]]
+name = "PostedJobOptionalSeconds"
+kind = "optional"
+visibility = "public"
+item = "PostedJobPositiveSeconds"
+
+[[type]]
+name = "PostedJobOptionalLine1024"
+kind = "optional"
+visibility = "public"
+item = "PostedJobLine1024"
+
+[[type]]
+name = "PostedJobOptionalLine2000"
+kind = "optional"
+visibility = "public"
+item = "PostedJobLine2000"
+
+[[type]]
+name = "PostedJobOptionalReportedCount"
+kind = "optional"
+visibility = "public"
+item = "PostedJobReportedCount"
+
+[[type]]
+name = "PostedJobOptionalMeasuredCount"
+kind = "optional"
+visibility = "public"
+item = "PostedJobMeasuredCount"
+
+[[type]]
+name = "PostedJobOptionalFiniteF64"
+kind = "optional"
+visibility = "public"
+item = "FiniteF64"
+
+[[type]]
+name = "PostedJobOptionalUsageSource"
+kind = "optional"
+visibility = "public"
+item = "PostedJobUsageSource"
+
+[[type]]
+name = "PostedJobOptionalExecutionId"
+kind = "optional"
+visibility = "public"
+item = "AgentJobExecutionId"
+
+[[type]]
+name = "PostedJobActorRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "agent_id", type = "AgentId"}, {name = "generation", type = "ResourceGeneration"}]
+
+[[type]]
+name = "PostedJobOptionalActorRef"
+kind = "optional"
+visibility = "public"
+item = "PostedJobActorRef"
+
+[[type]]
+name = "PostedJobActors"
+kind = "list"
+visibility = "public"
+item = "PostedJobActorRef"
+max_items = 32
+min_items = 0
+unique = true
+
+[[type]]
+name = "PostedJobScopedRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "board", type = "CatalogBoardRef"}, {name = "job", type = "PostedJobRef"}, {name = "generation", type = "ResourceGeneration"}]
+
+[[type]]
+name = "PostedJobDependencies"
+kind = "list"
+visibility = "public"
+item = "PostedJobScopedRef"
+max_items = 32
+min_items = 0
+unique = true
+
+[[type]]
+name = "PostedJobCriteria"
+kind = "list"
+visibility = "public"
+item = "PostedJobLine500"
+max_items = 32
+min_items = 1
+unique = true
+
+[[type]]
+name = "PostedJobCapabilities"
+kind = "list"
+visibility = "public"
+item = "PostedJobLine500"
+max_items = 32
+min_items = 0
+unique = true
+
+[[type]]
+name = "PostedJobSpecificationLimits"
+kind = "record"
+visibility = "public"
+fields = [{name = "model", type = "PostedJobOptionalLine1024"}, {name = "max_wall_seconds", type = "PostedJobOptionalSeconds"}, {name = "max_retries", type = "PostedJobOptionalRetryCount"}]
+
+[[type]]
+name = "PostedJobSpecification"
+kind = "record"
+visibility = "public"
+fields = [{name = "title", type = "PostedJobTitle"}, {name = "description", type = "PostedJobDescription"}, {name = "acceptance", type = "PostedJobCriteria"}, {name = "dependencies", type = "PostedJobDependencies"}, {name = "capabilities", type = "PostedJobCapabilities"}, {name = "limits", type = "PostedJobSpecificationLimits"}, {name = "source_key", type = "PostedJobOptionalLine500"}, {name = "assignees", type = "PostedJobActors"}, {name = "reviewers", type = "PostedJobActors"}]
+
+[[type]]
+name = "PostedJobRecordedCheck"
+kind = "record"
+visibility = "public"
+fields = [{name = "name", type = "PostedJobLine500"}, {name = "passed", type = "Boolean"}]
+
+[[type]]
+name = "PostedJobRecordedChecks"
+kind = "list"
+visibility = "public"
+item = "PostedJobRecordedCheck"
+max_items = 32
+min_items = 1
+unique = false
+
+[[type]]
+name = "PostedJobArtifactDigest"
+kind = "record"
+visibility = "public"
+fields = [{name = "name", type = "PostedJobLine500"}, {name = "digest", type = "PostedJobContentDigest"}]
+
+[[type]]
+name = "PostedJobArtifactDigests"
+kind = "list"
+visibility = "public"
+item = "PostedJobArtifactDigest"
+max_items = 32
+min_items = 1
+unique = false
+
+[[type]]
+name = "PostedJobReportedUsage"
+kind = "record"
+visibility = "public"
+fields = [{name = "source", type = "PostedJobOptionalUsageSource"}, {name = "tokens_in", type = "PostedJobOptionalReportedCount"}, {name = "tokens_out", type = "PostedJobOptionalReportedCount"}, {name = "wall_seconds", type = "PostedJobOptionalFiniteF64"}]
+
+[[type]]
+name = "PostedJobMeasuredUsage"
+kind = "record"
+visibility = "public"
+fields = [{name = "source", type = "PostedJobMeasuredSource"}, {name = "tokens_in", type = "PostedJobOptionalMeasuredCount"}, {name = "tokens_out", type = "PostedJobOptionalMeasuredCount"}, {name = "wall_seconds", type = "PostedJobOptionalFiniteF64"}]
+
+[[type]]
+name = "PostedJobOptionalMeasuredUsage"
+kind = "optional"
+visibility = "public"
+item = "PostedJobMeasuredUsage"
+
+[[type]]
+name = "PostedJobClaimedProvenance"
+kind = "record"
+visibility = "public"
+fields = [{name = "commit", type = "PostedJobOptionalLine1024"}, {name = "environment", type = "PostedJobOptionalLine1024"}, {name = "model", type = "PostedJobOptionalLine1024"}, {name = "runtime", type = "PostedJobOptionalLine1024"}]
+
+[[type]]
+name = "PostedJobSubmission"
+kind = "record"
+visibility = "public"
+fields = [{name = "artifacts", type = "PostedJobArtifactDigests"}, {name = "checks", type = "PostedJobRecordedChecks"}, {name = "usage", type = "PostedJobReportedUsage"}, {name = "summary", type = "PostedJobLine2000"}, {name = "provenance", type = "PostedJobClaimedProvenance"}]
+
+[[type]]
+name = "PostedJobQualityKind"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "validated", type = "Empty"}, {tag = "regression", type = "Empty"}, {tag = "impact", type = "Empty"}]
+
+[[type]]
+name = "PostedJobQualityLinks"
+kind = "list"
+visibility = "public"
+item = "PostedJobLine500"
+max_items = 16
+min_items = 1
+unique = true
+
+[[type]]
+name = "PostedJobQualityTier"
+kind = "record"
+visibility = "public"
+fields = [{name = "tier", type = "PostedJobQualityKind"}, {name = "reason", type = "PostedJobMeasuredSource"}, {name = "checks", type = "PostedJobQualityLinks"}, {name = "artifacts", type = "PostedJobQualityLinks"}]
+
+[[type]]
+name = "PostedJobQualityTiers"
+kind = "list"
+visibility = "public"
+item = "PostedJobQualityTier"
+max_items = 3
+min_items = 0
+unique = false
+
+[[type]]
+name = "PostedJobIndependentRatings"
+kind = "record"
+visibility = "public"
+fields = [{name = "quality", type = "PostedJobRating"}, {name = "reliability", type = "PostedJobRating"}, {name = "reason", type = "PostedJobMeasuredSource"}]
+
+[[type]]
+name = "PostedJobOptionalRatings"
+kind = "optional"
+visibility = "public"
+item = "PostedJobIndependentRatings"
+
+[[type]]
+name = "PostedJobReviewOutcome"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "accepted", type = "Empty"}, {tag = "rejected", type = "Empty"}, {tag = "blocked_infrastructure", type = "Empty"}]
+
+[[type]]
+name = "PostedJobBlockKind"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "infrastructure", type = "Empty"}, {tag = "failure", type = "Empty"}]
+
+[[type]]
+name = "PostedJobReadyReason"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "resume_blocked", type = "Empty"}, {tag = "recover_expired", type = "Empty"}]
+
+[[type]]
+name = "PostedJobEnforcementMode"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "open", type = "Empty"}, {tag = "strict", type = "Empty"}]
+
+[[type]]
+name = "PostedJobLifecycleState"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "queued", type = "Empty"}, {tag = "working", type = "Empty"}, {tag = "review", type = "Empty"}, {tag = "accepted", type = "Empty"}, {tag = "completed", type = "Empty"}, {tag = "rejected", type = "Empty"}, {tag = "blocked", type = "Empty"}, {tag = "recovery_required", type = "Empty"}]
+
+[[type]]
+name = "PostedJobAllocationRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "entry_id", type = "PostedJobEntryId"}, {name = "generation", type = "ResourceGeneration"}]
+
+[[type]]
+name = "PostedJobManagedLeaseRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "lease_id", type = "PostedJobCoordinationLeaseId"}, {name = "generation", type = "ResourceGeneration"}, {name = "worker", type = "PostedJobActorRef"}]
+
+[[type]]
+name = "PostedJobDigestVersion"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "legacy_board_json_v1", type = "Empty"}, {tag = "incarnation_bound_v2", type = "Empty"}]
+
+[[type]]
+name = "PostedJobProposalRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "digest_version", type = "PostedJobDigestVersion"}, {name = "job", type = "PostedJobScopedRef"}, {name = "entry_id", type = "PostedJobEntryId"}, {name = "generation", type = "ResourceGeneration"}, {name = "digest", type = "PostedJobContentDigest"}]
+
+[[type]]
+name = "PostedJobReviewRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "digest_version", type = "PostedJobDigestVersion"}, {name = "proposal", type = "PostedJobProposalRef"}, {name = "entry_id", type = "PostedJobEntryId"}, {name = "generation", type = "ResourceGeneration"}, {name = "digest", type = "PostedJobContentDigest"}]
+
+[[type]]
+name = "PostedJobOptionalAllocation"
+kind = "optional"
+visibility = "public"
+item = "PostedJobAllocationRef"
+
+[[type]]
+name = "PostedJobOptionalProposal"
+kind = "optional"
+visibility = "public"
+item = "PostedJobProposalRef"
+
+[[type]]
+name = "PostedJobOptionalReview"
+kind = "optional"
+visibility = "public"
+item = "PostedJobReviewRef"
+
+[[type]]
+name = "PostedJobLeaseRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "allocation", type = "PostedJobAllocationRef"}, {name = "lease_id", type = "PostedJobCoordinationLeaseId"}, {name = "generation", type = "ResourceGeneration"}, {name = "worker", type = "PostedJobActorRef"}]
+
+[[type]]
+name = "PostedJobOptionalLeaseRef"
+kind = "optional"
+visibility = "public"
+item = "PostedJobLeaseRef"
+
+[[type]]
+name = "PostedJobLeaseView"
+kind = "record"
+visibility = "public"
+fields = [{name = "lease", type = "PostedJobLeaseRef"}, {name = "revision", type = "U64"}, {name = "model_lease", type = "PostedJobManagedLeaseRef"}, {name = "active", type = "Boolean"}, {name = "granted_at", type = "UnixMicros"}, {name = "heartbeat_at", type = "UnixMicros"}, {name = "expires_at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobAllocationView"
+kind = "record"
+visibility = "public"
+fields = [{name = "allocation", type = "PostedJobAllocationRef"}, {name = "creator", type = "PostedJobActorRef"}, {name = "worker", type = "PostedJobActorRef"}, {name = "model_lease", type = "PostedJobManagedLeaseRef"}, {name = "capabilities", type = "PostedJobCapabilities"}, {name = "created_at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobProposalView"
+kind = "record"
+visibility = "public"
+fields = [{name = "proposal", type = "PostedJobProposalRef"}, {name = "allocation", type = "PostedJobAllocationRef"}, {name = "worker", type = "PostedJobActorRef"}, {name = "lease", type = "PostedJobLeaseRef"}, {name = "specification_digest", type = "PostedJobContentDigest"}, {name = "submission", type = "PostedJobSubmission"}, {name = "created_at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobAssessment"
+kind = "record"
+visibility = "public"
+fields = [{name = "outcome", type = "PostedJobReviewOutcome"}, {name = "reason", type = "PostedJobReason"}, {name = "checks", type = "PostedJobRecordedChecks"}, {name = "measured_usage", type = "PostedJobOptionalMeasuredUsage"}, {name = "quality", type = "PostedJobQualityTiers"}, {name = "ratings", type = "PostedJobOptionalRatings"}]
+
+[[type]]
+name = "PostedJobReviewView"
+kind = "record"
+visibility = "public"
+fields = [{name = "review", type = "PostedJobReviewRef"}, {name = "reviewer", type = "PostedJobActorRef"}, {name = "worker", type = "PostedJobActorRef"}, {name = "assessment", type = "PostedJobAssessment"}, {name = "reviewed_at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobCheckpointView"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "entry_id", type = "PostedJobEntryId"}, {name = "lease", type = "PostedJobLeaseRef"}, {name = "actor", type = "PostedJobActorRef"}, {name = "summary", type = "PostedJobSummary"}, {name = "progress", type = "PostedJobOptionalLine2000"}, {name = "commit", type = "PostedJobOptionalLine2000"}, {name = "environment", type = "PostedJobOptionalLine2000"}, {name = "created_at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobWatcherView"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "subscriber", type = "PostedJobActorRef"}, {name = "enabled", type = "Boolean"}, {name = "revision", type = "U64"}]
+
+[[type]]
+name = "PostedJobEtaObservation"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "no_verified_numeric_measurements", type = "Empty"}]
+
+[[type]]
+name = "PostedJobActivityView"
+kind = "record"
+visibility = "public"
+fields = [{name = "updated_at", type = "UnixMicros"}, {name = "age_seconds", type = "U64"}, {name = "worker_active", type = "Boolean"}, {name = "heartbeat_age_seconds", type = "OptionalU64"}, {name = "verified_checks_passed", type = "U64"}, {name = "verified_checks_total", type = "U64"}, {name = "eta", type = "PostedJobEtaObservation"}]
+
+[[type]]
+name = "PostedJobBlockObservation"
+kind = "record"
+visibility = "public"
+fields = [{name = "blocked_at", type = "OptionalUnixMicros"}, {name = "reason", type = "PostedJobLine2000"}, {name = "block_kind", type = "PostedJobLine2000"}, {name = "settled_milliseconds", type = "U64"}, {name = "pending_milliseconds", type = "U64"}]
+
+[[type]]
+name = "PostedJobOverviewView"
+kind = "record"
+visibility = "public"
+fields = [{name = "total", type = "U64"}, {name = "remaining", type = "U64"}, {name = "queued", type = "U64"}, {name = "running", type = "U64"}, {name = "blocked", type = "U64"}, {name = "review", type = "U64"}, {name = "awaiting_integration", type = "U64"}, {name = "done", type = "U64"}, {name = "failed", type = "U64"}, {name = "eta", type = "PostedJobEtaObservation"}]
+
+[[type]]
+name = "PostedJobMetricsView"
+kind = "record"
+visibility = "public"
+fields = [{name = "verified_outcomes", type = "U64"}, {name = "failures", type = "U64"}, {name = "accepted_artifacts", type = "U64"}, {name = "blocked_seconds", type = "U64"}]
+
+[[type]]
+name = "PostedJobView"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "revision", type = "U64"}, {name = "specification", type = "PostedJobSpecification"}, {name = "creator", type = "PostedJobActorRef"}, {name = "worker", type = "PostedJobOptionalActorRef"}, {name = "state", type = "PostedJobLifecycleState"}, {name = "failures", type = "U64"}, {name = "lease", type = "PostedJobOptionalLeaseRef"}, {name = "allocation", type = "PostedJobOptionalAllocation"}, {name = "proposal", type = "PostedJobOptionalProposal"}, {name = "review", type = "PostedJobOptionalReview"}, {name = "execution", type = "PostedJobOptionalExecutionId"}, {name = "activity", type = "PostedJobActivityView"}, {name = "blocking", type = "PostedJobBlockObservation"}, {name = "created_at", type = "UnixMicros"}, {name = "updated_at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobSnapshotBoundary"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot_id", type = "PostedJobContractSnapshotId"}, {name = "board", type = "CatalogBoardRef"}, {name = "revision", type = "U64"}, {name = "cursor", type = "ProjectCatalogCursor"}]
+
+[[type]]
+name = "PostedJobBoardSummary"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "mode", type = "PostedJobEnforcementMode"}, {name = "overview", type = "PostedJobOverviewView"}, {name = "metrics", type = "PostedJobMetricsView"}, {name = "foreign_ignored", type = "U64"}]
+
+[[type]]
+name = "PostedJobStreamJob"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "value", type = "PostedJobView"}]
+
+[[type]]
+name = "PostedJobStreamAllocation"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "value", type = "PostedJobAllocationView"}]
+
+[[type]]
+name = "PostedJobStreamCheckpoint"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "value", type = "PostedJobCheckpointView"}]
+
+[[type]]
+name = "PostedJobStreamProposal"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "value", type = "PostedJobProposalView"}]
+
+[[type]]
+name = "PostedJobStreamReview"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "value", type = "PostedJobReviewView"}]
+
+[[type]]
+name = "PostedJobStreamWatcher"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "value", type = "PostedJobWatcherView"}]
+
+[[type]]
+name = "PostedJobReadEvent"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "snapshot", type = "PostedJobSnapshotBoundary"}, {tag = "board_summary", type = "PostedJobBoardSummary"}, {tag = "job", type = "PostedJobStreamJob"}, {tag = "allocation", type = "PostedJobStreamAllocation"}, {tag = "checkpoint", type = "PostedJobStreamCheckpoint"}, {tag = "proposal", type = "PostedJobStreamProposal"}, {tag = "review", type = "PostedJobStreamReview"}, {tag = "watcher", type = "PostedJobStreamWatcher"}, {tag = "complete", type = "PostedJobSnapshotBoundary"}, {tag = "resync_required", type = "Empty"}]
+
+[[type]]
+name = "PostedJobListRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "board", type = "CatalogBoardRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "after", type = "ProjectOptionalCatalogCursor"}]
+
+[[type]]
+name = "PostedJobGetRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "after", type = "ProjectOptionalCatalogCursor"}]
+
+[[type]]
+name = "PostedJobSubmitRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "board", type = "CatalogBoardRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "specification", type = "PostedJobSpecification"}]
+
+[[type]]
+name = "PostedJobWatchSetRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "subscriber", type = "PostedJobActorRef"}, {name = "enabled", type = "Boolean"}]
+
+[[type]]
+name = "PostedJobAssignRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "worker", type = "PostedJobActorRef"}, {name = "model_lease", type = "PostedJobManagedLeaseRef"}, {name = "capabilities", type = "PostedJobCapabilities"}]
+
+[[type]]
+name = "PostedJobClaimRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "allocation", type = "PostedJobAllocationRef"}]
+
+[[type]]
+name = "PostedJobHeartbeatRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "lease", type = "PostedJobLeaseRef"}]
+
+[[type]]
+name = "PostedJobCheckpointRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "lease", type = "PostedJobLeaseRef"}, {name = "summary", type = "PostedJobSummary"}, {name = "progress", type = "PostedJobOptionalLine2000"}, {name = "commit", type = "PostedJobOptionalLine2000"}, {name = "environment", type = "PostedJobOptionalLine2000"}]
+
+[[type]]
+name = "PostedJobFinishRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "lease", type = "PostedJobLeaseRef"}, {name = "submission", type = "PostedJobSubmission"}]
+
+[[type]]
+name = "PostedJobReviewRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "proposal", type = "PostedJobProposalRef"}, {name = "assessment", type = "PostedJobAssessment"}]
+
+[[type]]
+name = "PostedJobBlockRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "reason", type = "PostedJobReason"}, {name = "block_kind", type = "PostedJobBlockKind"}]
+
+[[type]]
+name = "PostedJobReadyRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "reason", type = "PostedJobReason"}, {name = "transition", type = "PostedJobReadyReason"}, {name = "previous_lease", type = "PostedJobOptionalLeaseRef"}]
+
+[[type]]
+name = "PostedJobCompleteRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "proposal", type = "PostedJobProposalRef"}, {name = "review", type = "PostedJobReviewRef"}, {name = "scope_generation", type = "ResourceGeneration"}, {name = "landed_commit", type = "PostedJobCommitText"}]
+
+[[type]]
+name = "PostedJobAdmitInspectRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "lease", type = "PostedJobLeaseRef"}]
+
+[[type]]
+name = "CoordinationClaimKind"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "worktree", type = "Empty"}, {tag = "branch", type = "Empty"}, {tag = "area", type = "Empty"}, {tag = "port", type = "Empty"}, {tag = "server", type = "Empty"}, {tag = "install", type = "Empty"}]
+
+[[type]]
+name = "CoordinationClaimResource"
+kind = "record"
+visibility = "public"
+fields = [{name = "claim_kind", type = "CoordinationClaimKind"}, {name = "key", type = "PostedJobClaimKey"}]
+
+[[type]]
+name = "CoordinationClaimRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "board", type = "CatalogBoardRef"}, {name = "resource", type = "CoordinationClaimResource"}, {name = "generation", type = "ResourceGeneration"}, {name = "lease_id", type = "PostedJobCoordinationLeaseId"}, {name = "lease_generation", type = "ResourceGeneration"}]
+
+[[type]]
+name = "CoordinationClaimHolder"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "same_board", type = "PostedJobActorRef"}, {tag = "redacted", type = "Empty"}]
+
+[[type]]
+name = "CoordinationClaimView"
+kind = "record"
+visibility = "public"
+fields = [{name = "claim", type = "CoordinationClaimRef"}, {name = "revision", type = "U64"}, {name = "holder", type = "CoordinationClaimHolder"}, {name = "requested_ttl_seconds", type = "OptionalU64"}, {name = "effective_ttl_seconds", type = "U64"}, {name = "expires_at", type = "UnixMicros"}, {name = "since", type = "UnixMicros"}, {name = "process_bound", type = "Boolean"}, {name = "observed_pid", type = "OptionalU64"}]
+
+[[type]]
+name = "CoordinationClaimTakeResult"
+kind = "record"
+visibility = "public"
+fields = [{name = "claim", type = "CoordinationClaimView"}, {name = "changed", type = "Boolean"}]
+
+[[type]]
+name = "CoordinationClaimTakeRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "board", type = "CatalogBoardRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "resource", type = "CoordinationClaimResource"}, {name = "requested_ttl_seconds", type = "OptionalU64"}, {name = "bind_current_native_process", type = "Boolean"}]
+
+[[type]]
+name = "CoordinationClaimReleaseRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "claim", type = "CoordinationClaimRef"}]
+
+[[type]]
+name = "CoordinationClaimReleaseResult"
+kind = "record"
+visibility = "public"
+fields = [{name = "claim", type = "CoordinationClaimRef"}, {name = "revision", type = "U64"}, {name = "released", type = "Boolean"}]
+
+[[type]]
+name = "CoordinationClaimsListRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "board", type = "CatalogBoardRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "after", type = "ProjectOptionalCatalogCursor"}]
+
+[[type]]
+name = "CoordinationClaimStreamItem"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "value", type = "CoordinationClaimView"}]
+
+[[type]]
+name = "CoordinationClaimsEvent"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "snapshot", type = "PostedJobSnapshotBoundary"}, {tag = "claim", type = "CoordinationClaimStreamItem"}, {tag = "complete", type = "PostedJobSnapshotBoundary"}, {tag = "resync_required", type = "Empty"}]
+
+[[type]]
+name = "PostedJobContractErrorDetails"
+kind = "record"
+visibility = "public"
+fields = [{name = "message", type = "SafeMessage"}, {name = "retryable", type = "Boolean"}]
+
+[[type]]
+name = "PostedJobContractError"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "invalid_request", type = "PostedJobContractErrorDetails"}, {tag = "unauthenticated", type = "PostedJobContractErrorDetails"}, {tag = "forbidden", type = "PostedJobContractErrorDetails"}, {tag = "not_found", type = "PostedJobContractErrorDetails"}, {tag = "stale_generation", type = "PostedJobContractErrorDetails"}, {tag = "revision_conflict", type = "PostedJobContractErrorDetails"}, {tag = "request_id_conflict", type = "PostedJobContractErrorDetails"}, {tag = "source_key_conflict", type = "PostedJobContractErrorDetails"}, {tag = "allocation_mismatch", type = "PostedJobContractErrorDetails"}, {tag = "lease_expired", type = "PostedJobContractErrorDetails"}, {tag = "lease_busy", type = "PostedJobContractErrorDetails"}, {tag = "retry_exhausted", type = "PostedJobContractErrorDetails"}, {tag = "dependencies_pending", type = "PostedJobContractErrorDetails"}, {tag = "proposal_changed", type = "PostedJobContractErrorDetails"}, {tag = "independence_required", type = "PostedJobContractErrorDetails"}, {tag = "checks_incomplete", type = "PostedJobContractErrorDetails"}, {tag = "unsupported_scope", type = "PostedJobContractErrorDetails"}, {tag = "unsupported_record", type = "PostedJobContractErrorDetails"}, {tag = "unsupported_reservation_profile", type = "PostedJobContractErrorDetails"}, {tag = "cursor_expired", type = "PostedJobContractErrorDetails"}, {tag = "recovery_required", type = "PostedJobContractErrorDetails"}, {tag = "unavailable", type = "PostedJobContractErrorDetails"}]
+
+[[operation]]
+name = "jobs.submit"
+symbol = "JobsSubmit"
+request = "PostedJobSubmitRequest"
+response = "PostedJobView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "current-board-job-creator", "same-board-dependencies-and-designated-agents", "source-key-principal-and-specification-bound", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.posted.list"
+symbol = "JobsPostedList"
+request = "PostedJobListRequest"
+response = "PostedJobReadEvent"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "immutable-snapshot-bound-cursor", "reauthorize-every-job-and-stream-item", "explicit-empty-and-complete-snapshot-boundaries"]
+retry = "read-current-state"
+cancellation = "request-detach-only"
+subscription = "ordered-resource-stream"
+
+[[operation]]
+name = "jobs.posted.get"
+symbol = "JobsPostedGet"
+request = "PostedJobGetRequest"
+response = "PostedJobReadEvent"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "immutable-snapshot-bound-cursor", "reauthorize-every-job-and-stream-item", "explicit-empty-and-complete-snapshot-boundaries"]
+retry = "read-current-state"
+cancellation = "request-detach-only"
+subscription = "ordered-resource-stream"
+
+[[operation]]
+name = "jobs.watchers.list"
+symbol = "JobsWatchersList"
+request = "PostedJobGetRequest"
+response = "PostedJobReadEvent"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "immutable-snapshot-bound-cursor", "reauthorize-every-job-and-stream-item", "explicit-empty-and-complete-snapshot-boundaries"]
+retry = "read-current-state"
+cancellation = "request-detach-only"
+subscription = "ordered-resource-stream"
+
+[[operation]]
+name = "jobs.watchers.set"
+symbol = "JobsWatchersSet"
+request = "PostedJobWatchSetRequest"
+response = "PostedJobWatcherView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "self-or-current-explicit-job-order-controller", "exact-subscriber-incarnation", "no-parent-label-authority", "stop-delivery-on-removal", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.assign"
+symbol = "JobsAssign"
+request = "PostedJobAssignRequest"
+response = "PostedJobAllocationView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "current-job-creator-and-assignee-or-existing-job-authority", "current-node-validated-orders-relation", "exact-live-worker-incarnation", "node-validated-target-worker-managed-lease", "queued-and-eligible-worker", "no-parent-label-authority", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.claim"
+symbol = "JobsClaim"
+request = "PostedJobClaimRequest"
+response = "PostedJobLeaseView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "exact-current-assignee-and-allocation", "current-node-validated-orders-relation", "live-exact-worker-model-lease", "completed-same-board-dependencies", "capabilities-model-and-retry-budget-match", "exclusive-job-coordination-lease", "no-compute-authority-from-job-claim", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.heartbeat"
+symbol = "JobsHeartbeat"
+request = "PostedJobHeartbeatRequest"
+response = "PostedJobLeaseView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "exact-current-worker-incarnation", "exact-live-job-and-model-lease", "retry-returns-original-expiry-without-renewal", "expired-or-released-lease-refuses-renewal", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.checkpoint"
+symbol = "JobsCheckpoint"
+request = "PostedJobCheckpointRequest"
+response = "PostedJobCheckpointView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "exact-current-worker-incarnation", "exact-live-job-and-model-lease", "actual-wall-time-and-retry-budgets", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.finish"
+symbol = "JobsFinish"
+request = "PostedJobFinishRequest"
+response = "PostedJobProposalView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "exact-current-worker-incarnation", "exact-live-job-and-model-lease", "immutable-job-spec-allocation-worker-proposal-binding", "reported-checks-and-usage-not-verification", "settlement-not-inferred-from-submission", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.review"
+symbol = "JobsReview"
+request = "PostedJobReviewRequest"
+response = "PostedJobReviewView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "current-independent-reviewer-authority", "authenticated-lineage-independence-from-worker", "exact-immutable-proposal-and-specification", "incarnation-bound-digest-required-for-new-review", "accepted-outcome-requires-all-criteria-independently-passed", "measured-usage-and-quality-source-validation", "no-parent-label-authority", "no-approval-or-git-authority-from-assessment", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.block"
+symbol = "JobsBlock"
+request = "PostedJobBlockRequest"
+response = "PostedJobView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "current-worker-or-existing-exact-job-controller", "active-job-state", "actual-holder-settlement-retained", "no-parent-label-authority", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.ready"
+symbol = "JobsReady"
+request = "PostedJobReadyRequest"
+response = "PostedJobView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "current-independent-job-controller", "node-observed-expiry-or-blocked-state", "old-worker-model-lease-publication-settled", "actual-retry-budget-not-reset", "no-parent-label-authority", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.complete"
+symbol = "JobsComplete"
+request = "PostedJobCompleteRequest"
+response = "PostedJobView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "exact-accepted-review-and-proposal", "incarnation-bound-digest-required-for-completion", "current-existing-job-landing-controller", "independently-verified-actual-scope-and-landing-identity", "unsupported-scope-or-record-refuses", "no-git-or-cleanup-execution", "no-parent-label-authority", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.admit.inspect"
+symbol = "JobsAdmitInspect"
+request = "PostedJobAdmitInspectRequest"
+response = "PostedJobView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "exact-canonical-job-id", "exact-current-worker-incarnation", "exact-live-job-and-model-lease", "current-node-validated-orders-relation", "no-new-execution-right"]
+retry = "read-current-state"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "claims.take"
+symbol = "CoordinationClaimsTake"
+request = "CoordinationClaimTakeRequest"
+response = "CoordinationClaimTakeResult"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "actual-local-claim-scope", "node-normalized-coordination-resource-key", "actual-own-native-process-binding-if-requested", "current-node-lease-policy", "coordination-only-no-git-tool-or-resource-authority", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "claims.release"
+symbol = "CoordinationClaimsRelease"
+request = "CoordinationClaimReleaseRequest"
+response = "CoordinationClaimReleaseResult"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "exact-current-holder-or-existing-narrow-lease-controller", "exact-lease-incarnation", "no-parent-label-authority", "coordination-release-not-physical-custody-proof", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "claims.list"
+symbol = "CoordinationClaimsList"
+request = "CoordinationClaimsListRequest"
+response = "CoordinationClaimsEvent"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "same-board-job-or-claim-access", "no-existence-disclosure-before-authorization", "authorized-claim-channel", "immutable-snapshot-bound-cursor", "reauthorize-every-claim-and-stream-item", "emit-only-authorized-requested-board-claim-rows", "explicit-empty-and-complete-snapshot-boundaries"]
+retry = "read-current-state"
+cancellation = "request-detach-only"
+subscription = "ordered-resource-stream"

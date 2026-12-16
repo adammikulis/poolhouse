@@ -3,275 +3,275 @@ use super::*;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskClaimKey(String);
-impl TaskClaimKey { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskClaimKey {
+pub struct PostedJobClaimKey(String);
+impl PostedJobClaimKey { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobClaimKey {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 300 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskClaimKey") }
+        if value.len() >= 1 && value.len() <= 300 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobClaimKey") }
     }
 }
-impl From<TaskClaimKey> for String { fn from(value: TaskClaimKey) -> Self { value.0 } }
+impl From<PostedJobClaimKey> for String { fn from(value: PostedJobClaimKey) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskCommitText(String);
-impl TaskCommitText { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskCommitText {
+pub struct PostedJobCommitText(String);
+impl PostedJobCommitText { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobCommitText {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 0 && value.len() <= 64 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskCommitText") }
+        if value.len() >= 0 && value.len() <= 64 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobCommitText") }
     }
 }
-impl From<TaskCommitText> for String { fn from(value: TaskCommitText) -> Self { value.0 } }
+impl From<PostedJobCommitText> for String { fn from(value: PostedJobCommitText) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskContentDigest(String);
-impl TaskContentDigest { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskContentDigest {
+pub struct PostedJobContentDigest(String);
+impl PostedJobContentDigest { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobContentDigest {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("hex32", &value) { Ok(Self(value)) } else { Err("invalid TaskContentDigest") }
+        if valid("hex32", &value) { Ok(Self(value)) } else { Err("invalid PostedJobContentDigest") }
     }
 }
-impl From<TaskContentDigest> for String { fn from(value: TaskContentDigest) -> Self { value.0 } }
+impl From<PostedJobContentDigest> for String { fn from(value: PostedJobContentDigest) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskContractSnapshotId(String);
-impl TaskContractSnapshotId { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskContractSnapshotId {
+pub struct PostedJobContractSnapshotId(String);
+impl PostedJobContractSnapshotId { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobContractSnapshotId {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("uuid", &value) { Ok(Self(value)) } else { Err("invalid TaskContractSnapshotId") }
+        if valid("uuid", &value) { Ok(Self(value)) } else { Err("invalid PostedJobContractSnapshotId") }
     }
 }
-impl From<TaskContractSnapshotId> for String { fn from(value: TaskContractSnapshotId) -> Self { value.0 } }
+impl From<PostedJobContractSnapshotId> for String { fn from(value: PostedJobContractSnapshotId) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskCoordinationLeaseId(String);
-impl TaskCoordinationLeaseId { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskCoordinationLeaseId {
+pub struct PostedJobCoordinationLeaseId(String);
+impl PostedJobCoordinationLeaseId { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobCoordinationLeaseId {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 64 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskCoordinationLeaseId") }
+        if value.len() >= 1 && value.len() <= 64 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobCoordinationLeaseId") }
     }
 }
-impl From<TaskCoordinationLeaseId> for String { fn from(value: TaskCoordinationLeaseId) -> Self { value.0 } }
+impl From<PostedJobCoordinationLeaseId> for String { fn from(value: PostedJobCoordinationLeaseId) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskDescription(String);
-impl TaskDescription { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskDescription {
+pub struct PostedJobDescription(String);
+impl PostedJobDescription { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobDescription {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 0 && value.len() <= 20000 { Ok(Self(value)) } else { Err("invalid TaskDescription") }
+        if value.len() >= 0 && value.len() <= 20000 { Ok(Self(value)) } else { Err("invalid PostedJobDescription") }
     }
 }
-impl From<TaskDescription> for String { fn from(value: TaskDescription) -> Self { value.0 } }
+impl From<PostedJobDescription> for String { fn from(value: PostedJobDescription) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskEntryId(String);
-impl TaskEntryId { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskEntryId {
+pub struct PostedJobEntryId(String);
+impl PostedJobEntryId { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobEntryId {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 128 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskEntryId") }
+        if value.len() >= 1 && value.len() <= 128 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobEntryId") }
     }
 }
-impl From<TaskEntryId> for String { fn from(value: TaskEntryId) -> Self { value.0 } }
+impl From<PostedJobEntryId> for String { fn from(value: PostedJobEntryId) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskLine1024(String);
-impl TaskLine1024 { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskLine1024 {
+pub struct PostedJobLine1024(String);
+impl PostedJobLine1024 { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobLine1024 {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 0 && value.len() <= 1024 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskLine1024") }
+        if value.len() >= 0 && value.len() <= 1024 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobLine1024") }
     }
 }
-impl From<TaskLine1024> for String { fn from(value: TaskLine1024) -> Self { value.0 } }
+impl From<PostedJobLine1024> for String { fn from(value: PostedJobLine1024) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskLine2000(String);
-impl TaskLine2000 { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskLine2000 {
+pub struct PostedJobLine2000(String);
+impl PostedJobLine2000 { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobLine2000 {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 0 && value.len() <= 2000 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskLine2000") }
+        if value.len() >= 0 && value.len() <= 2000 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobLine2000") }
     }
 }
-impl From<TaskLine2000> for String { fn from(value: TaskLine2000) -> Self { value.0 } }
+impl From<PostedJobLine2000> for String { fn from(value: PostedJobLine2000) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskLine500(String);
-impl TaskLine500 { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskLine500 {
+pub struct PostedJobLine500(String);
+impl PostedJobLine500 { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobLine500 {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 500 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskLine500") }
+        if value.len() >= 1 && value.len() <= 500 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobLine500") }
     }
 }
-impl From<TaskLine500> for String { fn from(value: TaskLine500) -> Self { value.0 } }
+impl From<PostedJobLine500> for String { fn from(value: PostedJobLine500) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskMeasuredCount(String);
-impl TaskMeasuredCount { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskMeasuredCount {
+pub struct PostedJobMeasuredCount(String);
+impl PostedJobMeasuredCount { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobMeasuredCount {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (0..=1000000000).contains(&n)) { Ok(Self(value)) } else { Err("invalid TaskMeasuredCount") }
+        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (0..=1000000000).contains(&n)) { Ok(Self(value)) } else { Err("invalid PostedJobMeasuredCount") }
     }
 }
-impl From<TaskMeasuredCount> for String { fn from(value: TaskMeasuredCount) -> Self { value.0 } }
+impl From<PostedJobMeasuredCount> for String { fn from(value: PostedJobMeasuredCount) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskMeasuredSource(String);
-impl TaskMeasuredSource { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskMeasuredSource {
+pub struct PostedJobMeasuredSource(String);
+impl PostedJobMeasuredSource { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobMeasuredSource {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 2000 { Ok(Self(value)) } else { Err("invalid TaskMeasuredSource") }
+        if value.len() >= 1 && value.len() <= 2000 { Ok(Self(value)) } else { Err("invalid PostedJobMeasuredSource") }
     }
 }
-impl From<TaskMeasuredSource> for String { fn from(value: TaskMeasuredSource) -> Self { value.0 } }
+impl From<PostedJobMeasuredSource> for String { fn from(value: PostedJobMeasuredSource) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskOptionalLine500(String);
-impl TaskOptionalLine500 { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskOptionalLine500 {
+pub struct PostedJobOptionalLine500(String);
+impl PostedJobOptionalLine500 { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobOptionalLine500 {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 0 && value.len() <= 500 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskOptionalLine500") }
+        if value.len() >= 0 && value.len() <= 500 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobOptionalLine500") }
     }
 }
-impl From<TaskOptionalLine500> for String { fn from(value: TaskOptionalLine500) -> Self { value.0 } }
+impl From<PostedJobOptionalLine500> for String { fn from(value: PostedJobOptionalLine500) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskPositiveSeconds(String);
-impl TaskPositiveSeconds { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskPositiveSeconds {
+pub struct PostedJobPositiveSeconds(String);
+impl PostedJobPositiveSeconds { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobPositiveSeconds {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (1..=18446744073709551615).contains(&n)) { Ok(Self(value)) } else { Err("invalid TaskPositiveSeconds") }
+        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (1..=18446744073709551615).contains(&n)) { Ok(Self(value)) } else { Err("invalid PostedJobPositiveSeconds") }
     }
 }
-impl From<TaskPositiveSeconds> for String { fn from(value: TaskPositiveSeconds) -> Self { value.0 } }
+impl From<PostedJobPositiveSeconds> for String { fn from(value: PostedJobPositiveSeconds) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskRating(String);
-impl TaskRating { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskRating {
+pub struct PostedJobRating(String);
+impl PostedJobRating { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobRating {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (0..=100).contains(&n)) { Ok(Self(value)) } else { Err("invalid TaskRating") }
+        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (0..=100).contains(&n)) { Ok(Self(value)) } else { Err("invalid PostedJobRating") }
     }
 }
-impl From<TaskRating> for String { fn from(value: TaskRating) -> Self { value.0 } }
+impl From<PostedJobRating> for String { fn from(value: PostedJobRating) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskReason(String);
-impl TaskReason { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskReason {
+pub struct PostedJobReason(String);
+impl PostedJobReason { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobReason {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 2000 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskReason") }
+        if value.len() >= 1 && value.len() <= 2000 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobReason") }
     }
 }
-impl From<TaskReason> for String { fn from(value: TaskReason) -> Self { value.0 } }
+impl From<PostedJobReason> for String { fn from(value: PostedJobReason) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskReportedCount(String);
-impl TaskReportedCount { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskReportedCount {
+pub struct PostedJobReportedCount(String);
+impl PostedJobReportedCount { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobReportedCount {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (0..=1000000000000).contains(&n)) { Ok(Self(value)) } else { Err("invalid TaskReportedCount") }
+        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (0..=1000000000000).contains(&n)) { Ok(Self(value)) } else { Err("invalid PostedJobReportedCount") }
     }
 }
-impl From<TaskReportedCount> for String { fn from(value: TaskReportedCount) -> Self { value.0 } }
+impl From<PostedJobReportedCount> for String { fn from(value: PostedJobReportedCount) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskRetryCount(String);
-impl TaskRetryCount { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskRetryCount {
+pub struct PostedJobRetryCount(String);
+impl PostedJobRetryCount { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobRetryCount {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (0..=10).contains(&n)) { Ok(Self(value)) } else { Err("invalid TaskRetryCount") }
+        if valid("u64", &value) && value.parse::<u64>().is_ok_and(|n| (0..=10).contains(&n)) { Ok(Self(value)) } else { Err("invalid PostedJobRetryCount") }
     }
 }
-impl From<TaskRetryCount> for String { fn from(value: TaskRetryCount) -> Self { value.0 } }
+impl From<PostedJobRetryCount> for String { fn from(value: PostedJobRetryCount) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskSummary(String);
-impl TaskSummary { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskSummary {
+pub struct PostedJobSummary(String);
+impl PostedJobSummary { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobSummary {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 2000 { Ok(Self(value)) } else { Err("invalid TaskSummary") }
+        if value.len() >= 1 && value.len() <= 2000 { Ok(Self(value)) } else { Err("invalid PostedJobSummary") }
     }
 }
-impl From<TaskSummary> for String { fn from(value: TaskSummary) -> Self { value.0 } }
+impl From<PostedJobSummary> for String { fn from(value: PostedJobSummary) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskTitle(String);
-impl TaskTitle { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskTitle {
+pub struct PostedJobTitle(String);
+impl PostedJobTitle { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobTitle {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 200 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskTitle") }
+        if value.len() >= 1 && value.len() <= 200 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobTitle") }
     }
 }
-impl From<TaskTitle> for String { fn from(value: TaskTitle) -> Self { value.0 } }
+impl From<PostedJobTitle> for String { fn from(value: PostedJobTitle) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskUsageSource(String);
-impl TaskUsageSource { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskUsageSource {
+pub struct PostedJobUsageSource(String);
+impl PostedJobUsageSource { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobUsageSource {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 0 && value.len() <= 800 { Ok(Self(value)) } else { Err("invalid TaskUsageSource") }
+        if value.len() >= 0 && value.len() <= 800 { Ok(Self(value)) } else { Err("invalid PostedJobUsageSource") }
     }
 }
-impl From<TaskUsageSource> for String { fn from(value: TaskUsageSource) -> Self { value.0 } }
+impl From<PostedJobUsageSource> for String { fn from(value: PostedJobUsageSource) -> Self { value.0 } }
 
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -293,21 +293,21 @@ pub enum CoordinationClaimKind {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskActorRef {
+pub struct PostedJobActorRef {
     pub agent_id: AgentId,
     pub generation: ResourceGeneration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskArtifactDigest {
-    pub name: TaskLine500,
-    pub digest: TaskContentDigest,
+pub struct PostedJobArtifactDigest {
+    pub name: PostedJobLine500,
+    pub digest: PostedJobContentDigest,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskBlockKind {
+pub enum PostedJobBlockKind {
     #[serde(rename = "infrastructure")]
     Infrastructure(Empty),
     #[serde(rename = "failure")]
@@ -315,39 +315,39 @@ pub enum TaskBlockKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskLine500>", into = "Vec<TaskLine500>")]
-pub struct TaskCapabilities(Vec<TaskLine500>);
-impl TaskCapabilities { pub fn as_slice(&self) -> &[TaskLine500] { &self.0 } }
-impl TryFrom<Vec<TaskLine500>> for TaskCapabilities {
+#[serde(try_from = "Vec<PostedJobLine500>", into = "Vec<PostedJobLine500>")]
+pub struct PostedJobCapabilities(Vec<PostedJobLine500>);
+impl PostedJobCapabilities { pub fn as_slice(&self) -> &[PostedJobLine500] { &self.0 } }
+impl TryFrom<Vec<PostedJobLine500>> for PostedJobCapabilities {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskLine500>) -> Result<Self, Self::Error> {
-        if value.len() <= 32 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many TaskCapabilities items") }
+    fn try_from(value: Vec<PostedJobLine500>) -> Result<Self, Self::Error> {
+        if value.len() <= 32 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many PostedJobCapabilities items") }
     }
 }
-impl From<TaskCapabilities> for Vec<TaskLine500> { fn from(value: TaskCapabilities) -> Self { value.0 } }
+impl From<PostedJobCapabilities> for Vec<PostedJobLine500> { fn from(value: PostedJobCapabilities) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskContractErrorDetails {
+pub struct PostedJobContractErrorDetails {
     pub message: SafeMessage,
     pub retryable: Boolean,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskLine500>", into = "Vec<TaskLine500>")]
-pub struct TaskCriteria(Vec<TaskLine500>);
-impl TaskCriteria { pub fn as_slice(&self) -> &[TaskLine500] { &self.0 } }
-impl TryFrom<Vec<TaskLine500>> for TaskCriteria {
+#[serde(try_from = "Vec<PostedJobLine500>", into = "Vec<PostedJobLine500>")]
+pub struct PostedJobCriteria(Vec<PostedJobLine500>);
+impl PostedJobCriteria { pub fn as_slice(&self) -> &[PostedJobLine500] { &self.0 } }
+impl TryFrom<Vec<PostedJobLine500>> for PostedJobCriteria {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskLine500>) -> Result<Self, Self::Error> {
-        if value.len() <= 32 && value.len() >= 1 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many TaskCriteria items") }
+    fn try_from(value: Vec<PostedJobLine500>) -> Result<Self, Self::Error> {
+        if value.len() <= 32 && value.len() >= 1 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many PostedJobCriteria items") }
     }
 }
-impl From<TaskCriteria> for Vec<TaskLine500> { fn from(value: TaskCriteria) -> Self { value.0 } }
+impl From<PostedJobCriteria> for Vec<PostedJobLine500> { fn from(value: PostedJobCriteria) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskDigestVersion {
+pub enum PostedJobDigestVersion {
     #[serde(rename = "legacy_board_json_v1")]
     LegacyBoardJsonV1(Empty),
     #[serde(rename = "incarnation_bound_v2")]
@@ -356,7 +356,7 @@ pub enum TaskDigestVersion {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskEnforcementMode {
+pub enum PostedJobEnforcementMode {
     #[serde(rename = "open")]
     Open(Empty),
     #[serde(rename = "strict")]
@@ -365,22 +365,22 @@ pub enum TaskEnforcementMode {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskEtaObservation {
+pub enum PostedJobEtaObservation {
     #[serde(rename = "no_verified_numeric_measurements")]
     NoVerifiedNumericMeasurements(Empty),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskIndependentRatings {
-    pub quality: TaskRating,
-    pub reliability: TaskRating,
-    pub reason: TaskMeasuredSource,
+pub struct PostedJobIndependentRatings {
+    pub quality: PostedJobRating,
+    pub reliability: PostedJobRating,
+    pub reason: PostedJobMeasuredSource,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskLifecycleState {
+pub enum PostedJobLifecycleState {
     #[serde(rename = "queued")]
     Queued(Empty),
     #[serde(rename = "working")]
@@ -401,7 +401,7 @@ pub enum TaskLifecycleState {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskMetricsView {
+pub struct PostedJobMetricsView {
     pub verified_outcomes: U64,
     pub failures: U64,
     pub accepted_artifacts: U64,
@@ -410,43 +410,43 @@ pub struct TaskMetricsView {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalExecutionId(pub Option<TaskExecutionId>);
+pub struct PostedJobOptionalExecutionId(pub Option<AgentJobExecutionId>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalFiniteF64(pub Option<FiniteF64>);
+pub struct PostedJobOptionalFiniteF64(pub Option<FiniteF64>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalLine1024(pub Option<TaskLine1024>);
+pub struct PostedJobOptionalLine1024(pub Option<PostedJobLine1024>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalLine2000(pub Option<TaskLine2000>);
+pub struct PostedJobOptionalLine2000(pub Option<PostedJobLine2000>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalMeasuredCount(pub Option<TaskMeasuredCount>);
+pub struct PostedJobOptionalMeasuredCount(pub Option<PostedJobMeasuredCount>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalReportedCount(pub Option<TaskReportedCount>);
+pub struct PostedJobOptionalReportedCount(pub Option<PostedJobReportedCount>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalRetryCount(pub Option<TaskRetryCount>);
+pub struct PostedJobOptionalRetryCount(pub Option<PostedJobRetryCount>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalSeconds(pub Option<TaskPositiveSeconds>);
+pub struct PostedJobOptionalSeconds(pub Option<PostedJobPositiveSeconds>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalUsageSource(pub Option<TaskUsageSource>);
+pub struct PostedJobOptionalUsageSource(pub Option<PostedJobUsageSource>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskQualityKind {
+pub enum PostedJobQualityKind {
     #[serde(rename = "validated")]
     Validated(Empty),
     #[serde(rename = "regression")]
@@ -456,20 +456,20 @@ pub enum TaskQualityKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskLine500>", into = "Vec<TaskLine500>")]
-pub struct TaskQualityLinks(Vec<TaskLine500>);
-impl TaskQualityLinks { pub fn as_slice(&self) -> &[TaskLine500] { &self.0 } }
-impl TryFrom<Vec<TaskLine500>> for TaskQualityLinks {
+#[serde(try_from = "Vec<PostedJobLine500>", into = "Vec<PostedJobLine500>")]
+pub struct PostedJobQualityLinks(Vec<PostedJobLine500>);
+impl PostedJobQualityLinks { pub fn as_slice(&self) -> &[PostedJobLine500] { &self.0 } }
+impl TryFrom<Vec<PostedJobLine500>> for PostedJobQualityLinks {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskLine500>) -> Result<Self, Self::Error> {
-        if value.len() <= 16 && value.len() >= 1 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many TaskQualityLinks items") }
+    fn try_from(value: Vec<PostedJobLine500>) -> Result<Self, Self::Error> {
+        if value.len() <= 16 && value.len() >= 1 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many PostedJobQualityLinks items") }
     }
 }
-impl From<TaskQualityLinks> for Vec<TaskLine500> { fn from(value: TaskQualityLinks) -> Self { value.0 } }
+impl From<PostedJobQualityLinks> for Vec<PostedJobLine500> { fn from(value: PostedJobQualityLinks) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskReadyReason {
+pub enum PostedJobReadyReason {
     #[serde(rename = "resume_blocked")]
     ResumeBlocked(Empty),
     #[serde(rename = "recover_expired")]
@@ -478,14 +478,14 @@ pub enum TaskReadyReason {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskRecordedCheck {
-    pub name: TaskLine500,
+pub struct PostedJobRecordedCheck {
+    pub name: PostedJobLine500,
     pub passed: Boolean,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskReviewOutcome {
+pub enum PostedJobReviewOutcome {
     #[serde(rename = "accepted")]
     Accepted(Empty),
     #[serde(rename = "rejected")]
@@ -498,7 +498,7 @@ pub enum TaskReviewOutcome {
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum CoordinationClaimHolder {
     #[serde(rename = "same_board")]
-    SameBoard(TaskActorRef),
+    SameBoard(PostedJobActorRef),
     #[serde(rename = "redacted")]
     Redacted(Empty),
 }
@@ -507,12 +507,12 @@ pub enum CoordinationClaimHolder {
 #[serde(deny_unknown_fields)]
 pub struct CoordinationClaimResource {
     pub claim_kind: CoordinationClaimKind,
-    pub key: TaskClaimKey,
+    pub key: PostedJobClaimKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskActivityView {
+pub struct PostedJobActivityView {
     pub updated_at: UnixMicros,
     pub age_seconds: U64,
     pub worker_active: Boolean,
@@ -520,137 +520,137 @@ pub struct TaskActivityView {
     pub heartbeat_age_seconds: OptionalU64,
     pub verified_checks_passed: U64,
     pub verified_checks_total: U64,
-    pub eta: TaskEtaObservation,
+    pub eta: PostedJobEtaObservation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskActorRef>", into = "Vec<TaskActorRef>")]
-pub struct TaskActors(Vec<TaskActorRef>);
-impl TaskActors { pub fn as_slice(&self) -> &[TaskActorRef] { &self.0 } }
-impl TryFrom<Vec<TaskActorRef>> for TaskActors {
+#[serde(try_from = "Vec<PostedJobActorRef>", into = "Vec<PostedJobActorRef>")]
+pub struct PostedJobActors(Vec<PostedJobActorRef>);
+impl PostedJobActors { pub fn as_slice(&self) -> &[PostedJobActorRef] { &self.0 } }
+impl TryFrom<Vec<PostedJobActorRef>> for PostedJobActors {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskActorRef>) -> Result<Self, Self::Error> {
-        if value.len() <= 32 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many TaskActors items") }
+    fn try_from(value: Vec<PostedJobActorRef>) -> Result<Self, Self::Error> {
+        if value.len() <= 32 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many PostedJobActors items") }
     }
 }
-impl From<TaskActors> for Vec<TaskActorRef> { fn from(value: TaskActors) -> Self { value.0 } }
+impl From<PostedJobActors> for Vec<PostedJobActorRef> { fn from(value: PostedJobActors) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskArtifactDigest>", into = "Vec<TaskArtifactDigest>")]
-pub struct TaskArtifactDigests(Vec<TaskArtifactDigest>);
-impl TaskArtifactDigests { pub fn as_slice(&self) -> &[TaskArtifactDigest] { &self.0 } }
-impl TryFrom<Vec<TaskArtifactDigest>> for TaskArtifactDigests {
+#[serde(try_from = "Vec<PostedJobArtifactDigest>", into = "Vec<PostedJobArtifactDigest>")]
+pub struct PostedJobArtifactDigests(Vec<PostedJobArtifactDigest>);
+impl PostedJobArtifactDigests { pub fn as_slice(&self) -> &[PostedJobArtifactDigest] { &self.0 } }
+impl TryFrom<Vec<PostedJobArtifactDigest>> for PostedJobArtifactDigests {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskArtifactDigest>) -> Result<Self, Self::Error> {
-        if value.len() <= 32 && value.len() >= 1 { Ok(Self(value)) } else { Err("too many TaskArtifactDigests items") }
+    fn try_from(value: Vec<PostedJobArtifactDigest>) -> Result<Self, Self::Error> {
+        if value.len() <= 32 && value.len() >= 1 { Ok(Self(value)) } else { Err("too many PostedJobArtifactDigests items") }
     }
 }
-impl From<TaskArtifactDigests> for Vec<TaskArtifactDigest> { fn from(value: TaskArtifactDigests) -> Self { value.0 } }
+impl From<PostedJobArtifactDigests> for Vec<PostedJobArtifactDigest> { fn from(value: PostedJobArtifactDigests) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskBlockObservation {
+pub struct PostedJobBlockObservation {
     #[serde(deserialize_with = "required_optional")]
     pub blocked_at: OptionalUnixMicros,
-    pub reason: TaskLine2000,
-    pub block_kind: TaskLine2000,
+    pub reason: PostedJobLine2000,
+    pub block_kind: PostedJobLine2000,
     pub settled_milliseconds: U64,
     pub pending_milliseconds: U64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskClaimedProvenance {
+pub struct PostedJobClaimedProvenance {
     #[serde(deserialize_with = "required_optional")]
-    pub commit: TaskOptionalLine1024,
+    pub commit: PostedJobOptionalLine1024,
     #[serde(deserialize_with = "required_optional")]
-    pub environment: TaskOptionalLine1024,
+    pub environment: PostedJobOptionalLine1024,
     #[serde(deserialize_with = "required_optional")]
-    pub model: TaskOptionalLine1024,
+    pub model: PostedJobOptionalLine1024,
     #[serde(deserialize_with = "required_optional")]
-    pub runtime: TaskOptionalLine1024,
+    pub runtime: PostedJobOptionalLine1024,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskContractError {
+pub enum PostedJobContractError {
     #[serde(rename = "invalid_request")]
-    InvalidRequest(TaskContractErrorDetails),
+    InvalidRequest(PostedJobContractErrorDetails),
     #[serde(rename = "unauthenticated")]
-    Unauthenticated(TaskContractErrorDetails),
+    Unauthenticated(PostedJobContractErrorDetails),
     #[serde(rename = "forbidden")]
-    Forbidden(TaskContractErrorDetails),
+    Forbidden(PostedJobContractErrorDetails),
     #[serde(rename = "not_found")]
-    NotFound(TaskContractErrorDetails),
+    NotFound(PostedJobContractErrorDetails),
     #[serde(rename = "stale_generation")]
-    StaleGeneration(TaskContractErrorDetails),
+    StaleGeneration(PostedJobContractErrorDetails),
     #[serde(rename = "revision_conflict")]
-    RevisionConflict(TaskContractErrorDetails),
+    RevisionConflict(PostedJobContractErrorDetails),
     #[serde(rename = "request_id_conflict")]
-    RequestIdConflict(TaskContractErrorDetails),
+    RequestIdConflict(PostedJobContractErrorDetails),
     #[serde(rename = "source_key_conflict")]
-    SourceKeyConflict(TaskContractErrorDetails),
+    SourceKeyConflict(PostedJobContractErrorDetails),
     #[serde(rename = "allocation_mismatch")]
-    AllocationMismatch(TaskContractErrorDetails),
+    AllocationMismatch(PostedJobContractErrorDetails),
     #[serde(rename = "lease_expired")]
-    LeaseExpired(TaskContractErrorDetails),
+    LeaseExpired(PostedJobContractErrorDetails),
     #[serde(rename = "lease_busy")]
-    LeaseBusy(TaskContractErrorDetails),
+    LeaseBusy(PostedJobContractErrorDetails),
     #[serde(rename = "retry_exhausted")]
-    RetryExhausted(TaskContractErrorDetails),
+    RetryExhausted(PostedJobContractErrorDetails),
     #[serde(rename = "dependencies_pending")]
-    DependenciesPending(TaskContractErrorDetails),
+    DependenciesPending(PostedJobContractErrorDetails),
     #[serde(rename = "proposal_changed")]
-    ProposalChanged(TaskContractErrorDetails),
+    ProposalChanged(PostedJobContractErrorDetails),
     #[serde(rename = "independence_required")]
-    IndependenceRequired(TaskContractErrorDetails),
+    IndependenceRequired(PostedJobContractErrorDetails),
     #[serde(rename = "checks_incomplete")]
-    ChecksIncomplete(TaskContractErrorDetails),
+    ChecksIncomplete(PostedJobContractErrorDetails),
     #[serde(rename = "unsupported_scope")]
-    UnsupportedScope(TaskContractErrorDetails),
+    UnsupportedScope(PostedJobContractErrorDetails),
     #[serde(rename = "unsupported_record")]
-    UnsupportedRecord(TaskContractErrorDetails),
+    UnsupportedRecord(PostedJobContractErrorDetails),
     #[serde(rename = "unsupported_reservation_profile")]
-    UnsupportedReservationProfile(TaskContractErrorDetails),
+    UnsupportedReservationProfile(PostedJobContractErrorDetails),
     #[serde(rename = "cursor_expired")]
-    CursorExpired(TaskContractErrorDetails),
+    CursorExpired(PostedJobContractErrorDetails),
     #[serde(rename = "recovery_required")]
-    RecoveryRequired(TaskContractErrorDetails),
+    RecoveryRequired(PostedJobContractErrorDetails),
     #[serde(rename = "unavailable")]
-    Unavailable(TaskContractErrorDetails),
+    Unavailable(PostedJobContractErrorDetails),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskManagedLeaseRef {
-    pub lease_id: TaskCoordinationLeaseId,
+pub struct PostedJobManagedLeaseRef {
+    pub lease_id: PostedJobCoordinationLeaseId,
     pub generation: ResourceGeneration,
-    pub worker: TaskActorRef,
+    pub worker: PostedJobActorRef,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskMeasuredUsage {
-    pub source: TaskMeasuredSource,
+pub struct PostedJobMeasuredUsage {
+    pub source: PostedJobMeasuredSource,
     #[serde(deserialize_with = "required_optional")]
-    pub tokens_in: TaskOptionalMeasuredCount,
+    pub tokens_in: PostedJobOptionalMeasuredCount,
     #[serde(deserialize_with = "required_optional")]
-    pub tokens_out: TaskOptionalMeasuredCount,
+    pub tokens_out: PostedJobOptionalMeasuredCount,
     #[serde(deserialize_with = "required_optional")]
-    pub wall_seconds: TaskOptionalFiniteF64,
+    pub wall_seconds: PostedJobOptionalFiniteF64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalActorRef(pub Option<TaskActorRef>);
+pub struct PostedJobOptionalActorRef(pub Option<PostedJobActorRef>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalRatings(pub Option<TaskIndependentRatings>);
+pub struct PostedJobOptionalRatings(pub Option<PostedJobIndependentRatings>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskOverviewView {
+pub struct PostedJobOverviewView {
     pub total: U64,
     pub remaining: U64,
     pub queued: U64,
@@ -660,78 +660,78 @@ pub struct TaskOverviewView {
     pub awaiting_integration: U64,
     pub done: U64,
     pub failed: U64,
-    pub eta: TaskEtaObservation,
+    pub eta: PostedJobEtaObservation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskQualityTier {
-    pub tier: TaskQualityKind,
-    pub reason: TaskMeasuredSource,
-    pub checks: TaskQualityLinks,
-    pub artifacts: TaskQualityLinks,
+pub struct PostedJobQualityTier {
+    pub tier: PostedJobQualityKind,
+    pub reason: PostedJobMeasuredSource,
+    pub checks: PostedJobQualityLinks,
+    pub artifacts: PostedJobQualityLinks,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskRecordedCheck>", into = "Vec<TaskRecordedCheck>")]
-pub struct TaskRecordedChecks(Vec<TaskRecordedCheck>);
-impl TaskRecordedChecks { pub fn as_slice(&self) -> &[TaskRecordedCheck] { &self.0 } }
-impl TryFrom<Vec<TaskRecordedCheck>> for TaskRecordedChecks {
+#[serde(try_from = "Vec<PostedJobRecordedCheck>", into = "Vec<PostedJobRecordedCheck>")]
+pub struct PostedJobRecordedChecks(Vec<PostedJobRecordedCheck>);
+impl PostedJobRecordedChecks { pub fn as_slice(&self) -> &[PostedJobRecordedCheck] { &self.0 } }
+impl TryFrom<Vec<PostedJobRecordedCheck>> for PostedJobRecordedChecks {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskRecordedCheck>) -> Result<Self, Self::Error> {
-        if value.len() <= 32 && value.len() >= 1 { Ok(Self(value)) } else { Err("too many TaskRecordedChecks items") }
+    fn try_from(value: Vec<PostedJobRecordedCheck>) -> Result<Self, Self::Error> {
+        if value.len() <= 32 && value.len() >= 1 { Ok(Self(value)) } else { Err("too many PostedJobRecordedChecks items") }
     }
 }
-impl From<TaskRecordedChecks> for Vec<TaskRecordedCheck> { fn from(value: TaskRecordedChecks) -> Self { value.0 } }
+impl From<PostedJobRecordedChecks> for Vec<PostedJobRecordedCheck> { fn from(value: PostedJobRecordedChecks) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskReportedUsage {
+pub struct PostedJobReportedUsage {
     #[serde(deserialize_with = "required_optional")]
-    pub source: TaskOptionalUsageSource,
+    pub source: PostedJobOptionalUsageSource,
     #[serde(deserialize_with = "required_optional")]
-    pub tokens_in: TaskOptionalReportedCount,
+    pub tokens_in: PostedJobOptionalReportedCount,
     #[serde(deserialize_with = "required_optional")]
-    pub tokens_out: TaskOptionalReportedCount,
+    pub tokens_out: PostedJobOptionalReportedCount,
     #[serde(deserialize_with = "required_optional")]
-    pub wall_seconds: TaskOptionalFiniteF64,
+    pub wall_seconds: PostedJobOptionalFiniteF64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskSpecificationLimits {
+pub struct PostedJobSpecificationLimits {
     #[serde(deserialize_with = "required_optional")]
-    pub model: TaskOptionalLine1024,
+    pub model: PostedJobOptionalLine1024,
     #[serde(deserialize_with = "required_optional")]
-    pub max_wall_seconds: TaskOptionalSeconds,
+    pub max_wall_seconds: PostedJobOptionalSeconds,
     #[serde(deserialize_with = "required_optional")]
-    pub max_retries: TaskOptionalRetryCount,
+    pub max_retries: PostedJobOptionalRetryCount,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalMeasuredUsage(pub Option<TaskMeasuredUsage>);
+pub struct PostedJobOptionalMeasuredUsage(pub Option<PostedJobMeasuredUsage>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskQualityTier>", into = "Vec<TaskQualityTier>")]
-pub struct TaskQualityTiers(Vec<TaskQualityTier>);
-impl TaskQualityTiers { pub fn as_slice(&self) -> &[TaskQualityTier] { &self.0 } }
-impl TryFrom<Vec<TaskQualityTier>> for TaskQualityTiers {
+#[serde(try_from = "Vec<PostedJobQualityTier>", into = "Vec<PostedJobQualityTier>")]
+pub struct PostedJobQualityTiers(Vec<PostedJobQualityTier>);
+impl PostedJobQualityTiers { pub fn as_slice(&self) -> &[PostedJobQualityTier] { &self.0 } }
+impl TryFrom<Vec<PostedJobQualityTier>> for PostedJobQualityTiers {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskQualityTier>) -> Result<Self, Self::Error> {
-        if value.len() <= 3 { Ok(Self(value)) } else { Err("too many TaskQualityTiers items") }
+    fn try_from(value: Vec<PostedJobQualityTier>) -> Result<Self, Self::Error> {
+        if value.len() <= 3 { Ok(Self(value)) } else { Err("too many PostedJobQualityTiers items") }
     }
 }
-impl From<TaskQualityTiers> for Vec<TaskQualityTier> { fn from(value: TaskQualityTiers) -> Self { value.0 } }
+impl From<PostedJobQualityTiers> for Vec<PostedJobQualityTier> { fn from(value: PostedJobQualityTiers) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskSubmission {
-    pub artifacts: TaskArtifactDigests,
-    pub checks: TaskRecordedChecks,
-    pub usage: TaskReportedUsage,
-    pub summary: TaskLine2000,
-    pub provenance: TaskClaimedProvenance,
+pub struct PostedJobSubmission {
+    pub artifacts: PostedJobArtifactDigests,
+    pub checks: PostedJobRecordedChecks,
+    pub usage: PostedJobReportedUsage,
+    pub summary: PostedJobLine2000,
+    pub provenance: PostedJobClaimedProvenance,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -740,7 +740,7 @@ pub struct CoordinationClaimRef {
     pub board: CatalogBoardRef,
     pub resource: CoordinationClaimResource,
     pub generation: ResourceGeneration,
-    pub lease_id: TaskCoordinationLeaseId,
+    pub lease_id: PostedJobCoordinationLeaseId,
     pub lease_generation: ResourceGeneration,
 }
 
@@ -768,20 +768,20 @@ pub struct CoordinationClaimsListRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskAssessment {
-    pub outcome: TaskReviewOutcome,
-    pub reason: TaskReason,
-    pub checks: TaskRecordedChecks,
+pub struct PostedJobAssessment {
+    pub outcome: PostedJobReviewOutcome,
+    pub reason: PostedJobReason,
+    pub checks: PostedJobRecordedChecks,
     #[serde(deserialize_with = "required_optional")]
-    pub measured_usage: TaskOptionalMeasuredUsage,
-    pub quality: TaskQualityTiers,
+    pub measured_usage: PostedJobOptionalMeasuredUsage,
+    pub quality: PostedJobQualityTiers,
     #[serde(deserialize_with = "required_optional")]
-    pub ratings: TaskOptionalRatings,
+    pub ratings: PostedJobOptionalRatings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskListRequest {
+pub struct PostedJobListRequest {
     pub board: CatalogBoardRef,
     pub generation: ResourceGeneration,
     #[serde(deserialize_with = "required_optional")]
@@ -790,16 +790,16 @@ pub struct TaskListRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskScopedRef {
+pub struct PostedJobScopedRef {
     pub board: CatalogBoardRef,
-    pub task: TaskRef,
+    pub job: PostedJobRef,
     pub generation: ResourceGeneration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskSnapshotBoundary {
-    pub snapshot_id: TaskContractSnapshotId,
+pub struct PostedJobSnapshotBoundary {
+    pub snapshot_id: PostedJobContractSnapshotId,
     pub board: CatalogBoardRef,
     pub revision: U64,
     pub cursor: ProjectCatalogCursor,
@@ -840,91 +840,91 @@ pub struct CoordinationClaimView {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskAllocationRef {
-    pub task: TaskScopedRef,
-    pub entry_id: TaskEntryId,
+pub struct PostedJobAllocationRef {
+    pub job: PostedJobScopedRef,
+    pub entry_id: PostedJobEntryId,
     pub generation: ResourceGeneration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskAssignRequest {
-    pub task: TaskScopedRef,
-    pub generation: ResourceGeneration,
-    pub request_id: RequestId,
-    pub expected_revision: U64,
-    pub worker: TaskActorRef,
-    pub model_lease: TaskManagedLeaseRef,
-    pub capabilities: TaskCapabilities,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TaskBlockRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobAssignRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub reason: TaskReason,
-    pub block_kind: TaskBlockKind,
+    pub worker: PostedJobActorRef,
+    pub model_lease: PostedJobManagedLeaseRef,
+    pub capabilities: PostedJobCapabilities,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskBoardSummary {
-    pub snapshot: TaskSnapshotBoundary,
-    pub mode: TaskEnforcementMode,
-    pub overview: TaskOverviewView,
-    pub metrics: TaskMetricsView,
+pub struct PostedJobBlockRequest {
+    pub job: PostedJobScopedRef,
+    pub generation: ResourceGeneration,
+    pub request_id: RequestId,
+    pub expected_revision: U64,
+    pub reason: PostedJobReason,
+    pub block_kind: PostedJobBlockKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostedJobBoardSummary {
+    pub snapshot: PostedJobSnapshotBoundary,
+    pub mode: PostedJobEnforcementMode,
+    pub overview: PostedJobOverviewView,
+    pub metrics: PostedJobMetricsView,
     pub foreign_ignored: U64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskScopedRef>", into = "Vec<TaskScopedRef>")]
-pub struct TaskDependencies(Vec<TaskScopedRef>);
-impl TaskDependencies { pub fn as_slice(&self) -> &[TaskScopedRef] { &self.0 } }
-impl TryFrom<Vec<TaskScopedRef>> for TaskDependencies {
+#[serde(try_from = "Vec<PostedJobScopedRef>", into = "Vec<PostedJobScopedRef>")]
+pub struct PostedJobDependencies(Vec<PostedJobScopedRef>);
+impl PostedJobDependencies { pub fn as_slice(&self) -> &[PostedJobScopedRef] { &self.0 } }
+impl TryFrom<Vec<PostedJobScopedRef>> for PostedJobDependencies {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskScopedRef>) -> Result<Self, Self::Error> {
-        if value.len() <= 32 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many TaskDependencies items") }
+    fn try_from(value: Vec<PostedJobScopedRef>) -> Result<Self, Self::Error> {
+        if value.len() <= 32 && value.iter().enumerate().all(|(index, item)| !value[..index].contains(item)) { Ok(Self(value)) } else { Err("too many PostedJobDependencies items") }
     }
 }
-impl From<TaskDependencies> for Vec<TaskScopedRef> { fn from(value: TaskDependencies) -> Self { value.0 } }
+impl From<PostedJobDependencies> for Vec<PostedJobScopedRef> { fn from(value: PostedJobDependencies) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskGetRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobGetRequest {
+    pub job: PostedJobScopedRef,
     #[serde(deserialize_with = "required_optional")]
     pub after: ProjectOptionalCatalogCursor,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskProposalRef {
-    pub digest_version: TaskDigestVersion,
-    pub task: TaskScopedRef,
-    pub entry_id: TaskEntryId,
+pub struct PostedJobProposalRef {
+    pub digest_version: PostedJobDigestVersion,
+    pub job: PostedJobScopedRef,
+    pub entry_id: PostedJobEntryId,
     pub generation: ResourceGeneration,
-    pub digest: TaskContentDigest,
+    pub digest: PostedJobContentDigest,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskWatchSetRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobWatchSetRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub subscriber: TaskActorRef,
+    pub subscriber: PostedJobActorRef,
     pub enabled: Boolean,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskWatcherView {
-    pub task: TaskScopedRef,
-    pub subscriber: TaskActorRef,
+pub struct PostedJobWatcherView {
+    pub job: PostedJobScopedRef,
+    pub subscriber: PostedJobActorRef,
     pub enabled: Boolean,
     pub revision: U64,
 }
@@ -932,7 +932,7 @@ pub struct TaskWatcherView {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CoordinationClaimStreamItem {
-    pub snapshot: TaskSnapshotBoundary,
+    pub snapshot: PostedJobSnapshotBoundary,
     pub value: CoordinationClaimView,
 }
 
@@ -945,178 +945,179 @@ pub struct CoordinationClaimTakeResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskAllocationView {
-    pub allocation: TaskAllocationRef,
-    pub creator: TaskActorRef,
-    pub worker: TaskActorRef,
-    pub model_lease: TaskManagedLeaseRef,
-    pub capabilities: TaskCapabilities,
+pub struct PostedJobAllocationView {
+    pub allocation: PostedJobAllocationRef,
+    pub creator: PostedJobActorRef,
+    pub worker: PostedJobActorRef,
+    pub model_lease: PostedJobManagedLeaseRef,
+    pub capabilities: PostedJobCapabilities,
     pub created_at: UnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskClaimRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobClaimRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub allocation: TaskAllocationRef,
+    pub allocation: PostedJobAllocationRef,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskLeaseRef {
-    pub task: TaskScopedRef,
-    pub allocation: TaskAllocationRef,
-    pub lease_id: TaskCoordinationLeaseId,
+pub struct PostedJobLeaseRef {
+    pub job: PostedJobScopedRef,
+    pub allocation: PostedJobAllocationRef,
+    pub lease_id: PostedJobCoordinationLeaseId,
     pub generation: ResourceGeneration,
-    pub worker: TaskActorRef,
+    pub worker: PostedJobActorRef,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalAllocation(pub Option<TaskAllocationRef>);
+pub struct PostedJobOptionalAllocation(pub Option<PostedJobAllocationRef>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalProposal(pub Option<TaskProposalRef>);
+pub struct PostedJobOptionalProposal(pub Option<PostedJobProposalRef>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskReviewRef {
-    pub digest_version: TaskDigestVersion,
-    pub proposal: TaskProposalRef,
-    pub entry_id: TaskEntryId,
+pub struct PostedJobReviewRef {
+    pub digest_version: PostedJobDigestVersion,
+    pub proposal: PostedJobProposalRef,
+    pub entry_id: PostedJobEntryId,
     pub generation: ResourceGeneration,
-    pub digest: TaskContentDigest,
+    pub digest: PostedJobContentDigest,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskReviewRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobReviewRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub proposal: TaskProposalRef,
-    pub assessment: TaskAssessment,
+    pub proposal: PostedJobProposalRef,
+    pub assessment: PostedJobAssessment,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskSpecification {
-    pub title: TaskTitle,
-    pub description: TaskDescription,
-    pub acceptance: TaskCriteria,
-    pub dependencies: TaskDependencies,
-    pub capabilities: TaskCapabilities,
-    pub limits: TaskSpecificationLimits,
-    pub source_key: TaskOptionalLine500,
-    pub assignees: TaskActors,
-    pub reviewers: TaskActors,
+pub struct PostedJobSpecification {
+    pub title: PostedJobTitle,
+    pub description: PostedJobDescription,
+    pub acceptance: PostedJobCriteria,
+    pub dependencies: PostedJobDependencies,
+    pub capabilities: PostedJobCapabilities,
+    pub limits: PostedJobSpecificationLimits,
+    pub source_key: PostedJobOptionalLine500,
+    pub assignees: PostedJobActors,
+    pub reviewers: PostedJobActors,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskStreamWatcher {
-    pub snapshot: TaskSnapshotBoundary,
-    pub value: TaskWatcherView,
+pub struct PostedJobStreamWatcher {
+    pub snapshot: PostedJobSnapshotBoundary,
+    pub value: PostedJobWatcherView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum CoordinationClaimsEvent {
     #[serde(rename = "snapshot")]
-    Snapshot(TaskSnapshotBoundary),
+    Snapshot(PostedJobSnapshotBoundary),
     #[serde(rename = "claim")]
     Claim(CoordinationClaimStreamItem),
     #[serde(rename = "complete")]
-    Complete(TaskSnapshotBoundary),
+    Complete(PostedJobSnapshotBoundary),
     #[serde(rename = "resync_required")]
     ResyncRequired(Empty),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskAdmitInspectRequest {
-    pub task: TaskScopedRef,
-    pub lease: TaskLeaseRef,
+pub struct PostedJobAdmitInspectRequest {
+    pub job: PostedJobScopedRef,
+    pub lease: PostedJobLeaseRef,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskCheckpointRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobCheckpointRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub lease: TaskLeaseRef,
-    pub summary: TaskSummary,
+    pub lease: PostedJobLeaseRef,
+    pub summary: PostedJobSummary,
     #[serde(deserialize_with = "required_optional")]
-    pub progress: TaskOptionalLine2000,
+    pub progress: PostedJobOptionalLine2000,
     #[serde(deserialize_with = "required_optional")]
-    pub commit: TaskOptionalLine2000,
+    pub commit: PostedJobOptionalLine2000,
     #[serde(deserialize_with = "required_optional")]
-    pub environment: TaskOptionalLine2000,
+    pub environment: PostedJobOptionalLine2000,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskCheckpointView {
-    pub task: TaskScopedRef,
-    pub entry_id: TaskEntryId,
-    pub lease: TaskLeaseRef,
-    pub actor: TaskActorRef,
-    pub summary: TaskSummary,
+pub struct PostedJobCheckpointView {
+    pub job: PostedJobScopedRef,
+    pub entry_id: PostedJobEntryId,
+    pub lease: PostedJobLeaseRef,
+    pub actor: PostedJobActorRef,
+    pub summary: PostedJobSummary,
     #[serde(deserialize_with = "required_optional")]
-    pub progress: TaskOptionalLine2000,
+    pub progress: PostedJobOptionalLine2000,
     #[serde(deserialize_with = "required_optional")]
-    pub commit: TaskOptionalLine2000,
+    pub commit: PostedJobOptionalLine2000,
     #[serde(deserialize_with = "required_optional")]
-    pub environment: TaskOptionalLine2000,
+    pub environment: PostedJobOptionalLine2000,
     pub created_at: UnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskCompleteRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobCompleteRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub proposal: TaskProposalRef,
-    pub review: TaskReviewRef,
+    pub proposal: PostedJobProposalRef,
+    pub review: PostedJobReviewRef,
     pub scope_generation: ResourceGeneration,
-    pub landed_commit: TaskCommitText,
+    pub landed_commit: PostedJobCommitText,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskCreateRequest {
-    pub board: CatalogBoardRef,
+pub struct PostedJobFinishRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub specification: TaskSpecification,
+    pub lease: PostedJobLeaseRef,
+    pub submission: PostedJobSubmission,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskHeartbeatRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobHeartbeatRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub lease: TaskLeaseRef,
+    pub lease: PostedJobLeaseRef,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskLeaseView {
-    pub lease: TaskLeaseRef,
+pub struct PostedJobLeaseView {
+    pub lease: PostedJobLeaseRef,
     pub revision: U64,
-    pub model_lease: TaskManagedLeaseRef,
+    pub model_lease: PostedJobManagedLeaseRef,
     pub active: Boolean,
     pub granted_at: UnixMicros,
     pub heartbeat_at: UnixMicros,
@@ -1125,141 +1126,140 @@ pub struct TaskLeaseView {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalLeaseRef(pub Option<TaskLeaseRef>);
+pub struct PostedJobOptionalLeaseRef(pub Option<PostedJobLeaseRef>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskOptionalReview(pub Option<TaskReviewRef>);
+pub struct PostedJobOptionalReview(pub Option<PostedJobReviewRef>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskProposalView {
-    pub proposal: TaskProposalRef,
-    pub allocation: TaskAllocationRef,
-    pub worker: TaskActorRef,
-    pub lease: TaskLeaseRef,
-    pub specification_digest: TaskContentDigest,
-    pub submission: TaskSubmission,
+pub struct PostedJobProposalView {
+    pub proposal: PostedJobProposalRef,
+    pub allocation: PostedJobAllocationRef,
+    pub worker: PostedJobActorRef,
+    pub lease: PostedJobLeaseRef,
+    pub specification_digest: PostedJobContentDigest,
+    pub submission: PostedJobSubmission,
     pub created_at: UnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskReviewView {
-    pub review: TaskReviewRef,
-    pub reviewer: TaskActorRef,
-    pub worker: TaskActorRef,
-    pub assessment: TaskAssessment,
+pub struct PostedJobReviewView {
+    pub review: PostedJobReviewRef,
+    pub reviewer: PostedJobActorRef,
+    pub worker: PostedJobActorRef,
+    pub assessment: PostedJobAssessment,
     pub reviewed_at: UnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskStreamAllocation {
-    pub snapshot: TaskSnapshotBoundary,
-    pub value: TaskAllocationView,
+pub struct PostedJobStreamAllocation {
+    pub snapshot: PostedJobSnapshotBoundary,
+    pub value: PostedJobAllocationView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskSubmitRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobSubmitRequest {
+    pub board: CatalogBoardRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub lease: TaskLeaseRef,
-    pub submission: TaskSubmission,
+    pub specification: PostedJobSpecification,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskReadyRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobReadyRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub reason: TaskReason,
-    pub transition: TaskReadyReason,
+    pub reason: PostedJobReason,
+    pub transition: PostedJobReadyReason,
     #[serde(deserialize_with = "required_optional")]
-    pub previous_lease: TaskOptionalLeaseRef,
+    pub previous_lease: PostedJobOptionalLeaseRef,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskStreamCheckpoint {
-    pub snapshot: TaskSnapshotBoundary,
-    pub value: TaskCheckpointView,
+pub struct PostedJobStreamCheckpoint {
+    pub snapshot: PostedJobSnapshotBoundary,
+    pub value: PostedJobCheckpointView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskStreamProposal {
-    pub snapshot: TaskSnapshotBoundary,
-    pub value: TaskProposalView,
+pub struct PostedJobStreamProposal {
+    pub snapshot: PostedJobSnapshotBoundary,
+    pub value: PostedJobProposalView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskStreamReview {
-    pub snapshot: TaskSnapshotBoundary,
-    pub value: TaskReviewView,
+pub struct PostedJobStreamReview {
+    pub snapshot: PostedJobSnapshotBoundary,
+    pub value: PostedJobReviewView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskView {
-    pub task: TaskScopedRef,
+pub struct PostedJobView {
+    pub job: PostedJobScopedRef,
     pub revision: U64,
-    pub specification: TaskSpecification,
-    pub creator: TaskActorRef,
+    pub specification: PostedJobSpecification,
+    pub creator: PostedJobActorRef,
     #[serde(deserialize_with = "required_optional")]
-    pub worker: TaskOptionalActorRef,
-    pub state: TaskLifecycleState,
+    pub worker: PostedJobOptionalActorRef,
+    pub state: PostedJobLifecycleState,
     pub failures: U64,
     #[serde(deserialize_with = "required_optional")]
-    pub lease: TaskOptionalLeaseRef,
+    pub lease: PostedJobOptionalLeaseRef,
     #[serde(deserialize_with = "required_optional")]
-    pub allocation: TaskOptionalAllocation,
+    pub allocation: PostedJobOptionalAllocation,
     #[serde(deserialize_with = "required_optional")]
-    pub proposal: TaskOptionalProposal,
+    pub proposal: PostedJobOptionalProposal,
     #[serde(deserialize_with = "required_optional")]
-    pub review: TaskOptionalReview,
+    pub review: PostedJobOptionalReview,
     #[serde(deserialize_with = "required_optional")]
-    pub execution: TaskOptionalExecutionId,
-    pub activity: TaskActivityView,
-    pub blocking: TaskBlockObservation,
+    pub execution: PostedJobOptionalExecutionId,
+    pub activity: PostedJobActivityView,
+    pub blocking: PostedJobBlockObservation,
     pub created_at: UnixMicros,
     pub updated_at: UnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskStreamTask {
-    pub snapshot: TaskSnapshotBoundary,
-    pub value: TaskView,
+pub struct PostedJobStreamJob {
+    pub snapshot: PostedJobSnapshotBoundary,
+    pub value: PostedJobView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskReadEvent {
+pub enum PostedJobReadEvent {
     #[serde(rename = "snapshot")]
-    Snapshot(TaskSnapshotBoundary),
+    Snapshot(PostedJobSnapshotBoundary),
     #[serde(rename = "board_summary")]
-    BoardSummary(TaskBoardSummary),
-    #[serde(rename = "task")]
-    Task(TaskStreamTask),
+    BoardSummary(PostedJobBoardSummary),
+    #[serde(rename = "job")]
+    Job(PostedJobStreamJob),
     #[serde(rename = "allocation")]
-    Allocation(TaskStreamAllocation),
+    Allocation(PostedJobStreamAllocation),
     #[serde(rename = "checkpoint")]
-    Checkpoint(TaskStreamCheckpoint),
+    Checkpoint(PostedJobStreamCheckpoint),
     #[serde(rename = "proposal")]
-    Proposal(TaskStreamProposal),
+    Proposal(PostedJobStreamProposal),
     #[serde(rename = "review")]
-    Review(TaskStreamReview),
+    Review(PostedJobStreamReview),
     #[serde(rename = "watcher")]
-    Watcher(TaskStreamWatcher),
+    Watcher(PostedJobStreamWatcher),
     #[serde(rename = "complete")]
-    Complete(TaskSnapshotBoundary),
+    Complete(PostedJobSnapshotBoundary),
     #[serde(rename = "resync_required")]
     ResyncRequired(Empty),
 }

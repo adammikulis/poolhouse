@@ -63,9 +63,9 @@ symbol = "AgentsPause"
 request = "AgentControlRequest"
 response = "AgentPauseResult"
 error = "AgentControlError"
-authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "exact-project-generation", "authorized-agent-controller", "compare-and-swap-control-revision", "atomic-pause-versus-new-task-admission", "no-existence-disclosure-before-authorization"]
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "exact-project-generation", "authorized-agent-controller", "compare-and-swap-control-revision", "atomic-pause-versus-new-job-admission", "no-existence-disclosure-before-authorization"]
 retry = "durable-principal-resource-generation-payload-bound"
-cancellation = "atomic-pause-versus-task-admission"
+cancellation = "atomic-pause-versus-job-admission"
 subscription = "none"
 
 [[operation]]
@@ -74,9 +74,9 @@ symbol = "AgentsResume"
 request = "AgentControlRequest"
 response = "AgentPauseResult"
 error = "AgentControlError"
-authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "exact-project-generation", "authorized-agent-controller", "compare-and-swap-control-revision", "atomic-pause-versus-new-task-admission", "no-existence-disclosure-before-authorization"]
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "exact-project-generation", "authorized-agent-controller", "compare-and-swap-control-revision", "atomic-pause-versus-new-job-admission", "no-existence-disclosure-before-authorization"]
 retry = "durable-principal-resource-generation-payload-bound"
-cancellation = "atomic-pause-versus-task-admission"
+cancellation = "atomic-pause-versus-job-admission"
 subscription = "none"
 
 [[operation]]
@@ -91,23 +91,23 @@ cancellation = "atomic-stop-versus-launch-and-completion"
 subscription = "none"
 
 [[operation]]
-name = "agents.task.start"
-symbol = "AgentsTaskStart"
-request = "AgentTaskStartRequest"
-response = "AgentTaskStartResult"
+name = "agents.job.start"
+symbol = "AgentsJobStart"
+request = "AgentJobStartRequest"
+response = "AgentJobStartResult"
 error = "AgentControlError"
-authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "exact-project-generation", "current-task-creator-and-assignee", "caller-distinct-from-worker", "same-board-owned-checkout", "current-worker-orders-relation", "no-conflicting-active-task", "active-task-generation", "no-inferred-parent-exception", "saved-worker-model-and-limits", "reauthorize-at-admission-and-execution", "no-existence-disclosure-before-authorization"]
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "exact-project-generation", "current-job-creator-and-assignee", "caller-distinct-from-worker", "same-board-owned-checkout", "current-worker-orders-relation", "no-conflicting-active-job", "active-job-generation", "no-inferred-parent-exception", "saved-worker-model-and-limits", "reauthorize-at-admission-and-execution", "no-existence-disclosure-before-authorization"]
 retry = "durable-principal-resource-generation-payload-bound"
 cancellation = "request-detach-only"
 subscription = "none"
 
 [[operation]]
-name = "agents.task.stop"
-symbol = "AgentsTaskStop"
-request = "AgentTaskStopRequest"
-response = "AgentTaskStopResult"
+name = "agents.job.stop"
+symbol = "AgentsJobStop"
+request = "AgentJobStopRequest"
+response = "AgentJobStopResult"
 error = "AgentControlError"
-authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "exact-project-generation", "current-task-creator-and-assignee", "caller-distinct-from-worker", "same-board-owned-checkout", "current-worker-orders-relation", "no-conflicting-active-task", "active-task-generation", "no-inferred-parent-exception", "exact-task-owned-execution-only", "reauthorize-at-admission-and-execution", "verified-exit-and-capacity-release-before-settled", "no-existence-disclosure-before-authorization"]
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "exact-project-generation", "current-job-creator-and-assignee", "caller-distinct-from-worker", "same-board-owned-checkout", "current-worker-orders-relation", "no-conflicting-active-job", "active-job-generation", "no-inferred-parent-exception", "exact-job-owned-execution-only", "reauthorize-at-admission-and-execution", "verified-exit-and-capacity-release-before-settled", "no-existence-disclosure-before-authorization"]
 retry = "durable-principal-resource-generation-payload-bound"
-cancellation = "task-owned-stop-versus-execution"
+cancellation = "job-owned-stop-versus-execution"
 subscription = "none"

@@ -169,8 +169,8 @@ cancellation = "atomic-cancel-versus-domain-commit"
 subscription = "none"
 
 [[operation]]
-name = "jobs.submit"
-symbol = "JobsSubmit"
+name = "jobs.preparations.submit"
+symbol = "JobsPreparationsSubmit"
 request = "JobPreparationControlRequest"
 response = "JobPreparationView"
 error = "JobError"

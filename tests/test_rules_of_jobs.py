@@ -212,6 +212,6 @@ TREES_TESTS, TREES_SKIPS = 49, 1
 
 
 @pytest.mark.parametrize("path", ["contracts/node/operation-mapping.json", "contracts/node/domain-evidence/models.json",
-                                  "contracts/node/domain-evidence/tasks.json", "contracts/node/domain-evidence/inference.json"])
+                                  "contracts/node/domain-evidence/posted_jobs.json", "contracts/node/domain-evidence/inference.json"])
 def test_the_contract_files_a_job_edits_are_json(path):
     assert json.loads((ROOT / path).read_text(encoding="utf-8"))

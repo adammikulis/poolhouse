@@ -54,5 +54,5 @@ def test_model_data_does_not_export_handoff_or_conflate_selected_and_running(pro
         'runtime-selection-unsupported-old-node-or-incomplete-writer-coverage-stays-pending-with-old-state',
         'runtime-selection-model-json-idle-counts-or-claims-never-issue-quiescence',
         'runtime-selection-claim-only-holds-are-not-active-work-blockers',
-    } <= set(ops['jobs.submit']['authorization'])
+    } <= set(ops['jobs.preparations.submit']['authorization'])
     assert next(row for row in rows if row['name'] == 'JobFrozenRuntimeSelectionPlan')['visibility'] == 'private'

@@ -52,7 +52,7 @@ def test_managed_data_does_not_export_plans_or_grant_source_execution(proposal):
         'testing-collection-fence-and-unknown-custody-before-any-project-code',
         'testing-resolve-one-unique-catalog-unit-and-freeze-grouped-ids-once',
     } <= set(operations['jobs.prepare']['authorization'])
-    assert 'testing-separate-collection-run-and-output-publication-fences' in operations['jobs.submit']['authorization']
+    assert 'testing-separate-collection-run-and-output-publication-fences' in operations['jobs.preparations.submit']['authorization']
 
 
 def test_precollection_plan_freezes_hang_and_output_limits_before_discovery(proposal):

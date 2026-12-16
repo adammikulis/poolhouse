@@ -22,20 +22,20 @@ if TYPE_CHECKING:
         ResourceGeneration,
         UnixMicros,
     )
+    from ._posted_job_allocation import (
+        PostedJobCoordinationLeaseId,
+    )
+    from ._posted_job_streams import (
+        PostedJobSnapshotBoundary,
+    )
+    from ._posted_jobs import (
+        PostedJobClaimKey,
+    )
     from ._projects_boards import (
         CatalogBoardRef,
     )
     from ._projects_catalog import (
         ProjectOptionalCatalogCursor,
-    )
-    from ._task_allocation import (
-        TaskCoordinationLeaseId,
-    )
-    from ._task_streams import (
-        TaskSnapshotBoundary,
-    )
-    from ._tasks import (
-        TaskClaimKey,
     )
 
 
@@ -52,7 +52,7 @@ _register(CoordinationClaimKind)
 
 
 class CoordinationClaimHolder(_Union):
-    _variants: ClassVar[dict[str, str]] = {'same_board': 'TaskActorRef', 'redacted': 'Empty'}
+    _variants: ClassVar[dict[str, str]] = {'same_board': 'PostedJobActorRef', 'redacted': 'Empty'}
 
 
 _register(CoordinationClaimHolder)
@@ -61,8 +61,8 @@ _register(CoordinationClaimHolder)
 @dataclass(frozen=True)
 class CoordinationClaimResource(_Record):
     claim_kind: CoordinationClaimKind
-    key: TaskClaimKey
-    _fields: ClassVar[dict[str, str]] = {'claim_kind': 'CoordinationClaimKind', 'key': 'TaskClaimKey'}
+    key: PostedJobClaimKey
+    _fields: ClassVar[dict[str, str]] = {'claim_kind': 'CoordinationClaimKind', 'key': 'PostedJobClaimKey'}
 
 
 _register(CoordinationClaimResource)
@@ -73,12 +73,12 @@ class CoordinationClaimRef(_Record):
     board: CatalogBoardRef
     resource: CoordinationClaimResource
     generation: ResourceGeneration
-    lease_id: TaskCoordinationLeaseId
+    lease_id: PostedJobCoordinationLeaseId
     lease_generation: ResourceGeneration
     _fields: ClassVar[dict[str, str]] = {'board': 'CatalogBoardRef',
  'resource': 'CoordinationClaimResource',
  'generation': 'ResourceGeneration',
- 'lease_id': 'TaskCoordinationLeaseId',
+ 'lease_id': 'PostedJobCoordinationLeaseId',
  'lease_generation': 'ResourceGeneration'}
 
 
@@ -172,9 +172,9 @@ _register(CoordinationClaimView)
 
 @dataclass(frozen=True)
 class CoordinationClaimStreamItem(_Record):
-    snapshot: TaskSnapshotBoundary
+    snapshot: PostedJobSnapshotBoundary
     value: CoordinationClaimView
-    _fields: ClassVar[dict[str, str]] = {'snapshot': 'TaskSnapshotBoundary', 'value': 'CoordinationClaimView'}
+    _fields: ClassVar[dict[str, str]] = {'snapshot': 'PostedJobSnapshotBoundary', 'value': 'CoordinationClaimView'}
 
 
 _register(CoordinationClaimStreamItem)
@@ -191,9 +191,9 @@ _register(CoordinationClaimTakeResult)
 
 
 class CoordinationClaimsEvent(_Union):
-    _variants: ClassVar[dict[str, str]] = {'snapshot': 'TaskSnapshotBoundary',
+    _variants: ClassVar[dict[str, str]] = {'snapshot': 'PostedJobSnapshotBoundary',
  'claim': 'CoordinationClaimStreamItem',
- 'complete': 'TaskSnapshotBoundary',
+ 'complete': 'PostedJobSnapshotBoundary',
  'resync_required': 'Empty'}
 
 

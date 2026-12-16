@@ -1,7 +1,7 @@
 {
   "version": 1,
   "status": "proposal",
-  "domain": "tasks_and_coordination_claims",
+  "domain": "posted_jobs_and_coordination_claims",
   "source_commit": "fccc737325c63555234129869ebe34beb6966d37",
   "sources": [
     {
@@ -134,8 +134,8 @@
     "types": 122,
     "operations": 20,
     "shared_reuse": [
-      "TaskRef",
-      "TaskExecutionId",
+      "PostedJobRef",
+      "AgentJobExecutionId",
       "AgentId",
       "ProjectId",
       "BoardId",
@@ -144,90 +144,90 @@
       "ResourceGeneration",
       "ProjectCatalogCursor"
     ],
-    "scope": "Public typed coordination declarations only; existing agents.task.start/stop/control execution operations remain separate. No runtime dispatcher, grant, native adapter, model, tests, policy gate or Git execution added."
+    "scope": "Public typed coordination declarations only; existing agents.job.start/stop/control execution operations remain separate. No runtime dispatcher, grant, native adapter, model, tests, policy gate or Git execution added."
   },
   "legacy_method_mappings": [
     {
       "method": "task_create",
       "operations": [
-        "tasks.create"
+        "jobs.submit"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_list",
       "operations": [
-        "tasks.list"
+        "jobs.posted.list"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_get",
       "operations": [
-        "tasks.get"
+        "jobs.posted.get"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_watch",
       "operations": [
-        "tasks.watchers.set"
+        "jobs.watchers.set"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_assign",
       "operations": [
-        "tasks.assign"
+        "jobs.assign"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_claim",
       "operations": [
-        "tasks.claim"
+        "jobs.claim"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_beat",
       "operations": [
-        "tasks.heartbeat"
+        "jobs.heartbeat"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_checkpoint",
       "operations": [
-        "tasks.checkpoint"
+        "jobs.checkpoint"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_submit",
       "operations": [
-        "tasks.submit"
+        "jobs.finish"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_review",
       "operations": [
-        "tasks.review"
+        "jobs.review"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_block",
       "operations": [
-        "tasks.block"
+        "jobs.block"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_ready",
       "operations": [
-        "tasks.ready"
+        "jobs.ready"
       ],
       "status": "declared-data-proposal"
     },
@@ -244,21 +244,21 @@
     {
       "method": "task_complete",
       "operations": [
-        "tasks.complete"
+        "jobs.complete"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_watchers",
       "operations": [
-        "tasks.watchers.list"
+        "jobs.watchers.list"
       ],
       "status": "declared-data-proposal"
     },
     {
       "method": "task_admit",
       "operations": [
-        "tasks.admit.inspect"
+        "jobs.admit.inspect"
       ],
       "status": "declared-data-proposal"
     },
@@ -3946,7 +3946,7 @@
     }
   },
   "authorization_and_durability": [
-    "Node derives authenticated actual actor and exact sameboard membership; linkedboard visibility never grants task participation. Every task/allocation/modellease/coordinationlease/proposal/review ref binds board/task/agent incarnations; embedded TaskRef.board_id must equal CatalogBoardRef.board_id and project generations must match.",
+    "Node derives authenticated actual actor and exact sameboard membership; linkedboard visibility never grants task participation. Every task/allocation/modellease/coordinationlease/proposal/review ref binds board/task/agent incarnations; embedded PostedJobRef.board_id must equal CatalogBoardRef.board_id and project generations must match.",
     "Current creator-explicit assignee/current actual orders relation or existing checked taskauthority is evaluated peroperation. No blanket parentlabel/rootname exception, new policy gate, person flag or legacy authority migration. Existing relation/grant observations are data, never sufficient alone.",
     "Target managed model/resource lease must actually belong to or be delegated to exact live worker under current node policy. A nominated lease ref/capability label/model string never creates admission.",
     "All durable mutations bind principal, project/board/task/lease generation, full immutable payload and RequestId; CAS and lifecycle transition commit atomically. Identical retry returns exact prior result without extending heartbeat expiry or republishing. New authorized transition uses new RequestId and still-live lease.",
@@ -3962,7 +3962,7 @@
     "No public arbitrary JSON map, Any, callercredential/identity override, parent exception, generic mutable proof hashbag, or hidden newpolicygate. Closed source-specific usage/review records replace known broad extension fields; unknown extensions explicitly unsupported.",
     "New review/completion require incarnation_bound_v2 digest versions; legacy_board_json_v1 values are read-only historical observations and never replayed as new assurance. Claim take returns changed Boolean separately from lease view; exact RequestId retry returns same changed/expiry outcome. Observed PID is diagnostic currentboard data only and cannot select process custody or credentials.",
     "Claim list emits ONLY authorized requested-board rows, preserving claims.rs::claims l.board==board filter. Do not emit a foreign CoordinationClaimView with redacted holder: its CatalogBoardRef,lease IDs and observed_pid would still disclose foreign data. Observed PID appears only in authorized own-board projection. Device-wide contention returns sanitized lease_busy without foreign board/ref/lease/holder/PID.",
-    "tasks.review requires all acceptance criteria independently passed ONLY for accepted outcome; rejected and blocked_infrastructure reviews remain valid with failing/incomplete criteria under current independent reviewer authorization."
+    "jobs.review requires all acceptance criteria independently passed ONLY for accepted outcome; rejected and blocked_infrastructure reviews remain valid with failing/incomplete criteria under current independent reviewer authorization."
   ],
   "encoding_and_time": [
     "Node task validators use UTF8 byte limits; Python taskspec uses character limits. Both remain source-pinned and distinct. Clean lines disallow control characters; descriptions/checkpoint summary preserve actual UTF8 content and no truncation. Blank/duplicate semantic names checked after codec with exact original equality.",
@@ -3970,7 +3970,7 @@
     "Observed legacy task timestamps milliseconds convert to UnixMicros by checked exact multiply1000; never round observations. Python wire_spec maxwall uses ceil(seconds); wire_usage uses Python round(seconds*1000). Public finite seconds preserve source values and compatibility conversion differences require explicit vectors, not arbitrary codec rounding.",
     "Reported tokens/source/walltime schema differs from measured economy usage; measured source/reasons require<=500 Python characters and printable; UTF8 byte ceiling2000 is derived worst-case4bytes/Unicode codepoint, not raised source budget.",
     "Optional canonical fields project absent legacy values explicitly; null does not silently pass a legacy field validator where omitted had a different meaning. Task TTL null=omitted default; explicit0 remains an explicit source-clamped request.",
-    "Reported usage source has Python200-character bound only (taskspec.usage), not node200-byte bound. TaskUsageSource UTF8 ceiling800 is the exact4-bytes-per-codepoint representation envelope; semantic validator retains<=200characters and original meaningful content. This derived byte envelope is not a new workload budget."
+    "Reported usage source has Python200-character bound only (taskspec.usage), not node200-byte bound. PostedJobUsageSource UTF8 ceiling800 is the exact4-bytes-per-codepoint representation envelope; semantic validator retains<=200characters and original meaningful content. This derived byte envelope is not a new workload budget."
   ],
   "deferred_unsupported": [
     {
@@ -4019,16 +4019,16 @@
   },
   "operation_mapping": [
     {
-      "operation": "tasks.create",
-      "request": "TaskCreateRequest",
-      "response": "TaskView",
+      "operation": "jobs.submit",
+      "request": "PostedJobSubmitRequest",
+      "response": "PostedJobView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
-        "current-board-task-creator",
+        "current-board-job-creator",
         "same-board-dependencies-and-designated-agents",
         "source-key-principal-and-specification-bound",
         "compare-and-swap-resource-revision",
@@ -4039,17 +4039,17 @@
       ]
     },
     {
-      "operation": "tasks.list",
-      "request": "TaskListRequest",
-      "response": "TaskReadEvent",
+      "operation": "jobs.posted.list",
+      "request": "PostedJobListRequest",
+      "response": "PostedJobReadEvent",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "immutable-snapshot-bound-cursor",
-        "reauthorize-every-task-and-stream-item",
+        "reauthorize-every-job-and-stream-item",
         "explicit-empty-and-complete-snapshot-boundaries"
       ],
       "source_methods": [
@@ -4057,17 +4057,17 @@
       ]
     },
     {
-      "operation": "tasks.get",
-      "request": "TaskGetRequest",
-      "response": "TaskReadEvent",
+      "operation": "jobs.posted.get",
+      "request": "PostedJobGetRequest",
+      "response": "PostedJobReadEvent",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "immutable-snapshot-bound-cursor",
-        "reauthorize-every-task-and-stream-item",
+        "reauthorize-every-job-and-stream-item",
         "explicit-empty-and-complete-snapshot-boundaries"
       ],
       "source_methods": [
@@ -4075,17 +4075,17 @@
       ]
     },
     {
-      "operation": "tasks.watchers.list",
-      "request": "TaskGetRequest",
-      "response": "TaskReadEvent",
+      "operation": "jobs.watchers.list",
+      "request": "PostedJobGetRequest",
+      "response": "PostedJobReadEvent",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "immutable-snapshot-bound-cursor",
-        "reauthorize-every-task-and-stream-item",
+        "reauthorize-every-job-and-stream-item",
         "explicit-empty-and-complete-snapshot-boundaries"
       ],
       "source_methods": [
@@ -4093,16 +4093,16 @@
       ]
     },
     {
-      "operation": "tasks.watchers.set",
-      "request": "TaskWatchSetRequest",
-      "response": "TaskWatcherView",
+      "operation": "jobs.watchers.set",
+      "request": "PostedJobWatchSetRequest",
+      "response": "PostedJobWatcherView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
-        "self-or-current-explicit-task-order-controller",
+        "self-or-current-explicit-job-order-controller",
         "exact-subscriber-incarnation",
         "no-parent-label-authority",
         "stop-delivery-on-removal",
@@ -4114,16 +4114,16 @@
       ]
     },
     {
-      "operation": "tasks.assign",
-      "request": "TaskAssignRequest",
-      "response": "TaskAllocationView",
+      "operation": "jobs.assign",
+      "request": "PostedJobAssignRequest",
+      "response": "PostedJobAllocationView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
-        "current-task-creator-and-assignee-or-existing-task-authority",
+        "current-job-creator-and-assignee-or-existing-job-authority",
         "current-node-validated-orders-relation",
         "exact-live-worker-incarnation",
         "node-validated-target-worker-managed-lease",
@@ -4137,22 +4137,22 @@
       ]
     },
     {
-      "operation": "tasks.claim",
-      "request": "TaskClaimRequest",
-      "response": "TaskLeaseView",
+      "operation": "jobs.claim",
+      "request": "PostedJobClaimRequest",
+      "response": "PostedJobLeaseView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "exact-current-assignee-and-allocation",
         "current-node-validated-orders-relation",
         "live-exact-worker-model-lease",
         "completed-same-board-dependencies",
         "capabilities-model-and-retry-budget-match",
-        "exclusive-task-coordination-lease",
-        "no-compute-authority-from-task-claim",
+        "exclusive-job-coordination-lease",
+        "no-compute-authority-from-job-claim",
         "compare-and-swap-resource-revision",
         "durable-full-payload-and-principal-bound-transition"
       ],
@@ -4161,17 +4161,17 @@
       ]
     },
     {
-      "operation": "tasks.heartbeat",
-      "request": "TaskHeartbeatRequest",
-      "response": "TaskLeaseView",
+      "operation": "jobs.heartbeat",
+      "request": "PostedJobHeartbeatRequest",
+      "response": "PostedJobLeaseView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "exact-current-worker-incarnation",
-        "exact-live-task-and-model-lease",
+        "exact-live-job-and-model-lease",
         "retry-returns-original-expiry-without-renewal",
         "expired-or-released-lease-refuses-renewal",
         "compare-and-swap-resource-revision",
@@ -4182,17 +4182,17 @@
       ]
     },
     {
-      "operation": "tasks.checkpoint",
-      "request": "TaskCheckpointRequest",
-      "response": "TaskCheckpointView",
+      "operation": "jobs.checkpoint",
+      "request": "PostedJobCheckpointRequest",
+      "response": "PostedJobCheckpointView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "exact-current-worker-incarnation",
-        "exact-live-task-and-model-lease",
+        "exact-live-job-and-model-lease",
         "actual-wall-time-and-retry-budgets",
         "compare-and-swap-resource-revision",
         "durable-full-payload-and-principal-bound-transition"
@@ -4202,18 +4202,18 @@
       ]
     },
     {
-      "operation": "tasks.submit",
-      "request": "TaskSubmitRequest",
-      "response": "TaskProposalView",
+      "operation": "jobs.finish",
+      "request": "PostedJobFinishRequest",
+      "response": "PostedJobProposalView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "exact-current-worker-incarnation",
-        "exact-live-task-and-model-lease",
-        "immutable-task-spec-allocation-worker-proposal-binding",
+        "exact-live-job-and-model-lease",
+        "immutable-job-spec-allocation-worker-proposal-binding",
         "reported-checks-and-usage-not-verification",
         "settlement-not-inferred-from-submission",
         "compare-and-swap-resource-revision",
@@ -4224,14 +4224,14 @@
       ]
     },
     {
-      "operation": "tasks.review",
-      "request": "TaskReviewRequest",
-      "response": "TaskReviewView",
+      "operation": "jobs.review",
+      "request": "PostedJobReviewRequest",
+      "response": "PostedJobReviewView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "current-independent-reviewer-authority",
         "authenticated-lineage-independence-from-worker",
@@ -4249,17 +4249,17 @@
       ]
     },
     {
-      "operation": "tasks.block",
-      "request": "TaskBlockRequest",
-      "response": "TaskView",
+      "operation": "jobs.block",
+      "request": "PostedJobBlockRequest",
+      "response": "PostedJobView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
-        "current-worker-or-existing-exact-task-controller",
-        "active-task-state",
+        "current-worker-or-existing-exact-job-controller",
+        "active-job-state",
         "actual-holder-settlement-retained",
         "no-parent-label-authority",
         "compare-and-swap-resource-revision",
@@ -4270,16 +4270,16 @@
       ]
     },
     {
-      "operation": "tasks.ready",
-      "request": "TaskReadyRequest",
-      "response": "TaskView",
+      "operation": "jobs.ready",
+      "request": "PostedJobReadyRequest",
+      "response": "PostedJobView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
-        "current-independent-task-controller",
+        "current-independent-job-controller",
         "node-observed-expiry-or-blocked-state",
         "old-worker-model-lease-publication-settled",
         "actual-retry-budget-not-reset",
@@ -4292,18 +4292,18 @@
       ]
     },
     {
-      "operation": "tasks.complete",
-      "request": "TaskCompleteRequest",
-      "response": "TaskView",
+      "operation": "jobs.complete",
+      "request": "PostedJobCompleteRequest",
+      "response": "PostedJobView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "exact-accepted-review-and-proposal",
         "incarnation-bound-digest-required-for-completion",
-        "current-existing-task-landing-controller",
+        "current-existing-job-landing-controller",
         "independently-verified-actual-scope-and-landing-identity",
         "unsupported-scope-or-record-refuses",
         "no-git-or-cleanup-execution",
@@ -4316,18 +4316,18 @@
       ]
     },
     {
-      "operation": "tasks.admit.inspect",
-      "request": "TaskAdmitInspectRequest",
-      "response": "TaskView",
+      "operation": "jobs.admit.inspect",
+      "request": "PostedJobAdmitInspectRequest",
+      "response": "PostedJobView",
       "authorization": [
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
-        "exact-canonical-task-id",
+        "exact-canonical-job-id",
         "exact-current-worker-incarnation",
-        "exact-live-task-and-model-lease",
+        "exact-live-job-and-model-lease",
         "current-node-validated-orders-relation",
         "no-new-execution-right"
       ],
@@ -4343,7 +4343,7 @@
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "actual-local-claim-scope",
         "node-normalized-coordination-resource-key",
@@ -4365,7 +4365,7 @@
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "exact-current-holder-or-existing-narrow-lease-controller",
         "exact-lease-incarnation",
@@ -4386,7 +4386,7 @@
         "authenticated-current-principal",
         "current-membership-generation",
         "exact-resource-generation",
-        "same-board-task-or-claim-access",
+        "same-board-job-or-claim-access",
         "no-existence-disclosure-before-authorization",
         "authorized-claim-channel",
         "immutable-snapshot-bound-cursor",
