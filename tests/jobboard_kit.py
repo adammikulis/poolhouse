@@ -40,7 +40,7 @@ def worker_on(kit, source, name='native-worker', model=MODEL, parent=None, **fie
 def board(workspace_node, monkeypatch, tmp_path):
     """The team with a queued task, assigned to the worker on its model slot with its checkout reserved."""
     kit = build(workspace_node, monkeypatch)
-    copy_checkout('taskboard', _baseline, tmp_path, 'repository', 'source')
+    copy_checkout('jobboard', _baseline, tmp_path, 'repository', 'source')
     kit.source = tmp_path / 'source'
     owner = kit.node.member('task-project-owner')
     kit.node.allow(owner, 'source_add')

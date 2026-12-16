@@ -66,8 +66,8 @@ def exclusive(s: Session, scope: dict[str, Any]):
 def dematerialize(s: Session, base: Path, ident: str, reason: str) -> dict[str, Any]:
     """Remove an unchanged inactive task checkout while retaining its pending task history."""
     reason = text(reason, 'recovery reason', 2000)
-    tasks = Jobs(s)
-    task = tasks.get(ident)
+    jobs = Jobs(s)
+    task = jobs.get(ident)
     scope = task.get('scope') or {}
     state = scope.get('state')
     if not scope or state not in ('active', 'reserved'):
@@ -92,8 +92,8 @@ def dematerialize(s: Session, base: Path, ident: str, reason: str) -> dict[str, 
                 raise Denied('the task checkout contains unique committed work')
         landed = repo.git(primary, 'rev-parse', 'HEAD')
         repo.remove_merged(primary, target, scope['branch'], landed)
-    tasks.scope(task['id'], {**scope, 'state': 'reserved', 'dematerialized_at': int(time.time() * 1000)})
-    tasks.record(task['id'], 'event', 'checkpoint:' + uuid4().hex,
+    jobs.scope(task['id'], {**scope, 'state': 'reserved', 'dematerialized_at': int(time.time() * 1000)})
+    jobs.record(task['id'], 'event', 'checkpoint:' + uuid4().hex,
                  {'summary': reason, 'transition': 'dematerialize', 'authorized_by': s.name,
                   'baseline_commit': scope['baseline_commit'], 'at': int(time.time() * 1000)})
     return {'task': task['id'], 'state': task['state'], 'cleanup_verified': True}

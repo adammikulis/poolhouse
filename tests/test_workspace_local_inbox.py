@@ -104,7 +104,7 @@ def test_stop_beyond_first_page_is_handled_before_next_call(rig):
     assert pending(loop) == []
 
 
-def test_unauthorized_message_taints_workspace_task_sending(rig):
+def test_unauthorized_message_taints_workspace_job_sending(rig):
     kit, loop, chat, agent = rig
     state = TaskState()
     chat.message_boundary.state = state

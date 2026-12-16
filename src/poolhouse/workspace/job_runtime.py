@@ -1,4 +1,4 @@
-"""Execute claimed tasks with task lease heartbeats."""
+"""Execute claimed jobs with task lease heartbeats."""
 
 from __future__ import annotations
 
@@ -24,13 +24,13 @@ class Settings:
 
 def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Callable, **options: Any) -> dict[str, Any]:
     """Claim one queued task, check out its worktree and persist its proposal or actionable blockage."""
-    settings, tasks = Settings(**options), Jobs(s)
-    task = tasks.get(task_id)
+    settings, jobs = Settings(**options), Jobs(s)
+    task = jobs.get(task_id)
     if task['state'] != 'queued':
         raise ValueError('only a queued task may start')
     limits = [value for value in (task['limits'].get('max_wall_s'), settings.wall_s) if value is not None]
     seconds = min(limits) if limits else None
-    tasks.claim(task_id, allocation_id)
+    jobs.claim(task_id, allocation_id)
     done, cancel = threading.Event(), threading.Event()
     deadline = time.monotonic() + seconds if seconds is not None else None
     failure: list[str] = []
@@ -44,7 +44,7 @@ def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Calla
                 return
             if time.monotonic() >= next_heartbeat:
                 try:
-                    tasks.heartbeat(task_id)
+                    jobs.heartbeat(task_id)
                 except (Error, OSError, RuntimeError, ValueError) as error:
                     failure.append(f'Task lease heartbeat failed: {error}')
                     cancel.set()
@@ -54,22 +54,22 @@ def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Calla
     def checkpoint(value: dict[str, Any]) -> dict[str, Any]:
         if cancel.is_set():
             raise RuntimeError(failure[0])
-        return testruns.checkpoint(tasks, task_id, value)
+        return testruns.checkpoint(jobs, task_id, value)
 
     watcher = threading.Thread(target=supervise, daemon=True)
     watcher.start()
     marker = worktree_lifecycle.assigned_file(base, s.name)
     try:
-        scope = job_worktrees.activate(s, tasks.get(task_id))
+        scope = job_worktrees.activate(s, jobs.get(task_id))
         project = Path(scope['project']).resolve(strict=True)
         marker.write_text(str(project), encoding='utf-8')
-        proposal = run(tasks.get(task_id), project, cancel.is_set, checkpoint)
+        proposal = run(jobs.get(task_id), project, cancel.is_set, checkpoint)
         if failure:
             raise RuntimeError(failure[0])
-        return testruns.submit(tasks, task_id, proposal)
+        return testruns.submit(jobs, task_id, proposal)
     except (Error, OSError, RuntimeError, ValueError) as error:
         reason = failure[0] if failure else str(error) or type(error).__name__
-        return tasks.block(task_id, reason[:2000])
+        return jobs.block(task_id, reason[:2000])
     finally:
         marker.unlink(missing_ok=True)
         done.set()

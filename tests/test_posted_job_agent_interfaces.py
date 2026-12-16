@@ -43,7 +43,7 @@ def test_mcp_claim_checkpoint_submit_and_pending_review_share_actual_board(board
     def locked(*args):
         raise vault.KeyUnavailable('isolated locked ledger')
     monkeypatch.setattr(job_outcomes.job_credit, 'verify_on_board', locked)
-    board.tasks(board.lead).scope(board.task['id'], {'state': 'reserved'})
+    board.jobs(board.lead).scope(board.task['id'], {'state': 'reserved'})
     result = tools.workspace_job_review(board.task['id'], accepted())
     assert result['outcome'] == 'accepted' and result['credit']['state'] == 'pending'
     # the task has a worktree, so it is accepted and only cleanup that proves the landing completes it
@@ -71,7 +71,7 @@ def test_mcp_exports_native_task_schemas_without_actor_or_permission_fields():
         if name.startswith('workspace_job'):
             assert 'token' not in listed[name]['inputSchema']['properties']
             assert 'actor' not in listed[name]['inputSchema']['properties']
-    assert 'workspace_task_create' not in listed
+    assert 'workspace_job_submit' not in listed
     assert listed['workspace_jobs']['annotations']['readOnlyHint']
     assert not listed['workspace_job_review']['annotations']['readOnlyHint']
 
@@ -81,13 +81,13 @@ def test_native_cli_review_stdin_preserves_independent_authority(board):
     proposed(board)
     refused = board.node.cli('job-review', board.task['id'], '-', '--json', who=board.worker, stdin=json.dumps(accepted()))
     assert refused.returncode == 3
-    assert board.tasks(board.lead).get(board.task['id'])['state'] == 'review'
+    assert board.jobs(board.lead).get(board.task['id'])['state'] == 'review'
     malformed = board.node.cli('job-review', board.task['id'], '-', '--json', who=board.lead, stdin='[]')
     assert malformed.returncode != 0
-    assert board.tasks(board.lead).get(board.task['id'])['review'] is None
+    assert board.jobs(board.lead).get(board.task['id'])['review'] is None
     result = board.node.cli('job-review', board.task['id'], '-', '--json', who=board.lead, stdin=json.dumps(accepted()))
     assert result.returncode == 0, result.stderr
     response = json.loads(result.stdout)
     assert response['outcome'] == 'accepted'
     assert response['credit']['state'] == 'pending'
-    assert board.tasks(board.lead).get(board.task['id'])['state'] == 'completed'
+    assert board.jobs(board.lead).get(board.task['id'])['state'] == 'completed'

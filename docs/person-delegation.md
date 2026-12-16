@@ -430,7 +430,7 @@ Remaining (slice 1b-ii), consumers that still obtain `parent/name` tokens:
 | `remote.py` `delegate`, `remote_host.py` operation `delegate` and its audit | delete; native sessions become a parent session with a label |
 | `automatic_connection.py` native session start, `harnessid.py` local harness start | `HarnessSession(label, parent=...)`; `harnesshook`, `harness_claims`, `harness_remote` and `notification_reader` key their identity and physical claim owner by the session name today |
 | `localstart.py` `_worker_identity`, `child_renewal.py`, `job_scheduler.py`, `device_agent.bind_worker` | worker sessions for tasks |
-| `job_worktrees`, `resource_allocations`, `backlog`, `issuepump`, `claim_handoff`, `job_integration`, `job_source_recovery`, `job_worktree_recovery`, `job_scope`, `taskboard`, `task_actions` | authorize by `child.parent == caller` where the worker holds its own token |
+| `job_worktrees`, `resource_allocations`, `backlog`, `issuepump`, `claim_handoff`, `job_integration`, `job_source_recovery`, `job_worktree_recovery`, `job_scope`, `jobboard`, `job_actions` | authorize by `child.parent == caller` where the worker holds its own token |
 | tests | about 25 files build a delegated worker through `ws.delegate` (`jobboard_kit`, `test_child_renewal`, `test_workspace_quickstart`, `test_device_agent*`, `test_automatic_project_connection`, `test_enrollment`) |
 
 Open design question: a local-model worker is a separate process. Under the parent-plus-label

@@ -28,7 +28,7 @@ def session(board, who) -> Session:
 
 def reviewed(board, decision=None):
     proposal = proposed(board)
-    result = board.tasks(board.lead).review(board.task['id'], decision or accepted())
+    result = board.jobs(board.lead).review(board.task['id'], decision or accepted())
     return proposal, result
 
 
@@ -110,14 +110,14 @@ def test_awards_follow_verified_model_family_not_device_or_worker_label(board, l
     job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     second = board.node.member('second-model', parent=board.lead)
     lease = model_lease(board.node, second, model)
-    task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'repo:demo/sim:issue:43'})
-    allocation = board.tasks(board.lead).assign(task['id'], second.name, lease, ['coding'])
-    work = board.tasks(second)
+    task = board.jobs(board.lead).submit({**board.spec, 'source_key': 'repo:demo/sim:issue:43'})
+    allocation = board.jobs(board.lead).assign(task['id'], second.name, lease, ['coding'])
+    work = board.jobs(second)
     work.claim(task['id'], allocation['allocation_id'])
     work.finish(task['id'], {'artifacts': {'next.json': 'b' * 64},
                              'checks': [{'name': 'Worker claims tests', 'passed': True}],
                              'provenance': {'model': 'forged-qwen-label', 'runtime': 'Codex'}})
-    board.tasks(board.lead).review(task['id'], accepted())
+    board.jobs(board.lead).review(task['id'], accepted())
     job_credit.verify_on_board(session(board, board.lead), task['id'], ledger=ledger)
     row = standing(board, second, ledger)['own']
     members = balance // 10
@@ -135,14 +135,14 @@ def test_awards_follow_verified_model_family_not_device_or_worker_label(board, l
 @pytest.mark.redteam
 def test_designated_member_review_awards_the_reviewer_and_only_the_reviewer_records_it(board, ledger):
     member = board.node.member('review-member')
-    task = board.tasks(board.lead).submit({**board.spec, 'reviewers': [member.name], 'assignees': [board.worker.name],
+    task = board.jobs(board.lead).submit({**board.spec, 'reviewers': [member.name], 'assignees': [board.worker.name],
                                            'source_key': 'independent-member'})
-    allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, board.lease, ['coding'])
-    work = board.tasks(board.worker)
+    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, board.lease, ['coding'])
+    work = board.jobs(board.worker)
     work.claim(task['id'], allocation['allocation_id'])
     work.finish(task['id'], {'artifacts': {'reviewed.json': 'd' * 64},
                              'checks': [{'name': 'Worker claims acceptance', 'passed': True}]})
-    board.tasks(member).review(task['id'], accepted())
+    board.jobs(member).review(task['id'], accepted())
     result = job_credit.verify_on_board(session(board, member), task['id'], ledger=ledger)
     assert result['credited'] and result['verifier'] == member.name
     with pytest.raises(Denied):
@@ -151,17 +151,17 @@ def test_designated_member_review_awards_the_reviewer_and_only_the_reviewer_reco
 
 
 def test_model_switch_binds_live_family_without_moving_historical_awards(board, ledger):
-    board.tasks(board.worker).claim(board.task['id'], board.allocation['allocation_id'])
+    board.jobs(board.worker).claim(board.task['id'], board.allocation['allocation_id'])
     pending = standing(board, board.worker, ledger)['own']
     assert pending['family_id'] == 'qwen' and pending['economy']['balance'] == 0
-    board.tasks(board.worker).finish(board.task['id'], {'artifacts': {'replay.json': 'a' * 64},
+    board.jobs(board.worker).finish(board.task['id'], {'artifacts': {'replay.json': 'a' * 64},
                                                         'checks': [{'name': 'Worker claim', 'passed': True}]})
-    board.tasks(board.lead).review(board.task['id'], accepted())
+    board.jobs(board.lead).review(board.task['id'], accepted())
     award = job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     lease = model_lease(board.node, board.worker, 'gemma')
-    task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'model-switch'})
-    allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
-    board.tasks(board.worker).claim(task['id'], allocation['allocation_id'])
+    task = board.jobs(board.lead).submit({**board.spec, 'source_key': 'model-switch'})
+    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
+    board.jobs(board.worker).claim(task['id'], allocation['allocation_id'])
     result = standing(board, board.worker, ledger)
     assert result['own']['family_id'] == 'gemma' and result['own']['economy']['balance'] == 0
     qwen = next(row for row in result['team'] if row['family_id'] == 'qwen')
@@ -172,9 +172,9 @@ def test_model_switch_binds_live_family_without_moving_historical_awards(board, 
 
 @pytest.mark.redteam
 def test_accepted_native_task_earns_nothing_before_integration_completes(board, ledger):
-    board.tasks(board.lead).scope(board.task['id'], {'state': 'reserved'})
+    board.jobs(board.lead).scope(board.task['id'], {'state': 'reserved'})
     proposed(board)
-    board.tasks(board.lead).review(board.task['id'], accepted())
+    board.jobs(board.lead).review(board.task['id'], accepted())
     with pytest.raises(Denied, match='completed task'):
         job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     assert ledger.standings(board.node.board) == []
@@ -196,7 +196,7 @@ def test_the_reputation_tool_reads_the_boards_own_standings(board, ledger, monke
     lambda t: t['review'].update(worker='someone-else'),
     lambda t: t['review'].update(proposal_hash='c' * 64),
     lambda t: t['review'].update(proposal_id='another-proposal'),
-    lambda t: t['review'].update(task='another-task'),
+    lambda t: t['review'].update(job='another-job'),
     lambda t: t['review'].update(accepted=False),
     lambda t: t['review'].update(checks=[{'name': 'Replay passes', 'passed': False}]),
 ])
@@ -204,7 +204,7 @@ def test_an_award_binds_the_exact_proposal_and_outcome_it_was_reviewed_for(board
     from poolhouse.board.client import Denied as Refused
 
     reviewed(board)
-    task = board.tasks(board.lead).get(board.task['id'])
+    task = board.jobs(board.lead).get(board.task['id'])
     change(task)
     with pytest.raises(Refused):
         job_credit.award(task, board.lead.name, board.node.board, ledger=ledger)

@@ -19,7 +19,7 @@ def test_native_task_admission_boundaries(native_targets_built):  # noqa: F811
 
 
 def test_python_admission_uses_canonical_task_and_current_worker(board):
-    worker = board.tasks(board.worker)
+    worker = board.jobs(board.worker)
     entry = board.task["entry"]
     with pytest.raises(NodeError):
         worker.admit(entry)
@@ -31,7 +31,7 @@ def test_python_admission_uses_canonical_task_and_current_worker(board):
     assert first["lease"]["active"]
     for identity in (board.lead, board.other):
         with pytest.raises(NodeError):
-            board.tasks(identity).admit(entry)
+            board.jobs(identity).admit(entry)
     for invalid in (board.task["id"], "", None, 42, "../task"):
         with pytest.raises(ValueError, match="canonical"):
             worker.admit(invalid)

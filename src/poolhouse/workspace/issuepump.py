@@ -62,10 +62,10 @@ def _say(s: Session, to: str, kind: str, text: str, subject: str) -> None:
         return
 
 
-def _reconcile(s: Session, base: Path, agent: la.Agent, tasks: Jobs) -> list[dict[str, Any]]:
+def _reconcile(s: Session, base: Path, agent: la.Agent, jobs: Jobs) -> list[dict[str, Any]]:
     active = []
     for row in _dispatches(base, agent.identity):
-        task = tasks.get(row['task'])
+        task = jobs.get(row['task'])
         if not row.get('assigned_notified'):
             _deliver_assignment(s, base, agent, row, task)
         watchers = backlog.issue_watchers(base, row['issue']['repo'], row['issue']['number'])
@@ -91,20 +91,20 @@ def _reconcile(s: Session, base: Path, agent: la.Agent, tasks: Jobs) -> list[dic
     return active
 
 
-def _enqueue(s: Session, base: Path, agent: la.Agent, tasks: Jobs, exclude: frozenset[str] | set[str] = frozenset()) -> dict[str, Any] | None:
+def _enqueue(s: Session, base: Path, agent: la.Agent, jobs: Jobs, exclude: frozenset[str] | set[str] = frozenset()) -> dict[str, Any] | None:
     issue, detail = backlog.pick(base, agent, exclude=exclude)
     if issue is None:
         _status(base, agent, state='blocked' if 'intake blocked' in detail.lower() else 'idle', detail=detail)
         return None
     source = f"github:{issue['repo']}:{issue['number']}:{issue.get('updatedAt', '')}"
-    task = tasks.submit({'title': str(issue['title'])[:200], 'description': _task(issue), 'source_key': source,
+    task = jobs.submit({'title': str(issue['title'])[:200], 'description': _task(issue), 'source_key': source,
         'capabilities': ['coding'], 'limits': {'max_wall_s': 1200, 'max_retries': 0},
         'assignees': [agent.identity],
         'acceptance': ['Compare the issue with current source and owner decisions; explain obsolete or completed requests.',
                        'Commit one currently missing change, or provide a supported no-change finding.',
                        'Report meaningful scoped non-Linux checks through scripts/test and remaining limitations.']})
-    if agent.identity not in tasks.watchers(task['id']):
-        tasks.subscribe(task['id'], subscriber=agent.identity)
+    if agent.identity not in jobs.watchers(task['id']):
+        jobs.subscribe(task['id'], subscriber=agent.identity)
     row = next((r for r in _dispatches(base, agent.identity) if r['task'] == task['id']), {})
     row = {**row, 'task': task['id'], 'worker': agent.identity, 'issue': issue}
     _remember(base, row)
@@ -131,7 +131,7 @@ def _deliver_assignment(s: Session, base: Path, agent: la.Agent, row: dict[str, 
 
 
 def step(s: Session, base: Path, name: str) -> None:
-    """Project repository intake into tasks and schedule eligible queued work."""
+    """Project repository intake into jobs and schedule eligible queued work."""
     agent = la.load(base, name)
     if agent is None:
         raise ValueError('the coding worker no longer exists')
@@ -141,20 +141,20 @@ def step(s: Session, base: Path, name: str) -> None:
     if not la.manages(s, agent):
         raise Denied('repository intake requires the registered worker parent')
     job_scheduler.integrate_completed(s, base, agent.identity)
-    tasks = Jobs(s)
-    pending = _reconcile(s, base, agent, tasks)
+    jobs = Jobs(s)
+    pending = _reconcile(s, base, agent, jobs)
     if la.pause_file(base, name).exists() or not la.alive(agent):
         _status(base, agent, state='paused', detail='The coding worker is paused or stopped')
         return
     excluded = {_issue_source(task) for task in pending}
     for _ in range(max(0, QUEUE_DEPTH - len(pending))):
-        task = _enqueue(s, base, agent, tasks, excluded)
+        task = _enqueue(s, base, agent, jobs, excluded)
         if task is None:
             break
         pending.append(task)
         excluded.add(_issue_source(task))
     if la.status_of(base, name).get('state') != 'idle':
-        _status(base, agent, state='working', detail=f"{len(pending)} project tasks queued or active")
+        _status(base, agent, state='working', detail=f"{len(pending)} project jobs queued or active")
         return
     job_scheduler.assign_next(s, base, agent.identity)
 

@@ -95,12 +95,12 @@ def project(board, tmp_path, monkeypatch, request):
     patch = repo.git(source, 'diff', '--binary', '--full-index', worktree['baseline_commit'], 'HEAD', binary=True)
     if param == 'bad_patch':
         patch += b'not the reviewed full diff\n'
-    (source / '.task.patch').write_bytes(patch)
-    (source / '.task-report.md').write_text('ready\n')
-    repo.git(source, 'add', '--', '.task.patch', '.task-report.md')
+    (source / '.job.patch').write_bytes(patch)
+    (source / '.job-report.md').write_text('ready\n')
+    repo.git(source, 'add', '--', '.job.patch', '.job-report.md')
     repo.git(source, 'commit', '-m', 'chore: record task artifacts')
     artifacts = {name: hashlib.sha256(repo.git(source, 'show', f'HEAD:{name}', binary=True)).hexdigest()
-                 for name in ('README.md', '.task.patch', '.task-report.md')}
+                 for name in ('README.md', '.job.patch', '.job-report.md')}
     if param == 'wrong_artifact':
         artifacts['README.md'] = 'b' * 64
     proposal = board.work.finish(board.task['id'],

@@ -1,4 +1,4 @@
-"""Registered parents allocate ready tasks to their local workers and land what is accepted."""
+"""Registered parents allocate ready jobs to their local workers and land what is accepted."""
 
 from __future__ import annotations
 
@@ -44,9 +44,9 @@ def _runtime() -> Any:
         return None
 
 
-def _ready(tasks: list[dict[str, Any]], runner: la.Agent, parent: str, model: str, wanted: str) -> list[dict[str, Any]]:
-    """The queued tasks the worker may take, oldest first."""
-    found = [row for row in tasks if (not wanted or row['id'] == wanted) and row['state'] == 'queued'
+def _ready(jobs: list[dict[str, Any]], runner: la.Agent, parent: str, model: str, wanted: str) -> list[dict[str, Any]]:
+    """The queued jobs the worker may take, oldest first."""
+    found = [row for row in jobs if (not wanted or row['id'] == wanted) and row['state'] == 'queued'
              and all(dep['state'] == 'completed' for dep in row['dependencies'])
              and set(row['capabilities']) <= {runner.profile}
              and row['limits'].get('model', model) == model
@@ -61,35 +61,35 @@ def assign_next(s: Session, base: Path, worker: str, *, task: str = '') -> dict[
     if slot is None:
         return None
     model = next(r['model'] for r in slot['resources'] if r['type'] == 'model_slot')
-    tasks = Jobs(s)
+    jobs = Jobs(s)
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
-    for row in _ready(tasks.list()['jobs'], runner, parent, model, task):
+    for row in _ready(jobs.list()['jobs'], runner, parent, model, task):
         try:
             _, spec = job_authority.authorize(s, base, worker, row['id'], parent_may=True)
             scope = job_worktrees.plan(s.name, runner, spec) if runner.profile == 'coding' else None
-            allocation = tasks.assign(row['id'], runner.identity, slot['id'], [runner.profile])
+            allocation = jobs.assign(row['id'], runner.identity, slot['id'], [runner.profile])
         except (Denied, ValueError):
             continue
         if scope is not None:
-            tasks.scope(row['id'], scope)
+            jobs.scope(row['id'], scope)
         provenance = {'execution_config': execution_config(runner), 'broker_runtime': _runtime(), 'worker': runner.identity,
                       'interpreter': sys.executable, 'python': sys.version.split()[0], 'scheduler_pid': os.getpid()}
-        tasks.record(row['id'], 'allocation', allocation['allocation_id'], provenance)
+        jobs.record(row['id'], 'allocation', allocation['allocation_id'], provenance)
         return {**allocation, **provenance, 'project': (scope or {}).get('project', runner.project)}
     return None
 
 
 def integrate_completed(s: Session, base: Path, worker: str) -> list[dict[str, Any]]:
-    """Attempt each independently accepted review of the worker's tasks once and preserve its outcome."""
+    """Attempt each independently accepted review of the worker's jobs once and preserve its outcome."""
     runner = job_authority.runner_of(base, s, worker)
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
     if parent != s.name:
         raise Denied('integration polling requires the registered worker parent')
-    tasks, results = Jobs(s), []
-    for summary in tasks.list()['jobs']:
+    jobs, results = Jobs(s), []
+    for summary in jobs.list()['jobs']:
         if summary['state'] != 'accepted' or summary.get('worker') != runner.identity:
             continue
-        task = tasks.get(summary['id'])
+        task = jobs.get(summary['id'])
         review = task.get('review') or {}
         if not review.get('accepted') or review.get('outcome') != 'accepted':
             continue
@@ -101,18 +101,18 @@ def integrate_completed(s: Session, base: Path, worker: str) -> list[dict[str, A
             if old['state'] == 'started' and old['owner'] == s.name and not live:
                 outcome = {'state': 'blocked', 'reason':
                            'The previous integration owner is no longer live; preserve and inspect its candidate before recovery.'}
-                tasks.record(task['id'], 'attempt', ident, {'state': 'blocked', 'outcome': outcome, 'finished': _now(),
+                jobs.record(task['id'], 'attempt', ident, {'state': 'blocked', 'outcome': outcome, 'finished': _now(),
                                                             'recovery_required': True})
                 results.append(outcome)
             continue
-        tasks.record(task['id'], 'attempt', ident, {'task': task['id'], 'worker': runner.identity, 'owner': s.name,
+        jobs.record(task['id'], 'attempt', ident, {'task': task['id'], 'worker': runner.identity, 'owner': s.name,
                                                     'review_hash': review['review_hash'], 'state': 'started', 'started': _now(),
                                                     'owner_pid': os.getpid(), 'owner_started': int(started_at(os.getpid()) or 0)})
         try:
             outcome = job_integration.integrate(s, base, task['id'])
         except (NodeError, OSError, ValueError, RuntimeError) as error:
             outcome = {'state': 'blocked', 'reason': str(error)}
-        tasks.record(task['id'], 'attempt', ident, {'state': outcome['state'], 'outcome': job_integration.public(outcome, base), 'finished': _now()})
+        jobs.record(task['id'], 'attempt', ident, {'state': outcome['state'], 'outcome': job_integration.public(outcome, base), 'finished': _now()})
         activity.record('agent.integration', actor=s.name, subject=task['title'], outcome=outcome['state'],
                         refs={'task': task['id'], 'worker': runner.identity},
                         meta={'review_hash': review['review_hash'], 'reason': outcome.get('reason', '')})
@@ -121,7 +121,7 @@ def integrate_completed(s: Session, base: Path, worker: str) -> list[dict[str, A
 
 
 def watch(s: Session, base: Path, name: str, *, task: str = '') -> int:
-    """Continuously assign ready tasks using the registered parent's own session."""
+    """Continuously assign ready jobs using the registered parent's own session."""
     while not la.stop_file(base, name).exists():
         agent = la.load(base, name)
         if agent is None:

@@ -19,14 +19,14 @@ def test_same_actor_switches_model_without_rewriting_receipts_or_duplicating_cre
     lead = session(board, board.lead)
     first = job_credit.verify_on_board(lead, board.task['id'], ledger=ledger)
     lease = model_lease(board.node, board.worker, 'gemma')
-    task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'second-model'})
-    allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
-    work = board.tasks(board.worker)
+    task = board.jobs(board.lead).submit({**board.spec, 'source_key': 'second-model'})
+    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
+    work = board.jobs(board.worker)
     work.claim(task['id'], allocation['allocation_id'])
     proposed = work.finish(task['id'], {
         'artifacts': {'second.json': 'c' * 64}, 'checks': [{'name': 'Worker claims tests', 'passed': True}],
         'provenance': {'model': 'forged-model', 'runtime': 'forged-runtime'}})
-    board.tasks(board.lead).review(task['id'], accepted())
+    board.jobs(board.lead).review(task['id'], accepted())
     second = job_credit.verify_on_board(lead, task['id'], ledger=ledger)
     again = job_credit.verify_on_board(lead, task['id'], ledger=ledger)
     result = standing(board, board.worker, ledger)
@@ -68,21 +68,21 @@ def test_a_local_filename_and_a_claimed_artifact_or_runtime_are_not_promoted_to_
     forged = {'artifact': {'id': 'sha256:' + 'f' * 64, 'source': 'verified'}, 'broker_runtime': {'source': 'verified', 'id': 'forged'}}
     claim = {'model': '/elsewhere/forged.gguf', 'runtime': 'forged'}
     lease = model_lease(board.node, board.worker, '/device/models/same.gguf')
-    task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'local-file'})
-    allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
-    board.tasks(board.worker).claim(task['id'], allocation['allocation_id'])
+    task = board.jobs(board.lead).submit({**board.spec, 'source_key': 'local-file'})
+    allocation = board.jobs(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
+    board.jobs(board.worker).claim(task['id'], allocation['allocation_id'])
     with pytest.raises(Invalid, match='provenance'):
         board.node.client.call('job_finish', board.node.board, board.worker.token, job=task['id'],
                                artifacts={'local.json': 'e' * 64}, checks=[{'name': 'Worker claims tests', 'passed': True}],
                                provenance={**claim, **forged})
-    assert board.tasks(board.lead).get(task['id'])['state'] == 'working'
-    proposal = board.tasks(board.worker).finish(task['id'], {'artifacts': {'local.json': 'e' * 64},
+    assert board.jobs(board.lead).get(task['id'])['state'] == 'working'
+    proposal = board.jobs(board.worker).finish(task['id'], {'artifacts': {'local.json': 'e' * 64},
         'checks': [{'name': 'Worker claims tests', 'passed': True}], 'provenance': claim})
     assert proposal['claimed_provenance'] == claim
     seen = proposal['provenance']
     assert seen['model'] == '/device/models/same.gguf' and seen['model_source'] == 'verified-serving-resource'
     assert seen['actor'] == seen['alias'] == board.worker.name and seen['runtime'] == 'claude-code'
-    board.tasks(board.lead).review(task['id'], accepted())
+    board.jobs(board.lead).review(task['id'], accepted())
     award = job_credit.verify_on_board(session(board, board.lead), task['id'], ledger=ledger)
     assert 'artifact' not in award['provenance'] and 'broker_runtime' not in award['provenance']
     rows = standing(board, board.worker, ledger)['dimensions']['models']

@@ -1,4 +1,4 @@
-"""The person's Jobs page: the board's tasks read and written through the person's session on the node."""
+"""The person's Jobs page: the board's jobs read and written through the person's session on the node."""
 
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ from poolhouse.fleet.same_page import checked
 from poolhouse.workspace import job_outcomes
 
 
-def _create(tasks, body, project):
+def _create(jobs, body, project):
     spec = body.get('spec')
     if not isinstance(spec, dict):
         raise ValueError('a task specification is required')
@@ -19,22 +19,22 @@ def _create(tasks, body, project):
         if not isinstance(scope, dict) or scope.get('key', project['key']) != project['key']:
             raise client.Denied('denied', 'the task belongs to another project')
         spec = {key: value for key, value in spec.items() if key != 'project'}
-    made = tasks.submit(spec)
+    made = jobs.submit(spec)
     return {**made, 'project': project} if project is not None else made
 
 
 def _post(session, body, project):
-    tasks = Jobs(session)
+    jobs = Jobs(session)
     action = body.get('action', 'create')
     if action == 'create' and set(body) <= {'action', 'spec'}:
-        return _create(tasks, body, project)
+        return _create(jobs, body, project)
     if action == 'review' and set(body) == {'action', 'id', 'decision'}:
         return job_outcomes.session_review(session, body['id'], body['decision'])
     if action == 'credit' and set(body) == {'action', 'id'}:
         return {'credit': job_outcomes.session_credit(session, body['id'])}
     if action in ('resume', 'recover') and set(body) == {'action', 'id', 'reason'}:
-        return getattr(tasks, action)(body['id'], body['reason'])
-    raise ValueError('tasks accept create, independent review, resume or recovery requests')
+        return getattr(jobs, action)(body['id'], body['reason'])
+    raise ValueError('jobs accept create, independent review, resume or recovery requests')
 
 
 def route(request, *, prefix="/ui/jobs", project=None, app=None) -> bool:
@@ -43,7 +43,7 @@ def route(request, *, prefix="/ui/jobs", project=None, app=None) -> bool:
     if request.path != prefix:
         return False
     if request.method not in ('GET', 'POST'):
-        request.send(405, {'error': 'tasks support GET and POST'})
+        request.send(405, {'error': 'jobs support GET and POST'})
         return True
     headers = {key.lower(): value for key, value in request.handler.headers.items()}
     refused = checked(request.method, headers, request.handler.server.server_address[1], writes=True)

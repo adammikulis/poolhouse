@@ -54,7 +54,7 @@ def award(task, reviewer, scope, *, ledger=None):
             'task_hash': task.get('spec_hash') or jobspec.fingerprint({key: task[key] for key in jobspec.BOARD_FIELDS}),
             'completion_hash': review['review_hash'],
             'proposal_id': proposal['id'], 'proposal_hash': proposal['proposal_hash'],
-            'source': 'taskboard'}
+            'source': 'jobboard'}
     with work_reputation._store(ledger) as held:
         contribution = held.record_contribution({key: value for key, value in data.items() if key != 'award'})
         result = held.record(data) if outcome == 'accepted' else {**contribution, 'credited': False}

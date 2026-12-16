@@ -26,18 +26,18 @@ def board(workspace_node, monkeypatch):
     node.allow(kit.lead, "job_authority")
     kit.worker = node.member("worker", parent=kit.lead)
     kit.lease = model_lease(node, kit.worker)
-    kit.tasks = lambda who: Jobs(node.session(who))
+    kit.jobs = lambda who: Jobs(node.session(who))
     kit.spec = {"title": "Inspect native simulation", "description": "Collect a reproducible replay.",
                 "acceptance": ["Replay passes"], "source_key": "repo:demo/sim:issue:42"}
-    kit.task = kit.tasks(kit.lead).submit(kit.spec)
-    kit.allocation = kit.tasks(kit.lead).assign(kit.task["id"], kit.worker.name, kit.lease, ["coding"])
+    kit.task = kit.jobs(kit.lead).submit(kit.spec)
+    kit.allocation = kit.jobs(kit.lead).assign(kit.task["id"], kit.worker.name, kit.lease, ["coding"])
     return kit
 
 
 def proposed(kit, ident=None, allocation=None):
     """The worker claims the task and submits a proposal; the proposal."""
     ident = ident or kit.task["id"]
-    work = kit.tasks(kit.worker)
+    work = kit.jobs(kit.worker)
     work.claim(ident, (allocation or kit.allocation)["allocation_id"])
     return work.finish(ident, {"artifacts": {"replay.json": "a" * 64},
                                "checks": [{"name": "Worker claims tests", "passed": True}],

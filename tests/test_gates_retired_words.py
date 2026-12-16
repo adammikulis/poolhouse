@@ -102,8 +102,9 @@ def test_the_ordinary_senses_of_card_and_task_are_not_counted(tmp_path: Path, wh
 
 def test_the_board_work_request_names_are_counted(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    plant(root, "src/poolhouse/workspace/job_runtime.py", "import job_runtime\nimport poolhouse.board.tasks as domain_tasks")
-    assert sorted(d.split(" ")[0] for d in found(root)) == ["domain_tasks", "poolhouse.board.tasks", "job_runtime"]
+    plant(root, "src/poolhouse/workspace/x.py", "import task_runtime\nimport poolhouse.board.tasks as domain_tasks")
+    assert "task" in LANDED and found(root) == []
+    assert sorted(f.detail.split(" ")[0] for f in glossary_words.find(root)) == ["domain_tasks", "poolhouse.board.tasks", "task_runtime"]
 
 
 def test_the_job_state_words_count_only_inside_the_job_modules(tmp_path: Path) -> None:
@@ -133,12 +134,12 @@ def test_an_excluded_file_is_outside_the_count(tmp_path: Path) -> None:
 
 def test_a_rule_that_has_landed_fails_the_vocabulary_check_and_leaves_the_count(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    plant(root, "src/poolhouse/workspace/x.py", "the board calls tasks.claim")
-    assert found(root) == ["tasks.claim (task)"] and glossary_words.find(root) == []
+    plant(root, JOB_MODULE, "the run was cancelled")
+    assert found(root) == ["cancelled (job-state)"] and glossary_words.find(root) == []
     path = root / "contracts" / FILES[0]
-    path.write_text(path.read_text().replace('name = "task"\npattern =', 'name = "task"\nlanded = true\npattern ='))
+    path.write_text(path.read_text().replace('name = "job-state"\n', 'name = "job-state"\nlanded = true\n'))
     assert found(root) == []
-    assert [f.detail for f in glossary_words.find(root)] == ["tasks.claim (task)"]
+    assert [f.detail for f in glossary_words.find(root)] == ["cancelled (job-state)"]
 
 
 def test_the_card_rule_has_landed_for_every_file_and_the_other_senses_are_named_in_the_allowlist(tmp_path: Path) -> None:

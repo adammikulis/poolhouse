@@ -116,9 +116,9 @@ def _event(s: Session, base: Path, integration: dict[str, Any], state: str, **de
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     write_json(path, result)
     path.chmod(0o600)
-    tasks = Jobs(s)
-    tasks.record(integration['task'], 'integration', integration['id'], public(result, base))
-    tasks.record(integration['task'], 'event', 'integration-event:' + uuid4().hex,
+    jobs = Jobs(s)
+    jobs.record(integration['task'], 'integration', integration['id'], public(result, base))
+    jobs.record(integration['task'], 'event', 'integration-event:' + uuid4().hex,
                  {'integration': integration['id'], **public({'state': state, **details, 'at': result['at']}, base)})
     return result
 

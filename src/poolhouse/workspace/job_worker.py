@@ -39,13 +39,13 @@ def _verified(runner: la.Agent, allocation: dict[str, Any]) -> None:
 
 
 def run(base: Path, name: str) -> None:
-    """Execute assigned tasks until the worker's maintained stop flag is set."""
+    """Execute assigned jobs until the worker's maintained stop flag is set."""
     status = la.Status(base, name)
     held, slot, keeper = None, '', contextlib.ExitStack()
     try:
         while not la.stop_file(base, name).exists():
             if la.pause_file(base, name).exists():
-                status.update(state='paused', detail='Project tasks wait until resumed')
+                status.update(state='paused', detail='Project jobs wait until resumed')
                 time.sleep(1)
                 continue
             agent = la.load(base, name)

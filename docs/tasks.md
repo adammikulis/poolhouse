@@ -68,7 +68,7 @@ shown as unrated until independently assessed. Reliability uses accepted/rejecte
 infrastructure blockage is excluded. **Runs are free**: balances and reputation do not
 restrict access or spend credits.
 
-The person-facing API is `GET /ui/projects/ID/tasks`, `GET /ui/projects/ID/tasks?id=task-…` (the project's board; the
+The person-facing API is `GET /ui/projects/ID/jobs`, `GET /ui/projects/ID/jobs?id=job-…` (the project's board; the
 older `/ui/jobs` answers for the daemon's working directory), and same-origin `POST` to the same path. POST actions are create (`spec`), review (`id`, `decision`), recovery or
 resume (`id`, `reason`), and credit retry (`id`). Fleet authenticates the browser; the
 workspace person identity stays server-side. Browser requests cannot supply worker tokens,

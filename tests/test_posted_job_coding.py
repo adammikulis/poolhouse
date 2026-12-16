@@ -70,8 +70,8 @@ def test_proposal_binds_committed_files_and_deletions(tmp_path):
     task = {'scope': {'baseline_commit': baseline}}
     turn = SimpleNamespace(text='Changed code and verified checks.', session='session')
     proposal = job_coding._proposal(localagent.Agent('worker', 'qwen'), task, project, turn, 'python')
-    assert set(proposal['artifacts']) == {'.task.patch', '.task-report.md', 'new.py'}
-    assert 'deleted file mode' in (project / '.task.patch').read_text()
+    assert set(proposal['artifacts']) == {'.job.patch', '.job-report.md', 'new.py'}
+    assert 'deleted file mode' in (project / '.job.patch').read_text()
     assert proposal['provenance']['commit'] == git.head(project)
     job_coding.repo.reviewed_files(project, git.head(project), proposal['artifacts'])
     assert not git.run(['status', '--porcelain'], cwd=project).stdout.strip()
