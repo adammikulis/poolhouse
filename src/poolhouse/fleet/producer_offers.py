@@ -1,6 +1,7 @@
 """Observational process offers; source authority is granted separately by an owner."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import math
 import re
@@ -42,6 +43,7 @@ class OfferRegistry:
         if not _text(device_label):
             raise ValueError('A server-owned producer device label is required.')
         self.context, self.receivers, self.alive = context, receivers, alive
+        self.decision = contextlib.nullcontext  # the daemon sets one: an authorization decision's checks share the node's answers
         self.implementation = implementation
         self.device_label = device_label
         self.lock = threading.RLock()
@@ -73,6 +75,10 @@ class OfferRegistry:
         return result
 
     def _check(self, process, receiver):
+        with self.decision():
+            self._checked(process, receiver)
+
+    def _checked(self, process, receiver):
         if (self._context() != self.anchor or self.alive(copy.deepcopy(process)) is not True
                 or self._receivers().get(receiver['id']) != receiver
                 or self._context() != self.anchor):
