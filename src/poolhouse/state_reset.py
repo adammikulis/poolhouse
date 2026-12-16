@@ -11,7 +11,7 @@ holds the daemon's sole-instance lock, so no second start removes what the first
 
 from __future__ import annotations
 
-import contextlib
+import re
 import shutil
 from pathlib import Path
 
@@ -24,16 +24,22 @@ MARK = "generation"
 """The file of the state root that names the build's generation of state."""
 GENERATION = "one-job-1"
 """The generation the one-job rename writes: a state root that names another, or none, is cleared once."""
+_RUN_FILE = re.compile(r"\d+\.(?:json|log)")
+"""A file of a job's ``runs`` folder: a run's record or its log."""
 CLEARED = ("cards", "delegate-queue", "delegates", "jobs", "workspace", "backlog", "node")
 """The folders removed: the retired names (`retired = true` in contracts/state-folders.toml), the job store of the old build, the board
 of the old pool and the backlog's ledger of the old job files."""
 
 
 def pending(root: Path) -> bool:
-    """Whether the state root ``root`` has not yet been marked with this build's generation."""
-    with contextlib.suppress(OSError):
+    """Whether the state root ``root`` has not yet been marked with this build's generation. A mark that is not there is not marked; a
+    mark that cannot be read now (a transient error) is not taken for a missing one, so nothing is removed until the next start."""
+    try:
         return (root / MARK).read_text(encoding="utf-8").strip() != GENERATION
-    return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
 
 
 def _alive(record: object) -> bool:
@@ -43,12 +49,12 @@ def _alive(record: object) -> bool:
 
 
 def _running(store: Path, root: Path) -> bool:
-    """Whether work of the old or the new build still runs: a run of the job store without an outcome whose process lives, a long
-    command's record ``<kind>.json`` in the store, or an agent's ``job.json`` under ``delegates``. A record that cannot be read is not."""
+    """Whether work of the old or the new build still runs: a job of the store that has no run yet, a run of it without an outcome whose
+    process lives or has none yet (pid 0), a long command's record ``<kind>.json`` in the store, or an agent's ``job.json`` under ``delegates``. A record that cannot be read is not."""
     try:
         for job in jobs.listed(home=store):
             run = jobs.latest(job)
-            if run is not None and not run.outcome and run.pid > 0 and not jobs.ended(run.pid):
+            if run is None or (not run.outcome and (run.pid <= 0 or not jobs.ended(run.pid))):
                 return True
         records = [*store.glob("*.json"), *(root / "delegates").glob("*/job.json")]
     except (OSError, ValueError, KeyError, TypeError):
@@ -76,9 +82,20 @@ def _unsafe(root: Path, store: Path) -> bool:
     return there == here or there in here.parents
 
 
+def _is_job_folder(path: Path) -> bool:
+    """Whether ``path`` looks like a job's folder: a ``job.json`` and a ``runs`` folder whose every entry is a run's file."""
+    runs = path / "runs"
+    if path.is_symlink() or not path.is_dir() or not (path / "job.json").is_file() or runs.is_symlink() or not runs.is_dir():
+        return False
+    try:
+        return all(_RUN_FILE.fullmatch(each.name) for each in runs.iterdir())
+    except OSError:
+        return False
+
+
 def _clear_store(store: Path) -> bool:
-    """Remove from a job store that is not ours alone the job folders (a child with a ``job.json``) and the ``<kind>.json`` records, and
-    nothing else: the folder itself and every other file stay."""
+    """Remove from a job store that is not ours alone the job folders (a ``job.json`` and a ``runs`` folder that holds only run files) and
+    the ``<kind>.json`` records of the job kinds, and nothing else: the folder itself, every other file and every other folder stay."""
     done = True
     try:
         children = sorted(store.iterdir())
@@ -87,7 +104,7 @@ def _clear_store(store: Path) -> bool:
     except OSError:
         return False
     for child in children:
-        if (child.is_dir() and not child.is_symlink() and (child / "job.json").exists()) or (child.is_file() and child.suffix == ".json"):
+        if _is_job_folder(child) or (child.is_file() and not child.is_symlink() and child.suffix == ".json" and child.stem in jobs.KINDS):
             done = _remove(child) and done
     return done
 

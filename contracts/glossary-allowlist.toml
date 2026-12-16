@@ -437,3 +437,8 @@ reason = "history pinned to the commit it was measured at: the evidence files na
 path = ["src/poolhouse/state_reset.py", "tests/test_state_reset.py"]
 names = ["card", "delegate"]
 reason = "the install-time reset removes the folders of the retired names (`cards`, `delegates`, `delegate-queue`) by name: the names are what it deletes, and nothing else reads them"
+
+[[retired_allow]]
+path = ["scripts/hooks/claude-tool-guard", "scripts/hooks/review_verdicts.py", "scripts/hooks/stop_jobs.py"]
+names = ["task", "agent-task", "poolhouse-agent", "test-job", "job-state"]
+reason = "CI checks a pull request with the base commit's hooks laid over its tree (anti-tamper), and until this rename lands those three base hook files still say the retired words; the pull request's own copies are reworded. Remove this entry in the first change after the rename lands on the base branch"

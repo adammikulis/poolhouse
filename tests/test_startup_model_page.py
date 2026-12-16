@@ -60,7 +60,7 @@ class SetupPage:
         elif path == '/ui/setup/prepare' or path == '/ui/setup/prepare/' + self.job['id']:
             body = self.job
         elif path.endswith('/cancel'):
-            self.job = {**self.job, 'state': 'cancelled', 'note': 'Preparation stopped', 'result': {}}
+            self.job = {**self.job, 'state': 'stopped', 'note': 'Preparation stopped', 'result': {}}
             body = self.job
         elif path == '/ui/setup/done':
             body['needs_setup'] = False

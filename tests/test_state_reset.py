@@ -113,6 +113,8 @@ def test_a_moved_job_store_is_looked_at_and_only_its_job_records_are_cleared(tmp
     moved = tmp_path.parent / (tmp_path.name + "-store")
     (moved / "20261213-aaaa").mkdir(parents=True)
     (moved / "20261213-aaaa" / "job.json").write_text("{}", encoding="utf-8")
+    (moved / "20261213-aaaa" / "runs").mkdir()
+    (moved / "20261213-aaaa" / "runs" / "1.json").write_text("{}", encoding="utf-8")
     (moved / "notes").mkdir()
     (moved / "notes" / "keep.txt").write_text("mine", encoding="utf-8")
     (moved / "readme.txt").write_text("mine", encoding="utf-8")
@@ -188,9 +190,48 @@ def test_a_path_that_vanishes_while_it_is_removed_is_done(tmp_path, monkeypatch)
     assert sorted(state_reset.apply(tmp_path)) == sorted(state_reset.CLEARED) and not state_reset.pending(tmp_path)
 
 
-def test_a_run_with_no_process_does_not_make_it_wait_for_ever(tmp_path):
+def test_a_run_begun_with_no_process_yet_and_a_job_with_no_run_make_it_wait_until_they_end(tmp_path):
     old_state(tmp_path)
     shutil.rmtree(tmp_path / "jobs")
     job = jobs.save(jobs.Job(kind="command", argv=("x",), home=tmp_path / "jobs"))
-    jobs.begin(job)
+    assert state_reset.apply(tmp_path) == [], "a job just created has not run yet and may be about to"
+    run = jobs.begin(job)
+    assert run.pid == 0 and state_reset.apply(tmp_path) == [], "a run begun with no process yet is running"
+    assert (tmp_path / "cards").exists() and state_reset.pending(tmp_path)
+    jobs.finish(run, "stopped")
     assert "jobs" in state_reset.apply(tmp_path)
+
+
+def test_a_moved_store_loses_only_job_folders_and_kind_records_never_other_json_or_folders(tmp_path):
+    old_state(tmp_path)
+    moved = tmp_path.parent / (tmp_path.name + "-narrow")
+    job = jobs.save(jobs.Job(kind="command", argv=("x",), home=moved))
+    jobs.finish(jobs.begin(job, pid=0), "done")
+    (moved / job.id / "runs" / "1.log").write_text("out", encoding="utf-8")
+    (moved / "bench.json").write_text("{}", encoding="utf-8")
+    (moved / "package.json").write_text("{}", encoding="utf-8")
+    (moved / "models").mkdir()
+    (moved / "models" / "index.json").write_text("{}", encoding="utf-8")
+    (moved / "project").mkdir()
+    (moved / "project" / "job.json").write_text("{}", encoding="utf-8")
+    (moved / "project" / "runs").mkdir()
+    (moved / "project" / "runs" / "notes.txt").write_text("mine", encoding="utf-8")
+    assert "jobs" in state_reset.apply(tmp_path, moved)
+    assert sorted(path.name for path in moved.iterdir()) == ["models", "package.json", "project"]
+    assert (moved / "models" / "index.json").exists() and (moved / "project" / "runs" / "notes.txt").exists()
+
+
+def test_a_mark_that_cannot_be_read_does_not_wipe_a_marked_root(tmp_path, monkeypatch):
+    old_state(tmp_path)
+    (tmp_path / state_reset.MARK).write_text(state_reset.GENERATION + "\n", encoding="utf-8")
+    real = Path.read_text
+
+    def flaky(self, *args, **kwargs):
+        if self.name == state_reset.MARK:
+            raise PermissionError(self)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", flaky)
+    assert state_reset.apply(tmp_path) == []
+    monkeypatch.undo()
+    assert all((tmp_path / name).exists() for name in state_reset.CLEARED) and not state_reset.pending(tmp_path)

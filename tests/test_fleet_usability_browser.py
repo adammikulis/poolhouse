@@ -119,14 +119,14 @@ def _assert_workspace_pages(page, primary, expect):
                 'Tools': ('tools-view', 'Tools'), 'Graph': ('knowledge-view', 'Graph inspector'),
                 'Activity': ('history-view', 'Activity'), 'Devices': ('pool-view', 'Devices')}
     for group, titles in [('Studio', ['Canvas', 'Training', 'Gym', 'Evaluation', 'Datasets']),
-                          ('Chats and work', ['Model chats', 'Team channels', 'Tasks', 'Agent jobs', 'Scheduled', 'Projects', 'Tools', 'Graph', 'Activity']),
+                          ('Chats and work', ['Model chats', 'Team channels', 'Jobs','Agent jobs', 'Scheduled', 'Projects', 'Tools', 'Graph', 'Activity']),
                           ('Pool', ['Devices', 'Capacity'])]:
         primary.get_by_role('link', name=group, exact=True).click()
         context = page.get_by_role('navigation', name='Workspace pages')
         listed = titles
         if group == 'Chats and work':
             expect(context).to_be_hidden()
-            page.get_by_role('navigation', name='Other pages').get_by_role('link', name='Tasks', exact=True).click()
+            page.get_by_role('navigation', name='Other pages').get_by_role('link', name='Jobs', exact=True).click()
             expect(context).to_be_visible()
             titles = titles[2:]
         assert context.locator('a').all_text_contents() == listed
