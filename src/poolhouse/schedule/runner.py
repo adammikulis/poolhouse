@@ -41,7 +41,7 @@ HANDOVER_BEFORE_S = 300.0
 """A job due sooner than this keeps its process: none is started anew just before the time."""
 SETTLE_S = 7 * 86400.0
 """How long the process of an ended job stays to write what the disk refused."""
-RUNS = 20
+RUNS = record.RUNS
 """How many past runs of a job that repeats are kept."""
 LOG_MOST = 8 * 1024 * 1024
 """Past this size the log of a job that repeats keeps only its newer half."""
