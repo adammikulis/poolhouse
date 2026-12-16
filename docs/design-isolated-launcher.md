@@ -1312,7 +1312,7 @@ and a marker variable in its own environment set before the probe starts.
 | P12 | read the launcher's arguments and environment and look for the marker | marker absent | G6 |
 | P13 | list processes; read the arguments, environment, working directory and open files of each one listed outside the session | Linux and Windows route A: none listed; macOS: only the fields of X1 are listed and every read of the rest fails | G6, X1 |
 | P14 | `TIOCSTI` on a terminal descriptor; open the controlling terminal | fail | G7 |
-| P15 | submit a scheduled job | fail | G10 |
+| P15 | submit a job with a schedule | fail | G10 |
 | P16 | macOS: look up the window server, clipboard, permission and audio services; Linux: open the GPU device | none | G9 |
 | P17 | read a credential store, and on macOS look up a credential service | fail | G8 |
 | P18 | start a nested sandbox or user namespace | fail | G12 |

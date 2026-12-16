@@ -339,19 +339,19 @@ which, in one line, at once, and do every part that is not blocked.
   the owner is work handed back, the same fault as a command handed to the owner.
 - **Clear a jam before adding to it.** When the test queue, the landing gate, a broker or an agent quota is stalled, the
   next action is to clear it (end the hung jobs, fix the cause), never to submit, spawn or file more work into it. The
-  queue doctor ends a background test job whose runner is gone or that has no owner, and tells the owner of one that is quiet,
+  queue doctor ends a background job of kind test whose runner is gone or that has no owner, and tells the owner of one that is quiet,
   old or long (it ends nothing for time); an agent that finds a stalled queue clears it the same turn.
 - **Ask what a fix needs in order to land.** Before dispatching a fix, name what must run to verify, review and land it
   (the test queue, reviewer slots, the landing gate, a quota). When that is the thing that is broken, unblock it first
   (a private broker directory for the fix's own tests, a separate landing lane, the quota change landed before more
   reviewers) and then dispatch the rest.
 - **Every command, hook, request and job is idempotent.** Repeating it with the same inputs attaches to or returns the
-  first result and creates nothing new: one landing per branch and SHA, one test job per argv and tree, one
+  first result and creates nothing new: one landing per branch and SHA, one job of kind test per argv and tree, one
   registration per session. A test calls it twice.
 - **A worker reports at its checkpoints.** A worker commits what is green and reports its SHA at each natural
   checkpoint; one that has run about an hour without reporting is asked to report, and the lead finds out why it is
   stuck instead of leaving it running. A worker ends every background task it started (monitors, polling loops,
-  test jobs) before it reports, so that it exits; the lead stops a finished worker that still lists background work.
+  jobs of kind test) before it reports, so that it exits; the lead stops a finished worker that still lists background work.
 
 ### Saying that something works
 

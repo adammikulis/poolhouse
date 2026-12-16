@@ -131,7 +131,7 @@ def test_the_active_state_root_is_protected_where_it_is(tree):
     assert not why(f"ls {root}/sentinel", tree, environ=environ)
 
 
-def test_a_scheduled_jobs_stored_record_and_code_are_protected_like_the_authority_registry(tree, monkeypatch):
+def test_a_schedules_stored_record_and_code_are_protected_like_the_authority_registry(tree, monkeypatch):
     """A stored job is a command that runs later outside every agent: no file tool or shell command of an agent writes it."""
     environ = {"HOME": str(home_of(tree))}
     root = tree / "elsewhere"

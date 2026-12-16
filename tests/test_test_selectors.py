@@ -22,7 +22,7 @@ def runner():
 
 def test_starting_a_run_does_not_scan_or_signal_unrelated_processes(monkeypatch):
     module = runner()
-    monkeypatch.delenv('DEV_TEST_JOB', raising=False)
+    monkeypatch.delenv('DEV_TEST_ID', raising=False)
     monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py'])
     monkeypatch.setattr(module.testboard, 'acting', lambda: None)
     monkeypatch.setattr(module.queue_doctor, 'check', lambda *args, **kwargs: None)
@@ -59,7 +59,7 @@ def test_starting_a_run_does_not_signal_a_simulated_stale_supervisor(monkeypatch
             return 1.0
 
     module = runner()
-    monkeypatch.delenv('DEV_TEST_JOB', raising=False)
+    monkeypatch.delenv('DEV_TEST_ID', raising=False)
     monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py'])
     monkeypatch.setattr(module.testboard, 'acting', lambda: None)
     monkeypatch.setattr(module.queue_doctor, 'check', lambda *args, **kwargs: None)
@@ -99,7 +99,7 @@ def test_xdist_empty_explicit_node_is_an_error_even_for_quick(monkeypatch):
 def test_runner_defaults_to_the_brokers_automatic_pool_and_preserves_explicit_limits(monkeypatch, options, workers):
     module = runner()
     calls = []
-    monkeypatch.setenv('DEV_TEST_JOB', 'inline')
+    monkeypatch.setenv('DEV_TEST_ID', 'inline')
     monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py', *options])
     judged = []
     monkeypatch.setattr(module, 'build_node', lambda files=None: judged.append(files) or 0)
@@ -116,7 +116,7 @@ def test_a_test_path_in_the_checkout_reaches_the_runner_spelled_from_its_root(mo
     ran its tests and was then reported as a run of nothing, exit 4."""
     module = runner()
     calls = []
-    monkeypatch.setenv('DEV_TEST_JOB', 'inline')
+    monkeypatch.setenv('DEV_TEST_ID', 'inline')
     monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', spelled, '-k', 'not slow and absolute'])
     judged = []
     monkeypatch.setattr(module, 'build_node', lambda files=None: judged.append(files) or 0)
@@ -170,7 +170,7 @@ def test_a_stale_command_table_fails_the_check_and_leaves_the_page_alone(tmp_pat
 
 def test_quick_explain_says_what_it_would_run_and_why_and_runs_builds_and_queues_nothing(monkeypatch, capsys):
     module = runner()
-    monkeypatch.setenv('DEV_TEST_JOB', 'inline')
+    monkeypatch.setenv('DEV_TEST_ID', 'inline')
     for name in ('run', 'build_node', 'follow', 'start_recording', 'doctor_admits'):
         monkeypatch.setattr(module, name, lambda *a, _name=name, **k: pytest.fail(f'--explain called {_name}'))
     monkeypatch.setattr(module.affected, 'changed_since', lambda root, base: (['src/poolhouse/lazy.py'], frozenset()))

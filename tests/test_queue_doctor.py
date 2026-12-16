@@ -1,4 +1,4 @@
-"""The queue doctor ends a background test job whose runner is gone or that has no owner, tells the owner of a quiet or old one, and leaves live ones running."""
+"""The queue doctor ends a background job of kind test whose runner is gone or that has no owner, tells the owner of a quiet or old one, and leaves live ones running."""
 
 from __future__ import annotations
 

@@ -18,7 +18,7 @@ from poolhouse.board import session
 DAY_MS = 86_400_000
 KINDS = ("message", "lease", "audit", "identity", "landing", "note")
 TEST_BODIES = (("test-run", "message status test-run (a file's claim)"), ("test-result", "message status test-result (a file's end)"),
-               ("test-job", "message status test-job"), ("done", "message status done (a subagent's stop)"))
+               ("testkind", "message status testkind"), ("done", "message status done (a subagent's stop)"))
 VARIABLE = re.compile(r"[0-9a-f]{7,64}|\d+")
 HOOKS = frozenset({"runtime", "stopped,", "tree", "landed", "landing", "handed", "stop", "test", "finished", "main", "fork", "Explore",
                    "general-purpose", "branch-worker", "branch-finisher", "workflow-subagent", "claude-code-guide"})
@@ -42,7 +42,7 @@ def _message(fields: dict) -> str:
         return f"message {kind}: {_said(body)}"
     for prefix, label in TEST_BODIES:
         if body.startswith(prefix):
-            return label + (" start" if prefix == "test-job" and "state=running" in body else " end" if prefix == "test-job" else "")
+            return label + (" start" if prefix == "testkind" and "state=running" in body else " end" if prefix == "testkind" else "")
     return f"message status: {_said(str(fields.get('subject', '')))}"
 
 

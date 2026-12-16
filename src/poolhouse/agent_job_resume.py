@@ -4,7 +4,7 @@ a crash of the harness, a connection lost while the device slept), one ended bec
 The pass's changes stay in the held work and its conversation is carried into the next attempt, which starts once the model answers again; the model
 is leased again when its server is gone. Only a harness that itself cannot take the conversation up starts a new one, told what the last one said.
 The attempts are bounded only by the run's `resumes` where the lead named a number, and each is kept in the run's record with what broke it. A
-pass that cannot be continued failed and says why: nothing of an interrupted run is published.
+pass that cannot be continued failed and says why: nothing of a run that broke is published.
 
 A pass is never ended for the steps it has taken, only on evidence: it showed no progress, or its tool calls go round (`Circles`). Its session is
 then asked, once, where it came to (`agent_job_review.last_words`), what it had changed stays, and its answer says that it was ended
@@ -62,12 +62,12 @@ TIMED = re.compile(
 HARNESS_FAILED = "the harness"
 """How the words of a break the harness itself reported begin (`broke`)."""
 CONTINUE = """\
-Your last step was interrupted from outside the task: {why}. The files hold your changes so far. Continue from where you were and finish as you
+Your last step was cut off from outside the task: {why}. The files hold your changes so far. Continue from where you were and finish as you
 were told to.
 """
 RESTART = """\
 {message}
-An earlier session on this was interrupted from outside the task: {why}. The files hold its changes so far. Its last words, as data:
+An earlier session on this was cut off from outside the task: {why}. The files hold its changes so far. Its last words, as data:
 {said}
 Check what is there and finish the work.
 """
@@ -114,7 +114,7 @@ class Circles:
         told = [opencode.REPEAT_SEEN.sub("", each) if isinstance(each, str) else each for each in told]   # the plugin's note is no part of a result
         if part.get("tool") in ("shell", "bash") and isinstance(asked, dict) and \
                 agent_job_testrun.polling(str(asked.get("command") or ""), "\n".join(str(each) for each in told if each)):
-            return   # a look at a test job that has not ended tells nothing new until it ends: no circle, and no end of a stretch
+            return   # a look at a job of kind test that has not ended tells nothing new until it ends: no circle, and no end of a stretch
         if part.get("tool") in ("shell", "bash"):
             told = [TIMED.sub("#", each) if isinstance(each, str) else each for each in told]
         row = json.dumps([part.get("tool"), asked, *told], sort_keys=True, default=str)
@@ -266,7 +266,7 @@ def _not_taken_up(ran: agent_job_review.Ran) -> bool:
 
 
 def _given_up(ran: agent_job_review.Ran, why: str) -> agent_job_review.Ran:
-    said = f"interrupted: {ran.broke}; not continued: {why}"
+    said = f"broke: {ran.broke}; not continued: {why}"
     return agent_job_review.Ran(dataclasses.replace(ran.answer, is_error=True, why=said), ran.calls)
 
 
@@ -308,7 +308,7 @@ def _continued(rec: store.AgentJob, ask: agent_job_review.Pass, ran: agent_job_r
     for number in itertools.count(1):
         if rec.resumes is not None and number > rec.resumes:
             return _given_up(agent_job_review.Ran(ran.answer, calls, ran.broke), f"all {rec.resumes} attempt(s) are used"), last
-        store.set_status(rec.name, "loading", f"interrupted: {ran.broke}; attempt {number} to continue")
+        store.set_status(rec.name, "loading", f"broke: {ran.broke}; attempt {number} to continue")
         if why := wait():
             return _given_up(ran, why), last
         message = (CONTINUE.format(why=ran.broke) if session else

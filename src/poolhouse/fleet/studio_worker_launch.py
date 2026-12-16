@@ -7,7 +7,7 @@ import time
 
 from poolhouse.studio_launch import (
     DEADLINE,
-    LaunchInterrupted,
+    LaunchBroken,
     receive_frame,
     send_frame,
     validate_context,
@@ -85,7 +85,7 @@ class LaunchProof:
     def _deadline(self, channel):
         remaining = self.expires - time.monotonic()
         if remaining <= 0:
-            raise LaunchInterrupted('Studio launch admission expired')
+            raise LaunchBroken('Studio launch admission expired')
         channel.settimeout(remaining)
 
     def admit(self, wrapper, current, register):
@@ -95,22 +95,22 @@ class LaunchProof:
         self._deadline(self.report)
         reported = receive_frame(self.report)
         if set(reported) != {'pid'} or type(reported['pid']) is not int or reported['pid'] <= 0:
-            raise LaunchInterrupted('Invalid Studio worker ownership report')
+            raise LaunchBroken('Invalid Studio worker ownership report')
         self.pid, self.started = reported['pid'], process_started(reported['pid'])
         if not self.live() or wrapper.poll() is not None:
-            raise LaunchInterrupted('Studio worker ownership changed during launch')
+            raise LaunchBroken('Studio worker ownership changed during launch')
         challenge = secrets.token_urlsafe(32)
         self._deadline(self.channel)
         send_frame(self.channel, {'challenge': challenge, 'job_id': self.job_id, 'context': self.context})
         echo = receive_frame(self.channel)
         if echo != {'challenge': challenge, 'pid': self.pid}:
-            raise LaunchInterrupted('Studio worker admission does not match its process')
+            raise LaunchBroken('Studio worker admission does not match its process')
         if not self.live() or current() != self.context:
-            raise LaunchInterrupted('Studio worker authorization changed during launch')
+            raise LaunchBroken('Studio worker authorization changed during launch')
         self._deadline(self.report)
         send_frame(self.report, {'ack': challenge})
         if receive_frame(self.report) != {'ack': challenge}:
-            raise LaunchInterrupted('Studio wrapper admission was not acknowledged')
+            raise LaunchBroken('Studio wrapper admission was not acknowledged')
         self.admitted = True
         register(self)
         self._deadline(self.channel)

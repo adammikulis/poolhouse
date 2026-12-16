@@ -1,4 +1,4 @@
-"""A scheduled job's reservation of the device in the real broker, over the real lease table of a test's own node: granted only
+"""A schedule's reservation of the device in the real broker, over the real lease table of a test's own node: granted only
 while nothing is in use, kept from every other requester while held, passed to what runs under its holder, and ended with it.
 
 PLUMBING ONLY: where a server must be resident it is the canned protocol server (`poolhouse.testing.canned`), which marks every
@@ -45,12 +45,12 @@ def test_a_reservation_waits_for_a_gpu_claim_and_takes_nothing_of_the_nodes_tabl
     broker, process = device_broker
     job, other = process().pid, process().pid
     broker.claim(gpu.CLAIM, other, {"purpose": "a training run"})
-    refused = broker.claim(JOB, job, {"purpose": "scheduled job s-test"})
+    refused = broker.claim(JOB, job, {"purpose": "schedule-test"})
     assert not refused["granted"] and refused["pid"] == other
     broker.unclaim(gpu.CLAIM, other)
-    held = broker.claim(JOB, job, {"purpose": "scheduled job s-test"})
+    held = broker.claim(JOB, job, {"purpose": "schedule-test"})
     assert held["granted"] and held["reserves_device"]
-    assert broker.claim(JOB, job, {"purpose": "scheduled job s-test"})["granted"], "asking again keeps it"
+    assert broker.claim(JOB, job, {"purpose": "schedule-test"})["granted"], "asking again keeps it"
     assert not [lease for lease in broker.table.listing()["leases"] if lease["resources"][0]["type"] == "gpu"]
     assert not broker.claim(JOB, other, {"purpose": "another job"})["granted"]
 
@@ -59,12 +59,12 @@ def test_while_reserved_only_what_runs_under_the_holder_claims_the_gpu_or_starts
     broker, process = device_broker
     job, step = family(process)
     other = process().pid
-    broker.claim(JOB, job, {"purpose": "scheduled job s-test"})
+    broker.claim(JOB, job, {"purpose": "schedule-test"})
     refused = broker.claim(gpu.CLAIM, other, {"purpose": "somebody else"})
-    assert not refused["granted"] and "scheduled job s-test" in refused["info"]["purpose"]
+    assert not refused["granted"] and "schedule-test" in refused["info"]["purpose"]
     with pytest.raises(BrokerError, match="model start timed out"):
         broker._reserve_model_start(other, "m", 0.2)
-    with pytest.raises(BrokerError, match="scheduled job s-test"):
+    with pytest.raises(BrokerError, match="schedule-test"):
         broker.lease(ask(tmp_path, other), timeout=0.5)
     assert broker.claim(gpu.CLAIM, step, {"purpose": "the step"})["granted"]
     broker.unclaim(gpu.CLAIM, step)
@@ -78,7 +78,7 @@ def test_what_waits_for_the_reservation_to_end_never_stands_in_front_of_the_jobs
     broker, process = device_broker
     job, step = family(process)
     other = process().pid
-    broker.claim(JOB, job, {"purpose": "scheduled job s-test"})
+    broker.claim(JOB, job, {"purpose": "schedule-test"})
     ended: list[object] = []
 
     def wait(call) -> threading.Thread:
@@ -115,7 +115,7 @@ def test_the_reservation_ends_with_its_process(device_broker):
     broker, process = device_broker
     holder = process()
     other = process().pid
-    broker.claim(JOB, holder.pid, {"purpose": "scheduled job s-test"})
+    broker.claim(JOB, holder.pid, {"purpose": "schedule-test"})
     holder.kill()
     holder.wait()
     assert broker.claim(gpu.CLAIM, other, {}, timeout=5.0)["granted"]
@@ -161,7 +161,7 @@ def test_a_broker_that_does_not_know_reservations_is_not_trusted_and_is_asked_to
             calls.append("replace")
 
     why = Device("s-test", wire=Old(), measuring=lambda: None).take(alone=False)
-    assert "older than scheduled jobs" in why and calls == ["unclaim", "replace"]
+    assert "older than jobs with a schedule" in why and calls == ["unclaim", "replace"]
 
 
 def test_a_measurement_under_way_and_a_broker_that_cannot_be_asked_are_reasons_to_wait(device_broker):

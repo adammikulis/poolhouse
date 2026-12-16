@@ -277,7 +277,7 @@ def test_a_waiting_job_hands_over_to_a_newly_selected_runtime_and_stays_waiting(
 
 
 @pytest.mark.parametrize("near", [False, True])
-def test_a_waiting_job_keeps_its_process_for_a_runtime_without_scheduled_jobs_and_close_to_its_time(device_broker, tmp_path, near):
+def test_a_waiting_job_keeps_its_process_for_a_runtime_without_schedules_and_close_to_its_time(device_broker, tmp_path, near):
     broker, _process = device_broker
     clock = Clock()
     early = 120 if near else 3600

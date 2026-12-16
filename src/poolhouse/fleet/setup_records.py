@@ -2,8 +2,8 @@
 
 A setup (an installation, or the first-run preparation) is a `poolhouse.jobs.Job` of kind ``setup`` under ``<root>/setup`` (a store of
 its own, as the daemon's is, so that one runner never reads the other's jobs). Its single `Run` says where the setup stands: waiting
-for an operation, queued, going (``installing``) or ended; `done`, `stopped` (``cancelled``), `failed`, or `failed` with an
-interruption as its reason (``interrupted``). The process that owns it is the run's ``pid`` and ``process_started``; each stage it
+for an operation, queued, going (``installing``) or ended; `done`, `stopped` or `failed`, and a failed one that broke off (its process went away
+before it ended) says so as its reason, which a row reads back as ``broke``. The process that owns it is the run's ``pid`` and ``process_started``; each stage it
 reaches is a step of the run. What only a setup has (its request and who made it, its note, error and result, its progress, the
 cancellation asked for, the serving receipt and the probes) is kept in ``setup.json`` beside the job, and nothing in it says where the
 setup stands.
@@ -26,12 +26,12 @@ from poolhouse.files import read_json, versioned, write_json
 KIND = "setup"
 EXTRA = "setup.json"
 INTERRUPTION = "interruption: "
-STATES = ("queued", "waiting", "installing", "done", "failed", "interrupted", "cancelled")
+STATES = ("queued", "waiting", "installing", "done", "failed", "stopped")
 Snapshot = dict[str, bytes]
 
 _OPEN = {"queued": "queued", "waiting": "waiting", "installing": ""}
-_ENDED = {"done": ("done", ""), "failed": ("failed", ""), "interrupted": ("failed", INTERRUPTION), "cancelled": ("stopped", "")}
-_OWN = ("id", "kind", "state", "created", "pid", "born", "stage")
+_ENDED = {"done": ("done", ""), "failed": ("failed", ""), "stopped": ("stopped", "")}
+_OWN = ("id", "kind", "state", "created", "pid", "born", "stage", "broke")
 
 
 class Records:
@@ -67,9 +67,10 @@ class Records:
         if not run.outcome:
             state = {"queued": "queued", "waiting": "waiting"}.get(run.phase, "installing")
         else:
-            state = {"done": "done", "stopped": "cancelled"}.get(run.outcome, "interrupted" if run.reason.startswith(INTERRUPTION) else "failed")
+            state = run.outcome
         row = {**{key: value for key, value in extra.items() if key != "version"}, "id": job.id, "kind": job.name, "state": state,
-               "created": runner.epoch(job.created), "pid": run.pid, "born": run.process_started}
+               "created": runner.epoch(job.created), "pid": run.pid, "born": run.process_started,
+               "broke": run.outcome == "failed" and run.reason.startswith(INTERRUPTION)}
         if job.name == self.preparation:
             row["stage"] = run.steps[-1].name if run.steps else ""
         return row
@@ -91,7 +92,8 @@ class Records:
         stage = str(row.get("stage") or "")
         if stage and (not steps or steps[-1].name != stage):
             steps = (*(step if step.outcome else replace(step, ended=now, outcome="done") for step in steps), runner.Step(name=stage, started=now))
-        outcome, prefix = _ENDED.get(state, ("", ""))
+        outcome, _ = _ENDED.get(state, ("", ""))
+        prefix = INTERRUPTION if outcome == "failed" and row.get("broke") else ""
         reason = prefix + (str(row.get("note") or "") if prefix else "")
         if outcome:
             steps = tuple(step if step.outcome else replace(step, ended=now, outcome=outcome, reason=reason) for step in steps)

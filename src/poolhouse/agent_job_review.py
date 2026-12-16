@@ -51,7 +51,7 @@ Ask for everything you can already name at once: make independent reads and sear
 never read again what the conversation already holds.
 You have no shell and no tool that changes a file: you cannot change the project or the work.
 Check at least: whether the work does what the task asks and nothing else; every claim of an answer, against the files; references a change
-missed (definitions, callers, imports, documentation, tests); tests deleted, skipped or weakened; edits the task did not ask for. Keep the check
+left out (definitions, callers, imports, documentation, tests); tests deleted, skipped or weakened; edits the task did not ask for. Keep the check
 in proportion to the change. A finding is a defect in what the task asks or something the work breaks, not a matter of wording or taste.
 Finish with your verdict as the last thing you write: one JSON object on its own, with exactly these keys:
 {{"review": TOKEN, "verdict": "accept" or "reject", "findings": [{{"what": "...", "evidence": "..."}}], "checks": [{{"what": "...", "result": "..."}}]}}
@@ -252,7 +252,7 @@ def noted(name: str, ask: Pass, ran: Ran, began: float) -> None:
     agent_job_recorder.of(name).ended(ask, ran, time.time() - began)
     store.keep(name, phase={"phase": ask.phase, "round": ask.round, "attempt": ask.attempt, "seconds": round(time.time() - began, 2),
                             **_tokens(ran.answer.spent), "tool_calls": ran.calls, "error": ran.answer.why if ran.answer.is_error else "",
-                            "interrupted": ran.broke})
+                            "broke": ran.broke})
 
 
 def _entries(value: object, second: str) -> list[dict[str, str]] | None:

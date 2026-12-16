@@ -56,13 +56,13 @@ def root() -> Path:
 def folder(job: str) -> Path:
     """The folder of job ``job``; `Refused` for anything that is not a job's id."""
     if not ID.fullmatch(str(job)):
-        raise Refused(f"{str(job)[:60]!r} is not the id of a scheduled job")
+        raise Refused(f"{str(job)[:60]!r} is not the id of a job with a schedule")
     return root() / job
 
 
 def _private(path: Path) -> None:
     if why := private_path.problem(path):
-        raise Refused(f"{path} {why}; a scheduled job is read only from files this account alone can write")
+        raise Refused(f"{path} {why}; a job with a schedule is read only from files this account alone can write")
 
 
 def _locked():
@@ -239,7 +239,7 @@ def update(job: str, change: Callable[[dict[str, Any]], None]) -> dict[str, Any]
     with _locked():
         record = load(job)
         if record is None:
-            raise Refused(f"no scheduled job {job}")
+            raise Refused(f"no job with a schedule {job}")
         change(record)
         _write(folder(job), record)
     return record

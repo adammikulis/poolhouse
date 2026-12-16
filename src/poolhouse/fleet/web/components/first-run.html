@@ -280,14 +280,14 @@ first-run .wizard-step { color:var(--muted); margin-bottom:12px; }
         const stop = this.button('Stop preparing', () => this.task(stop, this.progress, () => this.cancel(job)), true);
         stop.disabled = this.cancelPending?.session === M.sessionContext(); buttons.push(stop);
       } else {
-        this.heading.textContent = ['queued','installing'].includes(job.state) ? 'Preparation in progress' : job.state === 'cancelled' ? 'Preparation stopped' : 'Preparation needs attention';
-        this.description.textContent = this.cancelUncertain === job.id ? 'The stop reply was interrupted. Check status without repeating the request.' : 'Check its status or finish setup for now.';
+        this.heading.textContent = ['queued','installing'].includes(job.state) ? 'Preparation in progress' : job.state === 'stopped' ? 'Preparation stopped' : 'Preparation needs attention';
+        this.description.textContent = this.cancelUncertain === job.id ? 'The stop reply broke off. Check status without repeating the request.' : 'Check its status or finish setup for now.';
         if (this.progress.textContent === this.heading.textContent) this.progress.textContent = 'No model is marked ready.';
         buttons.push(this.button('Check status', () => this.checkPreparation(), true), this.button('Finish setup for now', () => this.finish(false), true));
       }
       if (job.stage === 'transfer' && job.progress) this.progress.append(M.ui('poolhouse-progress', {
         label:'Preparing model', format:'bytes', done:job.progress.done || 0, total:job.progress.total || 0,
-        state:job.state === 'interrupted' ? 'failed' : job.state === 'cancelled' ? 'idle' : 'running', message:job.note || ''}));
+        state:job.broke ? 'failed' : job.state === 'stopped' ? 'idle' : 'running', message:job.note || ''}));
       this.controls.replaceChildren(...buttons);
     }
     failure(error) {

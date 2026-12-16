@@ -17,7 +17,7 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.studio_worker_launch import LaunchProof
 from poolhouse.studio_launch import (
     FD_ENV,
-    LaunchInterrupted,
+    LaunchBroken,
     receive_frame,
     send_frame,
     worker_context,
@@ -98,7 +98,7 @@ def test_revocation_during_private_handshake_interrupts_without_worker_effect(tm
     output, release = tmp_path / 'effect', tmp_path / 'release'
     job = runner.submit('decision', child_command(output, release), str(tmp_path))
     try:
-        wait_for(lambda: job.state == 'interrupted')
+        wait_for(lambda: job.broke)
         assert not output.exists()
         assert runner.status()['free'] == 1
         assert not runner._stop.is_set()
@@ -109,7 +109,7 @@ def test_revocation_during_private_handshake_interrupts_without_worker_effect(tm
 
 def test_locator_or_public_job_environment_cannot_mint_admission(tmp_path, monkeypatch):
     monkeypatch.setenv(FD_ENV, '987654')
-    with pytest.raises(LaunchInterrupted):
+    with pytest.raises(LaunchBroken):
         worker_context()
     runner = JobRunner(tmp_path / 'runner')
     output, release = tmp_path / 'effect', tmp_path / 'release'
@@ -161,7 +161,7 @@ def test_worker_refuses_offer_without_final_ack(monkeypatch):
     thread = threading.Thread(target=offer)
     thread.start()
     try:
-        with pytest.raises(LaunchInterrupted):
+        with pytest.raises(LaunchBroken):
             worker_context()
     finally:
         thread.join(timeout=5)
@@ -205,5 +205,5 @@ def test_calibration_identity_is_required_in_private_context(calibration):
         value.pop('calibration_digest')
     else:
         value['calibration_digest'] = calibration
-    with pytest.raises(LaunchInterrupted):
+    with pytest.raises(LaunchBroken):
         LaunchProof('job', value)

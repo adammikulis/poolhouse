@@ -69,7 +69,7 @@ def test_a_job_ending_tells_a_task_watcher_once_and_not_its_own_submitter(team):
     before = written(team.sessions["alice"])
     events.job_done("j7", {"argv": ["fast"]}, {"exit": 0, "state": "done", "summary": {"ran": 1, "reused": 2}})
     [message] = inbox(team.sessions["bob"])
-    assert "test-job job=j7" in message.text and "outcome=pass" in message.text and "ran=1 reused=2" in message.text
+    assert "testkind job=j7" in message.text and "outcome=pass" in message.text and "ran=1 reused=2" in message.text
     assert inbox(team.sessions["bob"]) == [] and inbox(team.sessions["alice"]) == []
     assert written(team.sessions["alice"])["message"] == before.get("message", 0) + 1
 

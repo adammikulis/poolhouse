@@ -70,7 +70,7 @@ def test_uncertain_probe_intent_never_replays_after_reopen(tmp_path):
 
     row = jobs.prepare(request(), operation, current=lambda: True)
     result = finished(jobs, row['id'])
-    assert result['state'] == 'interrupted' and result['probes']['chat']['status'] == 'intent'
+    assert result['state'] == 'failed' and result['probes']['chat']['status'] == 'intent'
     reopened = setup_queue.Jobs(tmp_path)
     assert reopened.prepare(request(), operation, current=lambda: True)['id'] == row['id']
     assert effects == ['request with lost response']
@@ -125,7 +125,7 @@ def test_probe_current_revocation_after_save_rolls_back_before_fresh_claim(tmp_p
 
     row = jobs.prepare(request(), operation, current=lambda: active[0])
     result = finished(jobs, row['id'])
-    assert result['state'] == 'interrupted' and 'probes' not in result
+    assert result['state'] == 'failed' and 'probes' not in result
     assert effects == []
 
 
@@ -149,7 +149,7 @@ def test_cancelled_preparation_cannot_claim_a_probe(tmp_path):
         jobs.cancel_preparation(row['id'], binding=request()['binding'], current=lambda: True)
         release.set()
         result = finished(jobs, row['id'])
-        assert result['state'] == 'cancelled' and 'probes' not in result
+        assert result['state'] == 'stopped' and 'probes' not in result
         assert effects == []
     finally:
         release.set()
@@ -200,7 +200,7 @@ def test_serving_receipt_current_revocation_after_save_rolls_back(tmp_path, monk
 
     row = jobs.prepare(request(), operation, current=lambda: active[0])
     result = finished(jobs, row['id'])
-    assert result['state'] == 'interrupted' and 'serving_receipt' not in result
+    assert result['state'] == 'failed' and 'serving_receipt' not in result
     assert effects == []
 
 
@@ -288,7 +288,7 @@ def test_cancel_running_preserves_intent_and_stops_next_effect(tmp_path):
             assert receipt['state'] == 'installing'
         release.set()
         final = finished(jobs, row['id'])
-        assert final['state'] == 'cancelled'
+        assert final['state'] == 'stopped'
         assert final['stage'] == 'serve'
         assert effects == ['current indivisible effect']
         assert jobs.prepare(request(), operation, current=lambda: True)['id'] == row['id']
@@ -308,7 +308,7 @@ def test_current_revocation_interrupts_without_raw_error_or_repeat(tmp_path):
 
     row = jobs.prepare(request(), operation, current=lambda: current[0])
     final = finished(jobs, row['id'])
-    assert final['state'] == 'interrupted'
+    assert final['state'] == 'failed'
     assert final['progress'] == {'done': 2, 'total': 8}
     current[0] = True
     assert jobs.prepare(request(), lambda p: pytest.fail('must not repeat'), current=lambda: True)['id'] == row['id']
@@ -323,7 +323,7 @@ def test_unknown_effect_after_intent_and_restart_never_replays(tmp_path, monkeyp
     jobs._save(saved)
     monkeypatch.setattr(setup_queue, 'pid_exists', lambda pid: False)
     reopened = setup_queue.Jobs(tmp_path)
-    assert reopened.get(row['id'])['state'] == 'interrupted'
+    assert reopened.get(row['id'])['state'] == 'failed'
     assert reopened.prepare(request(), lambda p: pytest.fail('must not repeat'), current=lambda: True)['id'] == row['id']
     assert reopened._pending == []
 
@@ -386,7 +386,7 @@ def test_completion_reloads_cancel_and_current_before_publishing_ready(tmp_path,
     monkeypatch.setattr(jobs, '_finish_preparation', finish)
     row = jobs.prepare(request(), lambda progress: {'chat_ready': True}, current=lambda: allowed[0])
     final = finished(jobs, row['id'])
-    assert final['state'] == ('cancelled' if change == 'cancel' else 'interrupted')
+    assert final['state'] == ('stopped' if change == 'cancel' else 'failed')
     assert final['result'] == {}
 
 
@@ -412,7 +412,7 @@ def test_completion_revocation_after_save_rolls_back_ready(tmp_path):
     jobs._save = save
     release.set()
     final = finished(jobs, row['id'])
-    assert final['state'] == 'interrupted'
+    assert final['state'] == 'failed'
     assert final['result'] == {}
 
 
@@ -453,7 +453,7 @@ def test_owned_worker_start_failure_retains_interrupted_command_without_pending(
         jobs.prepare(request(), lambda progress: pytest.fail('must not execute'), current=lambda: True)
     assert jobs._pending == [] and jobs._worker is None
     row = jobs.all()[0]
-    assert row['state'] == 'interrupted'
+    assert row['state'] == 'failed'
     assert jobs.prepare(request(), lambda progress: pytest.fail('must not repeat'), current=lambda: True)['id'] == row['id']
 
 
@@ -496,7 +496,7 @@ def test_committed_cancel_stops_next_local_chunk_and_poll(tmp_path):
             reporters[0].local_check()
     finally:
         release.set()
-    assert finished(jobs, row['id'])['state'] == 'cancelled'
+    assert finished(jobs, row['id'])['state'] == 'stopped'
     assert jobs._running_preparations == {}
 
 
@@ -544,7 +544,7 @@ def test_local_current_revoke_and_exception_remove_execution_registration(tmp_pa
         pytest.fail('revoked current crossed chunk')
 
     row = jobs.prepare(request(), operation, current=lambda: allowed[0])
-    assert finished(jobs, row['id'])['state'] == 'interrupted'
+    assert finished(jobs, row['id'])['state'] == 'failed'
     assert jobs._running_preparations == {}
     with pytest.raises(setup_queue.PreparationStopped):
         reporters[0].local_check()

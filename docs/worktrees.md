@@ -34,7 +34,7 @@ scripts/close-work [PATH]     # the one command an agent runs last (the close-wo
 ```
 
 For a tree with commits development lacks it runs the affected tests and the gate and states what is open: commits not
-pushed or not landed, the pull request, uncommitted paths. It then cancels the caller's test jobs and stops the processes
+pushed or not landed, the pull request, uncommitted paths. It then cancels the caller's jobs of kind test and stops the processes
 the tests left in the tree (in a tree it does not run in, only when development holds all of it and nothing else works in or
 runs from it), deletes its build output, releases its claims and marks a tree with no uncommitted path
 *finished*. A finished tree that development holds is removed at once with its branch; a tree the harness locks for the

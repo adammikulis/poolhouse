@@ -77,14 +77,14 @@ def test_what_clients_see_of_a_job_is_the_view_they_always_had(tmp_path):
         runner.shutdown()
 
 
-def test_an_interrupted_job_is_a_failed_run_whose_reason_says_so(tmp_path):
+def test_a_job_that_broke_is_a_failed_run_whose_reason_says_so(tmp_path):
     runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
     runner.record(Live('stale', 'Stale', [sys.executable, '-c', 'pass'], str(tmp_path), state='launching'))
     runner.shutdown()
     restored = JobRunner(tmp_path / 'runner')
     try:
         live = restored.jobs['stale']
-        assert live.state == 'interrupted' and live.recovery_note == 'The prior execution outcome is unknown; the job was not replayed.'
+        assert live.broke and live.state == 'failed' and live.recovery_note == 'The prior execution outcome is unknown; the job was not replayed.'
         run = jobs.latest(jobs.load('stale', home=restored.job_dir('stale').parent))
         assert run.outcome == 'failed' and run.reason == 'interruption: ' + live.recovery_note and run.capacity_held
         written = json.loads((restored.job_dir('stale') / 'runs' / '1.json').read_text())

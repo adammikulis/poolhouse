@@ -50,7 +50,7 @@ def a_live_run() -> str:
     add("result", tool="shell", command="scripts/test all tests/test_x.py", status="completed", exit=1, seconds=61.0,
         output=f"PLUMBING OUTPUT {HOSTILE}\n1 failed, 12 passed in 60.0s")
     add("test", command="scripts/test all tests/test_x.py", **{key: value for key, value in tests.items() if key != "at"})
-    add("attempt_end", phase="work", round=0, attempt=0, seconds=3180, turns=27, why="provider: 429", interrupted="provider: 429")
+    add("attempt_end", phase="work", round=0, attempt=0, seconds=3180, turns=27, why="provider: 429", broke="provider: 429")
     add("attempt", phase="work", round=0, attempt=1)
     add("call", tool="shell", command="scripts/test all tests/test_x.py", denied=False)
     return NAME
@@ -233,7 +233,7 @@ def test_the_owner_sends_from_a_running_runs_page_and_sees_it_sent_then_delivere
 def test_a_run_with_no_step_record_says_so_and_shows_why_it_failed_and_what_was_asked(serving, playwright):
     """A run from before records were kept has its task, state and answer and no ``events.jsonl``."""
     store.save(store.AgentJob(NAME, "lead-1", "board", "make the PLUMBING tests pass", "/tmp/work", "Plumbing-Q4.gguf", edit=True))
-    why = "interrupted: PLUMBING the harness reported an error; all 3 attempt(s) are used"
+    why = "broke: PLUMBING the harness reported an error; all 3 attempt(s) are used"
     store.set_status(NAME, "failed", why)
     (agent_job_record.folder(NAME) / agent_job_record.FILE).unlink()
     store.save_result(NAME, {"state": "failed", "text": f"{CANNED} half way", "error": why})
@@ -273,7 +273,7 @@ def test_the_agent_jobs_view_lists_the_runs_follows_one_live_and_shows_box_text_
         expect(timeline).to_contain_text("shell exit 1 after 1m 1s")
         expect(timeline).to_contain_text("PLUMBING OUTPUT <img src=x")
         expect(timeline).to_contain_text("Tests failed: 12 passed, 1 failed")
-        expect(timeline).to_contain_text("Ended: work pass, attempt 0 after 53m 0s, 27 turn(s) · interrupted")
+        expect(timeline).to_contain_text("Ended: work pass, attempt 0 after 53m 0s, 27 turn(s) · broke")
         expect(timeline).to_contain_text("Restart: work pass, attempt 1")
         assert page.locator("agent-jobs-view img").count() == 0 and page.title() != "owned"
         view.locator("#agent-about summary").click()

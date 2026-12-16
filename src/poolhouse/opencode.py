@@ -120,7 +120,7 @@ def plugin(settings: dict[str, Any]) -> str:
     refuses, or cannot ask about, throws, which OpenCode returns to the model as the tool's error. It tells the parent it is loaded before the first
     request to the model, and adds to a tool's result what the lead sent and, when the same call (a separator echoed or a count of lines asked aside)
     brings back what it already brought back in the session, that it did: a model whose older results were summarised away runs them again. A look at
-    a test job that has not ended (`agent_job_testrun.polling`) is none: it is to be looked at again. Where the settings give them: ``tools`` are the only tools offered to the
+    a job of kind test that has not ended (`agent_job_testrun.polling`) is none: it is to be looked at again. Where the settings give them: ``tools`` are the only tools offered to the
     model; ``fixed`` lists ``[text, replacement]``, each text taken out of the system prompt and the tools' descriptions, so every run starts with the same
     prompt. Both shape a step's request and a compaction's alike (this release asks each through a hook of its own), so a summary is asked with the
     prompt the server has already read; ``shell`` (``argv`` of a program that ends a command that is silent for its limit, the ``program`` it runs the command with,

@@ -1,4 +1,4 @@
-"""The daily checks of Poolhouse's core flows, which the device runs itself as scheduled jobs (HANDOFF.md, section 0).
+"""The daily checks of Poolhouse's core flows, which the device runs itself as jobs with a schedule (HANDOFF.md, section 0).
 
 The definitions are data in the repository: ``daily/*.job`` are job files of `check NAME` lines, and `CHECKS` says what each name
 is, which job holds it and whether it needs the device to itself. The daemon installs each file as a job that repeats every day

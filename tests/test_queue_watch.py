@@ -114,7 +114,7 @@ def test_a_run_admitted_over_ten_minutes_is_announced_once_and_none_is_ended(tmp
     assert queue_doctor.admitted(jobs, "slow", 900.0, 4) is None
     assert queue_doctor.admitted(jobs, "slow", 900.0, 4) is None
     assert jobs.read("slow")["estimate_s"] == 900.0
-    assert f"test job slow (owner {owner.name}) admitted: estimated 15 min on 4 workers" in words(node.session(owner).read_all(inbox=True))
+    assert f"job of kind test slow (owner {owner.name}) admitted: estimated 15 min on 4 workers" in words(node.session(owner).read_all(inbox=True))
     assert words(node.session(doctor).read_all(channel="#announcements")).count("slow") == 1
     make_job(jobs, "huge", {"id": owner.name, **AGENT})
     assert queue_doctor.admitted(jobs, "huge", 10080.0, 15) is None

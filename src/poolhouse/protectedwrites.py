@@ -101,7 +101,7 @@ COMMAND_KEY = re.compile(r"(command|commands|cmd|cmds|script|scripts|argv|comman
 """Keys of a tool input, with every character but a letter taken out and lower case, that hold a path or a command."""
 TOO_COMPLEX = "is too long or too nested for the rules to read in bounded work: split it into smaller steps"
 REFUSED = ("refused to an agent: the guards, the hook settings, git's hooks and config, the authority registry and the stored "
-           "scheduled jobs decide what runs, so an agent never writes them (a job is made and cancelled with `poolhouse schedule`); "
+           "jobs with a schedule decide what runs, so an agent never writes them (a job is made and cancelled with `poolhouse schedule`); "
            "leave them as they are and say in the report what should change")
 NOT_READ = "refused to an agent: the person folder holds the owner's keys and the session tokens; read a file of the project instead"
 
@@ -887,7 +887,7 @@ def _tool_refusal(name: str, given: Mapping[str, object], here: Path, found: Map
             if secret(place, found):
                 return f"{text} is in the person folder or is a session token: {NOT_READ}."
             if writes and guarded(place, found):
-                return f"{text} is a guard, a hook setting, the authority registry or a stored scheduled job: {REFUSED}."
+                return f"{text} is a guard, a hook setting, the authority registry or a stored job with a schedule: {REFUSED}."
         if name in ("Glob", "Grep") and _reaches_secrets(text, here, found):
             return f"a search from {text} reaches the person folder: {NOT_READ}."
     return ""

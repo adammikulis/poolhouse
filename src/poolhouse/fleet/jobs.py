@@ -18,7 +18,7 @@ from typing import Any
 from poolhouse import jobs as runner, maintenance
 from poolhouse.credentials import child_environment
 from poolhouse.log import say
-from poolhouse.studio_launch import FD_ENV, LaunchInterrupted
+from poolhouse.studio_launch import FD_ENV, LaunchBroken
 
 from . import job_exit
 from .environment import Environment, provide
@@ -31,12 +31,11 @@ class DaemonError(RuntimeError):
 
 
 INTERRUPTION = "interruption: "
-"""What the reason of a run that ended `failed` for want of an outcome begins with (`poolhouse.jobs` settles an abandoned run the same way)."""
+"""What the reason of a run that ended `failed` for want of an outcome begins with (`poolhouse.jobs` settles an abandoned run the same way):
+the job `broke` (a restart, a process that vanished) and nobody wrote how it ended."""
 REQUEUED = "requeued: stopped so that the daemon could restart, and it waits for a slot again"
 """The reason of the run that ended `stopped` and put its job back in the queue: the job is `queued` again, not `stopped`."""
 ENDED = ("done", "failed", "stopped")
-UNKNOWN_OUTCOME = "interrupted"
-"""The state of a job whose run ended without anyone writing how (a restart, a process that vanished); J9 retires the word."""
 JOB_FIELDS = ("kind", "env", "by", "confined", "submitted_at", "home")
 RUN_FIELDS = ("state", "pid", "process_started", "recovery_note", "capacity_held", "returncode", "started_at", "finished_at", "log")
 
@@ -46,7 +45,7 @@ class Live:
     `poolhouse.jobs.Job` (what to run, where, who asked) and the one `poolhouse.jobs.Run` (how far it got), and `JobRunner.record` writes both
     back. What the daemon calls a job's state is read off that run: no run, or one that was put back in the queue, is ``queued``; a run
     with no outcome is ``launching`` or ``preparing`` until it has a process, then ``running``; an outcome is ``done``, ``failed`` or
-    ``stopped``, and a ``failed`` one that began with `INTERRUPTION` is `UNKNOWN_OUTCOME`. Setting a state or a
+    ``stopped``, and a ``failed`` one whose reason began with `INTERRUPTION` has ``broke``. Setting a state or a
     process field changes the run (a new run when the latest one has ended and the job starts again), so a job that is restarted has more
     runs, not more records."""
 
@@ -109,7 +108,7 @@ class Live:
         if run.outcome:
             if run.outcome == "stopped" and run.reason == REQUEUED:
                 return "queued"
-            return UNKNOWN_OUTCOME if run.outcome == "failed" and run.reason.startswith(INTERRUPTION) else run.outcome
+            return run.outcome
         return run.phase or "running"
 
     @state.setter
@@ -121,11 +120,10 @@ class Live:
         elif value in ("launching", "preparing", "running"):
             phase = "" if value == "running" else value
             self.run = self._fresh(phase) if run is None or run.outcome else replace(run, phase=phase)
-        elif value in (*ENDED, UNKNOWN_OUTCOME):
+        elif value in ENDED:
             note = self.recovery_note
             run = run or self._fresh()
-            self.run = replace(run, ended=run.ended or now, outcome="failed" if value == UNKNOWN_OUTCOME else value, phase="",
-                               reason=INTERRUPTION + note if value == UNKNOWN_OUTCOME else note)
+            self.run = replace(run, ended=run.ended or now, outcome=value, phase="", reason=note)
         else:
             raise ValueError(f"{value!r} is not a state of a job")
 
@@ -152,7 +150,17 @@ class Live:
 
     @recovery_note.setter
     def recovery_note(self, value: str) -> None:
-        self._change(reason=(INTERRUPTION if self.state == UNKNOWN_OUTCOME else "") + (value or ""))
+        self._change(reason=(INTERRUPTION if self.broke else "") + (value or ""))
+
+    @property
+    def broke(self) -> bool:
+        """Whether the run ended ``failed`` for want of an outcome (a restart, a process that vanished): what was written is why, not how."""
+        return bool(self.run and self.run.outcome == "failed" and self.run.reason.startswith(INTERRUPTION))
+
+    def break_off(self) -> None:
+        """End the job ``failed`` as one that broke, keeping the note."""
+        self.state = "failed"
+        self._change(reason=INTERRUPTION + self.recovery_note)
 
     @property
     def capacity_held(self) -> bool:
@@ -261,11 +269,11 @@ class JobRunner:
             job = Live.restore(stored, last)
             self.jobs[job.id] = job
             if job.state == 'queued' and job.id.startswith('studio-'):
-                job.state = 'interrupted'
+                job.break_off()
                 job.recovery_note = 'Studio execution requires renewed authorization after restart.'
                 job.finished_at = time.time()
             elif job.state == 'queued' and job.confined:
-                job.state = 'interrupted'
+                job.break_off()
                 job.recovery_note = "Another device's job is not started again after a restart; it may ask again."
                 job.finished_at = time.time()
             elif job.state == 'queued':
@@ -277,7 +285,7 @@ class JobRunner:
                 pass
             elif job.state in ('launching', 'preparing', 'running'):
                 job.capacity_held = ownership(job) is None
-                job.state = 'interrupted'
+                job.break_off()
                 job.finished_at = time.time()
                 job.recovery_note = 'The prior execution outcome is unknown; the job was not replayed.'
             if job.capacity_held:
@@ -312,7 +320,7 @@ class JobRunner:
                 job.capacity_held = ownership(job) is None
                 if job.capacity_held:
                     self._uncertain.add(ident)
-                job.state = 'interrupted'
+                job.break_off()
                 job.finished_at = time.time()
                 job.recovery_note = 'The recovered process exited without a durable terminal outcome.'
                 self.record(job)
@@ -448,7 +456,7 @@ class JobRunner:
             if job is None:
                 raise DaemonError(f"unknown job {job_id}")
             if job_id in self._uncertain:
-                raise DaemonError('this interrupted launch requires verified process recovery before releasing capacity')
+                raise DaemonError('this launch that broke off requires verified process recovery before releasing capacity')
             if job.state == "queued":
                 self._queue.remove(job_id)
                 self._boxes.pop(job_id, None)
@@ -488,7 +496,7 @@ class JobRunner:
         """Requeue a Studio child whose durable record proves it never launched."""
         with self._lock:
             job = self.jobs[job_id]
-            if (not job.id.startswith("studio-") or job.state != "interrupted" or job.pid is not None
+            if (not job.id.startswith("studio-") or not job.broke or job.pid is not None
                     or job.recovery_note != "Studio execution requires renewed authorization after restart."):
                 raise DaemonError("The prior child outcome is uncertain; it cannot be replayed.")
             if job.confined:
@@ -527,7 +535,7 @@ class JobRunner:
                     continue
                 admission = self.studio_device_gate if job_id.startswith("studio-remote-") else self.studio_gate
                 if job_id.startswith("studio-") and (admission is None or not admission(job)):
-                    job.state = "interrupted"
+                    job.break_off()
                     job.recovery_note = "Studio execution requires renewed authorization after restart."
                     job.finished_at = time.time()
                     self.record(job)
@@ -582,7 +590,7 @@ class JobRunner:
     def _current_studio_context(self, job):
         if (self._stop.is_set() or job.state != 'running'
                 or self._running.get(job.id) is None or not owns(job)):
-            raise LaunchInterrupted('Studio worker launch is no longer current')
+            raise LaunchBroken('Studio worker launch is no longer current')
         return self.studio_launch_context(job)
 
     def _launch(self, job, fh, env):
@@ -591,7 +599,7 @@ class JobRunner:
             context = self.studio_launch_context(job) if self.studio_launch_context else None
             proof = LaunchProof(job.id, context) if context is not None else None
         except (OSError, ValueError) as exc:
-            raise LaunchInterrupted('Studio worker authorization is unavailable') from exc
+            raise LaunchBroken('Studio worker authorization is unavailable') from exc
         try:
             return self._launch_process(job, fh, env, proof)
         finally:
@@ -613,11 +621,11 @@ class JobRunner:
                 # The exit is recorded outside the box, in the runner's own folder, which the job does not write.
                 start = self._boxes.pop(job.id, None)
                 if start is None:
-                    raise LaunchInterrupted("another device's job starts only in its box, and this one has none")
+                    raise LaunchBroken("another device's job starts only in its box, and this one has none")
                 try:
                     argv, env = start.wrap(job.argv), start.env
                 except RuntimeError as exc:   # no box can be made here now
-                    raise LaunchInterrupted(f"another device's job starts only in its box: {exc}") from None
+                    raise LaunchBroken(f"another device's job starts only in its box: {exc}") from None
             popen = partial(runner.launch, job_exit.command(self.job_dir(job.id), argv, setup=proof.setup() if proof else ''),
                             log=fh, env=env, cwd=job.cwd or None, **({'pass_fds': proof.descriptors} if proof else {}))
             if start is None:
@@ -640,10 +648,18 @@ class JobRunner:
             except (OSError, ValueError) as exc:
                 proof.close()   # the wrapper waits on the handshake until its end is closed: it cannot leave before
                 runner.stop_group(proc)
-                raise LaunchInterrupted('Studio worker launch admission interrupted') from exc
+                raise LaunchBroken('Studio worker launch admission broke off') from exc
             finally:
                 proof.close()
         return proc
+
+    @staticmethod
+    def _end_after_error(job: Live, exc: Exception, outcome: str) -> None:
+        """End ``job`` after an error of its launch: ``broke`` when the launch itself was cut off, else with ``outcome``."""
+        if isinstance(exc, LaunchBroken):
+            job.break_off()
+        else:
+            job.state = outcome
 
     @maintenance.reading
     def _run_one(self, job: Live) -> None:
@@ -667,17 +683,17 @@ class JobRunner:
                 rc = rc if recorded is None else recorded
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             if proc := self._running.get(job.id):
-                if not isinstance(exc, LaunchInterrupted):
+                if not isinstance(exc, LaunchBroken):
                     self._stop.set()
-                job.recovery_note = ('Studio worker launch interrupted; reconcile before resuming.'
-                                     if isinstance(exc, LaunchInterrupted) else
+                job.recovery_note = ('Studio worker launch broke off; reconcile before resuming.'
+                                     if isinstance(exc, LaunchBroken) else
                                      'Process ownership checkpoint failed; admission is frozen.')
                 with log.open('a') as failure_log:
                     failure_log.write(f'ownership checkpoint failed: {exc}\n')
                 job.returncode = proc.wait()
-                job.state = 'interrupted' if isinstance(exc, LaunchInterrupted) else ('done' if job.returncode == 0 else 'failed')
+                self._end_after_error(job, exc, 'done' if job.returncode == 0 else 'failed')
             else:
-                job.state = "interrupted" if isinstance(exc, LaunchInterrupted) else "failed"
+                self._end_after_error(job, exc, "failed")
                 job.returncode = -1
                 log.write_text(f"failed to start: {exc}\n")
         else:

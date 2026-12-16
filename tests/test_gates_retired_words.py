@@ -107,12 +107,12 @@ def test_the_board_work_request_names_are_counted(tmp_path: Path) -> None:
     assert sorted(f.detail.split(" ")[0] for f in glossary_words.find(root)) == ["domain_tasks", "poolhouse.board.tasks", "task_runtime"]
 
 
-def test_the_job_state_words_count_only_inside_the_job_modules(tmp_path: Path) -> None:
+def test_the_job_state_words_are_refused_only_inside_the_job_modules(tmp_path: Path) -> None:
     root = tree(tmp_path)
     plant(root, "src/poolhouse/elsewhere.py", "the walk was interrupted and a flight was missed")
-    assert found(root) == []
+    assert glossary_words.find(root) == []
     plant(root, JOB_MODULE, "the run was interrupted")
-    assert found(root) == ["interrupted (job-state)"]
+    assert [f.detail for f in glossary_words.find(root)] == ["interrupted (job-state)"]
 
 
 def test_an_allowlisted_place_is_not_counted_and_its_neighbour_is(tmp_path: Path) -> None:
@@ -135,11 +135,11 @@ def test_an_excluded_file_is_outside_the_count(tmp_path: Path) -> None:
 def test_a_rule_that_has_landed_fails_the_vocabulary_check_and_leaves_the_count(tmp_path: Path) -> None:
     root = tree(tmp_path)
     plant(root, JOB_MODULE, "the run was cancelled")
-    assert found(root) == ["cancelled (job-state)"] and glossary_words.find(root) == []
+    assert found(root) == [] and [f.detail for f in glossary_words.find(root)] == ["cancelled (job-state)"]
     path = root / "contracts" / FILES[0]
-    path.write_text(path.read_text().replace('name = "job-state"\n', 'name = "job-state"\nlanded = true\n'))
-    assert found(root) == []
-    assert [f.detail for f in glossary_words.find(root)] == ["cancelled (job-state)"]
+    head, tail = path.read_text().split('name = "job-state"')
+    path.write_text(head + 'name = "job-state"' + tail.replace("landed = true", "landed = false", 1))
+    assert found(root) == ["cancelled (job-state)"] and glossary_words.find(root) == []
 
 
 def test_the_card_rule_has_landed_for_every_file_and_the_other_senses_are_named_in_the_allowlist(tmp_path: Path) -> None:
@@ -206,13 +206,14 @@ def test_the_glossary_names_every_retired_word_and_the_design_names_its_step() -
 
 
 @pytest.mark.parametrize("word", ["job", "run", "kind", "step", "build threads", "check"])
-def test_the_glossary_defines_each_job_word_and_says_the_code_still_uses_the_old_names(word: str) -> None:
+def test_the_glossary_defines_each_job_word_without_a_note_about_old_names(word: str) -> None:
     row = next((line for line in GLOSSARY.splitlines() if line.startswith(f"| **{word}** |")), "")
     assert row, word
-    assert re.search(r"Code today|code still uses", row), word
+    assert not re.search(r"Code today|code still uses", row), word
     assert "| **task** |" not in GLOSSARY
 
 
-def test_the_retired_count_is_what_the_budget_records() -> None:
+def test_every_rule_has_landed_and_the_count_is_zero() -> None:
     import json
-    assert json.loads((REPO / "budgets.json").read_text(encoding="utf-8"))["retired-words"] > 0
+    assert all(rule.get("landed") for rule in RULES)
+    assert json.loads((REPO / "budgets.json").read_text(encoding="utf-8"))["retired-words"] == 0

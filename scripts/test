@@ -192,7 +192,7 @@ def confining(environment: dict[str, str]) -> bool:
 def launch(command: list[str], env: dict[str, str] | None = None, tier: str = "", *, artifact_output: bool = False) -> int:
     """Run pytest in the repository, without the shell's credentials, and record its local evidence artifacts."""
     environment = testsecrets.without_credentials(os.environ if env is None else env)
-    environment.pop("DEV_TEST_JOB", None)
+    environment.pop("DEV_TEST_ID", None)
     given = next((a.split("=", 1)[1] for a in command if a.startswith("--junitxml=")), "")
     artifacts = None
     if confining(environment):
@@ -279,7 +279,7 @@ def execute_run(command, environment, tier, record: OutputRecord):
         print(testphases.line(phases), flush=True)
     if testextras.on() and tier in ("full", "all") and not [a for a in command if a.startswith("tests/") or a == "-k"]:
         measured(command, junit, wall, load)
-    kept = os.environ.get("DEV_TEST_JOB")
+    kept = os.environ.get("DEV_TEST_ID")
     if kept and junit.is_file():
         shutil.copy(junit, jobs_store().path(kept) / f"junit-{time.time_ns()}.xml")
     if collected_only:
@@ -621,7 +621,7 @@ def run_job(jobs: testkind.Jobs, job: str, args: argparse.Namespace) -> int:
     for number in quit_signals():     # SIGTERM; Ctrl+Break (SIGBREAK) too on Windows, where a cancel arrives as that
         signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     control = None
-    cancellation = testslots.CHECK_CANCELLED.set(testkind.check_cancelled)
+    cancellation = testslots.CHECK_CANCELLED.set(testkind.check_stopped)
     state, code = "failed", 1
     flags = ["--task", args.task] if args.task else []
     try:
@@ -654,7 +654,7 @@ def run_job(jobs: testkind.Jobs, job: str, args: argparse.Namespace) -> int:
 def doctor_admits(verdict) -> None:
     """Record the estimate of this process's job for the queue doctor."""
     if verdict.estimate_s is not None:
-        queue_doctor.admitted(jobs_store(), os.environ["DEV_TEST_JOB"], verdict.estimate_s,
+        queue_doctor.admitted(jobs_store(), os.environ["DEV_TEST_ID"], verdict.estimate_s,
                               int(os.environ.get("DEV_TEST_ESTIMATE_WORKERS", "1")),
                               lambda text: print(text, file=sys.stderr, flush=True))
 
@@ -678,7 +678,7 @@ def set_session(session, task: str) -> None:
         return
     REUSE["agent"] = testboard.identity(session)
     REUSE["events"] = testboard.BoardEvents(session, (lambda: Jobs(session).watchers(task)) if task else None)
-    os.environ["DEV_TEST_AGENT"] = json.dumps({**REUSE["agent"], "job": os.environ.get("DEV_TEST_JOB", "")})
+    os.environ["DEV_TEST_AGENT"] = json.dumps({**REUSE["agent"], "job": os.environ.get("DEV_TEST_ID", "")})
 
 
 def follow(argv: list[str], args: argparse.Namespace) -> int:
@@ -760,10 +760,10 @@ def main(argv: list[str] | None = None) -> int:
         return explain(args.base)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
     REUSE["on"] = not args.no_reuse and "--collect-only" not in rest
-    if args.no_reuse and not os.environ.get("DEV_TEST_JOB"):
+    if args.no_reuse and not os.environ.get("DEV_TEST_ID"):
         print(NO_REUSE_COST, file=sys.stderr, flush=True)
     set_session(testboard.acting(), args.task)
-    if not os.environ.get("DEV_TEST_JOB"):
+    if not os.environ.get("DEV_TEST_ID"):
         queue_doctor.check(ROOT, say=lambda text: print(text, file=sys.stderr, flush=True))
     if args.on:
         if refusal := testscope.tier_refusal(args.tier, rest, ROOT):
@@ -787,13 +787,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.tier == "record":
         testprelude.begin(args, rest, ROOT)
         return build_node() or record(args)          # takes its own lease: a nested one would wait on itself
-    if args.tier != "gate" and not os.environ.get("DEV_TEST_JOB"):
+    if args.tier != "gate" and not os.environ.get("DEV_TEST_ID"):
         try:
             testselectors.validate(rest, ROOT)
         except (ValueError, OSError) as error:
             print(f"test: {error}", file=sys.stderr)
             return 4
-    if not os.environ.get("DEV_TEST_JOB"):
+    if not os.environ.get("DEV_TEST_ID"):
         return follow(argv, args)
     command = pytest_command(args.workers, *TIER_FLAGS.get(args.tier, []), *rest)
     doctor_admits(testprelude.begin(args, rest, ROOT, reused_files(command)))

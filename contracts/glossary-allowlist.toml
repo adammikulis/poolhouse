@@ -302,11 +302,6 @@ names = ["poolhouse-agent"]
 reason = "the HTTP header `X-Poolhouse-Agent`, which names the agent session that sends a request; it is a header name, not the retired command"
 
 [[retired_allow]]
-path = ["scripts/hooks/review_verdicts.py"]
-names = ["agent-task"]
-reason = "the review-verdict hook still recognises the retired module name `poolhouse.agent_tasks` as a grade: a grade given through an older runtime's command is a verdict, and a guard that names the retired word refuses more, never less"
-
-[[retired_allow]]
 path = ["scripts/hooks/claude-bash-guard", "tests/test_agent_interface.py", "tests/test_redteam_no_synthetic_identity.py", "tests/test_redteam_automatic_floor.py"]
 names = ["delegate"]
 reason = "the bash guard and its tests refuse the removed `poolhouse-workspace delegate` verb by name, and the red-team checks that no tool offers it: the word is what is refused, so it cannot go"
@@ -351,7 +346,7 @@ reason = "the approval card: the screen of a request that a person answers on a 
 
 [[retired_allow]]
 path = ["docs/FEATURES.md", "docs/onboarding.md", "docs/serving.md",
-        "docs/strata.md", "docs/serve-admission.md", "docs/scheduled-jobs.md",
+        "docs/strata.md", "docs/serve-admission.md", "docs/schedules.md",
         "docs/model-discovery.md", "docs/verify_release.py", "src/poolhouse/serve/*",
         "src/poolhouse/schedule/checks.py", "src/poolhouse/schedule/device.py", "src/poolhouse/schedule/daily/*",
         "src/poolhouse/daily_checks.py", "src/poolhouse/features.py", "src/poolhouse/fleet/accelerator.py",
