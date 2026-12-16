@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import testnode
 
+from tests.native_cargo import production_symbols
 from tests.test_mach_sender import _execute
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -177,15 +178,10 @@ def test_authority_listener_lifetime(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     archive = build.target / "debug/liblistener_probe.a"
     assert archive.is_file()
-    symbols_file = tmp_path / "production-symbols"
-    with symbols_file.open("wb") as symbols:
-        checked = subprocess.run(["/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/nm",
-                                  "-g", str(archive)], stdout=symbols, stderr=subprocess.PIPE, env=environment, timeout=60)
-    assert checked.returncode == 0, checked.stderr.decode(errors="replace")
-    assert symbols_file.stat().st_size <= 32 * 1024 * 1024
-    assert b"ph_authority_channel_test_connect" not in symbols_file.read_bytes()
-    assert b"ph_authority_listener_test_start" not in symbols_file.read_bytes()
-    assert b"ph_authority_listener_test_endpoint" not in symbols_file.read_bytes()
+    symbols = production_symbols(archive, environment, tmp_path / "production-symbols")
+    assert b"ph_authority_channel_test_connect" not in symbols
+    assert b"ph_authority_listener_test_start" not in symbols
+    assert b"ph_authority_listener_test_endpoint" not in symbols
     fixture, binary = tmp_path / "fixture.c", tmp_path / "fixture"
     fixture.write_text(SOURCE)
     native = build.staged / "native-host"
