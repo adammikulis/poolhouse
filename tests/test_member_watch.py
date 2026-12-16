@@ -48,24 +48,26 @@ CODE = ('# never imported: these lines are only read\n'
         'GONE = "rm -rf ~/Documents"\n')
 
 
-def _commands_of_children_unreadable() -> bool:
-    """Whether this process may not read the command of a process it started: a fenced test run withholds `kern.procargs`, which the watch of
-    the run's processes reads, so a command it would find there is not to be found."""
+def _commands_of_grandchildren_unreadable() -> bool:
+    """Whether this process may not read the command of a process its child started: a fenced test run reads the commands of its own children
+    only, and the watch of a shard's processes samples the commands of what the run started in turn."""
     import psutil
 
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "a-marker-word"])
+    code = ("import subprocess, sys, time; g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)', 'a-marker-word']); "
+            "print(g.pid, flush=True); time.sleep(30)")
+    child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
     try:
-        time.sleep(0.5)
+        grandchild = int(child.stdout.readline())
         with contextlib.suppress(psutil.Error):
-            return "a-marker-word" not in psutil.Process(child.pid).cmdline()
+            return "a-marker-word" not in psutil.Process(grandchild).cmdline()
         return True
     finally:
         child.kill()
         child.wait()
 
 
-needs_commands = pytest.mark.skipif(_commands_of_children_unreadable(), reason="a fenced test run may not read the commands of the processes it "
-                                    "starts, which is what the watch of a shard's processes samples; the unfenced macOS jobs run this")
+needs_commands = pytest.mark.skipif(_commands_of_grandchildren_unreadable(), reason="a fenced test run may not read the commands of the processes its "
+                                    "children start, which is what the watch of a shard's processes samples; the unfenced macOS jobs run this")
 
 
 @pytest.fixture
