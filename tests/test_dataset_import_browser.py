@@ -122,7 +122,7 @@ def test_late_committed_submission_cannot_restore_handles_after_signout(import_p
     page.evaluate('() => new Promise(resolve => setTimeout(resolve, 0))')
     assert page.evaluate("document.querySelector('data-import').operation") is None
     expect(page.get_by_role('button', name='Preview imported dataset', exact=True)).to_have_count(0)
-    assert app.ui.studio.store.graph.get_doc('studio.run:'+response.json()['run']['id']) is not None
+    assert app.ui.studio.store.find('run', response.json()['run']['id']) is not None
 
 
 def test_committed_503_is_unknown_until_read_only_same_key_lookup(import_page):

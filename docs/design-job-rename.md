@@ -2,7 +2,7 @@
 
 Status: in progress. Step J0 (this document, the glossary rows and the gates) has landed, and J1 to J5 are on `integration/jobs`; J6
 (the backlog's `cards_*` modules and `docs/cards/*.toml` become `backlog_*` and `docs/jobs/*.toml`, a ready job is posted to the board and the
-`card` rule has landed) is in pull requests; every other step is still to come. `docs/glossary.md` holds the target vocabulary and says which names the code still uses.
+`card` rule has landed) is in pull requests, and so is J8 (a Studio run is a job of kind `studio` in `studio/run_records.py`, each node's execution a step of its runs, and the `studio-run-record` rule has landed); every other step is still to come. `docs/glossary.md` holds the target vocabulary and says which names the code still uses.
 
 ## Owner decisions
 
@@ -83,7 +83,7 @@ it changes a command or a folder. No step raises a budget.
 | J5 | `integration/jobs` | kind `agent`: `agent_task_*` become the job's agent module, `delegates` and `delegate-queue` folders go, `delegate` the word goes (the signed acts stay) | `retired-words` for `agent-task` and `delegate` at their allowlist only; agent job tests pass |
 | J6 | `integration/jobs` | cards become jobs posted to the board; `cards_*` modules, `docs/cards/*.toml` to `docs/jobs/*.toml` in the shared file format | `card` rule widened to every file and landed; the lead-review and landing flows run on a real board |
 | J7 | `integration/jobs` | kinds `setup`, `check`, `sequence`; steps; member placement | setup journeys (`tests/test_fleet_setup_*.py`) pass; `setup-job` and `member-job` landed |
-| J8 | `integration/jobs` | kind `studio`: a Studio node execution is a step | Studio browser tests pass; no second node-run record |
+| J8 | `integration/jobs` | kind `studio`: a Studio run is a job, its resume a run and each node's execution a step (`studio/run_records.py`); the graph keeps no run, child or active-index record | Studio browser tests pass; no second node-run record |
 | J9 | `integration/jobs` | the board's `tasks.*` to `jobs.*`: `contracts/node`, the Rust node, `poolhouse.api`, the app, the apps' Tasks view; the job-state words; the `task` rule is widened to every use that means a unit of work and its ordinary-English uses are allowlisted | the node's contract tests, the cargo tests and the contract-equality gates; `task` widened and landed, `job-state` landed |
 | J10 | `integration/jobs`, then `0.3dev` | every rule `landed = true`, the retired budgets deleted, `job-types` at 1, the install-time reset, the docs sweep, this document's status | `scripts/test gate` green; one install and reset on the owner's setup, checked live: a job of each kind runs, stops and shows in the app |
 
