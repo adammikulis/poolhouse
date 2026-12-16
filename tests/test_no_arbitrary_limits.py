@@ -82,7 +82,7 @@ def test_no_token_cap_of_ours_sends_a_jobs_work_back_and_a_job_is_sized_by_the_s
 
 NUMBERS = re.compile(r"TURN|STEP|HOUR|ROUND|ATTEMPT|RETR|DEADLINE")
 """What a module constant that bounds how long or how far a run goes is named."""
-STATED = {"STEP_WAIT_S": "a scheduled job's wait for the device between steps, not a step that runs",
+STATED = {"STEP_WAIT_S": "a schedule's wait for the device between steps, not a step that runs",
           "TASK_HOURS": "the daily health check's own named time"}
 """The module constants of the files that run, schedule or keep a run that are named like a bound of turns, steps, hours, rounds or attempts, with
 why each stands; each is a row of docs/limits.md. A new one is a decision: it is added here and there, with its reason, or it is not made."""

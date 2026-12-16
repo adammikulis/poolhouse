@@ -46,7 +46,7 @@ def scratch(tmp_path):
 
 
 def environment(tmp_path: Path, marker: str = "") -> dict[str, str]:
-    base = {name: value for name, value in os.environ.items() if name not in MARKERS and name != "DEV_TEST_JOB"}
+    base = {name: value for name, value in os.environ.items() if name not in MARKERS and name != "DEV_TEST_ID"}
     base.update(DEV_TEST_SLOTS_DIR=str(tmp_path / "slots"), DEV_TEST_REUSE_DIR=str(tmp_path / "reuse"),
                 HOME=str(tmp_path / "home"), POOLHOUSE_JOBS_HOME=str(tmp_path / "jobs"))
     return {**base, marker: "1"} if marker else base

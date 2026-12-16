@@ -26,7 +26,7 @@ from poolhouse.sandbox import confinement
 
 __all__ = ["admit", "agent_job_gates", "refused_here"]
 
-SANDBOXED = ("Refused: this process runs in a sandbox, and a scheduled job runs later outside it. Schedule it from a session that "
+SANDBOXED = ("Refused: this process runs in a sandbox, and a job with a schedule runs later outside it. Schedule it from a session that "
              "is not sandboxed, or from a terminal.")
 UNATTENDED = ("Refused: an agent that runs with nobody at it (an agent job, or a local agent of a board), and whatever it starts, "
               "schedules nothing.")

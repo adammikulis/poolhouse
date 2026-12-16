@@ -1,4 +1,4 @@
-"""The real processes of a scheduled job: a real sandbox is refused, and a job's own detached process waits, is cancelled,
+"""The real processes of a job with a schedule: a real sandbox is refused, and a job's own detached process waits, is cancelled,
 reports a missed time and is started again after it was killed.
 
 These run outside the suite's real-state write denial (tests/seatbelt-modules.txt): that denial is itself a sandbox, and a job's

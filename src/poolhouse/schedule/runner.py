@@ -2,7 +2,7 @@
 when it is free, runs the steps one at a time, records what came of each and tells whoever scheduled it.
 
 One process holds a job at a time (`record.RUNNER_LOCK`). It belongs to no terminal, app or daemon, so quitting or updating
-any of them leaves it running; one that only waits moves to a newly selected runtime that has scheduled jobs by starting its
+any of them leaves it running; one that only waits moves to a newly selected runtime that has jobs with a schedule by starting its
 successor, and keeps the job when the successor does not take it. A time that passes without a start is recorded as
 ``missed`` with why, never dropped. A job whose process ended while it ran is failed, and nothing of it is run a second time.
 Of a job that repeats, only the run ends so (`Runner._ran`).
@@ -52,7 +52,7 @@ Change = Callable[[dict[str, Any]], object]
 @dataclass(frozen=True)
 class World:
     """What a job's process reads and does around it: the time, waiting, telling, which runtime is selected and whether it has
-    scheduled jobs, and how often a step in flight is looked at."""
+    jobs with a schedule, and how often a step in flight is looked at."""
 
     clock: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
@@ -95,7 +95,7 @@ class Runner:
         """The job's record with every change the disk has not taken yet."""
         found = record.load(self.job)
         if found is None:
-            raise record.Refused(f"no scheduled job {self.job}")
+            raise record.Refused(f"no job with a schedule {self.job}")
         for change in self._owed:
             change(found)
         return found
@@ -415,7 +415,7 @@ class Runner:
             self.world.sleep(POLL_S)
             self.keep()
         if self._owed:
-            warn(f"the end of scheduled job {self.job} was never written to its record")
+            warn(f"the end of job with a schedule {self.job} was never written to its record")
 
     def _notice(self, job: dict[str, Any]) -> None:
         if (job.get("notice") or {}).get("sent"):
@@ -457,7 +457,7 @@ def hold(job: str) -> int:
     signal.signal(signal.SIGTERM, _stopped)
     while True:
         try:
-            with only_one(record.folder(job) / record.RUNNER_LOCK, wait=False, note="scheduled job", announce=say):
+            with only_one(record.folder(job) / record.RUNNER_LOCK, wait=False, note="job with a schedule", announce=say):
                 _take_up(job)
                 outcome = Runner(job).run()
         except Busy:

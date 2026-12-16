@@ -1,4 +1,4 @@
-"""The daily checks of Poolhouse's core flows, which the device runs itself as scheduled jobs (`poolhouse.schedule.checks`).
+"""The daily checks of Poolhouse's core flows, which the device runs itself as jobs with a schedule (`poolhouse.schedule.checks`).
 
 Each check answers pass, fail, or skipped with the reason, and the app lists the answers. The processes here are real (the
 sentinels a test run must not signal, the broker and its claims, a real log file read back); the one thing no test can have is an
@@ -143,7 +143,7 @@ def test_the_kill_helper_check_runs_the_helper_in_a_real_child_of_its_own_and_no
 def test_the_card_check_passes_when_down_leaves_only_this_jobs_reservation_and_fails_naming_what_still_holds(device_broker):
     broker, _process = device_broker
     wire = Wire(broker, os.getpid())
-    assert wire.claim(broker_holds.JOB_CLAIM, {"purpose": "a scheduled job"})["granted"]
+    assert wire.claim(broker_holds.JOB_CLAIM, {"purpose": "a job with a schedule"})["granted"]
     assert checks.free_card(down=lambda: 0, wire=wire)[0] == "ok"
     holder, = [_process()]
     assert broker.claim(broker_holds.MODEL_START + "x", holder.pid, {"purpose": "a start nobody ended"})["granted"]
@@ -323,7 +323,7 @@ def test_a_request_waiting_behind_the_reservation_is_named_and_is_not_the_card_h
     broker, process = device_broker
     job, waiter = process(), process()   # the job's process holds the reservation; what asks from outside it waits
     wire = Wire(broker, os.getpid())
-    assert Wire(broker, job.pid).claim(broker_holds.JOB_CLAIM, {"purpose": "a scheduled job"})["granted"]
+    assert Wire(broker, job.pid).claim(broker_holds.JOB_CLAIM, {"purpose": "a job with a schedule"})["granted"]
 
     def check(code: int) -> tuple[str, str]:
         return checks.free_card(down=lambda: code, wire=wire, reservation_pid=job.pid)

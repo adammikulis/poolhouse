@@ -141,7 +141,7 @@ def test_the_page_shows_when_a_job_starts_why_it_waits_and_cancels_it(serving, p
         ticket, _ = serving.ui.sessions.mint_ticket("launch-secret")
         page.goto(f"http://127.0.0.1:{serving.port}/ui/?launch_ticket={ticket}#schedule")
         card = page.locator(f"schedule-view [data-job='{job}']")
-        expect(page.locator("schedule-view").get_by_role("heading", level=1)).to_have_text("Scheduled jobs")
+        expect(page.locator("schedule-view").get_by_role("heading", level=1)).to_have_text("Jobs with a schedule")
         expect(card).to_contain_text("Waiting: port 8080 is in use")
         expect(card).to_contain_text("latest start")
         card.get_by_text("End of the output").click()

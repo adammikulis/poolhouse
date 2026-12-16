@@ -1,4 +1,4 @@
-"""``poolhouse schedule``: add, list, show and cancel scheduled jobs (docs/scheduled-jobs.md).
+"""``poolhouse schedule``: add, list, show and cancel jobs with a schedule (docs/schedules.md).
 
     poolhouse schedule add FILE --at "2026-11-28 23:07" [--every 24h] [--window 3h] [--name N] [--code DIR] [--dry-run]
     poolhouse schedule list        poolhouse schedule show ID        poolhouse schedule cancel ID
@@ -162,11 +162,11 @@ def _replace(made: Mapping[str, Any], by: str) -> None:
 
 def _unrunnable() -> str:
     """Why no job could run on this computer now, "" when one could. The model broker that reserves the device runs the selected
-    runtime, so one from before scheduled jobs grants no job the device."""
+    runtime, so one from before jobs with a schedule grants no job the device."""
     chosen = runtime.available()
     if chosen is None or spawn.runs_jobs(chosen.prefix):
         return ""
-    return (f"the selected runtime ({chosen.commit[:12]}) has no scheduled jobs, so its model broker could reserve the device for "
+    return (f"the selected runtime ({chosen.commit[:12]}) has no jobs with a schedule, so its model broker could reserve the device for "
             f"none: deploy a commit that has them with `poolhouse runtime ensure`, then add the job")
 
 
@@ -269,7 +269,7 @@ def add(args: argparse.Namespace) -> int:
     return 0
 
 
-@COMMANDS.command("list", help="every scheduled job, its state and why it waits", options=[option("json")])
+@COMMANDS.command("list", help="every job with a schedule, its state and why it waits", options=[option("json")])
 def listing(args: argparse.Namespace) -> int:
     """The jobs, oldest first; a waiting one with no process gets one."""
     spawn.ensure()
@@ -294,7 +294,7 @@ def show(args: argparse.Namespace) -> int:
     spawn.ensure()
     found = record.load(args.job)
     if found is None:
-        raise ValueError(f"no scheduled job {args.job}; `poolhouse schedule list` names them")
+        raise ValueError(f"no schedule for job {args.job}; `poolhouse schedule list` names them")
     row = record.view(found)
     tail = record.log_tail(args.job).splitlines()[-args.log:] if args.log > 0 else []
     if args.json:
@@ -319,10 +319,10 @@ def show(args: argparse.Namespace) -> int:
 @COMMANDS.command("cancel", help="cancel a job: a waiting one never starts, a running one stops its step", options=[flag("job")])
 def cancel(args: argparse.Namespace) -> int:
     """Cancel one job."""
-    identity = who.admit("cancelling a scheduled job")
+    identity = who.admit("cancelling a job with a schedule")
     before = record.load(args.job)
     if before is None:
-        raise ValueError(f"no scheduled job {args.job}; `poolhouse schedule list` names them")
+        raise ValueError(f"no schedule for job {args.job}; `poolhouse schedule list` names them")
     if before["state"] in record.ENDED:
         say(f"{args.job} had already ended {before['state']}")
         return 0

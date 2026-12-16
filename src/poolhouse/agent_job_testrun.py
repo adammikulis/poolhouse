@@ -103,7 +103,7 @@ def runs(words: Sequence[str]) -> bool:
 
 
 def job(command: str, output: str = "") -> tuple[str, str]:
-    """The background test job the shell line ``command`` is about, with ``output`` what it printed: ``(verb, id)``, the id of a submit read from
+    """The background job of kind test the shell line ``command`` is about, with ``output`` what it printed: ``(verb, id)``, the id of a submit read from
     what it printed; ``("", "")`` for a line about no job."""
     found = JOB_COMMAND.search(command[:LINE])
     if not found:
@@ -115,7 +115,7 @@ def job(command: str, output: str = "") -> tuple[str, str]:
 
 
 def polling(command: str, output: str) -> bool:
-    """Whether ``command`` asked after a background test job that has not ended, as ``output`` says: a look that tells nothing new until it ends."""
+    """Whether ``command`` asked after a background job of kind test that has not ended, as ``output`` says: a look that tells nothing new until it ends."""
     return job(command)[0] in ("wait", "status") and bool(RUNNING.search(output))
 
 

@@ -1,4 +1,4 @@
-"""The CI test job's shards: balanced from recorded times, covering every test file once, run with a timeout."""
+"""The CI job of kind test's shards: balanced from recorded times, covering every test file once, run with a timeout."""
 
 from __future__ import annotations
 

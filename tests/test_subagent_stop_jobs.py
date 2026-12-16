@@ -1,4 +1,4 @@
-"""A subagent turn ending preserves its queued and running test jobs."""
+"""A subagent turn ending preserves its queued and running jobs of kind test."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def scene(tmp_path, monkeypatch, workspace_node):
             made.table.cancel(job, "someone")
 
 
-def test_a_turn_end_preserves_queued_and_running_test_jobs(scene):
+def test_a_turn_end_preserves_queued_and_running_testkind_jobs(scene):
     own = scene.job(scene.name, scene.primary)
     in_tree = scene.job("someone-else", scene.worktree)
     other = scene.job("another-agent", scene.primary)

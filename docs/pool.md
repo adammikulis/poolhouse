@@ -181,7 +181,7 @@ Missing, ranked:
    the host itself. (`docs/person-delegation.md` invariants 1, 2, 4 [D].)
 2. **Capabilities beyond status and chat.** Needed in order: read the board and pool status; approve or deny
    a pending approval (the structured approval question channel, `docs/person-delegation.md` sections 7 and 12
-   [D]); start or stop a model lease; submit a test job; read results. Each a named capability on the
+   [D]); start or stop a model lease; submit a job of kind test; read results. Each a named capability on the
    credential. Machine settings, daemon install and guards stay terminal-only.
 3. **A phone client surface.** Two ways, section 4 decides:
    - PWA served by the pool daemon. Needs HTTPS the phone trusts (section 3.2), a web app manifest and a
@@ -204,7 +204,7 @@ Mostly present: workspace CLI and MCP exist (section 1.7). Gaps, ranked:
 
 1. **The MCP surface covers the board, not the pool.** Tools for the pool are `look`, `bench` and a few
    serving reads (`mcp.py` [V]); missing tools: list devices with capability, request a lease on a device, submit
-   or read a test job on a device. Each takes the agent's own token (`_token()`
+   or read a job of kind test on a device. Each takes the agent's own token (`_token()`
    in `workspace/tools.py` [V]); none takes a person credential.
 2. **Board access from another device is the node's replication.** A harness on each device registers on that
    device's node (`docs/node.md`); the claim that Codex and Claude on two devices both reach

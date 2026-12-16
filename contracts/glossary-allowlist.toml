@@ -351,7 +351,7 @@ reason = "the approval card: the screen of a request that a person answers on a 
 
 [[retired_allow]]
 path = ["docs/FEATURES.md", "docs/onboarding.md", "docs/serving.md",
-        "docs/strata.md", "docs/serve-admission.md", "docs/scheduled-jobs.md",
+        "docs/strata.md", "docs/serve-admission.md", "docs/schedules.md",
         "docs/model-discovery.md", "docs/verify_release.py", "src/poolhouse/serve/*",
         "src/poolhouse/schedule/checks.py", "src/poolhouse/schedule/device.py", "src/poolhouse/schedule/daily/*",
         "src/poolhouse/daily_checks.py", "src/poolhouse/features.py", "src/poolhouse/fleet/accelerator.py",

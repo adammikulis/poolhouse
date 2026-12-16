@@ -4,7 +4,7 @@
     scripts/close-work [TREE]     TREE: the worktree to close (default: the one this runs in)
 
 For work development does not hold yet it runs the affected tests and the gate and states what is open: commits not pushed or
-not landed, the pull request, uncommitted files. It then cancels the test jobs and stops the processes the tests left in the
+not landed, the pull request, uncommitted files. It then cancels the jobs of kind test and stops the processes the tests left in the
 tree, deletes its build output, releases its claims, removes the tree and its branch once development holds them (a tree the
 harness locks for the agent asking goes when that agent stops; unlanded work stays, and goes by itself after its merge) and
 tidies every other finished tree and landed branch (`poolhouse.tidy`). Exit 0: nothing is open. 1: a check failed. 3: something
@@ -117,11 +117,11 @@ class Closing:
         return trees.occupied(self.tree.path, tidy.working())
 
     def processes(self) -> None:
-        """Cancel the test jobs and stop the processes the tests left; then delete the build output nobody else is using. In a tree this does
+        """Cancel the jobs of kind test and stop the processes the tests left; then delete the build output nobody else is using. In a tree this does
         not run in, a process is signalled only when development holds all of it and nothing else works in it or runs from it."""
         if self.inside:
             for job in stop_jobs.cancel(STAGE, str(self.tree.path), self.agent, dict(os.environ)):
-                self.say(f"cancelled test job {job}")
+                self.say(f"cancelled job of kind test {job}")
         if self.inside or (self.landed and not trees.in_use(self.tree.path, tidy.working())):
             for each in leftovers.stop(self.tree.path):
                 self.say(f"stopped a process a test left: {each}")

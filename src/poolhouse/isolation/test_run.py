@@ -352,7 +352,7 @@ class Runs:
         self._slots = threading.BoundedSemaphore(MOST_RUNS)
         self._count = 0
         self._jobs: dict[str, tuple[Path, test_fence.Fence]] = {}
-        """The copy each submitted test job runs in, and its run's fence, by its id."""
+        """The copy each submitted job of kind test runs in, and its run's fence, by its id."""
         self._followed: dict[str, _Going] = {}
         """The runs that went past their call, by the id each was given."""
         self.went: list[str] = []

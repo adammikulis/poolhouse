@@ -85,13 +85,13 @@ def adopted(kept: Mapping[str, str], here: Mapping[str, str]) -> dict[str, str]:
 
 
 def runs_jobs(prefix: Path | None) -> bool:
-    """Whether the installed runtime at ``prefix`` has scheduled jobs, so it can hold one."""
+    """Whether the installed runtime at ``prefix`` has jobs with a schedule, so it can hold one."""
     return prefix is not None and any(any(Path(prefix).glob(f"{where}/poolhouse/schedule/cli.py"))
                                       for where in ("lib/python*/site-packages", "Lib/site-packages"))
 
 
 def start(job: str) -> None:
-    """Start the process of ``job``, owned by no terminal or app: on the selected runtime when that has scheduled jobs, else
+    """Start the process of ``job``, owned by no terminal or app: on the selected runtime when that has jobs with a schedule, else
     as this process runs."""
     where = record.folder(job)
     (where / "spawned").touch(mode=0o600)
@@ -150,7 +150,7 @@ def handover(job: str) -> bool:
     try:
         start(job)
     except (OSError, ValueError, RuntimeError) as why:
-        warn(f"the successor of scheduled job {job} did not start: {why}")
+        warn(f"the successor of job with a schedule {job} did not start: {why}")
         return False
     return taken(job, former=os.getpid())
 
@@ -181,7 +181,7 @@ def ensure(*, begin: Callable[[str], None] | None = None, now: float | None = No
         try:
             (begin or start)(one["id"])
         except (OSError, ValueError, RuntimeError) as why:
-            warn(f"the process of scheduled job {one['id']} did not start: {why}")
+            warn(f"the process of job with a schedule {one['id']} did not start: {why}")
             continue
         started.append(one["id"])
     return started

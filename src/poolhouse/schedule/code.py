@@ -36,7 +36,7 @@ def code_dir(named: str = "") -> Path | None:
     if named:
         found = expand(named).resolve()
         if missing := [part for part in NEEDED if not (found / part).is_dir()]:
-            raise ValueError(f"--code {found} is not a Poolhouse checkout with scheduled jobs: it has no {', '.join(missing)}")
+            raise ValueError(f"--code {found} is not a Poolhouse checkout with jobs with a schedule: it has no {', '.join(missing)}")
         return found
     if (checkout := paths.source_checkout()) is not None and (checkout / NEEDED[0]).is_dir():
         return checkout

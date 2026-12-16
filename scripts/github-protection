@@ -324,7 +324,7 @@ def main_findings(group: list[dict], args: argparse.Namespace) -> list[str]:
                                "main-branch-ruleset"))
     if group and "required_status_checks" in rule_types(group) and not any(
             c.startswith("test (") for c in contexts):
-        out.append(finding("ruleset.main.checks", "no test job is a required status check",
+        out.append(finding("ruleset.main.checks", "no job of kind test is a required status check",
                            "main-branch-ruleset"))
     return out
 

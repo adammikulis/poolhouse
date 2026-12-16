@@ -154,6 +154,6 @@ register("guard-change", "experimental",
          "A person-approved change to the guards and the code that makes them (no gate is wired yet).",
          "Would let an approved diff alter the guard code itself; nothing reads it until it is wired.")
 register("daily-checks", "stable",
-         "The device checks its own core flows every day, as scheduled jobs it makes itself: freeing the card, the host following the runtime, the app answering with a clean log, a local agent round trip, the helper that ends a run's processes.",
+         "The device checks its own core flows every day, as jobs with a schedule it makes itself: freeing the card, the host following the runtime, the app answering with a clean log, a local agent round trip, the helper that ends a run's processes.",
          "Once a day, when the device is free, it runs a bare `poolhouse-serve down` as an agent and one short local agent job on the smallest installed model.",
          default=True)

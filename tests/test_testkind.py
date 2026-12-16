@@ -1,4 +1,4 @@
-"""Background test jobs: the job table, the detached runner's lifecycle, ownership, cancel and pruning."""
+"""Background jobs of kind test: the job table, the detached runner's lifecycle, ownership, cancel and pruning."""
 
 from __future__ import annotations
 

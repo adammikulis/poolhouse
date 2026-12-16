@@ -84,7 +84,7 @@ Facts from code. "Blocks" means what a stale entry stops another agent doing.
 
 ### (d) Background jobs
 
-- Test jobs (`scripts/testkind.py` on `feat/test-reuse`): detached runner,
+- Jobs of kind test (`scripts/testkind.py` on `feat/test-reuse`): detached runner,
   `start_new_session=True` (`:130`), status stores `pid` and `started` (`:131`), `state()`
   compares pid + process start before trusting "running" (`:88-95`). The owner is recorded in
   `spec.json`; `cancel` is limited to the owner or holder of a secret (`:161-175`). A whole-tier
@@ -124,7 +124,7 @@ Facts from code. "Blocks" means what a stale entry stops another agent doing.
 | legacy claim with pid | `kill(pid,0)` at next store call | immediate on next look | same |
 | task lease | nobody | forever until a reviewer runs `ready(expired)` | task and its dependents |
 | child token | parent token expiry or 8 h child TTL | hours to 30 days | identity count limits (`within`, 64 live) |
-| test job | `state()` on query | runner survives owner | whole-tier slot |
+| job of kind test | `state()` on query | runner survives owner | whole-tier slot |
 | main-session listing | nobody | token lifetime | nothing yet, but any election would pick a ghost |
 | board host | nobody | until restarted | all remote devices |
 
@@ -247,7 +247,7 @@ the current `epoch` of each holding (fencing).
   (`worktree_lifecycle.cleanup` requires a live claim by the same worker, `:127-130`).
   `require_clean` on the successor does not see the orphan. Unique commits, dirty and ignored state
   are preserved.
-- **Background jobs.** By kind, in the job `spec.json` as `owner_session`: test jobs are
+- **Background jobs.** By kind, in the job `spec.json` as `owner_session`: jobs of kind test are
   *adopted* by default (the run is useful and holds a slot): the job is re-owned by `system:<epoch>`, still
   cancellable by any live main session, and ends on its own; a whole-tier job whose owner is
   dead and which has not progressed (log mtime) for `stall_s` is cancelled. Builds and
@@ -472,5 +472,5 @@ vacancy instruction.
    session's expiry be longer than a working one's?
 4. Should a task whose worker died count against `max_retries`? The design says no (death is not
    task failure); cost: a task that kills its worker's machine repeatedly never exhausts retries.
-5. Test jobs of a dead owner: adopt (design) or cancel? Adoption keeps a possibly wanted result and
+5. Jobs of kind test of a dead owner: adopt (design) or cancel? Adoption keeps a possibly wanted result and
    the whole-tier slot held until it finishes.
