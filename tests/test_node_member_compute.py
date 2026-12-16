@@ -51,7 +51,7 @@ from poolhouse.fleet.models import ModelError, Models
 from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.serving import Serving
 from poolhouse.hub import remote as hub_remote
-from poolhouse.isolation import member_jobs as members_box, toolchain
+from poolhouse.isolation import member_box as members_box, toolchain
 from poolhouse.media import inline
 from poolhouse.net import inline_media
 from poolhouse.speech.protocols import ProviderError
@@ -121,7 +121,7 @@ def used(two_nodes, tmp_path):  # noqa: F811
     (tmp_path / "b" / "ui").mkdir()
     ui = SimpleNamespace(root=tmp_path / "b" / "ui", pool=pool, runner=runner, studio_identity=lambda: nodes.idb)
     daemon = Daemon(runner, files, "owner-token-of-b", name="b", members=pool, serving=serving, report=lambda: {},
-                    service_identity=lambda: nodes.idb, command=asked_command, fetcher=Fetcher(files), member_jobs=members_box, ui=ui,
+                    service_identity=lambda: nodes.idb, command=asked_command, fetcher=Fetcher(files), member_box=members_box, ui=ui,
                     models=Models([store], store), hosting=hosting, decide=deciding.Deciding(serving),
                     schedule=Availability(), bench=BenchHost(runner, home=tmp_path / "b" / "bench", name="b"))
     server = RemoteClientServer(make_handler(daemon), tls=tls.member_context(nodes.idb, pool))
@@ -516,7 +516,7 @@ def _said(log):
     return json.loads(log.split("SAID", 1)[1].splitlines()[0])
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no member job")
+@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no other device's job")
 def test_no_member_work_reads_a_key_by_any_name(used, tmp_path):
     canary = used.runner.root / "token"
     canary.write_text(OWNERS)
@@ -583,7 +583,7 @@ print("SAID", sorted(name for name, reached in said.items() if reached))
 """
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no member job")
+@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no other device's job")
 def test_a_members_job_reaches_neither_the_keychain_service_nor_an_agent_socket(used, tmp_path):
     folder = pathlib.Path(tempfile.mkdtemp(prefix="ph-agent-", dir="/private/tmp"))   # a socket's path is short
     agent = folder / "agent.sock"   # stands where the SSH agent listens
@@ -631,7 +631,7 @@ def test_a_members_job_opens_the_gpu_and_compiles_a_shader_in_its_box(used, tmp_
     assert done["state"] == "done" and "SAID True True True" in log, log
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no member job")
+@pytest.mark.skipif(sys.platform != "darwin", reason="a member's box is proven on macOS; Windows runs no other device's job")
 def test_a_members_job_reaches_no_shared_memory_made_outside_it(used, tmp_path):
     import _posixshmem
 

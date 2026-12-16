@@ -322,6 +322,11 @@ names = ["delegate"]
 reason = "the retired runner module `poolhouse.delegate_run` stays a process marker of unattended agents, as `poolhouse.agent_task_run` does: a run an older runtime started keeps its command line, and a guard that names the retired word refuses more, never less"
 
 [[retired_allow]]
+path = ["contracts/node/operation-mapping.json", "contracts/node/domain-evidence/job_submission.json"]
+names = ["member-job", "setup-job"]
+reason = "the node contract's evidence names the callers of the current work-request operations by their present labels (`member_jobs` is `Member.jobs`, a remote read of another member's jobs): the contract is the board's, and J9 renames its labels with the rest of the work-request domain"
+
+[[retired_allow]]
 path = ["tests/test_runtime_retired_commands.py"]
 names = ["delegate"]
 reason = "the retired `poolhouse-delegate` launcher and its module `poolhouse.delegate`, which the runtime removes at an upgrade: the test names what it removes"

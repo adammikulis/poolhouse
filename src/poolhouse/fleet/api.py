@@ -122,8 +122,8 @@ class Daemon:
     """Which compute services the node authorizes; by default the live node's."""
     command: Callable[[list[str]], list[str]] = commands.allowed
     """Which argv a ``POST /jobs`` may run, and in what form; raises ValueError to refuse."""
-    member_jobs: Any = None
-    """`poolhouse.isolation.member_jobs`, handed in by the daemon's command: the box another device's job runs in. None runs no other
+    member_box: Any = None
+    """`poolhouse.isolation.member_box`, handed in by the daemon's command: the box another device's job runs in. None runs no other
     device's job."""
 
 
@@ -141,7 +141,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
     bench, hosting, decide = daemon.bench, daemon.hosting, daemon.decide
     ui_from_lan = daemon.ui_from_lan
     command = daemon.command
-    member_jobs = daemon.member_jobs
+    member_box = daemon.member_box
     roster = daemon.members or default_pool()
 
     def secrets_now() -> set[str]:
@@ -295,7 +295,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 return
             if project_routes.answer(self, daemon.projects, parsed):
                 return
-            if studio_device_routes.answer(self, ui, path, boxes=member_jobs) or studio_library.answer(self, ui, path):
+            if studio_device_routes.answer(self, ui, path, boxes=member_box) or studio_library.answer(self, ui, path):
                 return
             if path == "/health":
                 status = runner.status()
@@ -509,7 +509,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             body = self._unsealed(body)
             if body is None:
                 return
-            if studio_device_routes.answer(self, ui, self.path.split("?")[0], body, member_jobs) or studio_library.answer(self, ui, self.path.split("?")[0], body):
+            if studio_device_routes.answer(self, ui, self.path.split("?")[0], body, member_box) or studio_library.answer(self, ui, self.path.split("?")[0], body):
                 return
             try:
                 self._route_post(body or b"{}")
@@ -567,20 +567,20 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
 
         def _submit(self, name, argv, files=(), details=""):
             """Queue ``argv`` as the sender's job and answer it: in the owner's files for the owner, and for another device in its own folder
-            inside the box (`isolation.member_jobs`), the ``files`` it shipped (flag, filename, text) written into the job's output.
+            inside the box (`isolation.member_box`), the ``files`` it shipped (flag, filename, text) written into the job's output.
             ``details`` is the text the sender sent with it, which `member_watch` reads when another device sent the work."""
             member = self._requester()
             mine, confine, job_id = member_view.home(files_root, member), None, None
             folder, placed = str(mine), []
             if member:
-                why = member_jobs.unavailable() if member_jobs is not None else "this device runs no other device's job"
+                why = member_box.unavailable() if member_box is not None else "this device runs no other device's job"
                 if why:
                     self._send(503, {"error": why})
                     return
                 shared = files_root / member_view.SHARED
                 # The owner's token, the other members' files and the measuring store, wherever ``--root`` puts them.
                 hidden = (runner.root, files_root, *((bench.home,) if bench is not None else ()))
-                confine = lambda made: member_jobs.confine(mine, made, shared=shared, hidden=hidden)  # noqa: E731
+                confine = lambda made: member_box.confine(mine, made, shared=shared, hidden=hidden)  # noqa: E731
                 job_id, folder, placed = member_view.new_job(files_root, member, files)
             job = runner.submit(name, command([*argv, *placed]), folder, by=submitter(self), confine=confine, job_id=job_id)
             member_watch.sent(self, roster, runner, job, details)
@@ -770,7 +770,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
             if body is None:
                 return
             parsed = urllib.parse.urlparse(self.path)
-            if studio_device_routes.answer(self, ui, parsed.path, body, member_jobs):
+            if studio_device_routes.answer(self, ui, parsed.path, body, member_box):
                 return
             if not parsed.path.startswith("/files/"):
                 self._send(404, {"error": "no such route"})

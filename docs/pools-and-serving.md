@@ -1258,11 +1258,11 @@ screen has the stop button without a grant. Removing a member ends its calls at 
   A member admitted as `open` (no code, nobody's approval) is given no compute binding and no authorization. A remote binding carries
   the compute key's own proof of possession.
 * Keys stay out of reach by a box, never by an approval. Everything another device runs (`POST /jobs`, `/bench`, a Studio node) starts in
-  the deny-by-default box of `isolation.member_jobs`: it reads the system's libraries, the interpreter, Poolhouse's code and what that
+  the deny-by-default box of `isolation.member_box`: it reads the system's libraries, the interpreter, Poolhouse's code and what that
   work was given (a job: the member's folder and `shared`; a node: its staged resources and the runtime), writes its own output folder
   alone, uses the GPU, and has no network, no shared memory made outside it, no keychain service and no agent socket. It starts with
   `-P`, in that output folder, which no upload writes. Where no box can be made (Windows today) no such work runs. Every process it
-  started ends with it. A queued member job is not started again after a restart.
+  started ends with it. A queued job another device asked for is not started again after a restart.
 * A download another device asks for carries no Hugging Face token of this computer's.
 * Another device is listed and sent only files that begin as weights by their own header, held inside the model folder they are in, and
   nothing under the daemon's files root. A request names a model by a name the device holds, never by a path.

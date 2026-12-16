@@ -121,8 +121,8 @@ class DaemonOptions:
     compute_service: Callable[..., Any] | None = None
     """`poolhouse.board.service_binding.Keeper`, handed in by the command: while this daemon listens off this machine, it keeps the
     daemon's certificate and address bound to the node, without which no member can reach it. None binds nothing."""
-    member_jobs: Any = None
-    """`poolhouse.isolation.member_jobs`, handed in by the command: the box another device's job runs in here. None runs no other device's
+    member_box: Any = None
+    """`poolhouse.isolation.member_box`, handed in by the command: the box another device's job runs in here. None runs no other device's
     job."""
     keepers: tuple[Callable[[], object], ...] = ()
     """Work the device's long-lived host keeps going with no session open, each started once from a thread of its own
@@ -152,7 +152,7 @@ class DaemonRuntime:
         self.pool_actions = options.pool_actions
         self.announcer = options.announcer
         self.compute_service = options.compute_service
-        self.member_jobs = options.member_jobs
+        self.member_box = options.member_box
         self.keepers = options.keepers
 
     def configure(self) -> None:
@@ -264,7 +264,7 @@ class DaemonRuntime:
                 ui_from_lan=self.ui_from_lan or self.setup_from_lan,
                 launcher_control=lambda: self.control,
                 members=self.members,
-                member_jobs=self.member_jobs,
+                member_box=self.member_box,
             )
         self.handler = make_handler(self.daemon)
         self.listening = bind_address(self.host, lan=self.lan or self.setup_from_lan)
@@ -508,7 +508,7 @@ def persist(*, slots: int = 1, labels: tuple[str, ...] = (), report: str = "") -
 
 def run(argv: list[str] | None = None, *, handed: DaemonOptions | None = None) -> int:
     """Run the daemon the arguments describe. `handed` carries what the command composes from higher layers (the pool actions, the
-    announcer, the compute service, the member jobs and the keepers); every setting the arguments give replaces its own."""
+    announcer, the compute service, the member box and the keepers); every setting the arguments give replaces its own."""
     ap = argparse.ArgumentParser(prog="poolhouse-traind")
     ap.add_argument("--root", default=str(default_root()))
     ap.add_argument(
