@@ -19,7 +19,7 @@ from pathlib import Path
 
 import poolhouse
 from poolhouse import sandbox
-from poolhouse.isolation import proof
+from poolhouse.isolation import proof, test_nest
 from poolhouse.sandbox import Limits, process_tree, run, seatbelt as profiles
 from poolhouse.sandbox.seatbelt import Seatbelt
 from tests.process_kit import FORKS
@@ -233,10 +233,14 @@ def test_a_descendant_that_left_the_process_group_outlives_the_run_and_the_end_o
         assert done.ok and running(survivor), "the group kill at the end of the run does not reach a process that called setsid"
         ended = process_tree.end(backend.trees[0], stalled=10.0)
         assert ended.clean, ended
+        if test_nest.outer() is not None:
+            # a fenced test run refuses a signal to a process that is neither its own nor its child, and one that left its group and was
+            # left by its parent is no one's child: it is left to end by itself, and only an unfenced run sees the tree end it
+            return
         assert not running(survivor)
     finally:
         process_tree.release(backend.trees[0])
-        if running(survivor):
+        if running(survivor) and test_nest.outer() is None:
             os.kill(survivor, 9)
 
 
