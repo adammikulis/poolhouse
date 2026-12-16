@@ -17,7 +17,8 @@ from poolhouse.workspace import testboard
 
 pytest_plugins = ["node_kit"]
 ROOT = Path(__file__).resolve().parents[1]
-BARE = ("PATH", "HOME", "TMPDIR", "LANG")
+BARE = ("PATH", "HOME", "TMPDIR", "LANG", "GIT_CONFIG_NOSYSTEM")
+"""What the process of an agent's harness has: the test fence sets the last so that git does not read a system setting the fence denies."""
 
 
 def run_test_script(tmp_path: Path, **markers: str) -> subprocess.CompletedProcess:
