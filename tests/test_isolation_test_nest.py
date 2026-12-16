@@ -139,6 +139,36 @@ def test_a_socket_a_profile_allows_after_refusing_its_folder_is_reached_and_the_
                     "tree refused: other": [0, "refused"], "one granted: granted": [0, "done"], "one granted: other": [0, "refused"]}, said
 
 
+LISTENING = '''#!/usr/bin/env python3
+# PLUMBING: a project's test runner, which hands a command a socket it bound (as a launch hands a box one of its window's ports) and says
+# whether the command may listen on it under a profile that refuses every inbound connection but those of the one port
+import json, os, socket, subprocess, sys
+program = os.environ["POOLHOUSE_NESTED_SANDBOX"]
+made = []
+for _ in range(2):
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    made.append(sock)
+granted, other = (each.getsockname()[1] for each in made)
+profile = ('(version 1)(allow default)(deny network-inbound (local ip "*:*"))(deny network-bind (local ip "*:*"))'
+           '(allow network-inbound (local tcp "localhost:%d"))' % granted)
+code = ("import socket, sys\\ntry:\\n    socket.socket(fileno=int(sys.argv[1])).listen(4)\\n    print('done')\\n"
+        "except PermissionError:\\n    print('refused')")
+out = {}
+for label, sock in (("granted", made[0]), ("other", made[1])):
+    done = subprocess.run([program, "-p", profile, sys.executable, "-c", code, str(sock.fileno())], pass_fds=[sock.fileno()],
+                          capture_output=True, text=True, timeout=60)
+    out[label] = [done.returncode, (done.stdout.strip() or done.stderr.strip())[-200:]]
+print(json.dumps(out))
+'''
+
+
+def test_a_port_a_profile_allows_inbound_after_refusing_every_one_may_be_listened_on_and_the_others_may_not(tmp_path):
+    """A box listens on a socket the launch handed it, on a port of the window its profile allows after refusing every inbound connection; the
+    refusal written again after the fence must not outlast that allowance."""
+    assert inside(tmp_path, [], LISTENING) == {"granted": [0, "done"], "other": [0, "refused"]}
+
+
 def test_a_rule_on_one_operation_does_not_outlive_the_fences_refusal_of_its_family(tmp_path, machine):
     """The kernel gives a rule on `file-write-create` or `file-read-data` the better of any later rule on `file-write*` or `file-read*`: each
     one the profile names is refused again by its own name."""
