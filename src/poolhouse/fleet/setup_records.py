@@ -95,10 +95,12 @@ class Records:
         reason = prefix + (str(row.get("note") or "") if prefix else "")
         if outcome:
             steps = tuple(step if step.outcome else replace(step, ended=now, outcome=outcome, reason=reason) for step in steps)
+        # What only a setup has goes first: a stop between the two writes leaves the run where it was (a setup not yet ended), never an
+        # ended run without its result or its error.
+        write_json(self._folder(ident) / EXTRA, versioned({key: value for key, value in row.items() if key not in _OWN}, runner.VERSION))
         runner.write_run(runner.Run(job=ident, number=1, started=started, ended=(last.ended if last and last.outcome else now) if outcome else "",
                                     outcome=outcome, reason=reason, pid=int(row.get("pid") or 0), process_started=float(row.get("born") or 0),
                                     steps=steps, phase=_OPEN.get(state, ""), home=self.store))
-        write_json(self._folder(ident) / EXTRA, versioned({key: value for key, value in row.items() if key not in _OWN}, runner.VERSION))
 
     def remove(self, ident: str) -> None:
         shutil.rmtree(self._folder(ident), ignore_errors=True)
