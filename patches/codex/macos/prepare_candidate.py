@@ -46,7 +46,8 @@ def _acl_guard():
         _tool(["/bin/chmod", "-N", str(directory)])
         wrapper, library = directory / "guard.c", directory / "guard.dylib"
         wrapper.write_text('#include "Capture.c"\nbool ph_candidate_acl(int fd) { return clean_acl(fd); }\n')
-        _tool(["/usr/bin/clang", "-dynamiclib", "-I", str(ROOT / "app/native-host"), str(wrapper), "-o", str(library)])
+        # clang writes its temporary files and the xcrun cache where TMPDIR names, and the account's own folder is not always writable
+        _tool(["/usr/bin/clang", "-dynamiclib", "-I", str(ROOT / "app/native-host"), str(wrapper), "-o", str(library)], scratch=directory)
         library.chmod(0o700)
         named = directory.lstat()
         if (named.st_dev, named.st_ino, named.st_uid, stat.S_IMODE(named.st_mode)) != (staged.st_dev, staged.st_ino, os.getuid(), 0o700):
@@ -206,8 +207,10 @@ def _only_unreaped_leader(group):
     return set(members[:count // ctypes.sizeof(ctypes.c_int)]) <= {0, group}
 
 
-def _tool(arguments):
+def _tool(arguments, *, scratch=None):
     environment = {"PATH": "/usr/bin:/bin", "LANG": "C"}
+    if scratch is not None:   # a folder this build made private, never what the caller's TMPDIR names
+        environment.update(HOME=str(scratch), TMPDIR=str(scratch))
     proc = subprocess.Popen(arguments, env=environment, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     selector, output = selectors.DefaultSelector(), {"stdout": bytearray(), "stderr": bytearray()}
