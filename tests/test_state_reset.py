@@ -216,8 +216,15 @@ def test_a_moved_store_loses_only_job_folders_and_kind_records_never_other_json_
     (moved / "project" / "job.json").write_text("{}", encoding="utf-8")
     (moved / "project" / "runs").mkdir()
     (moved / "project" / "runs" / "notes.txt").write_text("mine", encoding="utf-8")
+    kept = jobs.save(jobs.Job(kind="command", argv=("y",), home=moved))
+    jobs.finish(jobs.begin(kept, pid=0), "done")
+    (moved / kept.id / "src").mkdir()
+    (moved / kept.id / "src" / "main.py").write_text("mine", encoding="utf-8")
+    (moved / job.id / "job.lock").write_text("", encoding="utf-8")
+    (moved / job.id / "watch.log").write_text("", encoding="utf-8")
     assert "jobs" in state_reset.apply(tmp_path, moved)
-    assert sorted(path.name for path in moved.iterdir()) == ["models", "package.json", "project"]
+    assert sorted(path.name for path in moved.iterdir()) == sorted(["models", "package.json", "project", kept.id])
+    assert (moved / kept.id / "src" / "main.py").exists(), "a folder that holds anything besides a job's own files is not removed whole"
     assert (moved / "models" / "index.json").exists() and (moved / "project" / "runs" / "notes.txt").exists()
 
 

@@ -652,8 +652,8 @@ def run_job(jobs: testkind.Jobs, job: str, args: argparse.Namespace) -> int:
 
 
 def doctor_admits(verdict) -> None:
-    """Record the estimate of this process's job for the queue doctor."""
-    if verdict.estimate_s is not None:
+    """Record the estimate of this process's job for the queue doctor; a run that is no job of the store (an inline one) has none to record."""
+    if verdict.estimate_s is not None and jobs_store().item(os.environ["DEV_TEST_ID"]) is not None:
         queue_doctor.admitted(jobs_store(), os.environ["DEV_TEST_ID"], verdict.estimate_s,
                               int(os.environ.get("DEV_TEST_ESTIMATE_WORKERS", "1")),
                               lambda text: print(text, file=sys.stderr, flush=True))

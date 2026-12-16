@@ -83,11 +83,14 @@ def _unsafe(root: Path, store: Path) -> bool:
 
 
 def _is_job_folder(path: Path) -> bool:
-    """Whether ``path`` looks like a job's folder: a ``job.json`` and a ``runs`` folder whose every entry is a run's file."""
+    """Whether ``path`` is a job's folder and nothing else: its entries are exactly a ``job.json``, a ``runs`` folder of run files, and
+    at most a ``job.lock`` and a ``watch.log``; any other entry (a ``src`` folder, a note) makes it somebody's folder, and it stays."""
     runs = path / "runs"
     if path.is_symlink() or not path.is_dir() or not (path / "job.json").is_file() or runs.is_symlink() or not runs.is_dir():
         return False
     try:
+        if {each.name for each in path.iterdir()} - {"job.json", "runs", "job.lock", "watch.log"}:
+            return False
         return all(_RUN_FILE.fullmatch(each.name) for each in runs.iterdir())
     except OSError:
         return False
