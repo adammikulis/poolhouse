@@ -164,7 +164,10 @@ class Jobs:
         status = self.read(job)
         if status.get("state") in LIVE and not storage.alive(
                 int(status.get("pid", 0)), float(status.get("started", 0))) and time.time() - status.get("at", 0) > 5:
-            status = {**status, "state": "failed", "detail": "the runner process is gone"}
+            # A cancellation asked of a runner that is gone is as good as confirmed: nobody is left to confirm it.
+            # The last of LIVE is the asked-for stop and the last of TERMINAL its confirmation.
+            status = {**status, "state": TERMINAL[-1] if status["state"] == LIVE[-1] else "failed",
+                      "detail": "the runner process is gone"}
             self.write(job, "status.json", status)
         return status
 
