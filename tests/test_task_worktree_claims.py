@@ -98,7 +98,7 @@ def test_unassigned_task_is_open_to_any_worker_and_assignment_closes_it_to_those
     assigned = board.board.submit({**board.spec, 'source_key': 'assigned-task', 'assignees': [board.worker_id]})
     open_task = board.board.submit({**board.spec, 'source_key': 'open-task'})
     second = task_scheduler.assign_next(board.reviewer, board.base, other.name)
-    assert second is not None and second['task'] == open_task['id']
+    assert second is not None and second['job'] == open_task['id']
     first = Jobs(board.parent).get(assigned['id'])
     assert first['state'] == 'queued' and [a['worker'] for a in first['assignments']] == []
     mine = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=assigned['id'])
