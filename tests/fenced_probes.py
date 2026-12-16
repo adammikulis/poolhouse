@@ -40,7 +40,7 @@ def commands_of_grandchildren_unreadable() -> bool:
 
 @cache
 def sandboxed_here() -> bool:
-    """Whether this process runs in a sandbox, which a scheduled job's process refuses to do (`schedule.who`)."""
+    """Whether this process runs in a sandbox, which a schedule's process refuses to do (`schedule.who`)."""
     from poolhouse.schedule import who
 
     return who.refused_here() == who.SANDBOXED
@@ -48,7 +48,7 @@ def sandboxed_here() -> bool:
 
 NEEDS_COMMANDS = ("a fenced test run may not read the commands of the processes its children start, which is what the watch of a shard's "
                   "processes samples; the unfenced macOS jobs run this")
-UNSANDBOXED = ("a scheduled job's process refuses to run in a sandbox (`schedule.who`) and so does this one: a fenced test run is one, and has "
+UNSANDBOXED = ("a schedule's process refuses to run in a sandbox (`schedule.who`) and so does this one: a fenced test run is one, and has "
                "no process outside it to hold a job; the unfenced macOS jobs run these")
 
 
