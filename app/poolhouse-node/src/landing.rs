@@ -195,7 +195,7 @@ fn accepts(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) ->
 /// Name a device whose entries this device counts, or stop counting them, recorded on the board.
 fn trust(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let actor = member(node, token, board)?;
-    crate::poolapi::person_only(node, token, "device_trust", "it widens which devices' tasks this device counts")?;
+    crate::poolapi::person_only(node, token, "device_trust", "it widens which devices' jobs this device counts")?;
     let fingerprint = text(p, "device");
     let on = p.get("trusted").and_then(Value::as_bool).ok_or_else(|| Error::Invalid("trusted is true or false".into()))?;
     let device = node.members.get(fingerprint).cloned();

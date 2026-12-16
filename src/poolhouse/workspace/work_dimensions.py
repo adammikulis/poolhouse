@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from poolhouse.board.taskspec import fingerprint
+from poolhouse.board.jobspec import fingerprint
 from poolhouse.reputation import economy
 
 

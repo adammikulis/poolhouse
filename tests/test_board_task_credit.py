@@ -110,11 +110,11 @@ def test_awards_follow_verified_model_family_not_device_or_worker_label(board, l
     task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     second = board.node.member('second-model', parent=board.lead)
     lease = model_lease(board.node, second, model)
-    task = board.tasks(board.lead).create({**board.spec, 'source_key': 'repo:demo/sim:issue:43'})
+    task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'repo:demo/sim:issue:43'})
     allocation = board.tasks(board.lead).assign(task['id'], second.name, lease, ['coding'])
     work = board.tasks(second)
     work.claim(task['id'], allocation['allocation_id'])
-    work.submit(task['id'], {'artifacts': {'next.json': 'b' * 64},
+    work.finish(task['id'], {'artifacts': {'next.json': 'b' * 64},
                              'checks': [{'name': 'Worker claims tests', 'passed': True}],
                              'provenance': {'model': 'forged-qwen-label', 'runtime': 'Codex'}})
     board.tasks(board.lead).review(task['id'], accepted())
@@ -135,12 +135,12 @@ def test_awards_follow_verified_model_family_not_device_or_worker_label(board, l
 @pytest.mark.redteam
 def test_designated_member_review_awards_the_reviewer_and_only_the_reviewer_records_it(board, ledger):
     member = board.node.member('review-member')
-    task = board.tasks(board.lead).create({**board.spec, 'reviewers': [member.name], 'assignees': [board.worker.name],
+    task = board.tasks(board.lead).submit({**board.spec, 'reviewers': [member.name], 'assignees': [board.worker.name],
                                            'source_key': 'independent-member'})
     allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, board.lease, ['coding'])
     work = board.tasks(board.worker)
     work.claim(task['id'], allocation['allocation_id'])
-    work.submit(task['id'], {'artifacts': {'reviewed.json': 'd' * 64},
+    work.finish(task['id'], {'artifacts': {'reviewed.json': 'd' * 64},
                              'checks': [{'name': 'Worker claims acceptance', 'passed': True}]})
     board.tasks(member).review(task['id'], accepted())
     result = task_credit.verify_on_board(session(board, member), task['id'], ledger=ledger)
@@ -154,12 +154,12 @@ def test_model_switch_binds_live_family_without_moving_historical_awards(board, 
     board.tasks(board.worker).claim(board.task['id'], board.allocation['allocation_id'])
     pending = standing(board, board.worker, ledger)['own']
     assert pending['family_id'] == 'qwen' and pending['economy']['balance'] == 0
-    board.tasks(board.worker).submit(board.task['id'], {'artifacts': {'replay.json': 'a' * 64},
+    board.tasks(board.worker).finish(board.task['id'], {'artifacts': {'replay.json': 'a' * 64},
                                                         'checks': [{'name': 'Worker claim', 'passed': True}]})
     board.tasks(board.lead).review(board.task['id'], accepted())
     award = task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     lease = model_lease(board.node, board.worker, 'gemma')
-    task = board.tasks(board.lead).create({**board.spec, 'source_key': 'model-switch'})
+    task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'model-switch'})
     allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
     board.tasks(board.worker).claim(task['id'], allocation['allocation_id'])
     result = standing(board, board.worker, ledger)

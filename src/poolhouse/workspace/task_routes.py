@@ -1,10 +1,10 @@
-"""The person's Tasks page: the board's tasks read and written through the person's session on the node."""
+"""The person's Jobs page: the board's tasks read and written through the person's session on the node."""
 
 import json
 from pathlib import Path
 
 from poolhouse.board import client, person
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.fleet.request_fields import object_body
 from poolhouse.fleet.same_page import checked
 from poolhouse.workspace import task_outcomes
@@ -19,12 +19,12 @@ def _create(tasks, body, project):
         if not isinstance(scope, dict) or scope.get('key', project['key']) != project['key']:
             raise client.Denied('denied', 'the task belongs to another project')
         spec = {key: value for key, value in spec.items() if key != 'project'}
-    made = tasks.create(spec)
+    made = tasks.submit(spec)
     return {**made, 'project': project} if project is not None else made
 
 
 def _post(session, body, project):
-    tasks = Tasks(session)
+    tasks = Jobs(session)
     action = body.get('action', 'create')
     if action == 'create' and set(body) <= {'action', 'spec'}:
         return _create(tasks, body, project)
@@ -38,7 +38,7 @@ def _post(session, body, project):
 
 
 def route(request, *, prefix="/ui/tasks", project=None, app=None) -> bool:
-    """Answer one request of the Tasks page for the board of the app's folder ``app`` (`fleet.projects.AppFolder`; the
+    """Answer one request of the Jobs page for the board of the app's folder ``app`` (`fleet.projects.AppFolder`; the
     working directory's project when none); it registers no project (`person.app_project`)."""
     if request.path != prefix:
         return False
@@ -54,7 +54,7 @@ def route(request, *, prefix="/ui/tasks", project=None, app=None) -> bool:
         session = person.app_project(app.root, app.tree, app.joinable) if app else person.session(Path.cwd())
         if request.method == 'GET':
             ident = request.asked('id', '')
-            result = Tasks(session).get(ident) if ident else Tasks(session).list()
+            result = Jobs(session).get(ident) if ident else Jobs(session).list()
         else:
             result = _post(session, object_body(request), project)
         request.send(200, result)

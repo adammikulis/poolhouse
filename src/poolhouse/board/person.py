@@ -23,7 +23,7 @@ __all__ = ["HARNESS", "UNJOINED", "Unjoined", "acting", "app_project", "native_i
 HARNESS = "poolhouse-ui"
 MODEL = "person"
 NATIVE_ID = "person"
-UNJOINED = "Join this workspace as person to use conversations and tasks."
+UNJOINED = "Join this workspace as person to use conversations and jobs."
 
 
 class Unjoined(Denied):

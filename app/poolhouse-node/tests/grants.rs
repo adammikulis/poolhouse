@@ -137,7 +137,7 @@ fn a_use_count_on_an_action_another_device_may_use_names_the_one_device() {
     let mut n = node(dir.path());
     let (a, at) = session(&mut n, "demo", "a");
     let here = n.cert.fingerprint();
-    for action in ["task_authority", "note_verify", "sync_now"] {
+    for action in ["job_authority", "note_verify", "sync_now"] {
         let anywhere = put(&mut n, &at, "g-00000000000000b9", &Spec::session(&a, action).uses(3));
         assert_eq!(code(&anywhere), "invalid", "{action} for any device with a use count");
         ok(put(&mut n, &at, &format!("g-00000000000000c{}", action.len()), &Spec::session(&a, action).uses(3).device(&here)));
@@ -175,13 +175,13 @@ fn a_person_grant_allows_exactly_its_scope() {
     assert!(!check(&mut n, &other, "link_remove", &Scope::on("feat/x")).unwrap(), "another session");
     assert!(!check(&mut n, &holder("other", &a), "link_remove", &Scope::on("feat/x")).unwrap(), "the same name on another board");
 
-    let mut here = Spec::session(&a, "task_authority");
+    let mut here = Spec::session(&a, "job_authority");
     here.device = "cd".repeat(32);
     ok(put(&mut n, &at, "g-00000000000000a2", &here));
-    assert!(!check(&mut n, &me, "task_authority", &Scope::any()).unwrap(), "a grant for another device does nothing here");
+    assert!(!check(&mut n, &me, "job_authority", &Scope::any()).unwrap(), "a grant for another device does nothing here");
     here.device = n.cert.fingerprint();
     ok(put(&mut n, &at, "g-00000000000000a3", &here));
-    assert!(check(&mut n, &me, "task_authority", &Scope::any()).unwrap(), "a grant for this device");
+    assert!(check(&mut n, &me, "job_authority", &Scope::any()).unwrap(), "a grant for this device");
 }
 
 #[test]
@@ -246,17 +246,17 @@ fn grants_name_a_session_a_class_or_a_verified_account() {
     ok(put(&mut n, &lt, "g-00000000000000c2", &Spec::to(json!({"kind": "class", "family": "claude", "main": false}), "note_verify")));
     ok(put(&mut n, &lt, "g-00000000000000c3", &Spec::to(json!({"kind": "class", "family": "qwen"}), "sync_now")));
     ok(put(&mut n, &lt, "g-00000000000000c4", &Spec::to(json!({"kind": "class", "family": "claude", "verified": true}), "link_write")));
-    ok(put(&mut n, &lt, "g-00000000000000c5", &Spec::to(json!({"kind": "account", "model": "claude-sonnet-5-5"}), "task_authority")));
+    ok(put(&mut n, &lt, "g-00000000000000c5", &Spec::to(json!({"kind": "account", "model": "claude-sonnet-5-5"}), "job_authority")));
     let (l, k) = (holder("demo", &lead), holder("demo", &kid));
     assert!(check(&mut n, &l, "link_remove", &Scope::any()).unwrap(), "a class names its main sessions");
     assert!(!check(&mut n, &k, "link_remove", &Scope::any()).unwrap(), "and not their subagents");
     assert!(check(&mut n, &k, "note_verify", &Scope::any()).unwrap(), "unless it says so");
     assert!(!check(&mut n, &l, "sync_now", &Scope::any()).unwrap(), "another family");
     assert!(!check(&mut n, &l, "link_write", &Scope::any()).unwrap(), "a claimed model is not a verified one");
-    assert!(!check(&mut n, &l, "task_authority", &Scope::any()).unwrap(), "an account is named by a verified model");
+    assert!(!check(&mut n, &l, "job_authority", &Scope::any()).unwrap(), "an account is named by a verified model");
     n.host("demo").unwrap().names.verify_model(&lead, "claude-sonnet-5-5").unwrap();
     assert!(check(&mut n, &l, "link_write", &Scope::any()).unwrap(), "once the node verified it");
-    assert!(check(&mut n, &l, "task_authority", &Scope::any()).unwrap());
+    assert!(check(&mut n, &l, "job_authority", &Scope::any()).unwrap());
     assert!(check(&mut n, &holder("demo", &outsider), "link_remove", &Scope::any()).unwrap(), "any main session of the family is named, whoever started it");
     let made = ok(req(&mut n, "register", "demo", "", json!({"model": "qwen3", "harness": "pi", "session": "q"})));
     assert!(!check(&mut n, &holder("demo", made["name"].as_str().unwrap()), "link_remove", &Scope::any()).unwrap(), "a session of another family is not");

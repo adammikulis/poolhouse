@@ -29,9 +29,9 @@ def source_key(spec: backlog.Spec) -> str:
 
 
 def post(session: Session, release: dict[str, Any], root: Path, spec: backlog.Spec) -> dict[str, str]:
-    """Post ``spec`` to the board of ``session`` and say whose it is: ``task`` (the board's id for it), ``requester`` (the lead that released the
+    """Post ``spec`` to the board of ``session`` and say whose it is: ``job`` (the board's id for it), ``requester`` (the lead that released the
     runner) and ``claimant`` (the session that works it)."""
-    made = public.Board(session).add_task(
+    made = public.Board(session).submit_job(
         spec.title[:TITLE], [f"`{spec.check}` passes on the work, and the work stays within {', '.join(spec.write)}"[:CRITERION]],
         description=f"{backlog.FOLDER}/{spec.id}.toml in {root.name}: {spec.row}"[:DESCRIPTION], source_key=source_key(spec))
-    return {"task": made.ref, "requester": str(release.get("lead") or ""), "claimant": str(session.named)}
+    return {"job": made.ref, "requester": str(release.get("lead") or ""), "claimant": str(session.named)}

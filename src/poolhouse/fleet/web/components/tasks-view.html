@@ -89,7 +89,7 @@ class TasksView extends HTMLElement{
    if(!this.project.value){this.rows=[];this.overview=null;this.paint();this.note.replaceChildren(E('span',{},'Choose a project workspace. '),W.button('Open Projects',()=>M.go('projects')));return;}
    selected=this.project.value;this.note.textContent='Updating task overview…';
    const data=await W.api(this.endpoint());if(selected!==this.project.value)return;
-   this.rows=data.tasks||[];this.metrics=data.metrics||{};this.overview=data.overview;this.loadError='';this.paint();
+   this.rows=data.jobs||[];this.metrics=data.metrics||{};this.overview=data.overview;this.loadError='';this.paint();
    this.note.textContent=`Updated ${new Date(this.overview.as_of*1000).toLocaleTimeString()}`;
   }catch(error){if(selected!==this.project.value)return;this.rows=[];this.overview=null;this.loadError=error.message||String(error);this.paint();this.note.replaceChildren(E('span',{},`Task data unavailable: ${this.loadError} Use Refresh to try again, or check the project workspace. `),W.button('Open Projects',()=>M.go('projects')));if(error.personSetupRequired===true){const button=E('button',{type:'button',onclick:()=>this.joinProject(selected,button)},'Join workspace as person');this.note.append(button);}}
   finally{this.loading=false;if(this.reloadAfterLoad){this.reloadAfterLoad=false;this.load();}}
@@ -107,7 +107,7 @@ class TasksView extends HTMLElement{
   this.querySelector('.task-total').textContent=value?`${value.done} completed of ${value.total} tasks${value.awaiting_integration?` · ${value.awaiting_integration} awaiting integration`:''}`:this.loadError?'Task data unavailable':'Choose a project workspace';
   this.querySelector('.task-eta-value').textContent=value?.eta_seconds!=null?this.duration(value.eta_seconds):'Unknown';
   this.querySelector('.task-eta-reason').textContent=value?.eta_reason||(this.loadError?'Task data could not be loaded. Refresh to try again.':'Waiting for project task data.');
-  const workers=this.querySelector('.task-worker-list');workers.replaceChildren(...(value?.workers||[]).map(worker=>E('button',{type:'button',onclick:()=>{this.selected=worker.task;this.paint();}},E('strong',{},worker.id),E('small',{},`${worker.device_id||'Device not recorded'} · ${worker.active?'Active lease':'Heartbeat expired'}${worker.heartbeat_age_seconds!=null?' · '+this.duration(worker.heartbeat_age_seconds)+' since heartbeat':''}`),E('small',{},worker.title))));
+  const workers=this.querySelector('.task-worker-list');workers.replaceChildren(...(value?.workers||[]).map(worker=>E('button',{type:'button',onclick:()=>{this.selected=worker.job;this.paint();}},E('strong',{},worker.id),E('small',{},`${worker.device_id||'Device not recorded'} · ${worker.active?'Active lease':'Heartbeat expired'}${worker.heartbeat_age_seconds!=null?' · '+this.duration(worker.heartbeat_age_seconds)+' since heartbeat':''}`),E('small',{},worker.title))));
   if(!workers.children.length)workers.append(E('p',{class:'hint'},value?'No tasks currently assigned to a working agent.':this.loadError?'Worker assignments unavailable.':'Choose a project to inspect worker assignments.'));
   this.querySelector('.task-composer').hidden=!value;
  }

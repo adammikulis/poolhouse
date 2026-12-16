@@ -26,7 +26,7 @@ OPTIONS = [
     flag("--uses", type=int, default=0, help="how often each may be used (default: as often as it is needed)"),
     flag("--review", action="store_true", help="each use needs an independent review behind it"),
     flag("--note", default="", help="your own words for the request, up to 160 plain characters (shown as yours, checked by nobody)"),
-    flag("--task", default="", metavar="REF", help="the task on the board the request came from"),
+    flag("--job", default="", metavar="REF", help="the job on the board the request came from"),
     flag("--expect-policy", default="", choices=("", "open", "secure"), help="what you believe the pool's join policy is; the node refuses the request if it is not"),
 ]
 
@@ -43,7 +43,7 @@ def _shown(a: Approval) -> dict[str, Any]:
 
 def command(args: argparse.Namespace) -> int:
     """The `approval request` command."""
-    made = autoapprove.request(board_cli.connect(args), _asks(args), note=args.note, task=args.task, expect_policy=args.expect_policy)
+    made = autoapprove.request(board_cli.connect(args), _asks(args), note=args.note, job=args.job, expect_policy=args.expect_policy)
     if args.json:
         say(json.dumps(_shown(made)))
     else:

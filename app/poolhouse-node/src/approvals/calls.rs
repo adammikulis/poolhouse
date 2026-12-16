@@ -20,7 +20,7 @@ const LIST_FRESH_MS: u64 = 30_000;
 
 pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
-        "approval_request" => &["asks", "note", "task", "ttl_s", "expect_policy"],
+        "approval_request" => &["asks", "note", "job", "ttl_s", "expect_policy"],
         "approval_status" | "approval_cancel" => &["id"],
         "approvals" => &["state"],
         "approval_pending" => &["key", "sig", "at_ms"],

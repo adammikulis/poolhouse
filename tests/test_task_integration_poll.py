@@ -104,12 +104,12 @@ def test_chat_assignment_review_finishes_without_git_scope(board):
     complete(board)
     localagent.save(board.base, replace(localagent.load(board.base, 'native-worker'), profile='chat'))
     spec = dict(board.spec, title='Answer a question', source_key='chat:question', capabilities=['chat'])
-    task = board.board.create(spec)
+    task = board.board.submit(spec)
     allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id)
-    assert allocation['task'] == task['id']
+    assert allocation['job'] == task['id']
     assert allocation['worker'] == board.worker_id
     board.work.claim(task['id'], allocation['allocation_id'])
-    board.work.submit(task['id'], {
+    board.work.finish(task['id'], {
         'artifacts': {'answer.txt': 'a' * 64},
         'checks': [{'name': 'Answer reviewed', 'passed': True}],
         'summary': 'Question answered',

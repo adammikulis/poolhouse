@@ -1,4 +1,4 @@
-//! Whose board entries this device counts. An entry of the `task` or `grant` kind counts only when this device
+//! Whose board entries this device counts. An entry of the `job` or `grant` kind counts only when this device
 //! wrote it, or when a device that joined the pool is on this list and still an active member. The list is a
 //! decision of this device alone (never replicated, empty by default) and is set through `device_trust`.
 

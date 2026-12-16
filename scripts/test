@@ -90,7 +90,7 @@ from poolhouse.devbranch import development_branch
 from poolhouse.lock import pid_alive
 from poolhouse.platform import process_group_kwargs, quit_signals
 from poolhouse.activity.gate import Run, read_counts, record_run
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.workspace import testboard, testruns
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -604,7 +604,7 @@ def subscribe(args: argparse.Namespace) -> int:
         raise testkind.Refused("subscribe needs a workspace agent: run it as the identity the harness assigned")
     if not args.task:
         raise testkind.Refused("subscribe needs --task ID: a job is followed with `scripts/test wait` or `result`")
-    print(Tasks(session).subscribe(args.task))
+    print(Jobs(session).subscribe(args.task))
     return 0
 
 
@@ -677,7 +677,7 @@ def set_session(session, task: str) -> None:
         os.environ.pop("DEV_TEST_AGENT", None)
         return
     REUSE["agent"] = testboard.identity(session)
-    REUSE["events"] = testboard.BoardEvents(session, (lambda: Tasks(session).watchers(task)) if task else None)
+    REUSE["events"] = testboard.BoardEvents(session, (lambda: Jobs(session).watchers(task)) if task else None)
     os.environ["DEV_TEST_AGENT"] = json.dumps({**REUSE["agent"], "job": os.environ.get("DEV_TEST_JOB", "")})
 
 

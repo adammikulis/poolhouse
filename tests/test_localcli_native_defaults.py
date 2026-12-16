@@ -135,7 +135,7 @@ def test_native_caller_cannot_create_a_new_worker_without_an_existing_task(nativ
 
 
 def test_native_child_cannot_stop_its_parent_without_existing_task_authority(native, monkeypatch, tmp_path):
-    from poolhouse.board.tasks import Tasks
+    from poolhouse.board.jobs import Jobs
     from poolhouse.errors import Denied
     from poolhouse.workspace import localagent
 
@@ -143,7 +143,7 @@ def test_native_child_cannot_stop_its_parent_without_existing_task_authority(nat
     child = node.member('native-cli-child', harness='codex', parent=parent)
     runner = localagent.Agent('parent-worker', 'unused-model', identity=parent.name, board=node.board, project=str(localcli.Path.cwd()))
     localagent.save(tmp_path, runner)
-    task = Tasks(node.session(parent)).create({'title': 'Existing task', 'description': 'Check task ownership',
+    task = Jobs(node.session(parent)).submit({'title': 'Existing task', 'description': 'Check task ownership',
                                                'acceptance': ['Ownership preserved'], 'assignees': [parent.name]})
     monkeypatch.setenv('CODEX_THREAD_ID', child.session)
     monkeypatch.setattr(localcli.ls, 'stop', lambda *_a, **_k: pytest.fail('stopped parent'))

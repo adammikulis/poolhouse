@@ -11,8 +11,8 @@ from typing import Any
 from uuid import uuid4
 
 from poolhouse.board.client import Conflict, NodeError
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import held
@@ -43,7 +43,7 @@ def _parent(s: Session, name: str) -> str:
 
 def reviewed(s: Session, task_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """The task and its recorded checkout, when its proposal was accepted by an independent review that names it exactly."""
-    task = Tasks(s).get(task_id)
+    task = Jobs(s).get(task_id)
     proposal, review = task.get('proposal'), task.get('review')
     if task['state'] not in ('accepted', 'completed') or not proposal or not review \
             or not review['accepted'] or review['outcome'] != 'accepted':
@@ -116,7 +116,7 @@ def _event(s: Session, base: Path, integration: dict[str, Any], state: str, **de
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     write_json(path, result)
     path.chmod(0o600)
-    tasks = Tasks(s)
+    tasks = Jobs(s)
     tasks.record(integration['task'], 'integration', integration['id'], public(result, base))
     tasks.record(integration['task'], 'event', 'integration-event:' + uuid4().hex,
                  {'integration': integration['id'], **public({'state': state, **details, 'at': result['at']}, base)})
@@ -286,8 +286,8 @@ class DevelopmentIntegration:
             repo.remove_merged(self.primary, path, branch, tip, lock_reason=self.record['id'])
             if commit:
                 worktree_lifecycle.record_cleanup(self.base, path, (commit, tip), self.primary, self.development)
-        Tasks(self.s).scope(self.task['id'], {**self.worktree, 'state': 'cleaned', 'landed_commit': tip})
-        Tasks(self.s).complete(self.task['id'], tip)
+        Jobs(self.s).scope(self.task['id'], {**self.worktree, 'state': 'cleaned', 'landed_commit': tip})
+        Jobs(self.s).complete(self.task['id'], tip)
         for kind, key in (('worktree', str(self.source)), ('branch', self.worktree['branch']),
                           ('worktree', str(self.candidate)), ('branch', self.branch),
                           ('branch', self.development)):

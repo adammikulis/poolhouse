@@ -1,4 +1,4 @@
-"""Bounded task specifications, proposals and independent review decisions, and the node's shape of them."""
+"""Bounded job specifications, proposals and independent review decisions, and the node's shape of them."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 from poolhouse.reputation.economy import assessment
 
 DIGEST = re.compile(r'^[0-9a-f]{64}$')
-TASK_ID = re.compile(r'^(task:[0-9a-f]{32}|task-[0-9]+|[a-z0-9][a-z0-9._-]*:[0-9a-f]{32}:[0-9]+)$')
+JOB_ID = re.compile(r'^(job:[0-9a-f]{32}|job-[0-9]+|[a-z0-9][a-z0-9._-]*:[0-9a-f]{32}:[0-9]+)$')
 SPEC_FIELDS = frozenset({'title', 'description', 'acceptance', 'deps', 'capabilities', 'limits', 'source_key', 'assignees', 'reviewers', 'project'})
 BOARD_FIELDS = SPEC_FIELDS - {'project'}
 TIMES = frozenset({'at', 'created_at', 'started_at', 'blocked_at', 'heartbeat_at', 'deadline', 'reviewed_at', 'updated_at', 'as_of'})
@@ -36,9 +36,9 @@ def words(value: Any, name: str, maximum: int = 32) -> list[str]:
     return result
 
 
-def task_spec(value: Any) -> dict[str, Any]:
+def job_spec(value: Any) -> dict[str, Any]:
     if type(value) is not dict or set(value) - SPEC_FIELDS:
-        raise ValueError('task specification has unsupported fields')
+        raise ValueError('job specification has unsupported fields')
     project = value.get('project', {})
     if type(project) is not dict or len(project) > 8:
         raise ValueError('project must be bounded permission metadata')
@@ -48,11 +48,11 @@ def task_spec(value: Any) -> dict[str, Any]:
     if not acceptance:
         raise ValueError('at least one acceptance criterion is required')
     deps = words(value.get('deps', []), 'deps')
-    if any(not TASK_ID.fullmatch(dep) for dep in deps):
-        raise ValueError('dependencies must be task IDs')
+    if any(not JOB_ID.fullmatch(dep) for dep in deps):
+        raise ValueError('dependencies must be job IDs')
     limits = value.get('limits', {})
     if type(limits) is not dict or set(limits) - {'model', 'max_wall_s', 'max_retries'}:
-        raise ValueError('unsupported task limits')
+        raise ValueError('unsupported job limits')
     wall = limits.get('max_wall_s')
     if wall is not None and (type(wall) not in (int, float) or not math.isfinite(wall) or wall <= 0):
         raise ValueError('max_wall_s must be None or a positive finite number')
@@ -154,7 +154,7 @@ def wire_usage(value: dict[str, Any]) -> dict[str, Any]:
 def wire_spec(spec: dict[str, Any]) -> dict[str, Any]:
     """A validated specification as the node takes it: an unset wall limit left out, a set one in whole seconds."""
     if spec['project']:
-        raise ValueError('a task belongs to the board it is made on; it names no project')
+        raise ValueError('a job belongs to the board it is made on; it names no project')
     limits = {k: v for k, v in spec['limits'].items() if v is not None}
     if 'max_wall_s' in limits:
         limits['max_wall_s'] = math.ceil(limits['max_wall_s'])

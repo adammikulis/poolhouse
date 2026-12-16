@@ -28,7 +28,7 @@ PAGE = 1000
 CHUNK = 256 * 1024
 TOKEN_ENV = "POOLHOUSE_WORKSPACE_TOKEN"  # noqa: S105 - the name of a variable, not a credential
 UNKNOWN_TOKEN = "the token is not known"  # noqa: S105 - the start of the node's sentence for a token it does not hold (`UNKNOWN_TOKEN` in node.rs)
-VERDICTS = frozenset({"land_review", "task_review"})
+VERDICTS = frozenset({"land_review", "job_review"})
 """The node methods that record a review verdict under the session's name."""
 UNNAMED_HELPER = ("this is a helper's command in a shell that was not told it is the helper's, so the verdict would be recorded as the "
                   "session that started it, which could then accept its own work. Restart, resume or clear the session (compacting is "

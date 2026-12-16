@@ -31,7 +31,7 @@ def test_task_review_draft_survives_refresh_and_duplicate_submit(journey_page):
     overview = {"as_of": 100, "total": 1, "remaining": 1, "queued": 0, "running": 0, "blocked": 0, "review": 1,
                 "awaiting_integration": 0, "done": 0, "failed": 0, "workers": [], "eta_seconds": None, "eta_reason": ""}
     page.route("**/ui/projects", lambda route: route.fulfill(json={"workspaces": [{"id": project_id, "name": "Demo workspace", "is_self": True}]}))
-    page.route(f"**/ui/projects/{project_id}/tasks", lambda route: route.fulfill(json={"tasks": [task], "overview": overview, "metrics": {}}))
+    page.route(f"**/ui/projects/{project_id}/tasks", lambda route: route.fulfill(json={"jobs": [task], "overview": overview, "metrics": {}}))
     page.goto(f"http://127.0.0.1:{served.port}/ui/#tasks")
     page.get_by_role("button", name="Build an evaluator").click()
     page.get_by_text("Independently review this proposal", exact=True).click()

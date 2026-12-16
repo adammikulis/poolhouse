@@ -44,7 +44,7 @@ def test_board_locator_cannot_bypass_execution_project_guards(known, monkeypatch
     import harness_claims_kit as harness_claims
 
     from poolhouse import harnessid
-    from poolhouse.board.tasks import Tasks
+    from poolhouse.board.jobs import Jobs
     from poolhouse.errors import Denied
     from poolhouse.workspace import harness_session, localagent, task_authority
 
@@ -61,7 +61,7 @@ def test_board_locator_cannot_bypass_execution_project_guards(known, monkeypatch
         base = tmp_path / 'metadata'
         localagent.save(base, localagent.Agent('source-worker', 'unused-model', identity=worker.name,
                                                board=node.board, project=str(path)))
-        task = Tasks(s).create({'title': 'Check source', 'description': 'Preserve project ownership',
+        task = Jobs(s).submit({'title': 'Check source', 'description': 'Preserve project ownership',
                                'acceptance': ['Correct project'], 'assignees': [worker.name]})
         call = partial(task_authority.authorize, s, base, worker.name, task['id'])
     elif guard == 'invite':

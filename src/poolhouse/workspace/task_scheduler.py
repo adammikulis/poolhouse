@@ -10,8 +10,8 @@ from typing import Any
 
 from poolhouse import activity
 from poolhouse.board.client import NodeError
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
 from poolhouse.serve import broker_wire
 from poolhouse.serve.process import pid_exists, started_at
@@ -61,9 +61,9 @@ def assign_next(s: Session, base: Path, worker: str, *, task: str = '') -> dict[
     if slot is None:
         return None
     model = next(r['model'] for r in slot['resources'] if r['type'] == 'model_slot')
-    tasks = Tasks(s)
+    tasks = Jobs(s)
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
-    for row in _ready(tasks.list()['tasks'], runner, parent, model, task):
+    for row in _ready(tasks.list()['jobs'], runner, parent, model, task):
         try:
             _, spec = task_authority.authorize(s, base, worker, row['id'], parent_may=True)
             scope = task_worktrees.plan(s.name, runner, spec) if runner.profile == 'coding' else None
@@ -85,8 +85,8 @@ def integrate_completed(s: Session, base: Path, worker: str) -> list[dict[str, A
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
     if parent != s.name:
         raise Denied('integration polling requires the registered worker parent')
-    tasks, results = Tasks(s), []
-    for summary in tasks.list()['tasks']:
+    tasks, results = Jobs(s), []
+    for summary in tasks.list()['jobs']:
         if summary['state'] != 'accepted' or summary.get('worker') != runner.identity:
             continue
         task = tasks.get(summary['id'])

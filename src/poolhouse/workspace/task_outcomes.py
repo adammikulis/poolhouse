@@ -1,7 +1,7 @@
 """Independent task reviews and idempotent outcome credit recording."""
 
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Denied
 from poolhouse.memory import vault
 from poolhouse.workspace import task_credit
@@ -22,7 +22,7 @@ def _recorded(verify):
 
 def session_review(s: Session, ident, decision):
     """Review a task of the session's board and record its credit."""
-    result = Tasks(s).review(ident, decision)
+    result = Jobs(s).review(ident, decision)
     return {**result, 'credit': session_credit(s, ident)}
 
 

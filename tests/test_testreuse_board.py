@@ -19,7 +19,7 @@ sys.path.insert(0, str(SCRIPTS))
 import testreuse_store as storage  # noqa: E402
 
 from poolhouse.activity import reuse  # noqa: E402
-from poolhouse.board.tasks import Tasks  # noqa: E402
+from poolhouse.board.jobs import Jobs  # noqa: E402
 from poolhouse.workspace import slots, testboard, testruns  # noqa: E402
 
 FILE = "tests/test_a.py"
@@ -59,10 +59,10 @@ def test_a_run_of_many_files_writes_no_board_row(team):
 
 
 def test_a_job_ending_tells_a_task_watcher_once_and_not_its_own_submitter(team):
-    lead = Tasks(team.session(team.lead))
-    task = lead.create({"title": "Inspect", "description": "Look.", "acceptance": ["ok"],
+    lead = Jobs(team.session(team.lead))
+    task = lead.submit({"title": "Inspect", "description": "Look.", "acceptance": ["ok"],
                         "source_key": "repo:demo/sim:issue:7"})
-    Tasks(team.sessions["bob"]).subscribe(task["id"])
+    Jobs(team.sessions["bob"]).subscribe(task["id"])
     for name in ("alice", "bob"):
         inbox(team.sessions[name])
     events = testboard.BoardEvents(team.sessions["alice"], lambda: lead.watchers(task["id"]))

@@ -21,7 +21,7 @@ fn asked(asks: Value) -> (Rig, kit::phone::FakePhone, String, String, Value) {
     let mut phone = kit::phone::FakePhone::new("Pixel");
     rig.add(&mut phone, None);
     let (name, token) = rig.session("demo", "agent-1");
-    let made = ok(rig.ask("demo", &token, asks, json!({"note": "clearing out the notes", "task": ""})));
+    let made = ok(rig.ask("demo", &token, asks, json!({"note": "clearing out the notes", "job": ""})));
     (rig, phone, name, token, made)
 }
 

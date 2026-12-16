@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
 from poolhouse.errors import Error
 from poolhouse.workspace import task_worktrees, testruns, worktree_lifecycle
 
@@ -24,7 +24,7 @@ class Settings:
 
 def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Callable, **options: Any) -> dict[str, Any]:
     """Claim one queued task, check out its worktree and persist its proposal or actionable blockage."""
-    settings, tasks = Settings(**options), Tasks(s)
+    settings, tasks = Settings(**options), Jobs(s)
     task = tasks.get(task_id)
     if task['state'] != 'queued':
         raise ValueError('only a queued task may start')

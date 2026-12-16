@@ -14,7 +14,7 @@ from test_fleet_ui import Serving
 
 from poolhouse.board import person, place
 from poolhouse.board.client import Client
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.fleet import extension_routes, project_client
 from poolhouse.fleet.projects import ProjectRegistry, identity
 from poolhouse.workspace import fleet_routes, task_routes
@@ -84,7 +84,7 @@ def test_joining_registers_the_chosen_project_and_its_pages_answer(app):
     status, made = app.ask(ident, method='POST', body={'spec': {'title': 'First', 'acceptance': ['Done']}})
     assert status == 200, made
     session = person.session(root, app.node.client)
-    assert [task['id'] for task in Tasks(session).list()['tasks']] == [made['id']]
+    assert [task['id'] for task in Jobs(session).list()['jobs']] == [made['id']]
 
 
 def test_a_removed_project_stays_removed_until_its_person_joins_again(app):
@@ -332,7 +332,7 @@ def test_a_folder_inside_a_joined_project_neither_shows_nor_writes_its_board(app
         assert status == 403 and said in body['error'] and 'person_setup_required' not in body, body
         assert 'tasks' not in body
     assert app.held() == before
-    assert [task['title'] for task in app.ask(outer_ident)[1]['tasks']] == ['Outer secret']
+    assert [task['title'] for task in app.ask(outer_ident)[1]['jobs']] == ['Outer secret']
 
 
 def test_a_folder_around_a_joined_project_is_refused_in_plain_words(app):

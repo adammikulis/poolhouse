@@ -16,7 +16,7 @@ pub const MAX_ROW_BYTES: usize = 128 * 1024;
 pub const MAX_SEQ: u64 = 1 << 48;
 const MAX_DEPTH: usize = 16;
 
-/// What an entry is. Only message, note, verify, identity, lease, audit, landing, room, task and grant are folded so far; the others
+/// What an entry is. Only message, note, verify, identity, lease, audit, landing, room, job and grant are folded so far; the others
 /// are part of the schema so a log written later still parses.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -25,7 +25,7 @@ pub enum Kind {
     Note,
     /// The result of running a note's command: its exit code and the hash of its output.
     Verify,
-    Task,
+    Job,
     /// A review of a landing commit.
     Landing,
     Identity,

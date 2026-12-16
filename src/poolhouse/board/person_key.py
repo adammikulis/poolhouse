@@ -30,7 +30,7 @@ LASTS_MS = 120_000
 AGENT_REFUSED = {
     "member_remove": "it ends another device's place in the pool",
     "admin_manage": "it changes who governs the pool",
-    "device_trust": "it widens which devices' tasks and grants this device counts",
+    "device_trust": "it widens which devices' jobs and grants this device counts",
     "board_share": "it changes which devices get this computer's boards",
     "quarantine_release": "what failed a scan is deleted and fetched again, never released",
 }

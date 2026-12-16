@@ -52,7 +52,7 @@ fn a_removal_whose_hold_ran_out_unticked_is_seen_by_the_local_api() {
 #[test]
 fn a_removal_whose_hold_ran_out_unticked_is_seen_by_the_phone_endpoint() {
     let (pool, second, _gid) = removal_pending();
-    let id = pool.request("task_authority", "*");
+    let id = pool.request("job_authority", "*");
     let seen = pool.rig.get(&pool.phone, &id);
     pool.advance(8 * 24 * HOURS);
     let refused = pool.rig.phone("POST", "decide", "", second.decision(&seen, "approve")).1;

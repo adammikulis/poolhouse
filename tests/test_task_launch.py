@@ -8,7 +8,7 @@ import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401
 from taskboard_kit import board
 
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
 from poolhouse.workspace import (
@@ -31,7 +31,7 @@ def audit(board):
     runner = la.Agent('audit-worker', 'qwen', identity=member.name, board=board.node.board, role='read-only',
                       project=str(board.source), ctx=131072, max_effort='low', harness='claude', max_output_tokens=12345)
     la.save(board.base, runner)
-    task = board.board.create({**board.spec, 'source_key': 'audit-request', 'assignees': [member.name]})
+    task = board.board.submit({**board.spec, 'source_key': 'audit-request', 'assignees': [member.name]})
     return board, runner, task
 
 
@@ -62,10 +62,10 @@ def test_exact_task_authority_denies_foreign_or_changed_assignment(audit, cause,
     if cause == 'caller':
         caller = kit.reviewer
     elif cause == 'assignee':
-        ident = kit.board.create({**kit.spec, 'source_key': 'other-task'})['id']
+        ident = kit.board.submit({**kit.spec, 'source_key': 'other-task'})['id']
     elif cause == 'orders':
         caller = kit.reviewer
-        ident = Tasks(caller).create({**kit.spec, 'source_key': 'stranger-task', 'assignees': [runner.identity]})['id']
+        ident = Jobs(caller).submit({**kit.spec, 'source_key': 'stranger-task', 'assignees': [runner.identity]})['id']
     elif cause == 'source':
         la.save(kit.base, replace(runner, project=str(kit.base.parent)))
     elif cause == 'board':
@@ -84,13 +84,13 @@ def test_exact_task_authority_denies_foreign_or_changed_assignment(audit, cause,
 def test_the_parent_of_a_worker_manages_it_only_through_a_task_it_created_that_names_the_worker(board):
     assert board.allocation is not None, 'a parent still allocates the next queued task to its own worker'
     worker = board.runner.name
-    unassigned = board.board.create({**board.spec, 'source_key': 'unassigned-request'})
+    unassigned = board.board.submit({**board.spec, 'source_key': 'unassigned-request'})
     with pytest.raises(Denied, match='creator of a task that names the worker'):
         task_authority.authorize(board.parent, board.base, worker, unassigned['id'])
-    elsewhere = Tasks(board.reviewer).create({**board.spec, 'source_key': 'stranger-names-it', 'assignees': [board.worker_id]})
+    elsewhere = Jobs(board.reviewer).submit({**board.spec, 'source_key': 'stranger-names-it', 'assignees': [board.worker_id]})
     with pytest.raises(Denied, match='creator of a task that names the worker'):
         task_authority.authorize(board.parent, board.base, worker, elsewhere['id'])
-    named = board.board.create({**board.spec, 'source_key': 'named-request', 'assignees': [board.worker_id]})
+    named = board.board.submit({**board.spec, 'source_key': 'named-request', 'assignees': [board.worker_id]})
     runner, spec = task_authority.authorize(board.parent, board.base, worker, named['id'])
     assert runner.name == worker and spec['id'] == named['id']
 

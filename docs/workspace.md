@@ -34,7 +34,7 @@ A person runs nothing to connect a coding agent: nobody mints, copies or pastes 
    `project remove PROJECT` (the project's id, or a folder of it, one that no longer exists too) forgets one at once, for the
    same callers. An agent job, a local agent of a board and what the process table shows below either do neither
    (docs/design-isolated-launcher.md, 8.3, which names what that check does not see). A project the person chose or shared in the
-   app is registered when they press **Join workspace as person** on its Tasks or Board page, and by nothing else there: reading
+   app is registered when they press **Join workspace as person** on its Jobs or Board page, and by nothing else there: reading
    a page registers nothing. The folder must still be the one recorded (no link), the top of its own git worktree with the git
    identity it had when chosen, in storage only the account writes. A folder the app only found is shared first, in Projects.
    The app joins a repository with its own `.git` directory and a linked worktree of one whose record names the folder
@@ -131,7 +131,7 @@ places of a project ([docs/node.md](node.md), "Standing grants", has the registr
 | `grants [--status S] [--mine]`, `grant-log [--limit N]` | any session: who holds which grant, its state, what it covers, when it ends and how often it was used; every issue, revocation and use |
 | `grant ACTION --to NAME [--with-subagents] --scope RESOURCE --until 30d [--uses N]` | a person at a terminal: allows an action to one session (`--class FAMILY` and `--account MODEL` need the options their refusal names) |
 | `revoke-grant ID` | a person at a terminal: ends a grant at once |
-| `grants-setup [--session NAME]` | a person at a terminal, once: approves the grants the lead sessions of this board need (`task_authority` and `note_verify` for their subagents), 30 days each; enrols the person's key if the node holds none |
+| `grants-setup [--session NAME]` | a person at a terminal, once: approves the grants the lead sessions of this board need (`job_authority` and `note_verify` for their subagents), 30 days each; enrols the person's key if the node holds none |
 | `person-proof`, `person-enroll --proof TEXT`, `person-unenroll --key FINGERPRINT` | a person at a terminal: carry a key to another device, put it on a node, take one off |
 | `rebind HARNESS SESSION` | optional, any terminal: takes a main session over now, to the terminal the command runs in (nothing is signed or tapped) |
 
@@ -601,12 +601,12 @@ areas. `install` claims identify an absolute environment or target directory. Th
 
 ## Structured tasks
 
-The main **Tasks** view organizes project claims, resource leases, checkpoints, submitted artifacts, independent
-outcomes and credit recording. See [Tasks and independent outcomes](tasks.md) for the person workflow, service
+The main **Jobs** view organizes project claims, resource leases, checkpoints, submitted artifacts, independent
+outcomes and credit recording. See [Jobs and independent outcomes](tasks.md) for the person workflow, service
 contract, recovery and supported limits. Task outcomes are verified separately from room discussion and worker
 progress reports.
 
-Follow a project task or GitHub issue with `poolhouse-workspace task-subscribe TASK_ID` or
+Follow a project task or GitHub issue with `poolhouse-workspace task-subscribe JOB_ID` or
 `poolhouse-workspace issue-subscribe OWNER/REPO#NUMBER`. Use the matching `task-unsubscribe` or `issue-unsubscribe`
 command to stop updates. Issue-driven workers subscribe to each task before receiving its assignment notice.
 Followers hear each state change as a direct `status` message from whoever changed it. Messages can arrive late; the
@@ -650,7 +650,7 @@ History shows one family credit balance and its contributing device IDs.
 
 ### Task limits
 
-Agent output tokens, turns, tool calls, model calls and wall time default to **None**. Tasks with no limits could run
+Agent output tokens, turns, tool calls, model calls and wall time default to **None**. Jobs with no limits could run
 indefinitely until you cancel or stop them. The Agents panel shows effective limits and provides optional limits under
 Advanced settings.
 

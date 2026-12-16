@@ -7,9 +7,9 @@ from typing import Any
 
 from poolhouse import worktreerules
 from poolhouse.board import place
+from poolhouse.board.jobs import Jobs
+from poolhouse.board.jobspec import JOB_ID
 from poolhouse.board.session import Session
-from poolhouse.board.tasks import Tasks
-from poolhouse.board.taskspec import TASK_ID
 from poolhouse.errors import Denied
 from poolhouse.workspace import localagent as la
 
@@ -30,12 +30,12 @@ def runner_of(base: Path, s: Session, worker: str) -> la.Agent:
 def authorize(s: Session, base: Path, worker: str, task: str, *, parent_may: bool = False) -> tuple[la.Agent, dict[str, Any]]:
     """The saved worker and the task, after checking the caller's live task authority: the caller created a task that names
     the worker; with ``parent_may``, the worker's registered parent is enough (a parent allocating a queued task to its worker)."""
-    if type(task) is not str or not TASK_ID.fullmatch(task):
+    if type(task) is not str or not JOB_ID.fullmatch(task):
         raise ValueError("a task ID is required")
     runner = runner_of(base, s, worker)
     if runner.identity == s.name:
         raise Denied("task management requires separate sessions: a worker does not manage itself")
-    spec = Tasks(s).get(task)
+    spec = Jobs(s).get(task)
     known = {a.name: a for a in s.agents()}
     parent = known[runner.identity].parent if runner.identity in known else ""
     named = runner.identity in spec.get("assignees", [])

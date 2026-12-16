@@ -137,7 +137,7 @@ def test_the_grant_command_issues_what_it_says_and_nothing_else(team):
                  ["grant", "push_main", "--to", kid.name, "--until", "1h"], ["grant", "device_trust", "--to", kid.name, "--until", "400d"]):
         code, out, err = run(team, *argv, "--json", who=lead)
         assert code in (2, 3), (argv, out, err)
-    code, out, err = run(team, "grant", "task_authority", "--to", kid.name, "--uses", "2", "--device", "any", "--until", "1h", "--json", who=lead)
+    code, out, err = run(team, "grant", "job_authority", "--to", kid.name, "--uses", "2", "--device", "any", "--until", "1h", "--json", who=lead)
     assert code in (2, 3) and "names the one device" in out + err, "a use count on an action another device may use names a device: " + out + err
     assert "device_trust" not in {g.action for g in board_grants.listing(team.session(lead)).grants}
 

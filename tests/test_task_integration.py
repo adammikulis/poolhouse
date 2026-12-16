@@ -13,7 +13,7 @@ from github_support import REPO, serve
 from node_kit import node_binary, workspace_node  # noqa: F401
 from taskboard_kit import accepted, board as _board_fixture
 
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
     integration_git as repo,
@@ -51,7 +51,7 @@ def integrate(kit, *, publish=False, who=None):
 
 
 def detail(kit, who=None):
-    return Tasks(who or kit.parent).get(kit.task['id'])
+    return Jobs(who or kit.parent).get(kit.task['id'])
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def project(board, tmp_path, monkeypatch, request):
     board.node.client.call('source_add', '', board.project_owner.token, id=board.node.board, kind='git', path=str(primary))
     localagent.save(board.base, replace(localagent.load(board.base, 'native-worker'), project=str(template)))
     creator = board.person if param == 'human_creator' else board.parent
-    board.task = Tasks(creator).create({**board.spec, 'source_key': 'native-integration'})
+    board.task = Jobs(creator).submit({**board.spec, 'source_key': 'native-integration'})
     allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
     worktree = board.board.get(board.task['id'])['scope']
     source = Path(worktree['project'])
@@ -103,7 +103,7 @@ def project(board, tmp_path, monkeypatch, request):
                  for name in ('README.md', '.task.patch', '.task-report.md')}
     if param == 'wrong_artifact':
         artifacts['README.md'] = 'b' * 64
-    proposal = board.work.submit(board.task['id'],
+    proposal = board.work.finish(board.task['id'],
                                  {'summary': 'Native source is committed.', 'artifacts': artifacts,
                                   'checks': [{'name': 'Worker claim', 'passed': True}],
                                   'provenance': {'commit': repo.git(source, 'rev-parse', 'HEAD')}})
@@ -368,9 +368,9 @@ def test_the_mcp_integrate_tool_acts_as_the_callers_session_on_the_exact_task(bo
 
 @pytest.mark.parametrize('project', ['human_creator'], indirect=True)
 def test_registered_parent_integrates_human_created_independently_reviewed_task(board, project):
-    task = Tasks(board.person).get(board.task['id'])
+    task = Jobs(board.person).get(board.task['id'])
     assert task['created_by'] != board.lead.name
-    review = Tasks(board.person).review(board.task['id'], accepted())
+    review = Jobs(board.person).review(board.task['id'], accepted())
     assert review['verifier'] != board.lead.name
     result = integrate(board, publish=True)
     assert result['state'] == 'published'
@@ -630,7 +630,7 @@ def test_authenticated_worker_integrates_with_its_own_live_source_claims_without
 
 
 def test_independent_reviewer_cannot_return_another_workers_live_source_claim(board, project):
-    Tasks(board.reviewer).review(board.task['id'], accepted())
+    Jobs(board.reviewer).review(board.task['id'], accepted())
     result = integrate(board, who=board.reviewer)
     assert result['state'] == 'blocked'
     assert 'registered parent' in result['reason']

@@ -1,10 +1,10 @@
-//! The task board as board entries: a task is made, assigned a model lease, claimed, checkpointed, submitted,
-//! reviewed by someone independent and landed, and every step is a `task` entry stamped with the caller's name.
-//! The state of a task is a fold of its entries (`fold`), so a second device computes the same board from the
+//! The job board as board entries: a job is made, assigned a model lease, claimed, checkpointed, submitted,
+//! reviewed by someone independent and landed, and every step is a `job` entry stamped with the caller's name.
+//! The state of a job is a fold of its entries (`fold`), so a second device computes the same board from the
 //! same log; the calls (`calls`) check who may take each step before it is written, with the rules the fold
 //! applies to what it reads.
 //!
-//! A claimed task holds a `task` claim lease of this device's table for two minutes at a time; a heartbeat renews
+//! A claimed job holds a `job` claim lease of this device's table for two minutes at a time; a heartbeat renews
 //! it and one that is not renewed ends like any lease, which is how a lost worker is noticed.
 
 pub mod calls;
@@ -17,15 +17,15 @@ use crate::error::{Error, Result};
 use crate::row::{is_line, valid_actor, valid_name};
 
 pub const METHODS: [&str; 17] = [
-    "task_create", "task_list", "task_get", "task_watch", "task_assign", "task_claim", "task_beat", "task_checkpoint", "task_submit",
-    "task_review", "task_block", "task_ready", "task_scope", "task_record", "task_complete", "task_watchers", "task_admit",
+    "job_submit", "job_list", "job_get", "job_watch", "job_assign", "job_claim", "job_beat", "job_checkpoint", "job_finish",
+    "job_review", "job_block", "job_ready", "job_scope", "job_record", "job_complete", "job_watchers", "job_admit",
 ];
-/// How long one heartbeat extends a task's lease.
+/// How long one heartbeat extends a job's lease.
 pub const HEARTBEAT_S: u64 = 120;
-pub const MAX_TASKS: usize = 5000;
-const OPS: [&str; 12] = ["create", "watch", "assign", "claim", "checkpoint", "submit", "review", "block", "ready", "scope", "record", "complete"];
+pub const MAX_JOBS: usize = 5000;
+const OPS: [&str; 12] = ["submit", "watch", "assign", "claim", "checkpoint", "finish", "review", "block", "ready", "scope", "record", "complete"];
 pub const KEYS: [&str; 43] = [
-    "op", "task", "title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "who", "on",
+    "op", "job", "title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "who", "on",
     "worker", "lease", "assign", "model", "at", "summary", "progress", "commit", "environment", "artifacts", "checks", "usage", "provenance",
     "observed", "proposal", "proposal_hash", "accepted", "outcome", "reason", "verified_usage", "quality", "review", "kind", "expired",
     "transition", "mode", "scope", "rid", "record", "landed",
@@ -33,20 +33,20 @@ pub const KEYS: [&str; 43] = [
 
 pub fn params_for(method: &str) -> Option<&'static [&'static str]> {
     Some(match method {
-        "task_create" => &["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers"],
-        "task_list" => &[],
-        "task_get" | "task_beat" | "task_watchers" | "task_admit" => &["task"],
-        "task_watch" => &["task", "on", "who"],
-        "task_assign" => &["task", "worker", "lease", "capabilities"],
-        "task_claim" => &["task", "assign"],
-        "task_checkpoint" => &["task", "summary", "progress", "commit", "environment"],
-        "task_submit" => &["task", "artifacts", "checks", "usage", "summary", "provenance"],
-        "task_review" => &["task", "accepted", "outcome", "reason", "checks", "verified_usage", "quality", "review"],
-        "task_block" => &["task", "reason", "kind"],
-        "task_ready" => &["task", "reason", "expired"],
-        "task_scope" => &["task", "scope"],
-        "task_record" => &["task", "kind", "rid", "record"],
-        "task_complete" => &["task", "landed"],
+        "job_submit" => &["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers"],
+        "job_list" => &[],
+        "job_get" | "job_beat" | "job_watchers" | "job_admit" => &["job"],
+        "job_watch" => &["job", "on", "who"],
+        "job_assign" => &["job", "worker", "lease", "capabilities"],
+        "job_claim" => &["job", "assign"],
+        "job_checkpoint" => &["job", "summary", "progress", "commit", "environment"],
+        "job_finish" => &["job", "artifacts", "checks", "usage", "summary", "provenance"],
+        "job_review" => &["job", "accepted", "outcome", "reason", "checks", "verified_usage", "quality", "review"],
+        "job_block" => &["job", "reason", "kind"],
+        "job_ready" => &["job", "reason", "expired"],
+        "job_scope" => &["job", "scope"],
+        "job_record" => &["job", "kind", "rid", "record"],
+        "job_complete" => &["job", "landed"],
         _ => return None,
     })
 }
@@ -177,26 +177,26 @@ fn review(map: &Map<String, Value>) -> Result<()> {
     }
 }
 
-/// Check the fields of one task entry, with the rules a peer applies to a row it receives.
+/// Check the fields of one job entry, with the rules a peer applies to a row it receives.
 pub fn check(map: &Map<String, Value>) -> Result<()> {
     if let Some(k) = map.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return bad(&format!("unknown field {}", k.chars().filter(|c| !c.is_control()).take(40).collect::<String>()));
     }
     let op = line(map, "op", 16)?;
     if !OPS.contains(&op) {
-        return bad("a task entry is a create, watch, assign, claim, checkpoint, submit, review, block, ready, scope, record or complete");
+        return bad("a job entry is a submit, watch, assign, claim, checkpoint, finish, review, block, ready, scope, record or complete");
     }
-    if (op == "create") != line(map, "task", 128)?.is_empty() {
-        return bad("every step names its task except the one that makes it");
+    if (op == "submit") != line(map, "job", 128)?.is_empty() {
+        return bad("every step names its job except the one that makes it");
     }
     if map.get("at").is_some_and(|a| a.as_u64().is_none()) {
         return bad("at is a time in milliseconds");
     }
     line(map, "lease", 64)?;
     match op {
-        "create" => {
+        "submit" => {
             if line(map, "title", 200)?.trim().is_empty() || text(map, "description", 20_000)?.len() > 20_000 {
-                return bad("a task has a title");
+                return bad("a job has a title");
             }
             if lines(map, "acceptance", 32, 500, true)?.is_empty() {
                 return bad("at least one acceptance criterion is required");
@@ -233,7 +233,7 @@ pub fn check(map: &Map<String, Value>) -> Result<()> {
                 return bad("recovery and resumption give a reason");
             }
         }
-        "submit" => submission(map)?,
+        "finish" => submission(map)?,
         "review" => review(map)?,
         "block" if !matches!(line(map, "kind", 16)?, "infrastructure" | "failure") || line(map, "reason", 2000)?.trim().is_empty() => {
             return bad("a blockage is an infrastructure or failure kind with a reason");

@@ -17,12 +17,12 @@ from poolhouse.board.public import (
     Claim,
     Message,
     Note,
-    Task,
+    PostedJob,
     connect,
     register,
 )
 
-__all__ = ["Agent", "Approval", "Ask", "Board", "Claim", "Message", "Note", "Task", "connect", "register"]
+__all__ = ["Agent", "Approval", "Ask", "Board", "Claim", "Message", "Note", "PostedJob", "connect", "register"]
 
 
 class _CallableBoard(types.ModuleType):

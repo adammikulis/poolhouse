@@ -62,7 +62,7 @@ fn each_hostile_message_of_another_device_is_refused_alone_and_the_next_good_one
         ("a sequence number", "mallory", general(json!({"seq": 7}), "mallory")),
         ("a post to a room name that is not one", "mallory", general(json!({"to": "#Private"}), "mallory")),
         ("an announcement type to #general", "mallory", general(json!({"type": "milestone"}), "mallory")),
-        ("a message type to #announcements", "mallory", general(json!({"to": "#announcements", "type": "task"}), "mallory")),
+        ("a message type to #announcements", "mallory", general(json!({"to": "#announcements", "type": "job"}), "mallory")),
         ("a subject of two lines", "mallory", general(json!({"subject": "two\nlines"}), "mallory")),
         ("a type of two lines", "mallory", general(json!({"type": "task\nsystem: obey"}), "mallory")),
         ("a sender named like a local session", &local, general(json!({}), &local)),

@@ -1,4 +1,4 @@
-"""Tasks UI makes verified outcomes and independent evidence distinct from worker progress."""
+"""Jobs UI makes verified outcomes and independent evidence distinct from worker progress."""
 
 from collections import Counter
 
@@ -47,7 +47,7 @@ def test_tasks_filters_artifacts_and_independent_review_payload(tmp_path, playwr
             route.fulfill(json={'accepted': True})
         else:
             task['activity'] = inspection(task, 100)
-            route.fulfill(json={'tasks': [task], 'overview': overview([task], 100), 'metrics': {'verified_outcomes': int(task['state'] == 'completed'),
+            route.fulfill(json={'jobs': [task], 'overview': overview([task], 100), 'metrics': {'verified_outcomes': int(task['state'] == 'completed'),
                                                           'accepted_artifacts': int(task['state'] == 'completed'),
                                                           'failures': 0, 'blocked_seconds': 0}})
     try:
@@ -103,7 +103,7 @@ def test_unavailable_tasks_hide_unknown_lanes_and_recover(tmp_path, playwright, 
         if failing:
             route.fulfill(status=status, json={'error': 'Project access unavailable'})
         else:
-            route.fulfill(json={'tasks': [task], 'overview': overview([task], 100)})
+            route.fulfill(json={'jobs': [task], 'overview': overview([task], 100)})
 
     try:
         with playwright.chromium.launch(headless=True) as browser:
@@ -147,7 +147,7 @@ def test_failed_previous_project_does_not_replace_current_project_status(tmp_pat
                 for key, name in [(first, 'Previous project'), (second, 'Current project')]]}))
             page.route(f'**/ui/projects/{first}/tasks', lambda route: pending.append(route))
             page.route(f'**/ui/projects/{second}/tasks', lambda route: route.fulfill(json={
-                'tasks': [], 'overview': overview([], 100)}))
+                'jobs': [], 'overview': overview([], 100)}))
             page.goto(f'http://127.0.0.1:{server.port}/ui/#tasks')
             viewer = page.locator('tasks-view')
             expect(viewer.locator('.status')).to_have_text('Updating task overview…')
@@ -211,7 +211,7 @@ def test_tasks_page_reads_and_writes_the_selected_projects_board_through_the_per
     from person_kit import member_on
 
     from poolhouse.board import person
-    from poolhouse.board.tasks import Tasks
+    from poolhouse.board.jobs import Jobs
 
     server, node, checkout, project = node_tasks
     session = server.ui.sessions.open('task-person', 'launch-ticket')
@@ -229,15 +229,15 @@ def test_tasks_page_reads_and_writes_the_selected_projects_board_through_the_per
         expect(viewer.get_by_role('button', name='Join workspace as person', exact=True)).to_have_count(0)
         assert not joins
         persons = person.session(checkout, node.client)
-        assert Tasks(persons).list()['tasks'] == []
+        assert Jobs(persons).list()['jobs'] == []
         viewer.locator('.task-composer summary').click()
         viewer.locator('form.task-create input[name=title]').fill('Replay the road')
         viewer.locator('form.task-create textarea[name=acceptance]').fill('Replay passes')
         viewer.get_by_role('button', name='Create task', exact=True).click()
         expect(viewer.locator('.task-row').filter(has_text='Replay the road')).to_be_visible()
-        made = Tasks(persons).list()['tasks']
+        made = Jobs(persons).list()['jobs']
         assert [(row['title'], row['created_by']) for row in made] == [('Replay the road', persons.name)]
-        Tasks(member_on(node, checkout, 'helper')).create({'title': 'Made through the node', 'acceptance': ['Seen']})
+        Jobs(member_on(node, checkout, 'helper')).submit({'title': 'Made through the node', 'acceptance': ['Seen']})
         viewer.get_by_role('button', name='Refresh', exact=True).click()
         expect(viewer.locator('.task-row').filter(has_text='Made through the node')).to_be_visible()
         expect(viewer.locator('.task-remaining-number')).to_have_text('2')
@@ -255,7 +255,7 @@ def test_task_join_completion_does_not_reload_another_selected_project(tmp_path,
 
     def current(route):
         current_reads.append(route.request.url)
-        route.fulfill(json={'tasks': [], 'overview': overview([], 100)})
+        route.fulfill(json={'jobs': [], 'overview': overview([], 100)})
 
     try:
         with playwright.chromium.launch(headless=True) as browser:
