@@ -38,8 +38,8 @@ class Runtime:
                 dispatch=self.dispatch, bridge=lambda process: self.host is not None and self.host.accepts(process))
             self.registry = OfferRegistry(context=self._offer_context, receivers=self.devices.receivers,
                 alive=lambda process: process_started(process['pid']) == process['started'],
-                implementation=self.runtime, device_label='Current device ' + self.context['device'][:8],
-                decision=ui.pool.snapshot)
+                implementation=self.runtime, device_label='Current device ' + self.context['device'][:8])
+            self.registry.decision = ui.pool.snapshot
             self.host = ProducerHost(self.root, service, self.registry, self.devices)
             self.location.publish(self.server.bootstrap_path)
             ui.studio_producers = self

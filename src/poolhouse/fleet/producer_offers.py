@@ -37,13 +37,13 @@ class OfferRegistry:
     requests cannot provide certificates, endpoints, process identity or code.
     """
 
-    def __init__(self, *, context, receivers, alive, implementation, device_label, decision=contextlib.nullcontext):
+    def __init__(self, *, context, receivers, alive, implementation, device_label):
         if not isinstance(implementation, str) or not _HEX.fullmatch(implementation):
             raise ValueError('A verified implementation identity is required.')
         if not _text(device_label):
             raise ValueError('A server-owned producer device label is required.')
         self.context, self.receivers, self.alive = context, receivers, alive
-        self.decision = decision  # one authorization decision: its checks share the node's answers
+        self.decision = contextlib.nullcontext  # the daemon sets one: an authorization decision's checks share the node's answers
         self.implementation = implementation
         self.device_label = device_label
         self.lock = threading.RLock()
