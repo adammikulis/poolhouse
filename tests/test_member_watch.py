@@ -98,6 +98,7 @@ def eventually(what, seconds: float = 30.0):
     return got
 
 
+@pytest.mark.needs_commands
 def test_a_shard_s_sender_commands_and_harmful_code_reach_the_owner_and_it_runs_as_before(tmp_path, shared_keys):
     code, result = execute(sent_shard(tmp_path, CODE))
     assert code == 0 and result["state"] == "done" and result["exit"] == 0, result
@@ -619,6 +620,7 @@ def test_a_run_that_prints_a_decoy_value_is_held_because_the_output_is_read_befo
     assert not (tmp_path / "job" / "output.log").exists(), "the output file is still deleted"
 
 
+@pytest.mark.needs_commands
 def test_the_runs_scratch_checkout_outside_the_job_folder_is_the_runs_own_and_what_the_watch_sees_in_it_is_no_deletion(tmp_path, shared_keys):
     node = sentinel.default()
     code, result = execute(sent_shard(tmp_path, "pass\n", removes_in_its_own_checkout()))
