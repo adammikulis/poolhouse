@@ -129,7 +129,7 @@ def test_more_slots_allow_that_many(asking, monkeypatch):
 
 
 def test_the_card_runner_reads_the_same_queue_and_gives_its_slot_to_one_that_waits(asking):
-    host = cards_run.Host(start=lambda _words: 0, measuring=lambda: None)
+    host = cards_run.Host(start=lambda _words: 0, measuring=lambda: None, model=MODEL)
     assert heard(asking("card", 1)) == "held"
     assert "card is running" in cards_run._not_free(host)[0]
     assert heard(asking("lead", 2)) == "queued 1"
