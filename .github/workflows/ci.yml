@@ -298,6 +298,12 @@ jobs:
           python packaging/build.py
           python scripts/testnode.py build
           cargo fetch --locked --manifest-path app/Cargo.toml
+          # the compilers' own cache (xcrun_db in the account's temporary folder, which a fresh machine has none of and a fenced run cannot
+          # write): every clang and swiftc a fenced test starts fails with "couldn't create cache file" until one has run outside the fence
+          # (the cache is keyed by the environment the tool runs in, and a fenced run's is not the runner's: once as the runner has it, once bare)
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/warm.c"
+          for tool in clang swiftc codesign nm; do xcrun --find "$tool"; env -i PATH=/usr/bin:/bin /usr/bin/xcrun --find "$tool"; done
+          clang "$RUNNER_TEMP/warm.c" -o "$RUNNER_TEMP/warm" && env -i PATH=/usr/bin:/bin /usr/bin/clang "$RUNNER_TEMP/warm.c" -o "$RUNNER_TEMP/warm"
           # the graph database's extensions, which its first index downloads and a fenced run, with no network, cannot (toolchain.HOME_TOOLS)
           python -c "import ladybug; c = ladybug.Connection(ladybug.Database()); [c.execute(f'INSTALL {each}') for each in ('fts', 'vector')]"
 
