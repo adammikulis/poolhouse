@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, lan as lan_policy, macauth, runtime_identity, sentinel
+from poolhouse import home, lan as lan_policy, macauth, runtime_identity, sentinel, state_reset
 from poolhouse.files import write_text
 from poolhouse.fleet.onboard.devices import Devices
 from poolhouse.fleet.onboard.lan import primary_ip
@@ -473,6 +473,8 @@ class DaemonRuntime:
 
 def serve(options: DaemonOptions) -> None:
     name_process("poolhouse")
+    if cleared := state_reset.apply(home.home()):
+        say(f"the state of the old build is cleared ({', '.join(cleared)}); `poolhouse pool found` founds this device's new pool")
     runtime = DaemonRuntime(options)
     runtime.configure()
     with autostart_guard.running(runtime.root) as sole:
