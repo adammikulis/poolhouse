@@ -5,7 +5,12 @@ Everything runs against a temporary state root; the account's own state is never
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
+import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -61,3 +66,88 @@ def test_a_running_job_makes_the_reset_wait_and_the_next_start_does_it(tmp_path)
 def test_every_retired_folder_of_the_contract_is_cleared():
     rows = tomllib.loads((REPO / "contracts" / "state-folders.toml").read_text(encoding="utf-8"))["folder"]
     assert {row["name"] for row in rows if row.get("retired")} <= set(state_reset.CLEARED)
+
+
+@contextlib.contextmanager
+def living():
+    """A real process that lives while the block runs: the pid an old record names."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        yield child.pid
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_a_long_commands_record_of_the_old_build_naming_a_live_process_makes_it_wait(tmp_path):
+    old_state(tmp_path)
+    with living() as pid:
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid, "argv": ["sleep"]}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == []
+        assert (tmp_path / "jobs" / "bench.json").exists() and state_reset.pending(tmp_path)
+    assert "jobs" in state_reset.apply(tmp_path)
+
+
+def test_an_agents_record_of_the_old_build_naming_a_live_process_makes_it_wait(tmp_path):
+    old_state(tmp_path)
+    (tmp_path / "delegates" / "agent-x").mkdir()
+    with living() as pid:
+        (tmp_path / "delegates" / "agent-x" / "job.json").write_text(json.dumps({"pid": pid}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == []
+        assert (tmp_path / "delegates" / "agent-x" / "job.json").exists()
+    assert "delegates" in state_reset.apply(tmp_path)
+
+
+def test_a_record_naming_a_process_that_has_ended_or_none_does_not_make_it_wait(tmp_path):
+    old_state(tmp_path)
+    with living() as pid:
+        gone = pid
+    (tmp_path / "jobs" / "ingest.json").write_text(json.dumps({"pid": gone}), encoding="utf-8")
+    (tmp_path / "jobs" / "train.json").write_text(json.dumps({"pid": 0}), encoding="utf-8")
+    (tmp_path / "jobs" / "bad.json").write_text("not json", encoding="utf-8")
+    assert "jobs" in state_reset.apply(tmp_path)
+
+
+def test_a_moved_job_store_is_looked_at_and_cleared(tmp_path):
+    old_state(tmp_path)
+    moved = tmp_path.parent / (tmp_path.name + "-store")
+    moved.mkdir()
+    with living() as pid:
+        (moved / "bench.json").write_text(json.dumps({"pid": pid}), encoding="utf-8")
+        assert state_reset.apply(tmp_path, moved) == []
+    assert "jobs" in state_reset.apply(tmp_path, moved) and not moved.exists()
+    assert (tmp_path / "jobs").exists(), "the folder of the state root is not the store that was moved"
+
+
+def test_a_folder_that_cannot_be_removed_stays_and_the_mark_waits_for_the_next_start(tmp_path):
+    old_state(tmp_path)
+    locked = tmp_path / "workspace" / "inner"
+    locked.chmod(0o500)
+    try:
+        if os.access(locked, os.W_OK):
+            return   # the account can write anywhere (an administrator): nothing to refuse
+        cleared = state_reset.apply(tmp_path)
+        assert "workspace" not in cleared and (locked / "record.json").exists() and state_reset.pending(tmp_path)
+    finally:
+        locked.chmod(0o700)
+    assert "workspace" in state_reset.apply(tmp_path) and not state_reset.pending(tmp_path)
+
+
+def test_a_path_that_vanishes_while_it_is_removed_is_done(tmp_path, monkeypatch):
+    old_state(tmp_path)
+    real = shutil.rmtree
+
+    def raced(path, *args, **kwargs):
+        real(path, *args, **kwargs)
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(state_reset.shutil, "rmtree", raced)
+    assert sorted(state_reset.apply(tmp_path)) == sorted(state_reset.CLEARED) and not state_reset.pending(tmp_path)
+
+
+def test_a_run_with_no_process_does_not_make_it_wait_for_ever(tmp_path):
+    old_state(tmp_path)
+    shutil.rmtree(tmp_path / "jobs")
+    job = jobs.save(jobs.Job(kind="command", argv=("x",), home=tmp_path / "jobs"))
+    jobs.begin(job)
+    assert "jobs" in state_reset.apply(tmp_path)

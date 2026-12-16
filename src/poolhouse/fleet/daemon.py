@@ -473,14 +473,14 @@ class DaemonRuntime:
 
 def serve(options: DaemonOptions) -> None:
     name_process("poolhouse")
-    if cleared := state_reset.apply(home.home()):
-        say(f"the state of the old build is cleared ({', '.join(cleared)}); `poolhouse pool found` founds this device's new pool")
     runtime = DaemonRuntime(options)
     runtime.configure()
     with autostart_guard.running(runtime.root) as sole:
         if not sole:
             say("another poolhouse-traind already runs from this root; exiting")
             return
+        if cleared := state_reset.apply(home.home(), home.state("jobs")):
+            say(f"the state of the old build is cleared ({', '.join(cleared)}); `poolhouse pool found` founds this device's new pool")
         runtime.services()
         runtime.initialize_listener()
         runtime.updates()
