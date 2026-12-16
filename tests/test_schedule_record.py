@@ -1,4 +1,4 @@
-"""A scheduled job is a job of the one store with a schedule: its state is read off its runs, and what each run came to is a run."""
+"""A job with a schedule is a job of the one store: its state is read off its runs, and what each run came to is a run."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def stored(job: dict) -> tuple[runner.Job, list[runner.Run]]:
     return found, runner.runs(found)
 
 
-def test_a_scheduled_job_is_a_job_whose_schedule_is_its_times_and_that_has_not_run(tmp_path):
+def test_a_job_with_a_schedule_is_a_job_whose_schedule_is_its_times_and_that_has_not_run(tmp_path):
     job = kept(every=3600.0)
     found, runs = stored(job)
     assert found.kind == "sequence" and found.requester == "user tester pid 1" and found.name == "kept"

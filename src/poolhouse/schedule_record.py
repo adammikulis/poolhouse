@@ -1,19 +1,15 @@
-"""The scheduled jobs of this account as they are kept, read by `poolhouse schedule`, a job's own process and the page.
+"""The jobs with a schedule of this account as they are kept, read by `poolhouse schedule`, a job's own process and the page.
 
-A job with a schedule is a `poolhouse.jobs.Job` (kind ``sequence``) whose ``schedule`` says when it starts (``at``, ``latest``, ``every``), in
-a store of its own under ``<state>/schedule``, this account's alone: ``job.json`` (the one job record), ``runs/<n>.json`` (each time it
-ran: a run that did not start is a `failed` run whose reason begins ``missed: ``, a cancelled one a `stopped` run), ``schedule.json``
-(what only a job with a schedule has: who asked, its steps and what each came to, the notice, the process that holds it), ``log`` (what its
-steps printed), ``work`` (where they run) and the files copied in when it was scheduled. A stored job is a command that runs later,
-so a record or folder another account can write, a link, or another account's file is never read.
+Each is a `poolhouse.jobs.Job` (kind ``sequence``) whose ``schedule`` says when it starts (``at``, ``latest``, ``every``), in a store under
+``<state>/schedule`` this account's alone: ``job.json`` (the job), ``runs/<n>.json`` (each attempt: one that did not start is a `failed`
+run whose reason begins ``missed: ``, a cancelled one a `stopped` run), ``schedule.json`` (who asked, its steps and what each came to,
+the notice, the process that holds it), ``log``, ``work`` and the files copied in. A stored job is a command that runs later, so a
+record or folder another account can write, a link, or another account's file is never read.
 
-The record the scheduler and the page work with is a dict, and its ``state`` is read off the runs: ``waiting`` until its process finds
-the device free between ``at`` and ``latest``, ``running`` while a run is open, then ``done``, ``failed``, ``missed`` (the time passed
-and it never started) or ``cancelled``. Nothing is deleted when it ends. Who may create one is `poolhouse.schedule.who`'s; this
-module only keeps them.
-
-A job with ``every`` (seconds; 0 for a job that runs once) repeats: what each run came to is kept in ``runs`` (a list of the runs that
-ended), and the job is ``waiting`` again for its next time until it is cancelled.
+The dict the scheduler and the page work with has a ``state`` read off the runs: ``waiting`` until its process finds the device free
+between ``at`` and ``latest``, ``running`` while a run is open, then ``done``, ``failed``, ``missed`` or ``cancelled``; nothing is
+deleted when it ends. A job with ``every`` (seconds) repeats: its ended runs are ``runs`` and it is ``waiting`` again until cancelled.
+Who may create one is `poolhouse.schedule.who`'s; this module only keeps them.
 """
 
 from __future__ import annotations
