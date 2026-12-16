@@ -284,3 +284,14 @@ def test_inventory_model_completion_never_registers_checkpoint_producer(setup, t
         assert run['state'] == 'done', run['nodes']
         assert run['nodes']['model']['outputs']['model'] == handle
     assert store.records('model-reference', PRINCIPAL['scope']) == []
+
+
+def test_find_reads_a_run_whatever_its_scope_and_none_for_one_that_is_not_there(setup):
+    store, engine, _ = setup
+    workflow = store.save_workflow(PRINCIPAL["scope"], "Example", graph())
+    run = engine.submit(PRINCIPAL, workflow, [], "one")
+    assert store.find("run", run["id"]) == store.get("run", run["id"], PRINCIPAL["scope"])
+    assert store.find("run", "0" * 32) is None
+    with pytest.raises(KeyError):
+        store.get("run", run["id"], "another-board")
+    assert store.find("run", run["id"])["scope"] == PRINCIPAL["scope"]
