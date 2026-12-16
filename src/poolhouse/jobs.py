@@ -5,8 +5,8 @@ execution is a `Run` at ``<home>/<id>/runs/<n>.json`, `done`, `failed` or `stopp
 A retry, a resume and a review round are new runs of the same job (`begin`).
 
 One runner: `launch` starts work in a process group of its own, `stop_group` ends it as one unit, `execute`, `conclude` and `stop_run`
-keep a job's runs, `run_detached` runs one under a watcher that outlives the terminal and `wait_kind`, `stop_kind` and `describe` read
-a kind back (``wait && next``).
+keep a job's runs, `play` runs a job of any kind (a `sequence` one `Step` after another, a `check` as its check alone), `run_detached` runs
+one under a watcher that outlives the terminal and `wait_kind`, `stop_kind` and `describe` read a kind back (``wait && next``).
 """
 
 from __future__ import annotations
@@ -47,16 +47,20 @@ STOP_WAIT = 60.0
 """How long `stop_group` and `stop_run` wait for a process to end before killing it."""
 
 __all__ = [
+    "KINDS",
     "OUTCOMES",
     "STOP_WAIT",
     "Check",
     "Detached",
     "Job",
     "Run",
+    "Step",
     "begin",
+    "begin_step",
     "conclude",
     "describe",
     "detach",
+    "end_step",
     "ended",
     "execute",
     "finish",
@@ -70,6 +74,7 @@ __all__ = [
     "module_command",
     "newest",
     "of_kind",
+    "play",
     "run_detached",
     "run_module",
     "running",
@@ -125,6 +130,9 @@ VERSION = 1
 
 OUTCOMES = ("done", "failed", "stopped")
 """How a run ends. A retry, a review round and a resume are each a new run, never a state of the job."""
+
+KINDS = ("command", "bench", "ingest", "train", "agent", "test", "setup", "check", "sequence", "studio")
+"""The one field that tells jobs apart (docs/glossary.md, **kind**). A schedule, a device or a model is a property of a job, never a kind."""
 
 CHECK_WALL = 600.0
 """How long a check command may run before it counts as not holding."""
@@ -211,6 +219,28 @@ class Job:
 
 
 @dataclass(frozen=True, slots=True)
+class Step:
+    """One part of one run of a job of kind `sequence` or `setup`: its name, when it began and ended and how it ended, with the outcomes
+    of a run (`OUTCOMES`). A step is no job and has no record of its own: it is kept in its run's file."""
+
+    name: str
+    started: str = ""
+    ended: str = ""
+    outcome: str = ""
+    reason: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"name": self.name, "started": self.started, "ended": self.ended, "outcome": self.outcome, "reason": self.reason}
+
+    @classmethod
+    def read(cls, found: Any) -> Step | None:
+        if not isinstance(found, dict) or not found.get("name"):
+            return None
+        return cls(name=str(found["name"]), started=str(found.get("started") or ""), ended=str(found.get("ended") or ""),
+                   outcome=str(found.get("outcome") or ""), reason=str(found.get("reason") or ""))
+
+
+@dataclass(frozen=True, slots=True)
 class Run:
     """One execution of a job. ``outcome`` is empty while it runs, then `OUTCOMES`; ``reason`` says why it was not `done`
     (an interruption, a check that did not hold, a start that did not happen)."""
@@ -226,12 +256,14 @@ class Run:
     log: str = ""
     process_started: float = 0.0
     """When the process ``pid`` began (`started_at`); `stop_run` signals that number only while it still began then."""
+    steps: tuple[Step, ...] = ()
+    """The parts this run has begun, in order: those of a job of kind `sequence` or `setup`."""
     home: Path = field(default_factory=home_dir)
 
     def as_dict(self) -> dict[str, Any]:
         return {"job": self.job, "number": self.number, "started": self.started, "ended": self.ended,
                 "outcome": self.outcome, "reason": self.reason, "pid": self.pid, "process_group": self.process_group,
-                "log": self.log, "process_started": self.process_started}
+                "log": self.log, "process_started": self.process_started, "steps": [step.as_dict() for step in self.steps]}
 
 
 def _folder(job_id: str, home: Path | None) -> Path:
@@ -274,7 +306,8 @@ def _run_from(path: Path, job: Job) -> Run | None:
     return Run(job=job.id, number=int(path.stem), started=str(found.get("started") or ""), ended=str(found.get("ended") or ""),
                outcome=str(found.get("outcome") or ""), reason=str(found.get("reason") or ""),
                pid=int(found.get("pid") or 0), process_group=int(found.get("process_group") or 0),
-               log=str(found.get("log") or ""), process_started=float(found.get("process_started") or 0), home=job.home)
+               log=str(found.get("log") or ""), process_started=float(found.get("process_started") or 0),
+               steps=tuple(step for each in found.get("steps") or () if (step := Step.read(each))), home=job.home)
 
 
 def runs(job: Job) -> list[Run]:
@@ -353,7 +386,42 @@ def finish(run: Run, outcome: str, reason: str = "") -> Run:
             holds, why = job.check.holds()
             if not holds:
                 outcome, reason = "failed", f"the check did not hold: {why}"
-        return _write_run(replace(current, ended=_now(), outcome=outcome, reason=reason))
+        now = _now()
+        steps = tuple(step if step.outcome else replace(step, ended=now, outcome=outcome, reason=reason) for step in current.steps)
+        return _write_run(replace(current, ended=now, outcome=outcome, reason=reason, steps=steps))
+
+
+def _open(run: Run) -> tuple[Job, Run]:
+    """The job of ``run`` and the run as its file has it now, which must still be running."""
+    job = load(run.job, home=run.home)
+    current = _run_from(_run_path(run, run.number), job)
+    if current is None or current.outcome:
+        raise ValueError(f"run {run.number} of job {run.job} has ended")
+    return job, current
+
+
+def begin_step(run: Run, name: str) -> Run:
+    """Record that ``run`` has begun its step ``name``: a run has one step going at a time, and each is a part of the one run, not a job.
+    ValueError when the run has ended or its last step has not."""
+    job, _ = _open(run)
+    with _held(job):
+        _, current = _open(run)
+        if current.steps and not current.steps[-1].outcome:
+            raise ValueError(f"step {current.steps[-1].name} of run {run.number} has not ended")
+        return _write_run(replace(current, steps=(*current.steps, Step(name=str(name), started=_now()))))
+
+
+def end_step(run: Run, outcome: str, reason: str = "") -> Run:
+    """End the step ``run`` is in with ``outcome`` (`OUTCOMES`) and the ``reason`` it was not `done`; the run goes on."""
+    if outcome not in OUTCOMES:
+        raise ValueError(f"{outcome!r} is not an outcome of a step: it is done, failed or stopped")
+    job, _ = _open(run)
+    with _held(job):
+        _, current = _open(run)
+        if not current.steps or current.steps[-1].outcome:
+            raise ValueError(f"run {run.number} of job {run.job} is in no step")
+        last = replace(current.steps[-1], ended=_now(), outcome=outcome, reason=reason)
+        return _write_run(replace(current, steps=(*current.steps[:-1], last)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -572,6 +640,58 @@ def stop_run(run: Run, *, reason: str = "", grace_s: float = STOP_WAIT) -> Run:
     return stopped
 
 
+def _sequence(job: Job, *, env: dict[str, str] | None, cwd: str | None, log: str | Path | None, lines: Sequence[str]) -> Run:
+    """The next run of a job of kind `sequence`: its ``steps`` one after another, each an argv in a process group of its own and a `Step`
+    of the run, the first that does not end `done` ending the run `failed` with it as the reason. The run records the pid of the step
+    in flight, so `stop_run` ends that group and the steps after it do not start."""
+    with _held(job):
+        number = _claim(job)
+        log = Path(log) if log else _folder(job.id, job.home) / "runs" / f"{number}.log"
+        run = _write_run(Run(job=job.id, number=number, started=_now(), log=str(log), home=job.home))
+    for position, argv in enumerate(job.steps, 1):
+        shown = " ".join(argv)
+        with _held(job):
+            run = _current(run)
+            if run.outcome:
+                return run
+            child = launch(argv, log=log, env=_environment(env), cwd=cwd, header=[f"step {position}: argv: {shown}", f"started: {_now()}", *lines])
+            run = _write_run(replace(run, pid=child.pid, process_group=group_of(child.pid), process_started=started_at(child.pid),
+                                     steps=(*run.steps, Step(name=shown, started=_now()))))
+        code = child.wait()
+        run = _current(run)
+        if run.outcome:
+            return run
+        run = end_step(run, "done" if code == 0 else "failed", "" if code == 0 else exit_said(code))
+        if code:
+            return _ended(run, "failed", f"step {position} ({shown}) failed: {exit_said(code)}")
+    return _ended(run, "done")
+
+
+def _ended(run: Run, outcome: str, reason: str = "") -> Run:
+    """`finish` for a driver that may have been stopped meanwhile: the run `stop_run` ended stays as it ended."""
+    try:
+        return finish(run, outcome, reason)
+    except ValueError:
+        return _current(run)
+
+
+def play(job: Job, *, env: dict[str, str] | None = None, cwd: str | None = None, log: str | Path | None = None,
+         lines: Sequence[str] = ()) -> Run:
+    """Run the next run of ``job`` to its end in this process and return it, ended: a job of kind `sequence` runs its ``steps``, a job of
+    kind `check` is its check alone (the run is `done` when it holds), any other runs its ``argv`` and waits for it (`execute`,
+    `conclude`). A job without what its kind runs is ValueError."""
+    if job.kind == "sequence":
+        if not job.steps:
+            raise ValueError(f"job {job.id} is of kind sequence and has no steps to run")
+        return _sequence(job, env=env, cwd=cwd, log=log, lines=lines)
+    if job.kind == "check":
+        if job.check is None:
+            raise ValueError(f"job {job.id} is of kind check and has no check to hold")
+        return _ended(begin(job), "done")
+    run, child = execute(job, env=env, cwd=cwd, log=log, lines=lines)
+    return conclude(run, child)
+
+
 STARTS_S = 60.0
 """How long `run_detached` waits for the watcher to record the run it started."""
 POLL_S = 0.25
@@ -607,8 +727,7 @@ def run_module(kind: str, module_and_argv: Sequence[str], *, log: str | Path | N
 
 
 def watch(argv: Sequence[str]) -> int:
-    """The watcher `run_detached` starts, ``ID --cwd C [--log L] [--line X]...``: start the job's argv, wait for it and record how the
-    run ended."""
+    """The watcher `run_detached` starts, ``ID --cwd C [--log L] [--line X]...``: play the job (`play`) and record how the run ended."""
     words = list(argv)
     given: dict[str, Any] = {"--cwd": None, "--log": None, "--line": []}
     for flag, value in zip(words[1::2], words[2::2], strict=True):
@@ -618,8 +737,7 @@ def watch(argv: Sequence[str]) -> int:
             given[flag].append(value)
         else:
             given[flag] = value
-    run, child = execute(load(words[0]), cwd=given["--cwd"], log=given["--log"], lines=given["--line"])
-    return 0 if conclude(run, child).outcome == "done" else 1
+    return 0 if play(load(words[0]), cwd=given["--cwd"], log=given["--log"], lines=given["--line"]).outcome == "done" else 1
 
 
 def of_kind(kind: str, *, home: Path | None = None) -> list[Job]:
@@ -695,6 +813,8 @@ def describe(kind: str = "", *, say: Callable[[str], None] = say, home: Path | N
         say(f"{job.kind} {job.id}: {said} since {run.started if run else job.created}")
         if job.argv:
             say(f"  argv: {' '.join(job.argv)}")
+        for step in run.steps if run else ():
+            say(f"  step {step.name}: {step.outcome or 'running'}")
         if run and run.log:
             say(f"  log: {run.log}")
     return 0

@@ -37,7 +37,9 @@ ADD = [
     flag("--kind", default="command", help="what the job is called among jobs (a word; default command)"),
     flag("--check", default="", metavar="COMMAND", help="a command that must exit 0 for a run to be done"),
     flag("--check-file", default="", metavar="FILE", help="a file that must exist for a run to be done"),
-    flag("argv", nargs="+", metavar="COMMAND", help="what runs, after `--`: the command and its arguments"),
+    flag("--step", action="append", default=[], metavar="COMMAND",
+         help="a job of kind sequence runs its steps one after another, the first that fails ending the run (give one --step for each)"),
+    flag("argv", nargs="*", metavar="COMMAND", help="what runs, after `--`: the command and its arguments (a job of kind check has none)"),
 ]
 START = flag("job", nargs="?", default="", metavar="JOB",
              help="a job of the store to run (`poolhouse job add` queues one); without it, --task starts an agent")
@@ -56,14 +58,22 @@ def add(args: argparse.Namespace) -> int:
     if args.check and args.check_file:
         raise ValueError("a check is a command or a file, not both")
     check = jobs.Check(command=_words(args.check)) if args.check else jobs.Check(file=args.check_file) if args.check_file else None
-    job = jobs.save(jobs.Job(kind=args.kind, argv=tuple(args.argv), check=check))
+    steps = tuple(_words(each) for each in args.step)
+    if args.kind == "sequence" and (not steps or args.argv):
+        raise ValueError("a job of kind sequence runs its steps: give one --step COMMAND for each and no command after `--`")
+    if args.kind == "check" and (check is None or args.argv or steps):
+        raise ValueError("a job of kind check is its check alone: give --check or --check-file and no command")
+    if args.kind not in ("sequence", "check") and (steps or not args.argv):
+        raise ValueError("a job runs a command after `--`; only a job of kind sequence takes --step")
+    job = jobs.save(jobs.Job(kind=args.kind, argv=tuple(args.argv), steps=steps, check=check))
     say(f"{job.id} queued, kind {job.kind}: `poolhouse job start {job.id}` runs it")
     return 0
 
 
 def _row(job: jobs.Job) -> str:
     run = jobs.latest(job)
-    line = f"{job.id}  {job.kind}  {jobs.standing(job)}  {run.started if run else job.created}  {' '.join(job.argv)[:60]}"
+    work = " ; ".join(" ".join(step) for step in job.steps) if job.steps else " ".join(job.argv)
+    line = f"{job.id}  {job.kind}  {jobs.standing(job)}  {run.started if run else job.created}  {work[:60]}"
     return nudge_fence.clean(line).replace("\n", " ")
 
 
