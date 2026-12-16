@@ -52,6 +52,13 @@ class StudioStore:
                 raise KeyError("No such Studio " + kind + ".")
             return copy.deepcopy(row)
 
+    def find(self, kind: str, ident: str) -> dict | None:
+        """The row of ``kind`` named ``ident`` whatever its scope, or None: for the service's own code, which holds no principal
+        (`get` answers a principal's scope only)."""
+        with self.lock:
+            row = self.graph.get_doc(f"studio.{kind}:{ident}")
+            return copy.deepcopy(row) if row else None
+
     def put(self, kind: str, row: dict) -> dict:
         with self.lock, self.graph.transaction():
             key = f"studio.{kind}:{row['id']}"
