@@ -1,6 +1,6 @@
 """The rules the second batch of written jobs (docs/jobs/*.toml) hand the local model, held as tests.
 
-Same use as tests/test_card_rules.py: a job's `check` runs these beside the tests the model writes for the outcome, so a stated rule the model
+Same use as tests/test_rules_of_jobs.py: a job's `check` runs these beside the tests the model writes for the outcome, so a stated rule the model
 breaks fails the check even when its own tests pass. Every test here passes on the tree as it is and goes on passing: one that names a file a job
 creates passes until the file is there and holds its rules once it is. What a job must bring about is a test its task hands the model to copy, written
 first and seen to fail; the copy is pinned here, statement by statement (comments and layout do not count), so a test that asserts nothing in its place

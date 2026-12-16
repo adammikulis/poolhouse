@@ -10942,7 +10942,7 @@
     "tests/test_redteam_backlog.py::test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_input_to_read",
     "tests/test_backlog_land.py::test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed"
    ],
-   "note": "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; card titles and review notes are single arguments"
+   "note": "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; job titles and review notes are single arguments"
   },
   {
    "id": "spawn:backlog_run.py:landed_as",
@@ -10955,7 +10955,7 @@
     "tests/test_redteam_backlog.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_job_as_landed",
     "tests/test_redteam_backlog.py::test_a_job_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"
    ],
-   "note": "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
+   "note": "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the job file"
   },
   {
    "id": "spawn:bench/keep.py:_commit.git",
