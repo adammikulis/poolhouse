@@ -104,7 +104,7 @@ def check_context(want: int, base_url: str, read: Callable[..., Any] | None = No
 def caps_of(agent: la.Agent) -> Caps:
     """The caps of the agent's profile."""
     lp.profile(agent.profile)
-    saved = agent.extra.get('task_caps', {})
+    saved = agent.extra.get('job_caps', {})
     if not isinstance(saved, dict):
         raise ValueError('saved task caps must be an object')
     legacy = {"chat": {"rounds": 12, "calls": 30, "steps": 24, "seconds": 600.0},

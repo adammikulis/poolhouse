@@ -11,8 +11,8 @@ from poolhouse.board.client import NodeError
 from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
-from poolhouse.workspace import localagent as la, localloop, localslot, task_coding, task_runtime
-from poolhouse.workspace.task_scheduler import execution_config
+from poolhouse.workspace import job_coding, job_runtime, localagent as la, localloop, localslot
+from poolhouse.workspace.job_scheduler import execution_config
 
 __all__ = ["assigned", "run"]
 
@@ -69,9 +69,9 @@ def run(base: Path, name: str) -> None:
 
             def native(task, project, stopped, checkpoint, bound=(agent, s)):
                 runner, board = bound
-                return task_coding.perform(board, base, runner, task, task_coding.Run(project, stopped, checkpoint))
+                return job_coding.perform(board, base, runner, task, job_coding.Run(project, stopped, checkpoint))
 
-            outcome = task_runtime.execute(s, base, allocation['job'], allocation['allocation_id'], native,
+            outcome = job_runtime.execute(s, base, allocation['job'], allocation['allocation_id'], native,
                                            stopped=lambda: la.stop_file(base, name).exists(),
                                            wall_s=localloop.caps_of(agent).seconds)
             status.update(state=outcome.get('state', 'review'), detail=outcome.get('blocked_reason', 'Awaiting independent review'),

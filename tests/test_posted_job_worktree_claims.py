@@ -4,15 +4,15 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from jobboard_kit import board, worker_on  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
-from taskboard_kit import board, worker_on  # noqa: F401
 
 from poolhouse import harnesshook
 from poolhouse.board.client import Conflict
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
-from poolhouse.workspace import localagent, task_scheduler, task_worktrees
+from poolhouse.workspace import job_scheduler, job_worktrees, localagent
 
 pytestmark = pytest.mark.redteam
 
@@ -28,7 +28,7 @@ def native_task(board, tmp_path):  # noqa: F811
     git.run(['worktree', 'add', '-b', 'source', str(source)], cwd=repository)
     localagent.save(board.base, replace(board.runner, project=str(source)))
     board.task = board.board.submit({**board.spec, 'source_key': 'native-handoff'})
-    board.allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
+    board.allocation = job_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
     board.scope = board.board.get(board.task['id'])['scope']
     board.project = Path(board.scope['project'])
     return board
@@ -37,7 +37,7 @@ def native_task(board, tmp_path):  # noqa: F811
 def work(board):  # noqa: F811
     """The worker claims the task and takes its checkout, as the runtime does."""
     board.work.claim(board.task['id'], board.allocation['allocation_id'])
-    task_worktrees.activate(board.child, board.work.get(board.task['id']))
+    job_worktrees.activate(board.child, board.work.get(board.task['id']))
 
 
 def edit(board, actor):  # noqa: F811
@@ -70,10 +70,10 @@ def test_a_claim_of_the_parent_on_a_file_of_the_checkout_refuses_the_worker(nati
     board.parent.claim('area', str(board.project / 'code.py'))
     board.work.claim(board.task['id'], board.allocation['allocation_id'])
     with pytest.raises(Denied, match=board.lead.name):
-        task_worktrees.activate(board.child, board.work.get(board.task['id']))
+        job_worktrees.activate(board.child, board.work.get(board.task['id']))
     assert not [c for c in board.child.claims() if c.kind == 'worktree']
     board.parent.release('area', str(board.project / 'code.py'))
-    task_worktrees.activate(board.child, board.work.get(board.task['id']))
+    job_worktrees.activate(board.child, board.work.get(board.task['id']))
     assert edit(board, board.worker_id) == 'allow'
     assert (board.project / 'code.py').read_text() == 'UPDATED = True\n'
 
@@ -97,9 +97,9 @@ def test_unassigned_task_is_open_to_any_worker_and_assignment_closes_it_to_those
     other, _ = worker_on(board, board.source, name='second-worker', model='other-model', parent=board.stranger)
     assigned = board.board.submit({**board.spec, 'source_key': 'assigned-task', 'assignees': [board.worker_id]})
     open_task = board.board.submit({**board.spec, 'source_key': 'open-task'})
-    second = task_scheduler.assign_next(board.reviewer, board.base, other.name)
+    second = job_scheduler.assign_next(board.reviewer, board.base, other.name)
     assert second is not None and second['job'] == open_task['id']
     first = Jobs(board.parent).get(assigned['id'])
     assert first['state'] == 'queued' and [a['worker'] for a in first['assignments']] == []
-    mine = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=assigned['id'])
+    mine = job_scheduler.assign_next(board.parent, board.base, board.worker_id, task=assigned['id'])
     assert mine['job'] == assigned['id']

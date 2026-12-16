@@ -9,7 +9,7 @@ from local_kit import build
 
 from poolhouse.board.jobs import Jobs
 from poolhouse.net import git
-from poolhouse.workspace import localagent as la, task_scheduler
+from poolhouse.workspace import job_scheduler, localagent as la
 
 MODEL = "qwen"
 
@@ -56,7 +56,7 @@ def board(workspace_node, monkeypatch, tmp_path):
     kit.spec = {'title': 'Inspect native simulation', 'description': 'Collect a reproducible replay.',
                 'acceptance': ['Replay passes'], 'source_key': 'repo:demo/sim:issue:42'}
     kit.task = kit.board.submit(kit.spec)
-    kit.allocation = task_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
+    kit.allocation = job_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
     return kit
 
 

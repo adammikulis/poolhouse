@@ -1,9 +1,9 @@
 """Read-only task admission on actual isolated nodes."""
 
 import pytest
+from job_kit import board
 from native_cargo import native_node_units, native_targets_built  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
-from task_kit import board
 
 from poolhouse.board.client import NodeError
 

@@ -5,19 +5,19 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from jobboard_kit import board as _board_fixture
 from node_kit import node_binary, workspace_node  # noqa: F401
-from taskboard_kit import board as _board_fixture
 
 from poolhouse import worktreerules
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
     integration_git as repo,
+    job_scheduler,
+    job_source_recovery as recovery,
+    job_worktree_recovery,
+    job_worktrees,
     localagent,
-    task_scheduler,
-    task_source_recovery as recovery,
-    task_worktree_recovery,
-    task_worktrees,
 )
 
 board = _board_fixture
@@ -34,10 +34,10 @@ def log_of(kit):
 @pytest.fixture
 def stopped(board, monkeypatch):
     board.work.claim(board.task['id'], board.allocation['allocation_id'])
-    task_worktrees.activate(board.child, board.work.get(board.task['id']))
+    job_worktrees.activate(board.child, board.work.get(board.task['id']))
     board.work.block(board.task['id'], 'Pending native task')
-    monkeypatch.setattr(task_worktree_recovery, 'pid_exists', lambda pid: False)
-    task_worktree_recovery.dematerialize(board.parent, board.base, board.task['id'], 'Worker stopped')
+    monkeypatch.setattr(job_worktree_recovery, 'pid_exists', lambda pid: False)
+    job_worktree_recovery.dematerialize(board.parent, board.base, board.task['id'], 'Worker stopped')
     board.target = worktreerules.checkouts(board.source)[1]
     return board
 
@@ -62,7 +62,7 @@ def test_a_rebound_task_is_assigned_and_taken_again_from_the_new_source(stopped)
     kit = stopped
     recovery.rebind(kit.parent, kit.base, kit.worker_id, str(kit.target), 'Retire source anchor')
     kit.board.resume(kit.task['id'], 'Ready for reassignment')
-    again = task_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
+    again = job_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
     kit.work.claim(kit.task['id'], again['allocation_id'])
     scope = kit.board.get(kit.task['id'])['scope']
     assert scope['source_project'] == str(kit.target) and scope['state'] == 'reserved'
@@ -77,8 +77,8 @@ def test_source_rebind_refuses_unrelated_or_active_assignments(stopped, monkeypa
     if kind == 'caller':
         caller = kit.child
     elif kind == 'live':
-        monkeypatch.setattr(task_worktree_recovery, 'pid_exists', lambda pid: pid == 555)
-        monkeypatch.setattr(task_worktree_recovery, 'started_at', lambda pid: 42)
+        monkeypatch.setattr(job_worktree_recovery, 'pid_exists', lambda pid: pid == 555)
+        monkeypatch.setattr(job_worktree_recovery, 'started_at', lambda pid: 42)
     elif kind == 'repository':
         target = kit.source.parent / 'unrelated'
         target.mkdir()
@@ -91,7 +91,7 @@ def test_source_rebind_refuses_unrelated_or_active_assignments(stopped, monkeypa
         kit.board.scope(kit.task['id'], {**scope, 'owner': kit.reviewer.name})
     elif kind == 'creator':
         other = Jobs(kit.reviewer).submit(dict(kit.spec, title='Another task', source_key='repo:demo/sim:issue:43'))
-        task_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=other['id'])
+        job_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=other['id'])
     else:
         kit.parent.retire(kit.worker_id)
     before = localagent.load(kit.base, 'native-worker')

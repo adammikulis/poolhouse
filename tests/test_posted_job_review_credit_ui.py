@@ -1,14 +1,14 @@
 """Person review persists independently of encrypted credit availability and retries once."""
 
 import pytest
+from job_kit import accepted, board, proposed
 from person_kit import person_session
-from task_kit import accepted, board, proposed
 
 from poolhouse.board.jobs import Jobs
 from poolhouse.memory import vault
 from poolhouse.reputation.sealed import SealedGraph
 from poolhouse.reputation.work import WorkLedger
-from poolhouse.workspace import task_credit, task_routes, work_reputation
+from poolhouse.workspace import job_credit, job_routes, work_reputation
 
 __all__ = ['board']
 pytest_plugins = ["node_kit", "person_kit"]
@@ -20,12 +20,12 @@ def test_person_review_records_credit_after_locked_store_retry_without_losing_re
     server, node = tasks_ui
     ledger = WorkLedger(SealedGraph(tmp_path / 'credit.enc', keys=vault.PassphraseKeys(lambda _: 'isolated task key')))
     available = [False]
-    original = task_credit.verify_on_board
+    original = job_credit.verify_on_board
     def verify(session, ident):
         if not available[0]:
             raise vault.KeyUnavailable('fake locked store')
         return original(session, ident, ledger=ledger)
-    monkeypatch.setattr(task_routes.task_outcomes.task_credit, 'verify_on_board', verify)
+    monkeypatch.setattr(job_routes.job_outcomes.job_credit, 'verify_on_board', verify)
     def post(body):
         return server.call('/ui/tasks', method='POST', body=body,
                            headers={'Origin': f'http://127.0.0.1:{server.port}'})

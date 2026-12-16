@@ -16,11 +16,11 @@ from poolhouse.errors import Denied
 from poolhouse.serve import broker_wire
 from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.workspace import (
+    job_authority,
+    job_integration,
+    job_worktrees,
     localagent as la,
     localslot,
-    task_authority,
-    task_integration,
-    task_worktrees,
 )
 
 __all__ = ["assign_next", "execution_config", "integrate_completed", "watch"]
@@ -56,7 +56,7 @@ def _ready(tasks: list[dict[str, Any]], runner: la.Agent, parent: str, model: st
 
 def assign_next(s: Session, base: Path, worker: str, *, task: str = '') -> dict[str, Any] | None:
     """Prepare and allocate the oldest eligible queued task without retrying blocked work; the allocation, or None."""
-    runner = task_authority.runner_of(base, s, worker)
+    runner = job_authority.runner_of(base, s, worker)
     slot = localslot.held(s, runner.identity)
     if slot is None:
         return None
@@ -65,8 +65,8 @@ def assign_next(s: Session, base: Path, worker: str, *, task: str = '') -> dict[
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
     for row in _ready(tasks.list()['jobs'], runner, parent, model, task):
         try:
-            _, spec = task_authority.authorize(s, base, worker, row['id'], parent_may=True)
-            scope = task_worktrees.plan(s.name, runner, spec) if runner.profile == 'coding' else None
+            _, spec = job_authority.authorize(s, base, worker, row['id'], parent_may=True)
+            scope = job_worktrees.plan(s.name, runner, spec) if runner.profile == 'coding' else None
             allocation = tasks.assign(row['id'], runner.identity, slot['id'], [runner.profile])
         except (Denied, ValueError):
             continue
@@ -81,7 +81,7 @@ def assign_next(s: Session, base: Path, worker: str, *, task: str = '') -> dict[
 
 def integrate_completed(s: Session, base: Path, worker: str) -> list[dict[str, Any]]:
     """Attempt each independently accepted review of the worker's tasks once and preserve its outcome."""
-    runner = task_authority.runner_of(base, s, worker)
+    runner = job_authority.runner_of(base, s, worker)
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
     if parent != s.name:
         raise Denied('integration polling requires the registered worker parent')
@@ -109,10 +109,10 @@ def integrate_completed(s: Session, base: Path, worker: str) -> list[dict[str, A
                                                     'review_hash': review['review_hash'], 'state': 'started', 'started': _now(),
                                                     'owner_pid': os.getpid(), 'owner_started': int(started_at(os.getpid()) or 0)})
         try:
-            outcome = task_integration.integrate(s, base, task['id'])
+            outcome = job_integration.integrate(s, base, task['id'])
         except (NodeError, OSError, ValueError, RuntimeError) as error:
             outcome = {'state': 'blocked', 'reason': str(error)}
-        tasks.record(task['id'], 'attempt', ident, {'state': outcome['state'], 'outcome': task_integration.public(outcome, base), 'finished': _now()})
+        tasks.record(task['id'], 'attempt', ident, {'state': outcome['state'], 'outcome': job_integration.public(outcome, base), 'finished': _now()})
         activity.record('agent.integration', actor=s.name, subject=task['title'], outcome=outcome['state'],
                         refs={'task': task['id'], 'worker': runner.identity},
                         meta={'review_hash': review['review_hash'], 'reason': outcome.get('reason', '')})

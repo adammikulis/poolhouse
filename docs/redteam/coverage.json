@@ -5955,6 +5955,114 @@
    "note": ""
   },
   {
+   "id": "mcp-tool:workspace_job",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_checkpoint",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_checkpoint",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_claim",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_claim",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_credit",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_credit",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_finish",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_finish",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_heartbeat",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_heartbeat",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_integrate",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_integrate",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_review",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_review",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_jobs",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_jobs",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
    "id": "mcp-tool:workspace_note_add",
    "kind": "mcp-tool",
    "source": "mcp.py:workspace_note_add",
@@ -6011,7 +6119,7 @@
    "status": "covered",
    "tests": [
     "tests/test_work_reputation.py::test_local_tools_read_reputation_and_task_frame_contains_team_awareness",
-    "tests/test_board_task_credit.py::test_the_reputation_tool_reads_the_boards_own_standings"
+    "tests/test_board_job_credit.py::test_the_reputation_tool_reads_the_boards_own_standings"
    ],
    "note": "Reputation reads use the authenticated caller token and delegated read capability; local and MCP tools expose evidence without any self-award operation"
   },
@@ -6079,114 +6187,6 @@
    "id": "mcp-tool:workspace_status",
    "kind": "mcp-tool",
    "source": "mcp.py:workspace_status",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_checkpoint",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_checkpoint",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_claim",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_claim",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_credit",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_credit",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_heartbeat",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_heartbeat",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_integrate",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_integrate",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_review",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_review",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_submit",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_submit",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_tasks",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_tasks",
    "trust": "tool arguments written by a model that may have read hostile text",
    "attacker": "a prompt-injected model calls the tool with hostile arguments",
    "status": "covered",
@@ -7960,6 +7960,32 @@
    "note": ""
   },
   {
+   "id": "parser:workspace/job_caps.py",
+   "kind": "parser",
+   "source": "workspace/job_caps.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_rules.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "parser:workspace/job_routes.py",
+   "kind": "parser",
+   "source": "workspace/job_routes.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_job_routes.py::test_foreign_page_cannot_create_tasks",
+    "tests/test_fleet_job_routes.py::test_joined_unsigned_and_browser_claims_are_refused",
+    "tests/test_fleet_job_routes.py::test_malformed_requests_and_identity_overrides_do_not_mutate"
+   ],
+   "note": "Native coordinator graphs and Fleet sockets reject self-review, same-device economic review, missing read/project authority, altered task/proposal/review hashes, browser identity overrides and foreign-page mutations"
+  },
+  {
    "id": "parser:workspace/localroute.py",
    "kind": "parser",
    "source": "workspace/localroute.py",
@@ -7967,7 +7993,7 @@
    "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
    "status": "covered",
    "tests": [
-    "tests/test_task_coding.py::test_native_turn_and_output_limits_preserve_authority",
+    "tests/test_posted_job_coding.py::test_native_turn_and_output_limits_preserve_authority",
     "tests/test_workspace_local_agent.py::test_stop_never_releases_a_foreign_holder",
     "tests/test_workspace_local_agent.py::test_start_and_stop_refuse_a_process_an_agent_started",
     "tests/test_workspace_local_agent.py::test_paused_own_chat_worker_keeps_tasks_queued_until_resume",
@@ -8043,32 +8069,6 @@
     "tests/test_workspace_rules.py"
    ],
    "note": ""
-  },
-  {
-   "id": "parser:workspace/task_caps.py",
-   "kind": "parser",
-   "source": "workspace/task_caps.py",
-   "trust": "files, pages and archives from outside",
-   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_rules.py"
-   ],
-   "note": ""
-  },
-  {
-   "id": "parser:workspace/task_routes.py",
-   "kind": "parser",
-   "source": "workspace/task_routes.py",
-   "trust": "files, pages and archives from outside",
-   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_task_routes.py::test_foreign_page_cannot_create_tasks",
-    "tests/test_fleet_task_routes.py::test_joined_unsigned_and_browser_claims_are_refused",
-    "tests/test_fleet_task_routes.py::test_malformed_requests_and_identity_overrides_do_not_mutate"
-   ],
-   "note": "Native coordinator graphs and Fleet sockets reject self-review, same-device economic review, missing read/project authority, altered task/proposal/review hashes, browser identity overrides and foreign-page mutations"
   },
   {
    "id": "parser:workspace/worktree_cleanup.py",
@@ -13312,9 +13312,9 @@
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
-    "tests/test_task_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-    "tests/test_task_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_task_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
+    "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
+    "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
+    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
    ],
    "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
   },
@@ -13326,9 +13326,9 @@
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
-    "tests/test_task_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-    "tests/test_task_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_task_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
+    "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
+    "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
+    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
    ],
    "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
   },
@@ -13340,9 +13340,9 @@
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
-    "tests/test_task_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-    "tests/test_task_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_task_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
+    "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
+    "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
+    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
    ],
    "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
   },

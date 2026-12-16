@@ -6,7 +6,7 @@ import argparse
 import re
 
 import pytest
-from taskboard_kit import board as _board_fixture
+from jobboard_kit import board as _board_fixture
 
 from poolhouse import authority, caller, chatpolicy, keystore, node_launch
 from poolhouse.caller import AgentRefused

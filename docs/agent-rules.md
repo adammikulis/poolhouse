@@ -181,7 +181,7 @@ that it is disposable.
   `ran` or `reused from <run id>` per file, and `--no-reuse` forces execution. Say "reused" in a report only for
   files the runner printed as reused. Tier runs, `gate`, `quick` and the coordinator's combined-tree checks always
   execute. `scripts/test submit <tier|paths>` returns a job id; `status`, `wait`, `result`, `cancel` and `subscribe`
-  follow it, and only one whole-tier job runs at a time. `task-checkpoint` and `task-submit` accept runner entry ids
+  follow it, and only one whole-tier job runs at a time. `job-checkpoint` and `job-finish` accept runner entry ids
   (`test_entry`, `test_entries`) that the board verifies. Running tests creates no identity, token or credential:
   board notices go out under the submitting agent's own session, and nothing is posted when no agent is configured.
 - **The queue runs shorter suites first.** The test queue orders runs by their estimated length, taken from timings

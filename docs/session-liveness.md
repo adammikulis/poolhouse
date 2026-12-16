@@ -52,7 +52,7 @@ Facts from code. "Blocks" means what a stale entry stops another agent doing.
   board-side (`native_reserve`) and physical stores are two separate stores, released
   separately (`release_revoked`, `:173-182`, only on self-revocation).
 
-### (b) Task leases and assignments (`task_actions.py`, `task_scheduler.py`)
+### (b) Task leases and assignments (`task_actions.py`, `job_scheduler.py`)
 
 - A lease is a graph node: `heartbeat_at`, `deadline = now + HEARTBEAT_S` (120 s)
   (`task_actions.py:19`, `:34-35`). `heartbeat` extends it (`:75-79`). Every worker action goes
@@ -63,12 +63,12 @@ Facts from code. "Blocks" means what a stale entry stops another agent doing.
   refuses a live lease, increments `failures`, deactivates the lease, writes a `recover`
   checkpoint and requeues. Nothing calls it on a schedule. A task whose worker died stays
   `working` indefinitely and blocks its dependents.
-- `assign_next` (`task_scheduler.py:19-45`) only renews a *live* child when under a quarter of
+- `assign_next` (`job_scheduler.py:19-45`) only renews a *live* child when under a quarter of
   `child_ttl_s`; it does not look at whether the child process exists. Assignment goes to any
   registry-live worker.
 - Integration attempts are the one place that checks process liveness properly: it stores
   `owner_pid` + `owner_started` and compares `pid_exists` and `started_at`
-  (`task_scheduler.py` `integrate_completed`, the `live` expression) and marks a dead owner's
+  (`job_scheduler.py` `integrate_completed`, the `live` expression) and marks a dead owner's
   attempt `blocked` with `recovery_required`. It does not retry or hand over.
 
 ### (c) Child and subagent identities (`identity.py`, `child_renewal.py`)
@@ -204,7 +204,7 @@ keep checkpoints and exact task/resource identity; never delete unique work.
 ### 3.1 Who performs it
 
 - The **coordinator** runs `recover` on every sweep (every presence touch it makes, and a
-  60 s timer inside its `watch` loop, `task_scheduler.watch`).
+  60 s timer inside its `watch` loop, `job_scheduler.watch`).
 - **Self-service path** (no live coordinator): any live *main* session may run
   `poolhouse-workspace recover --dry-run|--apply` for holdings that are already *dead, verified* (not
   merely expired). It acts under its own token, takes the `recovery` claim (below), and is
@@ -450,13 +450,13 @@ returns recovered holdings to the hook. Files: `task_actions.py`, `claims.py`, `
 `coordinator-designate/-revoke` (after the person-delegation `consume` slice), `cli.py`
 (`coordinator who|promote|status`; keep the existing board-host `coordinator` command under a name that does not clash:
 it is `coordinator status|list` today, so the lease commands go under `lead`), coordinator-only calls take
-the epoch (`task_scheduler.py`, `task_integration.py`, `job_authority.py`). Fix the naming clash in docs
+the epoch (`job_scheduler.py`, `job_integration.py`, `job_authority.py`). Fix the naming clash in docs
 (board host vs coordinator role).
 
 ### Slice 6: orphan worktrees, background jobs, landing record
 
 `worktree_lifecycle.py` (`orphaned` state), `claims.handoff` for a dead owner, `scripts/testkind.py`
-(`owner_session`, adopt/cancel by kind), `task_scheduler.py` (`landing:<id>` node), hooks adding the
+(`owner_session`, adopt/cancel by kind), `job_scheduler.py` (`landing:<id>` node), hooks adding the
 vacancy instruction.
 
 ## 8. Open questions for the owner

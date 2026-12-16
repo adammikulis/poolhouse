@@ -38,8 +38,8 @@ volume of the owner's real board is the reviewer's count (section 8), not the au
 | Serve broker records | `broker.json` (port and token), `broker-leases.json` (holders of each served model, kept so a restart does not unload a server in use), `lease-history.ladybug` (ended model leases), in-memory `claims`; `broker-handoff.json` is named only in `scripts/testkit/kernel_role_home.py` and no source here writes it | `serve/broker.py`, `broker_holds.py`, `broker_wire.py` | the broker at restart; `test_kernel_role_home.py` |
 | Test jobs | job folders: `spec.json`, `status.json`, `followers.json`, log; kept 3 days | `testkind.py` | `scripts/test` `status`, `wait`, `result`, `cancel`; `queue_doctor.py`, `hooks/stop_jobs.py`, `runstatus.py` |
 | Reuse claims | `inflight/<lookup>.json` in the reuse store, one per test file (owner pid and start time) | `testreuse_run.py` (`Store.claim`, line 320) | other runs waiting on the same file |
-| Worktree locks | `git worktree lock --reason <ident>` | `task_integration.py`; `integration_git.py` unlocks (line 137 refuses a lock whose reason is not its own) | git itself (`worktree remove` and `prune` honour it), a person's terminal, `trees.py` (`locked`, `dead_owner` reads "pid N"), `scripts/worktrees` |
-| Worktree ownership | `worktree-lifecycle.json` (+ lock), `local-agents/<id>.assigned` | `claims_cli.claim` (worktree), `task_worktrees.py`, `harness_claims.py` (`remember`), `notification_reader.py` | `harness_claims.py`, `harnesshook.py`, `harness_session.py`, `codex_hooks.py`, `task_runtime.py`, `task_cli.py`, `board_cli.py`, `poolhouse-workspace worktrees`, Stop hooks, `task_worktree_recovery.py` |
+| Worktree locks | `git worktree lock --reason <ident>` | `job_integration.py`; `integration_git.py` unlocks (line 137 refuses a lock whose reason is not its own) | git itself (`worktree remove` and `prune` honour it), a person's terminal, `trees.py` (`locked`, `dead_owner` reads "pid N"), `scripts/worktrees` |
+| Worktree ownership | `worktree-lifecycle.json` (+ lock), `local-agents/<id>.assigned` | `claims_cli.claim` (worktree), `job_worktrees.py`, `harness_claims.py` (`remember`), `notification_reader.py` | `harness_claims.py`, `harnesshook.py`, `harness_session.py`, `codex_hooks.py`, `job_runtime.py`, `job_cli.py`, `board_cli.py`, `poolhouse-workspace worktrees`, Stop hooks, `job_worktree_recovery.py` |
 | Primary sync locks | `<git-common>/primary-sync.lock`, `primary-sync.again` | `primary_sync.py` | a second `primary_sync.py` |
 | Cutover lock | `<git-common>/runtime-cutover.lock` (held while a runtime build or switch crosses the boundary) | `runtime_git.crossing` | the runtime cutover (`runtime_git.until_free`, `worktreerules.cutover_lock`), `node_supervise`, the node launch |
 | CI watcher | `<git-common>/ci-watch/<sha>.json`, `.lock`, `.log`, `.stuck-N` | `ci_watch.py` (started by `hooks/pushed`) | `ci_watch.py` (a second call prints the first result; red streak) |
@@ -324,11 +324,11 @@ The Stop hooks read the session's `work` jobs and git, not claims and `worktree-
 
 **The git worktree lock stays, as a mirror of the job.** Git itself (`worktree remove`, `prune`), a person's terminal and
 `integration_git.py` honour `git worktree lock`; none of them reads a job. So the Python code that opens a `work` or
-`tidy` job runs `git worktree lock --reason job:<id>` on the tree, as `task_integration.py` does today, and the code that ends
+`tidy` job runs `git worktree lock --reason job:<id>` on the tree, as `job_integration.py` does today, and the code that ends
 it runs `unlock`; `scripts/worktrees sweep` repairs a difference (a tree with an open job and no lock is locked, a lock naming
 an ended job is removed). The job is the source of truth; the lock is derived from it.
 `trees.py` keeps `locked` and reads the reason as a job id; `dead_owner` asks the node whether that job is open instead of
-reading "pid N"; `stale_lock` goes. `task_integration.py` and `integration_git.py` take the lock reason from the job (they
+reading "pid N"; `stale_lock` goes. `job_integration.py` and `integration_git.py` take the lock reason from the job (they
 compare it at line 137 as now) and stop inventing their own.
 
 ### 4.5 CI and sync
@@ -388,10 +388,10 @@ and `give_back_cores`, `broker_wire.py` the op `cores`, and the broker its `core
 claims (it reads the job index); `testkind.py` loses `spec.json`, `status.json`, `followers.json` and keeps spawning, log and
 junit files; `testreuse_run.py` waits on the run's job instead of a pid; `ci_watch.py` loses `state_dir`, `load`, `save`,
 `records`, the markers and the lock; `primary_sync.py` loses its lock
-and again files; `trees.py` loses `stale_lock` and reads the lock reason as a job id; `task_integration.py` and
-`integration_git.py` take their lock reason from the job; `worktree_lifecycle.py`, `task_worktree_recovery.py` and the record
+and again files; `trees.py` loses `stale_lock` and reads the lock reason as a job id; `job_integration.py` and
+`integration_git.py` take their lock reason from the job; `worktree_lifecycle.py`, `job_worktree_recovery.py` and the record
 half of `worktree_archive.py` go, and so do the calls into `worktree_lifecycle` of `harness_claims.py`, `harnesshook.py`,
-`harness_session.py`, `codex_hooks.py`, `task_runtime.py`, `notification_reader.py`, `task_cli.py` and `board_cli.py`;
+`harness_session.py`, `codex_hooks.py`, `job_runtime.py`, `notification_reader.py`, `job_cli.py` and `board_cli.py`;
 `claims_cli.py` shrinks to the verbs; `leasetable.py`, `api/leases.py`, `api/pool.py`, `gate.py`, `board/session.py` claim
 methods and `harness_claims.py` call `job_*`; `agent_sandbox_profile.py` keeps the folder (it holds the admission socket) and
 no permit file is read; `workspace/limits.py` loses `claim_ttl_s`; `runstatus.py` reads jobs; `jobs.py` (`poolhouse job`)
@@ -403,7 +403,7 @@ Tests retired, each ported (the assertions kept, run against the new calls, watc
 `tests/claims.rs`, `claims_foreign.rs`, `lease.rs`, `lease_parties.rs`, `writes.rs`, `limits.rs`; Python `test_testslots.py`,
 `test_testslots_classes.py`, `_fair`, `_holds`, `_queue`, `_storm`, `_wait`, `test_queue_watch.py`, `test_queue_doctor.py`,
 `test_testkind.py`, `test_testkind_cancel.py`, `test_ci_watch.py`, `test_status.py`, `test_trees.py` (lock cases),
-`test_worktree_lifecycle.py`, `test_worktree_archive.py`, `test_task_worktree_recovery.py`, `test_leasetable.py`,
+`test_worktree_lifecycle.py`, `test_worktree_archive.py`, `test_posted_job_worktree_recovery.py`, `test_leasetable.py`,
 `test_board_claims.py`, `test_workspace_claim_output.py`, `test_primary_sync.py`, `test_subagent_stop_jobs.py`,
 `test_subagent_stop_landed.py`. A diff that weakens an assertion of a red-team, guard or authority test needs a
 `Reviewed-by-second:` line; a port keeps the assertion.

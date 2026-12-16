@@ -67,7 +67,7 @@ test_serve_confined_tag.py
 test_serve_llamacpp.py
 test_serve_llamacpp_ccache.py
 test_studio_device_http.py
-test_task_coding.py
+test_posted_job_coding.py
 test_test_kernel_isolation.py
 test_test_write_deny.py
 test_testfarm_cli.py

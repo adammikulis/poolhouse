@@ -102,8 +102,8 @@ def test_the_ordinary_senses_of_card_and_task_are_not_counted(tmp_path: Path, wh
 
 def test_the_board_work_request_names_are_counted(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    plant(root, "src/poolhouse/workspace/task_runtime.py", "import task_runtime\nimport poolhouse.board.tasks as domain_tasks")
-    assert sorted(d.split(" ")[0] for d in found(root)) == ["domain_tasks", "poolhouse.board.tasks", "task_runtime"]
+    plant(root, "src/poolhouse/workspace/job_runtime.py", "import job_runtime\nimport poolhouse.board.tasks as domain_tasks")
+    assert sorted(d.split(" ")[0] for d in found(root)) == ["domain_tasks", "poolhouse.board.tasks", "job_runtime"]
 
 
 def test_the_job_state_words_count_only_inside_the_job_modules(tmp_path: Path) -> None:

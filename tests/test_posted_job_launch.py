@@ -5,20 +5,20 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from jobboard_kit import board
 from node_kit import node_binary, workspace_node  # noqa: F401
-from taskboard_kit import board
 
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
 from poolhouse.workspace import (
+    job_authority,
+    job_caps,
+    job_launch,
     localagent as la,
     localloop,
     localmodel,
     localstart,
-    task_authority,
-    task_caps,
-    task_launch,
 )
 
 __all__ = ['board']
@@ -45,7 +45,7 @@ def test_existing_nonchild_launch_preserves_identity_configuration_and_caps(audi
     monkeypatch.setattr(localstart.jobs, 'detach', lambda *_args, **_kw: SimpleNamespace(pid=123, log='runtime.log'))
     monkeypatch.setattr(localstart, 'started_at', lambda _: 10)
     monkeypatch.setattr(localstart, '_register', lambda *_: pytest.fail('registered another session'))
-    task_launch.start(kit.parent, kit.base, runner.name, task['id'])
+    job_launch.start(kit.parent, kit.base, runner.name, task['id'])
     saved = la.load(kit.base, runner.name)
     assert saved.identity == runner.identity and saved.profile == 'coding' and saved.harness == harness
     assert saved.max_output_tokens == runner.max_output_tokens == 12345
@@ -56,7 +56,7 @@ def test_existing_nonchild_launch_preserves_identity_configuration_and_caps(audi
 
 @pytest.mark.redteam
 @pytest.mark.parametrize('cause', ['caller', 'assignee', 'orders', 'source', 'board', 'active'])
-def test_exact_task_authority_denies_foreign_or_changed_assignment(audit, cause, monkeypatch, tmp_path):
+def test_exact_job_authority_denies_foreign_or_changed_assignment(audit, cause, monkeypatch, tmp_path):
     kit, runner, task = audit
     caller, ident = kit.parent, task['id']
     if cause == 'caller':
@@ -77,7 +77,7 @@ def test_exact_task_authority_denies_foreign_or_changed_assignment(audit, cause,
     else:
         la.Status(kit.base, runner.name).update(state='working', task='task-99')
     with pytest.raises(Denied, match="checkout of this board's project" if cause == 'board' else None):
-        task_authority.authorize(caller, kit.base, runner.name, ident)
+        job_authority.authorize(caller, kit.base, runner.name, ident)
 
 
 @pytest.mark.redteam
@@ -86,12 +86,12 @@ def test_the_parent_of_a_worker_manages_it_only_through_a_task_it_created_that_n
     worker = board.runner.name
     unassigned = board.board.submit({**board.spec, 'source_key': 'unassigned-request'})
     with pytest.raises(Denied, match='creator of a task that names the worker'):
-        task_authority.authorize(board.parent, board.base, worker, unassigned['id'])
+        job_authority.authorize(board.parent, board.base, worker, unassigned['id'])
     elsewhere = Jobs(board.reviewer).submit({**board.spec, 'source_key': 'stranger-names-it', 'assignees': [board.worker_id]})
     with pytest.raises(Denied, match='creator of a task that names the worker'):
-        task_authority.authorize(board.parent, board.base, worker, elsewhere['id'])
+        job_authority.authorize(board.parent, board.base, worker, elsewhere['id'])
     named = board.board.submit({**board.spec, 'source_key': 'named-request', 'assignees': [board.worker_id]})
-    runner, spec = task_authority.authorize(board.parent, board.base, worker, named['id'])
+    runner, spec = job_authority.authorize(board.parent, board.base, worker, named['id'])
     assert runner.name == worker and spec['id'] == named['id']
 
 
@@ -99,15 +99,15 @@ def test_the_parent_of_a_worker_manages_it_only_through_a_task_it_created_that_n
 def test_native_tool_admission_refuses_exhausted_and_invalid_counter(tmp_path):
     path = tmp_path / 'counter.json'
     path.write_text(json.dumps({'version': 1, 'calls': 0, 'limit': 1}))
-    assert task_caps.admit(path)
-    assert not task_caps.admit(path)
+    assert job_caps.admit(path)
+    assert not job_caps.admit(path)
     path.write_text(json.dumps({'version': 1, 'calls': False, 'limit': 1}))
     with pytest.raises(ValueError):
-        task_caps.admit(path)
+        job_caps.admit(path)
 
 
 @pytest.mark.redteam
 def test_fractional_saved_counter_cap_is_rejected():
-    runner = la.Agent('audit-worker', 'qwen', extra={'task_caps': {'calls': 0.5}})
+    runner = la.Agent('audit-worker', 'qwen', extra={'job_caps': {'calls': 0.5}})
     with pytest.raises(ValueError):
         localloop.caps_of(runner)

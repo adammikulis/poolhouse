@@ -180,7 +180,7 @@ sandbox's key**, and never decrypted into anything the owner's tooling renders.
 
 - **Identity and role.** Guest gets its own device certificate and membership record with `role: guest`
   and a `valid_until`. It receives a per-join key (slice 5) for each
-  device it uses. A guest capability is scoped (`workspace/task_caps.py`-style, project/tenant
+  device it uses. A guest capability is scoped (`workspace/job_caps.py`-style, project/tenant
   bound): submit job, read own job, read own result. No read of owner boards, channels, DMs, notes,
   conversations, memory, activity log or other guests' jobs. The board enforces that on the server by
   tenant id from the certificate, never from a field the client sends.

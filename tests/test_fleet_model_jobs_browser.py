@@ -22,7 +22,7 @@ def journey_page(tmp_path, playwright):
         served.close()
 
 
-def test_task_review_draft_survives_refresh_and_duplicate_submit(journey_page):
+def test_posted_job_review_draft_survives_refresh_and_duplicate_submit(journey_page):
     served, page, errors = journey_page
     task = {"id": "demo-task", "title": "Build an evaluator", "description": "Score held-out cases",
             "state": "review", "acceptance": ["Results include probabilities"], "reviews": [],

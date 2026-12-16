@@ -31,7 +31,7 @@ Paths relative to the repository root.
   main session or a subagent (it has a parent), and no session has a role of a person. The person is an enrolled key
   (`grants/person.rs`) whose signature makes a grant count; no verb mints an identity for another actor.
 - `app/poolhouse-node/src/notes.rs`: trust (`agent-claimed` or `test-verified`) is derived from the latest fresh passing
-  `verify` entry, never from fields. `src/poolhouse/workspace/task_credit.py` supplies verified evidence.
+  `verify` entry, never from fields. `src/poolhouse/workspace/job_credit.py` supplies verified evidence.
 - `src/poolhouse/workspace/chat.py`: the person's console over the person's own session on the board (`board/person.py`).
 - `src/poolhouse/workspace/agent_display.py`: display names from the node's session records; `session_kind` is `main` or
   `subagent`.
@@ -429,9 +429,9 @@ Remaining (slice 1b-ii), consumers that still obtain `parent/name` tokens:
 | `service.py` `Workspace.delegate`, `identity.py` `Registry.delegate`, `person_session.py` stub | delete with the last caller |
 | `remote.py` `delegate`, `remote_host.py` operation `delegate` and its audit | delete; native sessions become a parent session with a label |
 | `automatic_connection.py` native session start, `harnessid.py` local harness start | `HarnessSession(label, parent=...)`; `harnesshook`, `harness_claims`, `harness_remote` and `notification_reader` key their identity and physical claim owner by the session name today |
-| `localstart.py` `_worker_identity`, `child_renewal.py`, `task_scheduler.py`, `device_agent.bind_worker` | worker sessions for tasks |
-| `task_worktrees`, `resource_allocations`, `backlog`, `issuepump`, `claim_handoff`, `task_integration`, `task_source_recovery`, `task_worktree_recovery`, `job_scope`, `taskboard`, `task_actions` | authorize by `child.parent == caller` where the worker holds its own token |
-| tests | about 25 files build a delegated worker through `ws.delegate` (`taskboard_kit`, `test_child_renewal`, `test_workspace_quickstart`, `test_device_agent*`, `test_automatic_project_connection`, `test_enrollment`) |
+| `localstart.py` `_worker_identity`, `child_renewal.py`, `job_scheduler.py`, `device_agent.bind_worker` | worker sessions for tasks |
+| `job_worktrees`, `resource_allocations`, `backlog`, `issuepump`, `claim_handoff`, `job_integration`, `job_source_recovery`, `job_worktree_recovery`, `job_scope`, `taskboard`, `task_actions` | authorize by `child.parent == caller` where the worker holds its own token |
+| tests | about 25 files build a delegated worker through `ws.delegate` (`jobboard_kit`, `test_child_renewal`, `test_workspace_quickstart`, `test_device_agent*`, `test_automatic_project_connection`, `test_enrollment`) |
 
 Open design question: a local-model worker is a separate process. Under the parent-plus-label
 model it would hold its parent's token and so its parent's rights, and the task checks that
@@ -473,7 +473,7 @@ authorization; `delegate` is gone.
   `scripts/hooks/pre-push`, `scripts/hooks/claude-bash-guard` (call `consume`),
   `src/poolhouse/sentinel/human.py` (`_FORBIDDEN`), `app/poolhouse-node/src/identity.rs` (reserved names; no
   `delegate`), `app/poolhouse-node/src/api.rs`, `src/poolhouse/board/person.py`, `harnessid.py`, `localstart.py`,
-  `task_scheduler.py`,
+  `job_scheduler.py`,
   `scripts/hooks/claude-subagent-start`, `workspace/cli.py`, `agent_display.py`,
   `docs/workspace.md`, `docs/local-agent.md`.
 - Tests, about 55: interpreter unit tests, one per row of 5.4 plus the affirmative and

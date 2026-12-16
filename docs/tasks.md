@@ -2,23 +2,23 @@
 
 ## On the node
 
-The agents' task commands run on the node (`docs/node.md`, "The task board"): `task-create`, `tasks`, `task`,
-`task-subscribe`, `task-unsubscribe`, `task-assign`, `task-claim`, `task-heartbeat`, `task-checkpoint`, `task-submit`,
-`task-review` and `task-credit`, the `workspace_task*` MCP tools and `ph.board.tasks`/`add_task`/
+The agents' task commands run on the node (`docs/node.md`, "The task board"): `job-submit`, `tasks`, `task`,
+`job-subscribe`, `job-unsubscribe`, `job-assign`, `job-claim`, `job-heartbeat`, `job-checkpoint`, `job-finish`,
+`job-review` and `job-credit`, the `workspace_job*` MCP tools and `ph.board.tasks`/`add_task`/
 `review_task`. A task belongs to the board it is made on, which is its project; a task of another device counts only
 for a device on the landing list.
 
-A parent gives a worker a task with `task-assign ID WORKER LEASE`, where LEASE is the worker's lease of its model
+A parent gives a worker a task with `job-assign ID WORKER LEASE`, where LEASE is the worker's lease of its model
 (`lease_list`); the answer's `allocation_id` is what the worker claims. The claim holds a two-minute `task` lease of
-the node that `task-heartbeat` renews; a lease that is not renewed is recovered by an independent session (`recover`),
+the node that `job-heartbeat` renews; a lease that is not renewed is recovered by an independent session (`recover`),
 which spends one retry. A submission is stamped with the model of the lease and the worker's registration, and its
 review names the exact proposal. Any other session reviews. A task with a reserved scope stays `accepted` until its landing is
 recorded with `job_complete`; the credit of an independent review is recorded in the encrypted work ledger under the
 board's id.
 
 The person's Jobs page is on the node too: the UI daemon reads and writes it as the person's own session on the board
-(`docs/node.md`, "The person's session"), so a task made by `task-create` and a task made on the page are the same row.
-The local project task workers (scheduler, worktrees, integration, source recovery) and `task-integrate` run on the
+(`docs/node.md`, "The person's session"), so a task made by `job-submit` and a task made on the page are the same row.
+The local project task workers (scheduler, worktrees, integration, source recovery) and `job-integrate` run on the
 node as well: a worker is a registered session that holds a `model_slot` lease, its checkout, branch and baseline are
 the task's `scope`, and the integration, attempt, event, allocation and evidence records are kept on the task
 (`job_record`, `docs/project-task-workers.md`).
@@ -28,12 +28,12 @@ an item, and inspect its account, physical device, registered worker, bound mode
 resource lease, checkpoints, artifact hashes and independent reviews. The Board remains
 available for discussion; a discussion message does not acquire a task or resource lease.
 
-A person creates a task with a title and explicit acceptance criteria (`task-create`, or the Jobs page). The node
+A person creates a task with a title and explicit acceptance criteria (`job-submit`, or the Jobs page). The node
 keeps it as `task` entries of the board, stamped with the session that wrote each one: the task, its assignments and
 allocations, leases, checkpoints, proposals, artifacts and reviews. A source key deduplicates an identical task;
 reusing it for a different specification is refused.
 
-Workers claim with `task-claim ID ALLOCATION_ID` for the allocation the scheduler assigned. The node checks that the
+Workers claim with `job-claim ID ALLOCATION_ID` for the allocation the scheduler assigned. The node checks that the
 worker was assigned the task and still holds the model lease of this device that the allocation names, then takes the
 claim lease `task` for it; the scheduler offers a worker only queued tasks whose dependencies are completed and whose
 capabilities its configuration provides. Execution uses the scheduler's prepared worktree and immutable baseline,
@@ -74,17 +74,17 @@ resume (`id`, `reason`), and credit retry (`id`). Fleet authenticates the browse
 workspace person identity stays server-side. Browser requests cannot supply worker tokens,
 claim resource allocations, or grant project permissions.
 
-Agents use the maintained workspace CLI (`task-create JSON`, `tasks`, `task ID`, `task-assign ID WORKER LEASE`,
-`task-claim ID ALLOCATION`, `task-heartbeat ID`, `task-checkpoint ID JSON`, `task-submit ID JSON`,
-`task-review ID JSON` and `task-credit ID`). JSON payloads can be read from stdin with `-`. The corresponding
-`workspace_task*` MCP tools run as the launcher's registered session; they cannot create tasks or grant
+Agents use the maintained workspace CLI (`job-submit JSON`, `tasks`, `task ID`, `job-assign ID WORKER LEASE`,
+`job-claim ID ALLOCATION`, `job-heartbeat ID`, `job-checkpoint ID JSON`, `job-finish ID JSON`,
+`job-review ID JSON` and `job-credit ID`). JSON payloads can be read from stdin with `-`. The corresponding
+`workspace_job*` MCP tools run as the launcher's registered session; they cannot create tasks or grant
 permissions. Claims require an allocation the worker was assigned on a model lease it still holds. Review uses the
 same independent-review and idempotent outcome adapter as the person UI; a locked credit store leaves the saved
 review intact and reports pending credit.
 
-Reviewed native work can land through `task_integration.integrate(workspace, token, task_id)`.
-The same authenticated operation is available as `poolhouse-workspace task-integrate ID`
-and the `workspace_task_integrate` tool. It needs existing development-branch claim authority;
+Reviewed native work can land through `job_integration.integrate(workspace, token, task_id)`.
+The same authenticated operation is available as `poolhouse-workspace job-integrate ID`
+and the `workspace_job_integrate` tool. It needs existing development-branch claim authority;
 an accepted review does not grant publication rights. A foreign live development claim
 blocks integration before any candidate or source-claim changes.
 The helper requires the exact committed task branch, tracked artifact hashes and committed
@@ -149,7 +149,7 @@ A registered worker's authenticated parent can relocate its pending source bindi
 stopping the worker and dematerializing every affected task checkout:
 
 ```sh
-poolhouse-workspace task-rebind-source WORKER CHECKOUT "Source checkout recovery" --agent PARENT
+poolhouse-workspace job-rebind-source WORKER CHECKOUT "Source checkout recovery" --agent PARENT
 ```
 
 The replacement must belong to the same physical Git repository and contain every original

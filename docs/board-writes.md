@@ -35,7 +35,7 @@ Ranked by rows per day over the whole period.
 | 2 | landing queue: `beat`, `state`, `request`, `cancel` rows and their `audit land.*` copies (the old lander) | 14,939 | 2,030 | 0 | the lander runner | no | removed 2026-10-17 |
 | 3 | test job start and end: `job_started`, `job_done`, two rows per background job | 8,896 | 1,209 | 1,317 | followers of the thread, task watchers | no | cut; the end of a job is one row only when a task watcher follows it |
 | 4 | install claims of a runtime deploy, for the new tree, the launchers and the selection of every build | 8,033 | 1,091 | 85 | the claim check of the hooks | no | none: a deploy holds the OS lock `deploy.lock` and writes no board row (`tests/test_runtime_quiet.py`) |
-| 5 | branch and worktree claims: `claim`, `task_worktrees`, the harness hooks | 2,110 | 287 | 151 | the claim check, `scripts/worktrees` | yes, a refusal | branch claims kept; worktree claims cut (device-only) |
+| 5 | branch and worktree claims: `claim`, `job_worktrees`, the harness hooks | 2,110 | 287 | 151 | the claim check, `scripts/worktrees` | yes, a refusal | branch claims kept; worktree claims cut (device-only) |
 | 6 | edit and area claims: `harness_claims.reserve` (one area claim per file the generic harness edits) and `claim area` | 1,792 | 243 | 0 | the claim check of the hooks | yes, a refusal | cut (device-only) |
 | 7 | identity rows: register, the model recorded at a subagent's stop, retire | 995 | 135 | 224 | every node (replicated state) | yes | one row at registration and one at the end; the end carries the audit |
 | 8 | landing reviews and their audit copy | 642 | 87 | 32 | `pre-push`, `land_accepts` | yes, a standing reject stops a push | kept |

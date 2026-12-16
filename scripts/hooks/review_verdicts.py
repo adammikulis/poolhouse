@@ -1,6 +1,6 @@
 """Whether a shell command records a review verdict, read from the text of what it would run.
 
-A verdict is the landing review of a commit (`scripts/lead-review`, `land-review`), the independent review of a task (`task-review`),
+A verdict is the landing review of a commit (`scripts/lead-review`, `land-review`), the independent review of a task (`job-review`),
 the grade of an agent's work, a pull request review that approves or asks for changes, or a status or review written through
 `gh api`. A program is known by its name wherever it stands in a command, past any wrapper or keyword; only a command that reads or
 prints text (`READS_TEXT`) may name one without running it, and quoted text stays one word, so prose about a review is none unless
@@ -30,7 +30,7 @@ APPROVES = re.compile(r"--(?:approve|request-changes)(?:=.*)?|-[a-z]*[ar][a-z]*(
 STRING_RUNNERS = frozenset({"script", "flock", "su"})
 """Programs besides a shell that run the string given with `-c`."""
 
-VERDICT_TOOL = re.compile(r"mcp__.+__workspace_task_review")
+VERDICT_TOOL = re.compile(r"mcp__.+__workspace_job_review")
 """The MCP tools that record a review verdict. Their server runs as the session, whoever calls them."""
 
 WRITTEN_BY_API = re.compile(r"/statuses/|/reviews\b|\bcontext=lead-review\b")
@@ -187,7 +187,7 @@ def gives_one(words: list[str]) -> bool:
     """Whether the one command ``words``, which runs what it names, records a verdict."""
     names = [name(word) for word in words]
     workspace = any(n in ("poolhouse", "poolhouse-workspace") or n.startswith(("poolhouse.workspace", "$")) for n in names)
-    return ("lead-review" in names or (workspace and ("land-review" in words or "task-review" in words)) or grades(words)
+    return ("lead-review" in names or (workspace and ("land-review" in words or "job-review" in words)) or grades(words)
             or any(reviews_with_gh(words[i + 1:]) for i, n in enumerate(names) if n == "gh"))
 
 

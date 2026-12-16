@@ -17,6 +17,8 @@ from poolhouse.serve import provenance
 from poolhouse.workspace import (
     backlog,
     issuepump,
+    job_launch,
+    job_scheduler,
     limits,
     localagent as la,
     localeffort as le,
@@ -25,8 +27,6 @@ from poolhouse.workspace import (
     localprofile as lp,
     localstart as ls,
     plain,
-    task_launch,
-    task_scheduler,
 )
 
 __all__ = ["ACTIONS", "OPTIONS", "command", "run"]
@@ -134,7 +134,7 @@ def _start(args: argparse.Namespace, s: sessions.Session, base: Path) -> int:
     if args.agent:
         if not args.task or not (args.name or args.target):
             raise ValueError('agent start requires an existing worker name and --task')
-        got = task_launch.start(s, base, args.name or args.target, args.task)
+        got = job_launch.start(s, base, args.name or args.target, args.task)
         runner = la.load(base, got.name)
         caps = localloop.caps_of(runner)
         if caps.seconds is None:
@@ -163,7 +163,7 @@ def _start(args: argparse.Namespace, s: sessions.Session, base: Path) -> int:
         got = ls.start(s, ls.Ask(args.model, args.name, selected_role, args.effort, args.max_effort,
                                  args.profile, selected_context, project, la.check_orders(args.orders_from.split(",")), args.harness,
                                  repo=args.repo, max_output_tokens=args.max_output_tokens,
-                                 task_caps={"rounds": getattr(args, "max_rounds", None),
+                                 job_caps={"rounds": getattr(args, "max_rounds", None),
                                             "calls": getattr(args, "max_tool_calls", None),
                                             "steps": getattr(args, "max_model_calls", None),
                                             "seconds": getattr(args, "max_task_seconds", None)}), base=base, pick=pick)
@@ -184,7 +184,7 @@ def _start(args: argparse.Namespace, s: sessions.Session, base: Path) -> int:
 def _stop(args: argparse.Namespace, base: Path, caller: sessions.Session | None = None) -> int:
     if not args.target:
         raise ValueError("agent stop needs the agent's name; `agent list` shows them")
-    done = (task_launch.stop(caller or _session(args), base, args.target, args.task) if args.agent
+    done = (job_launch.stop(caller or _session(args), base, args.target, args.task) if args.agent
             else ls.stop(base, args.target))
     say(f"stopped {done.name}" + (" (it had to be killed)" if done.forced else "")
         + ("; its model lease is released" if done.lease_released else ""))
@@ -222,7 +222,7 @@ def run(args: argparse.Namespace, base: Path) -> int:
     if args.action == 'schedule':
         if not args.target or not args.agent:
             raise ValueError('agent schedule requires an existing worker and authenticated session')
-        return task_scheduler.watch(caller or _session(args), base, la.check_name(args.target), task=args.task)
+        return job_scheduler.watch(caller or _session(args), base, la.check_name(args.target), task=args.task)
     if args.action in ("supersede-issue", "resume-issue"):
         if not args.target:
             raise ValueError("supersede-issue needs the existing worker name")

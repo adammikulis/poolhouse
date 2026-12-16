@@ -18,7 +18,7 @@ from poolhouse.fleet import extension_routes
 from poolhouse.fleet.board_routes import BoardRoutes
 from poolhouse.fleet.routes import Base
 from poolhouse.fleet.session import Sessions
-from poolhouse.workspace import task_routes
+from poolhouse.workspace import job_routes
 
 PROJECT = "a" * 32
 OTHER = "b" * 32
@@ -26,7 +26,7 @@ OTHER = "b" * 32
 
 def install_tasks_extension(monkeypatch) -> None:
     """Register the ``tasks`` UI extension the way the installed package does, for a page that asks for a project's tasks."""
-    entry = SimpleNamespace(name="tasks", load=lambda: task_routes.route)
+    entry = SimpleNamespace(name="tasks", load=lambda: job_routes.route)
     monkeypatch.setattr(extension_routes, "entry_points", lambda **kw: [entry])
 
 

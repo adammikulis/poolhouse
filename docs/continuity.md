@@ -42,7 +42,7 @@ Verified against code. "Stranded" means the data exists but nothing reads it for
 | Reviews owed | A task in `review` names no reviewer until `review` is called; `_reviewer(who, task)` decides. [V `task_actions.py:133-150`] A reviewer that vanishes leaves the task in `review` with the work intact. | Stranded, silently. |
 | Identity registry | Entries are kept after revocation (`info` returns `revoked`). `_add` refuses only a **live** name; a revoked or expired name may be minted again. [V `identity.py:496-499`, `:403-407`] | Names are not tombstoned (goal 6 fails today), except session names. |
 | What runs at session end | `SessionEnd` is wired to `claude-user-prompt` (records the person's words) and `claude-session-end` (retires the main session's identity unless it goes on under `clear` or `resume`); `SubagentStop` refuses the stop while the subagent's tree holds unlanded work (twice at most), records the model and, unless the subagent is handed back with work unlanded, posts its `done` to `#general` as the subagent, where the sessions subscribed to it (its parent, by default) receive it, and retires its identity (token revoked, claims released) when the post was accepted. A killed terminal runs neither. [V `.claude/settings.json`, `claude-subagent-stop:36-49`] | No departure record is written by any hook. |
-| Credit | `task_credit.verify_task` awards the proposal's `worker`, bound by proposal and review hashes, once per task; `work_agent` is keyed by registry identity. [V `task_credit.py:25-60`; D `docs/earned-trust.md` 1.3] | Credit already follows the identity that submitted; it will not be misattributed unless we copy it. |
+| Credit | `job_credit.verify_task` awards the proposal's `worker`, bound by proposal and review hashes, once per task; `work_agent` is keyed by registry identity. [V `job_credit.py:25-60`; D `docs/earned-trust.md` 1.3] | Credit already follows the identity that submitted; it will not be misattributed unless we copy it. |
 
 Consequence: continuity is mostly a *join and offer* problem, plus three data-loss fixes.
 
@@ -203,7 +203,7 @@ If any of 1 to 5 fails, `takeover` still succeeds (the CAS and re-pointing happe
   personal record; the departed agent's suspension or brakes do not pass to it (section 13). [D `docs/earned-trust.md` 3.2, 3.3]
 - **Credit follows the model and version, not the agent (owner decision 5).** Agents are ephemeral, so a successor finishing inherited work and the departed agent's own
   commits credit the same model-and-version account when they ran on the same model and version; splitting by agent is moot. Today `verify_task` still awards
-  `proposal['worker']` (an agent identity) and the ledger keys `work_agent` by it [V `task_credit.py:25-60`]; section 13 lists what must change. `takeover` itself has no write
+  `proposal['worker']` (an agent identity) and the ledger keys `work_agent` by it [V `job_credit.py:25-60`]; section 13 lists what must change. `takeover` itself has no write
   path into the ledger; already-accepted awards are never rewritten. If the two ran on different versions, each commit's version is read from its checkpoint (`model` on the
   registry record at the time) and the account that ran the submitted proposal is credited.
 - **Provenance still names agents.** The proposal's `provenance` gains `inherited_commits: [sha,...]` and `inherited_from: <name>` (with the departed agent's model and
@@ -263,7 +263,7 @@ Rules, all expressed as log rows folded deterministically: [analysis]
 | Race to accept | Single CAS (5.1). The loser is shown who won. |
 | A fake departure | Presence is board-recorded; an agent cannot mark itself or another dead except via a verified local pid/start check (liveness design 2). A self-declared `release` (an agent hands its own work over) is separate and explicit: `handoff-out <name>` by the live agent, not subject to the lease wait. |
 | Departed agent's mail used to command the successor | Mail stays untrusted data; held rows stay held; the successor's authority comes from its own token, never from the inherited brief. |
-| Sybil: spawn agents to take over and farm credit | Credit needs an independent review (reviewer different from the worker, `task_credit.py:35`); a takeover never moves ledger rows; mint is rate limited. [V; D earned-trust 7] |
+| Sybil: spawn agents to take over and farm credit | Credit needs an independent review (reviewer different from the worker, `job_credit.py:35`); a takeover never moves ledger rows; mint is rate limited. [V; D earned-trust 7] |
 | Loop: A takes B's, A dies, C takes A's | Allowed; lineage is a chain, `successor_of` printed as `C <- A <- B`; a task taken over more than `max_takeovers` (default 3) is blocked for the coordinator's decision, so a task that kills its workers stops. [analysis] |
 
 Observability: every step is an audit row (`dossier.orphaned`, `takeover.offered`, `takeover.accepted`, `takeover.yielded`, `takeover.reverted`, `inbox.read-of`) and one board
@@ -326,7 +326,7 @@ Each records the option taken and the option rejected.
 ## 13. Credit to model and version
 
 Facts [V]: `family_accounts.binding` returns an account only when `for_model_id` is not `GENERIC`, and its label table names `qwen`, `gemma`, `gpt-oss` (any other family would
-be a `KeyError` there), so a hosted model such as Claude gets **no** account; the account id is `family:<workspace>:<family>` with no version. `task_credit` awards
+be a `KeyError` there), so a hosted model such as Claude gets **no** account; the account id is `family:<workspace>:<family>` with no version. `job_credit` awards
 `proposal['worker']`; `work_agent` and `work_award` are keyed by agent identity. `task_provenance.snapshot` records the exact `model` with source `verified-serving-resource`,
 taken from the broker allocation; the registry separately records `model_state` as `verified`, `claimed` or `inherited` (`modelid.py`). On `03d09c55` (`work_dimensions.views`)
 a per-model-runtime view keyed by exact model, runtime and artifact exists, reported only. [V from the earned-trust report and the code read here] Whether a hosted session has
@@ -341,7 +341,7 @@ Must change, in order:
 3. **Only a `verified` model earns or draws standing.** A `claimed` or `inherited` model id binds no account (it is the agent's say-so); `bind_resource` must read
    `model_state` for hosted sessions, since they have no broker lease. This is where anti-forgery lives now: the board must know the model that really ran. Without
    verification the work is credited to an `unverified` account that earns no level.
-4. **Awards carry the account.** `task_credit.verify_task` writes `account` beside `agent` on each `work_award`/`work_contribution`; `work_reputation.standings` gains an
+4. **Awards carry the account.** `job_credit.verify_task` writes `account` beside `agent` on each `work_award`/`work_contribution`; `work_reputation.standings` gains an
    account view as the primary one and keeps the agent view for audit and brakes. The `03d09c55` per-model view becomes the base of this view.
 5. **Landing and quality records (earned-trust M1, M7)** key to the account as well as the commit author.
 

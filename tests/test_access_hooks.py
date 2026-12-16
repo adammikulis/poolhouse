@@ -133,11 +133,11 @@ def test_a_command_in_a_tool_no_guard_knows_meets_the_shell_rules():
 
 
 def test_a_subagent_records_no_review_verdict_through_the_workspaces_mcp_tool():
-    call = {"tool_name": "mcp__workspace__workspace_task_review", "cwd": str(ROOT), "tool_input": {"id": "T1", "decision": {}}}
+    call = {"tool_name": "mcp__workspace__workspace_job_review", "cwd": str(ROOT), "tool_input": {"id": "T1", "decision": {}}}
     refused = hook(TOOLS, {**call, "agent_id": "a1"})
     assert refused.returncode == 2 and "records a review verdict" in refused.stderr, refused.stderr
     assert hook(TOOLS, call).returncode == 0
-    reading = {**call, "tool_name": "mcp__workspace__workspace_task", "agent_id": "a1"}
+    reading = {**call, "tool_name": "mcp__workspace__workspace_job", "agent_id": "a1"}
     assert hook(TOOLS, reading).returncode == 0
 
 
@@ -148,7 +148,7 @@ def test_a_named_helper_whose_shells_name_it_is_pointed_to_its_own_route_to_a_ve
 
     state = tmp_path / "hooks"
     monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(state))
-    call = {"tool_name": "mcp__workspace__workspace_task_review", "cwd": str(ROOT), "agent_id": "a1", "session_id": "s1",
+    call = {"tool_name": "mcp__workspace__workspace_job_review", "cwd": str(ROOT), "agent_id": "a1", "session_id": "s1",
             "tool_input": {"id": "T1", "decision": {}}}
 
     def refusal() -> str:
@@ -161,7 +161,7 @@ def test_a_named_helper_whose_shells_name_it_is_pointed_to_its_own_route_to_a_ve
     assert "Hand the review to the session" in before and "poolhouse-workspace" not in before, before
     shell_identity.mark_installed(state, "s1")
     said = refusal()
-    assert "as claude-aaaaaa" in said and "`poolhouse-workspace task-review ID -`" in said and "Hand the review" not in said, said
+    assert "as claude-aaaaaa" in said and "`poolhouse-workspace job-review ID -`" in said and "Hand the review" not in said, said
     subagent_records.save("a1", name="")
     unnamed = refusal()
     assert "Hand the review to the session" in unnamed and "poolhouse-workspace" not in unnamed, unnamed

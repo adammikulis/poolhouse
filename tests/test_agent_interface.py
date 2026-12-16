@@ -81,7 +81,7 @@ def test_one_agent_command_exposes_foreground_and_background_tasks():
     assert "delegate" not in parser.format_help().lower()
 
 
-def test_task_view_separates_the_leased_model_from_its_harness(tmp_path, monkeypatch):
+def test_posted_job_view_separates_the_leased_model_from_its_harness(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
     agent_job_store.save(agent_job_store.AgentJob(
         "agent-abcdef", "lead", "board", "inspect files", str(tmp_path), "requested-alias",
@@ -96,7 +96,7 @@ def test_task_view_separates_the_leased_model_from_its_harness(tmp_path, monkeyp
     assert "Qwen3.8-Flash-Next  harness:opencode" in agent_jobs._row(record)
 
 
-def test_task_view_does_not_invent_a_harness_when_none_is_recorded(tmp_path, monkeypatch):
+def test_posted_job_view_does_not_invent_a_harness_when_none_is_recorded(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
     agent_job_store.save(agent_job_store.AgentJob(
         "agent-abcdef", "lead", "board", "inspect files", str(tmp_path), "Qwen3.8.gguf"))

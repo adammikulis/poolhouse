@@ -23,7 +23,7 @@ def entries(tmp_path):
 def test_the_wheel_declares_the_page_extensions_the_daemon_loads_by_name(entries):
     found, _ = entries
     declared = {entry.name: entry.value for entry in found if entry.group == "poolhouse.ui_routes"}
-    assert declared["tasks"] == "poolhouse.workspace.task_routes:route"
+    assert declared["tasks"] == "poolhouse.workspace.job_routes:route"
     assert declared["board"] == "poolhouse.workspace.fleet_routes:route"
 
 

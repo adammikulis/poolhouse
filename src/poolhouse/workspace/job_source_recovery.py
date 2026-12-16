@@ -16,14 +16,14 @@ from poolhouse.command import flag
 from poolhouse.errors import Denied
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import held
-from poolhouse.workspace import integration_git as repo, limits, localagent as la, task_authority
-from poolhouse.workspace.task_worktree_recovery import dematerialize, inactive
+from poolhouse.workspace import integration_git as repo, job_authority, limits, localagent as la
+from poolhouse.workspace.job_worktree_recovery import dematerialize, inactive
 
 __all__ = ["TABLE", "rebind"]
 
 
 def _worker(s: Session, base: Path, worker: str) -> la.Agent:
-    runner = task_authority.runner_of(base, s, worker)
+    runner = job_authority.runner_of(base, s, worker)
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
     if parent != s.name:
         raise Denied('only the authenticated registered worker parent can relocate its source')
@@ -116,8 +116,8 @@ def rebind(s: Session, base: Path, worker: str, project: str, reason: str) -> di
 
 
 TABLE = [
-    ("task-rebind-source", "relocate a stopped worker source, preserving pending task grants", [flag("worker"), flag("project"), flag("reason")],
+    ("job-rebind-source", "relocate a stopped worker source, preserving pending task grants", [flag("worker"), flag("project"), flag("reason")],
      lambda a, s: rebind(s, limits.root(), a.worker, a.project, a.reason)),
-    ("task-dematerialize", "remove an unchanged inactive task checkout, preserving its pending history", [flag("id"), flag("reason")],
+    ("job-dematerialize", "remove an unchanged inactive task checkout, preserving its pending history", [flag("id"), flag("reason")],
      lambda a, s: dematerialize(s, limits.root(), a.id, a.reason)),
 ]

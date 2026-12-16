@@ -6,13 +6,13 @@ Problem. docs/service.md still describes `work_dimensions` as living only on unl
 - line 18: "`model_work_attribution` and `work_dimensions` exist only on unlanded branches (commits `133dd374`, `03d09c55`; `feat/board-history-pages` and
   three more)". But src/poolhouse/workspace/work_dimensions.py is in the tree and src/poolhouse/workspace/work_reputation.py imports it (line 15) and calls
   `work_dimensions.views` (line 65).
-- line 133 (the "Verified completion credit" row) names `tests/test_task_credit.py`, which was deleted by the commit that moved the task worker onto the node
-  (`git log --diff-filter=D -- tests/test_task_credit.py`); the tests of the credit now live in tests/test_board_task_credit.py (read it, and name it).
+- line 133 (the "Verified completion credit" row) names `tests/test_posted_job_credit.py`, which was deleted by the commit that moved the task worker onto the node
+  (`git log --diff-filter=D -- tests/test_posted_job_credit.py`); the tests of the credit now live in tests/test_board_job_credit.py (read it, and name it).
 - line 141 (the "Actor and model-runtime views" row) names `tests/test_model_work_attribution.py` (deleted the same way) and says "**Unlanded.** On
   `133dd374` and `03d09c55`, not on `0.2dev` or this branch"; the implemented code is `workspace/work_dimensions.py`, and the tests that reach it are
   tests/test_work_reputation.py (and, once it lands, tests/test_workspace_work_dimensions.py: do not name that file).
 - line 352 (row 7 of the comparison table): "`work_dimensions` (unlanded) keeps views derived".
-- lines 346, 352 and 426 write `task_credit.py` with no folder; the file is src/poolhouse/workspace/task_credit.py (write `workspace/task_credit.py`,
+- lines 346, 352 and 426 write `job_credit.py` with no folder; the file is src/poolhouse/workspace/job_credit.py (write `workspace/job_credit.py`,
   as the row at line 133 does).
 `model_work_attribution` is a name of the deleted work; use `git log --oneline -3 -- src/poolhouse/workspace/work_dimensions.py` and the file itself to
 say what is implemented, and do not invent what is not.

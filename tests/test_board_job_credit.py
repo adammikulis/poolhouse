@@ -1,14 +1,14 @@
 """Credits on the board require independent review evidence and a stable board scope."""
 
 import pytest
-from task_kit import accepted, board as _board_fixture, model_lease, proposed
+from job_kit import accepted, board as _board_fixture, model_lease, proposed
 
 from poolhouse.board.client import Denied
 from poolhouse.board.session import Session
 from poolhouse.memory import vault
 from poolhouse.reputation.sealed import SealedGraph
 from poolhouse.reputation.work import WorkLedger
-from poolhouse.workspace import task_credit, work_reputation
+from poolhouse.workspace import job_credit, work_reputation
 
 pytest_plugins = ["node_kit"]
 board = _board_fixture
@@ -44,8 +44,8 @@ def test_review_earns_once_from_independent_checks_not_worker_claims(board, ledg
         'verified_usage': {'source': 'Independent task review', 'tokens_in': None,
                            'tokens_out': 24, 'wall_seconds': 2.0}})
     lead = session(board, board.lead)
-    first = task_credit.verify_on_board(lead, board.task['id'], ledger=ledger)
-    again = task_credit.verify_on_board(lead, board.task['id'], ledger=ledger)
+    first = job_credit.verify_on_board(lead, board.task['id'], ledger=ledger)
+    again = job_credit.verify_on_board(lead, board.task['id'], ledger=ledger)
     assert first['credited'] and not again['credited'] and first['id'] == again['id']
     assert first['checks'] == review['checks'] and first['checks'] != proposal['checks']
     assert first['proposal_hash'] == proposal['proposal_hash']
@@ -67,9 +67,9 @@ def test_worker_and_unrelated_verifier_cannot_award_completion(board, ledger):
     reviewed(board)
     for who in (board.worker, board.other):
         with pytest.raises(Denied):
-            task_credit.verify_on_board(session(board, who), board.task['id'], ledger=ledger)
+            job_credit.verify_on_board(session(board, who), board.task['id'], ledger=ledger)
     with pytest.raises(Denied):
-        task_credit.verify_on_board(Session(board.node.client, board.node.board, ''), board.task['id'], ledger=ledger)
+        job_credit.verify_on_board(Session(board.node.client, board.node.board, ''), board.task['id'], ledger=ledger)
     assert ledger.standings(board.node.board) == []
 
 
@@ -77,7 +77,7 @@ def test_worker_and_unrelated_verifier_cannot_award_completion(board, ledger):
 def test_rejected_and_infrastructure_reviews_award_nothing_and_rate_fairly(board, ledger, outcome, expected):
     reviewed(board, {'accepted': False, 'outcome': outcome, 'reason': 'Independent rejected or blocked outcome.',
                      'checks': [{'name': 'Replay passes', 'passed': False}]})
-    result = task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
+    result = job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     assert not result['credited']
     row = standing(board, board.worker, ledger)['own']
     assert row['economy']['balance'] == 0 and row['work_reputation']['reliability'] == expected
@@ -93,7 +93,7 @@ def test_concurrent_award_and_outcome_record_once(board, ledger):
     def award(_):
         sealed = SealedGraph(ledger.sealed.path, keys=ledger.sealed.keys)
         try:
-            return task_credit.verify_on_board(session(board, board.lead), board.task['id'],
+            return job_credit.verify_on_board(session(board, board.lead), board.task['id'],
                                            ledger=WorkLedger(sealed))['credited']
         finally:
             sealed.close()
@@ -107,7 +107,7 @@ def test_concurrent_award_and_outcome_record_once(board, ledger):
 @pytest.mark.parametrize('model, balance', [('Qwen3.8-27B', 20), ('gemma', 10)])
 def test_awards_follow_verified_model_family_not_device_or_worker_label(board, ledger, model, balance):
     reviewed(board)
-    task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
+    job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     second = board.node.member('second-model', parent=board.lead)
     lease = model_lease(board.node, second, model)
     task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'repo:demo/sim:issue:43'})
@@ -118,7 +118,7 @@ def test_awards_follow_verified_model_family_not_device_or_worker_label(board, l
                              'checks': [{'name': 'Worker claims tests', 'passed': True}],
                              'provenance': {'model': 'forged-qwen-label', 'runtime': 'Codex'}})
     board.tasks(board.lead).review(task['id'], accepted())
-    task_credit.verify_on_board(session(board, board.lead), task['id'], ledger=ledger)
+    job_credit.verify_on_board(session(board, board.lead), task['id'], ledger=ledger)
     row = standing(board, second, ledger)['own']
     members = balance // 10
     assert row['economy']['balance'] == balance and row['verified_tasks'] == members
@@ -143,10 +143,10 @@ def test_designated_member_review_awards_the_reviewer_and_only_the_reviewer_reco
     work.finish(task['id'], {'artifacts': {'reviewed.json': 'd' * 64},
                              'checks': [{'name': 'Worker claims acceptance', 'passed': True}]})
     board.tasks(member).review(task['id'], accepted())
-    result = task_credit.verify_on_board(session(board, member), task['id'], ledger=ledger)
+    result = job_credit.verify_on_board(session(board, member), task['id'], ledger=ledger)
     assert result['credited'] and result['verifier'] == member.name
     with pytest.raises(Denied):
-        task_credit.verify_on_board(session(board, board.lead), task['id'], ledger=ledger)
+        job_credit.verify_on_board(session(board, board.lead), task['id'], ledger=ledger)
     assert standing(board, board.worker, ledger)['own']['economy']['balance'] == 10
 
 
@@ -157,7 +157,7 @@ def test_model_switch_binds_live_family_without_moving_historical_awards(board, 
     board.tasks(board.worker).finish(board.task['id'], {'artifacts': {'replay.json': 'a' * 64},
                                                         'checks': [{'name': 'Worker claim', 'passed': True}]})
     board.tasks(board.lead).review(board.task['id'], accepted())
-    award = task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
+    award = job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     lease = model_lease(board.node, board.worker, 'gemma')
     task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'model-switch'})
     allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
@@ -176,7 +176,7 @@ def test_accepted_native_task_earns_nothing_before_integration_completes(board, 
     proposed(board)
     board.tasks(board.lead).review(board.task['id'], accepted())
     with pytest.raises(Denied, match='completed task'):
-        task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
+        job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     assert ledger.standings(board.node.board) == []
 
 
@@ -185,7 +185,7 @@ def test_the_reputation_tool_reads_the_boards_own_standings(board, ledger, monke
     from poolhouse.workspace import tools
 
     reviewed(board)
-    task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
+    job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     monkeypatch.setattr(work_reputation, 'WorkLedger', lambda: ledger)
     monkeypatch.setenv(AGENT_ENV, board.worker.name)
     assert tools.workspace_reputation()['own']['verified_tasks'] == 1
@@ -207,5 +207,5 @@ def test_an_award_binds_the_exact_proposal_and_outcome_it_was_reviewed_for(board
     task = board.tasks(board.lead).get(board.task['id'])
     change(task)
     with pytest.raises(Refused):
-        task_credit.award(task, board.lead.name, board.node.board, ledger=ledger)
+        job_credit.award(task, board.lead.name, board.node.board, ledger=ledger)
     assert ledger.standings(board.node.board) == []

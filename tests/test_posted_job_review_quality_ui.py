@@ -4,15 +4,15 @@ from types import SimpleNamespace
 
 import pytest
 from browser_expect import expect
+from job_kit import board, proposed
 from person_kit import PROJECT, person_session
-from task_kit import board, proposed
 
 from poolhouse.board.jobs import Jobs
 from poolhouse.memory import vault
 from poolhouse.net import git
 from poolhouse.reputation.sealed import SealedGraph
 from poolhouse.reputation.work import WorkLedger
-from poolhouse.workspace import task_credit, task_outcomes, work_reputation
+from poolhouse.workspace import job_credit, job_outcomes, work_reputation
 
 __all__ = ['board']
 pytest_plugins = ["node_kit", "person_kit"]
@@ -52,8 +52,8 @@ def test_advanced_person_quality_review_records_fixed_bonus_and_separate_rating(
     server.ui.projects = registry(checkout.resolve())
     server.ui.settings.setup_done = True
     ledger = WorkLedger(SealedGraph(tmp_path / 'quality.enc', keys=vault.PassphraseKeys(lambda _: 'isolated quality key')))
-    verify = task_credit.verify_on_board
-    monkeypatch.setattr(task_outcomes.task_credit, 'verify_on_board', lambda session, ident: verify(session, ident, ledger=ledger))
+    verify = job_credit.verify_on_board
+    monkeypatch.setattr(job_outcomes.job_credit, 'verify_on_board', lambda session, ident: verify(session, ident, ledger=ledger))
     try:
         with playwright.chromium.launch(headless=True) as browser:
             context = browser.new_context(viewport={'width': 390, 'height': 844})

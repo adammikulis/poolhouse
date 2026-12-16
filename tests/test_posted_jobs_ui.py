@@ -185,11 +185,11 @@ def node_tasks(tmp_path, monkeypatch, workspace_node):
     from poolhouse.fleet import extension_routes, project_client
     from poolhouse.fleet.projects import ProjectRegistry, identity
     from poolhouse.net import git
-    from poolhouse.workspace import fleet_routes, task_routes
+    from poolhouse.workspace import fleet_routes, job_routes
 
     monkeypatch.setattr(node_launch, 'default_state', lambda: workspace_node.state)
     monkeypatch.delenv('POOLHOUSE_BOARD')
-    entries = [SimpleNamespace(name='tasks', load=lambda: task_routes.route),
+    entries = [SimpleNamespace(name='tasks', load=lambda: job_routes.route),
                SimpleNamespace(name='board', load=lambda: fleet_routes.route)]
     monkeypatch.setattr(extension_routes, 'entry_points', lambda **kw: entries)
     checkout = tmp_path / 'experiment'
@@ -247,7 +247,7 @@ def test_tasks_page_reads_and_writes_the_selected_projects_board_through_the_per
         page.screenshot(path=str(tmp_path / 'tasks-person-board.png'), full_page=True)
 
 
-def test_task_join_completion_does_not_reload_another_selected_project(tmp_path, playwright):
+def test_posted_job_join_completion_does_not_reload_another_selected_project(tmp_path, playwright):
     server = Serving(tmp_path)
     server.ui.settings.setup_done = True
     first, second = 'b' * 32, 'c' * 32

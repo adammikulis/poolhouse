@@ -19,7 +19,7 @@ committed at the time of reading), `worktree-agent-a359e808db0d18e70` (`docs/ser
 
 - The ledger today measures one thing well: independently reviewed task outcomes (accepted, rejected,
   infrastructure-blocked), credited once, bound by hashes to the exact spec, proposal and review.
-  [V `workspace/task_credit.py`, `reputation/work.py`]
+  [V `workspace/job_credit.py`, `reputation/work.py`]
 - It measures almost nothing else about an agent: not landed commits, not reverts, not test-claim
   honesty, not claim hygiene, not guard refusals or red-team findings. The only agent-attributed
   misbehaviour event is `injection_flagged` on a sender. [V `workspace/standing.py`]
@@ -42,7 +42,7 @@ committed at the time of reading), `worktree-agent-a359e808db0d18e70` (`docs/ser
   A workspace sender is the kind `device`, key `workspace:<id>`. [V `workspace/standing.py`]
 - **Workspace audit and board logs.** Hash-chained JSON lines (`sha256(prev + body)`), `verify(anchor)`. [V `workspace/chain.py`, `service.audit_verify`]
 - **Coordination graph.** `coordination.db` holds tasks, proposals, reviews, `work-credit-reference`
-  and family/device account edges. [V `workspace/task_credit.py`, `family_accounts.py`]
+  and family/device account edges. [V `workspace/job_credit.py`, `family_accounts.py`]
 
 ### 1.2 Signals, by the list the owner named
 
@@ -50,13 +50,13 @@ committed at the time of reading), `worktree-agent-a359e808db0d18e70` (`docs/ser
 |---|---|---|
 | Verified completed work | Yes, as accepted reviewed tasks, not as landed commits | 10 credits per accepted task, up to three 5-credit quality tiers, once per workspace, agent and task. [V `reputation/economy.py` `BASE_CREDITS`, `reputation/work.py` `record`] No node ties an award to a git commit, a landing, or whether the work later survived. [analysis] |
 | Review outcomes | Yes | Every independently reviewed attempt is a `work_contribution` with outcome `accepted`, `rejected` or `blocked_infrastructure`; reliability is Beta(1,1) over accepted versus rejected, infrastructure blocks add no negative sample. [V `reputation/economy.py` `summary`] Quality is the mean of reviewer 0 to 100 ratings with a prior of weight two. |
-| Test-pass honesty | No | A worker's claimed checks are replaced by the reviewer's checks (`proof['checks'] = task_schema.checks(review['checks'])`); the claimed value is not compared or scored. [V `task_credit.py`] A rejected review lowers reliability but does not distinguish "tests failed honestly" from "claimed a pass that was false". [analysis] Notes carry `test-verified` only when a recorded verify run exited 0 and has not rotted. [V `workspace/notes.py` `trust_of`] |
+| Test-pass honesty | No | A worker's claimed checks are replaced by the reviewer's checks (`proof['checks'] = task_schema.checks(review['checks'])`); the claimed value is not compared or scored. [V `job_credit.py`] A rejected review lowers reliability but does not distinguish "tests failed honestly" from "claimed a pass that was false". [analysis] Notes carry `test-verified` only when a recorded verify run exited 0 and has not rotted. [V `workspace/notes.py` `trust_of`] |
 | Claim hygiene | No | Claims expire or are swept when the holder pid is dead and callbacks `on_swept` and `on_stolen` exist; a grep of `src/poolhouse` for writers into the ledger finds none wired from them. [V `workspace/claims.py`; grep of `observers.observe`] |
 | Failures | Partly | Rejections count against reliability. A task carries a `failures` counter and `blocked_seconds`. [V `workspace/taskboard.py` create] Infrastructure blocks are deliberately neutral. |
 | Reverted work | No | No code path in `reputation/` or `workspace/task_*.py` mentions a revert. [V grep] |
 | Security findings | Barely | One event: `injection_flagged` against `workspace:<id>` when a message is held as a hard marker; it makes later messages from a `watch` or `bad` sender get held. [V `workspace/standing.py`, `workspace/service.py` line 243 to 247] Hook guard refusals, red-team findings, `auth.denied`, claim steals are audited but not attributed into the ledger. [analysis] |
 | Model and runtime of the work | Yes on the attribution branch only | `task_provenance.snapshot` overwrites claimed provenance with the broker lease's model, device, runtime, `broker_runtime`; `work_dimensions.views` derives overlapping per-agent and per-model-runtime views from the same reviews, never awards twice. [V on `03d09c55`] On `0.2dev` the lease model, allocation id, device and runtime are already overwritten in `submit`, with the worker's claim kept as `claimed_provenance`. [V `workspace/task_actions.py`] |
-| Resource use | Only if a reviewer measures | Worker-reported usage is not a measurement; unknown stays null. [V `reputation/economy.py` `summary`, `task_credit.py`] |
+| Resource use | Only if a reviewer measures | Worker-reported usage is not a measurement; unknown stays null. [V `reputation/economy.py` `summary`, `job_credit.py`] |
 
 ### 1.3 What the accounts group
 
@@ -104,7 +104,7 @@ coordinate. The ledger is not consulted and there is no tie-break. [V `workspace
 
 | Signal | Who can forge or game it | Independent verifier today | Gap |
 |---|---|---|---|
-| Accepted task credit | A worker can submit a proposal; it cannot review itself (`who.id == worker` refused, review must bind `proposal_hash` and `review_hash`). [V `task_credit.py`] | Reviewer authenticated live, hashes recomputed. In `open` enforcement a reviewer is any registered project member other than the worker; in `strict`, a person-granted one. [V `taskboard._reviewer`, `workspace/enforcement.py`] | Reviewer and author can be two sessions of one person's machine or one mind; the device-account check applies only when both are enrolled. [V `taskboard.py` line 76 to 78] |
+| Accepted task credit | A worker can submit a proposal; it cannot review itself (`who.id == worker` refused, review must bind `proposal_hash` and `review_hash`). [V `job_credit.py`] | Reviewer authenticated live, hashes recomputed. In `open` enforcement a reviewer is any registered project member other than the worker; in `strict`, a person-granted one. [V `taskboard._reviewer`, `workspace/enforcement.py`] | Reviewer and author can be two sessions of one person's machine or one mind; the device-account check applies only when both are enrolled. [V `taskboard.py` line 76 to 78] |
 | Quality bonuses | The reviewer sets them; each links to passed checks and hashed artifacts. [V `economy.assessment`] | None beyond the reviewer. | A friendly reviewer inflates. No reviewer-leniency measure. |
 | Model/runtime | A worker could claim any model. | Lease-based overwrite from the broker. [V `task_actions.submit`, `task_provenance.snapshot` on `03d09c55`] | Hosted models: `artifact` is `unknown`; "verified" is "the broker lease said so". |
 | Ledger contents | A same-user process could try to edit the sealed file. | AES-GCM authentication with a keystore key; `Tampered` if it fails and no earlier copy holds. [V `reputation/sealed.py`] The keystore is a person's floor. [D `AGENTS.md` "System settings and the authority registry"] | Sealed against outside edit, not against a rollback to an older valid snapshot. [analysis] |
@@ -191,7 +191,7 @@ unlocks; the order of the M rows is the ranking: M1, M2, M3, M4, M5, M7, M6.
 | Mechanism | State | Note |
 |---|---|---|
 | Server-stamped sender and per-identity token hash | Exists [V `identity.py`] | Unlocks everything; rests on a single coordinator. Remote coordinators: unchecked. |
-| Independent review bound by proposal and review hash | Exists [V `task_credit.py`] | The verification behind L2 landing. |
+| Independent review bound by proposal and review hash | Exists [V `job_credit.py`] | The verification behind L2 landing. |
 | Lease-overwritten provenance | Exists on `0.2dev` for model, device, runtime [V `task_actions.py`] and richer on `03d09c55` | |
 | Revocation with tree | Exists [V `service.revoke`] | The brake for a compromised token. |
 | Sealed ledger, keystore key | Exists [V `sealed.py`] | |
@@ -230,7 +230,7 @@ None of these reads the ledger, and none has a standing input; they stay at thei
 - **Budgets only fall.** `--allow-increase` keys on `CLAUDECODE`, and edit guards refuse growth.
   [D `CLAUDE.md`] A high level never raises a budget.
 - **Independent review.** A worker never credits or reviews itself; hashes bind the review.
-  [V `task_credit.py`]
+  [V `job_credit.py`]
 
 ## 5. Observability
 
@@ -293,7 +293,7 @@ Sizes: S under a day, M one to three days, L more. [analysis]
 | # | Slice | Size | Unlocks |
 |---|---|---|---|
 | 1 | M3: per-identity cap record, read by a single `ws._may` path, written through `enforcement`-style person/lead verbs, shown in Fleet. | M | The levels exist; pause works. |
-| 2 | M1: landing record at the integration step (`workspace/task_integration.py`, `integration_git.py` already integrate) writing identity, reviewer, tips. Also revert detection. | M | Revert signal, L3 safety, coordinator tie-break key. |
+| 2 | M1: landing record at the integration step (`workspace/job_integration.py`, `integration_git.py` already integrate) writing identity, reviewer, tips. Also revert detection. | M | Revert signal, L3 safety, coordinator tie-break key. |
 | 3 | M4: store claimed-vs-independent check results on the proposal/review; mismatch event. | S | Test honesty and forged-claim demotion. |
 | 4 | M5: event writers from the Bash and edit guards, `auth.denied`, claim steals into the `device` kind. | M | Security-finding signal. |
 | 5 | Level derivation and demotion engine over the existing graph, plus the brake events and sentinel notice. | M | Automatic suspension. |

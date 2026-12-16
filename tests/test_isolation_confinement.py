@@ -277,7 +277,7 @@ def _calls(tree: ast.AST) -> list[str]:
 
 STARTS = ("subprocess.Popen", "subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output", "start_process",
           "platform.start_process", "os.execv", "os.execve", "os.execvp", "os.posix_spawn", "os.system", "spawn", "sandbox.spawn", "run.spawn")
-LAUNCHERS = ("claude.py", "codex.py", "pi.py", "coding.py", "harnessing.py", "workspace/coding_turns.py", "workspace/task_coding.py")
+LAUNCHERS = ("claude.py", "codex.py", "pi.py", "coding.py", "harnessing.py", "workspace/coding_turns.py", "workspace/job_coding.py")
 
 
 def reaches_spawn(tree: ast.AST) -> bool:

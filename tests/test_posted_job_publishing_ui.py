@@ -3,7 +3,7 @@
 import pytest
 from browser_expect import expect
 from test_fleet_ui import Serving
-from test_tasks_ui import overview
+from test_posted_jobs_ui import overview
 
 pytestmark = pytest.mark.slow
 

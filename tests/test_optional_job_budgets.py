@@ -5,13 +5,13 @@ import pytest
 from poolhouse.workspace import localagent as la, localloop, localtools
 
 
-def test_task_caps_default_unlimited_and_legacy_profiles_migrate():
+def test_posted_job_caps_default_unlimited_and_legacy_profiles_migrate():
     from dataclasses import asdict
     for profile, legacy in (("chat", {"rounds": 12, "calls": 30, "steps": 24, "seconds": 600.0}),
                             ("coding", {"rounds": 60, "calls": 150, "steps": 120, "seconds": 3600.0})):
-        agent = la.Agent("worker", "model", profile=profile, extra={"task_caps": legacy})
+        agent = la.Agent("worker", "model", profile=profile, extra={"job_caps": legacy})
         assert all(value is None for value in asdict(localloop.caps_of(agent)).values())
-        agent.extra["task_caps"] = {**legacy, "seconds": 7200}
+        agent.extra["job_caps"] = {**legacy, "seconds": 7200}
         assert localloop.caps_of(agent).seconds == 7200
     assert localloop.checked_caps({"rounds": 1000, "calls": 10000, "steps": 5000, "seconds": 200000}).calls == 10000
     for bad in ({"calls": True}, {"seconds": float("inf")}, {"steps": 1.5}, {"rounds": 0}):
@@ -47,7 +47,7 @@ def test_context_sizes_parse_k_and_profiles_carry_their_caps():
 def test_saved_explicit_old_default_values_remain_finite(tmp_path):
     agent = la.Agent("worker", "model", max_output_tokens=8192,
                      extra={"explicit_output_limit": True, "explicit_task_limits": True,
-                            "task_caps": {"rounds": 12, "calls": 30, "steps": 24, "seconds": 600.0}})
+                            "job_caps": {"rounds": 12, "calls": 30, "steps": 24, "seconds": 600.0}})
     la.save(tmp_path, agent)
     saved = la.load(tmp_path, agent.name)
     assert saved.max_output_tokens == 8192
@@ -94,7 +94,7 @@ def test_optional_wall_limits_preserve_recovery_bounds_and_counter_schema(tmp_pa
     import json
 
     from poolhouse.board import jobspec as task_schema
-    from poolhouse.workspace import task_caps
+    from poolhouse.workspace import job_caps
     spec = {"title": "Inspect queue", "acceptance": ["Report queue state"]}
     for wall in (None, 200000):
         assert task_schema.job_spec({**spec, "limits": {"max_wall_s": wall}})["limits"]["max_wall_s"] == wall
@@ -104,4 +104,4 @@ def test_optional_wall_limits_preserve_recovery_bounds_and_counter_schema(tmp_pa
     for value in ([], {"version": 1, "calls": 0}, {"version": True, "calls": 0, "limit": None}):
         path.write_text(json.dumps(value))
         with pytest.raises(ValueError):
-            task_caps.admit(path)
+            job_caps.admit(path)

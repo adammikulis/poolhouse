@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import isolation, pi
-from poolhouse.workspace import localagent, task_coding
+from poolhouse.workspace import job_coding, localagent
 from tests.isolation_kit import without_a_sandbox
 from tests.sandbox_kit import AbsentBackend
 
@@ -18,7 +18,7 @@ def owning_session(identity="bound-worker"):
 
 def manager_of(**fields):
     agent = localagent.Agent('worker', fields.pop('model', 'qwen'), identity='bound-worker', **fields)
-    return task_coding.TaskManager(None, owning_session(), None, agent)
+    return job_coding.TaskManager(None, owning_session(), None, agent)
 
 
 @pytest.mark.redteam
@@ -51,7 +51,7 @@ def test_native_effort_switch_has_no_generated_output_or_thinking_cap():
 def test_proposal_binds_committed_files_and_deletions(tmp_path):
     project = tmp_path / 'project'
     project.mkdir()
-    git = task_coding.git
+    git = job_coding.git
     git.run(['init', str(project)])
     git.run(['config', 'user.name', 'Test'], cwd=project)
     git.run(['config', 'user.email', 'test@example.invalid'], cwd=project)
@@ -69,15 +69,15 @@ def test_proposal_binds_committed_files_and_deletions(tmp_path):
     (state / 'late-write').write_text('test machine state')
     task = {'scope': {'baseline_commit': baseline}}
     turn = SimpleNamespace(text='Changed code and verified checks.', session='session')
-    proposal = task_coding._proposal(localagent.Agent('worker', 'qwen'), task, project, turn, 'python')
+    proposal = job_coding._proposal(localagent.Agent('worker', 'qwen'), task, project, turn, 'python')
     assert set(proposal['artifacts']) == {'.task.patch', '.task-report.md', 'new.py'}
     assert 'deleted file mode' in (project / '.task.patch').read_text()
     assert proposal['provenance']['commit'] == git.head(project)
-    task_coding.repo.reviewed_files(project, git.head(project), proposal['artifacts'])
+    job_coding.repo.reviewed_files(project, git.head(project), proposal['artifacts'])
     assert not git.run(['status', '--porcelain'], cwd=project).stdout.strip()
     (project / 'new.py').write_text('DIRTY = True\n')
     with pytest.raises(RuntimeError, match='uncommitted changes'):
-        task_coding._proposal(localagent.Agent('worker', 'qwen'), task, project, turn, 'python')
+        job_coding._proposal(localagent.Agent('worker', 'qwen'), task, project, turn, 'python')
 
 
 def test_saved_task_settings_keep_independent_budget_without_opening_dispatch(tmp_path, monkeypatch):
@@ -105,8 +105,8 @@ def test_saved_task_settings_keep_independent_budget_without_opening_dispatch(tm
     monkeypatch.setattr(pi.harnessing, 'decided', lambda args, asked: isolation.Launch((), (), False, False))
     monkeypatch.setattr(pi.harnessing, 'binary_for', lambda _name: '/usr/bin/true')
     agent = localagent.Agent('worker', 'qwen', identity='bound-worker', profile='coding', harness='pi', max_output_tokens=32000)
-    manager = task_coding.TaskManager(store, owning_session(), None, agent)
-    turn = task_coding.Turn(conversation.id)
+    manager = job_coding.TaskManager(store, owning_session(), None, agent)
+    turn = job_coding.Turn(conversation.id)
     manager._run(turn, conversation, 'Implement a queue', str(project))
     assert turn.state == 'failed' and 'exited with status 2' in turn.error
     assert any('built-in sandbox tool is missing' in str(event.get('status', '')) for event in turn.events), 'the sentence is told at once'
@@ -115,31 +115,31 @@ def test_saved_task_settings_keep_independent_budget_without_opening_dispatch(tm
 
 
 def test_unlimited_native_tool_counter_preserves_parser_bounds(tmp_path):
-    from poolhouse.workspace import task_caps
+    from poolhouse.workspace import job_caps
     path = tmp_path / "counter.json"
     path.write_text(json.dumps({'version': 1, 'calls': 10000, 'limit': None}))
-    assert task_caps.admit(path)
+    assert job_caps.admit(path)
     assert json.loads(path.read_text())["calls"] == 10001
     path.write_text(json.dumps({'version': 1, 'calls': 0, 'limit': 2}))
-    assert task_caps.admit(path) and task_caps.admit(path)
-    assert not task_caps.admit(path)
+    assert job_caps.admit(path) and job_caps.admit(path)
+    assert not job_caps.admit(path)
     path.write_text(json.dumps({'version': 1, 'calls': True, 'limit': None}))
     with pytest.raises(ValueError):
-        task_caps.admit(path)
+        job_caps.admit(path)
 
 
 @pytest.mark.parametrize('authenticated', ['', None, 'other-worker'])
-def test_task_parent_rejects_empty_or_mismatched_authenticated_identity(authenticated):
+def test_posted_job_parent_rejects_empty_or_mismatched_authenticated_identity(authenticated):
     agent = localagent.Agent('worker', 'qwen', identity='bound-worker')
     with pytest.raises(ValueError, match='authenticated agent session'):
-        task_coding.TaskManager(None, owning_session(authenticated), None, agent)
+        job_coding.TaskManager(None, owning_session(authenticated), None, agent)
 
 
-def test_task_parent_does_not_fall_back_after_authentication_refusal():
+def test_posted_job_parent_does_not_fall_back_after_authentication_refusal():
     def refused(method):
         raise PermissionError('scratch session refused')
 
     session = SimpleNamespace(board='demo', name='bound-worker', call=refused)
     agent = localagent.Agent('worker', 'qwen', identity='bound-worker')
     with pytest.raises(PermissionError, match='scratch session refused'):
-        task_coding.TaskManager(None, session, None, agent)
+        job_coding.TaskManager(None, session, None, agent)

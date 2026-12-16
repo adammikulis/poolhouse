@@ -7,7 +7,7 @@ from poolhouse.board import client, person
 from poolhouse.board.jobs import Jobs
 from poolhouse.fleet.request_fields import object_body
 from poolhouse.fleet.same_page import checked
-from poolhouse.workspace import task_outcomes
+from poolhouse.workspace import job_outcomes
 
 
 def _create(tasks, body, project):
@@ -29,9 +29,9 @@ def _post(session, body, project):
     if action == 'create' and set(body) <= {'action', 'spec'}:
         return _create(tasks, body, project)
     if action == 'review' and set(body) == {'action', 'id', 'decision'}:
-        return task_outcomes.session_review(session, body['id'], body['decision'])
+        return job_outcomes.session_review(session, body['id'], body['decision'])
     if action == 'credit' and set(body) == {'action', 'id'}:
-        return {'credit': task_outcomes.session_credit(session, body['id'])}
+        return {'credit': job_outcomes.session_credit(session, body['id'])}
     if action in ('resume', 'recover') and set(body) == {'action', 'id', 'reason'}:
         return getattr(tasks, action)(body['id'], body['reason'])
     raise ValueError('tasks accept create, independent review, resume or recovery requests')

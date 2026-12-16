@@ -14,7 +14,7 @@ from poolhouse.board.jobspec import text
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.serve.process import pid_exists, started_at
-from poolhouse.workspace import integration_git as repo, localagent as la, task_authority
+from poolhouse.workspace import integration_git as repo, job_authority, localagent as la
 
 __all__ = ["dematerialize", "exclusive", "inactive"]
 
@@ -72,7 +72,7 @@ def dematerialize(s: Session, base: Path, ident: str, reason: str) -> dict[str, 
     state = scope.get('state')
     if not scope or state not in ('active', 'reserved'):
         raise Denied('the task has no recoverable checkout')
-    runner = task_authority.runner_of(base, s, scope['worker'])
+    runner = job_authority.runner_of(base, s, scope['worker'])
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
     if s.name != scope['owner'] or s.name != parent:
         raise Denied('only the actual registered task parent can recover its checkout')

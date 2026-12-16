@@ -45,7 +45,7 @@ def test_a_task_that_leaves_a_choice_open_asks_then_plans_then_acts_then_reports
     assert [c[0] for c in got.calls] == ["ask_user", "plan", "bench_run", "done"]
 
 
-def test_task_mode_ends_on_done_and_prints_the_cost_line():
+def test_posted_job_mode_ends_on_done_and_prints_the_cost_line():
     got, _, _, printed = drive([call("plan", steps=[PLAN_RUN]), RUN,
                                 call("done", summary="all done")], "")
     assert got.done and got.summary == "all done"

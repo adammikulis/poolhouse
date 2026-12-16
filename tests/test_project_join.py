@@ -17,7 +17,7 @@ from poolhouse.board.client import Client
 from poolhouse.board.jobs import Jobs
 from poolhouse.fleet import extension_routes, project_client
 from poolhouse.fleet.projects import ProjectRegistry, identity
-from poolhouse.workspace import fleet_routes, task_routes
+from poolhouse.workspace import fleet_routes, job_routes
 
 pytest_plugins = ['node_kit', 'person_kit']
 
@@ -465,7 +465,7 @@ def test_unsharing_needs_a_signed_in_window(tmp_path, signed_in):
 def test_the_tasks_page_offers_to_join_a_chosen_project_and_then_shows_it(tasks_ui, browser_owner, tmp_path, monkeypatch):
     pytest.importorskip('playwright.sync_api')
     served, node = tasks_ui
-    routes = {'tasks': task_routes.route, 'board': fleet_routes.route}
+    routes = {'tasks': job_routes.route, 'board': fleet_routes.route}
     monkeypatch.setattr(extension_routes, 'entry_points', lambda **kw: [
         SimpleNamespace(name=name, load=lambda route=route: route) for name, route in routes.items()])
     root = repository(tmp_path / 'chosen-in-app', 'chosen')

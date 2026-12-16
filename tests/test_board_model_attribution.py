@@ -1,12 +1,12 @@
 """Actor and exact execution views share independently reviewed outcomes."""
 
 import pytest
-from task_kit import accepted, board as board_fixture, model_lease
-from test_board_task_credit import ledger as ledger_fixture, reviewed, session, standing
+from job_kit import accepted, board as board_fixture, model_lease
+from test_board_job_credit import ledger as ledger_fixture, reviewed, session, standing
 
 from poolhouse import node_launch
 from poolhouse.board.client import Invalid
-from poolhouse.workspace import task_credit, work_reputation
+from poolhouse.workspace import job_credit, work_reputation
 
 pytest_plugins = ["node_kit"]
 board = board_fixture
@@ -17,7 +17,7 @@ def test_same_actor_switches_model_without_rewriting_receipts_or_duplicating_cre
     first_proposal, _ = reviewed(board, {**accepted(), 'verified_usage': {
         'source': 'Independent task review', 'tokens_in': None, 'tokens_out': 24, 'wall_seconds': 2.0}})
     lead = session(board, board.lead)
-    first = task_credit.verify_on_board(lead, board.task['id'], ledger=ledger)
+    first = job_credit.verify_on_board(lead, board.task['id'], ledger=ledger)
     lease = model_lease(board.node, board.worker, 'gemma')
     task = board.tasks(board.lead).submit({**board.spec, 'source_key': 'second-model'})
     allocation = board.tasks(board.lead).assign(task['id'], board.worker.name, lease, ['coding'])
@@ -27,8 +27,8 @@ def test_same_actor_switches_model_without_rewriting_receipts_or_duplicating_cre
         'artifacts': {'second.json': 'c' * 64}, 'checks': [{'name': 'Worker claims tests', 'passed': True}],
         'provenance': {'model': 'forged-model', 'runtime': 'forged-runtime'}})
     board.tasks(board.lead).review(task['id'], accepted())
-    second = task_credit.verify_on_board(lead, task['id'], ledger=ledger)
-    again = task_credit.verify_on_board(lead, task['id'], ledger=ledger)
+    second = job_credit.verify_on_board(lead, task['id'], ledger=ledger)
+    again = job_credit.verify_on_board(lead, task['id'], ledger=ledger)
     result = standing(board, board.worker, ledger)
     actor = next(row for row in result['dimensions']['agents'] if row['id'] == board.worker.name)
     assert actor['aliases'] == [board.worker.name] and actor['economy']['balance'] == 20
@@ -53,7 +53,7 @@ def test_same_actor_switches_model_without_rewriting_receipts_or_duplicating_cre
 def test_unaccepted_dimensions_keep_existing_review_policy_without_awards(board, ledger, outcome, samples):
     reviewed(board, {'accepted': False, 'outcome': outcome, 'reason': 'Independent outcome.',
                      'checks': [{'name': 'Replay passes', 'passed': False}]})
-    task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
+    job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     result = standing(board, board.worker, ledger)['dimensions']
     for kind in ('agents', 'models'):
         assert len(result[kind]) == 1
@@ -83,7 +83,7 @@ def test_a_local_filename_and_a_claimed_artifact_or_runtime_are_not_promoted_to_
     assert seen['model'] == '/device/models/same.gguf' and seen['model_source'] == 'verified-serving-resource'
     assert seen['actor'] == seen['alias'] == board.worker.name and seen['runtime'] == 'claude-code'
     board.tasks(board.lead).review(task['id'], accepted())
-    award = task_credit.verify_on_board(session(board, board.lead), task['id'], ledger=ledger)
+    award = job_credit.verify_on_board(session(board, board.lead), task['id'], ledger=ledger)
     assert 'artifact' not in award['provenance'] and 'broker_runtime' not in award['provenance']
     rows = standing(board, board.worker, ledger)['dimensions']['models']
     row = next(item for item in rows if item['model'] == '/device/models/same.gguf')
@@ -98,7 +98,7 @@ def test_history_filters_actor_exact_runtime_and_family_over_the_same_review(boa
     from test_fleet_ui import Serving
 
     reviewed(board)
-    task_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
+    job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)
     monkeypatch.setattr(node_launch, 'default_state', lambda: board.node.state)
     monkeypatch.setattr(work_reputation, 'WorkLedger', lambda: ledger)
     server = Serving(tmp_path)

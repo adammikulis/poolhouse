@@ -3,16 +3,16 @@
 from pathlib import Path
 
 import pytest
+from jobboard_kit import board as _board_fixture
 from node_kit import node_binary, workspace_node  # noqa: F401
-from taskboard_kit import board as _board_fixture
 
 from poolhouse import worktreerules
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
     integration_git as repo,
-    task_scheduler,
-    task_worktree_recovery as recovery,
-    task_worktrees,
+    job_scheduler,
+    job_worktree_recovery as recovery,
+    job_worktrees,
 )
 
 board = _board_fixture
@@ -25,7 +25,7 @@ def claims_of(kit):
 def worker_takes(kit, allocation=None):
     """The worker claims its task and takes its checkout."""
     kit.work.claim(kit.task['id'], (allocation or kit.allocation)['allocation_id'])
-    task_worktrees.activate(kit.child, kit.work.get(kit.task['id']))
+    job_worktrees.activate(kit.child, kit.work.get(kit.task['id']))
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def test_dematerialization_preserves_blockage_and_checkpoints_and_can_rematerial
     assert scope['state'] == 'reserved' and not Path(scope['project']).exists()
     assert ('worktree', scope['project']) not in claims_of(kit)
     kit.board.resume(kit.task['id'], 'Ready for reassignment')
-    again = task_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
+    again = job_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
     assert scope_of(kit)['project'] == scope['project'] and scope_of(kit)['state'] == 'reserved'
     worker_takes(kit, again)
     assert Path(scope['project']).exists()
@@ -73,7 +73,7 @@ def test_recovery_refuses_live_or_unique_work(inactive, monkeypatch, kind):
         monkeypatch.setattr(recovery, 'pid_exists', lambda value: value == pid)
     elif kind == 'working':
         kit.board.resume(kit.task['id'], 'Back to the queue')
-        worker_takes(kit, task_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id']))
+        worker_takes(kit, job_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id']))
     elif kind == 'foreign':
         kit.parent.release('worktree', str(target), held_by=kit.worker_id)
         kit.reviewer.claim('worktree', str(target))
@@ -133,6 +133,6 @@ def test_existing_reserved_checkout_keeps_its_baseline(inactive):
     (primary / 'code.py').write_text('updated = True\n')
     repo.git(primary, 'add', '--', 'code.py')
     repo.git(primary, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fix: advance baseline')
-    again = task_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
+    again = job_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id'])
     assert again['project'] == str(moved)
     assert scope_of(kit)['baseline_commit'] == scope['baseline_commit']

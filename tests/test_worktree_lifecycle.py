@@ -346,10 +346,10 @@ def test_cleanup_never_takes_a_foreign_live_claim(setup):
 
 
 def test_authenticated_worktree_cleanup_cli_records_the_exact_landed_commit(setup):
-    from poolhouse.workspace import task_cli
+    from poolhouse.workspace import job_cli
 
     kit = setup
     claim(kit)
-    result = task_cli._worktrees(argparse.Namespace(cleanup=str(kit.checkout), archive_obsolete='', bundle=''), kit.s)
+    result = job_cli._worktrees(argparse.Namespace(cleanup=str(kit.checkout), archive_obsolete='', bundle=''), kit.s)
     assert result['cleanup_verified']
     assert lifecycle.pending(kit.base, kit.name) == []

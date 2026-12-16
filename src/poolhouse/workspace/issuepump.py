@@ -15,7 +15,7 @@ from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.lock import held
 from poolhouse.serve.process import pid_exists, started_at
-from poolhouse.workspace import backlog, limits, localagent as la, task_scheduler
+from poolhouse.workspace import backlog, job_scheduler, limits, localagent as la
 
 QUEUE_DEPTH = 3
 
@@ -140,7 +140,7 @@ def step(s: Session, base: Path, name: str) -> None:
         raise Denied('this producer is not the authorized repository parent')
     if not la.manages(s, agent):
         raise Denied('repository intake requires the registered worker parent')
-    task_scheduler.integrate_completed(s, base, agent.identity)
+    job_scheduler.integrate_completed(s, base, agent.identity)
     tasks = Jobs(s)
     pending = _reconcile(s, base, agent, tasks)
     if la.pause_file(base, name).exists() or not la.alive(agent):
@@ -156,7 +156,7 @@ def step(s: Session, base: Path, name: str) -> None:
     if la.status_of(base, name).get('state') != 'idle':
         _status(base, agent, state='working', detail=f"{len(pending)} project tasks queued or active")
         return
-    task_scheduler.assign_next(s, base, agent.identity)
+    job_scheduler.assign_next(s, base, agent.identity)
 
 
 def _issue_source(task: dict[str, Any]) -> str:

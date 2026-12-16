@@ -10,19 +10,19 @@ from types import SimpleNamespace
 import harness_claims_kit as harness_claims
 import pytest
 from github_support import REPO, serve
+from jobboard_kit import accepted, board as _board_fixture
 from node_kit import node_binary, workspace_node  # noqa: F401
-from taskboard_kit import accepted, board as _board_fixture
 
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
     integration_git as repo,
     integration_staging,
+    job_cli,
+    job_integration,
+    job_scheduler,
+    job_worktrees,
     localagent,
-    task_cli,
-    task_integration,
-    task_scheduler,
-    task_worktrees,
 )
 
 board = _board_fixture
@@ -47,7 +47,7 @@ def install_push_hook(primary):
 
 
 def integrate(kit, *, publish=False, who=None):
-    return task_integration.integrate(who or kit.parent, kit.base, kit.task['id'], publish=publish)
+    return job_integration.integrate(who or kit.parent, kit.base, kit.task['id'], publish=publish)
 
 
 def detail(kit, who=None):
@@ -79,11 +79,11 @@ def project(board, tmp_path, monkeypatch, request):
     localagent.save(board.base, replace(localagent.load(board.base, 'native-worker'), project=str(template)))
     creator = board.person if param == 'human_creator' else board.parent
     board.task = Jobs(creator).submit({**board.spec, 'source_key': 'native-integration'})
-    allocation = task_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
+    allocation = job_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
     worktree = board.board.get(board.task['id'])['scope']
     source = Path(worktree['project'])
     board.work.claim(board.task['id'], allocation['allocation_id'])
-    task_worktrees.activate(board.child, board.work.get(board.task['id']))
+    job_worktrees.activate(board.child, board.work.get(board.task['id']))
     if param == 'native_claims':
         harness_claims.reserve('Write', {'file_path': str(source / 'README.md')},
                                str(source), board.worker_id, [str(source)])
@@ -344,12 +344,12 @@ def test_standard_nested_harness_worktrees_do_not_dirty_or_delete_primary(board,
     assert marker.exists() and unrelated.exists()
 
 
-def test_task_integrate_command_uses_the_callers_session_and_exact_task_id(board, project, monkeypatch):
+def test_posted_job_integrate_command_uses_the_callers_session_and_exact_task_id(board, project, monkeypatch):
     board.board.review(board.task['id'], accepted())
     result = integrate(board)
     assert result['state'] == 'completed'
-    command = next(item for item in task_cli.TABLE if item[0] == 'task-integrate')
-    monkeypatch.setattr(task_cli.limits, 'root', lambda: board.base)
+    command = next(item for item in job_cli.TABLE if item[0] == 'job-integrate')
+    monkeypatch.setattr(job_cli.limits, 'root', lambda: board.base)
     assert command[3](SimpleNamespace(id=board.task['id']), board.parent) == result
 
 
@@ -359,10 +359,10 @@ def test_the_mcp_integrate_tool_acts_as_the_callers_session_on_the_exact_task(bo
     monkeypatch.setattr(tools.limits, 'root', lambda: board.base)
     monkeypatch.setattr(tools, '_session', lambda: board.reviewer)
     with pytest.raises(Denied):
-        tools.workspace_task_integrate(board.task['id'])
+        tools.workspace_job_integrate(board.task['id'])
     assert board.board.get(board.task['id'])['state'] == 'accepted'
     monkeypatch.setattr(tools, '_session', lambda: board.parent)
-    assert tools.workspace_task_integrate(board.task['id'])['state'] == 'completed'
+    assert tools.workspace_job_integrate(board.task['id'])['state'] == 'completed'
     assert board.board.get(board.task['id'])['state'] == 'completed'
 
 
@@ -418,9 +418,9 @@ def test_integration_frees_the_workers_areas_even_when_its_checkout_and_branch_c
 
 def test_the_board_shows_the_exact_published_review_and_a_once_only_attempt(board, project):
     review = board.board.review(board.task['id'], accepted())
-    outcome = task_scheduler.integrate_completed(board.parent, board.base, board.worker_id)[0]
+    outcome = job_scheduler.integrate_completed(board.parent, board.base, board.worker_id)[0]
     assert outcome['state'] == 'completed'
-    assert task_scheduler.integrate_completed(board.parent, board.base, board.worker_id) == []
+    assert job_scheduler.integrate_completed(board.parent, board.base, board.worker_id) == []
     task = detail(board, board.person)
     integration = task['integrations'][0]
     assert integration['review_id'] == review['id'] and integration['review_hash'] == review['review_hash']
@@ -441,16 +441,16 @@ def test_a_blocked_integration_reaches_the_board_without_secrets_or_private_path
     board.board.review(board.task['id'], accepted())
     other = board.node.member('publication-owner', parent=board.lead)
     board.session(other).claim('branch', '0.2dev')
-    outcome = task_scheduler.integrate_completed(board.parent, board.base, board.worker_id)[0]
+    outcome = job_scheduler.integrate_completed(board.parent, board.base, board.worker_id)[0]
     assert outcome['state'] == 'blocked'
-    private = task_integration._load(board.base, 'integration:' + task_integration._digest(board.parent, board.board.get(board.task['id'])))
-    shown = task_integration.public({**private, 'reason': f"token=very-private-value {board.base}/tokens/private.token unavailable"}, board.base)
+    private = job_integration._load(board.base, 'integration:' + job_integration._digest(board.parent, board.board.get(board.task['id'])))
+    shown = job_integration.public({**private, 'reason': f"token=very-private-value {board.base}/tokens/private.token unavailable"}, board.base)
     task = detail(board, board.person)
     assert task['integrations'][0]['blocking_owner'] == other.name
     exposed = json.dumps({key: task[key] for key in ('integrations', 'integration_attempts', 'integration_events')})
     assert 'candidate' not in exposed and 'interpreter' not in exposed and str(board.base) not in exposed
     assert 'very-private-value' not in json.dumps(shown) and 'private.token' not in json.dumps(shown)
-    assert task_scheduler.integrate_completed(board.parent, board.base, board.worker_id) == []
+    assert job_scheduler.integrate_completed(board.parent, board.base, board.worker_id) == []
 
 
 def test_accepted_task_is_not_done_until_local_landing_and_cleanup(board, project):

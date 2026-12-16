@@ -252,7 +252,7 @@
       "commit": "4745a48de3f5ee7d6f1aefedf350d0ee88d5b487"
     },
     "task_start": {
-      "path": "src/poolhouse/workspace/task_launch.py",
+      "path": "src/poolhouse/workspace/job_launch.py",
       "line": 17,
       "symbol": "start",
       "sha256": "48f6582276a91ff73a4aec9df9cf24649f75678894008d7f011763eea3260a47",
@@ -260,7 +260,7 @@
       "commit": "4745a48de3f5ee7d6f1aefedf350d0ee88d5b487"
     },
     "task_stop": {
-      "path": "src/poolhouse/workspace/task_launch.py",
+      "path": "src/poolhouse/workspace/job_launch.py",
       "line": 35,
       "symbol": "stop",
       "sha256": "48f6582276a91ff73a4aec9df9cf24649f75678894008d7f011763eea3260a47",
@@ -268,7 +268,7 @@
       "commit": "4745a48de3f5ee7d6f1aefedf350d0ee88d5b487"
     },
     "task_auth": {
-      "path": "src/poolhouse/workspace/task_authority.py",
+      "path": "src/poolhouse/workspace/job_authority.py",
       "line": 30,
       "symbol": "authorize",
       "sha256": "ee1165e4137a2df70944ad4127c26266ccd561b4c9dacfec4bb0687c165dacc1",
@@ -280,7 +280,7 @@
       "line": 133,
       "symbol": "_start",
       "sha256": "9c361a220972ef55e803f390b9da8d701baed89dbc185e78c755c42b542e1515",
-      "line_text": "        got = task_launch.start(s, base, args.name or args.target, args.task)",
+      "line_text": "        got = job_launch.start(s, base, args.name or args.target, args.task)",
       "commit": "4745a48de3f5ee7d6f1aefedf350d0ee88d5b487"
     },
     "cli_stop": {
@@ -288,7 +288,7 @@
       "line": 183,
       "symbol": "_stop",
       "sha256": "9c361a220972ef55e803f390b9da8d701baed89dbc185e78c755c42b542e1515",
-      "line_text": "    done = (task_launch.stop(_session(args), base, args.target, args.task) if args.agent",
+      "line_text": "    done = (job_launch.stop(_session(args), base, args.target, args.task) if args.agent",
       "commit": "4745a48de3f5ee7d6f1aefedf350d0ee88d5b487"
     },
     "cli_run": {
@@ -699,7 +699,7 @@
       "legacy_transport": "poolhouse-workspace agent stop --agent SESSION --task TASK WORKER",
       "semantic_transformation": "Narrow legacy worker-wide stop to exact task-owned execution ID and execution generation. Do not stop another task or persistent agent merely because the worker name matches.",
       "authorization_and_lifecycle_delta": [
-        "Legacy task_launch.stop authorizes task then calls whole-worker localstart.stop; it does not bind cancellation to exact execution.",
+        "Legacy job_launch.stop authorizes task then calls whole-worker localstart.stop; it does not bind cancellation to exact execution.",
         "Recheck current task/worker/project authority at admission and execution and serialize task reassignment versus stop.",
         "Durable request intent, exact process ownership and verified exit/capacity release required before settled."
       ],
@@ -713,7 +713,7 @@
     "job_remote": "remote_auth",
     "agent_browser": "agent_post_guard",
     "agent_adapter": "agent_adapter",
-    "task_worker": "task_auth",
+    "job_worker": "task_auth",
     "warning": "These are legacy checks, not proof of proposed current-membership/resource-generation/refusal or durable idempotency guarantees."
   },
   "omissions": [

@@ -4,17 +4,17 @@ import threading
 from pathlib import Path
 
 import pytest
+from jobboard_kit import board  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
-from taskboard_kit import board  # noqa: F401
 
 from poolhouse.board.jobs import Jobs
-from poolhouse.workspace import localagent as la, task_runtime, worktree_lifecycle
+from poolhouse.workspace import job_runtime, localagent as la, worktree_lifecycle
 
 PROPOSAL = {'artifacts': {'report.md': 'a' * 64}, 'checks': [{'name': 'Harness returned', 'passed': True}], 'summary': 'Proposed'}
 
 
 def execute(kit, run, **options):
-    return task_runtime.execute(kit.child, kit.base, kit.task['id'], kit.allocation['allocation_id'], run, **options)
+    return job_runtime.execute(kit.child, kit.base, kit.task['id'], kit.allocation['allocation_id'], run, **options)
 
 
 def test_the_run_gets_the_allocated_checkout_and_its_checkpoints_and_proposal_are_the_workers(board):  # noqa: F811

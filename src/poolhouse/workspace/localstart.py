@@ -62,7 +62,7 @@ class Ask:
     harness: str = lh.PI
     repo: str = ""
     max_output_tokens: int | None = None
-    task_caps: dict = field(default_factory=dict)
+    job_caps: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +156,7 @@ def start(s: Session, ask: Ask, **options: Unpack[StartOptions]) -> Started:
         isolation.require_capable()
     base, reuse = options.get("base") or limits.root(), options.get("reuse", False)
     output_tokens = _output_tokens(ask.max_output_tokens)
-    task_caps = asdict(localloop.checked_caps(ask.task_caps))
+    job_caps = asdict(localloop.checked_caps(ask.job_caps))
     role = roles.get(ask.role).name
     ceiling = le.valid(ask.max_effort)
     effort = le.clamp(le.valid(ask.effort, allow_auto=True), ceiling) if ask.effort != le.AUTO else le.AUTO
@@ -188,7 +188,7 @@ def start(s: Session, ask: Ask, **options: Unpack[StartOptions]) -> Started:
         agent = la.Agent(name=name, identity=registered, board=s.board, model=chosen.ref, model_name=chosen.name,
                          size_bytes=chosen.size_bytes, role=role, profile=prof.name, harness=harness, ctx=ctx,
                          effort=effort, max_effort=ceiling, project=folder_, orders_from=orders, started=time.time(),
-                         extra={**(dict(have.extra) if have else {}), "task_caps": task_caps,
+                         extra={**(dict(have.extra) if have else {}), "job_caps": job_caps,
                                 "explicit_output_limit": True, "explicit_task_limits": True},
                          max_output_tokens=output_tokens)
         la.save(base, agent)

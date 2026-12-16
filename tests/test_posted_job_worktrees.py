@@ -3,14 +3,14 @@
 from pathlib import Path
 
 import pytest
+from jobboard_kit import worker_on
 from local_kit import team  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
-from taskboard_kit import worker_on
 
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
-from poolhouse.workspace import task_authority, task_scheduler, task_worktrees
+from poolhouse.workspace import job_authority, job_scheduler, job_worktrees
 
 
 def repository(root, name='main'):
@@ -30,7 +30,7 @@ def reserved(kit, project, title='Task'):
     member, _ = worker_on(kit, project)
     task = Jobs(kit.person).submit({'title': title, 'description': 'Current code', 'acceptance': ['Checks pass'],
                                      'source_key': 'person-' + title})['id']
-    task_scheduler.assign_next(kit.session(kit.lead), kit.base, member.name, task=task)
+    job_scheduler.assign_next(kit.session(kit.lead), kit.base, member.name, task=task)
     return task, Jobs(kit.session(kit.lead)).get(task)['scope'], member
 
 
@@ -44,29 +44,29 @@ def test_clean_task_baseline_claims_and_parent_authority(team, tmp_path):  # noq
     task = Jobs(team.person).submit({'title': 'Person task', 'description': 'Fix current code',
                                       'acceptance': ['Checks pass']})['id']
     with pytest.raises(Denied, match="creator of a task that names the worker"):
-        task_authority.authorize(team.session(team.stranger), team.base, member.name, task)
+        job_authority.authorize(team.session(team.stranger), team.base, member.name, task)
     with pytest.raises(Denied, match="creator of a task that names the worker"):
-        task_authority.authorize(parent, team.base, member.name, task)
-    got = task_scheduler.assign_next(parent, team.base, member.name, task=task)
+        job_authority.authorize(parent, team.base, member.name, task)
+    got = job_scheduler.assign_next(parent, team.base, member.name, task=task)
     prepared = Jobs(parent).get(task)['scope']
     target = tmp_path / ('main-' + task)
     assert prepared['project'] == str(target) == got['project']
     assert not target.exists()
     assert prepared['state'] == 'reserved'
     worker = team.session(member)
-    task_worktrees.activate(worker, Jobs(worker).get(task))
+    job_worktrees.activate(worker, Jobs(worker).get(task))
     assert (target / 'code.py').read_text() == 'ORIGINAL = True\n'
     assert (source / 'code.py').read_text() == 'CONTAMINATED = True\n'
     assert prepared['baseline_commit'] == git.head(source)
     held = Jobs(worker).get(task)['scope']
     assert held == {**prepared, 'state': 'active'}
-    runner, spec = task_authority.authorize(parent, team.base, member.name, task, parent_may=True)
-    assert task_worktrees.plan(parent.name, runner, spec) == held
+    runner, spec = job_authority.authorize(parent, team.base, member.name, task, parent_may=True)
+    assert job_worktrees.plan(parent.name, runner, spec) == held
     assert {c.owner for c in worker.claims('worktree') if c.key == str(target)} == {member.name}
     assert {c.key for c in worker.claims('branch')} == {prepared['branch']}
 
 
-def test_task_target_inside_a_checkout_is_refused_before_creation(tmp_path):
+def test_posted_job_target_inside_a_checkout_is_refused_before_creation(tmp_path):
     from poolhouse import worktreerules
     primary = tmp_path / 'repo'
     primary.mkdir()
@@ -97,7 +97,7 @@ def test_primary_baseline_is_read_only_and_execution_materializes_beside_it(team
     target = tmp_path / ('repo-' + task)
     assert scope['project'] == str(target) and not target.exists()
     worker = team.session(member)
-    task_worktrees.activate(worker, Jobs(worker).get(task))
+    job_worktrees.activate(worker, Jobs(worker).get(task))
     assert (target / '.git').is_file()
     (target / 'code.py').write_text('CHANGED = True\n')
     assert (primary / 'code.py').read_text() == 'ORIGINAL = True\n'
@@ -111,9 +111,9 @@ def test_crash_created_checkout_is_validated_and_promoted_without_losing_changes
     git.run(['worktree', 'add', '-b', scope['branch'], str(target), scope['baseline_commit']], cwd=primary)
     (target / 'pending.txt').write_text('Unique pending work')
     worker = team.session(member)
-    active = task_worktrees.activate(worker, Jobs(worker).get(task))
+    active = job_worktrees.activate(worker, Jobs(worker).get(task))
     assert active['state'] == 'active'
-    assert task_worktrees.binding(Jobs(worker).get(task), member.name)['state'] == 'active'
+    assert job_worktrees.binding(Jobs(worker).get(task), member.name)['state'] == 'active'
     assert (target / 'pending.txt').read_text() == 'Unique pending work'
 
 
@@ -122,4 +122,4 @@ def test_a_checkout_another_worker_was_reserved_for_cannot_be_taken(team, tmp_pa
     task, _, _ = reserved(team, primary)
     other = team.node.member('other-worker', parent=team.lead)
     with pytest.raises(Denied, match='no prepared isolated worktree'):
-        task_worktrees.binding(Jobs(team.session(team.lead)).get(task), other.name)
+        job_worktrees.binding(Jobs(team.session(team.lead)).get(task), other.name)

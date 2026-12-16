@@ -8,7 +8,7 @@ from pathlib import Path
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.workspace import localagent as la, localloop, localstart
-from poolhouse.workspace.task_authority import authorize
+from poolhouse.workspace.job_authority import authorize
 
 __all__ = ["start", "stop"]
 
@@ -26,7 +26,7 @@ def start(s: Session, base: Path, worker: str, task: str) -> localstart.Started:
     ask = localstart.Ask(model=runner.model, name=runner.name, role=runner.role,
                          effort=runner.effort, max_effort=runner.max_effort, profile='coding',
                          ctx=runner.ctx, project=runner.project, orders_from=runner.orders_from,
-                         harness=runner.harness, max_output_tokens=runner.max_output_tokens, task_caps=caps)
+                         harness=runner.harness, max_output_tokens=runner.max_output_tokens, job_caps=caps)
     return localstart.start(s, ask, base=base, reuse=True)
 
 

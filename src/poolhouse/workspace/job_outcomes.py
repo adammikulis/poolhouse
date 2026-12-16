@@ -4,7 +4,7 @@ from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.memory import vault
-from poolhouse.workspace import task_credit
+from poolhouse.workspace import job_credit
 
 
 def _recorded(verify):
@@ -28,4 +28,4 @@ def session_review(s: Session, ident, decision):
 
 def session_credit(s: Session, ident):
     """Record the credit of a reviewed task of the session's board."""
-    return _recorded(lambda: task_credit.verify_on_board(s, ident))
+    return _recorded(lambda: job_credit.verify_on_board(s, ident))

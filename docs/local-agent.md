@@ -57,7 +57,7 @@ is left and why: nobody can answer in a detached process and nothing waits. The 
 cannot change roles, rules, quarantine, approvals, its ceiling or its caps; it holds no credential.
 
 A task has no cap unless the person sets one: `--max-rounds`, `--max-tool-calls`, `--max-model-calls` and
-`--max-task-seconds` default to none, and the same four fields in the Agents panel's Advanced options and in `task_caps` on
+`--max-task-seconds` default to none, and the same four fields in the Agents panel's Advanced options and in `job_caps` on
 `/agents/start` are the only way a cap exists. The kill switch is always there: the stop file, checked before every model call.
 An agent record saved by an older version with the former profile caps (12 rounds, 30 calls, 24 model calls and 600 s for chat;
 60, 150, 120 and an hour for coding) is read as no caps, because those numbers were a default and never a choice.

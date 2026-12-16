@@ -10,7 +10,7 @@ from person_kit import member_on
 from poolhouse import node_launch
 from poolhouse.board import person
 from poolhouse.fleet import extension_routes
-from poolhouse.workspace import board_page, fleet_routes, task_routes
+from poolhouse.workspace import board_page, fleet_routes, job_routes
 from poolhouse.workspace.agent_display import describe
 
 chat_browser, founded_node, governed = chat_fixtures.chat_browser, chat_fixtures.founded_node, chat_fixtures.governed
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.slow
 def team(workspace_node, monkeypatch):
     """The node the page reads; ``team.me`` is the person's session on its board."""
     monkeypatch.setattr(node_launch, 'default_state', lambda: workspace_node.state)
-    entries = [SimpleNamespace(name='board', load=lambda: fleet_routes.route), SimpleNamespace(name='tasks', load=lambda: task_routes.route)]
+    entries = [SimpleNamespace(name='board', load=lambda: fleet_routes.route), SimpleNamespace(name='tasks', load=lambda: job_routes.route)]
     monkeypatch.setattr(extension_routes, 'entry_points', lambda **kw: entries)
     workspace_node.me = person.session(Path.cwd(), workspace_node.client)
     return workspace_node

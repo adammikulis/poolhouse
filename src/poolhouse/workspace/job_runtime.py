@@ -12,7 +12,7 @@ from typing import Any
 from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
 from poolhouse.errors import Error
-from poolhouse.workspace import task_worktrees, testruns, worktree_lifecycle
+from poolhouse.workspace import job_worktrees, testruns, worktree_lifecycle
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,7 @@ def execute(s: Session, base: Path, task_id: str, allocation_id: str, run: Calla
     watcher.start()
     marker = worktree_lifecycle.assigned_file(base, s.name)
     try:
-        scope = task_worktrees.activate(s, tasks.get(task_id))
+        scope = job_worktrees.activate(s, tasks.get(task_id))
         project = Path(scope['project']).resolve(strict=True)
         marker.write_text(str(project), encoding='utf-8')
         proposal = run(tasks.get(task_id), project, cancel.is_set, checkpoint)
