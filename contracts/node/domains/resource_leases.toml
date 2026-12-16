@@ -106,7 +106,7 @@ fields = [{name = "id", type = "ResourceLeaseOwnerId"}, {name = "scope", type = 
 name = "ResourceLeaseOwnerView"
 kind = "record"
 visibility = "public"
-fields = [{name = "owner", type = "ResourceLeaseOwnerRef"}, {name = "agent", type = "TaskOptionalActorRef"}]
+fields = [{name = "owner", type = "ResourceLeaseOwnerRef"}, {name = "agent", type = "PostedJobOptionalActorRef"}]
 
 [[type]]
 name = "ResourceLeaseResourceRef"
@@ -193,23 +193,23 @@ visibility = "public"
 fields = [{name = "requested", type = "ResourceLeaseModelSlotRequest"}, {name = "resolved_model", type = "ModelOptionalRef"}]
 
 [[type]]
-name = "ResourceLeaseOptionalTaskRef"
+name = "ResourceLeaseOptionalJobRef"
 kind = "optional"
 visibility = "public"
-item = "TaskScopedRef"
+item = "PostedJobScopedRef"
 
 [[type]]
-name = "ResourceLeaseTaskHolding"
+name = "ResourceLeaseJobHolding"
 kind = "record"
 visibility = "public"
-fields = [{name = "resource", type = "ResourceLeaseResourceRef"}, {name = "source_task_key", type = "ResourceLeaseModelKey"}, {name = "task", type = "ResourceLeaseOptionalTaskRef"}]
+fields = [{name = "resource", type = "ResourceLeaseResourceRef"}, {name = "source_job_key", type = "ResourceLeaseModelKey"}, {name = "job", type = "ResourceLeaseOptionalJobRef"}]
 
 [[type]]
 name = "ResourceLeaseResourceHolding"
 kind = "union"
 visibility = "public"
 tag = "kind"
-variants = [{tag = "task_coordination", type = "ResourceLeaseTaskHolding"}, {tag = "cpu_slots", type = "ResourceLeaseCpuRequest"}, {tag = "memory_mebibytes", type = "ResourceLeaseMemoryRequest"}, {tag = "gpu", type = "ResourceLeaseExclusiveRequest"}, {tag = "model_slot", type = "ResourceLeaseModelSlotHolding"}, {tag = "named_claim", type = "ResourceLeaseNamedRequest"}]
+variants = [{tag = "job_coordination", type = "ResourceLeaseJobHolding"}, {tag = "cpu_slots", type = "ResourceLeaseCpuRequest"}, {tag = "memory_mebibytes", type = "ResourceLeaseMemoryRequest"}, {tag = "gpu", type = "ResourceLeaseExclusiveRequest"}, {tag = "model_slot", type = "ResourceLeaseModelSlotHolding"}, {tag = "named_claim", type = "ResourceLeaseNamedRequest"}]
 
 [[type]]
 name = "ResourceLeaseHeldResources"

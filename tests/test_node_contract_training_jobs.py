@@ -64,8 +64,8 @@ def test_project_free_public_closure_and_repair_only_private_plan(proposal):
     assert by_name['JobRepairIntent']['variants'] == [{'tag': 'agent_runtime_repair', 'type': 'Empty'}]
     operations = {row['name']: row for row in meta['operations']}
     assert not any(name.startswith('training.') for name in operations)
-    assert 'repair-no-cancelled-after-replacement-commit-fence' in operations['jobs.submit']['authorization']
-    assert 'classifier-launch-fence-distinct-from-verified-output-publication' in operations['jobs.submit']['authorization']
+    assert 'repair-no-cancelled-after-replacement-commit-fence' in operations['jobs.preparations.submit']['authorization']
+    assert 'classifier-launch-fence-distinct-from-verified-output-publication' in operations['jobs.preparations.submit']['authorization']
 
 
 def test_repair_still_requires_its_original_approval_cancel_and_recovery_boundaries(proposal):
@@ -77,7 +77,7 @@ def test_repair_still_requires_its_original_approval_cancel_and_recovery_boundar
         'repair-rechecks-candidate-manifest-source-policy-launcher-prior-state-and-expiry',
         'repair-unknown-effect-retains-candidate-backup-launcher-fence-until-protected-inspection',
         'repair-verifies-installed-artifact-health-source-and-runtime-before-success',
-    } <= operations['jobs.submit']
+    } <= operations['jobs.preparations.submit']
     assert {
         'repair-cancel-precommit-only-atomic-with-submit-fence',
         'repair-commit-fenced-or-unknown-never-report-cancelled',

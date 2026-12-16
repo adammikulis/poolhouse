@@ -24,21 +24,21 @@ if TYPE_CHECKING:
         RequestId,
         ResourceGeneration,
     )
+    from ._posted_job_claims import (
+        CoordinationClaimResource,
+    )
+    from ._posted_job_review import (
+        PostedJobContentDigest,
+    )
+    from ._posted_jobs import (
+        PostedJobContractSnapshotId,
+    )
     from ._projects_boards import (
         CatalogBoardRef,
     )
     from ._projects_catalog import (
         ProjectCatalogCursor,
         ProjectOptionalCatalogCursor,
-    )
-    from ._task_claims import (
-        CoordinationClaimResource,
-    )
-    from ._task_review import (
-        TaskContentDigest,
-    )
-    from ._tasks import (
-        TaskContractSnapshotId,
     )
 
 
@@ -78,7 +78,7 @@ _register(CoordinationReservationDisposition)
 
 
 class CoordinationReservationOptionalDigest(_Optional):
-    _item = "TaskContentDigest"
+    _item = "PostedJobContentDigest"
 
 
 _register(CoordinationReservationOptionalDigest)
@@ -174,12 +174,12 @@ class CoordinationReservationCommitRequest(_Record):
     generation: ResourceGeneration
     request_id: RequestId
     expected_revision: U64
-    expected_input_digest: TaskContentDigest
+    expected_input_digest: PostedJobContentDigest
     _fields: ClassVar[dict[str, str]] = {'reservation': 'CoordinationReservationRef',
  'generation': 'ResourceGeneration',
  'request_id': 'RequestId',
  'expected_revision': 'U64',
- 'expected_input_digest': 'TaskContentDigest'}
+ 'expected_input_digest': 'PostedJobContentDigest'}
 
 
 _register(CoordinationReservationCommitRequest)
@@ -236,11 +236,11 @@ _register(CoordinationReservationInspectRequest)
 class CoordinationReservationSnapshot(_Record):
     reservation: CoordinationReservationRef
     revision: U64
-    snapshot_id: TaskContractSnapshotId
+    snapshot_id: PostedJobContractSnapshotId
     cursor: ProjectCatalogCursor
     _fields: ClassVar[dict[str, str]] = {'reservation': 'CoordinationReservationRef',
  'revision': 'U64',
- 'snapshot_id': 'TaskContractSnapshotId',
+ 'snapshot_id': 'PostedJobContractSnapshotId',
  'cursor': 'ProjectCatalogCursor'}
 
 

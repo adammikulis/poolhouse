@@ -39,8 +39,8 @@ if TYPE_CHECKING:
         ResourceLeaseRequestedResources,
         ResourceLeaseResourceRef,
     )
-    from ._tasks import (
-        TaskOptionalActorRef,
+    from ._posted_jobs import (
+        PostedJobOptionalActorRef,
     )
 
 
@@ -286,8 +286,8 @@ _register(ResourceLeaseGetRequest)
 @dataclass(frozen=True)
 class ResourceLeaseOwnerView(_Record):
     owner: ResourceLeaseOwnerRef
-    agent: TaskOptionalActorRef
-    _fields: ClassVar[dict[str, str]] = {'owner': 'ResourceLeaseOwnerRef', 'agent': 'TaskOptionalActorRef'}
+    agent: PostedJobOptionalActorRef
+    _fields: ClassVar[dict[str, str]] = {'owner': 'ResourceLeaseOwnerRef', 'agent': 'PostedJobOptionalActorRef'}
 
 
 _register(ResourceLeaseOwnerView)
@@ -357,11 +357,11 @@ class ResourceLeaseContextView(_Record):
 _register(ResourceLeaseContextView)
 
 
-class ResourceLeaseOptionalTaskRef(_Optional):
-    _item = "TaskScopedRef"
+class ResourceLeaseOptionalJobRef(_Optional):
+    _item = "PostedJobScopedRef"
 
 
-_register(ResourceLeaseOptionalTaskRef)
+_register(ResourceLeaseOptionalJobRef)
 
 
 @dataclass(frozen=True)
@@ -394,16 +394,16 @@ _register(ResourceLeaseAcquireRequest)
 
 
 @dataclass(frozen=True)
-class ResourceLeaseTaskHolding(_Record):
+class ResourceLeaseJobHolding(_Record):
     resource: ResourceLeaseResourceRef
-    source_task_key: ResourceLeaseModelKey
-    task: ResourceLeaseOptionalTaskRef
+    source_job_key: ResourceLeaseModelKey
+    job: ResourceLeaseOptionalJobRef
     _fields: ClassVar[dict[str, str]] = {'resource': 'ResourceLeaseResourceRef',
- 'source_task_key': 'ResourceLeaseModelKey',
- 'task': 'ResourceLeaseOptionalTaskRef'}
+ 'source_job_key': 'ResourceLeaseModelKey',
+ 'job': 'ResourceLeaseOptionalJobRef'}
 
 
-_register(ResourceLeaseTaskHolding)
+_register(ResourceLeaseJobHolding)
 
 
 @dataclass(frozen=True)

@@ -42,41 +42,41 @@ impl From<CoordinationReservationRawCount> for String { fn from(value: Coordinat
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskExtensionGitObjectId(String);
-impl TaskExtensionGitObjectId { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskExtensionGitObjectId {
+pub struct PostedJobExtensionGitObjectId(String);
+impl PostedJobExtensionGitObjectId { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobExtensionGitObjectId {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 64 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskExtensionGitObjectId") }
+        if value.len() >= 1 && value.len() <= 64 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobExtensionGitObjectId") }
     }
 }
-impl From<TaskExtensionGitObjectId> for String { fn from(value: TaskExtensionGitObjectId) -> Self { value.0 } }
+impl From<PostedJobExtensionGitObjectId> for String { fn from(value: PostedJobExtensionGitObjectId) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskExtensionRecordId(String);
-impl TaskExtensionRecordId { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskExtensionRecordId {
+pub struct PostedJobExtensionRecordId(String);
+impl PostedJobExtensionRecordId { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobExtensionRecordId {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 200 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskExtensionRecordId") }
+        if value.len() >= 1 && value.len() <= 200 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobExtensionRecordId") }
     }
 }
-impl From<TaskExtensionRecordId> for String { fn from(value: TaskExtensionRecordId) -> Self { value.0 } }
+impl From<PostedJobExtensionRecordId> for String { fn from(value: PostedJobExtensionRecordId) -> Self { value.0 } }
 
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct TaskExtensionSignedExit(String);
-impl TaskExtensionSignedExit { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskExtensionSignedExit {
+pub struct PostedJobExtensionSignedExit(String);
+impl PostedJobExtensionSignedExit { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobExtensionSignedExit {
     type Error = &'static str;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("i32", &value) { Ok(Self(value)) } else { Err("invalid TaskExtensionSignedExit") }
+        if valid("i32", &value) { Ok(Self(value)) } else { Err("invalid PostedJobExtensionSignedExit") }
     }
 }
-impl From<TaskExtensionSignedExit> for String { fn from(value: TaskExtensionSignedExit) -> Self { value.0 } }
+impl From<PostedJobExtensionSignedExit> for String { fn from(value: PostedJobExtensionSignedExit) -> Self { value.0 } }
 
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -98,7 +98,7 @@ pub enum CoordinationReservationDisposition {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct CoordinationReservationOptionalDigest(pub Option<TaskContentDigest>);
+pub struct CoordinationReservationOptionalDigest(pub Option<PostedJobContentDigest>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
@@ -128,7 +128,7 @@ pub enum CoordinationReservationState {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionAttemptState {
+pub enum PostedJobExtensionAttemptState {
     #[serde(rename = "started")]
     Started(Empty),
     #[serde(rename = "candidate")]
@@ -151,7 +151,7 @@ pub enum TaskExtensionAttemptState {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionIntegrationState {
+pub enum PostedJobExtensionIntegrationState {
     #[serde(rename = "candidate")]
     Candidate(Empty),
     #[serde(rename = "scope_returned")]
@@ -172,11 +172,11 @@ pub enum TaskExtensionIntegrationState {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskExtensionOptionalGitObjectId(pub Option<TaskExtensionGitObjectId>);
+pub struct PostedJobExtensionOptionalGitObjectId(pub Option<PostedJobExtensionGitObjectId>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchBoolean {
+pub enum PostedJobExtensionPatchBoolean {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
@@ -185,25 +185,25 @@ pub enum TaskExtensionPatchBoolean {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchGitObjectId {
+pub enum PostedJobExtensionPatchGitObjectId {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskExtensionGitObjectId),
+    Set(PostedJobExtensionGitObjectId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchTaskContentDigest {
+pub enum PostedJobExtensionPatchPostedJobContentDigest {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskContentDigest),
+    Set(PostedJobContentDigest),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchU64 {
+pub enum PostedJobExtensionPatchU64 {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
@@ -212,7 +212,7 @@ pub enum TaskExtensionPatchU64 {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchUnixMicros {
+pub enum PostedJobExtensionPatchUnixMicros {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
@@ -221,7 +221,7 @@ pub enum TaskExtensionPatchUnixMicros {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionScopeState {
+pub enum PostedJobExtensionScopeState {
     #[serde(rename = "reserved")]
     Reserved(Empty),
     #[serde(rename = "active")]
@@ -232,15 +232,15 @@ pub enum TaskExtensionScopeState {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "Vec<Utf8Chunk>", into = "Vec<Utf8Chunk>")]
-pub struct TaskExtensionTextChunks(Vec<Utf8Chunk>);
-impl TaskExtensionTextChunks { pub fn as_slice(&self) -> &[Utf8Chunk] { &self.0 } }
-impl TryFrom<Vec<Utf8Chunk>> for TaskExtensionTextChunks {
+pub struct PostedJobExtensionTextChunks(Vec<Utf8Chunk>);
+impl PostedJobExtensionTextChunks { pub fn as_slice(&self) -> &[Utf8Chunk] { &self.0 } }
+impl TryFrom<Vec<Utf8Chunk>> for PostedJobExtensionTextChunks {
     type Error = &'static str;
     fn try_from(value: Vec<Utf8Chunk>) -> Result<Self, Self::Error> {
-        if value.len() <= 3 && value.len() >= 1 { Ok(Self(value)) } else { Err("too many TaskExtensionTextChunks items") }
+        if value.len() <= 3 && value.len() >= 1 { Ok(Self(value)) } else { Err("too many PostedJobExtensionTextChunks items") }
     }
 }
-impl From<TaskExtensionTextChunks> for Vec<Utf8Chunk> { fn from(value: TaskExtensionTextChunks) -> Self { value.0 } }
+impl From<PostedJobExtensionTextChunks> for Vec<Utf8Chunk> { fn from(value: PostedJobExtensionTextChunks) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -255,98 +255,98 @@ pub struct CoordinationReservationIntent {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchAttemptState {
+pub enum PostedJobExtensionPatchAttemptState {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskExtensionAttemptState),
+    Set(PostedJobExtensionAttemptState),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchIntegrationState {
+pub enum PostedJobExtensionPatchIntegrationState {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskExtensionIntegrationState),
+    Set(PostedJobExtensionIntegrationState),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchTaskActorRef {
+pub enum PostedJobExtensionPatchPostedJobActorRef {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskActorRef),
+    Set(PostedJobActorRef),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionReportedText {
-    pub chunks: TaskExtensionTextChunks,
+pub struct PostedJobExtensionReportedText {
+    pub chunks: PostedJobExtensionTextChunks,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionBrokerRuntimeReport {
-    pub source_json: TaskExtensionReportedText,
+pub struct PostedJobExtensionBrokerRuntimeReport {
+    pub source_json: PostedJobExtensionReportedText,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionDematerializeEvent {
-    pub summary: TaskExtensionReportedText,
-    pub authorized_by: TaskActorRef,
-    pub baseline_commit: TaskExtensionGitObjectId,
+pub struct PostedJobExtensionDematerializeEvent {
+    pub summary: PostedJobExtensionReportedText,
+    pub authorized_by: PostedJobActorRef,
+    pub baseline_commit: PostedJobExtensionGitObjectId,
     pub at: UnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionExecutionConfig {
-    pub model: TaskExtensionReportedText,
-    pub harness: TaskExtensionReportedText,
+pub struct PostedJobExtensionExecutionConfig {
+    pub model: PostedJobExtensionReportedText,
+    pub harness: PostedJobExtensionReportedText,
     pub ctx: U64,
-    pub effort: TaskExtensionReportedText,
-    pub max_effort: TaskExtensionReportedText,
+    pub effort: PostedJobExtensionReportedText,
+    pub max_effort: PostedJobExtensionReportedText,
     #[serde(deserialize_with = "required_optional")]
     pub max_output_tokens: OptionalU64,
-    pub role: TaskExtensionReportedText,
-    pub profile: TaskExtensionReportedText,
-    pub project: TaskExtensionReportedText,
+    pub role: PostedJobExtensionReportedText,
+    pub profile: PostedJobExtensionReportedText,
+    pub project: PostedJobExtensionReportedText,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionIntegrationChecksReport {
-    pub source_json: TaskExtensionReportedText,
+pub struct PostedJobExtensionIntegrationChecksReport {
+    pub source_json: PostedJobExtensionReportedText,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchReportedText {
+pub enum PostedJobExtensionPatchReportedText {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskExtensionReportedText),
+    Set(PostedJobExtensionReportedText),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionRebindSourceEvent {
-    pub summary: TaskExtensionReportedText,
-    pub authorized_by: TaskActorRef,
-    pub recovery: TaskExtensionReportedText,
-    pub source_project: TaskExtensionReportedText,
-    pub target_project: TaskExtensionReportedText,
-    pub baseline_commit: TaskExtensionGitObjectId,
+pub struct PostedJobExtensionRebindSourceEvent {
+    pub summary: PostedJobExtensionReportedText,
+    pub authorized_by: PostedJobActorRef,
+    pub recovery: PostedJobExtensionReportedText,
+    pub source_project: PostedJobExtensionReportedText,
+    pub target_project: PostedJobExtensionReportedText,
+    pub baseline_commit: PostedJobExtensionGitObjectId,
     pub at: UnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionRunnerCountsReport {
-    pub source_json: TaskExtensionReportedText,
+pub struct PostedJobExtensionRunnerCountsReport {
+    pub source_json: PostedJobExtensionReportedText,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -370,31 +370,31 @@ pub struct CoordinationReservationRef {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskExtensionOptionalBrokerRuntime(pub Option<TaskExtensionBrokerRuntimeReport>);
+pub struct PostedJobExtensionOptionalBrokerRuntime(pub Option<PostedJobExtensionBrokerRuntimeReport>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchIntegrationChecksReport {
+pub enum PostedJobExtensionPatchIntegrationChecksReport {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskExtensionIntegrationChecksReport),
+    Set(PostedJobExtensionIntegrationChecksReport),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionRunnerEvidence {
-    pub entry_id: TaskExtensionReportedText,
-    pub file: TaskExtensionReportedText,
-    pub lookup_key: TaskExtensionReportedText,
-    pub tree: TaskExtensionGitObjectId,
-    pub commit: TaskExtensionGitObjectId,
-    pub outcome: TaskExtensionReportedText,
-    pub junit_sha256: TaskContentDigest,
-    pub counts: TaskExtensionRunnerCountsReport,
-    pub reported_agent: TaskExtensionReportedText,
+pub struct PostedJobExtensionRunnerEvidence {
+    pub entry_id: PostedJobExtensionReportedText,
+    pub file: PostedJobExtensionReportedText,
+    pub lookup_key: PostedJobExtensionReportedText,
+    pub tree: PostedJobExtensionGitObjectId,
+    pub commit: PostedJobExtensionGitObjectId,
+    pub outcome: PostedJobExtensionReportedText,
+    pub junit_sha256: PostedJobContentDigest,
+    pub counts: PostedJobExtensionRunnerCountsReport,
+    pub reported_agent: PostedJobExtensionReportedText,
     pub created_at: UnixMicros,
-    pub covers: TaskExtensionReportedText,
+    pub covers: PostedJobExtensionReportedText,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -413,7 +413,7 @@ pub struct CoordinationReservationCommitRequest {
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub expected_input_digest: TaskContentDigest,
+    pub expected_input_digest: PostedJobContentDigest,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -450,7 +450,7 @@ pub struct CoordinationReservationInspectRequest {
 pub struct CoordinationReservationSnapshot {
     pub reservation: CoordinationReservationRef,
     pub revision: U64,
-    pub snapshot_id: TaskContractSnapshotId,
+    pub snapshot_id: PostedJobContractSnapshotId,
     pub cursor: ProjectCatalogCursor,
 }
 
@@ -468,57 +468,57 @@ pub struct CoordinationReservationView {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionRecordReceipt {
-    pub task: TaskScopedRef,
-    pub record_id: TaskExtensionRecordId,
-    pub entry_id: TaskEntryId,
+pub struct PostedJobExtensionRecordReceipt {
+    pub job: PostedJobScopedRef,
+    pub record_id: PostedJobExtensionRecordId,
+    pub entry_id: PostedJobEntryId,
     pub revision: U64,
-    pub recorded_by: TaskActorRef,
+    pub recorded_by: PostedJobActorRef,
     pub recorded_at: UnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionRecordsListRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobExtensionRecordsListRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     #[serde(deserialize_with = "required_optional")]
     pub after: ProjectOptionalCatalogCursor,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "Vec<TaskExtensionRunnerEvidence>", into = "Vec<TaskExtensionRunnerEvidence>")]
-pub struct TaskExtensionRunnerEvidenceEntries(Vec<TaskExtensionRunnerEvidence>);
-impl TaskExtensionRunnerEvidenceEntries { pub fn as_slice(&self) -> &[TaskExtensionRunnerEvidence] { &self.0 } }
-impl TryFrom<Vec<TaskExtensionRunnerEvidence>> for TaskExtensionRunnerEvidenceEntries {
+#[serde(try_from = "Vec<PostedJobExtensionRunnerEvidence>", into = "Vec<PostedJobExtensionRunnerEvidence>")]
+pub struct PostedJobExtensionRunnerEvidenceEntries(Vec<PostedJobExtensionRunnerEvidence>);
+impl PostedJobExtensionRunnerEvidenceEntries { pub fn as_slice(&self) -> &[PostedJobExtensionRunnerEvidence] { &self.0 } }
+impl TryFrom<Vec<PostedJobExtensionRunnerEvidence>> for PostedJobExtensionRunnerEvidenceEntries {
     type Error = &'static str;
-    fn try_from(value: Vec<TaskExtensionRunnerEvidence>) -> Result<Self, Self::Error> {
-        if value.len() <= 16 { Ok(Self(value)) } else { Err("too many TaskExtensionRunnerEvidenceEntries items") }
+    fn try_from(value: Vec<PostedJobExtensionRunnerEvidence>) -> Result<Self, Self::Error> {
+        if value.len() <= 16 { Ok(Self(value)) } else { Err("too many PostedJobExtensionRunnerEvidenceEntries items") }
     }
 }
-impl From<TaskExtensionRunnerEvidenceEntries> for Vec<TaskExtensionRunnerEvidence> { fn from(value: TaskExtensionRunnerEvidenceEntries) -> Self { value.0 } }
+impl From<PostedJobExtensionRunnerEvidenceEntries> for Vec<PostedJobExtensionRunnerEvidence> { fn from(value: PostedJobExtensionRunnerEvidenceEntries) -> Self { value.0 } }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionScope {
-    pub task: TaskScopedRef,
-    pub worker: TaskActorRef,
-    pub owner: TaskActorRef,
-    pub project: TaskExtensionReportedText,
-    pub source_project: TaskExtensionReportedText,
-    pub baseline_commit: TaskExtensionGitObjectId,
-    pub branch: TaskExtensionReportedText,
-    pub state: TaskExtensionScopeState,
+pub struct PostedJobExtensionScope {
+    pub job: PostedJobScopedRef,
+    pub worker: PostedJobActorRef,
+    pub owner: PostedJobActorRef,
+    pub project: PostedJobExtensionReportedText,
+    pub source_project: PostedJobExtensionReportedText,
+    pub baseline_commit: PostedJobExtensionGitObjectId,
+    pub branch: PostedJobExtensionReportedText,
+    pub state: PostedJobExtensionScopeState,
     #[serde(deserialize_with = "required_optional")]
-    pub landed_commit: TaskExtensionOptionalGitObjectId,
+    pub landed_commit: PostedJobExtensionOptionalGitObjectId,
     #[serde(deserialize_with = "required_optional")]
     pub dematerialized_at: OptionalUnixMicros,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionScopeInspectRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobExtensionScopeInspectRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
 }
 
@@ -531,41 +531,41 @@ pub struct CoordinationReservationStreamView {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionAllocationRecord {
-    pub allocation: TaskAllocationRef,
-    pub worker: TaskActorRef,
-    pub execution_config: TaskExtensionExecutionConfig,
+pub struct PostedJobExtensionAllocationRecord {
+    pub allocation: PostedJobAllocationRef,
+    pub worker: PostedJobActorRef,
+    pub execution_config: PostedJobExtensionExecutionConfig,
     #[serde(deserialize_with = "required_optional")]
-    pub broker_runtime: TaskExtensionOptionalBrokerRuntime,
-    pub interpreter: TaskExtensionReportedText,
-    pub python: TaskExtensionReportedText,
+    pub broker_runtime: PostedJobExtensionOptionalBrokerRuntime,
+    pub interpreter: PostedJobExtensionReportedText,
+    pub python: PostedJobExtensionReportedText,
     pub scheduler_pid: U64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionEvidenceRecord {
-    pub entries: TaskExtensionRunnerEvidenceEntries,
-    pub commit: TaskExtensionGitObjectId,
+pub struct PostedJobExtensionEvidenceRecord {
+    pub entries: PostedJobExtensionRunnerEvidenceEntries,
+    pub commit: PostedJobExtensionGitObjectId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionScopeReplaceRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobExtensionScopeReplaceRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub value: TaskExtensionScope,
+    pub value: PostedJobExtensionScope,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionScopeView {
-    pub task: TaskScopedRef,
+pub struct PostedJobExtensionScopeView {
+    pub job: PostedJobScopedRef,
     pub revision: U64,
-    pub value: TaskExtensionScope,
-    pub recorded_by: TaskActorRef,
+    pub value: PostedJobExtensionScope,
+    pub recorded_by: PostedJobActorRef,
     pub recorded_at: UnixMicros,
 }
 
@@ -575,15 +575,15 @@ pub struct CoordinationReservationOptionalClaimResult(pub Option<CoordinationCla
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct TaskExtensionOptionalScopeView(pub Option<TaskExtensionScopeView>);
+pub struct PostedJobExtensionOptionalScopeView(pub Option<PostedJobExtensionScopeView>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchTaskReviewRef {
+pub enum PostedJobExtensionPatchPostedJobReviewRef {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskReviewRef),
+    Set(PostedJobReviewRef),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -599,23 +599,23 @@ pub struct CoordinationReservationResultItem {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionIntegrationPatch {
-    pub owner: TaskExtensionPatchTaskActorRef,
-    pub worker: TaskExtensionPatchTaskActorRef,
-    pub review: TaskExtensionPatchTaskReviewRef,
-    pub proposal_hash: TaskExtensionPatchTaskContentDigest,
-    pub source_commit: TaskExtensionPatchGitObjectId,
-    pub commit: TaskExtensionPatchGitObjectId,
-    pub development: TaskExtensionPatchReportedText,
-    pub policy: TaskExtensionPatchReportedText,
-    pub state: TaskExtensionPatchIntegrationState,
-    pub at: TaskExtensionPatchUnixMicros,
-    pub blocking_owner: TaskExtensionPatchReportedText,
-    pub publish_requested: TaskExtensionPatchBoolean,
-    pub publication_verified: TaskExtensionPatchBoolean,
-    pub cleanup_verified: TaskExtensionPatchBoolean,
-    pub reason: TaskExtensionPatchReportedText,
-    pub checks: TaskExtensionPatchIntegrationChecksReport,
+pub struct PostedJobExtensionIntegrationPatch {
+    pub owner: PostedJobExtensionPatchPostedJobActorRef,
+    pub worker: PostedJobExtensionPatchPostedJobActorRef,
+    pub review: PostedJobExtensionPatchPostedJobReviewRef,
+    pub proposal_hash: PostedJobExtensionPatchPostedJobContentDigest,
+    pub source_commit: PostedJobExtensionPatchGitObjectId,
+    pub commit: PostedJobExtensionPatchGitObjectId,
+    pub development: PostedJobExtensionPatchReportedText,
+    pub policy: PostedJobExtensionPatchReportedText,
+    pub state: PostedJobExtensionPatchIntegrationState,
+    pub at: PostedJobExtensionPatchUnixMicros,
+    pub blocking_owner: PostedJobExtensionPatchReportedText,
+    pub publish_requested: PostedJobExtensionPatchBoolean,
+    pub publication_verified: PostedJobExtensionPatchBoolean,
+    pub cleanup_verified: PostedJobExtensionPatchBoolean,
+    pub reason: PostedJobExtensionPatchReportedText,
+    pub checks: PostedJobExtensionPatchIntegrationChecksReport,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -635,95 +635,95 @@ pub enum CoordinationReservationEvent {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionIntegrationEvent {
-    pub integration: TaskExtensionRecordId,
-    pub details: TaskExtensionIntegrationPatch,
+pub struct PostedJobExtensionIntegrationEvent {
+    pub integration: PostedJobExtensionRecordId,
+    pub details: PostedJobExtensionIntegrationPatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionPatchIntegrationPatch {
+pub enum PostedJobExtensionPatchIntegrationPatch {
     #[serde(rename = "retain")]
     Retain(Empty),
     #[serde(rename = "set")]
-    Set(TaskExtensionIntegrationPatch),
+    Set(PostedJobExtensionIntegrationPatch),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionAttemptPatch {
-    pub worker: TaskExtensionPatchTaskActorRef,
-    pub owner: TaskExtensionPatchTaskActorRef,
-    pub review: TaskExtensionPatchTaskReviewRef,
-    pub state: TaskExtensionPatchAttemptState,
-    pub started: TaskExtensionPatchUnixMicros,
-    pub finished: TaskExtensionPatchUnixMicros,
-    pub owner_pid: TaskExtensionPatchU64,
-    pub owner_started: TaskExtensionPatchU64,
-    pub outcome: TaskExtensionPatchIntegrationPatch,
-    pub recovery_required: TaskExtensionPatchBoolean,
+pub struct PostedJobExtensionAttemptPatch {
+    pub worker: PostedJobExtensionPatchPostedJobActorRef,
+    pub owner: PostedJobExtensionPatchPostedJobActorRef,
+    pub review: PostedJobExtensionPatchPostedJobReviewRef,
+    pub state: PostedJobExtensionPatchAttemptState,
+    pub started: PostedJobExtensionPatchUnixMicros,
+    pub finished: PostedJobExtensionPatchUnixMicros,
+    pub owner_pid: PostedJobExtensionPatchU64,
+    pub owner_started: PostedJobExtensionPatchU64,
+    pub outcome: PostedJobExtensionPatchIntegrationPatch,
+    pub recovery_required: PostedJobExtensionPatchBoolean,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionEventRecord {
+pub enum PostedJobExtensionEventRecord {
     #[serde(rename = "integration_event")]
-    IntegrationEvent(TaskExtensionIntegrationEvent),
+    IntegrationEvent(PostedJobExtensionIntegrationEvent),
     #[serde(rename = "dematerialize")]
-    Dematerialize(TaskExtensionDematerializeEvent),
+    Dematerialize(PostedJobExtensionDematerializeEvent),
     #[serde(rename = "rebind_source")]
-    RebindSource(TaskExtensionRebindSourceEvent),
+    RebindSource(PostedJobExtensionRebindSourceEvent),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionRecordPayload {
+pub enum PostedJobExtensionRecordPayload {
     #[serde(rename = "allocation")]
-    Allocation(TaskExtensionAllocationRecord),
+    Allocation(PostedJobExtensionAllocationRecord),
     #[serde(rename = "integration")]
-    Integration(TaskExtensionIntegrationPatch),
+    Integration(PostedJobExtensionIntegrationPatch),
     #[serde(rename = "attempt")]
-    Attempt(TaskExtensionAttemptPatch),
+    Attempt(PostedJobExtensionAttemptPatch),
     #[serde(rename = "event")]
-    Event(TaskExtensionEventRecord),
+    Event(PostedJobExtensionEventRecord),
     #[serde(rename = "evidence")]
-    Evidence(TaskExtensionEvidenceRecord),
+    Evidence(PostedJobExtensionEvidenceRecord),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionRecordContributionView {
-    pub receipt: TaskExtensionRecordReceipt,
-    pub payload: TaskExtensionRecordPayload,
+pub struct PostedJobExtensionRecordContributionView {
+    pub receipt: PostedJobExtensionRecordReceipt,
+    pub payload: PostedJobExtensionRecordPayload,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionRecordMergeRequest {
-    pub task: TaskScopedRef,
+pub struct PostedJobExtensionRecordMergeRequest {
+    pub job: PostedJobScopedRef,
     pub generation: ResourceGeneration,
     pub request_id: RequestId,
     pub expected_revision: U64,
-    pub record_id: TaskExtensionRecordId,
-    pub payload: TaskExtensionRecordPayload,
+    pub record_id: PostedJobExtensionRecordId,
+    pub payload: PostedJobExtensionRecordPayload,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskExtensionRecordStreamItem {
-    pub snapshot: TaskSnapshotBoundary,
-    pub value: TaskExtensionRecordContributionView,
+pub struct PostedJobExtensionRecordStreamItem {
+    pub snapshot: PostedJobSnapshotBoundary,
+    pub value: PostedJobExtensionRecordContributionView,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExtensionRecordsEvent {
+pub enum PostedJobExtensionRecordsEvent {
     #[serde(rename = "snapshot")]
-    Snapshot(TaskSnapshotBoundary),
+    Snapshot(PostedJobSnapshotBoundary),
     #[serde(rename = "record")]
-    Record(TaskExtensionRecordStreamItem),
+    Record(PostedJobExtensionRecordStreamItem),
     #[serde(rename = "complete")]
-    Complete(TaskSnapshotBoundary),
+    Complete(PostedJobSnapshotBoundary),
     #[serde(rename = "resync_required")]
     ResyncRequired(Empty),
 }

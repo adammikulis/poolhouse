@@ -137,7 +137,7 @@
       "difference": "NEW intended durable semantics; no installed caller or native adapter implementation"
     },
     {
-      "operation": "jobs.submit",
+      "operation": "jobs.preparations.submit",
       "actual_sources": [
         "fleet/runtime_repair_routes.py:route",
         "fleet/runtime_repair.py:request/install",

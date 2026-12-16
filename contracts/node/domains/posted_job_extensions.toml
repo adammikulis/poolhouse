@@ -1,0 +1,555 @@
+version = 1
+status = "proposal"
+
+[[type]]
+name = "PostedJobExtensionRecordId"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 1
+max_bytes = 200
+
+[[type]]
+name = "PostedJobExtensionSignedExit"
+kind = "scalar"
+visibility = "public"
+encoding = "i32"
+issuer = "data"
+
+[[type]]
+name = "PostedJobExtensionGitObjectId"
+kind = "scalar"
+visibility = "public"
+encoding = "text"
+issuer = "data"
+min_bytes = 1
+max_bytes = 64
+
+[[type]]
+name = "CoordinationReservationId"
+kind = "scalar"
+visibility = "public"
+encoding = "uuid"
+issuer = "node"
+
+[[type]]
+name = "CoordinationReservationRawCount"
+kind = "scalar"
+visibility = "public"
+encoding = "u64"
+issuer = "data"
+minimum = 1
+maximum = 40329
+
+[[type]]
+name = "CoordinationReservationInputIndex"
+kind = "scalar"
+visibility = "public"
+encoding = "u64"
+issuer = "data"
+minimum = 0
+maximum = 40328
+
+[[type]]
+name = "PostedJobExtensionTextChunks"
+kind = "list"
+visibility = "public"
+item = "Utf8Chunk"
+max_items = 3
+min_items = 1
+
+[[type]]
+name = "PostedJobExtensionReportedText"
+kind = "record"
+visibility = "public"
+fields = [{name = "chunks", type = "PostedJobExtensionTextChunks"}]
+
+[[type]]
+name = "PostedJobExtensionBrokerRuntimeReport"
+kind = "record"
+visibility = "public"
+fields = [{name = "source_json", type = "PostedJobExtensionReportedText"}]
+
+[[type]]
+name = "PostedJobExtensionRunnerCountsReport"
+kind = "record"
+visibility = "public"
+fields = [{name = "source_json", type = "PostedJobExtensionReportedText"}]
+
+[[type]]
+name = "PostedJobExtensionIntegrationChecksReport"
+kind = "record"
+visibility = "public"
+fields = [{name = "source_json", type = "PostedJobExtensionReportedText"}]
+
+[[type]]
+name = "PostedJobExtensionOptionalBrokerRuntime"
+kind = "optional"
+visibility = "public"
+item = "PostedJobExtensionBrokerRuntimeReport"
+
+[[type]]
+name = "PostedJobExtensionOptionalGitObjectId"
+kind = "optional"
+visibility = "public"
+item = "PostedJobExtensionGitObjectId"
+
+[[type]]
+name = "PostedJobExtensionScopeState"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "reserved", type = "Empty"}, {tag = "active", type = "Empty"}, {tag = "cleaned", type = "Empty"}]
+
+[[type]]
+name = "PostedJobExtensionScope"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "worker", type = "PostedJobActorRef"}, {name = "owner", type = "PostedJobActorRef"}, {name = "project", type = "PostedJobExtensionReportedText"}, {name = "source_project", type = "PostedJobExtensionReportedText"}, {name = "baseline_commit", type = "PostedJobExtensionGitObjectId"}, {name = "branch", type = "PostedJobExtensionReportedText"}, {name = "state", type = "PostedJobExtensionScopeState"}, {name = "landed_commit", type = "PostedJobExtensionOptionalGitObjectId"}, {name = "dematerialized_at", type = "OptionalUnixMicros"}]
+
+[[type]]
+name = "PostedJobExtensionScopeView"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "revision", type = "U64"}, {name = "value", type = "PostedJobExtensionScope"}, {name = "recorded_by", type = "PostedJobActorRef"}, {name = "recorded_at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobExtensionOptionalScopeView"
+kind = "optional"
+visibility = "public"
+item = "PostedJobExtensionScopeView"
+
+[[type]]
+name = "PostedJobExtensionScopeReplaceRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "value", type = "PostedJobExtensionScope"}]
+
+[[type]]
+name = "PostedJobExtensionScopeInspectRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}]
+
+[[type]]
+name = "PostedJobExtensionExecutionConfig"
+kind = "record"
+visibility = "public"
+fields = [{name = "model", type = "PostedJobExtensionReportedText"}, {name = "harness", type = "PostedJobExtensionReportedText"}, {name = "ctx", type = "U64"}, {name = "effort", type = "PostedJobExtensionReportedText"}, {name = "max_effort", type = "PostedJobExtensionReportedText"}, {name = "max_output_tokens", type = "OptionalU64"}, {name = "role", type = "PostedJobExtensionReportedText"}, {name = "profile", type = "PostedJobExtensionReportedText"}, {name = "project", type = "PostedJobExtensionReportedText"}]
+
+[[type]]
+name = "PostedJobExtensionAllocationRecord"
+kind = "record"
+visibility = "public"
+fields = [{name = "allocation", type = "PostedJobAllocationRef"}, {name = "worker", type = "PostedJobActorRef"}, {name = "execution_config", type = "PostedJobExtensionExecutionConfig"}, {name = "broker_runtime", type = "PostedJobExtensionOptionalBrokerRuntime"}, {name = "interpreter", type = "PostedJobExtensionReportedText"}, {name = "python", type = "PostedJobExtensionReportedText"}, {name = "scheduler_pid", type = "U64"}]
+
+[[type]]
+name = "PostedJobExtensionIntegrationState"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "candidate", type = "Empty"}, {tag = "scope_returned", type = "Empty"}, {tag = "integrated", type = "Empty"}, {tag = "publication_confirmed", type = "Empty"}, {tag = "cleanup_required", type = "Empty"}, {tag = "published", type = "Empty"}, {tag = "completed", type = "Empty"}, {tag = "blocked", type = "Empty"}]
+
+[[type]]
+name = "PostedJobExtensionPatchPostedJobActorRef"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobActorRef"}]
+
+[[type]]
+name = "PostedJobExtensionPatchPostedJobReviewRef"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobReviewRef"}]
+
+[[type]]
+name = "PostedJobExtensionPatchPostedJobContentDigest"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobContentDigest"}]
+
+[[type]]
+name = "PostedJobExtensionPatchGitObjectId"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobExtensionGitObjectId"}]
+
+[[type]]
+name = "PostedJobExtensionPatchReportedText"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobExtensionReportedText"}]
+
+[[type]]
+name = "PostedJobExtensionPatchIntegrationState"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobExtensionIntegrationState"}]
+
+[[type]]
+name = "PostedJobExtensionPatchUnixMicros"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobExtensionPatchBoolean"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "Boolean"}]
+
+[[type]]
+name = "PostedJobExtensionPatchIntegrationChecksReport"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobExtensionIntegrationChecksReport"}]
+
+[[type]]
+name = "PostedJobExtensionIntegrationPatch"
+kind = "record"
+visibility = "public"
+fields = [{name = "owner", type = "PostedJobExtensionPatchPostedJobActorRef"}, {name = "worker", type = "PostedJobExtensionPatchPostedJobActorRef"}, {name = "review", type = "PostedJobExtensionPatchPostedJobReviewRef"}, {name = "proposal_hash", type = "PostedJobExtensionPatchPostedJobContentDigest"}, {name = "source_commit", type = "PostedJobExtensionPatchGitObjectId"}, {name = "commit", type = "PostedJobExtensionPatchGitObjectId"}, {name = "development", type = "PostedJobExtensionPatchReportedText"}, {name = "policy", type = "PostedJobExtensionPatchReportedText"}, {name = "state", type = "PostedJobExtensionPatchIntegrationState"}, {name = "at", type = "PostedJobExtensionPatchUnixMicros"}, {name = "blocking_owner", type = "PostedJobExtensionPatchReportedText"}, {name = "publish_requested", type = "PostedJobExtensionPatchBoolean"}, {name = "publication_verified", type = "PostedJobExtensionPatchBoolean"}, {name = "cleanup_verified", type = "PostedJobExtensionPatchBoolean"}, {name = "reason", type = "PostedJobExtensionPatchReportedText"}, {name = "checks", type = "PostedJobExtensionPatchIntegrationChecksReport"}]
+
+[[type]]
+name = "PostedJobExtensionAttemptState"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "started", type = "Empty"}, {tag = "candidate", type = "Empty"}, {tag = "scope_returned", type = "Empty"}, {tag = "integrated", type = "Empty"}, {tag = "publication_confirmed", type = "Empty"}, {tag = "cleanup_required", type = "Empty"}, {tag = "published", type = "Empty"}, {tag = "completed", type = "Empty"}, {tag = "blocked", type = "Empty"}]
+
+[[type]]
+name = "PostedJobExtensionPatchAttemptState"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobExtensionAttemptState"}]
+
+[[type]]
+name = "PostedJobExtensionPatchU64"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "U64"}]
+
+[[type]]
+name = "PostedJobExtensionPatchIntegrationPatch"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "retain", type = "Empty"}, {tag = "set", type = "PostedJobExtensionIntegrationPatch"}]
+
+[[type]]
+name = "PostedJobExtensionAttemptPatch"
+kind = "record"
+visibility = "public"
+fields = [{name = "worker", type = "PostedJobExtensionPatchPostedJobActorRef"}, {name = "owner", type = "PostedJobExtensionPatchPostedJobActorRef"}, {name = "review", type = "PostedJobExtensionPatchPostedJobReviewRef"}, {name = "state", type = "PostedJobExtensionPatchAttemptState"}, {name = "started", type = "PostedJobExtensionPatchUnixMicros"}, {name = "finished", type = "PostedJobExtensionPatchUnixMicros"}, {name = "owner_pid", type = "PostedJobExtensionPatchU64"}, {name = "owner_started", type = "PostedJobExtensionPatchU64"}, {name = "outcome", type = "PostedJobExtensionPatchIntegrationPatch"}, {name = "recovery_required", type = "PostedJobExtensionPatchBoolean"}]
+
+[[type]]
+name = "PostedJobExtensionIntegrationEvent"
+kind = "record"
+visibility = "public"
+fields = [{name = "integration", type = "PostedJobExtensionRecordId"}, {name = "details", type = "PostedJobExtensionIntegrationPatch"}]
+
+[[type]]
+name = "PostedJobExtensionDematerializeEvent"
+kind = "record"
+visibility = "public"
+fields = [{name = "summary", type = "PostedJobExtensionReportedText"}, {name = "authorized_by", type = "PostedJobActorRef"}, {name = "baseline_commit", type = "PostedJobExtensionGitObjectId"}, {name = "at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobExtensionRebindSourceEvent"
+kind = "record"
+visibility = "public"
+fields = [{name = "summary", type = "PostedJobExtensionReportedText"}, {name = "authorized_by", type = "PostedJobActorRef"}, {name = "recovery", type = "PostedJobExtensionReportedText"}, {name = "source_project", type = "PostedJobExtensionReportedText"}, {name = "target_project", type = "PostedJobExtensionReportedText"}, {name = "baseline_commit", type = "PostedJobExtensionGitObjectId"}, {name = "at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobExtensionEventRecord"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "integration_event", type = "PostedJobExtensionIntegrationEvent"}, {tag = "dematerialize", type = "PostedJobExtensionDematerializeEvent"}, {tag = "rebind_source", type = "PostedJobExtensionRebindSourceEvent"}]
+
+[[type]]
+name = "PostedJobExtensionRunnerEvidence"
+kind = "record"
+visibility = "public"
+fields = [{name = "entry_id", type = "PostedJobExtensionReportedText"}, {name = "file", type = "PostedJobExtensionReportedText"}, {name = "lookup_key", type = "PostedJobExtensionReportedText"}, {name = "tree", type = "PostedJobExtensionGitObjectId"}, {name = "commit", type = "PostedJobExtensionGitObjectId"}, {name = "outcome", type = "PostedJobExtensionReportedText"}, {name = "junit_sha256", type = "PostedJobContentDigest"}, {name = "counts", type = "PostedJobExtensionRunnerCountsReport"}, {name = "reported_agent", type = "PostedJobExtensionReportedText"}, {name = "created_at", type = "UnixMicros"}, {name = "covers", type = "PostedJobExtensionReportedText"}]
+
+[[type]]
+name = "PostedJobExtensionRunnerEvidenceEntries"
+kind = "list"
+visibility = "public"
+item = "PostedJobExtensionRunnerEvidence"
+max_items = 16
+min_items = 0
+
+[[type]]
+name = "PostedJobExtensionEvidenceRecord"
+kind = "record"
+visibility = "public"
+fields = [{name = "entries", type = "PostedJobExtensionRunnerEvidenceEntries"}, {name = "commit", type = "PostedJobExtensionGitObjectId"}]
+
+[[type]]
+name = "PostedJobExtensionRecordPayload"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "allocation", type = "PostedJobExtensionAllocationRecord"}, {tag = "integration", type = "PostedJobExtensionIntegrationPatch"}, {tag = "attempt", type = "PostedJobExtensionAttemptPatch"}, {tag = "event", type = "PostedJobExtensionEventRecord"}, {tag = "evidence", type = "PostedJobExtensionEvidenceRecord"}]
+
+[[type]]
+name = "PostedJobExtensionRecordReceipt"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "record_id", type = "PostedJobExtensionRecordId"}, {name = "entry_id", type = "PostedJobEntryId"}, {name = "revision", type = "U64"}, {name = "recorded_by", type = "PostedJobActorRef"}, {name = "recorded_at", type = "UnixMicros"}]
+
+[[type]]
+name = "PostedJobExtensionRecordContributionView"
+kind = "record"
+visibility = "public"
+fields = [{name = "receipt", type = "PostedJobExtensionRecordReceipt"}, {name = "payload", type = "PostedJobExtensionRecordPayload"}]
+
+[[type]]
+name = "PostedJobExtensionRecordMergeRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "record_id", type = "PostedJobExtensionRecordId"}, {name = "payload", type = "PostedJobExtensionRecordPayload"}]
+
+[[type]]
+name = "PostedJobExtensionRecordsListRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "job", type = "PostedJobScopedRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "after", type = "ProjectOptionalCatalogCursor"}]
+
+[[type]]
+name = "PostedJobExtensionRecordStreamItem"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "PostedJobSnapshotBoundary"}, {name = "value", type = "PostedJobExtensionRecordContributionView"}]
+
+[[type]]
+name = "PostedJobExtensionRecordsEvent"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "snapshot", type = "PostedJobSnapshotBoundary"}, {tag = "record", type = "PostedJobExtensionRecordStreamItem"}, {tag = "complete", type = "PostedJobSnapshotBoundary"}, {tag = "resync_required", type = "Empty"}]
+
+[[type]]
+name = "CoordinationReservationSourceProfile"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "legacy_reserve_v1", type = "Empty"}]
+
+[[type]]
+name = "CoordinationReservationState"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "collecting", type = "Empty"}, {tag = "committing", type = "Empty"}, {tag = "committed", type = "Empty"}, {tag = "refused", type = "Empty"}, {tag = "cancelled", type = "Empty"}, {tag = "outcome_unknown", type = "Empty"}, {tag = "recovery_required", type = "Empty"}]
+
+[[type]]
+name = "CoordinationReservationRef"
+kind = "record"
+visibility = "public"
+fields = [{name = "reservation_id", type = "CoordinationReservationId"}, {name = "board", type = "CatalogBoardRef"}, {name = "installation_id", type = "InstallationId"}, {name = "generation", type = "ResourceGeneration"}]
+
+[[type]]
+name = "CoordinationReservationIntent"
+kind = "record"
+visibility = "public"
+fields = [{name = "source_profile", type = "CoordinationReservationSourceProfile"}, {name = "raw_count", type = "CoordinationReservationRawCount"}, {name = "requested_ttl_seconds", type = "OptionalU64"}, {name = "bind_current_native_process", type = "Boolean"}, {name = "local_only", type = "Boolean"}]
+
+[[type]]
+name = "CoordinationReservationView"
+kind = "record"
+visibility = "public"
+fields = [{name = "reservation", type = "CoordinationReservationRef"}, {name = "revision", type = "U64"}, {name = "intent", type = "CoordinationReservationIntent"}, {name = "state", type = "CoordinationReservationState"}, {name = "received_count", type = "U64"}, {name = "input_digest", type = "CoordinationReservationOptionalDigest"}]
+
+[[type]]
+name = "CoordinationReservationOptionalDigest"
+kind = "optional"
+visibility = "public"
+item = "PostedJobContentDigest"
+
+[[type]]
+name = "CoordinationReservationBeginRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "board", type = "CatalogBoardRef"}, {name = "installation_id", type = "InstallationId"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "intent", type = "CoordinationReservationIntent"}]
+
+[[type]]
+name = "CoordinationReservationInputRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "reservation", type = "CoordinationReservationRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "index", type = "CoordinationReservationInputIndex"}, {name = "resource", type = "CoordinationClaimResource"}]
+
+[[type]]
+name = "CoordinationReservationInputReceipt"
+kind = "record"
+visibility = "public"
+fields = [{name = "reservation", type = "CoordinationReservationRef"}, {name = "revision", type = "U64"}, {name = "index", type = "CoordinationReservationInputIndex"}, {name = "resource", type = "CoordinationClaimResource"}]
+
+[[type]]
+name = "CoordinationReservationCommitRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "reservation", type = "CoordinationReservationRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}, {name = "expected_input_digest", type = "PostedJobContentDigest"}]
+
+[[type]]
+name = "CoordinationReservationCancelRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "reservation", type = "CoordinationReservationRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "request_id", type = "RequestId"}, {name = "expected_revision", type = "U64"}]
+
+[[type]]
+name = "CoordinationReservationInspectRequest"
+kind = "record"
+visibility = "public"
+fields = [{name = "reservation", type = "CoordinationReservationRef"}, {name = "generation", type = "ResourceGeneration"}, {name = "after", type = "ProjectOptionalCatalogCursor"}]
+
+[[type]]
+name = "CoordinationReservationSnapshot"
+kind = "record"
+visibility = "public"
+fields = [{name = "reservation", type = "CoordinationReservationRef"}, {name = "revision", type = "U64"}, {name = "snapshot_id", type = "PostedJobContractSnapshotId"}, {name = "cursor", type = "ProjectCatalogCursor"}]
+
+[[type]]
+name = "CoordinationReservationDisposition"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "acquired", type = "Empty"}, {tag = "renewed", type = "Empty"}, {tag = "rolled_back", type = "Empty"}, {tag = "unresolved", type = "Empty"}, {tag = "refused", type = "Empty"}, {tag = "cancelled", type = "Empty"}]
+
+[[type]]
+name = "CoordinationReservationOptionalClaimResult"
+kind = "optional"
+visibility = "public"
+item = "CoordinationClaimTakeResult"
+
+[[type]]
+name = "CoordinationReservationResultItem"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "CoordinationReservationSnapshot"}, {name = "input_index", type = "CoordinationReservationInputIndex"}, {name = "deduplicated_index", type = "CoordinationReservationInputIndex"}, {name = "disposition", type = "CoordinationReservationDisposition"}, {name = "claim_result", type = "CoordinationReservationOptionalClaimResult"}]
+
+[[type]]
+name = "CoordinationReservationStreamView"
+kind = "record"
+visibility = "public"
+fields = [{name = "snapshot", type = "CoordinationReservationSnapshot"}, {name = "value", type = "CoordinationReservationView"}]
+
+[[type]]
+name = "CoordinationReservationEvent"
+kind = "union"
+visibility = "public"
+tag = "kind"
+variants = [{tag = "snapshot", type = "CoordinationReservationSnapshot"}, {tag = "view", type = "CoordinationReservationStreamView"}, {tag = "result", type = "CoordinationReservationResultItem"}, {tag = "complete", type = "CoordinationReservationSnapshot"}, {tag = "resync_required", type = "Empty"}]
+
+[[operation]]
+name = "jobs.scope.replace"
+symbol = "PostedJobExtensionScopeReplace"
+request = "PostedJobExtensionScopeReplaceRequest"
+response = "PostedJobExtensionScopeView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition", "current-actual-job-scope-controller", "typed-observation-never-local-custody", "immutable-job-assignment-and-source-baseline-binding"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.scope.inspect"
+symbol = "PostedJobExtensionScopeInspect"
+request = "PostedJobExtensionScopeInspectRequest"
+response = "PostedJobExtensionOptionalScopeView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access"]
+retry = "read-current-state"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.records.merge"
+symbol = "PostedJobExtensionRecordsMerge"
+request = "PostedJobExtensionRecordMergeRequest"
+response = "PostedJobExtensionRecordReceipt"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access", "compare-and-swap-resource-revision", "durable-full-payload-and-principal-bound-transition", "current-actual-job-record-controller", "closed-source-record-role-and-field-validation", "reported-content-never-authority-or-execution", "source-exact-shallow-merge-and-event-append"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "jobs.records.list"
+symbol = "PostedJobExtensionRecordsList"
+request = "PostedJobExtensionRecordsListRequest"
+response = "PostedJobExtensionRecordsEvent"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access", "principal-bound-immutable-complete-snapshot", "current-authorization-before-each-item"]
+retry = "read-current-state"
+cancellation = "request-detach-only"
+subscription = "ordered-resource-stream"
+
+[[operation]]
+name = "claims.reservations.begin"
+symbol = "CoordinationReservationsBegin"
+request = "CoordinationReservationBeginRequest"
+response = "CoordinationReservationView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access", "current-installation-generation", "actual-reservation-owner-principal", "durable-full-payload-and-principal-bound-transition", "actual-shared-resource-admission-before-staging", "capture-actual-native-process-lifetime-if-requested", "no-lease-effect-before-commit"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "claims.reservations.input.set"
+symbol = "CoordinationReservationsInputSet"
+request = "CoordinationReservationInputRequest"
+response = "CoordinationReservationInputReceipt"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access", "current-installation-generation", "actual-reservation-owner-principal", "durable-full-payload-and-principal-bound-transition", "immutable-indexed-raw-source-input", "duplicates-retained-before-source-count-check", "no-lease-effect-before-commit"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "request-detach-only"
+subscription = "none"
+
+[[operation]]
+name = "claims.reservations.commit"
+symbol = "CoordinationReservationsCommit"
+request = "CoordinationReservationCommitRequest"
+response = "CoordinationReservationView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access", "current-installation-generation", "actual-reservation-owner-principal", "durable-full-payload-and-principal-bound-transition", "freeze-complete-ordered-input-snapshot", "node-recomputed-purpose-bound-digest-equality-only", "exact-source-frame-count-and-config-admission", "revalidate-original-native-process-lifetime", "atomic-whole-reservation-and-fixed-expiry", "durable-unknown-effect-reconciliation"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "atomic-cancel-versus-domain-commit"
+subscription = "none"
+
+[[operation]]
+name = "claims.reservations.cancel"
+symbol = "CoordinationReservationsCancel"
+request = "CoordinationReservationCancelRequest"
+response = "CoordinationReservationView"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access", "current-installation-generation", "actual-reservation-owner-principal", "durable-full-payload-and-principal-bound-transition", "atomic-uncommitted-input-versus-reservation-commit", "no-committed-lease-release-or-renewal-rollback", "terminal-dedup-and-cancellation-tombstone-retained"]
+retry = "durable-principal-resource-generation-payload-bound"
+cancellation = "atomic-cancel-versus-domain-commit"
+subscription = "none"
+
+[[operation]]
+name = "claims.reservations.inspect"
+symbol = "CoordinationReservationsInspect"
+request = "CoordinationReservationInspectRequest"
+response = "CoordinationReservationEvent"
+error = "PostedJobContractError"
+authorization = ["authenticated-current-principal", "current-membership-generation", "exact-resource-generation", "no-existence-disclosure-before-authorization", "same-board-job-or-claim-access", "current-installation-generation", "actual-reservation-owner-principal", "principal-bound-immutable-complete-snapshot", "current-authorization-before-each-item", "no-foreign-claim-row-disclosure"]
+retry = "read-current-state"
+cancellation = "request-detach-only"
+subscription = "ordered-resource-stream"

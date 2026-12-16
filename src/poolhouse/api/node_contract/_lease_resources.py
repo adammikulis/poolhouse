@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from ._model_catalogue import (
         ModelOptionalRef,
     )
-    from ._task_claims import (
+    from ._posted_job_claims import (
         CoordinationClaimResource,
     )
 
@@ -277,7 +277,7 @@ _register(ResourceLeaseResourcesEvent)
 
 
 class ResourceLeaseResourceHolding(_Union):
-    _variants: ClassVar[dict[str, str]] = {'task_coordination': 'ResourceLeaseTaskHolding',
+    _variants: ClassVar[dict[str, str]] = {'job_coordination': 'ResourceLeaseJobHolding',
  'cpu_slots': 'ResourceLeaseCpuRequest',
  'memory_mebibytes': 'ResourceLeaseMemoryRequest',
  'gpu': 'ResourceLeaseExclusiveRequest',

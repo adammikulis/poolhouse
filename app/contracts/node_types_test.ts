@@ -46,9 +46,9 @@ declare const agentId: AgentId;
 // @ts-expect-error stable agent identity is not an execution identity
 const wrongExecution: TaskExecutionId = agentId;
 void wrongExecution;
-declare const taskStop: NodeOperations["agents.task.stop"]["request"];
+declare const jobStop: NodeOperations["agents.job.stop"]["request"];
 // @ts-expect-error task stop cannot become general agent control
-const generalStop: NodeOperations["agents.stop"]["request"] = { ...taskStop, task: taskStop.task };
+const generalStop: NodeOperations["agents.stop"]["request"] = { ...jobStop, task: jobStop.task };
 void generalStop;
 
 import { unixMicrosFromParts } from "./node";

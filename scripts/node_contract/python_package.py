@@ -77,18 +77,18 @@ def group(name: str) -> str:
         return inference_group(name)
     if name.startswith("BoardContent"):
         return board_content_group(name)
-    if name.startswith("TaskExtension"):
+    if name.startswith("PostedJobExtension"):
         if "Scope" in name or "ExecutionConfig" in name:
-            return "task_scope"
+            return "posted_job_scope"
         if any(word in name for word in ("Record", "Patch", "Integration", "Attempt", "Event", "Evidence", "Runner")):
-            return "task_records"
-        return "task_extensions"
+            return "posted_job_records"
+        return "posted_job_extensions"
     if name.startswith("CoordinationReservation"):
-        return "task_reservations"
+        return "posted_job_reservations"
     if name.startswith("CoordinationClaim"):
-        return "task_claims"
-    if name.startswith("Task") and name not in {"TaskId", "TaskRef", "TaskExecutionId", "TaskExecutionState"}:
-        return task_group(name)
+        return "posted_job_claims"
+    if name.startswith("PostedJob") and name not in {"PostedJobId", "PostedJobRef"}:
+        return posted_job_group(name)
     if name.startswith("CatalogBoard"):
         return "projects_boards"
     if name.startswith("Project") and name != "ProjectId":
@@ -148,7 +148,7 @@ def group(name: str) -> str:
         return "testing"
     if name.startswith("Job"):
         return "jobs"
-    if name.startswith(("Agent", "Task")) or name == "BoardId":
+    if name.startswith(("Agent", "PostedJob")) or name == "BoardId":
         return "agents"
     return "core"
 
@@ -167,19 +167,19 @@ def board_content_group(name: str) -> str:
     return "board_content"
 
 
-def task_group(name: str) -> str:
+def posted_job_group(name: str) -> str:
     if name.endswith("Request"):
-        return "task_requests"
-    if name.startswith(("TaskStream", "TaskSnapshot")) or name == "TaskReadEvent":
-        return "task_streams"
+        return "posted_job_requests"
+    if name.startswith(("PostedJobStream", "PostedJobSnapshot")) or name == "PostedJobReadEvent":
+        return "posted_job_streams"
     for words, owner in (
-        (("Review", "Rating", "Quality", "Assessment", "Recorded", "Artifact", "Submission", "Provenance", "Digest", "Proposal"), "task_review"),
-        (("Allocation", "Lease", "Heartbeat", "Checkpoint", "Execution"), "task_allocation"),
-        (("Specification", "Criteria", "Capabilities", "Dependencies"), "task_specification"),
+        (("Review", "Rating", "Quality", "Assessment", "Recorded", "Artifact", "Submission", "Provenance", "Digest", "Proposal"), "posted_job_review"),
+        (("Allocation", "Lease", "Heartbeat", "Checkpoint", "Execution"), "posted_job_allocation"),
+        (("Specification", "Criteria", "Capabilities", "Dependencies"), "posted_job_specification"),
     ):
         if any(word in name for word in words):
             return owner
-    return "tasks"
+    return "posted_jobs"
 
 
 def inference_group(name: str) -> str:

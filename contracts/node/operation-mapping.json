@@ -411,20 +411,20 @@
       "line_text": "name = \"agents.stop\"",
       "commit": "64f53f237ae0357e1d8d08e3f440ca4b6b170c4d"
     },
-    "contract_agents.task.start": {
+    "contract_agents.job.start": {
       "path": "contracts/node/operations.toml",
       "line": 94,
-      "symbol": "operation agents.task.start",
+      "symbol": "operation agents.job.start",
       "sha256": "4932c9c91510bc15b83fb3020b9312365d074d0bd2720b1d85315d1397954823",
-      "line_text": "name = \"agents.task.start\"",
+      "line_text": "name = \"agents.job.start\"",
       "commit": "64f53f237ae0357e1d8d08e3f440ca4b6b170c4d"
     },
-    "contract_agents.task.stop": {
+    "contract_agents.job.stop": {
       "path": "contracts/node/operations.toml",
       "line": 105,
-      "symbol": "operation agents.task.stop",
+      "symbol": "operation agents.job.stop",
       "sha256": "4932c9c91510bc15b83fb3020b9312365d074d0bd2720b1d85315d1397954823",
-      "line_text": "name = \"agents.task.stop\"",
+      "line_text": "name = \"agents.job.stop\"",
       "commit": "64f53f237ae0357e1d8d08e3f440ca4b6b170c4d"
     }
   },
@@ -600,7 +600,7 @@
         "Native authenticated controller replaces browser-only origin/session transport checks; request fields do not grant authority."
       ],
       "canonical_subscription": "none",
-      "canonical_request_cancellation": "atomic-pause-versus-task-admission",
+      "canonical_request_cancellation": "atomic-pause-versus-job-admission",
       "actual_canonical_callers": []
     },
     {
@@ -625,7 +625,7 @@
         "Native authenticated controller replaces browser-only origin/session transport checks; request fields do not grant authority."
       ],
       "canonical_subscription": "none",
-      "canonical_request_cancellation": "atomic-pause-versus-task-admission",
+      "canonical_request_cancellation": "atomic-pause-versus-job-admission",
       "actual_canonical_callers": []
     },
     {
@@ -656,11 +656,11 @@
       "actual_canonical_callers": []
     },
     {
-      "operation": "agents.task.start",
+      "operation": "agents.job.start",
       "canonical_status": "proposed; generated declarations are not runtime dispatch or installed enforcement",
-      "contract_declaration": "contract_agents.task.start",
-      "request_type": "AgentTaskStartRequest",
-      "result_type": "AgentTaskStartResult",
+      "contract_declaration": "contract_agents.job.start",
+      "request_type": "AgentJobStartRequest",
+      "result_type": "AgentJobStartResult",
       "error_type": "AgentControlError",
       "legacy_handlers": [
         "task_start",
@@ -682,11 +682,11 @@
       "actual_canonical_callers": []
     },
     {
-      "operation": "agents.task.stop",
+      "operation": "agents.job.stop",
       "canonical_status": "proposed; generated declarations are not runtime dispatch or installed enforcement",
-      "contract_declaration": "contract_agents.task.stop",
-      "request_type": "AgentTaskStopRequest",
-      "result_type": "AgentTaskStopResult",
+      "contract_declaration": "contract_agents.job.stop",
+      "request_type": "AgentJobStopRequest",
+      "result_type": "AgentJobStopResult",
       "error_type": "AgentControlError",
       "legacy_handlers": [
         "task_stop",
@@ -704,7 +704,7 @@
         "Durable request intent, exact process ownership and verified exit/capacity release required before settled."
       ],
       "canonical_subscription": "none",
-      "canonical_request_cancellation": "task-owned-stop-versus-execution",
+      "canonical_request_cancellation": "job-owned-stop-versus-execution",
       "actual_canonical_callers": []
     }
   ],
@@ -717,7 +717,7 @@
     "warning": "These are legacy checks, not proof of proposed current-membership/resource-generation/refusal or durable idempotency guarantees."
   },
   "omissions": [
-    "jobs.submit and typed JobWork mapping, plan/preview, capacity status, job metadata/artifacts, startup/recovery/adoption and detached-kind job controls remain unmapped.",
+    "jobs.preparations.submit and typed JobWork mapping, plan/preview, capacity status, job metadata/artifacts, startup/recovery/adoption and detached-kind job controls remain unmapped.",
     "agents.start/list/model/settings discovery, backlog configuration/decisions, scheduler and durable task/issue watches remain unmapped.",
     "No attach or subscription operation is declared in these ten operations; current UI polling remains caller evidence only.",
     "All 33 built-in Command library families, optional training/Gym and installed extensions require typed per-operation mapping; no generic argv/env/cwd escape is accepted.",

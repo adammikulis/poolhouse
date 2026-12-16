@@ -79,7 +79,7 @@
     "intent": "runtime_previous_verified with Empty value, added to existing closed JobPreparationIntent/Details/FrozenPlan sums.",
     "operations": [
       "jobs.prepare",
-      "jobs.submit",
+      "jobs.preparations.submit",
       "jobs.preparations.inspect",
       "jobs.preparations.cancel",
       "jobs.preparations.watch"
