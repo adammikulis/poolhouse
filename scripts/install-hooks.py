@@ -12,7 +12,8 @@ SCOPE = "poolhouse.hooks.repository"
 
 
 def _git(root: Path, *args: str, configured: bool = False) -> str:
-    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    # GIT_CONFIG_NOSYSTEM is kept: a fenced run sets it because it cannot read the system file, and git ends in a refusal where it is dropped
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_") or key == "GIT_CONFIG_NOSYSTEM"}
     if not configured:
         environment.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
     return subprocess.check_output(["git", "-c", "core.fsmonitor=false", "-C", str(root), *args],
