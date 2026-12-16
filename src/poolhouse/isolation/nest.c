@@ -57,6 +57,8 @@ static size_t used;
 
 /* The operations the rules of the profile name. */
 static const struct node *named[MOST_NAMED];
+static const struct node *refusing[MOST_NAMED];   /* the profile's own `(deny network...)` forms, written again after the fence */
+static size_t refusals;
 static size_t names;
 
 static void refuse(const char *why) {
@@ -371,6 +373,17 @@ static void again(struct text *out) {
     }
 }
 
+/* The fence's one rule on the network that only refuses what is beyond this machine ends every refusal of a port before it, whatever the
+   profile asked (checked on 26.6): a refusal the profile names is written again after the fence, which only refuses more. */
+static void remember_network_refusal(const struct node *form) {
+    if (!is(form->first, "deny") || refusals >= MOST_NAMED) return;
+    for (const struct node *each = form->first->next; each; each = each->next)
+        if (each->kind == SYMBOL && begins(each, "network")) {
+            refusing[refusals++] = form;
+            return;
+        }
+}
+
 static char *composed(const char *profile, size_t length) {
     const char *at = profile, *end = profile + length;
     struct text out = {0};
@@ -379,6 +392,7 @@ static char *composed(const char *profile, size_t length) {
     for (at = blank(at, end); at < end; at = blank(at, end)) {
         struct node *form = expression(&at, end, 0);
         form_allowed(form);
+        remember_network_refusal(form);
         write_out(&out, form);
         put(&out, "\n", 1);
         forms++;
@@ -386,6 +400,10 @@ static char *composed(const char *profile, size_t length) {
     if (!forms) refuse("the profile is empty");
     put(&out, FENCE, strlen(FENCE));
     put(&out, "\n", 1);
+    for (size_t at = 0; at < refusals; at++) {
+        write_out(&out, refusing[at]);
+        put(&out, "\n", 1);
+    }
     again(&out);
     return out.held;
 }
