@@ -22,7 +22,7 @@ def test_person_creates_native_graph_task_without_browser_credentials(tasks_ui):
     assert code == 200 and task['created_by'] == session.name
     assert Jobs(session).get(task['id'])['state'] == 'queued'
     code, result, _ = server.call('/ui/tasks')
-    assert code == 200 and len(result['tasks']) == 1
+    assert code == 200 and len(result['jobs']) == 1
     assert session.token not in str(result)
 
 
@@ -31,7 +31,7 @@ def test_a_task_made_through_the_node_is_in_the_page_and_the_page_task_is_on_the
     lead = node.member('lead')
     made = Jobs(node.session(lead)).submit({'title': 'From the command line', 'acceptance': ['Seen']})
     code, result, _ = server.call('/ui/tasks')
-    assert code == 200 and [t['id'] for t in result['tasks']] == [made['id']]
+    assert code == 200 and [t['id'] for t in result['jobs']] == [made['id']]
     code, shown, _ = server.call(f"/ui/tasks?id={made['id']}")
     assert code == 200 and shown['title'] == 'From the command line'
     code, page_made, _ = post(server, {'spec': {'title': 'From the page', 'acceptance': ['Seen']}})

@@ -24,11 +24,11 @@ def test_tasks_preserve_records_and_show_those_made_through_the_node(project_tas
     assert created['project'] == {'key': PROJECT, 'name': 'experiment'}
     status, result = call()
     assert status == 200, result
-    assert {task['id'] for task in result['tasks']} == {existing['id'], created['id']}
+    assert {task['id'] for task in result['jobs']} == {existing['id'], created['id']}
     assert result['overview']['remaining'] == 2 and result['overview']['queued'] == 2
     assert result['overview']['eta_seconds'] is None
     status, other = call(project=OTHER)
-    assert status == 200 and other['tasks'] == []
+    assert status == 200 and other['jobs'] == []
     assert board_of(node, projects, OTHER).board != lead.board
 
 
