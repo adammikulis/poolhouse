@@ -115,6 +115,7 @@
     },
     importN8n(options = {}) {
       if (this.context.length) { this.message('Return to the outer workflow before importing n8n JSON.'); return; }
+      if (this.loading && !this.loaded) { this.message('Studio is still loading. Try importing again in a moment.'); return; }
       this.n8nDialog?.close();
       const dialog = this.n8nDialog = E('dialog', {class:'studio-dialog', 'aria-label':'Import n8n workflow'}),
         text = E('textarea', {'aria-label':'n8n workflow JSON', rows:10, spellcheck:false}),
