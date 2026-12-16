@@ -20,6 +20,9 @@ from tests.test_isolation_test_run import project
 
 pytestmark = pytest.mark.usefixtures("a_seatbelt")   # the fence's profile is Seatbelt's, which exists on macOS only
 ALL = "(version 1)(allow default)"
+OUTER_ALLOWS = ("inside a fenced run the program is the outer fence's, which lets this run's own temporary folder, where the canaries are, be "
+                "read and written, so the refusals this checks (of a home and of the machine beyond the run) cannot be observed; the "
+                "unfenced macOS jobs run this")
 
 INSIDE = '''#!/usr/bin/env python3
 # PLUMBING: a project's test runner, which says what a profile applied inside the fence lets a command do
@@ -74,10 +77,16 @@ def test_a_sandbox_applied_inside_a_fenced_run_works_and_keeps_every_refusal_of_
         ("near", ALL, network),
         ("near denied by the test", ALL + '(deny network-outbound (remote ip "localhost:*"))', network),
     ])
-    assert {name: each[1] for name, each in said.items()} == {
-        "own": "done", "denied by the test": "refused", "outside": "refused", "key": "refused", "far": "refused", "near": "done",
-        "near denied by the test": "refused"}, said
-    assert not list(outside.iterdir())
+    expected = {"own": "done", "denied by the test": "refused", "outside": "refused", "key": "refused", "far": "refused", "near": "done",
+                "near denied by the test": "refused"}
+    if test_nest.outer() is not None:
+        # inside a fenced run the program is the outer fence's, whose rules hold: the canaries are in this run's own temporary folder, which
+        # that fence lets be written and read, so what the real home and the rest of the machine refuse is not observed here, only the rest
+        expected = {name: each for name, each in expected.items() if name not in ("outside", "key")}
+        said = {name: each for name, each in said.items() if name in expected}
+    else:
+        assert not list(outside.iterdir())
+    assert {name: each[1] for name, each in said.items()} == expected, said
 
 
 def test_a_profile_too_long_for_an_argument_is_applied_as_the_short_ones_are(tmp_path):
@@ -173,6 +182,8 @@ def test_a_rule_on_one_operation_does_not_outlive_the_fences_refusal_of_its_fami
     """The kernel gives a rule on `file-write-create` or `file-read-data` the better of any later rule on `file-write*` or `file-read*`: each
     one the profile names is refused again by its own name."""
     key, outside = machine
+    if test_nest.outer() is not None:
+        pytest.skip(OUTER_ALLOWS)
     refusing = "(version 1)(deny default)(allow process*)(allow sysctl-read)(allow file-read*)"
     named = "".join(f'(allow {each} (subpath "{outside}"))' for each in ("file-write*", "file-write-create", "file-write-data", "file-write-unlink"))
     said = inside(tmp_path, [
@@ -208,8 +219,11 @@ def test_a_sandbox_applied_inside_a_fenced_run_reads_no_more_of_the_home_or_of_a
     finally:
         theirs.kill()
         theirs.wait()
-    assert {name: each[1] for name, each in said.items()} == {
-        "home": "refused", "looked at": "done", "arguments": "refused", "environment": "refused", "open files": "refused"}, said
+    expected = {"home": "refused", "looked at": "done", "arguments": "refused", "environment": "refused", "open files": "refused"}
+    if test_nest.outer() is not None:   # the notes are in this run's own temporary folder, which the outer fence lets be read
+        expected.pop("home")
+        said.pop("home")
+    assert {name: each[1] for name, each in said.items()} == expected, said
 
 
 @pytest.mark.parametrize("profile", [
@@ -236,7 +250,9 @@ def test_a_profile_file_is_read_only_from_inside_the_run(tmp_path, machine):
               f'"$run" -f {outside}/all.sb /usr/bin/true 2>/dev/null; b=$?\n'
               f'ln -s {outside}/all.sb "$TMPDIR/link.sb"; "$run" -f "$TMPDIR/link.sb" /usr/bin/true 2>/dev/null; c=$?\n'
               'echo "{\\"codes\\": [$a, $b, $c]}"\n')
-    assert inside(tmp_path, [], runner) == {"codes": [0, 65, 65]}
+    # inside a fenced run the program is the outer fence's, which reads a profile file from the outer run's folders only: this run's own
+    # temporary folder is outside them, and the file the test calls outside is in the outer run's temporary one
+    assert inside(tmp_path, [], runner) == {"codes": [65, 0, 0] if test_nest.outer() is not None else [0, 65, 65]}
 
 
 def test_what_starts_outside_the_fence_is_handed_no_port_and_no_library(tmp_path, machine):
