@@ -58,7 +58,7 @@ def project_calls(state, method=None):
 
 def test_projects_show_where_the_source_is_and_get_it_on_request(app):
     page, state, errors = app
-    page.get_by_role("link", name="Work", exact=True).click()
+    page.get_by_role("link", name="Chats and work", exact=True).click()
     page.get_by_role("link", name="Projects", exact=True).click()
     page.get_by_text("old-device: Update Poolhouse on this device to share projects.", exact=True).wait_for()
     page.get_by_role("button", name="Open project", exact=True).click()
@@ -74,7 +74,7 @@ def test_projects_show_where_the_source_is_and_get_it_on_request(app):
 
 def test_sharing_a_local_project_posts_the_chosen_candidate(app):
     page, state, errors = app
-    page.get_by_role("link", name="Work", exact=True).click()
+    page.get_by_role("link", name="Chats and work", exact=True).click()
     page.get_by_role("link", name="Projects", exact=True).click()
     page.get_by_role("button", name="Share with pool", exact=True).click()
     page.get_by_text("Done", exact=True).wait_for()

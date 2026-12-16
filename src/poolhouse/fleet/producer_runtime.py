@@ -39,6 +39,7 @@ class Runtime:
             self.registry = OfferRegistry(context=self._offer_context, receivers=self.devices.receivers,
                 alive=lambda process: process_started(process['pid']) == process['started'],
                 implementation=self.runtime, device_label='Current device ' + self.context['device'][:8])
+            self.registry.decision = ui.pool.snapshot
             self.host = ProducerHost(self.root, service, self.registry, self.devices)
             self.location.publish(self.server.bootstrap_path)
             ui.studio_producers = self
@@ -63,6 +64,10 @@ class Runtime:
         return {'pool': self.context['pool'], 'runtime': self.runtime}
 
     def control(self):
+        with self.ui.pool.snapshot():
+            return self._control()
+
+    def _control(self):
         self._current()
         with self.lock:
             server = self.server
@@ -101,7 +106,8 @@ class Runtime:
         self.controls = SourceControls(self)
 
     def _offer_context(self):
-        control = self.control()
+        with self.ui.pool.snapshot():
+            control = self.control()
         return {'pool': control['pool'], 'runtime': control['runtime'],
                 'daemon_instance': control['daemon']['instance'], 'device_certificate': control['certificate']}
 

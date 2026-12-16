@@ -191,14 +191,16 @@ def ensure_node(state: Path | None = None, *, extra: list[str] | None = None, wa
 
 
 def stop_node(state: Path, *, wait_s: float = STOP_WAIT_S) -> bool:
-    """Ask the node (and its supervisor) to exit and wait for it; True once nothing answers. Safe at any moment: state is on disk."""
+    """Ask the node (and its supervisor) to exit and wait for it; True once nothing answers. Safe at any moment: state is on disk.
+    The node that answers for ``state`` ends too when the run record no longer names it (`node_supervise.holder`)."""
     run = node_supervise.running(state)
     _ask_to_stop(state, run)
     if _until(time.monotonic() + wait_s, lambda: {} if node_health(state) is None and not supervised(state) else None) is not None:
         return True
-    if (node := node_supervise.owned(state, run, "pid")) is not None:
-        with contextlib.suppress(psutil.Error, OSError):
-            node.kill()
+    for node in (node_supervise.owned(state, run, "pid"), node_supervise.holder(state)):
+        if node is not None:
+            with contextlib.suppress(psutil.Error, OSError):
+                node.kill()
     return node_health(state) is None
 
 
@@ -208,8 +210,8 @@ def _ask_to_stop(state: Path, run: dict) -> None:
         win32.signal_event(node_supervise.supervisor_stop_event(state))
         win32.signal_event(node_stop_event(state))
         return
-    for role in ("supervisor", "pid"):
-        if (proc := node_supervise.owned(state, run, role)) is not None:
+    for proc in (node_supervise.owned(state, run, "supervisor"), node_supervise.owned(state, run, "pid"), node_supervise.holder(state)):
+        if proc is not None:
             with contextlib.suppress(psutil.Error, OSError):
                 proc.terminate()
 

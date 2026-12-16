@@ -267,3 +267,15 @@ def test_every_shipped_policy_bounds_the_processes_it_may_start(tmp_path):
                policies.model_server(sys.executable, tmp_path)]
     for each in shipped:
         assert isinstance(each.limits.processes, int) and each.limits.processes > 0, each.name
+
+
+def test_the_kits_policy_for_this_interpreter_runs_the_app_a_framework_build_hands_on_to(tmp_path, monkeypatch):
+    """python.org's and Apple's `python` re-execute Resources/Python.app; the hosted macOS runner's one is python.org's, and a policy that
+    named only `python` ended every confined run with `posix_spawn: .../Python.app/Contents/MacOS/Python: Undefined error: 0`."""
+    from tests.sandbox_kit import policy
+
+    app = tmp_path.resolve() / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
+    app.parent.mkdir(parents=True)
+    app.write_bytes(b"")
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path.resolve()))
+    assert {os.path.realpath(sys.executable), str(app)} <= set(policy(python=True).exec)

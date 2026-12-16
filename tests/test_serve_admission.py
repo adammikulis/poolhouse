@@ -77,7 +77,11 @@ def backend():
 
 @pytest.fixture
 def machine(monkeypatch):
-    """A machine that allows ten GiB, and starts that wait for memory give up after a second."""
+    """A machine that allows ten GiB (and is not a smaller one: the room is the least of the limit and what the machine says it has, so the
+    machine is made to say sixteen), and starts that wait for memory give up after a second."""
+    from poolhouse import hub
+
+    monkeypatch.setattr(hub, "machine_room", lambda: 16 * GIB)
     limits.changed(memory_bytes=10 * GIB)
     monkeypatch.setenv(admission.ENV_WAIT, "1")
 
@@ -273,6 +277,7 @@ def test_two_processes_that_do_not_fit_together_do_not_both_start(tmp_path, mach
     code = ("import sys, time\n"
             "import poolhouse.serve.unmanaged as u\n"
             "u.every_server = lambda: []\n"
+            f"import poolhouse.hub as hub\nhub.machine_room = lambda: {16 * GIB}\n"   # the machine of the test, as in `machine`
             "from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, free_port\n"
             f"m = ServerManager(LlamaServerBackend(binary={str(binary)!r}))\n"
             "i = m.lease(ServerSpec(model=sys.argv[1], port=free_port(), context=512), "

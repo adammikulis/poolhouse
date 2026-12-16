@@ -106,8 +106,11 @@ def test_stage_and_begin_finish_stay_inside_the_launch_budget(tmp_path):
     done = subprocess.run([sys.executable, "-c", MEASURE, str(root)], capture_output=True, check=True, text=True, timeout=600,
                           env={**os.environ, "PYTHONPATH": str(REPO / "src"), "TMPDIR": tempfile.tempdir})
     timings = json.loads(done.stdout.splitlines()[-1])
+    # 5 s of this process's CPU, and no less: a machine that is slow (the 3-core macOS runner takes 5.3 s for the baseline alone, 3.3 s here)
+    # is given a phase up to one and a half times its own baseline, which is what the phases cost on it (1.2 times there)
+    budget = max(5.0, 1.5 * baseline)
     for phase, took in timings.items():
-        assert took < 5.0, f"{phase} took {took:.1f} CPU seconds; the launch budget is 5 s ({timings}, baseline {baseline:.1f} s)"
+        assert took < budget, f"{phase} took {took:.1f} CPU seconds; the launch budget is {budget:.1f} s ({timings}, baseline {baseline:.1f} s)"
         assert took < 2 * baseline, f"{phase} took {took:.1f} s against {baseline:.1f} s for cp -R plus hashing plus the index of the same files"
 
 

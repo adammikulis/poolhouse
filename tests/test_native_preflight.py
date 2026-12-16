@@ -1,4 +1,6 @@
 """Native preflight uses module dependencies without enabling partial-file result reuse."""
+import inspect
+import sys
 from pathlib import Path
 
 import pytest
@@ -107,3 +109,35 @@ def test_symlinked_parent_cannot_hide_its_visible_conftest(project):
     assert testnode.needed(project, ['tests/linked/test_plain.py'])
     assert not testnode.needed(project, ['actual/test_plain.py'])
     assert testselectors.native_files(['tests/linked/test_plain.py::test_plain'], project) is None
+
+
+def test_a_plain_pytest_run_builds_the_app_tests_at_first_need_and_scripts_test_names_its_own(monkeypatch, tmp_path):
+    import app_kit
+    built = []
+    monkeypatch.setattr(app_kit.testapp, 'ensure', lambda root, **_: built.append(root) or tmp_path / 'built')
+    monkeypatch.delenv(testapp.ENV, raising=False)
+    assert app_kit.app_tests_path(tmp_path) == tmp_path / 'built' and built == [tmp_path]
+    monkeypatch.setenv(testapp.ENV, str(tmp_path / 'named'))
+    assert app_kit.app_tests_path(tmp_path) == tmp_path / 'named' and built == [tmp_path]
+
+
+def test_the_picker_runs_on_every_platform_the_app_builds_on_and_only_the_window_tests_are_macos_only(monkeypatch, tmp_path):
+    import app_kit
+    import test_native_launch_ticket
+    import test_native_window_size
+    import test_redteam_desktop_capabilities
+    import test_studio_native_picker
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setenv(testapp.ENV, str(tmp_path / 'named'))
+    try:
+        found = app_kit.app_tests_binary.__wrapped__()
+    except pytest.skip.Exception as skipped:
+        pytest.fail('the app test executable fixture skips off macOS, so the picker test stops running there: ' + str(skipped))
+    assert found == tmp_path / 'named'
+    picker = test_studio_native_picker.test_native_picker_and_app_capabilities
+    assert 'app_tests_binary' in inspect.signature(picker).parameters
+    assert not [mark for mark in getattr(picker, 'pytestmark', []) if mark.name == 'skipif']
+    for window_test in (test_native_launch_ticket.test_the_app_window_of_an_agent_opens_the_bare_page_and_anyone_elses_signs_in,
+                        test_native_window_size.test_native_frame_geometry,
+                        test_redteam_desktop_capabilities.test_native_capability_authority_rejects_hostile_origins_and_commands):
+        assert [mark for mark in window_test.pytestmark if mark.name == 'skipif'], window_test.__name__

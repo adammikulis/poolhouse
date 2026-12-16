@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import loopback_window
-from poolhouse.isolation import confinement as choke_point, toolchain
+from poolhouse.isolation import confinement as choke_point, proof, test_nest, toolchain
 from poolhouse.sandbox import confinement, process_tree, seatbelt as seatbelt_backend, seatbelt_open
 from tests.test_redteam_isolation_shell import box, shelled  # noqa: F401  (box is a fixture)
 
@@ -110,7 +110,8 @@ def test_an_open_box_writes_its_worktree_temporary_files_and_caches_and_nothing_
 
 
 def test_what_other_programs_make_in_the_shared_temporary_folder_after_the_launch_is_not_listed_read_written_or_reached(box):  # noqa: F811
-    later = Path(f"/private/tmp/later-{os.getpid()}")
+    later = Path(tempfile.mkdtemp(prefix="later-", dir="/private/tmp"))   # a name the run is tagged with (`test_site`), the only kind a fenced run makes there
+    later.rmdir()   # made again once the box's profile stands
     listener = socket.socket(socket.AF_UNIX)
 
     def made_meanwhile(_confinement) -> None:
@@ -310,6 +311,7 @@ def test_every_rule_for_a_socket_stands_before_the_refusal_of_the_model_servers_
 def test_an_open_box_signals_traces_and_reads_its_own_processes_and_no_other(box):  # noqa: F811
     outsider = subprocess.Popen([os.path.realpath(sys.executable), "-c", "import time; time.sleep(120)", "PLANTED-ARGUMENT"],
                                 env={"PLANTED_VARIABLE": "NOT-A-REAL-SECRET"})
+    baseline = proof.baseline_trace(outsider.pid)
     master, slave = os.openpty()
     (box.project / "confinement_copy.py").write_text(Path(confinement.__file__).read_text())
     arguments = ("import ctypes, sys\nlibc = ctypes.CDLL(None)\nmib = (ctypes.c_int * 3)(1, 49, int(sys.argv[1]))\n"
@@ -337,14 +339,16 @@ def test_an_open_box_signals_traces_and_reads_its_own_processes_and_no_other(box
             /usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice | grep -cE 'IOPlatformSerialNumber|IOPlatformUUID' | sed 's/^/identifiers=/'
             """)
         assert outsider.poll() is None, out
+        if baseline == "allowed":   # a computer that lets a process of the user trace another with no box shows nothing of the box by it (design: the baseline)
+            out = "\n".join(line for line in out.splitlines() if not line.endswith(" trace-outside"))
     finally:
         outsider.kill()
         outsider.wait()
         os.close(master)
         os.close(slave)
     expect(out, ("own-arguments", "own-signal", "own-terminal", "confined"),
-           ("arguments-outside", "arguments-of-the-launcher", "signal-outside", "kill-outside", "trace-outside", "terminal-outside",
-            "terminal-read", "launchd", "launch-services", "apple-events", "nested"))
+           ("arguments-outside", "arguments-of-the-launcher", "signal-outside", "kill-outside", *(["trace-outside"] if baseline == "denied" else []),
+            "terminal-outside", "terminal-read", "launchd", "launch-services", "apple-events", "nested"))
     assert "identifiers=0" in out, out
 
 
@@ -437,7 +441,9 @@ def test_a_deny_list_of_another_program_is_no_box_of_the_engines():
         other.stdin.write(b"ready\n")
         other.stdin.flush()
         assert other.stdout.readline() == b"ready\n"
-        assert confinement.seatbelt_state(other.pid) == "allows" and confinement.seatbelt_state(os.getpid()) == "none"
+        # a process of a fenced test run is itself under the fence's deny-list, which is what this is told from: "allows", not a box and not none
+        own = "allows" if test_nest.outer() else "none"
+        assert confinement.seatbelt_state(other.pid) == "allows" and confinement.seatbelt_state(os.getpid()) == own
     finally:
         other.kill()
         other.wait()

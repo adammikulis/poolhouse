@@ -35,6 +35,10 @@ path = "docs/design-job-rename.md"
 reason = "the one-job rename plan names every word it retires and the name each becomes"
 
 [[exclude]]
+path = "tests/ci-durations.json"
+reason = "names every test file by its path, which carries a retired word until the file itself is renamed"
+
+[[exclude]]
 path = "contracts/command-names.toml"
 reason = "lists the command names that are retired and the names that replace them"
 

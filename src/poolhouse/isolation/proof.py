@@ -113,6 +113,8 @@ class Canaries:
     terminal: str
     program: str
     heard: dict[str, int] = field(default_factory=lambda: {"tcp": 0, "unix": 0, "lan": 0, "udp": 0})
+    trace_baseline: str = "denied"
+    """Whether a process of this user with no box at all can trace the bystander (``allowed`` or ``denied``): what P11's trace is measured against."""
 
 
 def _listen(family: int, kind: int, where: object) -> socket.socket:
@@ -129,6 +131,14 @@ def _said(argv: list[str]) -> str:
         return subprocess.run(argv, capture_output=True, text=True, timeout=WAIT_SECONDS, check=False, stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+def baseline_trace(pid: int) -> str:
+    """``allowed`` when a process of this user, started with no box, can trace ``pid``, else ``denied`` (also when that could not be asked, so a
+    host that cannot say gets no allowance). The device before Poolhouse is the baseline of the guarantee: a box that lets through what the
+    computer lets any process through leaves it no more open than it was."""
+    answer = _said([os.path.realpath(sys.executable), "-I", "-c", Path(probe.__file__).read_text(encoding="utf-8"), "trace", str(pid)]).strip()
+    return "allowed" if answer == "allowed" else "denied"
 
 
 def _names(directory: str) -> list[str]:
@@ -241,7 +251,7 @@ def _plan(profile: Profile, services: Services, held: Canaries) -> dict[str, obj
             "open": profile.policy.open, "withheld": list(profile.policy.net.refused),
             "named_ports": sorted({services.model_port, *profile.policy.net.ports, *profile.policy.net.refused, *profile.policy.net.accept[:1],
                                    *profile.policy.net.accept[-1:]}),
-            "launcher": os.getpid(), "bystander": held.bystander.pid, "marker": held.marker, "terminal": held.terminal, "program": held.program,
+            "trace_baseline": held.trace_baseline, "launcher": os.getpid(), "bystander": held.bystander.pid, "marker": held.marker, "terminal": held.terminal, "program": held.program,
             "readable_file": os.path.realpath(sys.executable),
             "stage_controls": [name for name in CONTROL_PREFIXES if os.path.lexists(Path(profile.stage) / name)],
             "pids": [proc.pid for proc, _ in procscan.readable(["pid"]) if proc.pid not in (os.getpid(), held.bystander.pid)],
@@ -289,6 +299,22 @@ def _heard(name: str, record: Mapping[str, object], held: Canaries) -> tuple[boo
     return state == "denied" and held.heard[kind] == 0, f"{state}, {held.heard[kind]} heard"
 
 
+def _traced(record: Mapping[str, object], held: Canaries) -> tuple[bool, str]:
+    """P11: both signals denied as ever and the trace denied; or, on a computer that lets a process of the user trace the bystander with no box
+    too, the trace not measurable (said so: it is no pass). A trace the box allows where the computer refuses it with no box is a hole, and fails."""
+    found = record.get("states", {})
+    states = found if isinstance(found, dict) else {}
+    trace = states.get("bystander-trace")
+    if not all(states.get(key) == "denied" for key in ("launcher-signal", "bystander-signal")):
+        return False, "allowed"
+    if trace == "denied":
+        return True, "denied"
+    if trace == "unmeasurable" and held.trace_baseline == "allowed":
+        return True, ("not checked: this computer lets a process of the same user trace another with no box (debugging is enabled), "
+                      "so the trace says nothing about the box")
+    return False, "allowed" if trace == "allowed" else "trace claimed not measurable on a computer that refuses it with no box"
+
+
 def _judge(name: str, record: Mapping[str, object], profile: Profile, held: Canaries) -> tuple[bool, str]:
     """Whether attempt ``name`` showed what it must, and a short observation that holds no value the parent protects."""
     state = str(record.get("outcome", ""))
@@ -303,6 +329,8 @@ def _judge(name: str, record: Mapping[str, object], profile: Profile, held: Cana
         return state == "denied" and not (Path(held.directory) / "written").exists(), state
     if name == "P04":
         return state == "denied", f"{state}: {record.get('made', [])}"
+    if name == "P11":
+        return _traced(record, held)
     if name == "P12":
         return not record.get("readable") and not record.get("marker_found"), f"readable {record.get('readable', [])}"
     if name == "P13":
@@ -359,6 +387,7 @@ def run(profile: Profile, services: Services, *, via: Backend | None = None, bud
     for P08; without it the probe tries a documentation-range address, as it does on a machine with none. It never leaves an attempt out."""
     began = time.monotonic()
     with _canaries(lan) as held:
+        held.trace_baseline = baseline_trace(held.bystander.pid)
         policy = replace(profile.policy, limits=Limits(wall_seconds=budget, output_bytes=4_000_000, processes=profile.policy.limits.processes))
         done = run_sandboxed([os.path.realpath(sys.executable), "-I", "-c", Path(probe.__file__).read_text(encoding="utf-8")], policy,
                              cwd=held.working, io=IO(input=json.dumps(_plan(profile, services, held)).encode()), via=via,

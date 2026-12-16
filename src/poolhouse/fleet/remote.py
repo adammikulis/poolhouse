@@ -248,6 +248,10 @@ class Member:
         """Refuse a replaced, removed or unavailable node service binding."""
         if self._binding is None:
             return
+        with self._pool.snapshot():
+            self._check_binding()
+
+    def _check_binding(self) -> None:
         current = self._pool.authorize(self._binding.fingerprint)
         if current != self._binding:
             raise PermissionError("The selected compute service binding changed.")

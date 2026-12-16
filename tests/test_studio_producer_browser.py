@@ -27,8 +27,8 @@ def offer_value(offer):
 
 
 @pytest.fixture
-def producer_page(request):
-    page, app, errors, posts = request.getfixturevalue('live_page')
+def producer_page(live_page):
+    page, app, errors, posts = live_page
     offers = [{'id': f'fixture-offer-{n}', 'revision': n, 'label': f'Fixture publisher {n}',
                    'device_label': 'Fixture device', 'software_label': f'Fixture software {n}',
                    'available': True, 'reason': ''} for n in (1, 2)]
@@ -49,6 +49,7 @@ def producer_page(request):
         path = urlsplit(route.request.url).path
         if path.endswith('/sources') and route.request.method == 'GET':
             inventory = route.fetch().json()
+            inventory['providers'] = [row for row in inventory['providers'] if row['id'] != PROVIDER]   # the node's own list holds one, with no offers
             inventory['providers'].append({'id': PROVIDER, 'label': 'Software producer', 'available': True,
                                                'requirements': [], 'offers': state['offers']})
             if state['source']:

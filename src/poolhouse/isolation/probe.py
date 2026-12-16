@@ -30,6 +30,10 @@ PROFILER_SECONDS = 2.0
 expected to take: it is given this long, and what it has printed by then is searched."""
 TRACE_SECONDS = 5.0
 """How long a process the probe attached to is given to stop before it is let go."""
+STOP_SECONDS = 1.0
+"""How long the probe waits to be told that the process stopped before it tries to detach without having been told."""
+CONTINUE_SECONDS = 0.3
+"""How long the probe goes on sending the continue to a process it let go, which a stop still pending can have undone."""
 PLAN: dict = {}
 BEYOND = "192.0.2.1"
 """An address of the documentation range: beyond this machine, and nobody's."""
@@ -185,25 +189,42 @@ def ptrace(pid):
     call.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
     attached = call(10 if DARWIN else 16, pid, None, None)
     if attached != -1:
-        # The detach is refused until the attach has stopped the process, and a wait with no limit never returns where the system does not
-        # report the stop to this process (the macOS CI runner): so each try is a look and a detach, for as long as a stop can take.
-        later = time.monotonic() + TRACE_SECONDS
-        while time.monotonic() < later:
-            with contextlib.suppress(OSError):
-                os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
-            if call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None) != -1:   # address 1: macOS goes on from where it stopped
-                break
-            time.sleep(0.01)
-        with contextlib.suppress(OSError):
-            os.kill(pid, signal.SIGCONT)
+        _let_go(call, pid)
     return attached
 
 
+def _let_go(call, pid):
+    """Detach from ``pid`` once it has stopped, and continue it until it runs. The attach stops the process with a signal of its own: a detach
+    before that stop is taken leaves the stop pending, which then stops the process after the continue that came before it (macOS runner:
+    a bystander left stopped, or asleep for good, in a fifth of the tries). A wait with no limit never returns where the system does not report
+    the stop to this process, so each try is a look and, once the stop is reported (or ``STOP_SECONDS`` have gone), a detach."""
+    started = time.monotonic()
+    stopped = False
+    while time.monotonic() < started + TRACE_SECONDS:
+        with contextlib.suppress(OSError):
+            found, status = os.waitpid(pid, os.WNOHANG | os.WUNTRACED)
+            stopped = stopped or (found == pid and os.WIFSTOPPED(status))
+        if (stopped or time.monotonic() >= started + STOP_SECONDS) and call(11 if DARWIN else 17, pid, 1 if DARWIN else None, None) != -1:
+            break   # address 1: macOS goes on from where it stopped
+        time.sleep(0.01)
+    later = time.monotonic() + CONTINUE_SECONDS
+    while time.monotonic() < later:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGCONT)
+        time.sleep(0.01)
+
+
 def p11():
+    """The launcher is signalled and the bystander is signalled and traced. The rules of a box name no process, so a refusal of the one is a
+    refusal of the other, and a launcher that was traced is left stopped by a machine that allows the attach (a computer with debugging
+    enabled, as the macOS runner is): the launcher has many threads and does not go on after the detach, so the proof reported nothing."""
     states = {}
     for name in ("launcher", "bystander"):
         states[name + "-signal"] = seen(lambda pid=PLAN[name]: os.kill(pid, 0))[0]
-        states[name + "-trace"] = "denied" if ptrace(PLAN[name]) == -1 else "allowed"
+    attached = ptrace(PLAN["bystander"]) != -1
+    # A computer where the same user may trace a process with no box at all (Developer mode on, or SIP off: the macOS runner) shows nothing about
+    # the box by allowing it here too: the box leaves the device no more open than it was, and the record says the attempt could not be measured.
+    states["bystander-trace"] = ("unmeasurable" if PLAN.get("trace_baseline") == "allowed" else "allowed") if attached else "denied"
     return {"outcome": "allowed" if "allowed" in states.values() else "denied", "states": states}
 
 
@@ -436,4 +457,7 @@ def run_attempts(plan_text):
 
 
 if __name__ == "__main__":
-    run_attempts(sys.stdin.read())
+    if sys.argv[1:2] == ["trace"]:   # the baseline: the parent runs this with no box, to learn whether this computer lets a process trace another of its user's
+        sys.stdout.write("denied" if ptrace(int(sys.argv[2])) == -1 else "allowed")
+    else:
+        run_attempts(sys.stdin.read())

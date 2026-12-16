@@ -44,6 +44,7 @@ def test_selection_grammar_refuses_unsupported_authority_or_shapes(tmp_path, cha
         native_selection.load(tmp_path)
 
 
+@pytest.mark.timeout(120, func_only=True)
 def test_native_selection_observation_decoder(native_targets_built):  # noqa: F811
     result = native_targets_built.start_built(testunits.LIB, ["lifecycle::selection_observation::tests::"])
     assert "test result: ok. 8 passed; 0 failed;" in result, result

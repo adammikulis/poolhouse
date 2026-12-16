@@ -60,7 +60,7 @@ def test_agent_directory_search_scope_and_keyboard_use_theme_tokens(activity_wor
     page.locator('chat-view poolhouse-board').evaluate('board => board.load()')
     expect(agent).to_be_focused()
     agent.press('Enter')
-    expect(page.locator('#conversation-team-heading')).to_contain_text('Shared workspace')
+    expect(page.locator('#conversation-team-heading')).to_contain_text('active-workspace')
     composer = page.locator('chat-view poolhouse-board').get_by_role('textbox', name='Message', exact=True)
     expect(composer).to_be_in_viewport()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -84,7 +84,9 @@ def test_stale_agent_button_cannot_open_dm_after_workspace_switch(activity_works
 def test_person_required_is_distinct_from_connection_failure_without_enrollment(activity_workspace):
     app, page, identifier, _member = activity_workspace
     enrolled = []
-    page.on('request', lambda request: enrolled.append(request.url) if request.method == 'POST' and '/board/' in request.url else None)
+    # opening a workspace connects its board; that is not an enrollment of a person
+    page.on('request', lambda request: enrolled.append(request.url) if request.method == 'POST' and '/board/' in request.url
+            and not request.url.endswith('/board/connect') else None)
     page.route(f'**/ui/projects/{identifier}/board/boards', lambda route: route.fulfill(
         status=403, json={'error': 'Workspace access requires a person session.', 'person_setup_required': True}))
     page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')

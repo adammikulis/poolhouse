@@ -57,13 +57,13 @@ def test_dependencies_the_cargo_home_lacks_are_fetched_at_the_locked_versions(tm
         ran.append(argv)
         return subprocess.CompletedProcess(argv, 0 if held or "--offline" not in argv else 101, "", "failed to download")
 
-    monkeypatch.setattr(testnode.subprocess, "run", cargo)
+    monkeypatch.setattr(testnode.testprocess, "run", cargo)
     testnode.fetch("cargo", tmp_path, {})
     assert ran == [["cargo", "fetch", "--locked", *extra] for extra in asked]
 
 
 def test_a_dependency_that_cannot_be_fetched_stops_the_build(tmp_path, monkeypatch):
-    monkeypatch.setattr(testnode.subprocess, "run", lambda argv, **options: subprocess.CompletedProcess(argv, 101, "", "no route"))
+    monkeypatch.setattr(testnode.testprocess, "run", lambda argv, **options: subprocess.CompletedProcess(argv, 101, "", "no route"))
     with pytest.raises(testnode.BuildError, match="no route"):
         testnode.fetch("cargo", tmp_path, {})
 

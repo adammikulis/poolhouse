@@ -226,7 +226,7 @@ def test_a_test_frame_hands_back_what_the_launchers_runner_answered_and_the_clie
         return {"exit": 5, "output": "--pid said\n", "whole": True, "log": "/kept/by/the/launcher", "digest": "d1"}
 
     handlers = Handlers(hook=lambda _event, _payload: {}, workspace=lambda _name, _arguments: {}, log=lambda _kind, **_fields: None, tests=runner)
-    bridge = SessionBridge(handlers, Terms(4096), root="/tmp", unadmitted="a test of the bridge's own frames", idle=2.0)
+    bridge = SessionBridge(handlers, Terms(4096), root=short_root(), unadmitted="a test of the bridge's own frames", idle=2.0)
     bridge.start()
     try:
         assert said(bridge.path, {"verb": "test", "argv": ["scripts/test", "all"]})["result"] == {"exit": 5, "output": "--pid said\n",
@@ -246,7 +246,7 @@ def test_a_session_cannot_act_as_another(workspace_node, tmp_path, monkeypatch):
     first = Room(workspace_node, tmp_path)
     other = workspace_node.member("other")
     handlers = Handlers(hook=first.decide, workspace=telling(workspace_node, first.lead, other))
-    second_bridge = SessionBridge(handlers, Terms(4096), root="/tmp", idle=2.0, unadmitted="a test of a second bridge")
+    second_bridge = SessionBridge(handlers, Terms(4096), root=short_root(), idle=2.0, unadmitted="a test of a second bridge")
     second_bridge.start()
     try:
         assert first.path != second_bridge.path and Path(first.path).parent != Path(second_bridge.path).parent
@@ -283,7 +283,7 @@ def test_the_channel_is_a_private_directory_with_a_random_name_and_a_path_that_e
     directory = Path(room.bridge.directory)
     assert stat.S_IMODE(directory.stat().st_mode) == 0o700 and directory.stat().st_uid == os.getuid()
     assert stat.S_IMODE(Path(room.path).stat().st_mode) == 0o600 and stat.S_ISSOCK(Path(room.path).stat().st_mode)
-    squatted = SessionBridge(room.bridge.handlers, Terms(1), root="/tmp", unadmitted="a test of a squatted directory")
+    squatted = SessionBridge(room.bridge.handlers, Terms(1), root=short_root(), unadmitted="a test of a squatted directory")
     assert len(directory.name) == len("ph-") + 16 and directory.name != Path(squatted.directory).name, "the name is random"
     Path(squatted.directory).mkdir(mode=0o755)
     Path(squatted.directory).chmod(0o755)
@@ -442,7 +442,7 @@ def test_a_hook_that_cannot_decide_blocks_the_call_and_never_allows_it():
     def broken(event: str, payload: dict) -> dict:
         raise RuntimeError("the classifier fell over")
 
-    made = SessionBridge(Handlers(hook=broken, workspace=lambda name, arguments: None), Terms(4096), root="/tmp", idle=2.0,
+    made = SessionBridge(Handlers(hook=broken, workspace=lambda name, arguments: None), Terms(4096), root=short_root(), idle=2.0,
                          unadmitted="a test of a hook that fails")
     made.start()
     try:

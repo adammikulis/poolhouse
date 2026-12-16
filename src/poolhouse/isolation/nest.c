@@ -57,6 +57,8 @@ static size_t used;
 
 /* The operations the rules of the profile name. */
 static const struct node *named[MOST_NAMED];
+static const struct node *refusing[MOST_NAMED];   /* the profile's own `(deny network...)` forms, written again after the fence */
+static size_t refusals;
 static size_t names;
 
 static void refuse(const char *why) {
@@ -371,6 +373,26 @@ static void again(struct text *out) {
     }
 }
 
+static int names_a_unix_socket(const struct node *node) {
+    for (; node; node = node->next)
+        if (is(node, "unix-socket") || (node->kind == LIST && names_a_unix_socket(node->first))) return 1;
+    return 0;
+}
+
+/* The fence's one rule on the network that only refuses what is beyond this machine ends every refusal of a port before it, whatever the
+   profile asked (checked on 26.6): a refusal the profile names is written again after the fence, which only refuses more.
+   A refusal of unix sockets, or of anything but the outbound connections that rule is on, is left where the profile wrote it: the fence's rule
+   does not end it, and a profile that refuses a folder's sockets or every inbound connection and then allows one (a box's session bridge in the
+   shared temporary folder; a port of its window handed to it) must keep the allowance it wrote after. */
+static void remember_network_refusal(const struct node *form) {
+    if (!is(form->first, "deny") || refusals >= MOST_NAMED || names_a_unix_socket(form->first)) return;
+    for (const struct node *each = form->first->next; each; each = each->next)
+        if (is(each, "network-outbound")) {
+            refusing[refusals++] = form;
+            return;
+        }
+}
+
 static char *composed(const char *profile, size_t length) {
     const char *at = profile, *end = profile + length;
     struct text out = {0};
@@ -379,6 +401,7 @@ static char *composed(const char *profile, size_t length) {
     for (at = blank(at, end); at < end; at = blank(at, end)) {
         struct node *form = expression(&at, end, 0);
         form_allowed(form);
+        remember_network_refusal(form);
         write_out(&out, form);
         put(&out, "\n", 1);
         forms++;
@@ -386,6 +409,10 @@ static char *composed(const char *profile, size_t length) {
     if (!forms) refuse("the profile is empty");
     put(&out, FENCE, strlen(FENCE));
     put(&out, "\n", 1);
+    for (size_t at = 0; at < refusals; at++) {
+        write_out(&out, refusing[at]);
+        put(&out, "\n", 1);
+    }
     again(&out);
     return out.held;
 }
@@ -415,22 +442,26 @@ static char *read_profile(const char *name, size_t *length) {
     return held;
 }
 
-/* A profile too long for an argument is handed over as a file with no name, made in this program's own folder, which no run writes. */
+/* A profile too long for an argument is handed over as a pipe, which a process of this program's own, outside every sandbox, fills and closes.
+   (A file with no name will not do: the system's sandbox-exec reads /dev/fd/N of one by its name and finds none.) */
 static const char *unnamed(const char *text) {
     static char name[32];
-    char made_at[PATH_MAX];
-    snprintf(made_at, sizeof made_at, "%s/profile.XXXXXX", FOLDER);
-    int descriptor = mkstemp(made_at);
-    if (descriptor < 0) fail("the profile cannot be handed over");
-    unlink(made_at);
-    size_t length = strlen(text), done = 0;
-    while (done < length) {
-        ssize_t more = write(descriptor, text + done, length - done);
-        if (more <= 0) fail("the profile cannot be handed over");
-        done += (size_t)more;
+    int ends[2];
+    if (pipe(ends) != 0) fail("the profile cannot be handed over");
+    pid_t feeder = fork();
+    if (feeder < 0) fail("the profile cannot be handed over");
+    if (feeder == 0) {
+        close(ends[0]);
+        size_t length = strlen(text), done = 0;
+        while (done < length) {
+            ssize_t more = write(ends[1], text + done, length - done);
+            if (more <= 0) _exit(1);
+            done += (size_t)more;
+        }
+        _exit(0);
     }
-    if (lseek(descriptor, 0, SEEK_SET) != 0) fail("the profile cannot be handed over");
-    snprintf(name, sizeof name, "/dev/fd/%d", descriptor);
+    close(ends[1]);
+    snprintf(name, sizeof name, "/dev/fd/%d", ends[0]);
     return name;
 }
 

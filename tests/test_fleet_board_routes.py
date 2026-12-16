@@ -2,6 +2,9 @@
 
 import http.client
 import json
+import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -26,6 +29,23 @@ def board(tmp_path, monkeypatch, workspace_node):
         yield server, workspace_node, workspace_node.session(workspace_node.worker)
     finally:
         server.close()
+
+
+def test_a_page_s_long_wait_is_over_with_its_daemon_and_cannot_start_the_node_again(board):
+    """A request the page was waiting on is answered by a thread that outlived the daemon: when the node was stopped it asked the board, and the
+    client started the node again, a supervisor nothing stopped (the macOS runner, where the page is slower than the teardown)."""
+    server, _, _ = board
+    waiting = threading.Thread(target=lambda: server.call('/ui/board/wait?after=999999999&timeout=20'), daemon=True)
+    waiting.start()
+    deadline = time.monotonic() + 10
+    while not [each for each in threading.enumerate() if each.name.endswith("(process_request_thread)")] and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.2)   # inside the wait
+
+    server.close()
+
+    assert not [each.name for each in threading.enumerate() if each.name.endswith("(process_request_thread)")], "a request outlived its daemon"
+    waiting.join(timeout=15)
 
 
 def post(server, doc, **options):

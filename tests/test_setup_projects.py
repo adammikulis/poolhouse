@@ -1,4 +1,9 @@
 """First-run coding folders remain local and require an explicit creation action."""
+import os
+import stat
+import tempfile
+from pathlib import Path
+
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
 
@@ -405,3 +410,22 @@ def test_default_uses_account_home_outside_the_actual_daemon_state_shape(tmp_pat
     assert selected.root == str(account / 'Poolhouse Projects' / 'Workspace')
     assert not (state / 'Poolhouse Projects').exists()
     assert not selected.shared
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='the system temporary folder is a sticky folder of the superuser on a Unix computer')
+def test_a_folder_in_the_system_temporary_folder_is_chosen_but_that_folder_and_a_writable_one_are_not(prepared):
+    """A test fence keeps its files under /private/tmp, a folder every account writes and none may rename another's entry in
+    (the sticky bit, which the superuser owns): a folder a person made there is theirs, as in the other ancestry checks of the
+    library, while the folder itself, or one every account may write, is refused."""
+    system = Path('/tmp').resolve()
+    assert system.stat().st_uid == 0 and system.stat().st_mode & stat.S_ISVTX
+    with tempfile.TemporaryDirectory(dir=system) as own:
+        chosen = Path(own).resolve()
+        assert prepared.select(chosen, 'a' * 32, current=lambda: True)['status'] == 'needs-project'
+        open_to_all = chosen / 'open'
+        open_to_all.mkdir()
+        open_to_all.chmod(0o777)
+        (open_to_all / 'inside').mkdir()
+        for refused in (system, open_to_all, open_to_all / 'inside'):
+            with pytest.raises(ValueError, match='Choose an available'):
+                prepared.select(refused, 'b' * 32, current=lambda: True)
