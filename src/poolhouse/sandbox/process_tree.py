@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import errno
 import logging
 import os
 import select
@@ -111,6 +112,11 @@ class Tree:
         now = time.monotonic()
         with self._lock:
             return [pid for pid in self._seen if self._held(pid, now)]
+
+    def running(self, pid: int) -> bool:
+        """Whether ``pid`` is a member the follower has not been told has ended."""
+        with self._lock:
+            return pid in self._seen and self._seen[pid] is None
 
     def holds_any(self, pids: Iterable[int]) -> bool:
         """Whether any of ``pids`` is in the tree."""
@@ -278,6 +284,14 @@ class _Follower:
         info = self._info(pid)
         return None if info is None else info.start_s + info.start_us / 1e6
 
+    def _refused(self, pid: int) -> bool:
+        """Whether the system refuses this process to look at ``pid`` (as a fenced test run does for a process that is not its child's), which says
+        the process exists; a pid that has ended is no such process."""
+        ctypes.set_errno(0)
+        info = _BsdInfo()
+        self._libproc.proc_pidinfo(pid, PIDTBSDINFO, 0, ctypes.byref(info), ctypes.sizeof(info))
+        return ctypes.get_errno() == errno.EPERM
+
     def _alive(self, pid: int, tree: Tree) -> bool | None:
         """Whether ``pid`` is still the live process the tree noted: True for it, False when it has ended (a process that has ended
         and not been waited for has) or a later process took the pid, None when it is alive and the tree never read when its process began."""
@@ -307,7 +321,7 @@ class _Follower:
         self.flush()
         seen: set[int] = set()
         while pid > 1 and pid not in seen:
-            if pid in tree and self._alive(pid, tree):
+            if pid in tree and (self._alive(pid, tree) or (tree.running(pid) and self._refused(pid))):   # an exit it was told of is read first (`flush`)
                 return True
             info = self._info(pid)
             if info is None:
