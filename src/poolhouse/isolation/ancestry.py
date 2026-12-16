@@ -32,9 +32,8 @@ __all__ = ["UNATTENDED", "Ancestry", "Session", "Unattested", "attest", "node_st
 MOST = 64
 """The most sessions one answer is read for; a tree holds a lead and its helpers."""
 
-UNATTENDED = ("poolhouse.agent_job_run", "poolhouse.agent_task_run", "poolhouse.delegate_run", "poolhouse.workspace.localcoding", "poolhouse.workspace.localloop")
-"""The process markers of unattended agents. Running jobs keep their immutable runtime, so the previous runner marker remains protected
-even though no new command or module launches under that name."""
+UNATTENDED = ("poolhouse.agent_job_run", "poolhouse.workspace.localcoding", "poolhouse.workspace.localloop")
+"""The process markers of unattended agents: the runner of an agent job and the two runners of a local coding agent."""
 
 
 class Unattested(PermissionError):
