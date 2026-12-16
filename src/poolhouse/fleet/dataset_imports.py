@@ -131,7 +131,8 @@ class DatasetImports:
             kept = True
         finally:
             if not kept:
-                self.store.discard_run(made)
+                with self.engine.lock:
+                    self.store.discard_run(made)
         return run
 
     def _from_run(self, principal, ident):
