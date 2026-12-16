@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import re
 import ssl
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -65,17 +67,46 @@ def binding(pool: str, row: dict) -> Binding:
     return Binding(pool=pool, **row)
 
 
+class _Scope(threading.local):
+    """The node answers one decision on this thread has read; a copy of a `Pool` starts with none."""
+
+    def __reduce__(self):
+        return (_Scope, ())
+
+
 class Pool:
     """Read compute authorization from the live Rust node."""
 
     def __init__(self, state: Path | None = None) -> None:
         self.state = state or node_health.default_state()
+        self._scope = _Scope()
+
+    @contextlib.contextmanager
+    def snapshot(self):
+        """One authorization decision: node answers are read once and reused until the outermost ``snapshot`` on this
+        thread ends, so the checks of a single decision agree and cost one round trip each. Nothing outlives the decision:
+        the next decision asks the node again, so a revocation is seen by it."""
+        outer = getattr(self._scope, "answers", None) is None
+        if outer:
+            self._scope.answers = {}
+        try:
+            yield
+        finally:
+            if outer:
+                self._scope.answers = None
 
     def _call(self, method: str, params: dict | None = None) -> dict:
+        answers = getattr(self._scope, "answers", None)
+        key = (method, json.dumps(params, sort_keys=True))
+        if answers is not None and key in answers:
+            return answers[key]
         try:
-            return node_health.call(self.state, method, params)
+            reply = node_health.call(self.state, method, params)
         except (OSError, ValueError) as exc:
             raise PermissionError("Current pool compute authorization is unavailable; the node must answer.") from exc
+        if answers is not None:
+            answers[key] = reply
+        return reply
 
     def pool_id(self, *, or_unfounded: bool = False) -> str:
         """The canonical pool id reported by this local node; with ``or_unfounded``, '' while the node says it is its own

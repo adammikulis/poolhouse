@@ -105,6 +105,10 @@ class Devices:
             raise RuntimeError('Producer network operations cannot hold the Studio store lock.')
 
     def _allowed(self, member, expected):
+        with self.ui.pool.snapshot():
+            return self._allowed_once(member, expected)
+
+    def _allowed_once(self, member, expected):
         selected = self._current()
         if _address(member) != expected:
             raise PermissionError('The listed producer device changed.')
@@ -146,6 +150,10 @@ class Devices:
                 'label': member.name, 'device_label': member.name}
 
     def receivers(self):
+        with self.ui.pool.snapshot():
+            return self._receivers()
+
+    def _receivers(self):
         self._current()
         with self.lock:
             members = list(self._members.values())

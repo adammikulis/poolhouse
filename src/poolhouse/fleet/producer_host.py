@@ -47,9 +47,10 @@ class ProducerHost:
 
     def _local(self, row):
         try:
-            if row['stopped'] or self.transport.control() != self.control:
-                return False
-            return self.registry.inspect(row['offer']['id'], row['offer']['revision']) == row['offer'] and not row['stopped']
+            with self.registry.decision():  # one authorization decision: local checks only, no network inside
+                if row['stopped'] or self.transport.control() != self.control:
+                    return False
+                return self.registry.inspect(row['offer']['id'], row['offer']['revision']) == row['offer'] and not row['stopped']
         except (OSError, ValueError, RuntimeError):
             return False
 
