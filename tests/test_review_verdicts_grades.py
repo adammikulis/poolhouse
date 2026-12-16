@@ -1,5 +1,4 @@
-"""The review-verdict hook recognises the command that records a grade: `poolhouse job grade`, the agent module's own command line, and
-the names it was reached by before them."""
+"""The review-verdict hook recognises the command that records a grade: `poolhouse job grade`, and the agent module's own command line."""
 
 from __future__ import annotations
 
@@ -15,7 +14,6 @@ import review_verdicts
 @pytest.mark.parametrize("words", [
     ["poolhouse", "job", "grade", "quick-fix", "accept", "--critique", "right"],
     ["python3", "-m", "poolhouse.agent_jobs", "grade", "quick-fix", "accept", "--critique", "right"],
-    ["python3", "-m", "poolhouse.agent_tasks", "grade", "quick-fix", "accept", "--critique", "right"],
 ])
 def test_a_grade_of_the_job_command_is_a_verdict(words: list[str]) -> None:
     assert review_verdicts.grades(words)

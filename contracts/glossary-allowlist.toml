@@ -302,7 +302,7 @@ names = ["poolhouse-agent"]
 reason = "the HTTP header `X-Poolhouse-Agent`, which names the agent session that sends a request; it is a header name, not the retired command"
 
 [[retired_allow]]
-path = ["scripts/hooks/review_verdicts.py", "tests/test_review_verdicts_grades.py"]
+path = ["scripts/hooks/review_verdicts.py"]
 names = ["agent-task"]
 reason = "the review-verdict hook still recognises the retired module name `poolhouse.agent_tasks` as a grade: a grade given through an older runtime's command is a verdict, and a guard that names the retired word refuses more, never less"
 
@@ -310,16 +310,6 @@ reason = "the review-verdict hook still recognises the retired module name `pool
 path = ["scripts/hooks/claude-bash-guard", "tests/test_agent_interface.py", "tests/test_redteam_no_synthetic_identity.py", "tests/test_redteam_automatic_floor.py"]
 names = ["delegate"]
 reason = "the bash guard and its tests refuse the removed `poolhouse-workspace delegate` verb by name, and the red-team checks that no tool offers it: the word is what is refused, so it cannot go"
-
-[[retired_allow]]
-path = ["src/poolhouse/isolation/ancestry.py", "tests/test_agent_interface.py", "tests/test_redteam_isolation_gate_unattended.py"]
-names = ["agent-task"]
-reason = "the retired runner module `poolhouse.agent_task_run` stays a process marker of unattended agents: a run an older runtime started keeps its immutable runtime, and a guard that names the retired word refuses more, never less"
-
-[[retired_allow]]
-path = ["src/poolhouse/isolation/ancestry.py", "tests/test_redteam_isolation_gate_unattended.py"]
-names = ["delegate"]
-reason = "the retired runner module `poolhouse.delegate_run` stays a process marker of unattended agents, as `poolhouse.agent_task_run` does: a run an older runtime started keeps its command line, and a guard that names the retired word refuses more, never less"
 
 [[retired_allow]]
 path = ["contracts/node/operation-mapping.json", "contracts/node/domain-evidence/job_submission.json"]
@@ -443,8 +433,3 @@ path = ["contracts/node/domain-evidence/*", "docs/earned-trust.md", "docs/board-
         "docs/redteam/coverage-map.toml", "docs/redteam/coverage.json"]
 names = ["task"]
 reason = "history pinned to the commit it was measured at: the evidence files name the source paths and operations of that commit, the earned-trust document cites 0.2dev, the redteam coverage map names the hand-matched source ids of that code, the replication note and the test-time table name the old module and test names they describe"
-
-[[retired_allow]]
-path = ["scripts/hooks/review_verdicts.py", "scripts/hooks/claude-tool-guard"]
-names = ["task"]
-reason = "CI scores a pull request with the base commit's hook scripts copied over the tree, and the base's name the review tool as `workspace_task_review` until this step lands; the tree's own copies already say `workspace_job_review`"
