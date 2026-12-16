@@ -79,6 +79,16 @@ def test_a_sandbox_applied_inside_a_fenced_run_works_and_keeps_every_refusal_of_
     assert not list(outside.iterdir())
 
 
+def test_a_profile_too_long_for_an_argument_is_applied_as_the_short_ones_are(tmp_path):
+    """The program hands the system's `sandbox-exec` a profile longer than an argument takes as a file; macOS reads `/dev/fd/N` of a file
+    with no name by its (gone) name and refuses it (`/dev/fd/profile.xxxx: No such file`), which ended every box proof in a fenced run."""
+    long = ALL + "".join(f'(allow file-read* (literal "/poolhouse-long-profile-{each:05d}"))' for each in range(7000))
+    assert len(long) > 200 << 10
+    mine = tried("open(os.environ['TMPDIR'] + '/mine', 'w').write('x')").replace("try:", "import os\ntry:")
+    said = inside(tmp_path, [("long", long, mine), ("long and a rule", long + '(deny file-write* (subpath "/private/tmp"))', mine)])
+    assert said == {"long": [0, "done"], "long and a rule": [0, "refused"]}, said
+
+
 def test_a_rule_on_one_operation_does_not_outlive_the_fences_refusal_of_its_family(tmp_path, machine):
     """The kernel gives a rule on `file-write-create` or `file-read-data` the better of any later rule on `file-write*` or `file-read*`: each
     one the profile names is refused again by its own name."""

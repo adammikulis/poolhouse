@@ -415,22 +415,26 @@ static char *read_profile(const char *name, size_t *length) {
     return held;
 }
 
-/* A profile too long for an argument is handed over as a file with no name, made in this program's own folder, which no run writes. */
+/* A profile too long for an argument is handed over as a pipe, which a process of this program's own, outside every sandbox, fills and closes.
+   (A file with no name will not do: the system's sandbox-exec reads /dev/fd/N of one by its name and finds none.) */
 static const char *unnamed(const char *text) {
     static char name[32];
-    char made_at[PATH_MAX];
-    snprintf(made_at, sizeof made_at, "%s/profile.XXXXXX", FOLDER);
-    int descriptor = mkstemp(made_at);
-    if (descriptor < 0) fail("the profile cannot be handed over");
-    unlink(made_at);
-    size_t length = strlen(text), done = 0;
-    while (done < length) {
-        ssize_t more = write(descriptor, text + done, length - done);
-        if (more <= 0) fail("the profile cannot be handed over");
-        done += (size_t)more;
+    int ends[2];
+    if (pipe(ends) != 0) fail("the profile cannot be handed over");
+    pid_t feeder = fork();
+    if (feeder < 0) fail("the profile cannot be handed over");
+    if (feeder == 0) {
+        close(ends[0]);
+        size_t length = strlen(text), done = 0;
+        while (done < length) {
+            ssize_t more = write(ends[1], text + done, length - done);
+            if (more <= 0) _exit(1);
+            done += (size_t)more;
+        }
+        _exit(0);
     }
-    if (lseek(descriptor, 0, SEEK_SET) != 0) fail("the profile cannot be handed over");
-    snprintf(name, sizeof name, "/dev/fd/%d", descriptor);
+    close(ends[1]);
+    snprintf(name, sizeof name, "/dev/fd/%d", ends[0]);
     return name;
 }
 
