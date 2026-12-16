@@ -281,3 +281,16 @@ def test_a_timeout_that_is_not_one_number_of_seconds_is_refused(arguments):
 def test_a_timeout_of_whole_seconds_is_accepted(arguments):
     marks = timeout_marks(f"@pytest.mark.timeout({arguments})\ndef test_x():\n    pass\n")
     assert len(marks) == 1 and names_seconds(marks[0])
+
+
+def test_a_test_that_builds_native_targets_counts_its_timeout_after_the_build():
+    """The module's fixture compiles the Rust test targets inside the test's setup, which a runner with a cold or foreign build cache takes
+    minutes over; the 120 s default would end the setup, and the build with it, in every test of the module."""
+    unmarked = []
+    for path in sorted((REPO / "tests").glob("test_*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            builds = isinstance(node, ast.FunctionDef) and any(argument.arg == "native_targets_built" for argument in node.args.args)
+            if builds and not any(ast.unparse(mark.func) == "pytest.mark.timeout" and any(word.arg == "func_only" for word in mark.keywords)
+                                  for mark in node.decorator_list if isinstance(mark, ast.Call)):
+                unmarked.append(f"{path.name}::{node.name}")
+    assert unmarked == []

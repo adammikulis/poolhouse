@@ -43,7 +43,8 @@ chat-view .chat-task-form input,chat-view .chat-task-form textarea { display:blo
    this.list=this.querySelector('.chat-task-list');this.detail=this.querySelector('.chat-task-detail');this.note=this.querySelector('[role=status]');this.form=this.querySelector('form');this.selected='';this.rows=[];
    const controls=E('div',{class:'conversation-panel-controls','aria-label':'Conversation panels'});
    this.toggle(controls,'conversation-list-toggle','List','list',saved().list!==false);
-   this.toggle(controls,'conversation-tasks-toggle','Tasks','tasks',saved().tasks!==false&&!PHONE.matches);
+   const tasks=this.toggle(controls,'conversation-tasks-toggle','Tasks','tasks',saved().tasks!==false&&!PHONE.matches);
+   this.narrowed=()=>{if(PHONE.matches)tasks(false);};PHONE.addEventListener('change',this.narrowed);
    const pages=E('nav',{class:'conversation-pages','aria-label':'Other pages'},...(M.workspacePages?.('conversations')||[]).filter(([,key])=>!['chat','board'].includes(key)).map(([name,key])=>E('a',{href:`#${key}`,onclick:event=>{event.preventDefault();M.go(key);}},name)));controls.prepend(pages);
    this.main.prepend(controls);this.main.addEventListener('conversation-project-selected',()=>{this.selected='';this.rows=[];this.paint();if(this.loading)this.pendingLoad=true;else this.load();});this.main.addEventListener('conversation-project-connected',()=>this.load());
    this.form.onsubmit=async event=>{event.preventDefault();if(this.busy)return;const form=event.currentTarget,path=this.endpoint();if(!path)return;
@@ -55,10 +56,10 @@ chat-view .chat-task-form input,chat-view .chat-task-form textarea { display:blo
    this.observer=new MutationObserver(()=>{if(!this.main.hidden)this.load();});this.observer.observe(this.main,{attributes:true,attributeFilter:['hidden']});
    if(!this.main.hidden)this.load();
   }
-  disconnectedCallback(){clearInterval(this.timer);this.observer?.disconnect();}
+  disconnectedCallback(){PHONE.removeEventListener('change',this.narrowed);clearInterval(this.timer);this.observer?.disconnect();}
   toggle(host,id,label,panel,open){const button=E('button',{type:'button',id,class:'ghost','aria-controls':panel==='tasks'?'conversation-tasks':'conversation-sidebar',onclick:()=>{
    set(this.main.dataset[panel]==='closed');try{localStorage.setItem(KEY,JSON.stringify({...saved(),[panel]:this.main.dataset[panel]==='open'}));}catch{} if(panel==='tasks'&&this.main.dataset[panel]==='open')this.load();}},label);
-   const set=value=>{this.main.dataset[panel]=value?'open':'closed';button.setAttribute('aria-expanded',String(value));};set(open);host.append(button);}
+   const set=value=>{this.main.dataset[panel]=value?'open':'closed';button.setAttribute('aria-expanded',String(value));};set(open);host.append(button);return set;}
   endpoint(){const id=this.project.value;return /^[a-f0-9]{32}$/.test(id)?`/ui/projects/${encodeURIComponent(id)}/tasks`:'';}
   async load(){if(this.loading){this.pendingLoad=true;return;}const path=this.endpoint();this.form.closest('details').hidden=!path;
    if(!path){this.rows=[];this.selected='';this.note.textContent='Choose a project workspace to see its tasks.';this.paint();return;}

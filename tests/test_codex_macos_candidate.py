@@ -196,7 +196,13 @@ def test_codesign_environment_is_fixed(builder, package, tmp_path, monkeypatch):
     real = builder.subprocess.Popen
     seen = []
     def guarded(arguments, **kwargs):
-        assert kwargs["env"] == {"PATH": "/usr/bin:/bin", "LANG": "C"}
+        fixed = {"PATH": "/usr/bin:/bin", "LANG": "C"}
+        if arguments[0] == "/usr/bin/clang":   # its temporary files go in the validator's own private staging folder, whatever TMPDIR names
+            staging = kwargs["env"]["TMPDIR"]
+            assert kwargs["env"] == {**fixed, "HOME": staging, "TMPDIR": staging}
+            assert Path(staging).name.startswith("poolhouse-codex-acl-") and staging != str(tmp_path / "foreign-tmp")
+        else:
+            assert kwargs["env"] == fixed
         assert arguments[0] in ("/usr/bin/codesign", "/bin/chmod", "/usr/bin/clang")
         assert kwargs["start_new_session"] is True
         seen.append(arguments)
@@ -268,6 +274,26 @@ def test_owned_tool_group_closes_descendant(builder, tmp_path):
         time.sleep(.01)
     else:
         pytest.fail("owned build-tool descendant survived cleanup")
+
+
+def test_the_validators_compiler_writes_only_in_the_validators_own_staging_folder(builder, tmp_path, monkeypatch):
+    """A fenced run writes nothing in the account's temporary folder, where clang puts the files it makes when it is told no other."""
+    hostile = tmp_path / "foreign-tmp"
+    hostile.mkdir()
+    monkeypatch.setenv("TMPDIR", str(hostile))
+    real, seen = builder.subprocess.Popen, []
+
+    def watching(arguments, **kwargs):
+        seen.append((arguments[0], kwargs["env"]))
+        return real(arguments, **kwargs)
+    monkeypatch.setattr(builder.subprocess, "Popen", watching)
+    builder._acl_guard.cache_clear()
+    guard = builder._acl_guard()
+    staging = guard.temporary.name
+    compiled = [env for program, env in seen if program == "/usr/bin/clang"]
+    assert compiled == [{"PATH": "/usr/bin:/bin", "LANG": "C", "HOME": staging, "TMPDIR": staging}]
+    assert not list(hostile.iterdir())
+    builder._acl_guard.cache_clear()
 
 
 def test_native_validator_ignores_hostile_tmpdir(builder, tmp_path, monkeypatch):

@@ -338,6 +338,26 @@ def test_all_and_redteam_pull_in_no_agpl_package():
     assert "pypdfium2" in closure("all", table) and "pypdfium2" in closure("redteam", table)
 
 
+RUNTIME_EXCEPTION = "GCC RUNTIME LIBRARY EXCEPTION"
+
+
+def copyleft_in(text: str) -> str:
+    """The copyleft licence a file of a wheel's licences carries, or "". The gcc runtime library exception is the licence of the libgcc the
+    wheel's Linux musl build links, kept in every platform's wheel; it lets a program linked with that library carry any licence, and its
+    file holds the GPLv3 text it is an exception to, which names the AGPL."""
+    if text.lstrip().upper().startswith(RUNTIME_EXCEPTION):
+        return ""
+    return next((banned for banned in ("GNU AFFERO", "GNU LESSER", "GNU LIBRARY") if banned in text.upper()), "")
+
+
+def test_the_gcc_runtime_exception_is_no_copyleft_and_any_other_file_naming_the_agpl_is():
+    exception = "GCC RUNTIME LIBRARY EXCEPTION\n\nVersion 3.1\n\n13. Use with the GNU Affero General Public License.\n"
+    assert copyleft_in(exception) == ""
+    assert copyleft_in("Some Library\n\nGNU Affero General Public License v3\n") == "GNU AFFERO"
+    assert copyleft_in("Some Library\n\nGNU Lesser General Public License\n") == "GNU LESSER"
+    assert copyleft_in("Redistribution and use in source and binary forms") == ""
+
+
 def test_pdfium_and_the_licences_of_the_binary_it_ships_are_permissive():
     """Page rendering is in `all` and `redteam`, so what pypdfium2 carries must be BSD/Apache.
     Its wheel bundles the PDFium binary and, per library inside it, that library's licence."""
@@ -352,9 +372,8 @@ def test_pdfium_and_the_licences_of_the_binary_it_ships_are_permissive():
     assert {"pdfium.txt", "Apache-2.0.txt", "BSD-3-Clause.txt"} <= set(licences)
     assert "Redistribution and use in source and binary forms" in dist.locate_file(licences["pdfium.txt"]).read_text()
     for name, f in licences.items():
-        text = dist.locate_file(f).read_text(errors="replace")
-        for banned in ("GNU AFFERO", "GNU LESSER", "GNU LIBRARY"):
-            assert banned not in text.upper(), f"{name} carries {banned}"
+        banned = copyleft_in(dist.locate_file(f).read_text(errors="replace"))
+        assert not banned, f"{name} carries {banned}"
 
 
 def test_the_installed_packages_of_those_extras_carry_no_copyleft_licence():
