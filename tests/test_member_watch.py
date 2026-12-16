@@ -49,15 +49,24 @@ CODE = ('# never imported: these lines are only read\n'
 
 
 def _commands_of_grandchildren_unreadable() -> bool:
-    """Whether this process may not read the command of a process its child started: a fenced test run reads the commands of its own children
-    only, and the watch of a shard's processes samples the commands of what the run started in turn."""
+    """Whether this process may not read the command of a process that its child, under a sandbox of its own, started: a fenced test run reads
+    the commands of its own sandbox's processes only, and the watch of a shard's processes samples what the run, in the sandbox it was given,
+    started. Where that sandbox cannot be applied the commands are not read either."""
+    if sys.platform != "darwin":
+        return False
     import psutil
 
-    code = ("import subprocess, sys, time; g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)', 'a-marker-word']); "
+    from poolhouse.sandbox import seatbelt
+
+    code =("import subprocess, sys, time; g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)', 'a-marker-word']); "
             "print(g.pid, flush=True); time.sleep(30)")
-    child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    child = subprocess.Popen([seatbelt.BINARY, "-p", "(version 1)(allow default)", sys.executable, "-c", code], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True)
     try:
-        grandchild = int(child.stdout.readline())
+        try:
+            grandchild = int(child.stdout.readline())
+        except ValueError:
+            return True
         with contextlib.suppress(psutil.Error):
             return "a-marker-word" not in psutil.Process(grandchild).cmdline()
         return True
