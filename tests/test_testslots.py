@@ -473,9 +473,16 @@ def test_short(case):
     records = [json.loads(line) for line in (tmp_path / "elastic.jsonl").read_text().splitlines()]
     assert len(records) == 80
     duration = max(record["end"] for record in records) - min(record["start"] for record in records)
-    measurement = {"tests": 80, "workers": 2, "duration_seconds": duration}
+    # The same file on the same two workers with no slots at all: what this machine's pytest costs per test, which a slot must not add a polling
+    # tail to. 3 s where the machine is fast (the bound this test always had), the plain time and half again on a slower one (the macOS runner).
+    plain_run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-n", "2", "-p", "no:cacheprovider", str(test_file)], capture_output=True,
+                               text=True, timeout=60, env={**os.environ, "TEST_LOG": str(tmp_path / "plain.jsonl")}, check=False)
+    assert plain_run.returncode == 0, plain_run.stdout + plain_run.stderr
+    plain = [json.loads(line) for line in (tmp_path / "plain.jsonl").read_text().splitlines()]
+    baseline = max(record["end"] for record in plain) - min(record["start"] for record in plain)
+    measurement = {"tests": 80, "workers": 2, "duration_seconds": duration, "plain_seconds": baseline}
     print(json.dumps(measurement))
-    assert duration < 3, duration
+    assert duration < max(3, 1.5 * baseline + 0.5), measurement
     for record in records:
         assert sum(other["start"] <= record["start"] < other["end"] for other in records) <= 2
 

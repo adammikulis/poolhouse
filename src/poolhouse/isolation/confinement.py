@@ -548,7 +548,9 @@ def prepare(plan: Plan) -> Confinement:
         granted = toolchain.runnable(grant.subject for grant in plan.grants if grant.kind == "toolchain")
         proved = run_proof(profile, Services(model.port, bridge.path, granted))
         found = preflight.run(profile, history.committed(session.root))
-        if lacks := " ".join(each for each in (session.note(), found.words()) if each):
+        untraced = ("The proof could not measure whether the box stops a process of yours tracing another: this computer lets one do that with no box "
+                    "too (debugging is enabled), and Poolhouse adds no protection against it.") if "P11" in proved.unchecked else ""
+        if lacks := " ".join(each for each in (session.note(), found.words(), untraced) if each):
             # said at once to the launching session, then in the brief (before the harness reads its files) and in the result
             session.reports.send([Refusal("(preflight)", "preflight")], f"{HEAD} {lacks}")
         for name, text in (rendering.noted(lacks) if rendering.noted else {}).items():   # asked of every box, one that lacks nothing too
@@ -558,7 +560,7 @@ def prepare(plan: Plan) -> Confinement:
         if proved is None:
             _abandon(session, stack, scratch)
     activity.record("isolation.launch", subject=plan.agent, outcome="proved",
-                    meta={"digest": profile.digest, "proof_seconds": proved.seconds, "grants": [grant.fingerprint for grant in plan.grants]})
+                    meta={"digest": profile.digest, "proof_seconds": proved.seconds, "not_checked": list(proved.unchecked), "grants": [grant.fingerprint for grant in plan.grants]})
     timing = {"stage": round(staged - began, 3), "proof": proved.seconds, "prepare": round(time.monotonic() - began, 3)}
     return Confinement(plan, Made(profile, proved, session, stack, scratch, parts.admission, agent_home, context.config, argv, timing, parts.turns,
                                   parts.watch, lacks, found.untested), stage)

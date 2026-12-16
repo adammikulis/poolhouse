@@ -355,10 +355,10 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
         try {
           const connected = await M.api(`/ui/projects/${id}/board/connect`, {method:'POST', body:'{}'});
           if (id !== this.project.value || selection !== this.projectSelection) return;
-          if (!connected.ok) { this.channels.textContent = connected.error || 'Could not connect to this workspace.'; return; }
+          if (!connected.ok) { this.scope({error:true}); this.channels.textContent = connected.error || 'Could not connect to this workspace.'; return; }
           this.chat.box.dispatchEvent(new CustomEvent('conversation-project-connected', {detail:{id}}));
         } catch (error) {
-          if (id === this.project.value && selection === this.projectSelection) this.channels.textContent = error.message;
+          if (id === this.project.value && selection === this.projectSelection) { this.scope({error:true}); this.channels.textContent = error.message; }
           return;
         }
       }

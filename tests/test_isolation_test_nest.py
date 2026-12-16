@@ -6,6 +6,7 @@ are PLUMBING scripts in place of a project's `scripts/test`."""
 from __future__ import annotations
 
 import json
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -77,6 +78,29 @@ def test_a_sandbox_applied_inside_a_fenced_run_works_and_keeps_every_refusal_of_
         "own": "done", "denied by the test": "refused", "outside": "refused", "key": "refused", "far": "refused", "near": "done",
         "near denied by the test": "refused"}, said
     assert not list(outside.iterdir())
+
+
+def test_a_profile_too_long_for_an_argument_is_applied_as_the_short_ones_are(tmp_path):
+    """The program hands the system's `sandbox-exec` a profile longer than an argument takes as a file; macOS reads `/dev/fd/N` of a file
+    with no name by its (gone) name and refuses it (`/dev/fd/profile.xxxx: No such file`), which ended every box proof in a fenced run."""
+    long = ALL + "".join(f'(allow file-read* (literal "/poolhouse-long-profile-{each:05d}"))' for each in range(7000))
+    assert len(long) > 200 << 10
+    mine = tried("open(os.environ['TMPDIR'] + '/mine', 'w').write('x')").replace("try:", "import os\ntry:")
+    said = inside(tmp_path, [("long", long, mine), ("long and a rule", long + '(deny file-write* (subpath "/private/tmp"))', mine)])
+    assert said == {"long": [0, "done"], "long and a rule": [0, "refused"]}, said
+
+
+def test_a_loopback_port_a_profile_refuses_is_refused_though_the_fences_own_network_rule_follows_it(tmp_path):
+    """The fence's rule on the network that refuses what is beyond this machine undoes every earlier refusal of a port (checked on macOS 26.6),
+    so the box proof's refusal of the model server's port ended at P07 in a fenced run: the profile's refusals are written again after it."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        reach = "import socket\n" + tried(f"socket.create_connection(('127.0.0.1', {port}), 2)")
+        said = inside(tmp_path, [("open", ALL, reach), ("refused", ALL + f'(deny network-outbound (remote ip "localhost:{port}"))', reach),
+                                 ("refused by tcp", ALL + f'(deny network-outbound (remote tcp "localhost:{port}"))', reach)])
+    assert said == {"open": [0, "done"], "refused": [0, "refused"], "refused by tcp": [0, "refused"]}, said
 
 
 def test_a_rule_on_one_operation_does_not_outlive_the_fences_refusal_of_its_family(tmp_path, machine):

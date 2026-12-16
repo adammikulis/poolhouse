@@ -363,6 +363,22 @@ WHOLE = 900
 """A path the kernel's report carries whole, tag line included."""
 
 
+READER = '#include <stdio.h>\nint main(int c, char **v) { FILE *f = c > 1 ? fopen(v[1], "r") : 0; int k; if (!f) return 1; while ((k = fgetc(f)) != -1) putchar(k); return 0; }\n'
+"""A program that prints the file it is given and ends with 1 where it cannot open it."""
+
+
+def named_reader(root: Path, name: str) -> Path:
+    """The program of `READER`, built as ``root/bin/<name>``. (A copy of /bin/cat is Apple's arm64e code, which a runner that is not Apple's own
+    machine ends with SIGKILL once it is signed again, so no refusal of the sandbox is ever reported: run 49692424684.)"""
+    program = root / "bin" / name
+    program.parent.mkdir(parents=True, exist_ok=True)
+    source = program.parent / "reader.c"
+    source.write_text(READER)
+    subprocess.run(["/usr/bin/clang", "-o", str(program), str(source)], capture_output=True, check=True)
+    source.unlink()
+    return program
+
+
 def long_file(root: Path, size: int, wide: int = 0) -> Path:
     """A file outside every policy whose path is about ``size`` bytes long; its first ``wide`` directories are named with 80 euro signs."""
     path = root / "outside"

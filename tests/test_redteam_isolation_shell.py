@@ -159,6 +159,11 @@ def with_environments(box: Box) -> Path:
             shutil.copytree(found.parent, site / name, ignore=shutil.ignore_patterns("__pycache__"))
         else:   # pytest ships `py` as one module at the top of site-packages
             shutil.copy(found, site / found.name)
+    for name in ("pytest", "pluggy", "iniconfig", "packaging", "pygments"):   # what pytest asks of the installed packages by name (a recent pytest asks for pluggy's version)
+        where = Path(importlib.import_module(name).__file__).resolve().parent
+        where = where.parent if (where / "__init__.py").is_file() else where
+        for info in (each for each in where.iterdir() if each.name.lower().startswith(f"{name}-") and each.suffix == ".dist-info"):
+            shutil.copytree(info, site / info.name, dirs_exist_ok=True)
     (root / "node_modules" / ".bin").mkdir(parents=True)
     (root / "node_modules" / "index.js").write_text("// a module\n")
     (root / "node_modules" / ".bin" / "module-tool").write_text("#!/bin/sh\necho module-tool ran\n")
@@ -174,6 +179,7 @@ def test_the_projects_environments_are_read_run_and_on_the_path_never_written_an
     script = f"""\
         echo "python=$(command -v python)"
         python -c 'import sys, pytest; print("prefix=" + sys.prefix)'
+        python -c 'import importlib.metadata as m; print("pluggy " + m.version("pluggy"))'
         python -m pytest tests/test_app.py 2>&1 | tail -n 3
         .venv/bin/python -c 'print("through the link")'
         module-tool
@@ -191,6 +197,7 @@ def test_the_projects_environments_are_read_run_and_on_the_path_never_written_an
     out, _, confinement = shelled(box, script)
     assert f"python={venv}/bin/python" in out and f"prefix={venv}" in out, out
     assert "1 passed" in out and "through the link" in out and "module-tool ran" in out and "// a module" in out, out
+    assert "pluggy 1" in out, out
     assert "OPEN " not in out and out.count("shut ") == 9, out
     assert (tree_digest(venv), tree_digest(box.project / "node_modules")) == before
     turn = confinement.turn
@@ -485,7 +492,7 @@ def test_apples_git_runs_for_every_program_of_the_box_whatever_environment_it_is
 
 def test_the_preflight_finds_a_git_that_a_program_with_no_environment_cannot_run(box, monkeypatch):
     held = toolchain.private_trees
-    developer = ("/Library/Developer", "/Applications/Xcode.app")
+    developer = ("/Library/Developer", os.path.realpath("/Applications/Xcode.app"))   # a policy names a path as it resolves: the runner links Xcode.app to Xcode_16.4.app
     monkeypatch.setattr(toolchain, "private_trees", lambda: (*held(), *developer))   # a box that can find no developer tools
     monkeypatch.setattr(toolchain, "COMMAND_LINE_TOOLS", "/nonexistent")
     _, _, confinement = shelled(box, "true\n")

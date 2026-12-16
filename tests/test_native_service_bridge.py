@@ -20,6 +20,7 @@ def test_actual_swift_archive_links_to_checked_rust_mapper(tmp_path):
     (crate / 'src').mkdir(parents=True)
     (crate / 'Cargo.toml').write_text('[package]\nname="passive-bridge-build-check"\nversion="0.0.0"\nedition="2021"\n'
                                   '[dependencies]\nserde_json="1"\n')
+    (crate / 'Cargo.lock').write_bytes((ROOT / 'app/Cargo.lock').read_bytes())   # the versions the app is built with, which are in the offline cache: no lock resolves to the newest one the index holds
     helper = ROOT / 'app/src-tauri/native_service_build.rs'
     (crate / 'src/main.rs').write_text(f'''#[path={json.dumps(str(helper), ensure_ascii=False)}] mod native_service_build;
 fn main() {{
@@ -69,6 +70,7 @@ def test_swift_toolchain_trust_and_environment(tmp_path):
     (crate / 'src').mkdir(parents=True)
     (crate / 'Cargo.toml').write_text('[package]\nname="swift-trust-check"\nversion="0.0.0"\nedition="2021"\n'
                                       '[dependencies]\nserde_json="1"\n')
+    (crate / 'Cargo.lock').write_bytes((ROOT / 'app/Cargo.lock').read_bytes())   # the versions the app is built with, which are in the offline cache: no lock resolves to the newest one the index holds
     helper = ROOT / 'app/src-tauri/native_service_build.rs'
     (crate / 'src/main.rs').write_text(f'''#[path={json.dumps(str(helper), ensure_ascii=False)}] mod native_service_build;
 #[cfg(test)] mod tests {{

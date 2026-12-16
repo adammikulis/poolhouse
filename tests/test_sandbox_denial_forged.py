@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import shlex
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -25,6 +24,7 @@ from tests.sandbox_kit import (
     cut_report,
     forge_cut_report,
     long_file,
+    named_reader,
     policy,
 )
 
@@ -90,18 +90,9 @@ def test_a_report_forged_to_name_a_run_that_forked_makes_it_unreadable_as_any_re
     assert forked.denials_unavailable and forked.denials_detail == CUT_UNTRACED_LOG
 
 
-def named_program(tmp_path: Path, name: str) -> Path:
-    """A copy of ``cat`` called ``name``."""
-    program = tmp_path / "bin" / name
-    program.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy("/bin/cat", program)
-    subprocess.run(["/usr/bin/codesign", "--force", "-s", "-", str(program)], capture_output=True, check=True)
-    return program
-
-
 @pytest.mark.parametrize("name", ["n" * 100, "a(1) deny(2) b"], ids=["name-of-100-characters", "name-holding-a-deny"])
 def test_a_cut_refusal_of_a_program_with_such_a_name_is_still_the_runs(tmp_path, seatbelt_alone, name):
-    program = named_program(tmp_path, name)
+    program = named_reader(tmp_path, name)
     project = tmp_path / "project"
     project.mkdir()
     result = run([str(program), str(long_file(tmp_path, 1000))], policy(read=[project, program.parent], exec_=[str(program)]))
