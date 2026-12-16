@@ -393,11 +393,11 @@ never replicated) decides whose `task` and `grant` entries count besides this de
 (`device` the certificate fingerprint, `trusted` a boolean): any session of the board, the device must be an active member and not this one, and the change is an audit entry (`device.trust`,
 `device.untrust`).
 
-**The task board** is the `task` entries of the board (channel `#tasks`), one kind with an `op` field: `create` (title,
+**The job board** is the `job` entries of the board (channel `#jobs`), one kind with an `op` field: `submit` (title,
 description, acceptance criteria, `deps`, `capabilities`, `limits` of `model`, `max_wall_s` and `max_retries`, a
-`source_key`, `assignees`, `reviewers`), `watch`, `assign`, `claim`, `checkpoint`, `submit`, `review`, `block`, `ready`
+`source_key`, `assignees`, `reviewers`), `watch`, `assign`, `claim`, `checkpoint`, `finish`, `review`, `block`, `ready`
 (a recovery or a resumption), `scope`, `record` and `complete`. `job_list` and `job_get` fold them
-into tasks named `task-N` (the entry id from another device); a task is `queued`, `working`, `review`, `accepted`,
+into tasks named `job-N` (the entry id from another device); a task is `queued`, `working`, `review`, `accepted`,
 `completed`, `rejected` or `blocked`, and each step moves it only from the state that allows it. The node stamps every
 entry with the caller's name and the time, and checks the rest before it writes: a session of this board only, a worker
 needs an `assign` entry that names it and a model lease of this device's table that it still holds (`job_assign`, by the

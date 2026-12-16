@@ -1,7 +1,7 @@
 <script>
 (function(){
  const E=window.fleetModel.el;
- window.taskReviewQuality=function(row,checks){
+ window.jobReviewQuality=function(row,checks){
   const node=E('details',{},E('summary',{},'Review quality — advanced'));
   node.append(E('p',{},'Optional independent evidence can earn fixed quality bonuses. Plain acceptance earns completion credit without a quality rating. Runs remain free.'));
   const tiers=[['validated','Validated result'],['regression','Regression prevented'],['impact','Impact demonstrated']].map(([kind,label])=>{
@@ -18,7 +18,7 @@
   const quality=E('input',{type:'number',min:0,max:100,step:1,value:50,disabled:true,'aria-label':'Quality rating'});
   const reliability=E('input',{type:'number',min:0,max:100,step:1,value:50,disabled:true,'aria-label':'Reliability assessment'});
   const reason=E('input',{type:'text',maxlength:500,disabled:true,'aria-label':'Rating reason'});
-  const ratings=E('div',{hidden:true},E('label',{},'Quality rating (0–100)',quality),E('label',{},'Reliability assessment (0–100)',reliability),E('label',{},'Rating reason',reason),E('p',{},'Task reliability is calculated from accepted and rejected outcomes. Infrastructure blockage is excluded. Reviewer ratings are stored separately.'));
+  const ratings=E('div',{hidden:true},E('label',{},'Quality rating (0–100)',quality),E('label',{},'Reliability assessment (0–100)',reliability),E('label',{},'Rating reason',reason),E('p',{},'Job reliability is calculated from accepted and rejected outcomes. Infrastructure blockage is excluded. Reviewer ratings are stored separately.'));
   rated.onchange=()=>{ratings.hidden=!rated.checked;for(const control of [quality,reliability,reason]){control.disabled=!rated.checked;control.required=rated.checked;}};
   node.append(E('fieldset',{},E('legend',{},E('label',{},rated,' Add independent ratings')),ratings));
   return {node,value(outcome){

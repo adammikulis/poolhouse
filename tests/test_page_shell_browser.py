@@ -27,7 +27,7 @@ def test_operational_pages_share_shell_without_redundant_titles(tmp_path, studio
             gaps = []
             for route, label, heading in [('tools', 'Tools', 'Tools'), ('knowledge', 'Graph', 'Graph inspector'),
                                           ('history', 'Activity', 'Activity'), ('projects', 'Projects', 'Projects'),
-                                          ('tasks', 'Tasks', 'Tasks')]:
+                                          ('jobs', 'Jobs', 'Jobs')]:
                 page.get_by_role('navigation', name='Workspace pages').get_by_role('link', name=label, exact=True).click()
                 shell = page.locator(f'{route}-view .page-shell')
                 expect(shell).to_be_visible()
@@ -106,7 +106,7 @@ def test_operational_action_controls_share_geometry_and_keyboard_focus(tmp_path,
             page.evaluate('theme => fleetModel.setPreferences({...fleetModel.preferences,resolved_theme:theme})', PRESETS[theme])
             for route, selector in [('tools', '#decision .workspace-actions button'),
                                     ('projects', '#project-share'), ('history', '#history-refresh'),
-                                    ('tasks', '.task-refresh'), ('pool', '#pool-device-settings')]:
+                                    ('jobs', '.job-refresh'), ('pool', '#pool-device-settings')]:
                 page.evaluate('route => fleetModel.go(route)', route)
                 control = page.locator(f'{route}-view {selector}').first
                 expect(control).to_be_visible()

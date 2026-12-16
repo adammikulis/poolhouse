@@ -31,28 +31,28 @@ def test_posted_job_review_draft_survives_refresh_and_duplicate_submit(journey_p
     overview = {"as_of": 100, "total": 1, "remaining": 1, "queued": 0, "running": 0, "blocked": 0, "review": 1,
                 "awaiting_integration": 0, "done": 0, "failed": 0, "workers": [], "eta_seconds": None, "eta_reason": ""}
     page.route("**/ui/projects", lambda route: route.fulfill(json={"workspaces": [{"id": project_id, "name": "Demo workspace", "is_self": True}]}))
-    page.route(f"**/ui/projects/{project_id}/tasks", lambda route: route.fulfill(json={"jobs": [task], "overview": overview, "metrics": {}}))
-    page.goto(f"http://127.0.0.1:{served.port}/ui/#tasks")
+    page.route(f"**/ui/projects/{project_id}/jobs", lambda route: route.fulfill(json={"jobs": [task], "overview": overview, "metrics": {}}))
+    page.goto(f"http://127.0.0.1:{served.port}/ui/#jobs")
     page.get_by_role("button", name="Build an evaluator").click()
     page.get_by_text("Independently review this proposal", exact=True).click()
     reason = page.get_by_role("textbox", name="Independent review reason")
     reason.fill("Verified the held-out report.")
     reason.blur()
     task["checkpoints"] = [{"message": "Report submitted"}]
-    page.evaluate("document.querySelector('tasks-view').load()")
+    page.evaluate("document.querySelector('jobs-view').load()")
     expect(reason).to_have_value("Verified the held-out report.")
     page.evaluate("""(taskPath) => {
       const original = window.fleetModel.api;
       window.taskPosts = 0;
       window.fleetModel.api = (path, opts) => path === taskPath && opts?.method === 'POST'
         ? (window.taskPosts++, new Promise(resolve => window.finishTask = resolve)) : original(path, opts);
-    }""", f"/ui/projects/{project_id}/tasks")
+    }""", f"/ui/projects/{project_id}/jobs")
     page.get_by_role("button", name="Record independent review", exact=True).click()
     expect(page.get_by_role("button", name="Record independent review", exact=True)).to_be_disabled()
-    page.evaluate("document.querySelector('tasks-view .task-detail form').dispatchEvent(new Event('submit',{cancelable:true}))")
+    page.evaluate("document.querySelector('jobs-view .job-detail form').dispatchEvent(new Event('submit',{cancelable:true}))")
     assert page.evaluate("window.taskPosts") == 1
     page.evaluate("window.finishTask({ok:false,status:403,error:'Independent reviewer required'})")
-    expect(page.locator("tasks-view .status")).to_contain_text("Independent reviewer required")
+    expect(page.locator("jobs-view .status")).to_contain_text("Independent reviewer required")
     expect(page.get_by_role("button", name="Record independent review", exact=True)).to_be_enabled()
     assert not errors
 

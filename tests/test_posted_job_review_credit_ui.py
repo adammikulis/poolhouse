@@ -27,7 +27,7 @@ def test_person_review_records_credit_after_locked_store_retry_without_losing_re
         return original(session, ident, ledger=ledger)
     monkeypatch.setattr(job_routes.job_outcomes.job_credit, 'verify_on_board', verify)
     def post(body):
-        return server.call('/ui/tasks', method='POST', body=body,
+        return server.call('/ui/jobs', method='POST', body=body,
                            headers={'Origin': f'http://127.0.0.1:{server.port}'})
     try:
         code, result, _ = post({'action': 'review', 'id': board.task['id'], 'decision': accepted()})

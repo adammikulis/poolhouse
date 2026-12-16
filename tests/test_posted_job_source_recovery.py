@@ -47,7 +47,7 @@ def test_source_rebind_preserves_specs_states_and_historical_allocations(stopped
     before = kit.board.get(kit.task['id'])
     result = recovery.rebind(kit.parent, kit.base, kit.worker_id, str(kit.target), 'Retire source anchor')
     after = kit.board.get(kit.task['id'])
-    assert result['verified'] and result['tasks'] == [kit.task['id']]
+    assert result['verified'] and result['jobs'] == [kit.task['id']]
     for key in ('state', 'blocked_reason', 'failures', 'title', 'acceptance', 'assignees', 'checkpoints', 'allocations'):
         assert after[key] == before[key]
     assert after['scope'] == {**before['scope'], 'source_project': str(kit.target)}

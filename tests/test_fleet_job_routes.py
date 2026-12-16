@@ -10,7 +10,7 @@ pytestmark = pytest.mark.redteam
 
 
 def post(server, body, **options):
-    return server.call('/ui/tasks', method='POST', body=body,
+    return server.call('/ui/jobs', method='POST', body=body,
                        headers={'Origin': f'http://127.0.0.1:{server.port}',
                                 **options.pop('headers', {})}, **options)
 
@@ -21,7 +21,7 @@ def test_person_creates_native_graph_task_without_browser_credentials(tasks_ui):
     session = person_session(node)
     assert code == 200 and task['created_by'] == session.name
     assert Jobs(session).get(task['id'])['state'] == 'queued'
-    code, result, _ = server.call('/ui/tasks')
+    code, result, _ = server.call('/ui/jobs')
     assert code == 200 and len(result['jobs']) == 1
     assert session.token not in str(result)
 
@@ -30,9 +30,9 @@ def test_a_task_made_through_the_node_is_in_the_page_and_the_page_task_is_on_the
     server, node = tasks_ui
     lead = node.member('lead')
     made = Jobs(node.session(lead)).submit({'title': 'From the command line', 'acceptance': ['Seen']})
-    code, result, _ = server.call('/ui/tasks')
+    code, result, _ = server.call('/ui/jobs')
     assert code == 200 and [t['id'] for t in result['jobs']] == [made['id']]
-    code, shown, _ = server.call(f"/ui/tasks?id={made['id']}")
+    code, shown, _ = server.call(f"/ui/jobs?id={made['id']}")
     assert code == 200 and shown['title'] == 'From the command line'
     code, page_made, _ = post(server, {'spec': {'title': 'From the page', 'acceptance': ['Seen']}})
     assert page_made['id'] in {t['id'] for t in Jobs(node.session(lead)).list()['jobs']}
@@ -61,5 +61,5 @@ def test_joined_unsigned_and_browser_claims_are_refused(tasks_ui, monkeypatch):
 def test_malformed_requests_and_identity_overrides_do_not_mutate(tasks_ui, body):
     server, node = tasks_ui
     assert post(server, body)[0] == 400
-    assert server.call('/ui/tasks', method='DELETE')[0] == 405
+    assert server.call('/ui/jobs', method='DELETE')[0] == 405
     assert Jobs(person_session(node)).list()['jobs'] == []

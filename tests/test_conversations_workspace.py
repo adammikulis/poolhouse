@@ -22,7 +22,7 @@ pytestmark = pytest.mark.slow
 def team(workspace_node, monkeypatch):
     """The node the page reads; ``team.me`` is the person's session on its board."""
     monkeypatch.setattr(node_launch, 'default_state', lambda: workspace_node.state)
-    entries = [SimpleNamespace(name='board', load=lambda: fleet_routes.route), SimpleNamespace(name='tasks', load=lambda: job_routes.route)]
+    entries = [SimpleNamespace(name='board', load=lambda: fleet_routes.route), SimpleNamespace(name='jobs', load=lambda: job_routes.route)]
     monkeypatch.setattr(extension_routes, 'entry_points', lambda **kw: entries)
     workspace_node.me = person.session(Path.cwd(), workspace_node.client)
     return workspace_node

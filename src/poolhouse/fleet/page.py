@@ -15,9 +15,9 @@ WEB = Path(__file__).parent / "web"
 COMPONENTS_DIR = WEB / "components"
 #: the page, in the order the elements wire themselves up
 COMPONENTS = ("fleet-model", "vocabulary-model", "fleet-nav", "sign-in", "launch-needed", "startup-models", "pool-actions", "first-run", "fleet-benchmark", "pool-view",
-              "output-token-slider", "chat-stream", "chat-markdown", "task-panel", "chat-view", "board-view", "projects-view", "wired-memory", "feature-flags", "models-library", "model-browser", "models-view", "theme-editor", "vocabulary-settings", "settings-view", "fit-model", "fit-view",
+              "output-token-slider", "chat-stream", "chat-markdown", "job-panel", "chat-view", "board-view", "projects-view", "wired-memory", "feature-flags", "models-library", "model-browser", "models-view", "theme-editor", "vocabulary-settings", "settings-view", "fit-model", "fit-view",
               "fit-charts", "rates-view", "telemetry-view",
-              "workspace-jobs", "history-view", "tasks-view", "agent-jobs-view", "schedule-view", "data-import", "data-discover", "data-view", "knowledge-view",
+              "workspace-jobs", "history-view", "jobs-view", "agent-jobs-view", "schedule-view", "data-import", "data-discover", "data-view", "knowledge-view",
               "studio-styles", "studio-model", "studio-persistence", "studio-bindings", "studio-editor", "studio-sweeps", "studio-targets", "studio-setup", "studio-managed", "studio-live", "studio-delivery", "studio-webhook", "studio-producer", "studio-records", "studio-branches", "studio-groups", "studio-runs", "studio-sharing", "studio-nodes", "studio-insertion", "studio-placement", "studio-canvas", "studio-view", "training-view", "tools-view", "benchmarks-view", "gym-scene-controls",
               "gym-drone-camera", "gym-scene", "gym-recordings",
               "gym-world-options", "gym-model-options", "gym-view", "close-sheet")
@@ -32,14 +32,14 @@ MODULES = {"chat-preview": frozenset({"chat-view"}),
            "data-preview": frozenset({"data-discover", "data-view"}),
            "data-studio": frozenset({"data-view"}),
            "studio-n8n": frozenset({"studio-editor", "studio-view"}),
-           "task-publishing": frozenset({"tasks-view"}),
-           "task-review-quality": frozenset({"tasks-view"}),
+           "job-publishing": frozenset({"jobs-view"}),
+           "job-review-quality": frozenset({"jobs-view"}),
            "gym-drone-geometry": frozenset({"gym-scene"}),
            "chat-model-picker": frozenset({"chat-view"}),
            "chat-runtime": frozenset({"chat-view", "settings-view"}),
            "chat-coding": frozenset({"chat-view"}), "workspace-model": frozenset({
-    "task-panel",
-    "workspace-jobs", "history-view", "tasks-view", "agent-jobs-view", "schedule-view", "data-view", "knowledge-view", "studio-styles", "studio-model", "studio-persistence", "studio-bindings", "studio-editor", "studio-sweeps", "studio-targets", "studio-setup", "studio-managed", "studio-live", "studio-delivery", "studio-webhook", "studio-producer", "studio-records", "studio-branches", "studio-groups", "studio-runs", "studio-sharing", "studio-nodes", "studio-insertion", "studio-placement", "studio-canvas", "studio-view", "training-view", "tools-view", "benchmarks-view",
+    "job-panel",
+    "workspace-jobs", "history-view", "jobs-view", "agent-jobs-view", "schedule-view", "data-view", "knowledge-view", "studio-styles", "studio-model", "studio-persistence", "studio-bindings", "studio-editor", "studio-sweeps", "studio-targets", "studio-setup", "studio-managed", "studio-live", "studio-delivery", "studio-webhook", "studio-producer", "studio-records", "studio-branches", "studio-groups", "studio-runs", "studio-sharing", "studio-nodes", "studio-insertion", "studio-placement", "studio-canvas", "studio-view", "training-view", "tools-view", "benchmarks-view",
     "gym-world-options", "gym-recordings", "gym-model-options", "gym-view",
 })}
 #: components from the experimental layer; a build without their files leaves them out

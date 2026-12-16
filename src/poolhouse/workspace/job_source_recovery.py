@@ -86,7 +86,7 @@ def rebind(s: Session, base: Path, worker: str, project: str, reason: str) -> di
             if any((row.get('scope') or {}).get('worker') == runner.identity
                    and (row.get('scope') or {}).get('source_project') == previous['source'] for row in Jobs(s).list()['jobs']):
                 raise Denied('the worker still has task scopes bound to its old source')
-            return {'worker': runner.identity, 'project': str(target), 'tasks': previous['tasks'],
+            return {'worker': runner.identity, 'project': str(target), 'jobs': previous['jobs'],
                     'recovery': previous['id'], 'verified': True}
         resuming = same and previous.get('state') == 'prepared'
         source = previous['source'] if resuming else runner.project
@@ -99,7 +99,7 @@ def rebind(s: Session, base: Path, worker: str, project: str, reason: str) -> di
         else:
             log = {'id': 'source-recovery:' + uuid4().hex, 'worker': runner.identity, 'owner': s.name, 'source': source,
                    'target': str(target), 'primary': str(worktreerules.checkouts(target)[1]), 'reason': reason, 'at': _now(),
-                   'state': 'prepared', 'tasks': [task['id'] for task in found]}
+                   'state': 'prepared', 'jobs': [task['id'] for task in found]}
             write_json(_log(base, runner.name), log)
         tasks = Jobs(s)
         for task in found:
@@ -112,7 +112,7 @@ def rebind(s: Session, base: Path, worker: str, project: str, reason: str) -> di
                               'baseline_commit': task['scope']['baseline_commit'], 'at': _now()})
         la.save(base, replace(runner, project=str(target)))
         write_json(_log(base, runner.name), {**log, 'state': 'committed'})
-    return {'worker': runner.identity, 'project': str(target), 'tasks': log['tasks'], 'recovery': log['id'], 'verified': True}
+    return {'worker': runner.identity, 'project': str(target), 'jobs': log['jobs'], 'recovery': log['id'], 'verified': True}
 
 
 TABLE = [

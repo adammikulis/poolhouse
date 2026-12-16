@@ -55,17 +55,17 @@ def test_tasks_filters_artifacts_and_independent_review_payload(tmp_path, playwr
             page = browser.new_page(viewport={'width': 390, 'height': 844})
             project_id = 'b' * 32
             page.route('**/ui/projects', lambda route: route.fulfill(json={'workspaces': [{'id': project_id, 'name': 'Demo workspace', 'is_self': True}]}))
-            page.route(f'**/ui/projects/{project_id}/tasks', respond)
-            page.goto(f'http://127.0.0.1:{server.port}/ui/#tasks')
-            viewer = page.locator('tasks-view')
-            expect(viewer.locator('.task-remaining-number')).to_have_text('1')
-            expect(viewer.locator('[data-task-count=review] strong')).to_have_text('1')
-            expect(viewer.locator('.task-eta-value')).to_have_text('Unknown')
+            page.route(f'**/ui/projects/{project_id}/jobs', respond)
+            page.goto(f'http://127.0.0.1:{server.port}/ui/#jobs')
+            viewer = page.locator('jobs-view')
+            expect(viewer.locator('.job-remaining-number')).to_have_text('1')
+            expect(viewer.locator('[data-job-count=review] strong')).to_have_text('1')
+            expect(viewer.locator('.job-eta-value')).to_have_text('Unknown')
             viewer.get_by_role('button', name='Native road replay').click()
             expect(viewer.get_by_text('Strands2B', exact=True)).to_be_visible()
-            viewer.get_by_label('Task status').select_option('blocked')
-            expect(viewer.get_by_text('No matching tasks.', exact=True)).to_be_visible()
-            viewer.get_by_label('Task status').select_option('review')
+            viewer.get_by_label('Job status').select_option('blocked')
+            expect(viewer.get_by_text('No matching jobs.', exact=True)).to_be_visible()
+            viewer.get_by_label('Job status').select_option('review')
             viewer.get_by_text('Submitted proposal and artifact hashes', exact=True).click()
             expect(viewer.locator('pre').filter(has_text='replay.json')).to_be_visible()
             assert viewer.locator('img').count() == 0
@@ -78,7 +78,7 @@ def test_tasks_filters_artifacts_and_independent_review_payload(tmp_path, playwr
                              'outcome': 'accepted', 'reason': 'Replay independently verified',
                              'checks': [{'name': 'Replay passes', 'passed': True}]}}]
             task.update(state='blocked', blocked_reason='Approval pending')
-            viewer.get_by_label('Task status').select_option('')
+            viewer.get_by_label('Job status').select_option('')
             viewer.get_by_role('button', name='Refresh', exact=True).click()
             viewer.get_by_label('Continuation reason').fill('Person resolved approval')
             viewer.get_by_role('button', name='Authorize resume').click()
@@ -110,26 +110,26 @@ def test_unavailable_tasks_hide_unknown_lanes_and_recover(tmp_path, playwright, 
             page = browser.new_page()
             page.route('**/ui/projects', lambda route: route.fulfill(json={'workspaces': [
                 {'id': project_id, 'name': 'Test workspace', 'is_self': True}]}))
-            page.route(f'**/ui/projects/{project_id}/tasks', respond)
-            page.goto(f'http://127.0.0.1:{server.port}/ui/#tasks')
-            viewer = page.locator('tasks-view')
+            page.route(f'**/ui/projects/{project_id}/jobs', respond)
+            page.goto(f'http://127.0.0.1:{server.port}/ui/#jobs')
+            viewer = page.locator('jobs-view')
             if not failing:
-                expect(viewer.locator('.task-row').filter(has_text='Previously loaded task')).to_be_visible()
+                expect(viewer.locator('.job-row').filter(has_text='Previously loaded task')).to_be_visible()
                 failing = True
                 viewer.get_by_role('button', name='Refresh', exact=True).click()
-            expect(viewer.locator('.status')).to_contain_text('Task data unavailable:')
-            expect(viewer.locator('.task-layout')).to_be_hidden()
-            expect(viewer.locator('.task-column')).to_have_count(0)
-            expect(viewer.get_by_text('No matching tasks.', exact=True)).to_have_count(0)
-            expect(viewer.locator('.task-remaining-number')).to_have_text('—')
-            expect(viewer.locator('[data-task-count=queued] strong')).to_have_text('—')
+            expect(viewer.locator('.status')).to_contain_text('Job data unavailable:')
+            expect(viewer.locator('.job-layout')).to_be_hidden()
+            expect(viewer.locator('.job-column')).to_have_count(0)
+            expect(viewer.get_by_text('No matching jobs.', exact=True)).to_have_count(0)
+            expect(viewer.locator('.job-remaining-number')).to_have_text('—')
+            expect(viewer.locator('[data-job-count=queued] strong')).to_have_text('—')
             expect(viewer.get_by_role('button', name='Open Projects', exact=True)).to_be_visible()
             page.screenshot(path=str(tmp_path / f'tasks-unavailable-{status}.png'), full_page=True)
             failing = False
             viewer.get_by_role('button', name='Refresh', exact=True).click()
-            expect(viewer.locator('.task-row').filter(has_text='Previously loaded task')).to_be_visible()
-            expect(viewer.locator('.task-remaining-number')).to_have_text('1')
-            expect(viewer.get_by_label('Search tasks')).to_be_enabled()
+            expect(viewer.locator('.job-row').filter(has_text='Previously loaded task')).to_be_visible()
+            expect(viewer.locator('.job-remaining-number')).to_have_text('1')
+            expect(viewer.get_by_label('Search jobs')).to_be_enabled()
     finally:
         server.close()
 
@@ -145,19 +145,19 @@ def test_failed_previous_project_does_not_replace_current_project_status(tmp_pat
             page.route('**/ui/projects', lambda route: route.fulfill(json={'workspaces': [
                 {'id': key, 'name': name, 'is_self': True}
                 for key, name in [(first, 'Previous project'), (second, 'Current project')]]}))
-            page.route(f'**/ui/projects/{first}/tasks', lambda route: pending.append(route))
-            page.route(f'**/ui/projects/{second}/tasks', lambda route: route.fulfill(json={
+            page.route(f'**/ui/projects/{first}/jobs', lambda route: pending.append(route))
+            page.route(f'**/ui/projects/{second}/jobs', lambda route: route.fulfill(json={
                 'jobs': [], 'overview': overview([], 100)}))
-            page.goto(f'http://127.0.0.1:{server.port}/ui/#tasks')
-            viewer = page.locator('tasks-view')
-            expect(viewer.locator('.status')).to_have_text('Updating task overview…')
-            page.wait_for_function("() => document.querySelector('tasks-view').loading")
-            viewer.get_by_label('Task project workspace').select_option(second)
+            page.goto(f'http://127.0.0.1:{server.port}/ui/#jobs')
+            viewer = page.locator('jobs-view')
+            expect(viewer.locator('.status')).to_have_text('Updating job overview…')
+            page.wait_for_function("() => document.querySelector('jobs-view').loading")
+            viewer.get_by_label('Job project workspace').select_option(second)
             page.wait_for_timeout(50)
             assert len(pending) == 1
             page.evaluate("""() => {
                 window.taskStatusHistory = [];
-                const note = document.querySelector('tasks-view .status');
+                const note = document.querySelector('jobs-view .status');
                 new MutationObserver(records => {
                     for (const record of records) for (const node of record.addedNodes)
                         window.taskStatusHistory.push(node.textContent);
@@ -167,9 +167,9 @@ def test_failed_previous_project_does_not_replace_current_project_status(tmp_pat
             pending[0].fulfill(status=403, json={'error': 'Previous project denied'})
             expect(viewer.locator('.status')).to_contain_text('Updated ')
             expect(viewer.locator('.status')).not_to_contain_text('Previous project denied')
-            expect(viewer.locator('.task-remaining-number')).to_have_text('0')
-            expect(viewer.locator('.task-layout')).to_be_visible()
-            assert all('Task data unavailable:' not in text for text in page.evaluate('taskStatusHistory'))
+            expect(viewer.locator('.job-remaining-number')).to_have_text('0')
+            expect(viewer.locator('.job-layout')).to_be_visible()
+            assert all('Job data unavailable:' not in text for text in page.evaluate('taskStatusHistory'))
     finally:
         server.close()
 
@@ -189,7 +189,7 @@ def node_tasks(tmp_path, monkeypatch, workspace_node):
 
     monkeypatch.setattr(node_launch, 'default_state', lambda: workspace_node.state)
     monkeypatch.delenv('POOLHOUSE_BOARD')
-    entries = [SimpleNamespace(name='tasks', load=lambda: job_routes.route),
+    entries = [SimpleNamespace(name='jobs', load=lambda: job_routes.route),
                SimpleNamespace(name='board', load=lambda: fleet_routes.route)]
     monkeypatch.setattr(extension_routes, 'entry_points', lambda **kw: entries)
     checkout = tmp_path / 'experiment'
@@ -221,26 +221,26 @@ def test_tasks_page_reads_and_writes_the_selected_projects_board_through_the_per
         page.context.add_cookies([{'name': 'poolhouse_ui', 'value': session.sid,
                                   'url': f'http://127.0.0.1:{server.port}/ui', 'httpOnly': True}])
         page.on('request', lambda request: joins.append(request.url) if request.method == 'POST' and request.url.endswith('/board/connect') else None)
-        page.goto(f'http://127.0.0.1:{server.port}/ui/#tasks')
-        viewer = page.locator('tasks-view')
-        expect(viewer.get_by_label('Task project workspace')).to_have_value(project)
-        expect(viewer.locator('.task-layout')).to_be_visible()
-        expect(viewer.locator('.task-remaining-number')).to_have_text('0')
+        page.goto(f'http://127.0.0.1:{server.port}/ui/#jobs')
+        viewer = page.locator('jobs-view')
+        expect(viewer.get_by_label('Job project workspace')).to_have_value(project)
+        expect(viewer.locator('.job-layout')).to_be_visible()
+        expect(viewer.locator('.job-remaining-number')).to_have_text('0')
         expect(viewer.get_by_role('button', name='Join workspace as person', exact=True)).to_have_count(0)
         assert not joins
         persons = person.session(checkout, node.client)
         assert Jobs(persons).list()['jobs'] == []
-        viewer.locator('.task-composer summary').click()
-        viewer.locator('form.task-create input[name=title]').fill('Replay the road')
-        viewer.locator('form.task-create textarea[name=acceptance]').fill('Replay passes')
-        viewer.get_by_role('button', name='Create task', exact=True).click()
-        expect(viewer.locator('.task-row').filter(has_text='Replay the road')).to_be_visible()
+        viewer.locator('.job-composer summary').click()
+        viewer.locator('form.job-create input[name=title]').fill('Replay the road')
+        viewer.locator('form.job-create textarea[name=acceptance]').fill('Replay passes')
+        viewer.get_by_role('button', name='Create job', exact=True).click()
+        expect(viewer.locator('.job-row').filter(has_text='Replay the road')).to_be_visible()
         made = Jobs(persons).list()['jobs']
         assert [(row['title'], row['created_by']) for row in made] == [('Replay the road', persons.name)]
         Jobs(member_on(node, checkout, 'helper')).submit({'title': 'Made through the node', 'acceptance': ['Seen']})
         viewer.get_by_role('button', name='Refresh', exact=True).click()
-        expect(viewer.locator('.task-row').filter(has_text='Made through the node')).to_be_visible()
-        expect(viewer.locator('.task-remaining-number')).to_have_text('2')
+        expect(viewer.locator('.job-row').filter(has_text='Made through the node')).to_be_visible()
+        expect(viewer.locator('.job-remaining-number')).to_have_text('2')
         joined = page.evaluate("path => fleetModel.api(path, {method: 'POST', body: '{}'})",
                                f'/ui/projects/{project}/board/connect')
         assert joined['connected'] is True and joined['name'] == persons.name
@@ -263,24 +263,24 @@ def test_posted_job_join_completion_does_not_reload_another_selected_project(tmp
             page.route('**/ui/projects', lambda route: route.fulfill(json={'workspaces': [
                 {'id': key, 'name': name, 'is_self': True}
                 for key, name in [(first, 'Join this project'), (second, 'Other project')]]}))
-            page.route(f'**/ui/projects/{first}/tasks', lambda route: route.fulfill(status=503, json={
+            page.route(f'**/ui/projects/{first}/jobs', lambda route: route.fulfill(status=503, json={
                 'error': 'Join this workspace as person to use conversations and tasks.', 'person_setup_required': True}))
             page.route(f'**/ui/projects/{first}/board/connect', lambda route: pending.append(route))
-            page.route(f'**/ui/projects/{second}/tasks', current)
-            page.goto(f'http://127.0.0.1:{server.port}/ui/#tasks')
-            viewer = page.locator('tasks-view')
+            page.route(f'**/ui/projects/{second}/jobs', current)
+            page.goto(f'http://127.0.0.1:{server.port}/ui/#jobs')
+            viewer = page.locator('jobs-view')
             join = viewer.get_by_role('button', name='Join workspace as person', exact=True)
             expect(join).to_be_visible()
-            page.evaluate("window.taskJoinButton = [...document.querySelectorAll('tasks-view button')].find(node=>node.textContent==='Join workspace as person')")
+            page.evaluate("window.taskJoinButton = [...document.querySelectorAll('jobs-view button')].find(node=>node.textContent==='Join workspace as person')")
             join.click()
             expect(join).to_be_disabled()
-            viewer.get_by_label('Task project workspace').select_option(second)
+            viewer.get_by_label('Job project workspace').select_option(second)
             expect(viewer.locator('.status')).to_contain_text('Updated ')
             assert len(pending) == len(current_reads) == 1
             pending[0].fulfill(json={'me': 'person', 'project_id': first})
             page.wait_for_function('() => window.taskJoinButton.disabled === false')
             assert len(current_reads) == 1
-            expect(viewer.get_by_label('Task project workspace')).to_have_value(second)
+            expect(viewer.get_by_label('Job project workspace')).to_have_value(second)
             expect(viewer.locator('.status')).to_contain_text('Updated ')
     finally:
         server.close()

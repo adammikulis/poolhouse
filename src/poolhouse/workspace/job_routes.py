@@ -37,7 +37,7 @@ def _post(session, body, project):
     raise ValueError('tasks accept create, independent review, resume or recovery requests')
 
 
-def route(request, *, prefix="/ui/tasks", project=None, app=None) -> bool:
+def route(request, *, prefix="/ui/jobs", project=None, app=None) -> bool:
     """Answer one request of the Jobs page for the board of the app's folder ``app`` (`fleet.projects.AppFolder`; the
     working directory's project when none); it registers no project (`person.app_project`)."""
     if request.path != prefix:

@@ -12,7 +12,7 @@ def publishing_routes(page, respond):
     project_id = 'b' * 32
     page.route('**/ui/projects', lambda route: route.fulfill(json={'workspaces': [
         {'id': project_id, 'name': 'Demo workspace', 'is_self': True}]}))
-    page.route(f'**/ui/projects/{project_id}/tasks', respond)
+    page.route(f'**/ui/projects/{project_id}/jobs', respond)
 
 
 def refresh_publishing(viewer, proof, publishing, project_view, attempt):
@@ -57,15 +57,15 @@ def test_mobile_publishing_details_escape_evidence_and_survive_refresh(tmp_path,
         with playwright.chromium.launch(headless=True) as browser:
             page = browser.new_page(viewport={'width': 390, 'height': 844})
             publishing_routes(page, respond)
-            page.goto(f'http://127.0.0.1:{server.port}/ui/#tasks')
-            viewer = page.locator('tasks-view')
+            page.goto(f'http://127.0.0.1:{server.port}/ui/#jobs')
+            viewer = page.locator('jobs-view')
             viewer.get_by_role('button', name='Reviewed replay').click()
-            project_view = viewer.locator('.task-project')
+            project_view = viewer.locator('.job-project')
             expect(project_view.locator('summary')).to_have_text('reviewed-task')
             expect(project_view.locator('code')).not_to_be_visible()
-            publishing = viewer.locator('.task-publishing')
+            publishing = viewer.locator('.job-publishing')
             expect(publishing.locator('.publishing-reason').first).not_to_be_visible()
-            page.screenshot(path=str(tmp_path / 'task-publishing-collapsed-mobile.png'), full_page=True)
+            page.screenshot(path=str(tmp_path / 'job-publishing-collapsed-mobile.png'), full_page=True)
             publishing.locator(':scope > summary').focus()
             page.keyboard.press('Enter')
             expect(publishing.get_by_text('other-device', exact=True).first).to_be_visible()
@@ -85,6 +85,6 @@ def test_mobile_publishing_details_escape_evidence_and_survive_refresh(tmp_path,
             assert viewer.locator('img').count() == 0 and publishing.get_by_role('button').count() == 0
             assert posts == []
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            page.screenshot(path=str(tmp_path / 'task-publishing-mobile.png'), full_page=True)
+            page.screenshot(path=str(tmp_path / 'job-publishing-mobile.png'), full_page=True)
     finally:
         server.close()
