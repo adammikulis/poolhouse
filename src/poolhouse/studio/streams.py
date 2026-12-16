@@ -194,11 +194,9 @@ class Streams:
                 return sub
             if not event.get('run_id'):
                 key = 'stream:' + sub['id'] + ':' + event['id']
-                identity = 'studio.submission:' + digest({'principal': event['principal'], 'key': key})
-                with self.store.lock:
-                    prior = self.store.graph.get_doc(identity)
-                if prior:
-                    run = self.store.get('run', prior['run'], sub['scope'])
+                made = self.store.store.run_id(event['principal'], key)
+                if self.store.store.find('run', made) is not None:
+                    run = self.store.get('run', made, sub['scope'])
                     if run.get('event') != event['envelope'] or run['principal'] != event['principal']:
                         raise PermissionError('The admitted run requires reconciliation.')
                     event['run_id'] = run['id']

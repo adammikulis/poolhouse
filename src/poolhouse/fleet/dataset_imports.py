@@ -108,20 +108,30 @@ class DatasetImports:
         graph = {'nodes': [{'id': NODE, 'type': KIND, 'parameters': {'request_id': ident}}], 'edges': []}
         workflow = {'id': ident[:32], 'revision': 1, 'title': body['name'], 'graph': graph}
         # The scheduler uses this same engine lock: the wake cannot expose a half-bound request.
-        with self.engine.lock, self._barrier(principal, row), self.store.graph.transaction():
-            try:
-                prior = self._request(principal, ident)
-            except KeyError:
-                prior = None
-            if prior is not None:
-                if prior['body_digest'] != row['body_digest']:
-                    raise Conflict('This dataset import identity already names a different selection.')
-                return self.store.get('run', prior['run_id'], principal['scope'])
-            self.store.put('dataset-import', row)
-            run = self.engine.submit(principal, workflow, [NODE], 'dataset-preview:' + ident)
-            row['run_id'] = run['id']
-            self.store.put('dataset-import', row)
-            self.store.graph.put_doc('studio.dataset-run:' + run['id'], {'scope': principal['scope'], 'request_id': ident})
+        # A run is kept in the job store, outside the transaction: one this request made and a stop left without its request is taken
+        # back at once, and one this attempt makes and does not commit is taken back as it ends.
+        made, kept = self.store.run_id(principal, 'dataset-preview:' + ident), True
+        try:
+            with self.engine.lock, self._barrier(principal, row), self.store.graph.transaction():
+                try:
+                    prior = self._request(principal, ident)
+                except KeyError:
+                    prior = None
+                if prior is not None:
+                    if prior['body_digest'] != row['body_digest']:
+                        raise Conflict('This dataset import identity already names a different selection.')
+                    return self.store.get('run', prior['run_id'], principal['scope'])
+                kept = False
+                self.store.discard_run(made)
+                self.store.put('dataset-import', row)
+                run = self.engine.submit(principal, workflow, [NODE], 'dataset-preview:' + ident)
+                row['run_id'] = run['id']
+                self.store.put('dataset-import', row)
+                self.store.graph.put_doc('studio.dataset-run:' + run['id'], {'scope': principal['scope'], 'request_id': ident})
+            kept = True
+        finally:
+            if not kept:
+                self.store.discard_run(made)
         return run
 
     def _from_run(self, principal, ident):

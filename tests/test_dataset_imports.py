@@ -201,6 +201,27 @@ def test_submission_and_binding_failure_roll_back_run_and_request(served, monkey
     assert not (app.runner.files_root / 'datasets' / 'huggingface').exists()
 
 
+def test_a_retry_after_a_stop_that_left_the_run_without_its_request_makes_one_whole_run(served, monkeypatch):
+    app, body, _, _, _ = served
+    assert app.call(ROOT + 'preview?repo=example/data&config=default&split=train', cookie=app.cookie)[0] == 200
+    service = app.ui.studio_datasets
+    original, scopes = service.engine.submit, []
+    def stop_after_submit(*args):
+        original(*args)
+        scopes.append(args[0]['scope'])
+        raise ValueError('the process stopped here')
+    with monkeypatch.context() as stop:
+        stop.setattr(service.engine, 'submit', stop_after_submit)
+        stop.setattr(service.store, 'discard_run', lambda ident: None)  # the stop came before the run was taken back
+        assert app.call(ROOT + 'preview-imports', method='POST', cookie=app.cookie, body=body)[0] == 400
+    orphans = service.store.records('run', scopes[0])
+    assert len(orphans) == 1 and service.store.records('dataset-import', scopes[0]) == []
+    run = submit(app, body)
+    assert completed(app, run['id'])['run']['state'] == 'done'
+    [only] = service.store.records('run', scopes[0])
+    assert only['id'] == run['id'] and only['state'] == 'done'
+
+
 def test_scheduler_cannot_observe_unbound_request_after_wake(served, monkeypatch):
     app, body, _, _, _ = served
     assert app.call(ROOT + 'preview?repo=example/data&config=default&split=train', cookie=app.cookie)[0] == 200
