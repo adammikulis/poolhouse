@@ -21,7 +21,7 @@ import psutil
 import pytest
 
 from poolhouse.activity import reuse
-from poolhouse.isolation import test_fence, test_nest, test_run
+from poolhouse.isolation import test_fence, test_nest, test_run, toolchain
 from poolhouse.sandbox import seatbelt as seatbelt_backend
 from poolhouse.sandbox.confinement import NAME_FILTER
 from tests.isolation_world import git
@@ -422,6 +422,18 @@ def test_the_environment_of_a_run_is_named_one_by_one(tmp_path, monkeypatch):
                          "POOLHOUSE_TEST_TMP_TAG", "CFFIXED_USER_HOME", "MAC_CHROMIUM_TMPDIR", "GIT_CONFIG_NOSYSTEM",
                          test_run.MARKER}, sorted(made)
     assert made["HOME"] == str(fence.home) and made["POOLHOUSE_HOME"] == str(fence.state) and "SSH_AUTH_SOCK" not in made
+
+
+def test_a_runs_developer_tools_are_the_command_line_tools_unless_the_launcher_names_others(tmp_path, monkeypatch):
+    """Apple's shims (`cc`, `ld`, `xcrun`) take two to three seconds a call where the selector cannot write its cache, as in a run; asked for the
+    command line tools' folder they take a hundredth of that."""
+    if not (Path(toolchain.COMMAND_LINE_TOOLS) / "usr/bin/clang").is_file():
+        pytest.skip("this machine has no Apple command line tools: the shims run the tools the selector names")
+    fence = test_fence.Fence(tmp_path / "run")
+    monkeypatch.delenv("DEVELOPER_DIR", raising=False)
+    assert test_fence.environment(fence, tmp_path / "copy", "m")["DEVELOPER_DIR"] == toolchain.COMMAND_LINE_TOOLS
+    monkeypatch.setenv("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+    assert test_fence.environment(fence, tmp_path / "copy", "m")["DEVELOPER_DIR"] == "/Applications/Xcode.app/Contents/Developer"
 
 
 def test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted(tmp_path):
