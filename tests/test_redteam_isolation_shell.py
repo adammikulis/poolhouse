@@ -485,7 +485,7 @@ def test_apples_git_runs_for_every_program_of_the_box_whatever_environment_it_is
 
 def test_the_preflight_finds_a_git_that_a_program_with_no_environment_cannot_run(box, monkeypatch):
     held = toolchain.private_trees
-    developer = ("/Library/Developer", "/Applications/Xcode.app")
+    developer = ("/Library/Developer", os.path.realpath("/Applications/Xcode.app"))   # a policy names a path as it resolves: the runner links Xcode.app to Xcode_16.4.app
     monkeypatch.setattr(toolchain, "private_trees", lambda: (*held(), *developer))   # a box that can find no developer tools
     monkeypatch.setattr(toolchain, "COMMAND_LINE_TOOLS", "/nonexistent")
     _, _, confinement = shelled(box, "true\n")
