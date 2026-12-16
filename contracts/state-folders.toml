@@ -46,7 +46,7 @@ via = ["state"]
 [[folder]]
 name = "cards"
 concept = "the board's cards ledger: the work items and their states (retired: the backlog ledger replaces it)"
-via = ["state"]
+via = []
 retired = true
 
 [[folder]]
