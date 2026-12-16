@@ -67,7 +67,7 @@ class Teller:
         kind = event.get("kind")
         named = f"attempt {event.get('attempt')} of the {event.get('phase')} pass" + (f" {event['round']}" if event.get("round") else "")
         if kind == "attempt_end":
-            broke, why = str(event.get("interrupted") or ""), str(event.get("why") or "")
+            broke, why = str(event.get("broke") or ""), str(event.get("why") or "")
             self._broke = broke
             # an error that ends the run is the runner's last message; one the run goes on after is told here
             if broke or (why and event.get("phase") == "review"):

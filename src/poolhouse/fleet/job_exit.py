@@ -12,7 +12,7 @@ MAX_BYTES = 256
 # Runs as the job's process: starts the real command, hands it every stop signal and writes
 # its exit status beside the log before leaving. The daemon cannot wait on a child it no longer
 # owns after a restart, so without this record a job that finishes meanwhile has no outcome.
-# A torn write reads back as no record, which recovery reports as interrupted.
+# A torn write reads back as no record, which recovery reports as broken off.
 SCRIPT = '''
 import json, os, signal, subprocess, sys
 path, argv = sys.argv[1], sys.argv[2:]

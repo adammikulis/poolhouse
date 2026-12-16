@@ -134,7 +134,7 @@ def test_parallel_bypass_cannot_be_used_as_setup_compute_admission(tmp_path, nat
 
     try:
         result = complete(jobs, jobs.prepare(command(), operation, current=lambda: True))
-        assert result['state'] == 'interrupted' and 'probes' not in result
+        assert result['state'] == 'failed' and 'probes' not in result
         assert native_probe.info.log_path.read_text().splitlines().count('POST') == 0
     finally:
         control.set()
@@ -239,7 +239,7 @@ def test_change_after_chat_stops_future_probe_requests(tmp_path, native_probe, m
         row = jobs.prepare(command(), lambda progress: setup_probe.observe(native_probe.target, progress, control),
                            current=lambda: active[0])
         result = complete(jobs, row)
-        assert result['state'] == 'interrupted' and set(result['probes']) == {'chat'}
+        assert result['state'] == 'failed' and set(result['probes']) == {'chat'}
         assert result['probes']['chat']['status'] == 'accepted'
         assert native_probe.info.log_path.read_text().splitlines().count('POST') == 1
         assert gate.snapshot().get('gpu', []) == []

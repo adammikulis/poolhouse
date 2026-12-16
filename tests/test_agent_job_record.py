@@ -119,7 +119,7 @@ def test_what_a_box_says_is_kept_without_control_characters_or_credentials_and_c
     body = "".join(f"line {number}\n" for number in range(5000))
     recorder.add("result", tool="shell", command="echo " + "x " * 4500, output=body)
     recorder.add("text", text="before " + "q" * 5000 + " after")
-    store.set_status(name, "loading", "interrupted: it said plumbing-session-token-abcdefgh")
+    store.set_status(name, "loading", "broke: it said plumbing-session-token-abcdefgh")
     recorder.add("result", tool="shell", output="MIIEkeybodyAAAA\n-----END PRIVATE KEY-----\nafter")
     held = written(name)
     for secret in ("plumbing-session-token", "plumbing-environment-value", github, "quoted-credential-value", "abcdefghijklmnopqrstuvwxyz0123456789",
@@ -221,14 +221,14 @@ def test_the_status_says_what_the_run_is_doing_now_and_for_how_long_and_how_the_
     asking.append(True)
     going.beat(False)
     assert store.status(name)["now"]["doing"] == "lead"
-    store.set_status(name, "loading", "interrupted: PLUMBING; attempt 1 of 3 to continue")
+    store.set_status(name, "loading", "broke: PLUMBING; attempt 1 of 3 to continue")
     assert "waiting for the model for" in agent_job_record.view(name)["doing"]
     [usage] = of_kind(name, "usage")
     assert (usage["input_tokens"], usage["cache_read_tokens"], usage["output_tokens"], usage["reuse_percent"]) == (100, 300, 42, 75), usage
     assert store.status(name)["spent"]["output_tokens"] == 42
     [result] = of_kind(name, "result")
     assert (result["command"], result["exit"], result["seconds"]) == ("scripts/test all tests/test_x.py", 1, 3.0)
-    assert "interrupted: PLUMBING" in of_kind(name, "state")[-1]["detail"]
+    assert "broke: PLUMBING" in of_kind(name, "state")[-1]["detail"]
 
 
 def test_a_step_reports_the_speed_of_the_time_the_model_server_had_it(monkeypatch):

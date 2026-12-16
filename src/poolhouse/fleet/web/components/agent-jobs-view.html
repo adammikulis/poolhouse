@@ -95,7 +95,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
   test:e=>[e.ok?'good':'bad',`Tests ${e.ok?'passed':'failed'}: ${counts(e)}${e.setup?' · looks like setup':''}`,e.command,e.setup,true],
   usage:e=>['quiet',`Step ${e.turn} ended (${e.reason}): ${e.input_tokens} read, ${e.cache_read_tokens} from cache, ${e.output_tokens} written, ${e.model_seconds}s on the model${e.tokens_per_second!=null?`, ${e.tokens_per_second} tokens/s`:''}${e.reuse_percent!=null?`, ${e.reuse_percent}% of the prompt reused`:''}`],
   error:e=>['bad','Error','',e.why,true],
-  attempt_end:e=>{const why=e.interrupted||e.why;return [why?'bad':'good',`Ended: ${named(e)} after ${span(e.seconds)}, ${e.turns} turn(s)${e.interrupted?' · interrupted':why?' · error':''}`,'',why,true];},
+  attempt_end:e=>{const why=e.broke||e.why;return [why?'bad':'good',`Ended: ${named(e)} after ${span(e.seconds)}, ${e.turns} turn(s)${e.broke?' · broke':why?' · error':''}`,'',why,true];},
   notice:e=>['warn',`${e.delivered?'Told the lead':'Could not tell the lead'}: ${e.about}`,'',e.why,false],
   end:e=>[e.state==='done'?'good':BAD.includes(e.state)?'bad':'warn',`Run ended ${e.state} after ${span(e.seconds)}`,'',e.detail,true],
  };

@@ -268,7 +268,7 @@ name = "JobState"
 kind = "union"
 visibility = "public"
 tag = "kind"
-variants = [{tag = "queued", type = "Empty"}, {tag = "preparing", type = "Empty"}, {tag = "launching", type = "Empty"}, {tag = "running", type = "Empty"}, {tag = "cancelling", type = "Empty"}, {tag = "interrupted", type = "Empty"}, {tag = "recovery_required", type = "Empty"}, {tag = "done", type = "Empty"}, {tag = "failed", type = "Empty"}, {tag = "cancelled", type = "Empty"}]
+variants = [{tag = "queued", type = "Empty"}, {tag = "preparing", type = "Empty"}, {tag = "launching", type = "Empty"}, {tag = "running", type = "Empty"}, {tag = "stopping", type = "Empty"}, {tag = "recovery_required", type = "Empty"}, {tag = "done", type = "Empty"}, {tag = "failed", type = "Empty"}, {tag = "stopped", type = "Empty"}]
 
 [[type]]
 name = "JobSnapshot"

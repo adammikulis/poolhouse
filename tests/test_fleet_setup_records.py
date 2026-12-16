@@ -56,19 +56,19 @@ def test_an_installation_that_failed_and_one_that_was_cancelled_are_runs_that_en
 
     stopped = jobs.start('server', {'x': 1}, None)
     assert jobs.get(stopped['id'])['state'] == 'waiting'
-    jobs._update(stopped, state='cancelled')
+    jobs._update(stopped, state='stopped')
     assert stored(tmp_path, stopped['id'])[1][0].outcome == 'stopped'
-    assert jobs.get(stopped['id'])['state'] == 'cancelled'
+    assert jobs.get(stopped['id'])['state'] == 'stopped'
 
 
-def test_an_abandoned_setup_is_a_failed_run_with_an_interruption_and_reads_back_interrupted(tmp_path, monkeypatch):
+def test_an_abandoned_setup_is_a_failed_run_with_an_interruption_and_reads_back_as_broken_off(tmp_path, monkeypatch):
     jobs = setup_queue.Jobs(tmp_path)
     row = jobs.prepare(request(), lambda progress: {}, current=lambda: True)
     finished(jobs, row['id'])
     jobs._save({**jobs.get(row['id']), 'state': 'installing', 'stage': 'probe', 'pid': 987654, 'born': 0})
     monkeypatch.setattr(setup_queue, 'pid_exists', lambda pid: False)
     reopened = setup_queue.Jobs(tmp_path)
-    assert reopened.get(row['id'])['state'] == 'interrupted'
+    assert reopened.get(row['id'])['state'] == 'failed' and reopened.get(row['id'])['broke'] is True
     run = stored(tmp_path, row['id'])[1][0]
     assert run.outcome == 'failed' and run.reason.startswith('interruption: ')
     assert all(step.outcome == 'failed' for step in run.steps if step.name == 'probe')
@@ -111,4 +111,4 @@ def test_a_process_killed_between_the_two_writes_of_an_ending_loses_neither_its_
     assert killed.returncode == 9
     [row] = setup_queue.Jobs(tmp_path).all()
     assert row['result'] == {'changed': {'core': {'ok': True}}}, 'the result was written before the run ended'
-    assert row['state'] == 'failed' and 'interrupted' in row['error'], 'a setup whose process is gone and whose run never ended is reported for retry'
+    assert row['state'] == 'failed' and 'broke off' in row['error'], 'a setup whose process is gone and whose run never ended is reported for retry'

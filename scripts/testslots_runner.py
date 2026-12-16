@@ -147,7 +147,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                 confined.bootstrap.launched(process)
             deadline = time.monotonic() + testslots.wait_limit(environment)
             while not admission.ready.wait(.01):
-                testkind.check_cancelled()
+                testkind.check_stopped()
                 if process.poll() is not None:
                     return ended(process)
                 if time.monotonic() > deadline:
@@ -156,8 +156,8 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
         admission.admitted.set()
         while process.poll() is None:
             testkind.CANCEL_REQUESTED.wait(.02)
-            testkind.check_cancelled()
-        testkind.check_cancelled()
+            testkind.check_stopped()
+        testkind.check_stopped()
         return ended(process)
     finally:
         if process is not None:

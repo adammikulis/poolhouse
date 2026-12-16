@@ -128,9 +128,9 @@ class Jobs:
         with self._mutex, self._locked():
             for row in self._records.all():
                 if row["state"] in ACTIVE and (not pid_exists(row["pid"]) or started_at(row["pid"]) != row["born"]):
-                    row.update(state="interrupted" if row["kind"] == PREPARATION else "failed",
-                               error="Preparation interrupted; check its current state before continuing." if row["kind"] == PREPARATION else "Installation interrupted; retry to continue.",
-                               note="Preparation interrupted" if row["kind"] == PREPARATION else "Installation interrupted")
+                    row.update(state="failed", broke=row["kind"] == PREPARATION,
+                               error="Preparation broke off; check its current state before continuing." if row["kind"] == PREPARATION else "Installation broke off; retry to continue.",
+                               note="Preparation broke off" if row["kind"] == PREPARATION else "Installation broke off")
                     self._save(row)
 
     def _save(self, row):
@@ -242,7 +242,7 @@ class Jobs:
                     if not started:
                         self._pending.remove(entry)
                         self._worker = None
-                        self._update(row, state="interrupted" if row["kind"] == PREPARATION else "failed",
+                        self._update(row, state="failed", broke=row["kind"] == PREPARATION,
                                      error="The setup worker could not start.", note="Setup stopped")
 
     def _update(self, row, **changes):
@@ -330,7 +330,7 @@ class Jobs:
                 if not isinstance(failure, Exception):
                     raise failure
                 if row["kind"] == PREPARATION:
-                    self._update(row, state="cancelled" if self.get(row["id"])["cancel_requested"] else "interrupted",
+                    self._update(row, state="stopped" if self.get(row["id"])["cancel_requested"] else "failed", broke=True,
                                  error="Preparation stopped; check its current state before continuing.", note="Preparation stopped")
                     continue
                 logging.getLogger(__name__).error("Setup installation failed", exc_info=(type(failure), failure, failure.__traceback__))

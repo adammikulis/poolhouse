@@ -111,7 +111,7 @@ class Recorder:
         used = ran.answer.spent
         self.add("attempt_end", phase=ask.phase, round=ask.round, attempt=ask.attempt, seconds=round(seconds, 2), turns=used.turns,
                  input_tokens=used.input_tokens, output_tokens=used.output_tokens, cache_read_tokens=used.cache_read_tokens,
-                 why=ran.answer.why if ran.answer.is_error else "", interrupted=ran.broke)
+                 why=ran.answer.why if ran.answer.is_error else "", broke=ran.broke)
 
 
 class Pass:

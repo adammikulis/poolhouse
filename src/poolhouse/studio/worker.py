@@ -336,11 +336,11 @@ def execute(node: dict, inputs: dict, out: Path) -> dict[str, Any]:
 
 def _resident_record(request: dict) -> dict:
     if request.get('execution') != {'kind': 'resident_decision'} or studio_launch.FD_ENV not in os.environ:
-        raise studio_launch.LaunchInterrupted('Studio resident launch proof is required')
+        raise studio_launch.LaunchBroken('Studio resident launch proof is required')
     context = studio_launch.worker_context()
     content = {key: request[key] for key in ('node', 'inputs', 'output_dir')}
     if fingerprint(content) != context['request_digest'] or request['node'].get('id') != context['node_id']:
-        raise studio_launch.LaunchInterrupted('Studio resident request changed after admission')
+        raise studio_launch.LaunchBroken('Studio resident request changed after admission')
     node, inputs = request['node'], request['inputs']
     result = broker_wire.decision({
         'permit_id': context['permit_id'], 'request_id': context['request_id'],

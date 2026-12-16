@@ -45,7 +45,7 @@ STARTS_S = 5.0
 """How long a job whose runner has not recorded its run may be without a live runner before it is reported failed."""
 
 
-def check_cancelled() -> None:
+def check_stopped() -> None:
     if CANCEL_REQUESTED.is_set():
         raise KeyboardInterrupt
 

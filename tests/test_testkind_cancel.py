@@ -37,7 +37,7 @@ def running_job(jobs, root, pid, job="20261016-000000-aaaa", **side):
 def test_a_cancellation_request_interrupts_a_queued_lease_check():
     import testslots
 
-    token = testslots.CHECK_CANCELLED.set(testkind.check_cancelled)
+    token = testslots.CHECK_CANCELLED.set(testkind.check_stopped)
     try:
         testkind.CANCEL_REQUESTED.set()
         with pytest.raises(KeyboardInterrupt):

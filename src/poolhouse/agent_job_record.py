@@ -61,7 +61,7 @@ RECORD = "agent.json"
 LIVE = ("starting", "queued", "loading", "working", "asking")
 ENDED = ("done", "partial", "unapplied", "rejected", "failed", "stopped")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
-LONG = {"output": 4000, "text": 4000, "command": 2000, "task": 2000, "why": 1000, "detail": 1000, "interrupted": 1000}
+LONG = {"output": 4000, "text": 4000, "command": 2000, "task": 2000, "why": 1000, "detail": 1000, "broke": 1000}
 """The characters kept of a field by its name; any other text is cut to `SHORT`."""
 SHORT = 400
 LINES = 60
