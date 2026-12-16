@@ -39,6 +39,7 @@ from tests.sandbox_kit import (
     forge_cut_report,
     gone_pid,
     long_file,
+    named_reader,
     policy,
     refused_run,
 )
@@ -127,10 +128,7 @@ def test_a_process_name_that_holds_parentheses_is_read_as_the_process(name):
 
 
 def test_a_refusal_in_a_program_whose_name_holds_parentheses_is_reported(tmp_path, seatbelt):
-    program = tmp_path / "bin" / "a(1) b"
-    program.parent.mkdir()
-    shutil.copy("/bin/cat", program)
-    subprocess.run(["/usr/bin/codesign", "--force", "-s", "-", str(program)], capture_output=True, check=True)
+    program = named_reader(tmp_path, "a(1) b")
     secret = tmp_path / "secret"
     secret.write_text("the-secret-contents")
     (tmp_path / "project").mkdir()
