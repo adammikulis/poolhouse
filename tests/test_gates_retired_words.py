@@ -137,7 +137,8 @@ def test_a_rule_that_has_landed_fails_the_vocabulary_check_and_leaves_the_count(
     plant(root, JOB_MODULE, "the run was cancelled")
     assert found(root) == [] and [f.detail for f in glossary_words.find(root)] == ["cancelled (job-state)"]
     path = root / "contracts" / FILES[0]
-    path.write_text(path.read_text().replace('name = "job-state"\nsay', 'name = "job-state"\nlanded = false\nsay'))
+    head, tail = path.read_text().split('name = "job-state"')
+    path.write_text(head + 'name = "job-state"' + tail.replace("landed = true", "landed = false", 1))
     assert found(root) == ["cancelled (job-state)"] and glossary_words.find(root) == []
 
 
@@ -205,10 +206,10 @@ def test_the_glossary_names_every_retired_word_and_the_design_names_its_step() -
 
 
 @pytest.mark.parametrize("word", ["job", "run", "kind", "step", "build threads", "check"])
-def test_the_glossary_defines_each_job_word_and_says_the_code_still_uses_the_old_names(word: str) -> None:
+def test_the_glossary_defines_each_job_word_without_a_note_about_old_names(word: str) -> None:
     row = next((line for line in GLOSSARY.splitlines() if line.startswith(f"| **{word}** |")), "")
     assert row, word
-    assert re.search(r"Code today|code still uses", row), word
+    assert not re.search(r"Code today|code still uses", row), word
     assert "| **task** |" not in GLOSSARY
 
 
