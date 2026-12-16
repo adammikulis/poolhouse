@@ -10,10 +10,10 @@ import json
 import os
 import secrets
 import signal
-import subprocess
 import sys
 from pathlib import Path
 
+import psutil
 import pytest
 from testfarm_tree import make_tree
 
@@ -111,15 +111,21 @@ print("started", how)
 
 
 def alive(number: str) -> list[str]:
-    """The processes of this account that are ``sleep`` for exactly ``number`` seconds."""
-    listing = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, check=True).stdout
-    return [line.strip() for line in listing.splitlines() if line.strip().endswith(f"sleep {number}")]
+    """The processes of this account that are ``sleep`` for exactly ``number`` seconds, as ``pid command``. A fenced test run may not start ``ps``
+    and reads the commands of its own descendants only, so what the end of a run left, reparented, is not found there: the sleeps are short
+    enough (`left_running`) for what is not found to end by itself."""
+    found = []
+    for each in psutil.process_iter(["pid", "cmdline"]):
+        words = each.info["cmdline"] or []
+        if len(words) >= 2 and Path(words[-2]).name == "sleep" and words[-1] == number:
+            found.append(f"{each.info['pid']} {' '.join(words)}")
+    return found
 
 
 def left_running(tmp_path: Path, how: str) -> tuple[dict, list[str]]:
     """The result of a run that starts a ``sleep`` in the way ``how`` says and ends at once, and what is left of the ``sleep`` afterwards (which
     this test then ends: it started it, by a unique number of seconds)."""
-    number = f"{86400 + secrets.randbelow(10_000)}.{secrets.randbelow(10**6):06d}"
+    number = f"{1200 + secrets.randbelow(1_000)}.{secrets.randbelow(10**6):06d}"
     code = STARTS.replace("NESTED_ENV", confinement.NESTED_ENV)
     try:
         result, _ = run(tmp_path, lambda tree, tier, files, junit: [sys.executable, "-c", code, number, how])
