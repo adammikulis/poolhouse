@@ -70,19 +70,45 @@ def _remove(path: Path) -> bool:
     return True
 
 
+def _unsafe(root: Path, store: Path) -> bool:
+    """Whether a moved job store is, or holds, the state root: removing what a job store holds would remove the state root with it."""
+    here, there = root.resolve(), store.resolve()
+    return there == here or there in here.parents
+
+
+def _clear_store(store: Path) -> bool:
+    """Remove from a job store that is not ours alone the job folders (a child with a ``job.json``) and the ``<kind>.json`` records, and
+    nothing else: the folder itself and every other file stay."""
+    done = True
+    try:
+        children = sorted(store.iterdir())
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    for child in children:
+        if (child.is_dir() and not child.is_symlink() and (child / "job.json").exists()) or (child.is_file() and child.suffix == ".json"):
+            done = _remove(child) and done
+    return done
+
+
 def apply(root: Path, store: Path | None = None) -> list[str]:
     """Clear the old state under ``root`` once (``store`` is the job store when it was moved); the names removed, empty when nothing was,
-    or when a running process made it wait. A folder that cannot be removed stays, and the mark is not written."""
+    or when a running process made it wait. A folder that cannot be removed stays, and the mark is not written. A moved store that is the
+    state root or holds it makes the reset refuse: nothing is removed and no mark is written."""
     if not pending(root):
         return []
     held = store or root / "jobs"
+    if store is not None and store.resolve() != (root / "jobs").resolve() and _unsafe(root, store):
+        return []
     if _running(held, root):
         return []
+    moved = held.resolve() != (root / "jobs").resolve()
     gone, kept = [], False
     for name in CLEARED:
         path = held if name == "jobs" else root / name
         if path.exists() or path.is_symlink():
-            if _remove(path):
+            if _clear_store(path) if name == "jobs" and moved else _remove(path):
                 gone.append(name)
             else:
                 kept = True

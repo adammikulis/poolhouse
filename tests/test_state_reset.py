@@ -108,15 +108,58 @@ def test_a_record_naming_a_process_that_has_ended_or_none_does_not_make_it_wait(
     assert "jobs" in state_reset.apply(tmp_path)
 
 
-def test_a_moved_job_store_is_looked_at_and_cleared(tmp_path):
+def test_a_moved_job_store_is_looked_at_and_only_its_job_records_are_cleared(tmp_path):
     old_state(tmp_path)
     moved = tmp_path.parent / (tmp_path.name + "-store")
-    moved.mkdir()
+    (moved / "20261213-aaaa").mkdir(parents=True)
+    (moved / "20261213-aaaa" / "job.json").write_text("{}", encoding="utf-8")
+    (moved / "notes").mkdir()
+    (moved / "notes" / "keep.txt").write_text("mine", encoding="utf-8")
+    (moved / "readme.txt").write_text("mine", encoding="utf-8")
     with living() as pid:
         (moved / "bench.json").write_text(json.dumps({"pid": pid}), encoding="utf-8")
         assert state_reset.apply(tmp_path, moved) == []
-    assert "jobs" in state_reset.apply(tmp_path, moved) and not moved.exists()
+    assert "jobs" in state_reset.apply(tmp_path, moved)
+    assert sorted(path.name for path in moved.iterdir()) == ["notes", "readme.txt"], "the folder and what is not a job record stay"
+    assert (moved / "notes" / "keep.txt").read_text(encoding="utf-8") == "mine"
     assert (tmp_path / "jobs").exists(), "the folder of the state root is not the store that was moved"
+
+
+def test_a_job_store_that_is_the_state_root_or_holds_it_makes_the_reset_refuse(tmp_path):
+    root = tmp_path / "state"
+    old_state(root)
+    for store in (root, tmp_path):
+        assert state_reset.apply(root, store) == []
+        assert (root / "keystore" / "master").exists() and (root / "cards").exists() and state_reset.pending(root)
+
+
+def test_the_daemon_takes_its_sole_lock_before_the_reset(monkeypatch):
+    from poolhouse.fleet import daemon
+
+    class Runtime:
+        root = Path("unused")
+
+        def __init__(self, options):
+            pass
+
+        def configure(self):
+            pass
+
+        def services(self):
+            raise AssertionError("a start that is not the sole one must not go on")
+
+    @contextlib.contextmanager
+    def running(root):
+        yield False
+
+    def reset(*args):
+        raise AssertionError("the reset ran in a start that does not hold the sole lock")
+
+    monkeypatch.setattr(daemon, "DaemonRuntime", Runtime)
+    monkeypatch.setattr(daemon, "name_process", lambda name: None)
+    monkeypatch.setattr(daemon.autostart_guard, "running", running)
+    monkeypatch.setattr(daemon.state_reset, "apply", reset)
+    daemon.serve(object())
 
 
 def test_a_folder_that_cannot_be_removed_stays_and_the_mark_waits_for_the_next_start(tmp_path):
