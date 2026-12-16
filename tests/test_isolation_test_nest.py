@@ -153,21 +153,24 @@ LISTENING = '''#!/usr/bin/env python3
 # whether the command may listen on it under a profile that refuses every inbound connection but those of the one port
 import json, os, socket, subprocess, sys
 program = os.environ["POOLHOUSE_NESTED_SANDBOX"]
-made = []
-for _ in range(2):
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    made.append(sock)
-granted, other = (each.getsockname()[1] for each in made)
-profile = ('(version 1)(allow default)(deny network-inbound (local ip "*:*"))(allow network-inbound (local tcp "localhost:%d"))'
-           '(deny network-bind (local ip "*:*"))' % granted)
 code = ("import socket, sys\\ntry:\\n    socket.socket(fileno=int(sys.argv[1])).listen(4)\\n    print('done')\\n"
         "except PermissionError:\\n    print('refused')")
-out = {}
-for label, sock in (("granted", made[0]), ("other", made[1])):
-    done = subprocess.run([program, "-p", profile, sys.executable, "-c", code, str(sock.fileno())], pass_fds=[sock.fileno()],
-                          capture_output=True, text=True, timeout=60)
-    out[label] = [done.returncode, (done.stdout.strip() or done.stderr.strip())[-200:]]
+for _ in range(10):   # macOS refuses a listen on about one port in seven by its number whatever a profile allows (checked on 26.6, with the
+    made = []         # system's own sandbox-exec): the same ports would be refused again, so two others are bound; a program that refuses every one fails
+    for _ in range(2):
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        made.append(sock)
+    granted, other = (each.getsockname()[1] for each in made)
+    profile = ('(version 1)(allow default)(deny network-inbound (local ip "*:*"))(allow network-inbound (local tcp "localhost:%d"))'
+               '(deny network-bind (local ip "*:*"))' % granted)
+    out = {}
+    for label, sock in (("granted", made[0]), ("other", made[1])):
+        done = subprocess.run([program, "-p", profile, sys.executable, "-c", code, str(sock.fileno())], pass_fds=[sock.fileno()],
+                              capture_output=True, text=True, timeout=60)
+        out[label] = [done.returncode, (done.stdout.strip() or done.stderr.strip())[-200:]]
+    if out["granted"][1] == "done":
+        break
 print(json.dumps(out))
 '''
 
