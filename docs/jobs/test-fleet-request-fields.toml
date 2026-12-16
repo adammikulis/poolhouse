@@ -1,6 +1,7 @@
 title = "tests/test_fleet_request_fields.py tests how a route reads its JSON body"
+kind = "agent"
 row = "The local model's jobs never run dry"
-task = """
+prompt = """
 Problem. src/poolhouse/fleet/request_fields.py (33 lines) is how fleet routes read a request: `object_body` (line 8) reads `Content-Length` bytes
 from the handler's `rfile` and returns the JSON object (at most 10,000,000 bytes), `field` (line 18) takes a value of exactly one type (so `True`
 is not an `int`), and `exact_body` (line 25) reads a body of at most 65,536 bytes that has every required key and no key that is neither required

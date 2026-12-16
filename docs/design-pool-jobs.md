@@ -1,6 +1,6 @@
 # One card queue for the pool
 
-Aim (owner): the backlog of session cards ([cards/README.md](cards/README.md)) feeds the local model on every member, not on one device. Today one
+Aim (owner): the backlog of session cards ([jobs/README.md](jobs/README.md)) feeds the local model on every member, not on one device. Today one
 runner works one device: its release, its hold and each card's ledger entry sit in that device's state folder (`cards_ledger`), and nothing
 replicates them, so two members given one release would run the same card twice. Nothing here needs a person: membership is the rule (as for test
 shards, #191), and a member admitted as `open` holds no board, so it gets nothing.

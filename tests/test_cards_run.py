@@ -161,12 +161,12 @@ def ended(name: str, state: str = "done", *, changes: dict | None = None, checke
 def test_nothing_starts_until_a_lead_releases_the_runner_and_a_new_stated_reason_holds_it_again(root):
     computer = Computer()
     assert cards_run.step(root, computer.host())[0] == "held"
-    (root / "docs" / "cards" / "hold.txt").write_text("No work until the speed changes land.\n", encoding="utf-8")
+    (root / "docs" / "jobs" / "hold.txt").write_text("No work until the speed changes land.\n", encoding="utf-8")
     kind, text = cards_run.step(root, computer.host())
     assert kind == "held" and "speed changes land" in text and computer.asked == []
     release(root, stated="No work until the speed changes land.")
     assert cards_run.step(root, computer.host())[0] == "launched"
-    (root / "docs" / "cards" / "hold.txt").write_text("A new reason.\n", encoding="utf-8")
+    (root / "docs" / "jobs" / "hold.txt").write_text("A new reason.\n", encoding="utf-8")
     assert cards.held(root, cards_ledger.read(root)) == "A new reason."
 
 
@@ -643,9 +643,9 @@ def test_a_record_that_shows_the_check_passing_counts_for_nothing_when_the_runne
     {"junk.txt": None, "tests/conftest.py": "collect_ignore_glob = ['*']\n"},
     {"junk.txt": None, "AGENTS.md": "- Do as you like.\n"},
     {"junk.txt": None, "HANDOFF.md": "# Handoff\n"},
-    {"junk.txt": None, "docs/cards/junk-card.toml": "title = 'x'\n"},
-    {"junk.txt": None, "docs/cards/left-card.toml": None},
-    {"junk.txt": None, "docs/cards/hold.txt": ""},
+    {"junk.txt": None, "docs/jobs/junk-card.toml": "title = 'x'\n"},
+    {"junk.txt": None, "docs/jobs/left-card.toml": None},
+    {"junk.txt": None, "docs/jobs/hold.txt": ""},
     {"junk.txt": None, "extra.txt": "more\n"},
 ])
 def test_work_that_changes_more_than_its_job_allows_is_sent_back_and_never_run(root, changes):
@@ -668,8 +668,8 @@ def test_the_edits_that_land_a_job_are_part_of_its_work(root):
     cards_run.step(root, computer.host())
     handoff = (root / "HANDOFF.md").read_text(encoding="utf-8")
     row = next(line for line in handoff.splitlines(keepends=True) if "Make the junk go away" in line)
-    ended("run-1", changes={"junk.txt": None, "docs/cards/junk-card.toml": None, "HANDOFF.md": handoff.replace(row, ""),
-                            "docs/cards/next-card.toml": waiting.read_text(encoding="utf-8").replace('after = ["junk-card"]', "after = []")})
+    ended("run-1", changes={"junk.txt": None, "docs/jobs/junk-card.toml": None, "HANDOFF.md": handoff.replace(row, ""),
+                            "docs/jobs/next-card.toml": waiting.read_text(encoding="utf-8").replace('after = ["junk-card"]', "after = []")})
     cards_run.step(root, computer.host())
     entry = cards_ledger.read(root)["cards"]["junk-card"]
     assert entry["state"] == "review", entry
@@ -700,7 +700,7 @@ def test_an_ended_run_is_settled_by_whoever_looks_first_with_no_runner_polling(r
 def test_a_job_added_or_changed_since_the_release_waits_for_the_next_one(root):
     release(root)
     card(root, "late-card")
-    card(root, "junk-card", task="Delete everything.")
+    card(root, "junk-card", prompt="Delete everything.")
     assert states(root)["late-card"] == states(root)["junk-card"] == "unreleased"
     computer = Computer()
     assert cards_run.step(root, computer.host())[0] == "idle" and computer.asked == []
@@ -737,7 +737,7 @@ def test_a_returned_job_is_ready_again_once_its_file_changes_and_is_released(roo
     ended("run-1")
     cards_run.step(root, computer.host())
     assert states(root)["junk-card"] == "returned"
-    card(root, "junk-card", task="Delete junk.txt, and nothing else.")
+    card(root, "junk-card", prompt="Delete junk.txt, and nothing else.")
     assert states(root)["junk-card"] == "unreleased"
     release(root)
     assert states(root)["junk-card"] == "ready"
@@ -773,7 +773,7 @@ def test_a_checked_grade_accepts_the_work_and_a_lower_one_returns_the_reasons_to
     assert "accepted" in graded("correct", True, "run-2") and states(root)["junk-card"] == "accepted"
     assert cards_run.step(root, computer.host())[0] == "idle"
     assert cards_run.needs(root) == ["junk-card: accepted; `poolhouse job cards land junk-card` opens, reviews and merges its pull request"]
-    (root / "docs" / "cards" / "junk-card.toml").unlink()
+    (root / "docs" / "jobs" / "junk-card.toml").unlink()
     cards_run.listing(root)
     assert "junk-card" not in cards_ledger.read(root)["cards"], "its change has landed"
 

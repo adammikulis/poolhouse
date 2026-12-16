@@ -1,6 +1,7 @@
 title = "tests/test_workspace_agent_filter.py tests the --for-agent filter"
+kind = "agent"
 row = "The local model's jobs never run dry"
-task = """
+prompt = """
 Problem. src/poolhouse/workspace/agent_filter.py (49 lines) is what `--for-agent NAME` does to a read command: `resolve` (line 14) turns a typed
 name or prefix into one agent or raises `poolhouse.errors.Denied`, `mentions` (line 29) says whether a name is a whole value anywhere inside a
 record, and `narrow` (line 40) cuts every list of records to the ones that name the agent. board_cli.py and scratch_cli.py use it. No test names the module

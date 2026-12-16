@@ -1,6 +1,7 @@
 title = "Reaching the node does not load the updater"
+kind = "agent"
 row = "A workspace command a hook runs"
-task = """
+prompt = """
 Problem. `import poolhouse.node_launch`, which every node client does, loads the build updater: src/poolhouse/node_supervise.py imports
 `build_update` (line 22 of its import list), which brings `poolhouse.fleet.updates` and the download pipeline. Today, in a fresh process, after
 `import poolhouse.node_launch` both `poolhouse.build_update` and `poolhouse.fleet.updates` are in `sys.modules`. Only the supervisor uses the module,

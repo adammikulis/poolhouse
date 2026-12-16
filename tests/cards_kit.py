@@ -22,7 +22,7 @@ BACKLOG = """# Handoff
 |---|---|---|
 | A paused row about leftovers | Delete them | `left.txt` |
 """
-JUNK = {"title": "Delete the junk", "row": "Make the junk go away", "task": "Delete junk.txt.", "write": '["junk.txt"]',
+JUNK = {"kind": "agent", "title": "Delete the junk", "row": "Make the junk go away", "prompt": "Delete junk.txt.", "write": '["junk.txt"]',
         "check": "test ! -e junk.txt"}
 
 

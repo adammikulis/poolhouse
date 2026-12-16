@@ -1,6 +1,7 @@
 title = "tests/test_serve_tablestate.py tests what status says of a model's lookup table"
+kind = "agent"
 row = "The local model's jobs never run dry"
-task = """
+prompt = """
 Problem. src/poolhouse/serve/tablestate.py (93 lines) is what `poolhouse-serve status` says of a served model's lookup table: `_within` (line 33)
 counts the bytes of a range that a set of runs covers, once where they overlap; `measure` (line 61) reads the table's tensors off the GGUF header and
 measures what the server maps and what is in memory, each as a number or as a reason it was not measured; `lines` (line 83) words that for the

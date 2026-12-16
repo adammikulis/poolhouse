@@ -1,6 +1,7 @@
 title = "tests/test_trees.py builds its git environment for each test"
+kind = "agent"
 row = "`tests/test_trees.py` writes the real node state"
-task = """
+prompt = """
 Problem. tests/test_trees.py takes `ENV = {**os.environ, "GIT_AUTHOR_NAME": ...}` at import (line 19), when the test session has not yet moved
 `POOLHOUSE_HOME` and the other state variables to a temporary folder (the per-test fixture of tests/conftest.py, around line 250, does that for each
 test). The `scripts/worktrees` runs the file starts (line 474, `env=ENV`) and the `git` helper (lines 25 and 245) therefore carry the environment of

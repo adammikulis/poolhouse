@@ -299,7 +299,7 @@ def test_a_held_project_lands_nothing_until_it_is_released_again(accepted, lead,
     root, commit = accepted
     github = proposed(root, commit)
     if stated:
-        (root / "docs" / "cards" / "hold.txt").write_text(stated + "\n", encoding="utf-8")
+        (root / "docs" / "jobs" / "hold.txt").write_text(stated + "\n", encoding="utf-8")
     else:
         held(root)
     host = Computer().host()

@@ -1,6 +1,7 @@
 title = "Importing the node client does not load the whole board package"
+kind = "agent"
 row = "A workspace command a hook runs"
-task = """
+prompt = """
 Problem. Importing any module of `poolhouse.board` first runs src/poolhouse/board/__init__.py, which imports `poolhouse.board.public` and through it
 approval, grants, presence and automatic approval. Today, in a fresh process, `import poolhouse.board.client` leaves both `poolhouse.board.public`
 and `poolhouse.board.autoapprove` in `sys.modules`; every hook command pays for them.

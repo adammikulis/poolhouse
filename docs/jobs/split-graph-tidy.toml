@@ -1,6 +1,7 @@
 title = "Split the graph tidy pass by its numbered steps"
+kind = "agent"
 row = "The `absorb` and `tidy` splits are not carded"
-task = """
+prompt = """
 Problem. `tidy` in src/poolhouse/graph/tidy.py (line 86) has 171 statements, over the 80 the `long-functions` gate allows. After its setup (lines 86
 to 125) it is eight numbered steps, each under its own comment: 1 duplicate nodes within a kind (126 to 218, with the chains followed at 198), 2
 relation spellings (219), 3 inverse relations (235), 4 suspect labels (258), 5 to 7 verb conflicts, orphans and self-loops (274), 8 hierarchy cycles

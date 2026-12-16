@@ -1,6 +1,7 @@
 title = "docs/service.md names the files and branches that are in the tree now"
+kind = "agent"
 row = "The local model's jobs never run dry"
-task = """
+prompt = """
 Problem. docs/service.md still describes `work_dimensions` as living only on unlanded branches, and names two tests that do not exist:
 - line 18: "`model_work_attribution` and `work_dimensions` exist only on unlanded branches (commits `133dd374`, `03d09c55`; `feat/board-history-pages` and
   three more)". But src/poolhouse/workspace/work_dimensions.py is in the tree and src/poolhouse/workspace/work_reputation.py imports it (line 15) and calls

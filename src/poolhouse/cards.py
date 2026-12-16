@@ -1,7 +1,7 @@
 """Session cards: one focused piece of backlog work each, sized for one session of the local model.
 
-HANDOFF.md is the backlog: what is pending, and in what order. A card (``docs/cards/ID.toml``) is one session of one of its rows and holds what a
-agent needs: the task, the files, and the acceptance check the agent and then the runner run. It keeps no priority and no state of its own:
+HANDOFF.md is the backlog: what is pending, and in what order. A card (a job file of kind `agent`, ``docs/jobs/ID.toml``) is one session of one of its rows and holds what a
+agent needs: the prompt, the files, and the acceptance check the agent and then the runner run. It keeps no priority and no state of its own:
 its place is its row's (tier, row, ``step``), its state is the runner's (`cards_ledger`), and the change that lands it deletes it. Its context
 budget is worked out from the tree each time it is read, so it is never a stale number.
 """
@@ -9,22 +9,22 @@ budget is worked out from the tree each time it is read, so it is never a stale 
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import shlex
 import tomllib
 from collections.abc import Sequence
-from dataclasses import MISSING, dataclass, fields, replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_job_record, files, harnessing, lead_bridge, protectedwrites
+from poolhouse import agent_job_record, files, harnessing, jobfile, lead_bridge, protectedwrites
 from poolhouse.cards_keep import window as served_window
 
 __all__ = [
     "BACKLOG",
     "FOLDER",
     "HOLD",
+    "KIND",
     "RULES",
     "Budget",
     "Card",
@@ -50,7 +50,9 @@ __all__ = [
     "stated",
 ]
 
-FOLDER = "docs/cards"
+FOLDER = "docs/jobs"
+KIND = "agent"
+"""The kind of every job file in `FOLDER` that this module reads (`poolhouse.jobfile`)."""
 HOLD = f"{FOLDER}/hold.txt"
 """The reason the runner is held, as the project states it; empty or absent holds nothing (`held`)."""
 BACKLOG = "HANDOFF.md"
@@ -68,7 +70,7 @@ GUARD_CODE = ("scripts/", "src/poolhouse/guard/", "src/poolhouse/isolation/", "s
               "src/poolhouse/harnesspolicy.py", "src/poolhouse/authority", "src/poolhouse/runtime", "src/poolhouse/fleet/runtime_",
               "src/poolhouse/cards", "src/poolhouse/agent_job", "src/poolhouse/activity/", "src/poolhouse/testing/", "src/poolhouse/testfarm/",
               "pyproject.toml", "pytest.ini", "tox.ini", "setup.py", "setup.cfg", ".github/", ".claude/", "budgets.json", "AGENTS.md", "CLAUDE.md",
-              "docs/agent-policy.md", "docs/cards/")
+              "docs/agent-policy.md", "docs/jobs/")
 """What no card may change: guards, confinement, keys, authority, runtime verification, the test runner and what it is configured by, the code
 that judges a card, the checks and rules, and the cards themselves. A `conftest.py` anywhere is one too (`guarded`)."""
 SELECTOR_TIER = ["scripts/test", "all"]
@@ -110,7 +112,7 @@ class Card:
     id: str
     title: str
     row: str
-    task: str
+    prompt: str
     check: str
     write: tuple[str, ...]
     read: tuple[str, ...] = ()
@@ -119,6 +121,7 @@ class Card:
     creates: tuple[str, ...] = ()
     closes: bool = False
     memory: bool = True
+    kind: str = KIND
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,25 +225,7 @@ def row_of(card: Card, found: Sequence[Row]) -> Row | None:
 
 def card_from(ident: str, text: str) -> Card:
     """The card ``ident`` whose file holds ``text``; ValueError saying what is wrong with it."""
-    held: dict[str, Any] = tomllib.loads(text)
-    known = {each.name: each for each in fields(Card) if each.name != "id"}
-    if extra := sorted(set(held) - set(known)):
-        raise ValueError(f"unknown field(s): {', '.join(extra)}")
-    if missing := sorted(name for name, each in known.items() if each.default is MISSING and name not in held):
-        raise ValueError(f"missing field(s): {', '.join(missing)}")
-    values: dict[str, Any] = {}
-    for name, value in held.items():
-        kind = str(known[name].type)
-        if kind.startswith("tuple"):
-            if not isinstance(value, list) or not all(isinstance(each, str) for each in value):
-                raise ValueError(f"{name} is a list of texts")
-            values[name] = tuple(value)
-        else:
-            wanted = {"str": str, "int": int, "bool": bool}[kind]
-            if type(value) is not wanted:
-                raise ValueError(f"{name} is a {wanted.__name__}")
-            values[name] = value
-    return Card(ident, **values)
+    return jobfile.read(ident, text, Card, kind=KIND)
 
 
 def load(root: Path) -> tuple[list[Card], dict[str, str]]:
@@ -357,8 +342,8 @@ def problems(root: Path) -> dict[str, list[str]]:
         wrong = _write_problems(root, card) + _check_problems(root, card)
         if not IDENT.fullmatch(card.id):
             wrong.append("an id is 3 to 48 of a-z, 0-9 and -")
-        if not card.title.strip() or not card.task.strip():
-            wrong.append("a card has a title and a task")
+        if not card.title.strip() or not card.prompt.strip():
+            wrong.append("a card has a title and a prompt")
         if row_of(card, held) is None:
             wrong.append(f"row {card.row!r} begins no one row of {BACKLOG}: delete the card with its row, or correct it")
         wrong += [f"after names {each}, which is no card: take it out" for each in card.after if each not in by_id and each not in broken]
@@ -415,7 +400,7 @@ def brief(root: Path, card: Card, lead: str, reasons: Sequence[str] = ()) -> str
         done.append(f"delete the row of {BACKLOG} that begins \"{card.row}\"")
     made = f" The work itself creates: {', '.join(card.creates)}." if card.creates else ""
     parts = [
-        f"Session card {card.id}: {card.title}", card.task.strip(),
+        f"Session card {card.id}: {card.title}", card.prompt.strip(),
         f"Read first: {', '.join(card.read) or 'the files you change'} (path:first-last names lines).\n"
         f"Change only: {', '.join(card.write)}, and what the last paragraph names.{made}\n"
         f"Acceptance check, run from the project root exactly as written, with no pipe after it:\n    {card.check}\n"
@@ -430,18 +415,6 @@ def brief(root: Path, card: Card, lead: str, reasons: Sequence[str] = ()) -> str
     return "\n\n".join(parts)
 
 
-def _toml(card: Card) -> str:
-    """``card`` as its file. A JSON string or list of strings is a TOML one."""
-    lines = []
-    for each in fields(Card):
-        value = getattr(card, each.name)
-        if each.name == "id" or value == each.default:
-            continue
-        shown = list(value) if isinstance(value, tuple) else value
-        lines.append(f"{each.name} = {json.dumps(shown, ensure_ascii=False)}")
-    return "\n".join(lines) + "\n"
-
-
 def split(root: Path, ident: str) -> list[str]:
     """Replace card ``ident`` with one card for each test selector of its check, each waiting for the one before; the new ids. Each keeps the files
     of the whole, to be narrowed by the lead; cards that waited for it wait for the last. ValueError when its check has fewer than two."""
@@ -453,7 +426,7 @@ def split(root: Path, ident: str) -> list[str]:
     selectors = [word for _part, words in parts if words[:2] == SELECTOR_TIER for word in words[2:]]
     rest = [part for part, words in parts if words[:2] != SELECTOR_TIER]
     if len(selectors) < 2:
-        raise ValueError(f"{ident} checks fewer than two test selectors: split it by hand, narrowing task, read and write, and chain them with after")
+        raise ValueError(f"{ident} checks fewer than two test selectors: split it by hand, narrowing the prompt, read and write, and chain them with after")
     names = [f"{ident[:44]}-{number}" for number in range(1, len(selectors) + 1)]
     if taken := [name for name in names if name in cards]:
         raise ValueError(f"{', '.join(taken)} exists already")
@@ -462,10 +435,10 @@ def split(root: Path, ident: str) -> list[str]:
         check = " && ".join([shlex.join([*SELECTOR_TIER, selector]), *(rest if last else [])])
         made = replace(card, id=name, title=f"{card.title} ({number + 1} of {len(names)})"[:80], check=check, step=card.step + number,
                        after=(names[number - 1],) if number else card.after, closes=card.closes and last)
-        files.write_text(root / FOLDER / f"{name}.toml", _toml(made))
+        files.write_text(root / FOLDER / f"{name}.toml", jobfile.render(made))
     for each in cards.values():
         if ident in each.after:
             moved = tuple(names[-1] if one == ident else one for one in each.after)
-            files.write_text(root / FOLDER / f"{each.id}.toml", _toml(replace(each, after=moved)))
+            files.write_text(root / FOLDER / f"{each.id}.toml", jobfile.render(replace(each, after=moved)))
     (root / FOLDER / f"{ident}.toml").unlink()
     return names

@@ -165,7 +165,7 @@ def remembered(root, text: str = "") -> list[str]:
 def test_a_card_is_run_asked_about_reported_graded_and_only_then_remembered(carding, capsys):
     node, lead, checkout = carding
     root = card_project(checkout)
-    card(root, "junk-card", task="Delete junk.txt.", closes=True)
+    card(root, "junk-card", prompt="Delete junk.txt.", closes=True)
     committed(root)
     remembered(root, "junk.txt is listed by no other file")
     assert agent_jobs.main(["cards", "release", "--why", "the speed changes are in", "--project", str(root)]) == 0, said(capsys)
