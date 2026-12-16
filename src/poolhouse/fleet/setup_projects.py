@@ -31,8 +31,10 @@ def directory(path):
         raise ValueError(ERROR)
     for parent in (*reversed(path.parents), path):
         info = parent.lstat()
+        # the superuser's sticky folder (/tmp) is one every account writes but none may rename another's entry in, so a folder below it is the owner's
+        shared = parent != path and info.st_uid == 0 and info.st_mode & stat.S_ISVTX
         if (redirected(info) or not stat.S_ISDIR(info.st_mode)
-                or (os.name != 'nt' and (info.st_uid not in {0, os.getuid()} or info.st_mode & 0o022))):
+                or (os.name != 'nt' and (info.st_uid not in {0, os.getuid()} or (info.st_mode & 0o022 and not shared)))):
             raise ValueError(ERROR)
     info = path.stat()
     return info.st_dev, info.st_ino
