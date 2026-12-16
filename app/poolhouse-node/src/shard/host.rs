@@ -504,7 +504,7 @@ impl Shards {
             }
             Phase::Running => {
                 job.cancel = true;
-                Ok(json!({"id": id, "state": "cancelling"}))
+                Ok(json!({"id": id, "state": "stopping"}))
             }
             done => Ok(json!({"id": id, "state": done.word()})),
         }

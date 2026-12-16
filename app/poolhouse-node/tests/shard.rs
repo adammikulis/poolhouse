@@ -318,7 +318,7 @@ fn an_upload_arrives_in_order_once_and_within_its_size() {
     assert_eq!(rig.code("shard_start", json!({"id": i, "tree_sha256": sha256_hex(b"\x01\x02"), "size": 3, "tier": "all", "files": [], "timeout_s": 60})), "invalid", "start before the whole tree arrived");
     assert_eq!(rig.state(&i)["got"], 2);
     assert_eq!(rig.code("shard_cancel", json!({"id": id(77)})), "invalid");
-    assert_eq!(rig.ok("shard_cancel", json!({"id": i}))["state"], "cancelled");
+    assert_eq!(rig.ok("shard_cancel", json!({"id": i}))["state"], "stopped");
     assert!(!job_dir(&rig, &i).exists(), "a cancelled upload is removed from the disk");
     let big = 25usize << 20;
     let mut offset = 0usize;
@@ -407,13 +407,13 @@ fn at_most_two_shards_run_at_once() {
     assert_eq!(rig.ok("shard_caps", json!({}))["free"], 0);
     for n in [20, 21] {
         rig.ok("shard_cancel", json!({"id": id(n)}));
-        rig.wait_for(&id(n), "cancelled");
+        rig.wait_for(&id(n), "stopped");
     }
     // Two cancels do not wedge the device: it takes a third shard at once, and a cancelled one no longer counts as running.
     eventually("the device has its capacity again", 20, || rig.ok("shard_caps", json!({}))["free"] == 2);
     assert_eq!(rig.run(&id(23), &tree, "slow", &[], 600)["ok"], true);
     rig.ok("shard_cancel", json!({"id": id(23)}));
-    rig.wait_for(&id(23), "cancelled");
+    rig.wait_for(&id(23), "stopped");
 }
 
 #[test]
@@ -425,8 +425,8 @@ fn cancel_gives_the_lease_and_the_tree_back_when_the_group_is_gone() {
     let dir = job_dir(&rig, &i);
     let (executor, grandchild) = (pid_in(&dir, "executor.pid"), pid_in(&dir, "grandchild.pid"));
     assert!(!dead(executor) && !dead(grandchild));
-    assert_eq!(rig.ok("shard_cancel", json!({"id": i}))["state"], "cancelling");
-    rig.wait_for(&i, "cancelled");
+    assert_eq!(rig.ok("shard_cancel", json!({"id": i}))["state"], "stopping");
+    rig.wait_for(&i, "stopped");
     eventually("the fixture executor and its own child are gone", 30, || dead(executor) && dead(grandchild));
     eventually("the lease is given back", 20, || rig.b.ok("lease_list", "demo", &rig.b.token, json!({}))["leases"].as_array().unwrap().is_empty());
     assert!(!dir.join("tree.tgz").exists(), "the tree is deleted with it");
@@ -440,7 +440,7 @@ fn pool_status_counts_the_shards_run_here_for_another_device_while_they_run() {
     assert_eq!(rig.b.status()["leases"]["shards"], 1);
     assert_eq!(rig.a.status()["leases"]["shards"], 0, "the device that sent it runs none");
     rig.ok("shard_cancel", json!({"id": i}));
-    rig.wait_for(&i, "cancelled");
+    rig.wait_for(&i, "stopped");
     eventually("the slots are given back", 20, || rig.b.status()["leases"]["shards"] == 0);
 }
 
