@@ -1,6 +1,6 @@
-# Scheduled jobs
+# Jobs with a schedule
 
-A scheduled job is one or more of Poolhouse's own commands run later on this computer, once it is free: once, or again and
+A job with a schedule is one or more of Poolhouse's own commands run later on this computer, once it is free: once, or again and
 again (`--every`). It has a start time and a latest start, it outlives the terminal and the agent session that made it, and what
 it came to is kept and told to whoever scheduled it.
 
@@ -18,7 +18,7 @@ the same jobs under Work, Scheduled, with a button that cancels one, to a window
 
 `add` returns only once the job's own process holds it, and prints that process. When no process takes the job within 90
 seconds, `add` fails with the process's last words and the job ends `failed`, so nothing starts it later. `add` is refused
-while the selected runtime has no scheduled jobs (`poolhouse runtime ensure` deploys one that has). `add` and `--dry-run`
+while the selected runtime has no jobs with a schedule (`poolhouse runtime ensure` deploys one that has). `add` and `--dry-run`
 name what holds the device at that moment, such as a held server, as `blocking now:` lines; the job is still scheduled, and
 runs only if that is gone by its latest start. `show ID --json` says `"held": true` and the `holder` (pid and interpreter)
 while a process holds the job.
@@ -143,7 +143,7 @@ States: `waiting`, `running`, then `done`, `failed`, `missed` or `cancelled`; a 
 
 - Closing the terminal, ending the agent session or closing the app, and restarting the daemon: the job's process belongs to
   none of them.
-- An update: a process that waits starts its successor on the newly selected runtime, when that has scheduled jobs and the
+- An update: a process that waits starts its successor on the newly selected runtime, when that has jobs with a schedule and the
   start is more than 5 minutes away (for a job that repeats, more than half its span, if that is less), and keeps the job if
   the successor does not take it; a running job is left running.
 - A full disk: a change to the record that cannot be written is held and written with the next. A job is not started until its

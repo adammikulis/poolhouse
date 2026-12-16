@@ -38,7 +38,7 @@ Verified against code. "Stranded" means the data exists but nothing reads it for
 | Task lease | Lease is a graph node with `deadline = now + 120 s`; `working()` refuses an expired lease; the only recovery is `ready(expired=True)` by a reviewer, which also increments `failures`. No timer calls it. [V `task_actions.py:60-75,193-205`] | Stranded: task stays `working` and blocks dependents; recovery counts death as failure. |
 | Checkpoints, proposals, artifacts | Graph nodes linked from the task (`checkpoint`, `proposed-outcome`, `produced-artifact`). [V `task_actions.py:85-130`] | Survive, linked to the task, and the checkpoint carries `commit` and `summary`. Nothing offers them to anyone. |
 | Worktree and branch with uncommitted work | `worktree_lifecycle.pending` lists scopes (owner, label, recorded commits, branches) and reasons such as `checkout remains` and `recorded commits are not landed`; `cleanup` needs a live claim by the same worker. [V `worktree_lifecycle.py:148-190,120-130`] Dirty files exist only on disk; no code records them. | Survive on disk; the board has no `dirty` or `orphaned` field, and the owner's name on the scope is the dead one. |
-| Running test jobs | `scripts/testkind.py` runs detached; spec records `owner.id`; cancel is limited to the owner or secret holder; a whole-tier job blocks the next. [V `testkind.py:111-125,160-170`] | Run to completion, owner unreachable: nobody may read or cancel the result by name. |
+| Running jobs of kind test | `scripts/testkind.py` runs detached; spec records `owner.id`; cancel is limited to the owner or secret holder; a whole-tier job blocks the next. [V `testkind.py:111-125,160-170`] | Run to completion, owner unreachable: nobody may read or cancel the result by name. |
 | Reviews owed | A task in `review` names no reviewer until `review` is called; `_reviewer(who, task)` decides. [V `task_actions.py:133-150`] A reviewer that vanishes leaves the task in `review` with the work intact. | Stranded, silently. |
 | Identity registry | Entries are kept after revocation (`info` returns `revoked`). `_add` refuses only a **live** name; a revoked or expired name may be minted again. [V `identity.py:496-499`, `:403-407`] | Names are not tombstoned (goal 6 fails today), except session names. |
 | What runs at session end | `SessionEnd` is wired to `claude-user-prompt` (records the person's words) and `claude-session-end` (retires the main session's identity unless it goes on under `clear` or `resume`); `SubagentStop` refuses the stop while the subagent's tree holds unlanded work (twice at most), records the model and, unless the subagent is handed back with work unlanded, posts its `done` to `#general` as the subagent, where the sessions subscribed to it (its parent, by default) receive it, and retires its identity (token revoked, claims released) when the post was accepted. A killed terminal runs neither. [V `.claude/settings.json`, `claude-subagent-stop:36-49`] | No departure record is written by any hook. |
@@ -122,7 +122,7 @@ Presence from `docs/session-liveness.md` section 2 gives `live`, `suspect`, `dea
 decision, the orphan rule:
 
 > A dossier is **orphaned** when its holder is `dead (verified)`, or `expired` plus `grace_s`, and it still has resumable work: a task in
-> `working`/`review`, an unreleased worktree scope with unlanded commits or `dirty`, an unread urgent message, an `owes` entry or a test job.
+> `working`/`review`, an unreleased worktree scope with unlanded commits or `dirty`, an unread urgent message, an `owes` entry or a job of kind test.
 > Otherwise it goes straight to `closed` and is not offered. [analysis]
 
 The sweep that sets `orphaned` runs inside any authenticated call by a live main session or the coordinator (the same hook-driven trigger as slice 1 of the liveness design),
@@ -159,7 +159,7 @@ Then, in the same transaction:
 | Worktree claim and scope | `claims.handoff` generalised from `who.parent == owner` to "owner is the departed name in the taken dossier"; lifecycle scope gets `owner: me`, `inherited_from: <name>` | `claims.py:205-220` (only parent-to-child today), `worktree_lifecycle.remember` |
 | File/area claims | Already released by sweep; if still live, transferred like the worktree claim | `Claims` |
 | Inbox | `inbox-owner[<name>] = me`, per-name cursor kept, future mail rerouted (3.2) | new, small table |
-| Test jobs | Re-owned to the successor by an `adopted-by` field; a stalled whole-tier job is cancelled per liveness design | `testkind.py` spec |
+| Jobs of kind test | Re-owned to the successor by an `adopted-by` field; a stalled whole-tier job is cancelled per liveness design | `testkind.py` spec |
 | Owed replies / reviews | Listed in the brief; a review owed is re-assigned only if `me` is independent of the author (`_reviewer`) | `task_actions.review` |
 
 Visible lineage: the successor's registry record and dossier carry `successor_of: <name>`; `poolhouse-workspace agents` and `whoami` show `claude-91b2d0 (successor of

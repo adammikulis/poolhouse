@@ -1,4 +1,4 @@
-"""Scheduled jobs: who may make one, what a job may run, what is fixed when it is made, how its record is kept and who gets a
+"""Jobs with a schedule: who may make one, what a job may run, what is fixed when it is made, how its record is kept and who gets a
 process for it. Nothing is measured and no model is loaded; the bench lines are read by the real parser in a process of its own.
 """
 
@@ -382,7 +382,7 @@ def test_keeping_jobs_looks_at_once_and_goes_on_after_a_failure(monkeypatch):
 # -- a job that can be run ------------------------------------------------------------------
 
 def installed(tmp_path: Path, name: str, *, schedules: bool) -> runtime.Runtime:
-    """An installed runtime as its files show it, with scheduled jobs or from before them."""
+    """An installed runtime as its files show it, with jobs with a schedule or from before them."""
     prefix = tmp_path / name
     package = prefix / "lib" / "python3.13" / "site-packages" / "poolhouse"
     (package / "schedule").mkdir(parents=True) if schedules else package.mkdir(parents=True)
@@ -392,10 +392,10 @@ def installed(tmp_path: Path, name: str, *, schedules: bool) -> runtime.Runtime:
     return runtime.Runtime(prefix, ("1" if schedules else "0") * 40, "0", "x")
 
 
-def test_a_job_is_refused_at_once_when_the_selected_runtime_has_no_scheduled_jobs(tmp_path, monkeypatch):
+def test_a_job_is_refused_at_once_when_the_selected_runtime_has_no_schedules(tmp_path, monkeypatch):
     old = installed(tmp_path, "old", schedules=False)
     monkeypatch.setattr(runtime, "available", lambda: old)
-    with pytest.raises(ValueError, match=r"has no scheduled jobs.*runtime ensure"):
+    with pytest.raises(ValueError, match=r"has no jobs with a schedule.*runtime ensure"):
         scheduled(tmp_path, "quants report --set qwen3.8-27b\n")
     assert record.jobs() == []
 
@@ -414,7 +414,7 @@ def test_a_job_no_process_takes_is_not_reported_as_scheduled(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("schedules", [True, False])
-def test_a_jobs_process_runs_on_the_selected_runtime_only_when_that_has_scheduled_jobs(tmp_path, monkeypatch, schedules):
+def test_a_jobs_process_runs_on_the_selected_runtime_only_when_that_has_schedules(tmp_path, monkeypatch, schedules):
     chosen = installed(tmp_path, "selected", schedules=schedules)
     monkeypatch.setattr(runtime, "available", lambda: chosen)
     asked: dict = {}

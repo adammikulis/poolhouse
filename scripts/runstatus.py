@@ -1,4 +1,4 @@
-"""The report behind scripts/status: the local test broker, the test jobs, the GitHub runs of the development branch and the
+"""The report behind scripts/status: the local test broker, the jobs of kind test, the GitHub runs of the development branch and the
 agent hooks that failed.
 
 Stuck means: a GitHub run still going after 25 minutes; a GitHub run queued for more than 5 minutes while no run of the same
@@ -69,15 +69,15 @@ def local(now: float) -> tuple[list[str], list[str]]:
     return lines, problems
 
 
-def test_jobs() -> list[str]:
+def testkind_jobs() -> list[str]:
     """The running and queued jobs `scripts/test status` lists."""
     try:
         done = subprocess.run([sys.executable, str(ROOT / "scripts" / "test"), "status"], cwd=ROOT, capture_output=True, text=True,
                               errors="replace", check=False, stdin=subprocess.DEVNULL, timeout=GH_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired) as why:
-        return [f"test jobs: scripts/test status gave no answer ({type(why).__name__})"]
+        return [f"jobs of kind test: scripts/test status gave no answer ({type(why).__name__})"]
     live = [f"  {ln}" for ln in done.stdout.splitlines() if JOB_LINE.match(ln)]
-    return ["test jobs:", *(live or ["  none running"])]
+    return ["jobs of kind test:", *(live or ["  none running"])]
 
 
 def hook_lines() -> list[str]:
@@ -156,9 +156,9 @@ def github() -> tuple[list[str], list[str], github_status.Summary | None]:
 
 
 def report(now: float, jobs: bool = True) -> list[str]:
-    """The verdict line followed by the three sections (the test jobs only when ``jobs``)."""
+    """The verdict line followed by the three sections (the jobs of kind test only when ``jobs``)."""
     lines, problems = local(now)
-    lines += test_jobs() if jobs else []
+    lines += testkind_jobs() if jobs else []
     shown, found, said = github()
     lines += shown
     lines += hook_lines()

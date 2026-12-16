@@ -1,4 +1,4 @@
-"""Background test jobs: jobs of kind `test` in the one job store, with their owner, key and root beside the job."""
+"""Background jobs of kind test: jobs of kind `test` in the one job store, with their owner, key and root beside the job."""
 
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ class JobControl:
 
 
 class Jobs:
-    """The test jobs of one project (``scope``) in the job store under ``folder``, the store every other kind of job is in too.
+    """The jobs of kind test of one project (``scope``) in the job store under ``folder``, the store every other kind of job is in too.
 
     A job is a `poolhouse.jobs.Job` of kind `test` (its argv, as ``job.json``) with one run; what the farm adds (`SIDECAR`) is the
     project it belongs to, its owner, key and root, its followers and a cancel that is under way. A job ends ``done`` when the tests
@@ -142,7 +142,7 @@ class Jobs:
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
-        """Hold the project's test job lock."""
+        """Hold the project's lock on its jobs of kind test."""
         with lock.held(self.folder / f"test-{self.scope}.lock"):
             yield
 
@@ -311,7 +311,7 @@ class Jobs:
                 raise Busy(f"job {held[0]} ({who}) already runs a whole tier; wait for it or cancel it")
             self.record(job, argv, owner, root, {**extra, **({"key": key} if key else {}), **({"followers": [follower]} if follower else {})})
         child = runner.launch([sys.executable, str(script), "_job", job, *self.passthrough(extra)], log=self.path(job) / "log",
-                              cwd=str(root), env={**os.environ, "DEV_TEST_JOB": job})
+                              cwd=str(root), env={**os.environ, "DEV_TEST_ID": job})
         with self.locked():
             if "runner" not in self.details(job):
                 self.keep(job, {**self.details(job), "runner": {"pid": child.pid, "started": storage.process_start(child.pid)}})

@@ -135,7 +135,7 @@ longest job timeout in `ci.yml`) and reads the result:
 - A run still going 25 minutes after it was created posts one `task` message to the pusher naming each job not finished with its
   state and age; at 35 minutes it posts another and announces `blocked`. Each is posted once per commit and mark. A shard of
   `ci.yml` ends itself after 30 minutes, so a hung shard cannot hold the branch's run queue longer.
-- `scripts/status` prints `ok` or `STUCK: ...` first, then the local test broker, the running test jobs and the development
+- `scripts/status` prints `ok` or `STUCK: ...` first, then the local test broker, the running jobs of kind test and the development
   branch's GitHub runs with per-job states. It flags a GitHub run past 25 minutes, a local run past its estimate by 5 minutes (a
   run with no estimate or one under 15 minutes: past 20 minutes in total) and a queued run older than 5 minutes with nothing
   running. GitHub CI is a signal, never a gate: while githubstatus.com lists an open Actions incident, `scripts/status` reports

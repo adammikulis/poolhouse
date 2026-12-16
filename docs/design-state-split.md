@@ -79,7 +79,7 @@ a day in the 7.49-day tally.
 | State | Where, writer, reader | Target |
 | --- | --- | --- |
 | Test permits, cores for pytest workers | `~/.cache/dev-test-slots`; `testslots*.py`, `testqueue.py`, `testing/cores.py`, broker `cores`; read by `runstatus.py`, `scripts/test status`, `queue_doctor.py` | `test` jobs, a `cpu_slots` grant (S5) |
-| Test jobs, reuse marks | job folders (`testkind.py`, 3 days), `inflight/*.json` (`testreuse_run.py`) | `test` jobs and one `hold` per run; logs and junit files stay (S5) |
+| Jobs of kind test, reuse marks | job folders (`testkind.py`, 3 days), `inflight/*.json` (`testreuse_run.py`) | `test` jobs and one `hold` per run; logs and junit files stay (S5) |
 | Worktree locks and ownership | `git worktree lock`, `worktree-lifecycle.json`, `local-agents/*.assigned` (`trees.py`, `job_worktrees.py`, `harness_claims.py`) | `work` and `tidy` jobs; the git lock mirrors the job (S6) |
 | Landing locks and history, primary sync | `<git-common>/land/*.lock`, `landings.jsonl`, `primary-sync.*` (`land_steps.py`, `primary_sync.py`) | `land` and `sync` jobs; `landings.jsonl` stays (S7) |
 | CI watcher | `<git-common>/ci-watch/<sha>.json` (`ci_watch.py`) | `ci` jobs (S7) |
@@ -324,7 +324,7 @@ total):
 
 | Writer | Was, per day | After |
 | --- | --- | --- |
-| test runner (`test-run`, `test-result`, `test-job`) | 3,572 | 0 (cut in code; now refused by the node) |
+| test runner (`test-run`, `test-result`, `test-run`) | 3,572 | 0 (cut in code; now refused by the node) |
 | landing queue and its audit copies | 1,994 | 0 (retired) |
 | device-only claims: install 1,083, worktree 128, server 12, port 7 | 1,228 | 0 |
 | branch and area claims | 416 (area 251) | 416 |
@@ -390,7 +390,7 @@ post with one `idem`, an ask).
   `test_workspace_claim_output.py`; new: a stranger cannot end a job, an ancestor can, `once` never returns another actor's job,
   a claim of `/` or of a planted `~/.git` home is refused, a sleep gap ends no job, a restart folds to the same table. Cost: start
   fold of 1,024 open and 1,024 ended jobs per kind under 50 ms; a job call under 5 ms with 4,096 leases.
-- **S5 Test permits and test jobs.** design-job-log slices 4 and 5, retargeted. Tests as there; plus a gate run of 920 files
+- **S5 Test permits and jobs of kind test.** design-job-log slices 4 and 5, retargeted. Tests as there; plus a gate run of 920 files
   writes 0 log rows. Cost: reaching the node from `scripts/test` as in design-job-log slice 4.
 - **S6 Worktrees.** design-job-log slice 6.
 - **S7 CI watcher and landing.** design-job-log slices 7 (without its status part) and 8.

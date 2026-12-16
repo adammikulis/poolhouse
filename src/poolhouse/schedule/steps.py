@@ -1,4 +1,4 @@
-"""What a scheduled job may run, read from its file. Four kinds of Poolhouse's own commands, and no shell.
+"""What a job with a schedule may run, read from its file. Four kinds of Poolhouse's own commands, and no shell.
 
 A job file has the lines of a bench queue (`poolhouse.joblines`): one command each, ``#`` comments, ``set`` and ``${NAME}``
 (expanded when the job is scheduled), and ``smoke:`` whose failure skips the ``then:`` under it. A line is

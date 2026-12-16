@@ -435,12 +435,14 @@ name = "scheduled-job"
 pattern = '(?<![A-Za-z])scheduled[ _-]?jobs?(?![a-z])'
 say = "job of kind X (a job has a schedule; it is not a kind)"
 step = "J4"
+landed = true
 
 [[retired]]
 name = "test-job"
-pattern = '(?<![A-Za-z])test[ _-]?jobs?(?![a-z])'
+pattern = '(?<![A-Za-z])test[ _-]jobs?(?![A-Za-z_]|\.[a-z])'
 say = "job of kind test"
 step = "J4"
+landed = true
 
 [[retired]]
 name = "member-job"

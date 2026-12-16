@@ -1,4 +1,4 @@
-"""Board messages about the test jobs the queue doctor ends or admits: one to the job's owner and one `blocked` announcement, once per job."""
+"""Board messages about the jobs of kind test the queue doctor ends or admits: one to the job's owner and one `blocked` announcement, once per job."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def post(jobs: testkind.Jobs, job: str, kind: str, what: str, say: Callable[[str
     if session is None:
         say(f"queue doctor: no board identity here, so the {kind} notice for job {job} is not sent")
         return False
-    line = f"test job {job} (owner {owner}) {what}"
+    line = f"job of kind test {job} (owner {owner}) {what}"
     delivered = True
     for part, to, type_, body in (("note", owner, "note", line), ("announce", ANNOUNCEMENTS, "blocked", line[:LINE_LIMIT])):
         if (part == "announce" and kind in NOTE_ONLY) or (part == "note" and to == session.name) or not claim(jobs, job, f"{kind}-{part}"):

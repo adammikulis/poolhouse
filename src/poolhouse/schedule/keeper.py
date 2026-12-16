@@ -1,4 +1,4 @@
-"""What the device's long-lived host does for scheduled jobs with no session open: it installs the daily checks of the core flows
+"""What the device's long-lived host does for jobs with a schedule with no session open: it installs the daily checks of the core flows
 (`poolhouse.schedule.checks`) as jobs, and keeps a process for every job that has not ended (`poolhouse.schedule.spawn.ensure`).
 
 The owner decides whether the daily checks exist: the feature `daily-checks` (`poolhouse features disable daily-checks`, or the app's
@@ -105,9 +105,9 @@ def keep(every: float = spawn.KEEP_S, rounds: int = 0) -> threading.Thread:
                 record.prune(unsent_days=spawn.NOTICE_DAYS)
                 spawn.ensure()
             except (OSError, ValueError, RuntimeError) as why:
-                warn(f"scheduled jobs could not be looked after: {why}")
+                warn(f"jobs with a schedule could not be looked after: {why}")
             time.sleep(every)
 
-    thread = threading.Thread(target=loop, daemon=True, name="scheduled-jobs")
+    thread = threading.Thread(target=loop, daemon=True, name="schedules")
     thread.start()
     return thread

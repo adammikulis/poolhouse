@@ -24,7 +24,7 @@ __all__ = ["GPU_CLAIM", "JOB_CLAIM", "MODEL_START", "POLL_S", "BrokerHolds"]
 POLL_S = 0.5
 GPU_CLAIM = "gpu-training"
 JOB_CLAIM = "gpu-job"
-"""A scheduled job's reservation of the device, held by the job's process. It is granted only while nothing is in use; while it
+"""A schedule's reservation of the device, held by the job's process. It is granted only while nothing is in use; while it
 is held, only that process and what runs under it may start or lease a model server or claim the GPU. It holds nothing in the
 node's table, so the job's own steps take the GPU as they always do."""
 MODEL_START = "gpu-model-start:"

@@ -62,13 +62,13 @@ class Device:
         try:
             if (held := self.measuring()) is not None:
                 return f"a measurement holds the device: {measurement_said(held)}"
-            got = self.wire.claim(JOB_CLAIM, {"purpose": f"scheduled job {self.job}"}, timeout=0.0)
+            got = self.wire.claim(JOB_CLAIM, {"purpose": f"job with a schedule {self.job}"}, timeout=0.0)
             if not got.get("granted"):
                 return f"the device is in use: {(got.get('info') or {}).get('purpose') or 'held'} (pid {got.get('pid') or '?'})"
             if not got.get("reserves_device"):
                 self.give_back()
                 self.wire.replace_stale()
-                return "the running model broker is older than scheduled jobs and has been asked to hand over"
+                return "the running model broker is older than jobs with a schedule and has been asked to hand over"
             if alone and (why := self._clear()):
                 self.give_back()
                 return why

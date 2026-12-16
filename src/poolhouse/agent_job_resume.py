@@ -114,7 +114,7 @@ class Circles:
         told = [opencode.REPEAT_SEEN.sub("", each) if isinstance(each, str) else each for each in told]   # the plugin's note is no part of a result
         if part.get("tool") in ("shell", "bash") and isinstance(asked, dict) and \
                 agent_job_testrun.polling(str(asked.get("command") or ""), "\n".join(str(each) for each in told if each)):
-            return   # a look at a test job that has not ended tells nothing new until it ends: no circle, and no end of a stretch
+            return   # a look at a job of kind test that has not ended tells nothing new until it ends: no circle, and no end of a stretch
         if part.get("tool") in ("shell", "bash"):
             told = [TIMED.sub("#", each) if isinstance(each, str) else each for each in told]
         row = json.dumps([part.get("tool"), asked, *told], sort_keys=True, default=str)

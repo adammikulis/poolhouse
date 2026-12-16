@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Is anything stuck? The verdict first, then the local test broker, the test jobs and the GitHub runs of the development branch.
+"""Is anything stuck? The verdict first, then the local test broker, the jobs of kind test and the GitHub runs of the development branch.
 
     scripts/status             the verdict line ('ok' or 'STUCK: ...') and the three sections
     scripts/status --verdict   only the verdict line

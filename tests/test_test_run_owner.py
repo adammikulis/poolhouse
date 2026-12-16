@@ -1,4 +1,4 @@
-"""Test jobs record their workspace session or the local process that started them."""
+"""Jobs of kind test record their workspace session or the local process that started them."""
 
 from __future__ import annotations
 

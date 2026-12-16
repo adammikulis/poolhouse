@@ -22,10 +22,10 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
 </style>
 <template>
 <section class="workspace page-shell" hidden>
-  <header class="schedule-heading page-heading"><div><h1>Scheduled jobs</h1><p class="intro">Poolhouse's own commands set to run later on this computer, once it is free: when each starts, why it waits and what came of it.</p></div></header>
-  <p class="status" id="schedule-status" role="status">Loading scheduled jobs…</p>
+  <header class="schedule-heading page-heading"><div><h1>Jobs with a schedule</h1><p class="intro">Poolhouse's own commands set to run later on this computer, once it is free: when each starts, why it waits and what came of it.</p></div></header>
+  <p class="status" id="schedule-status" role="status">Loading jobs with a schedule…</p>
   <section class="schedule-checks workspace-card" aria-label="Daily checks"><h2>Daily checks of the core flows</h2><ul id="schedule-checks"></ul></section>
-  <div class="schedule-list" id="schedule-list" aria-label="Scheduled jobs"></div>
+  <div class="schedule-list" id="schedule-list" aria-label="Jobs with a schedule"></div>
 </section>
 </template>
 <script>
