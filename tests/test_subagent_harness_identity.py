@@ -555,7 +555,8 @@ def test_a_review_is_still_seen_when_the_shell_rules_cannot_be_loaded(monkeypatc
     import review_verdicts
 
     for command in (f"scripts/lead-review 12 {SHA} --verdict accept --note ok", "gh pr review 12 --approve",
-                    f"gh api repos/o/r/statuses/{SHA} -f state=success", "poolhouse job grade quick-fix accept"):
+                    f"gh api repos/o/r/statuses/{SHA} -f state=success", "poolhouse job grade quick-fix accept",
+                    f"poolhouse-workspace land-review fix/x {SHA} --verdict accept", "poolhouse-workspace job-review T1 '{}'"):
         assert review_verdicts.records_a_verdict(command, None), command
     assert not review_verdicts.records_a_verdict("ls docs", None)
 
