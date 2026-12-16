@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PurePosixPath
 
@@ -30,6 +31,7 @@ BOARD = "demo"
 RIG = "/rig"
 STATE = "/pc/node"
 CONTAINER_NODE = "/usr/local/bin/poolhouse-node"
+WSL_TEST_PARENT = "/tmp"
 AGENT_MARKERS = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "POOLHOUSE_WORKSPACE_TOKEN",
                  "POOLHOUSE_WORKSPACE_DENYLIST", "POOLHOUSE_WORKSPACE_AGENT", "POOLHOUSE_BOARD", "POOLHOUSE_HOME")
 
@@ -430,7 +432,7 @@ class WslDevice(ContainerDevice):
 
 def wsl_argv(distro: str, checkout: str, argv: list[str], env: dict[str, str]) -> list[str]:
     """The command line that runs ``argv`` in WSL distribution ``distro`` from ``checkout`` with ``env`` set (wsl.exe passes no environment through)."""
-    return ["wsl.exe", "-d", distro, "--cd", checkout, "--", "env", *(f"{k}={v}" for k, v in env.items()), *argv]
+    return ["wsl.exe", "-d", distro, "--cd", checkout, "--", "env", "-i", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent", *(f"{k}={v}" for k, v in env.items()), *argv]
 
 
 def windows_address(seen: str) -> str:
@@ -451,19 +453,58 @@ class WslHostedDevice(Device):
 
     distro: str = "Ubuntu"
     checkout: str = "/root/poolhouse"
-    home: str = "/tmp/pcw"
+    home: str = field(init=False, default="")
     binary_text: str = ""
 
     system_name = "Linux"
 
-    def __post_init__(self) -> None:
-        self.state_text = f"{self.home}/node"
+    _home_identity: str = field(init=False, default="", repr=False)
+    _pending_home: str = field(init=False, default="", repr=False)
+    _node_may_exist: bool = field(init=False, default=False, repr=False)
+    _home_lock: threading.Lock = field(init=False, default_factory=threading.Lock, repr=False)
+    _lifecycle: threading.RLock = field(init=False, default_factory=threading.RLock, repr=False)
+
+    def _ensure_home(self) -> None:
+        with self._home_lock:
+            if self.home:
+                return
+            if self._pending_home:
+                raise RuntimeError(f"WSL test directory initialization is unresolved: {self._pending_home}")
+            made = self.driven(["mktemp", "-d", f"{WSL_TEST_PARENT}/poolhouse-check.XXXXXXXXXXXX"], {}, 120, True)
+            home = made.stdout.strip()
+            location = PurePosixPath(home)
+            if location.parent != PurePosixPath(WSL_TEST_PARENT) or not re.fullmatch(r"poolhouse-check\.[a-zA-Z0-9]{12}", location.name):
+                raise RuntimeError("WSL did not create a private test directory")
+            self._pending_home = home
+            identity = self.driven([*self.interpreter(), "-c", "import os,stat,sys; s=os.stat(sys.argv[1],follow_symlinks=False); assert stat.S_ISDIR(s.st_mode); print(f'{s.st_dev}:{s.st_ino}')", home], {}, 120, True).stdout.strip()
+            if not re.fullmatch(r"[0-9]+:[0-9]+", identity):
+                raise RuntimeError("WSL test directory identity is unavailable")
+            self.home = home
+            self._pending_home = ""
+            self._home_identity = identity
+            self.state_text = f"{home}/node"
+
+    def stop_node(self) -> bool:
+        with self._lifecycle:
+            self._ensure_home()
+            done = self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "stop", self.home, self._home_identity,
+                             "expected" if self._node_may_exist else "absent"])
+            lines = done.stdout.strip().splitlines()
+            if not lines or lines[-1] not in ("0", "1"):
+                raise RuntimeError("WSL node stop returned no result")
+            stopped = lines[-1] == "1"
+            if stopped:
+                self._node_may_exist = False
+            return stopped
 
     def driver_argv(self):
         return wsl_argv(self.distro, self.checkout, [*self.interpreter(), f"{self.checkout}/tests/pool_check/driver.py"], {"PYTHONPATH": f"{self.checkout}/src"})
 
     def run(self, argv, env=None, timeout=120, check=True):
-        return self.driven(argv, {"POOLHOUSE_HOME": self.home, "POOLHOUSE_NODE_LAN": "off", "PYTHONPATH": f"{self.checkout}/src", **(env or {})}, timeout, check)
+        self._ensure_home()
+        return self.driven(argv, {**(env or {}), "POOLHOUSE_HOME": self.home, "POOLHOUSE_CACHE": f"{self.home}/cache",
+                                  "HOME": self.home, "XDG_CONFIG_HOME": f"{self.home}/config", "XDG_CACHE_HOME": f"{self.home}/xdg-cache",
+                                  "POOLHOUSE_NODE_LAN": "off", "PYTHONPATH": f"{self.checkout}/src"}, timeout, check)
 
     def windows_host(self) -> str:
         """The address of Windows as WSL sees it: the default route's gateway (NAT mode)."""
@@ -489,22 +530,33 @@ class WslHostedDevice(Device):
         return f"{ALL_INTERFACES}:{self.port}"
 
     def start_node(self, *more):
-        args = ["--listen", self.listen_text(), *PRESENCE, *self.build_args, *self.extra, *more]
-        return self.wire("start", "--state", self.state_text, "--binary", self.binary_text, *[f"--arg={a}" for a in args], *self.planted())["result"]
+        with self._lifecycle:
+            self._ensure_home()
+            args = ["--listen", self.listen_text(), *PRESENCE, *self.build_args, *self.extra, *more]
+            self._node_may_exist = True
+            return self.wire("start", "--state", self.state_text, "--binary", self.binary_text, *[f"--arg={a}" for a in args], *self.planted())["result"]
 
     def kill_node(self):
-        pid = int(self.hello()["pid"])
-        self.run(["kill", "-9", str(pid)])
-        return pid
+        with self._lifecycle:
+            pid = int(self.hello()["pid"])
+            self.run(["kill", "-9", str(pid)])
+            return pid
 
     def wipe_state(self):
-        self.run(["sh", "-c", f"rm -rf {self.home} && mkdir -p {self.home}"])
+        with self._lifecycle:
+            if not self.stop_node():
+                raise RuntimeError("WSL test node did not stop; its state was preserved")
+            self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "clean", self.home, self._home_identity])
 
     def delete_files(self, *names):
-        self.run(["sh", "-c", f"cd {self.state_text} && rm -f {' '.join(names)}"])
+        with self._lifecycle:
+            self._ensure_home()
+            self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "files", self.home, self._home_identity, *names])
 
     def delete_tree(self, name):
-        self.run(["rm", "-rf", f"{self.state_text}/{name}"])
+        with self._lifecycle:
+            self._ensure_home()
+            self.run([*self.interpreter(), f"{self.checkout}/tests/pool_check/wsl_clean.py", "tree", self.home, self._home_identity, name])
 
     def prepare_checkout(self):
         self.run(["sh", "-c", "git rev-parse --git-dir >/dev/null 2>&1 || git init -q ."])
