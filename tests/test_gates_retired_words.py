@@ -34,6 +34,7 @@ PLANTED = {
     "test-job": "the test job ended",
     "member-job": "a member job runs",
     "setup-job": "the setup job ended",
+    "studio-run-record": "reads studio.run:abc",
     "job-state": "the run was cancelled",
 }
 JOB_MODULE = "src/poolhouse/jobs.py"
@@ -199,7 +200,7 @@ def test_the_glossary_names_every_retired_word_and_the_design_names_its_step() -
         assert rule["say"].strip(), rule
     banned = GLOSSARY.split("## The banned words")[1].split("## Where the words")[0].lower()
     for word in ("card", "task", "delegate", "agent task", "poolhouse-agent", "poolhouse-jobs", "scheduled job", "test job",
-                 "member job", "setup job", "cancelled", "interrupted", "missed", "windows job object", "build threads"):
+                 "member job", "setup job", "studio's own run record", "cancelled", "interrupted", "missed", "windows job object", "build threads"):
         assert word in banned, word
 
 

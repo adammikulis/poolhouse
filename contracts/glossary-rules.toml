@@ -456,6 +456,13 @@ step = "J7"
 landed = true
 
 [[retired]]
+name = "studio-run-record"
+pattern = 'StudioRunActive|(?<![A-Za-z])studio\.(?:run|child|submission|index_error):'
+say = "a job of kind studio: a Studio run is the job's run and a node's execution is a step of it (`studio/run_records.py`)"
+step = "J8"
+landed = true
+
+[[retired]]
 name = "job-state"
 words = ["cancelled", "cancelling", "interrupted", "missed"]
 say = "a run's outcome is done, failed or stopped (stopping while it ends); an interruption is a failed run with its reason, and `missed` is the reason of a failed run whose scheduled start did not happen"
