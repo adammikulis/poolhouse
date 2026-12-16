@@ -86,7 +86,7 @@ def _asked(rec: store.AgentJob) -> dict[str, Any]:
     return {"name": rec.name, "lead": rec.lead, "board": rec.board, "task": rec.task, "kind": rec.kind or ("edit" if rec.edit else "read"),
             "label": rec.label, "project": rec.source, "edit": rec.edit, "permissions": rec.permissions,
             "review_rounds": rec.review_rounds, "model": rec.model, "commit": rec.commit, "started": rec.started,
-            "card": rec.card, "memory": rec.memory}
+            "spec": rec.spec, "memory": rec.memory}
 
 
 def opened(rec: store.AgentJob) -> None:

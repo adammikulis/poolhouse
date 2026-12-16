@@ -20,8 +20,8 @@ agent-jobs-view .agent-empty { color:var(--muted); }
 agent-jobs-view .agent-steer { display:grid; gap:8px; margin:0 0 14px; } agent-jobs-view .agent-steer[hidden] { display:none; }
 agent-jobs-view .agent-steer textarea { box-sizing:border-box; width:100%; font-size:max(16px,1rem); resize:vertical; }
 agent-jobs-view .agent-steer button { justify-self:start; margin:0; } agent-jobs-view .agent-steer p { margin:0; }
-agent-jobs-view .agent-cards { margin-bottom:18px; overflow-wrap:anywhere; } agent-jobs-view .agent-cards summary { cursor:pointer; }
-agent-jobs-view .agent-cards ul { list-style:none; margin:12px 0 0; padding:0; } agent-jobs-view .agent-cards li { display:flex; gap:10px; align-items:baseline; border-top:1px solid var(--line); padding:9px 0; }
+agent-jobs-view .agent-backlog { margin-bottom:18px; overflow-wrap:anywhere; } agent-jobs-view .agent-backlog summary { cursor:pointer; }
+agent-jobs-view .agent-backlog ul { list-style:none; margin:12px 0 0; padding:0; } agent-jobs-view .agent-backlog li { display:flex; gap:10px; align-items:baseline; border-top:1px solid var(--line); padding:9px 0; }
 agent-jobs-view .agent-detail dl { display:grid; grid-template-columns:110px minmax(0,1fr); gap:6px 8px; font-size:0.929rem; margin:12px 0; }
 agent-jobs-view .agent-detail dt { color:var(--muted); } agent-jobs-view .agent-detail dd { margin:0; overflow-wrap:anywhere; white-space:pre-wrap; }
 agent-jobs-view .agent-timeline { list-style:none; margin:16px 0 0; padding:0; }
@@ -41,7 +41,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
 <section class="workspace page-shell" hidden>
   <header class="agents-heading page-heading"><div><h1>Agent jobs</h1><p class="intro">Tasks handed to a local model on this computer: what each is doing now and everything it has done.</p></div></header>
   <p class="status" id="agents-status" role="status">Loading agent runs…</p>
-  <details class="workspace-card agent-cards" id="agent-cards" hidden><summary id="agent-cards-said"></summary><ul id="agent-card-list"></ul></details>
+  <details class="workspace-card agent-backlog" id="agent-backlog" hidden><summary id="agent-backlog-said"></summary><ul id="agent-backlog-list"></ul></details>
   <div class="agent-layout">
     <div class="agent-list" id="agent-list" aria-label="AgentJob runs">
       <details id="agent-history" hidden><summary></summary><div class="agent-list" id="agent-past"></div></details>
@@ -117,7 +117,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
   async load(){
    if(this.loading){this.again=true;return;}this.loading=true;
    try{
-    const found=await W.api('/ui/agent-jobs');this.paintList(found.runs||[]);this.paintCards(found.cards||{});
+    const found=await W.api('/ui/agent-jobs');this.paintList(found.runs||[]);this.paintBacklog(found.jobs||{});
     const first=(found.runs||[]).find(run=>this.current(run));if(!this.selected&&first){this.choose(first.name);this.paintList(found.runs);}
     await this.follow();
     this.note.textContent=found.runs?.length?'':'No agent has run on this computer yet.';
@@ -150,17 +150,17 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
    });
    history.hidden=!at.past;history.querySelector('summary').textContent=`History (${at.past})`;
   }
-  /** The session cards as the card commands last listed them: where each stands, and what waits for its lead. */
-  paintCards(shown){
-   const found=shown.cards||[],box=this.querySelector('#agent-cards');
+  /** The backlog jobs as the backlog commands last listed them: where each stands, and what waits for its lead. */
+  paintBacklog(shown){
+   const found=shown.jobs||[],box=this.querySelector('#agent-backlog');
    box.hidden=!found.length;
    const key=JSON.stringify(shown);if(!found.length||key===this.cardsKey)return;this.cardsKey=key;
-   const waiting=found.filter(card=>card.state==='review'||card.state==='returned').length;
+   const waiting=found.filter(job=>job.state==='review'||job.state==='returned').length;
    const state=shown.held?`held: ${shown.held}`:`released for ${shown.release.lead}`;
-   this.querySelector('#agent-cards-said').textContent=`Session cards: ${found.length}, ${waiting} waiting for the lead, ${state} · listed ${clock(shown.at)}`;
-   this.querySelector('#agent-card-list').replaceChildren(...found.map(card=>E('li',{'data-card':card.id},
-    E('span',{class:'agent-state','data-bad':String(card.state==='returned'||card.state==='invalid')},card.state),
-    E('div',{},E('strong',{},card.title||card.id),E('small',{},` ${card.id}${card.branch?' · '+card.branch:''}${card.why?' · '+card.why:''}`)))));
+   this.querySelector('#agent-backlog-said').textContent=`Backlog jobs: ${found.length}, ${waiting} waiting for the lead, ${state} · listed ${clock(shown.at)}`;
+   this.querySelector('#agent-backlog-list').replaceChildren(...found.map(job=>E('li',{'data-job':job.id},
+    E('span',{class:'agent-state','data-bad':String(job.state==='returned'||job.state==='invalid')},job.state),
+    E('div',{},E('strong',{},job.title||job.id),E('small',{},` ${job.id}${job.branch?' · '+job.branch:''}${job.why?' · '+job.why:''}`)))));
   }
   choose(name){
    if(name===this.selected)return;

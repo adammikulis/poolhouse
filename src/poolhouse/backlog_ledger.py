@@ -1,8 +1,8 @@
-"""What the card runner keeps under the state root: for each project, the hold, its release and what became of each card's runs; the last
+"""What the backlog runner keeps under the state root: for each project, the hold, its release and what became of each job's runs; the last
 listing, which the web page shows; and, for the computer, when someone else was last seen with the model.
 
-A card's file says what the work is (`poolhouse.cards`); this says where a run of it stands. Nothing here is a second backlog: only cards the
-project holds are listed, and what is kept of accepted work is dropped once its card has landed.
+A job's file says what the work is (`poolhouse.backlog`); this says where a run of it stands. Nothing here is a second backlog: only jobs the
+project holds are listed, and what is kept of accepted work is dropped once its job has landed.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ VERSION = 1
 
 
 def folder() -> Path:
-    path = home.state("cards")
+    path = home.state("backlog")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.chmod(0o700)
     return path
@@ -33,15 +33,15 @@ def _file(project: Path) -> Path:
 
 
 def read(project: Path) -> dict[str, Any]:
-    """The ledger of ``project``: ``hold`` (a lead's reason, or empty) and when it began (``held_at``), ``release``, ``cards`` (each card's entry
-    by id), ``ran`` (the latest run to end with an outcome: ``at``, ``card``, ``state``) and ``watch`` (what `since` keeps)."""
+    """The ledger of ``project``: ``hold`` (a lead's reason, or empty) and when it began (``held_at``), ``release``, ``jobs`` (each job's entry
+    by id), ``ran`` (the latest run to end with an outcome: ``at``, ``job``, ``state``) and ``watch`` (what `since` keeps)."""
     found = files.read_json(_file(project), {})
     found = found if isinstance(found, dict) and found.get("version") == VERSION else {}
-    cards = found.get("cards")
+    specs = found.get("jobs")
     return {"version": VERSION, "project": str(project.resolve()), "hold": str(found.get("hold") or ""),
             "held_at": number(found.get("held_at")),
             "release": found.get("release") if isinstance(found.get("release"), dict) else {},
-            "cards": cards if isinstance(cards, dict) else {},
+            "jobs": specs if isinstance(specs, dict) else {},
             "ran": found.get("ran") if isinstance(found.get("ran"), dict) else {},
             "watch": found.get("watch") if isinstance(found.get("watch"), dict) else {}}
 
@@ -63,10 +63,10 @@ def hold(project: Path, why: str, at: float) -> None:
     edit(project, lambda ledger: ledger.update(hold=why, held_at=at))
 
 
-def ran(project: Path, card: str, state: str, at: float) -> None:
-    """Keep that a run on ``card`` ended with an outcome (``state``: `review` or `returned`) at ``at``: the one record of whether the device's
-    model is at work, which outlives the card (a landed card's entry is dropped)."""
-    edit(project, lambda ledger: ledger.update(ran={"at": at, "card": card, "state": state}))
+def ran(project: Path, spec: str, state: str, at: float) -> None:
+    """Keep that a run on ``job`` ended with an outcome (``state``: `review` or `returned`) at ``at``: the one record of whether the device's
+    model is at work, which outlives the job (a landed job's entry is dropped)."""
+    edit(project, lambda ledger: ledger.update(ran={"at": at, "spec": spec, "state": state}))
 
 
 def since(project: Path, kind: str, now: float) -> float:
@@ -89,7 +89,7 @@ def unwatch(project: Path) -> None:
 
 
 def watching(project: Path) -> Path:
-    """The lock held while the running card of ``project`` is looked at, so one caller at a time settles or stops it."""
+    """The lock held while the running job of ``project`` is looked at, so one caller at a time settles or stops it."""
     return _file(project).with_suffix(".watch.lock")
 
 
@@ -111,59 +111,59 @@ def edit(project: Path, change: Callable[[dict[str, Any]], Any]) -> Any:
 
 def landing(entry: dict[str, Any]) -> dict[str, Any]:
     """The landing of the work ``entry`` holds now: the one recorded for the agent and commit it has accepted. Empty for none, and for one of
-    work the card no longer holds, which nothing merges."""
+    work the job no longer holds, which nothing merges."""
     found = entry.get("landing")
     if entry.get("state") != "accepted" or not isinstance(found, dict):
         return {}
     return found if (found.get("agent"), found.get("commit")) == (entry.get("agent"), entry.get("commit")) else {}
 
 
-def _rejected(card: str, entry: dict[str, Any], grade: dict[str, Any]) -> str:
+def _rejected(spec: str, entry: dict[str, Any], grade: dict[str, Any]) -> str:
     """Reject the work of ``entry`` by ``grade``: ready again, its proposed landing withdrawn. Work that has merged stays accepted."""
     proposed = landing(entry)
     if proposed.get("state") == "merged":
-        return f"card {card} has merged as pull request {proposed.get('pr')}: this grade is recorded and withdraws nothing"
+        return f"job {spec} has merged as pull request {proposed.get('pr')}: this grade is recorded and withdraws nothing"
     entry.update(state="", why="", landing={}, accepted_by="", reasons=[*entry.get("reasons", []), f"{grade['verdict']}: {grade['critique']}"[:2000]])
     left = f"; nothing here merges pull request {proposed['pr']} now: close it" if proposed else ""
-    return f"card {card} rejected: it is ready again, and its next run is told why{left}"
+    return f"job {spec} rejected: it is ready again, and its next run is told why{left}"
 
 
-def graded(project: Path, card: str, name: str, grade: dict[str, Any], gone: Collection[str] = ()) -> str:
-    """What a lead's ``grade`` of agent ``name`` does to ``card``, as a sentence; empty when it changes nothing. A checked `correct` accepts work
+def graded(project: Path, spec: str, name: str, grade: dict[str, Any], gone: Collection[str] = ()) -> str:
+    """What a lead's ``grade`` of agent ``name`` does to ``job``, as a sentence; empty when it changes nothing. A checked `correct` accepts work
     that waits for review, and the accept stays that lead's, which lands it, until it is one of ``gone`` (the sessions that have ended). Work that
     was sent back is accepted by no grade. A lower verdict rejects the work, accepted work and its proposed landing too, and the next run is given
     the reasons."""
     def change(ledger: dict[str, Any]) -> str:
-        entry = ledger["cards"].get(card)
+        entry = ledger["jobs"].get(spec)
         if not entry or entry.get("agent") != name or entry.get("state") not in ("review", "returned", "accepted"):
             return ""
         if grade["verdict"] != "correct":
-            return _rejected(card, entry, grade)
+            return _rejected(spec, entry, grade)
         if entry["state"] == "returned":
-            return f"card {card} was sent back, which no grade accepts: split it, correct it, or `poolhouse job cards retry {card}`"
+            return f"job {spec} was sent back, which no grade accepts: split it, correct it, or `poolhouse job backlog retry {spec}`"
         grader, first = str(grade.get("grader") or ""), str(entry.get("accepted_by") or "")
         if entry["state"] == "accepted" and first and first not in gone:
-            return "" if first == grader else f"card {card} is accepted by {first}, which lands it"
+            return "" if first == grader else f"job {spec} is accepted by {first}, which lands it"
         if not grade.get("verified"):
-            return f"card {card} is accepted by a grade with a check (--check)"
+            return f"job {spec} is accepted by a grade with a check (--check)"
         entry.update(state="accepted", why="", accepted_by=grader)
-        return f"card {card} accepted: open or update the pull request of {entry.get('branch')} and merge it; landing deletes the card"
+        return f"job {spec} accepted: open or update the pull request of {entry.get('branch')} and merge it; landing deletes the job"
 
     return edit(project, change)
 
 
 def landed(project: Path, present: Collection[str]) -> None:
-    """Drop what is kept of accepted work whose card is not in ``present``: its change has landed, and a later card of that name starts fresh."""
+    """Drop what is kept of accepted work whose job is not in ``present``: its change has landed, and a later job of that name starts fresh."""
     def change(ledger: dict[str, Any]) -> None:
-        for ident in [ident for ident, entry in ledger["cards"].items() if entry.get("state") == "accepted" and ident not in present]:
-            del ledger["cards"][ident]
+        for ident in [ident for ident, entry in ledger["jobs"].items() if entry.get("state") == "accepted" and ident not in present]:
+            del ledger["jobs"][ident]
 
     edit(project, change)
 
 
 def saw_others(at: float) -> None:
-    """Keep that someone else had the model or the device at ``at``, on a clock every process shares: whoever looked (the runner, `cards wait` or a
-    grade), the runner that starts the next card reads it, one started since too."""
+    """Keep that someone else had the model or the device at ``at``, on a clock every process shares: whoever looked (the runner, `backlog wait` or a
+    grade), the runner that starts the next job reads it, one started since too."""
     files.write_json(folder() / "seen.json", files.versioned({"at": at}, VERSION))
 
 
@@ -175,7 +175,7 @@ def last_seen() -> float | None:
 
 
 def publish(listing: dict[str, Any]) -> None:
-    """Keep ``listing``, the cards of one project as they stand now, for the web page."""
+    """Keep ``listing``, the jobs of one project as they stand now, for the web page."""
     path = folder() / "view.json"
     files.write_json(path, files.versioned(listing, VERSION))
     path.chmod(0o600)
@@ -183,5 +183,5 @@ def publish(listing: dict[str, Any]) -> None:
 
 def published() -> dict[str, Any]:
     """The last listing `publish` kept, or ``{}`` when there is none."""
-    found = files.read_json(home.state("cards", "view.json"), {})
+    found = files.read_json(home.state("backlog", "view.json"), {})
     return found if isinstance(found, dict) and found.get("version") == VERSION else {}

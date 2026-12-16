@@ -215,7 +215,7 @@ class Model:
             return None
 
     def again(self) -> None:
-        """Give the lease up and take the model again: a server that is up is taken as it stands, else one is started, which a session card's
+        """Give the lease up and take the model again: a server that is up is taken as it stands, else one is started, which a backlog job's
         agent never does (`agent_job_passes.leased`)."""
         self.__exit__(None, None, None)
         self.__enter__()

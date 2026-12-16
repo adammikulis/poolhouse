@@ -126,7 +126,7 @@ class DaemonOptions:
     job."""
     keepers: tuple[Callable[[], object], ...] = ()
     """Work the device's long-lived host keeps going with no session open, each started once from a thread of its own
-    (`poolhouse.cards_keep.keep`: the card runner comes back after a restart); handed in by the command for the same reason."""
+    (`poolhouse.backlog_keep.keep`: the backlog runner comes back after a restart); handed in by the command for the same reason."""
 
 
 class DaemonRuntime:

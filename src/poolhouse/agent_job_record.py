@@ -92,8 +92,8 @@ ALONE = "alone.json"
 """What the run was last told of who leads it, so each change is told once."""
 OUTBOX = "outbox.json"
 """The steering messages the board could not carry, which the run's bridge hands over itself, each with who sent it and whether the app did."""
-CARDS_HARNESS = "cards-runner"
-"""The harness of a card runner's own session, which leads nothing it did not start (`poolhouse.cards_keep`)."""
+SPECS_HARNESS = "backlog-runner"
+"""The harness of a backlog runner's own session, which leads nothing it did not start (`poolhouse.backlog_keep`)."""
 PAGE_EVENTS = 500
 PAGE_BYTES = 1_000_000
 _QUOTED = re.compile(r"""(?i)(["'][\w.-]*(?:api[_-]?key|token|secret|passw(?:or)?d|passphrase|authorization)["']\s*:\s*)["'][^"'\n]{8,}["']""")

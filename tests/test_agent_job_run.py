@@ -249,11 +249,11 @@ def test_an_agent_job_with_memory_proposes_a_fact_over_its_leads_server(delegati
     assert agent_job_memory.held(name)["proposed"] == [FACT]
 
 
-def test_a_cards_agent_job_never_starts_a_model_server(delegating):
+def test_a_jobs_agent_job_never_starts_a_model_server(delegating):
     node, lead, project, _outside = delegating
     assert started("--task", "look around", "--project", str(project)) == 0
     [name] = agent_names(node, lead)
-    store.save(dataclasses.replace(store.load(name), card="junk-card"))
+    store.save(dataclasses.replace(store.load(name), spec="junk-job"))
     assert agent_job_run.run(name) == 0, store.result(name)
     assert LEASED == [{"adopt_only": True}]
 
@@ -320,7 +320,7 @@ def test_an_agent_job_whose_plugin_never_asked_the_hook_is_ended_as_failed(deleg
 
 def test_a_stopped_agent_job_reports_what_it_had_come_to_and_who_stopped_it(delegating, monkeypatch):
     node, lead, project, _outside = delegating
-    why = "stopped by the card runner, since a chat asks"
+    why = "stopped by the backlog runner, since a chat asks"
     assert started("--task", "mode:linger", "--project", str(project), "--edit") == 0
     [name] = agent_names(node, lead)
     asked: list[int] = []

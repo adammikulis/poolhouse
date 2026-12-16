@@ -3,7 +3,7 @@ proposes, which are saved only when its lead's checked grade accepts the work.
 
 The store is the project's own (`poolhouse.memory`, project scope only, never the person's), opened by the start, the agent's lead server
 (`poolhouse.lead_mcp`) and the grading command. A proposal waits in the agent's folder, passes the checks every fact passes, and is saved marked
-agent-observed, naming the card and the commit. A grade saves exactly the proposals its lead was shown, named by their digest (`proposals`).
+agent-observed, naming the job and the commit. A grade saves exactly the proposals its lead was shown, named by their digest (`proposals`).
 Nobody is asked.
 """
 
@@ -170,7 +170,7 @@ def settle(rec: store.AgentJob, from_lead: bool, verdict: str, verified: bool, s
     if seen != proposals(rec.name)[0]:
         return f"{count} proposed fact(s) wait until its lead has read them: `poolhouse job result {rec.name}`"
     commit = str((store.result(rec.name).get("tree") or {}).get("commit") or "")[:12]
-    about = [f"task:{rec.card or rec.name}", *([f"task:commit {commit}"] if commit else [])]
+    about = [f"task:{rec.spec or rec.name}", *([f"task:commit {commit}"] if commit else [])]
     try:
         saved, refused = _saved(rec.source, found["proposed"], about)
     except FAILED as why:

@@ -144,12 +144,12 @@ def test_a_main_agents_own_pull_request_is_accepted_by_a_subagent_it_started_tha
 
 
 @pytest.mark.parametrize("verdict", ["accept", "reject"])
-def test_a_card_runners_session_reviews_nothing_its_own_agent_jobs_work_neither(world, verdict):
-    """The card runner starts its agent jobs, so it stands above them as a lead does, and it judges nothing."""
-    runner = world.node.member("pr-cards-runner", harness="cards-runner")
-    worker = world.node.member("pr-card-agent-job", parent=runner)
+def test_a_job_runners_session_reviews_nothing_its_own_agent_jobs_work_neither(world, verdict):
+    """The backlog runner starts its agent jobs, so it stands above them as a lead does, and it judges nothing."""
+    runner = world.node.member("pr-backlog-runner", harness="backlog-runner")
+    worker = world.node.member("pr-job-agent-job", parent=runner)
     world.answers(author_agent=worker.name)
-    refused(world, run(world, runner, verdict), "card runner")
+    refused(world, run(world, runner, verdict), "backlog runner")
 
 
 def test_every_author_a_pull_request_names_is_left_out(world):

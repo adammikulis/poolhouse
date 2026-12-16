@@ -1,5 +1,5 @@
 """The local-model agent runs of this account, read from their records (`poolhouse.agent_job_record`): ``/ui/agent-jobs`` lists them, with the
-session cards as the card commands last listed them, and ``/ui/agent-jobs/NAME?after=N`` is one run and the next events of its record. A POST of
+backlog jobs as the job commands last listed them, and ``/ui/agent-jobs/NAME?after=N`` is one run and the next events of its record. A POST of
 ``{"text": ...}`` to a running one is the owner's message to it, sent as the person's own session (`poolhouse.agent_job_steer.from_person`), which
 the run reads after a tool call. It is taken only from a page signed in with a credential, and nothing else gives a message the owner's label.
 All of it is answered to this computer alone: a record holds the commands a run made and what they printed."""
@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from importlib import import_module
 
-from poolhouse import agent_job_record, cards_ledger
+from poolhouse import agent_job_record, backlog_ledger
 from poolhouse.errors import Error
 
 ROUTE = re.compile(rf"/ui/agent-jobs(?:/({agent_job_record.NAME.pattern}))?")
@@ -36,7 +36,7 @@ class AgentJobRoutes:
             return True
         if name is None:
             runs = sorted(agent_job_record.runs(), key=lambda run: not run["live"])
-            self.send(200, {"runs": runs, "cards": cards_ledger.published()})
+            self.send(200, {"runs": runs, "jobs": backlog_ledger.published()})
             return True
         seen = agent_job_record.view(name)
         if not seen:

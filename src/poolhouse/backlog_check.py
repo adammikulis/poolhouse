@@ -1,9 +1,9 @@
-"""What the card runner settles for itself once a card's agent has ended: that its commit changes only what the card allows (`outside`), and
-that the card's check passes on that commit, run again by this process (`rerun`). Nothing the agent's record says counts for either.
+"""What the backlog runner settles for itself once a job's agent has ended: that its commit changes only what the job allows (`outside`), and
+that the job's check passes on that commit, run again by this process (`rerun`). Nothing the agent's record says counts for either.
 
 The check runs as the agent's shell does, as this account with no sandbox, in a checkout of the commit in a folder of its own, and what it leaves
 running is ended with it: the processes it started and no other. The runner of the check is the base commit's: a commit that changes it, or anything
-else that judges a card (`cards.guarded`), is outside what any card allows and is never run.
+else that judges a job (`backlog.guarded`), is outside what any job allows and is never run.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from poolhouse import (
     agent_job_candidate,
     agent_job_passes,
     agent_job_record,
-    cards,
+    backlog,
     platform,
 )
 from poolhouse.errors import Denied
@@ -40,52 +40,52 @@ def _text(root: Path, commit: str, path: str) -> str:
     return agent_job_candidate.git(root, "show", f"{commit}:{path}").decode("utf-8")
 
 
-def _held(root: Path, base: str) -> dict[str, cards.Card]:
-    """The cards the commit ``base`` holds, by id."""
-    names = agent_job_candidate.git(root, "ls-tree", "-z", "--name-only", base, f"{cards.FOLDER}/").split(b"\0")
+def _held(root: Path, base: str) -> dict[str, backlog.Spec]:
+    """The jobs the commit ``base`` holds, by id."""
+    names = agent_job_candidate.git(root, "ls-tree", "-z", "--name-only", base, f"{backlog.FOLDER}/").split(b"\0")
     paths = [os.fsdecode(name) for name in names if name.endswith(b".toml")]
-    return {Path(path).stem: cards.card_from(Path(path).stem, _text(root, base, path)) for path in paths}
+    return {Path(path).stem: backlog.spec_from(Path(path).stem, _text(root, base, path)) for path in paths}
 
 
-def _lands(root: Path, card: cards.Card, change: tuple[str, str], commits: tuple[str, str]) -> bool:
-    """Whether ``change`` (git's status letter and the path) between ``commits`` (base, work) is one of the edits that land ``card``: its own file
-    deleted, its id taken out of the `after` of a card that waited for it, or, when it closes a row no other card names, that row deleted."""
+def _lands(root: Path, spec: backlog.Spec, change: tuple[str, str], commits: tuple[str, str]) -> bool:
+    """Whether ``change`` (git's status letter and the path) between ``commits`` (base, work) is one of the edits that land ``job``: its own file
+    deleted, its id taken out of the `after` of a job that waited for it, or, when it closes a row no other job names, that row deleted."""
     (status, path), (base, commit) = change, commits
-    if path == f"{cards.FOLDER}/{card.id}.toml":
+    if path == f"{backlog.FOLDER}/{spec.id}.toml":
         return status == "D"
     if status != "M":
         return False
-    if path.startswith(f"{cards.FOLDER}/") and path.endswith(".toml"):
+    if path.startswith(f"{backlog.FOLDER}/") and path.endswith(".toml"):
         old = _held(root, base).get(Path(path).stem)
-        if old is None or path != f"{cards.FOLDER}/{old.id}.toml" or card.id not in old.after:
+        if old is None or path != f"{backlog.FOLDER}/{old.id}.toml" or spec.id not in old.after:
             return False
-        wanted = dataclasses.replace(old, after=tuple(each for each in old.after if each != card.id))
-        return cards.card_from(old.id, _text(root, commit, path)) == wanted
-    if path != cards.BACKLOG or not card.closes or any(each.row == card.row for ident, each in _held(root, base).items() if ident != card.id):
+        wanted = dataclasses.replace(old, after=tuple(each for each in old.after if each != spec.id))
+        return backlog.spec_from(old.id, _text(root, commit, path)) == wanted
+    if path != backlog.BACKLOG or not spec.closes or any(each.row == spec.row for ident, each in _held(root, base).items() if ident != spec.id):
         return False
     before, after = _text(root, base, path).splitlines(), _text(root, commit, path).splitlines()
-    return any(any(cell.startswith(card.row) for cell in cards.cells(line)) and before[:at] + before[at + 1:] == after
+    return any(any(cell.startswith(spec.row) for cell in backlog.cells(line)) and before[:at] + before[at + 1:] == after
                for at, line in enumerate(before))
 
 
-def outside(root: Path, card: cards.Card, base: str, commit: str) -> str:
-    """Why the work ``commit``, made on ``base``, is not the card's to hand over: it is no single commit on that base, or it changes a path that is
-    neither one the card writes or creates nor an edit that lands it. Empty when it is."""
+def outside(root: Path, spec: backlog.Spec, base: str, commit: str) -> str:
+    """Why the work ``commit``, made on ``base``, is not the job's to hand over: it is no single commit on that base, or it changes a path that is
+    neither one the job writes or creates nor an edit that lands it. Empty when it is."""
     try:
         if agent_job_candidate.git(root, "rev-list", "--parents", "-n", "1", commit).decode().split()[1:] != [base]:
             return "its work is not one commit on the commit it started from"
         words = agent_job_candidate.git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, commit).split(b"\0")
-        allowed = {*card.write, *(each for each in card.creates if "::" not in each)}
+        allowed = {*spec.write, *(each for each in spec.creates if "::" not in each)}
         extra = []
         for status, name in zip(words[::2], words[1::2], strict=False):
             path = os.fsdecode(name)
-            if path in allowed and not cards.guarded(path):
+            if path in allowed and not backlog.guarded(path):
                 continue
-            if not _lands(root, card, (status.decode(), path), (base, commit)):
+            if not _lands(root, spec, (status.decode(), path), (base, commit)):
                 extra.append(path)
     except FAILED as why:
         return f"what it changed could not be read: {why}"
-    return f"it changed what its card does not allow: {agent_job_record.cleaned(', '.join(extra), SAID)}" if extra else ""
+    return f"it changed what its job does not allow: {agent_job_record.cleaned(', '.join(extra), SAID)}" if extra else ""
 
 
 def _end(process: subprocess.Popen[bytes]) -> None:
@@ -123,15 +123,15 @@ def _run(tree: Path, check: str, name: str, log: Path, quiet: float) -> str:
     return f"its check does not pass on the committed tree (exit {status}): {said}"
 
 
-def rerun(root: Path, card: cards.Card, commit: str, name: str, log: Path) -> str:
-    """Why ``card``'s check does not pass on ``commit``, the work of agent ``name``: it is checked out in a folder of its own and the check is
+def rerun(root: Path, spec: backlog.Spec, commit: str, name: str, log: Path) -> str:
+    """Why ``job``'s check does not pass on ``commit``, the work of agent ``name``: it is checked out in a folder of its own and the check is
     run there by this process, with what it prints kept in ``log``. Empty when it exits 0."""
     try:
-        with tempfile.TemporaryDirectory(prefix="poolhouse-card-check-") as held:
+        with tempfile.TemporaryDirectory(prefix="poolhouse-backlog-check-") as held:
             tree = Path(os.path.realpath(held)) / "tree"
             agent_job_candidate.git(root, "worktree", "add", "--quiet", "--detach", str(tree), commit)
             try:
-                return _run(tree, card.check, name, log, SHELL_DEFAULT_S)
+                return _run(tree, spec.check, name, log, SHELL_DEFAULT_S)
             finally:
                 with contextlib.suppress(OSError, ValueError):
                     agent_job_candidate.git(root, "worktree", "remove", "--force", str(tree))

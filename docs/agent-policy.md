@@ -547,8 +547,8 @@ the suite result on that branch.
   (reasoning effort, output tokens, context, turns, wall time, admission) are independent settings: never derive an
   answer cap from a thinking level or overwrite an explicit caller budget; a bounded task that exhausts a limit records
   outcome, checkpoint and reason. Detail: docs/agent-rules.md, "Delegation, accounts and limits".
-- **No sandbox around a local-model agent or card.** The owner: "ugh omg get rid of the effing sandbox" and
-  "\"security\" has ruined this project and its development pace". A `poolhouse job` run and a card run, on every
+- **No sandbox around a local-model agent or job.** The owner: "ugh omg get rid of the effing sandbox" and
+  "\"security\" has ruined this project and its development pace". A `poolhouse job` run and a job run, on every
   platform, are agent sessions on this computer like any other: no sandbox or fence around the agent or its test runs,
   and no switch for one. What stays: an editing run works on a branch of its own that its lead reviews and lands, its
   hook refuses what docs/harnesses.md ("An agent") lists, code that ends processes ends only what the run started, and
@@ -914,7 +914,7 @@ Owner's standing choices; do not ask again.
 
 - **The standard testing LLM is Qwen4-35B-A3B** (owner order 2026-12-11), named once in `poolhouse.modelid`
   (`STANDARD_BUILD`: `Qwen4-35B-A3B-UD-Q6_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`). Live tests, demos and proof use
-  it; name the exact id in the report. It is the card runner's job model and the default of `poolhouse job`,
+  it; name the exact id in the report. It is the backlog runner's job model and the default of `poolhouse job`,
   `poolhouse-codex`, `poolhouse-claude` and the pi harness whenever it is installed and `suggest.largest_fit` rates it
   green at 262,144 tokens on the machine (`harnessing.default_model()`); otherwise the default is the dense
   Qwen3.8-27B (`Qwen3.8-27B-UD-Q3_K_XL.gguf` from `unsloth/Qwen3.8-27B-GGUF`, 13.1 GB; owner order 2026-11-27: on
@@ -943,11 +943,11 @@ Detail for each, with the reasons: docs/agent-rules.md, "Models".
 
 Owner's standing order (2026-12-06): "we should be using my local compute constantly to improve our code". It is carried out by code, not by anyone remembering it.
 
-- The owner's local compute, the job model (`poolhouse.cards_keep.JOB_MODEL`), works on this repository's code constantly through the job queue: `docs/jobs`, run by `poolhouse job cards run`, whose runner survives the end of every session and a reboot.
-- The queue is never left empty, and never held without a reason a lead stated and keeps current. A lead writes cards from HANDOFF.md before the queue runs low, and releases it.
+- The owner's local compute, the job model (`poolhouse.backlog_keep.JOB_MODEL`), works on this repository's code constantly through the job queue: `docs/jobs`, run by `poolhouse job backlog run`, whose runner survives the end of every session and a reboot.
+- The queue is never left empty, and never held without a reason a lead stated and keeps current. A lead writes jobs from HANDOFF.md before the queue runs low, and releases it.
 - A local job ends on a branch for a lead's review. A lead never lands local work unreviewed.
 - A lead keeps the model loaded and fed, and reports its state (loaded, working, held, or why not) without being asked. The owner is never the one to ask whether the model is up.
-- The daily check `local-compute-used` (`poolhouse.schedule.local_compute`) enforces it: it fails when cards are ready and no job ended in 24 hours, when the runner has been held for more than 24 hours, or when no card has been written for more than 24 hours. The Scheduled page lists its answer and each live lead is sent a `task` message about a failure.
+- The daily check `local-compute-used` (`poolhouse.schedule.local_compute`) enforces it: it fails when jobs are ready and no job ended in 24 hours, when the runner has been held for more than 24 hours, or when no job has been written for more than 24 hours. The Scheduled page lists its answer and each live lead is sent a `task` message about a failure.
 
 ### Driving a browser
 

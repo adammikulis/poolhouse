@@ -80,7 +80,7 @@ def _outcome(answer: harness.Answer | None, why: str, began: float) -> dict[str,
 
 
 def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str = "status") -> None:
-    """The lead's notice that the agent ended: the start of the result, and the command that prints all of it. A card's work is a `handoff`, a
+    """The lead's notice that the agent ended: the start of the result, and the command that prints all of it. A job's work is a `handoff`, a
     kind the lead's hooks put in front of it at once."""
     said = str(row["text"] or row["error"])
     short = said if len(said) <= nudge_fence.MESSAGE_CHARS // 2 else said[: nudge_fence.MESSAGE_CHARS // 2] + "..."
@@ -145,7 +145,7 @@ def run(name: str) -> int:
     record.add("end", state=state, seconds=row["seconds"], turns=row["turns"],
                detail="\n".join(each for each in (why, row["detail"]) if each))
     say(f"{state}: {row['turns']} turn(s), {row['seconds']}s")
-    _tell(bridge, state, row, "handoff" if rec.card else "status")
+    _tell(bridge, state, row, "handoff" if rec.spec else "status")
     with contextlib.suppress(Denied):   # a run whose lead has ended was retired with it
         mine.revoke()
     if rec.workdir != rec.source and not rec.edit:   # the empty scratch folder of one that only read and had no project

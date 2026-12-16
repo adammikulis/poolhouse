@@ -7,7 +7,7 @@
 SHA is the commit that was read; a pull request whose head has moved since is refused, since a new commit needs a new review.
 The agents the pull request names in `Author-agent: NAME` lines do not accept it; any other session does, whatever its model, harness
 or place in the tree of who started whom (a subagent of the author, the author's spawner, a sibling, another agent of the same
-model), since a different session is a different context window. A card runner's session reviews nothing. All agents use one GitHub
+model), since a different session is a different context window. A backlog runner's session reviews nothing. All agents use one GitHub
 sign-in, so the status records the process and is not a security boundary. After an accept, the one merge command is printed.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from poolhouse import board, cards_keep, devbranch  # noqa: E402
+from poolhouse import backlog_keep, board, devbranch  # noqa: E402
 from poolhouse.workspace import landing, release_check  # noqa: E402
 
 AUTHOR = re.compile(r"^[ \t]*Author-agent:[ \t]*([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t\r]*$", re.M | re.I)
@@ -63,8 +63,8 @@ def review(args: argparse.Namespace) -> str:
     head = reviewed(args.number, args.sha.lower(), found)
     session = board.session.connect(cwd=Path.cwd(), client=board.client.Client(autostart=False))
     me = session.whoami()
-    if me.harness == cards_keep.HARNESS:
-        raise Refused(f"{me.name} is a card runner's session, which reviews nothing: a lead's own session records the review")
+    if me.harness == backlog_keep.HARNESS:
+        raise Refused(f"{me.name} is a backlog runner's session, which reviews nothing: a lead's own session records the review")
     if args.verdict == "accept":
         authors = AUTHOR.findall(str(found.get("body") or ""))
         if not authors and not (found.get("author") or {}).get("is_bot"):

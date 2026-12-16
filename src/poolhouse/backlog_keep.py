@@ -1,8 +1,8 @@
-"""What keeps the card runner working with no session open: its own session on the board, the code it runs, the model server it asks the broker
+"""What keeps the backlog runner working with no session open: its own session on the board, the code it runs, the model server it asks the broker
 for, what it tells a live lead, and the start of a runner where one is wanted and none runs.
 
-Nothing here decides anything a lead decides. A release records what may run and who leads it (`poolhouse.cards_cli`); a grade decides the work
-(`poolhouse.cards_ledger.graded`). The runner's own session is the board parent of the agents it starts, so a run outlives the session that
+Nothing here decides anything a lead decides. A release records what may run and who leads it (`poolhouse.backlog_cli`); a grade decides the work
+(`poolhouse.backlog_ledger.graded`). The runner's own session is the board parent of the agents it starts, so a run outlives the session that
 released it, and an agent's question waits in that session's inbox until its own wait is over (`poolhouse.lead_bridge.NO_ANSWER`). That session
 grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.agent_jobs`).
 """
@@ -22,7 +22,7 @@ from typing import Any
 
 from poolhouse import (
     agent_job_record,
-    cards_ledger,
+    backlog_ledger,
     files,
     hub,
     jobs,
@@ -43,15 +43,15 @@ from poolhouse.serve.matching import model_matches
 __all__ = ["HARNESS", "LOW", "Teller", "code", "keep", "notices", "own_hold", "reexec", "runner_session", "serve", "unserve",
            "wanted", "window"]
 
-HARNESS = agent_job_record.CARDS_HARNESS
+HARNESS = agent_job_record.SPECS_HARNESS
 """The harness the runner's own session is registered under, which is how a grade and a notice tell it from a lead."""
 LOW = 2
-"""Cards left to start at or below which a live lead is told to write more."""
+"""Jobs left to start at or below which a live lead is told to write more."""
 KEEP_S = 60.0
 """Seconds between looks of `keep` for a runner that is wanted and not running."""
 SERVED = "served.json"
 JOB_MODEL = modelid.STANDARD_MODEL
-"""The model cards are written for: any quant of it a server holds."""
+"""The model jobs are written for: any quant of it a server holds."""
 JOB_SERVE = {"model": modelid.STANDARD_BUILD, "context": 1_048_576, "parallel": 1, "ahead": 2}
 """What the runner asks the broker for when no server of `JOB_MODEL` was seen up: the owner's choice of quant, the model's whole window in one slot and
 the multi-token head two tokens ahead (the cache types stay `kvtype.DEFAULT_KV_CACHE`, q8_0, and the n-gram table stays mapped from disk, as for any model)."""
@@ -102,7 +102,7 @@ def runner_session(release: dict[str, Any], root: Path, cache: dict[str, session
 
 
 def _served_file() -> Path:
-    return cards_ledger.folder() / SERVED
+    return backlog_ledger.folder() / SERVED
 
 
 def serve() -> str:
@@ -115,7 +115,7 @@ def serve() -> str:
     if not hub.located(str(shape["model"])):
         return f"the job model is not installed: {shape['model']}"
     terms = holding.Terms(wait_s=600.0, wait=False, idle_s=HOLD_IDLE_S, sole=True,
-                          reason="the card runner: a card is ready and nobody else asks for the device")
+                          reason="the backlog runner: a job is ready and nobody else asks for the device")
     made = public.held(str(shape["model"]), (int(shape.get("context") or 0), int(shape.get("parallel") or 0)), terms,
                        ahead=int(shape.get("ahead") or 0) or None)
     files.write_json(_served_file(), {**files.read_json(_served_file(), {}), "hold": made.lease})   # `Served.lease` is the hold's own id
@@ -153,13 +153,13 @@ def _leads(session: Any) -> list[str]:
 
 
 def notices(listing: dict[str, Any], needs: list[str]) -> dict[str, str]:
-    """What a live lead is to be told about the cards of ``listing``, by a key that changes when the news does: each thing that waits for a
+    """What a live lead is to be told about the jobs of ``listing``, by a key that changes when the news does: each thing that waits for a
     lead, and a queue that has run low."""
     told = {hashlib.sha256(line.encode()).hexdigest()[:16]: line for line in needs}
-    left = [row["id"] for row in listing.get("cards", []) if row.get("state") in ("ready", "waiting", "running", "unreleased")]
+    left = [row["id"] for row in listing.get("jobs", []) if row.get("state") in ("ready", "waiting", "running", "unreleased")]
     if len(left) <= LOW and not listing.get("held"):
-        told[f"low {','.join(sorted(left))}"] = (f"the card queue is low: {len(left)} card(s) left to run ({', '.join(left) or 'none'}). Write the "
-                                                 "next cards from HANDOFF.md (docs/jobs/README.md); landed by a reviewed pull request, they run "
+        told[f"low {','.join(sorted(left))}"] = (f"the job queue is low: {len(left)} job(s) left to run ({', '.join(left) or 'none'}). Write the "
+                                                 "next jobs from HANDOFF.md (docs/jobs/README.md); landed by a reviewed pull request, they run "
                                                  "without another release")
     return told
 
@@ -184,7 +184,7 @@ class Teller:
                 if not fresh:
                     continue
                 body = "\n\n".join(news[key] for key in fresh)
-                own.post(lead, NOTICE_KIND, f"[from the card runner]\n{body}", subject="session cards")
+                own.post(lead, NOTICE_KIND, f"[from the backlog runner]\n{body}", subject="backlog jobs")
                 seen.update(fresh)
                 reached.append(lead)
             for lead in set(self.told) - set(_leads(own)):
@@ -195,11 +195,11 @@ class Teller:
 
 def wanted() -> tuple[Path, str] | None:
     """The project whose runner should run on this device and why, or None: the latest release of a project that still has its backlog and
-    is not held by a lead. A runner that is held (`cards hold`) waits for its next release, not for a person."""
+    is not held by a lead. A runner that is held (`backlog hold`) waits for its next release, not for a person."""
     best: tuple[float, Path] | None = None
-    for path in cards_ledger.folder().glob("*.json"):
+    for path in backlog_ledger.folder().glob("*.json"):
         found = files.read_json(path, {})
-        if not isinstance(found, dict) or found.get("version") != cards_ledger.VERSION or not found.get("release") or found.get("hold"):
+        if not isinstance(found, dict) or found.get("version") != backlog_ledger.VERSION or not found.get("release") or found.get("hold"):
             continue
         project = Path(str(found.get("project") or ""))
         at = float((found["release"] or {}).get("at") or 0)
@@ -212,20 +212,20 @@ def keep(*, start: Callable[[Path], object] | None = None, every: float = KEEP_S
     """Start, from the device's own long-lived host, a look every ``every`` seconds for a runner that is wanted (`wanted`) and not running, and
     start it detached: after a reboot, an update of the host or the end of every session, the runner comes back by itself."""
     def begin(project: Path) -> object:
-        log = cards_ledger.folder() / "runner.log"
+        log = backlog_ledger.folder() / "runner.log"
         with contextlib.chdir(project):
-            return jobs.detach("poolhouse.agent_jobs", ["cards", "run", "--project", str(project)], log=log, kind="runner", home=cards_ledger.folder())
+            return jobs.detach("poolhouse.agent_jobs", ["backlog", "run", "--project", str(project)], log=log, kind="runner", home=backlog_ledger.folder())
 
     def loop() -> None:
         seen = 0
         while not rounds or seen < rounds:
             seen += 1
             with contextlib.suppress(OSError, ValueError, RuntimeError, Busy):
-                if (found := wanted()) and not jobs.alive("runner", home=cards_ledger.folder()):
+                if (found := wanted()) and not jobs.alive("runner", home=backlog_ledger.folder()):
                     (start or begin)(found[0])
-                    say(f"  started the card runner for {found[0]}")
+                    say(f"  started the backlog runner for {found[0]}")
             time.sleep(every)
 
-    thread = threading.Thread(target=loop, daemon=True, name="cards-keep")
+    thread = threading.Thread(target=loop, daemon=True, name="backlog-keep")
     thread.start()
     return thread

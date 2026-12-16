@@ -601,7 +601,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   commit, only when the lead's checked `correct` grade accepts the run and names the digest of the proposals it was shown (`result NAME` prints
   them; `--facts DIGEST` saves, `--facts drop` discards); any lower grade discards it. A lead's grade of a run with memory or of a job comes from the
   lead's own live session, and no unattended agent grades. Nobody is asked.
-- **Session cards.** `poolhouse job cards` works the backlog's cards one at a time, each agent bound to the lead that released the runner
+- **Backlog jobs.** `poolhouse job backlog` works the backlog's jobs one at a time, each agent bound to the lead that released the runner
   (docs/jobs/README.md). A job runs as any agent does, its agent takes a model server already up and never starts one, and its finished
   work is checked again by the runner. A job agent's result reaches that lead as a `handoff` message.
 - **Result.** When the run ends the lead gets one status message (the state, why it failed, where its changes are and the writes refused, then the

@@ -23,13 +23,13 @@ def _waits(name: str) -> bool:
 
 
 def take_over(session: Session) -> list[str]:
-    """Make ``session`` the lead of each waiting run of its board whose lead has ended; the names taken. A subagent, the person's session and a card
+    """Make ``session`` the lead of each waiting run of its board whose lead has ended; the names taken. A subagent, the person's session and a job
     runner's session take none."""
     found = [rec for name in store.names() if (rec := store.load(name)) and rec.board == session.board and rec.lead != session.name and _waits(name)]
     if not found:
         return []
     agents = session.agents(True)
-    if not any(a.name == session.name and not (a.parent or a.retired or a.person or a.harness == agent_job_record.CARDS_HARNESS) for a in agents):
+    if not any(a.name == session.name and not (a.parent or a.retired or a.person or a.harness == agent_job_record.SPECS_HARNESS) for a in agents):
         return []
     gone = {a.name for a in agents if a.retired}
     taken = []

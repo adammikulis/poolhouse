@@ -20,7 +20,7 @@ from poolhouse import (
     agent_job_run,
     agent_job_store as store,
     agent_jobs,
-    cards_run,
+    backlog_run,
 )
 
 pytest_plugins = ["node_kit", "agent_job_kit"]
@@ -98,12 +98,12 @@ def test_more_slots_allow_that_many(asking, monkeypatch):
     assert agent_job_queue.line(MODEL) == []
 
 
-def test_the_card_runner_reads_the_same_queue_and_gives_its_slot_to_one_that_waits(asking):
-    host = cards_run.Host(start=lambda _words: 0, measuring=lambda: None)
-    assert heard(asking("card", 1)) == "held"
-    assert "card is running" in cards_run._not_free(host)[0]
+def test_the_job_runner_reads_the_same_queue_and_gives_its_slot_to_one_that_waits(asking):
+    host = backlog_run.Host(start=lambda _words: 0, measuring=lambda: None)
+    assert heard(asking("spec", 1)) == "held"
+    assert "job is running" in backlog_run._not_free(host)[0]
     assert heard(asking("lead", 2)) == "queued 1"
-    assert cards_run._intruder(host, "card") == "lead waits for the model's slot"
+    assert backlog_run._intruder(host, "spec") == "lead waits for the model's slot"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="an agent's bounded shell is a POSIX one")

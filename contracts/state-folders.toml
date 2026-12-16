@@ -45,9 +45,14 @@ via = ["state"]
 
 [[folder]]
 name = "cards"
-concept = "the board's cards ledger: the work items and their states (retired by J6)"
+concept = "the board's cards ledger: the work items and their states (retired: the backlog ledger replaces it)"
 via = ["state"]
 retired = true
+
+[[folder]]
+name = "backlog"
+concept = "the backlog runner's ledger: the hold, the release and what became of each job file's runs"
+via = ["state"]
 
 [[folder]]
 name = "chat"

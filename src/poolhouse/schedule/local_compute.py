@@ -1,10 +1,10 @@
 """The daily check `local-compute-used`: the owner's standing order that his local compute works on the repository's code constantly
-(docs/agent-policy.md, section 6), read from what the card runner keeps (`poolhouse.cards_ledger`) and not from its log.
+(docs/agent-policy.md, section 6), read from what the backlog runner keeps (`poolhouse.backlog_ledger`) and not from its log.
 
 It is `ok` when a job ended with an outcome in the last 24 hours or no job was due, and `failed`, with why, when the model had work and did
-not do it: cards ready and none run, the runner held for more than a day, or no card written for more than a day. A failure is also told to
-each live lead of the project's board, once a day while it stands (`poolhouse.cards_keep.Teller`, the runner's way of telling what waits for a lead). It is `skipped`, with
-why, where the check cannot be made: no project with a card queue is known here, or the job model is not installed.
+not do it: jobs ready and none run, the runner held for more than a day, or no job written for more than a day. A failure is also told to
+each live lead of the project's board, once a day while it stands (`poolhouse.backlog_keep.Teller`, the runner's way of telling what waits for a lead). It is `skipped`, with
+why, where the check cannot be made: no project with a job queue is known here, or the job model is not installed.
 """
 
 from __future__ import annotations
@@ -18,10 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import (
-    cards,
-    cards_keep,
-    cards_ledger,
-    cards_run,
+    backlog,
+    backlog_keep,
+    backlog_ledger,
+    backlog_run,
     jobs,
     paths,
     schedule_record as record,
@@ -42,26 +42,26 @@ def _ago(now: float, then: float) -> str:
 
 
 def _projects() -> list[Path]:
-    """The projects whose card queue this device keeps: each one with a ledger, and the source checkout this runs from if it holds cards."""
-    found = cards_ledger.known()
+    """The projects whose job queue this device keeps: each one with a ledger, and the source checkout this runs from if it holds jobs."""
+    found = backlog_ledger.known()
     source = paths.source_checkout()
-    if source is not None and (source / cards.FOLDER).is_dir() and source.resolve() not in {each.resolve() for each in found}:
+    if source is not None and (source / backlog.FOLDER).is_dir() and source.resolve() not in {each.resolve() for each in found}:
         found.append(source)
     return found
 
 
 def _installed(models: Callable[[], list[Any]] | None) -> bool:
-    """Whether a model of the cards' kind is installed here (`cards_keep.JOB_MODEL`)."""
-    return any(model_matches(str(each.path), cards_keep.JOB_MODEL) for each in (models or discover.discover)())
+    """Whether a model of the jobs' kind is installed here (`backlog_keep.JOB_MODEL`)."""
+    return any(model_matches(str(each.path), backlog_keep.JOB_MODEL) for each in (models or discover.discover)())
 
 
 def _held_since(root: Path, ledger: dict[str, Any], reason: str, now: float) -> float:
     """When the runner of ``root`` was first held for ``reason``: the earliest of when a lead's hold or the project's hold file was written
     and when this check first saw it."""
-    seen = cards_ledger.since(root, f"held {hashlib.sha256(reason.encode()).hexdigest()[:16]}", now)
+    seen = backlog_ledger.since(root, f"held {hashlib.sha256(reason.encode()).hexdigest()[:16]}", now)
     written = float(ledger["held_at"]) if ledger["hold"] else 0.0
-    if not ledger["hold"] and cards.stated(root) and (root / cards.HOLD).is_file():
-        written = (root / cards.HOLD).stat().st_mtime
+    if not ledger["hold"] and backlog.stated(root) and (root / backlog.HOLD).is_file():
+        written = (root / backlog.HOLD).stat().st_mtime
     return min(seen, written) if written else seen
 
 
@@ -71,39 +71,39 @@ def _look(root: Path, now: float, runner: Callable[[], bool], models: Callable[[
     watching: list[str] = []
     answer = _decide(root, now, runner, models, watching)
     if not watching:
-        cards_ledger.unwatch(root)
+        backlog_ledger.unwatch(root)
     return answer
 
 
 def _decide(root: Path, now: float, runner: Callable[[], bool], models: Callable[[], list[Any]] | None, watching: list[str]) -> Result:
-    ledger = cards_ledger.read(root)
-    standing = cards_run.standing(root)
+    ledger = backlog_ledger.read(root)
+    standing = backlog_run.standing(root)
     states = Counter(each.state for each in standing)
-    last = cards_ledger.number(ledger["ran"].get("at"))
+    last = backlog_ledger.number(ledger["ran"].get("at"))
     ran = f"the last job ended {record.when(last)}" if last else "no job has ended here yet"
     if now - last < DAY_S:
-        return "ok", f"a job ended in the last 24 h: card {ledger['ran'].get('card')} came to {ledger['ran'].get('state')} ({ran})"
+        return "ok", f"a job ended in the last 24 h: job {ledger['ran'].get('spec')} came to {ledger['ran'].get('state')} ({ran})"
     if not standing:
         watching.append("empty")
-        since = cards_ledger.since(root, "empty", now)
+        since = backlog_ledger.since(root, "empty", now)
         if now - since >= DAY_S:
-            return "failed", f"no jobs written: stock the queue. No card has been in {root / cards.FOLDER} for {_ago(now, since)}, and {ran}"
+            return "failed", f"no jobs written: stock the queue. No job has been in {root / backlog.FOLDER} for {_ago(now, since)}, and {ran}"
         return "ok", f"the queue is empty since {record.when(since)}; a lead stocks it within a day ({ran})"
     if states["running"]:
-        running = next(each.card.id for each in standing if each.state == "running")
-        return "ok", f"card {running} is running ({ran})"
-    if reason := cards.held(root, ledger):
+        running = next(each.spec.id for each in standing if each.state == "running")
+        return "ok", f"job {running} is running ({ran})"
+    if reason := backlog.held(root, ledger):
         watching.append("held")
         since = _held_since(root, ledger, reason, now)
         said = f"the runner has been held for {_ago(now, since)} (since {record.when(since)}): {reason}; {ran}"
         return ("failed", said) if now - since >= DAY_S else ("ok", said)
-    if ready := [each.card.id for each in standing if each.state == "ready"]:
+    if ready := [each.spec.id for each in standing if each.state == "ready"]:
         if not _installed(models):
-            return "skipped", f"{len(ready)} card(s) are ready, but the job model {cards_keep.JOB_MODEL} is not installed here"
+            return "skipped", f"{len(ready)} job(s) are ready, but the job model {backlog_keep.JOB_MODEL} is not installed here"
         working = "the runner is running" if runner() else "the runner is not running"
-        return "failed", f"{len(ready)} card(s) ready ({', '.join(ready[:4])}) and no job ended in 24 h; {working}; {ran}"
+        return "failed", f"{len(ready)} job(s) ready ({', '.join(ready[:4])}) and no job ended in 24 h; {working}; {ran}"
     left = ", ".join(f"{count} {state}" for state, count in sorted(states.items()))
-    return "ok", f"no card is ready ({left}), so no job was due; {ran}"
+    return "ok", f"no job is ready ({left}), so no job was due; {ran}"
 
 
 def _told_one(root: Path, why: str) -> None:
@@ -111,8 +111,8 @@ def _told_one(root: Path, why: str) -> None:
             f"the daily check {NAME} failed: {why}. The owner's standing order is that local compute works on this repository constantly "
             "(docs/agent-policy.md, section 6): release the queue, stock it or end the hold, and report the model's state."}
     held: dict[str, Any] = {}
-    release = cards_ledger.read(root)["release"]
-    cards_keep.Teller(lambda: cards_keep.runner_session(release, root, held)).tell(news)
+    release = backlog_ledger.read(root)["release"]
+    backlog_keep.Teller(lambda: backlog_keep.runner_session(release, root, held)).tell(news)
 
 
 def _told(failures: dict[Path, str]) -> None:
@@ -127,8 +127,8 @@ def used(*, projects: Callable[[], list[Path]] | None = None, now: Callable[[], 
     """Whether the device's local compute works on the project's code: see the module. Several projects answer as the worst of them."""
     found = (projects or _projects)()
     if not found:
-        return "skipped", "no project with a card queue is known on this device, so there is nothing for local compute to work on"
-    alive = runner or (lambda: bool(jobs.alive("runner", home=cards_ledger.folder())))
+        return "skipped", "no project with a job queue is known on this device, so there is nothing for local compute to work on"
+    alive = runner or (lambda: bool(jobs.alive("runner", home=backlog_ledger.folder())))
     answers = {each: _look(each, now(), alive, models) for each in found}
     failures = {each: why for each, (state, why) in answers.items() if state == "failed"}
     if failures:
