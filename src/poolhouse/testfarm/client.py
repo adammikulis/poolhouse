@@ -88,7 +88,7 @@ class Shards:
             got = self.call(device, "shard_status", id=shard_id)
             if got["state"] == "done":
                 return got["result"]
-            if got["state"] in ("failed", "cancelled", "unresolved"):
+            if got["state"] in ("failed", "stopped", "unresolved"):
                 raise ShardError(f"shard {shard_id} {got['state']}: {got.get('error', '')}")
             if time.monotonic() > deadline:
                 self.cancel(device, shard_id)
