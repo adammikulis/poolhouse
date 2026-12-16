@@ -18,9 +18,7 @@ from poolhouse.fleet import page, vocabulary
 from poolhouse.fleet.vocabulary_strings import CATALOGUE
 
 WEB = Path(page.__file__).parent / "web"
-#: ids the page builds from a template string, so no literal in a source names them
-BUILT = {f"wizard.stage.{i}" for i in range(9)}
-GROUPS = ("nav", "action", "devices", "projects", "settings", "wizard", "dev")
+GROUPS = ("nav", "action", "devices", "projects", "settings", "dev")
 USED = re.compile(r"""["'`]((?:""" + "|".join(GROUPS) + r""")\.[a-z0-9_.]+)["'`]""")
 
 
@@ -63,7 +61,7 @@ def test_friendly_wording_never_swaps_out_a_command_or_a_flag():
 
 
 def test_every_id_a_screen_uses_is_in_the_catalogue():
-    seen = set(BUILT)
+    seen: set[str] = set()
     for source in [*(WEB / "components").glob("*.html"), WEB / "shell.html"]:
         seen |= set(USED.findall(source.read_text(encoding="utf-8")))
     assert {"nav.settings", "devices.title", "dev.vocab"} <= seen

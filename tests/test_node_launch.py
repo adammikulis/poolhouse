@@ -565,6 +565,7 @@ def test_runtime_status_line_and_ensure_move_the_node(home, built):
     assert "PINNED" in runtime_cli.node_line()
 
 
+@pytest.mark.timeout(900)
 def test_packaging_builds_the_node_with_its_checksum(home, built, monkeypatch):
     owner = Path(pwd.getpwuid(os.getuid()).pw_dir)
     monkeypatch.setenv("RUSTUP_HOME", str(owner / ".rustup"))

@@ -60,18 +60,18 @@ def test_library_chat_action_selects_server_identity(joined, open_page, model_pa
            'status': 'installed', 'servable': True, 'size_bytes': 1000,
            'shards': 1, 'is_complete': True, 'files': []}
     page.route('**/ui/models', lambda route: route.fulfill(json={
-        'library': [row], 'here': [], 'elsewhere': [], 'getting': [], 'unfinished': [],
+        'ok': True, 'library': [row], 'here': [], 'elsewhere': [], 'getting': [], 'unfinished': [],
     }))
     page.route('**/ui/serving', lambda route: route.fulfill(json={
-        'running': [{'models': ['exact-model.gguf'], 'port': 12345}], 'can_serve': True,
+        'ok': True, 'running': [{'models': [model_path], 'aliases': ['exact-model.gguf'], 'port': 12345}], 'can_serve': True,
     }))
     page.route('**/ui/chat', lambda route: route.fulfill(json={
-        'models': [{'model': 'exact-model.gguf', 'local': True}], 'runtime_ready': True,
+        'models': [{'model': 'exact-model.gguf', 'path': model_path, 'local': True}], 'runtime_ready': True,
     }))
     page.evaluate("document.querySelector('models-view').draw()")
     page.locator('models-library').get_by_role('button', name='Open chat', exact=True).click()
     expect(page).to_have_url(f'http://127.0.0.1:{joined.port}/ui/#chat')
-    expect(page.locator('chat-view #model')).to_have_value('exact-model.gguf')
+    expect(page.locator('chat-view #model')).to_have_value(model_path)
     assert not errors
 
 
@@ -141,7 +141,7 @@ def test_running_model_badge_preserves_theme_contrast(joined, open_page, theme):
       const library=document.querySelector('models-library');
       library.update([{id:'theme-model',name:'Theme model',path:'/tmp/theme.gguf',family:'Qwen',
         format:'gguf',quantization:'Q4',kind:'text',status:'installed',servable:true,size_bytes:1,
-        shards:1,is_complete:true,files:[]}],{can_serve:true,running:[{models:['theme.gguf'],port:12345}]},()=>{},()=>{});
+        shards:1,is_complete:true,files:[]}],{can_serve:true,running:[{models:['/tmp/theme.gguf'],port:12345}]},()=>{},()=>{});
     }""", theme)
     contrast = page.locator('models-library .model-running').evaluate("""node => {
       const style=getComputedStyle(node),canvas=document.createElement('canvas');canvas.width=canvas.height=1;
