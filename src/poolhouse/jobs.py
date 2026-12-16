@@ -20,6 +20,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +63,7 @@ __all__ = [
     "detach",
     "end_step",
     "ended",
+    "epoch",
     "execute",
     "finish",
     "group_of",
@@ -80,6 +82,7 @@ __all__ = [
     "running",
     "runs",
     "save",
+    "stamp",
     "standing",
     "start",
     "stop_group",
@@ -87,6 +90,7 @@ __all__ = [
     "stop_run",
     "wait_kind",
     "watch",
+    "write_run",
 ]
 
 
@@ -185,11 +189,27 @@ def _now() -> str:
     return time.strftime("%FT%T")
 
 
+def stamp(seconds: float) -> str:
+    """``seconds`` since the epoch as a local time stamp with microseconds, the form `epoch` reads back (a runner that orders by when
+    work arrived needs finer than the second `_now` has)."""
+    return datetime.fromtimestamp(seconds).isoformat(timespec="microseconds")
+
+
+def epoch(text: str) -> float:
+    """Seconds since the epoch of a time stamp of a job or a run, with or without microseconds; 0.0 for none or one not read."""
+    try:
+        return datetime.fromisoformat(text).timestamp() if text else 0.0
+    except ValueError:
+        return 0.0
+
+
 @dataclass(frozen=True, slots=True)
 class Job:
     """The one record of a unit of work: told apart from every other only by its ``kind``. It lives at
     ``<home>/<id>/job.json`` and its runs at ``<home>/<id>/runs/<n>.json``; a retry, a resume and a review round are runs of the
-    same job. ``requester`` and ``claimant`` are set while it is posted to a board; ``steps`` are for jobs of kind `sequence`."""
+    same job. ``requester`` and ``claimant`` are set while it is posted to a board (or, for a job another device asked this one to run,
+    the device that asked); ``steps`` are for jobs of kind `sequence`. ``name`` is what it is called to a person, ``cwd`` and ``env``
+    where and with what it runs, and ``confined`` that it runs only in a box (another device's work, never started without one)."""
 
     kind: str
     argv: tuple[str, ...] = ()
@@ -199,6 +219,10 @@ class Job:
     check: Check | None = None
     requester: str = ""
     claimant: str = ""
+    name: str = ""
+    cwd: str = ""
+    env: dict[str, str] = field(default_factory=dict)
+    confined: bool = False
     id: str = field(default_factory=_new_id)
     created: str = field(default_factory=_now)
     home: Path = field(default_factory=home_dir)
@@ -206,16 +230,19 @@ class Job:
     def as_dict(self) -> dict[str, Any]:
         return {"id": self.id, "kind": self.kind, "argv": list(self.argv), "steps": [list(s) for s in self.steps],
                 "device": self.device, "schedule": self.schedule, "check": self.check.as_dict() if self.check else None,
-                "requester": self.requester, "claimant": self.claimant, "created": self.created}
+                "requester": self.requester, "claimant": self.claimant, "name": self.name, "cwd": self.cwd,
+                "env": dict(self.env), "confined": self.confined, "created": self.created}
 
     @classmethod
     def read(cls, found: dict[str, Any], home: Path) -> Job:
+        env = found.get("env")
         return cls(kind=str(found["kind"]), argv=tuple(str(a) for a in found.get("argv") or ()),
                    steps=tuple(tuple(str(a) for a in s) for s in found.get("steps") or ()),
                    device=str(found.get("device") or ""), schedule=str(found.get("schedule") or ""),
                    check=Check.read(found.get("check")), requester=str(found.get("requester") or ""),
-                   claimant=str(found.get("claimant") or ""), id=str(found["id"]), created=str(found.get("created") or ""),
-                   home=home)
+                   claimant=str(found.get("claimant") or ""), name=str(found.get("name") or ""), cwd=str(found.get("cwd") or ""),
+                   env={str(k): str(v) for k, v in env.items()} if isinstance(env, dict) else {},
+                   confined=found.get("confined") is True, id=str(found["id"]), created=str(found.get("created") or ""), home=home)
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,12 +285,19 @@ class Run:
     """When the process ``pid`` began (`started_at`); `stop_run` signals that number only while it still began then."""
     steps: tuple[Step, ...] = ()
     """The parts this run has begun, in order: those of a job of kind `sequence` or `setup`."""
+    returncode: int | None = None
+    """How the process exited, when it was waited for or its exit was recorded."""
+    capacity_held: bool = False
+    """That the run's process may still hold the device and nothing can say it does not (an owner that cannot be verified)."""
+    phase: str = ""
+    """What a run that has no process yet waits for: ``launching`` (a runner is about to start it) or ``preparing`` (another process will)."""
     home: Path = field(default_factory=home_dir)
 
     def as_dict(self) -> dict[str, Any]:
         return {"job": self.job, "number": self.number, "started": self.started, "ended": self.ended,
                 "outcome": self.outcome, "reason": self.reason, "pid": self.pid, "process_group": self.process_group,
-                "log": self.log, "process_started": self.process_started, "steps": [step.as_dict() for step in self.steps]}
+                "log": self.log, "process_started": self.process_started, "steps": [step.as_dict() for step in self.steps],
+                "returncode": self.returncode, "capacity_held": self.capacity_held, "phase": self.phase}
 
 
 def _folder(job_id: str, home: Path | None) -> Path:
@@ -307,7 +341,9 @@ def _run_from(path: Path, job: Job) -> Run | None:
                outcome=str(found.get("outcome") or ""), reason=str(found.get("reason") or ""),
                pid=int(found.get("pid") or 0), process_group=int(found.get("process_group") or 0),
                log=str(found.get("log") or ""), process_started=float(found.get("process_started") or 0),
-               steps=tuple(step for each in found.get("steps") or () if (step := Step.read(each))), home=job.home)
+               steps=tuple(step for each in found.get("steps") or () if (step := Step.read(each))),
+               returncode=found["returncode"] if type(found.get("returncode")) is int else None,
+               capacity_held=found.get("capacity_held") is True, phase=str(found.get("phase") or ""), home=job.home)
 
 
 def runs(job: Job) -> list[Run]:
@@ -335,7 +371,8 @@ def standing(job: Job) -> str:
     return "unfinished" if last.pid and ended(last.pid) else "running"
 
 
-def _write_run(run: Run) -> Run:
+def write_run(run: Run) -> Run:
+    """Write ``run`` to its file as it is now: a runner that keeps its own runs' changes (the daemon's) saves them with this."""
     write_json(_run_path(run, run.number), versioned(run.as_dict(), VERSION))
     return run
 
@@ -344,7 +381,7 @@ def _settle(job: Job) -> None:
     """The latest run, left open by a process that is gone, ends `failed` with the interruption as its reason; the next run resumes."""
     last = latest(job)
     if last and not last.outcome and last.pid and ended(last.pid):
-        _write_run(replace(last, ended=_now(), outcome="failed",
+        write_run(replace(last, ended=_now(), outcome="failed",
                            reason=f"interruption: process {last.pid} ended without finishing the run"))
 
 
@@ -368,7 +405,7 @@ def begin(job: Job, *, pid: int = 0, process_group: int = 0, log: str = "") -> R
     is a run that is no local process; `execute` starts the work itself."""
     with _held(job):
         number = _claim(job)
-        return _write_run(Run(job=job.id, number=number, started=_now(), pid=int(pid), process_group=int(process_group),
+        return write_run(Run(job=job.id, number=number, started=_now(), pid=int(pid), process_group=int(process_group),
                               log=str(log), process_started=started_at(int(pid)) if pid else 0.0, home=job.home))
 
 
@@ -388,7 +425,7 @@ def finish(run: Run, outcome: str, reason: str = "") -> Run:
                 outcome, reason = "failed", f"the check did not hold: {why}"
         now = _now()
         steps = tuple(step if step.outcome else replace(step, ended=now, outcome=outcome, reason=reason) for step in current.steps)
-        return _write_run(replace(current, ended=now, outcome=outcome, reason=reason, steps=steps))
+        return write_run(replace(current, ended=now, outcome=outcome, reason=reason, steps=steps))
 
 
 def _open(run: Run) -> tuple[Job, Run]:
@@ -408,7 +445,7 @@ def begin_step(run: Run, name: str) -> Run:
         _, current = _open(run)
         if current.steps and not current.steps[-1].outcome:
             raise ValueError(f"step {current.steps[-1].name} of run {run.number} has not ended")
-        return _write_run(replace(current, steps=(*current.steps, Step(name=str(name), started=_now()))))
+        return write_run(replace(current, steps=(*current.steps, Step(name=str(name), started=_now()))))
 
 
 def end_step(run: Run, outcome: str, reason: str = "") -> Run:
@@ -421,7 +458,7 @@ def end_step(run: Run, outcome: str, reason: str = "") -> Run:
         if not current.steps or current.steps[-1].outcome:
             raise ValueError(f"run {run.number} of job {run.job} is in no step")
         last = replace(current.steps[-1], ended=_now(), outcome=outcome, reason=reason)
-        return _write_run(replace(current, steps=(*current.steps[:-1], last)))
+        return write_run(replace(current, steps=(*current.steps[:-1], last)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -610,7 +647,7 @@ def execute(job: Job, *, env: dict[str, str] | None = None, cwd: str | None = No
                        header=[f"argv: {' '.join(job.argv)}", f"started: {started}", *lines])
         run = Run(job=job.id, number=number, started=started, pid=child.pid, process_group=group_of(child.pid), log=str(log),
                   process_started=started_at(child.pid), home=job.home)
-        return _write_run(run), child
+        return write_run(run), child
 
 
 def _current(run: Run) -> Run:
@@ -647,7 +684,7 @@ def _sequence(job: Job, *, env: dict[str, str] | None, cwd: str | None, log: str
     with _held(job):
         number = _claim(job)
         log = Path(log) if log else _folder(job.id, job.home) / "runs" / f"{number}.log"
-        run = _write_run(Run(job=job.id, number=number, started=_now(), log=str(log), home=job.home))
+        run = write_run(Run(job=job.id, number=number, started=_now(), log=str(log), home=job.home))
     for position, argv in enumerate(job.steps, 1):
         shown = " ".join(argv)
         with _held(job):
@@ -655,7 +692,7 @@ def _sequence(job: Job, *, env: dict[str, str] | None, cwd: str | None, log: str
             if run.outcome:
                 return run
             child = launch(argv, log=log, env=_environment(env), cwd=cwd, header=[f"step {position}: argv: {shown}", f"started: {_now()}", *lines])
-            run = _write_run(replace(run, pid=child.pid, process_group=group_of(child.pid), process_started=started_at(child.pid),
+            run = write_run(replace(run, pid=child.pid, process_group=group_of(child.pid), process_started=started_at(child.pid),
                                      steps=(*run.steps, Step(name=shown, started=_now()))))
         code = child.wait()
         run = _current(run)

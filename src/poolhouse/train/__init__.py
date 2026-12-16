@@ -15,7 +15,6 @@ from poolhouse.decide.holdout import (
 from poolhouse.fleet import (
     DaemonError,
     DaemonOptions,
-    Job,
     JobRunner,
     Member,
     MemberError,
@@ -61,7 +60,6 @@ __all__ = [
     "DaemonError",
     "DaemonOptions",
     "Fertility",
-    "Job",
     "JobRunner",
     "LeakageError",
     "MLXStep",

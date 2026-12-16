@@ -51,9 +51,12 @@ admission signer). They are allowlisted for ever; every other use of the word go
 ## Target
 
 - Record. `~/.poolhouse/jobs/<id>/job.json`: `id`, `kind`, `argv` or `steps`, `device`, `schedule`, `check`, `requester`,
-  `claimant` (for a job posted to a board), `created`. Its runs are `runs/<n>.json`: `started`, `ended`, `outcome`
-  (`done`, `failed`, `stopped`), `reason`, `pid`, `process_group`, `log`. One module, `poolhouse.jobs`, owns both and holds the one
-  class `Job`.
+  `claimant` (for a job posted to a board), `name`, `cwd`, `env`, `confined` (a job another device asked this one to run, which
+  starts only in its box), `created`. Its runs are `runs/<n>.json`: `started`, `ended`, `outcome` (`done`, `failed`, `stopped`), `reason`,
+  `pid`, `process_group`, `log`, `returncode`, `phase` (what a run with no process yet waits for), `capacity_held` and its `steps`. One
+  module, `poolhouse.jobs`, owns both and holds the one class `Job`. The daemon's runner keeps its jobs in the same format under its own
+  files folder, and holds each with its latest run as a `fleet.jobs.Live` (a view that reads and changes the two records, never a record
+  of its own): what the daemon calls a job's state is read off that run.
 - Store. `~/.poolhouse/jobs` only. The other folders that hold jobs today (`delegates`, `delegate-queue`, `bench`, `train`, `ingest`,
   `engine-runs`, the test farm's and the setup's) are listed in `contracts/state-folders.toml` and go at the reset.
 - Runner. One runner starts the work in one process group, writes the log and the run, and stops the group as one unit. Kinds
