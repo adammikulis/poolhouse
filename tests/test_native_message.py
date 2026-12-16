@@ -54,6 +54,7 @@ def test_native_message_grammar_refuses_ambiguous_or_unbounded_shapes(tmp_path, 
         native_message.load(tmp_path)
 
 
+@pytest.mark.timeout(120, func_only=True)
 def test_native_original_message_decoder(native_targets_built):  # noqa: F811
     output = native_targets_built.start_built(testunits.LIB, ["lifecycle::original_message::tests::"])
     assert "test result: ok. 8 passed; 0 failed;" in output, output
