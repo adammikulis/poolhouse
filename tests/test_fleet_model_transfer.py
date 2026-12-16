@@ -225,7 +225,7 @@ def test_weights_metadata_current_denial_stops_first_or_redirect_opening(monkeyp
 
 
 def test_preparation_reporter_composes_with_exact_true_transfer_check(tmp_path):
-    from poolhouse.fleet.setup_jobs import Jobs
+    from poolhouse.fleet.setup_queue import Jobs
     from tests.test_fleet_setup_preparation_jobs import finished, request
 
     jobs = Jobs(tmp_path)

@@ -74,9 +74,9 @@ def test_updater_waits_for_downloads_and_background_installations():
     assert runtime.background_busy() is True
     runtime.downloads.active = lambda: [SimpleNamespace(state="done")]
     assert runtime.background_busy() is False
-    runtime.interface = SimpleNamespace(setup_jobs=SimpleNamespace(active=lambda: True))
+    runtime.interface = SimpleNamespace(setup_queue=SimpleNamespace(active=lambda: True))
     assert runtime.background_busy() is True
-    runtime.interface.setup_jobs.active = lambda: False
+    runtime.interface.setup_queue.active = lambda: False
     assert runtime.background_busy() is False
 
 
@@ -128,11 +128,11 @@ def test_initial_rejects_hostile_body_without_identity_changes(device, body):
 
 
 @pytest.mark.redteam
-def test_setup_jobs_refuses_untrusted_readers_and_ignores_external_paths(device, tmp_path, studio_node):  # noqa: F811
-    from poolhouse.fleet.setup_jobs import Jobs
+def test_setup_queue_refuses_untrusted_readers_and_ignores_external_paths(device, tmp_path, studio_node):  # noqa: F811
+    from poolhouse.fleet.setup_queue import Jobs
 
     device.ui.root = tmp_path / "traind"
-    device.ui.setup_jobs = Jobs(device.ui.root)
+    device.ui.setup_queue = Jobs(device.ui.root)
     device.ui.gated = True               # the node of the device founded its pool
     device.ui.setup_finished()
     for expected, options in ((401, {}), (401, {"cookie": "poolhouse-session=forged"}),

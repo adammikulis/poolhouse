@@ -323,7 +323,7 @@ match = ["route:fleet/studio_routes.py:/ui/studio/resources/decision/install"]
 status = "covered"
 count = 1
 tests = ["tests/test_studio_decision_setup.py::test_configure_cannot_select_download_or_execution", "tests/test_studio_decision_setup.py::test_download_policy_and_current_setup_access_are_required", "tests/test_studio_decision_setup.py::test_revocation_between_libraries_and_model_fetch_stops_new_downloads", "tests/test_studio_decision_setup.py::test_duplicate_click_attaches_pending_install"]
-note = "Explicit authenticated setup accepts an empty body and only the fixed dependency extra and compiled official model pins. Current resource and download policy are rechecked, while duplicate clicks attach to the durable setup job."
+note = "Explicit authenticated setup accepts an empty body and only the fixed dependency extra and compiled official model pins. Current resource and download policy are rechecked, while duplicate clicks attach to the durable setup."
 
 [[group]]
 match = ["route:fleet/studio_native_picks.py:/ui/studio/native-picks/*", "route:fleet/studio_native_picks.py:/ui/studio/sources/pick"]
@@ -1158,7 +1158,7 @@ note = "Real sockets refuse a request with no launch-ticket session however its 
 [[group]]
 match = ["route:fleet/routes.py:/ui/setup/jobs"]
 status = "covered"
-tests = ["tests/test_fleet_initial_setup.py::test_setup_jobs_refuses_untrusted_readers_and_ignores_external_paths"]
+tests = ["tests/test_fleet_initial_setup.py::test_setup_queue_refuses_untrusted_readers_and_ignores_external_paths"]
 note = "Joined job history refuses anonymous and forged cookies, missing UI headers and rebound hosts; authenticated hostile path queries cannot read an external job store"
 
 [[group]]

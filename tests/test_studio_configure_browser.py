@@ -1,4 +1,4 @@
-"""Explicit fixed model setup through the application and actual durable setup jobs."""
+"""Explicit fixed model setup through the application and actual durable setups."""
 from __future__ import annotations
 
 import threading
@@ -62,7 +62,7 @@ def configure_page(tmp_path, request, monkeypatch, alone):  # noqa: F811
             yield page, state, started, release, errors, served
     finally:
         release.set()
-        if served.ui.setup_jobs and (worker := served.ui.setup_jobs._worker):
+        if served.ui.setup_queue and (worker := served.ui.setup_queue._worker):
             worker.join(5)
             assert not worker.is_alive()
         if hasattr(served.ui, 'studio'):
@@ -87,7 +87,7 @@ def test_explicit_configure_reconnects_to_one_job_and_verifies_ready(configure_p
     release.set()
     expect(page.locator('.studio-inspector')).to_contain_text('Decision model ready.', timeout=10000)
     assert state['pins'] == len(setup.STRANDS_V19.files)
-    assert len(served.ui.setup_jobs.all()) == 1
+    assert len(served.ui.setup_queue.all()) == 1
     assert state['posts'] == [{}]
     assert not errors
 
@@ -99,7 +99,7 @@ def test_failed_setup_shows_error_without_automatic_retry(configure_page):
     page.locator('.studio-inspector').get_by_role('button', name='Configure decision model', exact=True).click()
     expect(page.locator('.studio-inspector')).to_contain_text('Unable to verify the model setup', timeout=10000)
     assert state['installs'] == 1 and state['posts'] == [{}]
-    assert served.ui.setup_jobs.all()[0]['state'] == 'failed'
+    assert served.ui.setup_queue.all()[0]['state'] == 'failed'
     page.reload()
     focus_node(page, 'model')
     expect(page.locator('.studio-inspector')).to_contain_text('Unable to verify the model setup')

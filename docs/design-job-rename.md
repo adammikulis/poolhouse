@@ -31,7 +31,7 @@ Status: in progress. Step J0 (this document, the glossary rows and the gates) ha
 | long command, `poolhouse.jobs` record per kind (`bench`, `ingest`, `train`) | job of kind `command`, `bench`, `ingest` or `train` | J1, J4 |
 | `Job` in `fleet/jobs.py`, `fleet/measuring.py`, `serve/strata/prepare.py`, `serve/llamacpp_compile.py` | the one `poolhouse.jobs.Job` (the compile's own record is a job of kind `command`) | J1, J4 |
 | test farm job, `scripts/testjobs.py` | job of kind `test` | J4 |
-| setup job (`fleet/setup_jobs.py`) and its stages | job of kind `setup`; stages are steps | J7 |
+| setup job (`fleet/setup_queue.py`) and its stages | job of kind `setup`; stages are steps | J7 |
 | member job (`isolation/member_jobs.py`) | job of kind X placed on a member device | J7 |
 | scheduled job | job with a schedule | J4 |
 | agent task, `agent_task_*`, `poolhouse-agent`, `~/.poolhouse/delegates`, `delegate-queue` | job of kind `agent`, `poolhouse job`, `~/.poolhouse/jobs` | J3, J5 |

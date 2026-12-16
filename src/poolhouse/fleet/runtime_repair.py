@@ -22,13 +22,13 @@ from . import updates
 from .daemon_control import ControlError, request_replacement
 from .launch import _wait_for_exit, already_running, wait_for_health
 from .runtime_candidates import Candidates, runtime_environment
-from .setup_jobs import Jobs, jobs
+from .setup_queue import Jobs, jobs
 
 KIND = "agent-runtime"
 
 
 def job_id(value: str) -> str:
-    """Return a bounded setup-job identifier."""
+    """Return a bounded setup identifier."""
     if not isinstance(value, str) or len(value) != 32 or any(c not in "0123456789abcdef" for c in value):
         raise ValueError("Agent runtime jobs require a 32-character lowercase hexadecimal identifier.")
     return value
@@ -41,7 +41,7 @@ def safe_error(error):
 
 def resume_stored(ui, root):
     """Resume a repair persisted before the daemon restarted, when a queue exists."""
-    if ui is not None and (Path(root) / "setup-jobs.db").exists():
+    if ui is not None and (Path(root) / "setup").exists():
         resume(ui, jobs(ui))
 
 

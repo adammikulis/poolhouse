@@ -58,7 +58,7 @@ class Service:
 
 
 def service(ui):
-    with ui._setup_jobs_lock:
+    with ui._setup_queue_lock:
         result = getattr(ui, 'setup_projects', None)
         if result is None:
             if ui.root is None or ui.projects is None:

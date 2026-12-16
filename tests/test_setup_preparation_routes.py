@@ -46,7 +46,7 @@ def preparing(device, tmp_path, monkeypatch, studio_node):  # noqa: F811
         finally:
             with device.ui.sessions._lock:
                 device.ui.sessions._sessions.clear()
-    jobs = device.ui.setup_jobs
+    jobs = device.ui.setup_queue
     worker = jobs._worker if jobs is not None else None
     if worker is not None:
         worker.join(timeout=5)
@@ -81,7 +81,7 @@ def test_actual_originless_status_and_duplicate_submission_share_one_job(prepari
     case = preparing
     first = start(case)
     assert start(case)['id'] == first['id']
-    assert len(case.device.ui.setup_jobs.all()) == 1
+    assert len(case.device.ui.setup_queue.all()) == 1
     status, current, headers = call(case, PREFIX + '/' + first['id'], method='GET')
     assert status == 200 and current['id'] == first['id']
     assert current['can_cancel'] is True and current['result']['chat_ready'] is False
@@ -89,7 +89,7 @@ def test_actual_originless_status_and_duplicate_submission_share_one_job(prepari
     assert headers['Cache-Control'] == 'no-store'
     assert call(case, PREFIX + '/' + first['id'] + '/cancel', body={})[1]['can_cancel'] is False
     assert call(case, PREFIX + '/' + first['id'] + '/cancel', body={})[0] == 200
-    assert len(case.device.ui.setup_jobs.all()) == 1
+    assert len(case.device.ui.setup_queue.all()) == 1
 
 
 @pytest.mark.parametrize('headers', [
@@ -101,7 +101,7 @@ def test_actual_originless_status_and_duplicate_submission_share_one_job(prepari
 def test_status_denies_foreign_headers_before_loading_jobs(preparing, headers):
     status, _, _ = call(preparing, PREFIX + '/' + 'c' * 32, method='GET', headers=headers)
     assert status == 403
-    assert preparing.device.ui.setup_jobs is None
+    assert preparing.device.ui.setup_queue is None
 
 
 def test_originless_get_never_admits_originless_post_or_head(preparing):
@@ -109,7 +109,7 @@ def test_originless_get_never_admits_originless_post_or_head(preparing):
                 headers={'Origin':'', 'Sec-Fetch-Site':'same-origin'})[0] == 403
     assert call(preparing, PREFIX + '/' + 'c' * 32, method='HEAD')[0] == 405
     assert call(preparing, PREFIX + '/' + 'c' * 32, method='GET', ui_header=False)[0] == 403
-    assert preparing.device.ui.setup_jobs is None
+    assert preparing.device.ui.setup_queue is None
 
 
 @pytest.mark.parametrize('kind', ['missing', 'forged', 'expired', 'noncredentialed', 'token'])
@@ -125,7 +125,7 @@ def test_status_does_not_confuse_lost_sessions_with_credential_authority(prepari
         cookie = '' if kind == 'missing' else COOKIE + '=forged'
     status, _, _ = call(preparing, PREFIX + '/' + 'c' * 32, method='GET', cookie=cookie)
     assert status == (403 if kind in {'noncredentialed', 'token'} else 401)
-    assert ui.setup_jobs is None
+    assert ui.setup_queue is None
 
 
 def test_new_current_owner_can_inspect_but_cannot_cancel_an_original_request(preparing):
@@ -137,7 +137,7 @@ def test_new_current_owner_can_inspect_but_cannot_cancel_an_original_request(pre
     assert status == 200 and row['can_cancel'] is False
     assert row['result']['historical'] is True and 'model' not in row['result']
     assert call(preparing, PREFIX + '/' + first['id'] + '/cancel', body={}, cookie=cookie)[0] == 403
-    assert preparing.device.ui.setup_jobs.get(first['id'])['cancel_requested'] is False
+    assert preparing.device.ui.setup_queue.get(first['id'])['cancel_requested'] is False
 
 
 @pytest.mark.parametrize('body', [
@@ -147,7 +147,7 @@ def test_new_current_owner_can_inspect_but_cannot_cancel_an_original_request(pre
 def test_malformed_selection_never_enqueues_work(preparing, body):
     selection = {} if not body else {**preparing.body, **body}
     assert call(preparing, body=selection)[0] == 400
-    assert preparing.device.ui.setup_jobs is None
+    assert preparing.device.ui.setup_queue is None
 
 
 @pytest.mark.parametrize('text', [
@@ -157,14 +157,14 @@ def test_malformed_selection_never_enqueues_work(preparing, body):
 ])
 def test_nonobjects_duplicates_and_oversized_body_are_rejected(preparing, text):
     assert raw(preparing, text)[0] == 400
-    assert preparing.device.ui.setup_jobs is None
+    assert preparing.device.ui.setup_queue is None
 
 
 def test_cancel_rejects_options_and_changed_idempotent_selection(preparing):
     first = start(preparing)
     assert call(preparing, body={**preparing.body, 'download':True})[0] == 400
     assert call(preparing, PREFIX + '/' + first['id'] + '/cancel', body={'force':True})[0] == 400
-    assert not preparing.device.ui.setup_jobs.get(first['id'])['cancel_requested']
+    assert not preparing.device.ui.setup_queue.get(first['id'])['cancel_requested']
 
 
 def test_current_context_revocation_during_status_cannot_publish_response(preparing, monkeypatch):

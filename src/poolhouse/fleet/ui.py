@@ -122,8 +122,8 @@ class UI:
         """``(event, **fields)``: takes the rows `record` would write to the root's audit file."""
         self._members: tuple[float, list[dict[str, Any]]] = (0.0, [])
         self._pool: tuple[float, dict[str, Any] | None] = (0.0, None)
-        self.setup_jobs = None
-        self._setup_jobs_lock = threading.Lock()
+        self.setup_queue = None
+        self._setup_queue_lock = threading.Lock()
 
     # -- guards ----------------------------------------------------------
     def host_ok(self, host_header: str) -> bool:
