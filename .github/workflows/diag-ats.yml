@@ -1,0 +1,40 @@
+name: diag-ats
+on:
+  push:
+    branches: ["diag/**"]
+permissions:
+  contents: read
+jobs:
+  diag:
+    strategy:
+      fail-fast: false
+      matrix:
+        warm: [false, true]
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: python
+        run: scripts/ci_macos_python.sh
+      - name: install test dependencies
+        run: |
+          python -m pip install --upgrade pip build
+          python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
+          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
+          python -m pip install torch
+      - name: what the runner has
+        run: |
+          env | grep -i 'developer\|sdkroot\|xcode' || true
+          ls -la "$(getconf DARWIN_USER_TEMP_DIR)" | head -20
+      - name: warm
+        if: matrix.warm
+        run: |
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/warm.c"
+          for tool in clang swiftc codesign nm; do xcrun --find "$tool"; env -i PATH=/usr/bin:/bin /usr/bin/xcrun --find "$tool"; done
+          clang "$RUNNER_TEMP/warm.c" -o "$RUNNER_TEMP/warm" && env -i PATH=/usr/bin:/bin /usr/bin/clang "$RUNNER_TEMP/warm.c" -o "$RUNNER_TEMP/warm"
+          ls -la "$(getconf DARWIN_USER_TEMP_DIR)" | head -20
+      - name: the nest test in the fence
+        run: python scripts/agent_task_suite.py -n 2 --deadline 12 tests/test_isolation_test_nest.py tests/test_codex_macos_candidate.py
