@@ -14,7 +14,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from poolhouse import jobs, state_reset
+from poolhouse import home, jobs, state_reset
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -300,9 +300,7 @@ def test_a_run_of_the_store_whose_number_a_later_process_reuses_does_not_make_it
 
 
 def runner_records(root: Path) -> Path:
-    from poolhouse.fleet import runtime_paths
-
-    return runtime_paths.runner_store(runtime_paths.files_root(root / "traind"))
+    return home.runner_store(root / home.DAEMON)
 
 
 def test_the_job_runners_records_of_the_old_build_are_cleared_and_the_runner_starts_on_the_clean_folder(tmp_path):
@@ -312,10 +310,10 @@ def test_the_job_runners_records_of_the_old_build_are_cleared_and_the_runner_sta
     store = runner_records(tmp_path)
     (store / "job-old").mkdir(parents=True)
     (store / "job-old" / "job.json").write_text(json.dumps({"version": 0, "id": "job-old"}), encoding="utf-8")
-    (tmp_path / "traind" / "settings.json").write_text("{}", encoding="utf-8")
+    (tmp_path / home.DAEMON / "settings.json").write_text("{}", encoding="utf-8")
     assert "runner" in state_reset.apply(tmp_path)
-    assert not store.exists() and (tmp_path / "traind" / "settings.json").exists()
-    runner = JobRunner(tmp_path / "traind")
+    assert not store.exists() and (tmp_path / home.DAEMON / "settings.json").exists()
+    runner = JobRunner(tmp_path / home.DAEMON)
     try:
         assert runner.jobs == {}
     finally:

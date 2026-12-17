@@ -55,7 +55,6 @@ from .measuring import BenchHost, bench_home as bench_home_beside
 from .models import Downloads, Models
 from .pausing import ADOPT_S, adopt_pause, member_pause
 from .projects import ProjectRegistry, lan_host, local_candidates
-from . import runtime_paths
 from .runtime_paths import configure as configure_runtime_paths, default_root
 from .service_pool import default as default_pool
 from .serving import Hosting, Serving
@@ -160,7 +159,7 @@ class DaemonRuntime:
         self.root = home.expand(self.root) if self.root else default_root()
         configure_runtime_paths(self.root)
         self.root.mkdir(parents=True, exist_ok=True)
-        self.files_root = runtime_paths.files_root(self.root)
+        self.files_root = self.root / "files"
         self.files_root.mkdir(exist_ok=True)
         self.settings_path = self.root / "settings.json"
         self.settings = Settings.load(self.settings_path)
@@ -480,7 +479,7 @@ def serve(options: DaemonOptions) -> None:
         if not sole:
             say("another poolhouse-traind already runs from this root; exiting")
             return
-        if cleared := state_reset.apply(home.home(), home.state("jobs"), runtime_paths.runner_store(runtime.files_root)):
+        if cleared := state_reset.apply(home.home(), home.state("jobs"), home.runner_store(files=runtime.files_root)):
             say(f"the state of the old build is cleared ({', '.join(cleared)}); `poolhouse pool found` founds this device's new pool")
         runtime.services()
         runtime.initialize_listener()

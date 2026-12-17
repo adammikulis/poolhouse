@@ -14,17 +14,7 @@ DAEMON_ENV = "POOLHOUSE_DAEMON_ROOT"
 
 def default_root() -> Path:
     """Return the daemon directory under the machine state root."""
-    return home.state("traind")
-
-
-def files_root(root: Path) -> Path:
-    """The folder of the daemon directory ``root`` that holds the files of the jobs it runs."""
-    return root / "files"
-
-
-def runner_store(files: Path) -> Path:
-    """The store of the job runner's own records (`poolhouse.fleet.jobs.JobRunner`) in the files folder ``files``."""
-    return files / "jobs"
+    return home.state(home.DAEMON)
 
 
 def settings_root() -> Path:
