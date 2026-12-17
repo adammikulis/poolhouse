@@ -136,7 +136,9 @@ model, harness or place in the tree of who started whom, since a different sessi
 KV cache). It comments on the pull request and marks that exact commit passed or failed (`scripts/lead-review`, section 4,
 "Landing"); a new commit needs a new review, except a **delta re-review**: when the pull request already has a standing accept at an
 earlier commit E and everything the pull request itself changed since E is in tests, documentation or `ci.yml` (nothing in `src/`, `app/`,
-`contracts/`, `scripts/`, the hooks, the guard, gate and red-team tests, the rule files, `docs/agent-policy.md` or any workflow but `ci.yml`), a session
+`contracts/`, `scripts/`, the hooks, the guard, gate, red-team and workflow-pinning tests, the shared test kits and support files, the rule files,
+`docs/agent-policy.md`, `docs/glossary.md` or any workflow but `ci.yml`, and `ci.yml` never together with a test that pins a workflow; paths are matched
+without regard to case), a session
 other than the authors accepts the new head on that change alone with `scripts/lead-review PR SHA --verdict accept --note TEXT --delta-from E`.
 The script refuses it unless E is a commit of the pull request before its head, E has a standing accept, no reject stands on a commit after E, the
 head is ahead of E in a straight line, and the changed paths (a rename counted under both names) are all of that kind (`scripts/review_scope.py`
@@ -662,9 +664,11 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   No check limits a pull request to one cause.
 - **A branch that is behind the development branch is not out of date for that.** The development branch's rule does not ask a branch to be
   up to date (`strict_required_status_checks_policy` is false, docs/github-protection.md), and `scripts/lead-review` accepts a branch that is behind
-  unless a path changed on both sides since it left, or it touches isolation, authority, the keystore, the sentinel, the hooks or the gates, the
-  workflows or the keys (`scripts/review_scope.py`, `SECURITY`); then development is merged in, pushed and the result reviewed. The checks a
-  pull request passed ran on GitHub's merge of its head with the development branch as it was at its last push.
+  only when no path changed on both sides since it left and everything the pull request changes is a plain test (`tests/*.py`) or plain
+  documentation (`docs/*.md`), none of the denied paths of `scripts/review_scope.py`. Anything else (source, scripts, contracts, rule files,
+  workflows, `pyproject.toml`), and a comparison that fills GitHub's 300-file list on either side, needs development merged in, pushed and the
+  result reviewed: a default deny, so a path nobody listed is never accepted behind. The checks a pull request passed ran on GitHub's merge of its
+  head with the development branch as it was at its last push.
 - **The development branch takes work only by pull request.** It is whichever branch the primary checkout is
   on (`POOLHOUSE_DEV_BRANCH` overrides it); nothing names it. A branch is landed only when its commit is on `origin/<dev>`.
 - **A rule-file edit the owner orders lands at once.** When the owner asks for a change to `AGENTS.md` or `CLAUDE.md`,

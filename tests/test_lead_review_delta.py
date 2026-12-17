@@ -233,3 +233,38 @@ def test_behind_by_nothing_is_never_refused_and_the_security_paths_are_the_liste
     assert review_scope.stale_refusal(0, ["src/poolhouse/authority.py"], ["src/poolhouse/authority.py"]) == ""
     assert not review_scope.stale_refusal(2, ["docs/a.md"], ["src/x.py"])
     assert review_scope.stale_refusal(2, ["docs/a.md"], ["docs/a.md"])
+
+
+def test_a_behind_branch_whose_comparison_fills_the_most_github_lists_is_refused(world):
+    """GitHub lists 300 files alphabetically, so 300 documents sorting first can hide `src/poolhouse/isolation/`: the cap holds on the branch's side too."""
+    many = [f"docs/{i:03}.md" for i in range(review_scope.TOO_MANY)]
+    compare(world.tmp_path, DEV, world.head, files=many, behind_by=5)
+    compare(world.tmp_path, "b" * 40, DEV, files=["docs/z.md"])
+    done = base.run(world, world.lead)
+    assert done.returncode == 1 and "not known whole" in done.stderr, done.stderr
+    assert world.writes() == []
+
+
+@pytest.mark.parametrize("path", [
+    "src/poolhouse/workspace/landing.py", "src/poolhouse/workspace/release_check.py", "src/poolhouse/devbranch.py",
+    "src/poolhouse/node_signing.py", "src/poolhouse/node_key.py", "src/poolhouse/serverkeys.py", "src/poolhouse/decide/guards/x.py",
+    "src/poolhouse/agent_job_guard.py", "src/poolhouse/harnesshook.py", "src/poolhouse/redteam/x.py", "contracts/x.json",
+    "scripts/release-key", "scripts/github-protection-apply", "scripts/test", "scripts/dev-branch-rule", "AGENTS.md", "CLAUDE.md",
+    "pyproject.toml", "src/poolhouse/anything_new.py", "tests/test_x_guard.py", "docs/agent-policy.md"])
+def test_a_behind_branch_is_accepted_only_for_plain_tests_and_documentation(path):
+    assert review_scope.stale_refusal(2, ["docs/a.md", path], ["docs/z.md"]), path
+    assert not review_scope.stale_refusal(2, ["docs/a.md", "tests/test_plain.py"], ["docs/z.md"])
+
+
+@pytest.mark.parametrize("path", [
+    "tests/Conftest.py", "tests/test_GUARD_x.py", "docs/AGENTS.md", "docs/glossary.md", "tests/__init__.py", "tests/github_support.py",
+    "tests/git_world.py", "tests/node_kit.py", "tests/test_github_protection.py", "tests/test_dev_branch_rule.py",
+    "tests/test_hooks_rename_aware.py", "tests/test_ci_runs_the_gate.py", "tests/test_release_workflows.py"])
+def test_a_delta_cannot_hide_in_a_kit_a_pin_or_a_name_that_only_differs_in_case(path):
+    assert review_scope.delta_refusal(["docs/a.md", path]), path
+
+
+def test_a_job_and_the_test_that_pins_it_do_not_move_in_one_delta():
+    assert review_scope.delta_refusal([".github/workflows/ci.yml", "tests/test_ci_runs_the_gate.py"])
+    assert review_scope.delta_refusal([".github/workflows/ci.yml", "tests/test_release_workflows.py"])
+    assert not review_scope.delta_refusal([".github/workflows/ci.yml", "tests/test_plain.py", "docs/a.md"])

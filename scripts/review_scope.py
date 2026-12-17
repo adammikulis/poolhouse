@@ -18,26 +18,22 @@ DELTA_ALLOWED = ("tests/*.py", "docs/*.md", ".github/workflows/ci.yml")
 """The only paths a delta may touch (`*` crosses a slash, so these reach every depth; a path with a `..` part is refused first)."""
 
 DELTA_DENIED = (
-    # what agents read as their rules, and what decides what a gate accepts
-    "docs/agent-policy.md", "docs/github-protection.md", "docs/landing.md", "docs/gates.md",
-    # tests that guard something, the gate tests, the test kernel and its fixtures
-    "tests/*conftest.py", "tests/test_budgets.py", "tests/test_wiring.py", "tests/test_layers.py", "tests/known-fixtures.txt",
+    # what agents read as their rules, what hooks and tests read as data, and what decides what a gate accepts (lower case: see ``_denied``)
+    "docs/agent-policy.md", "docs/github-protection.md", "docs/landing.md", "docs/gates.md", "docs/glossary.md", "docs/commands.md",
+    "docs/*agents.md", "docs/*claude*.md", "docs/agent-rules.md", "docs/person-delegation.md", "docs/redteam/*",
+    # tests that guard something, the gate tests, the test kernel, shared kits and support files, and the tests that pin workflows and checks
+    "tests/*conftest.py", "tests/*__init__.py", "tests/test_budgets.py", "tests/test_wiring.py", "tests/test_layers.py",
+    "tests/known-fixtures.txt", "tests/*kit*", "tests/*kernel*", "tests/*support*", "tests/*world*",
     "tests/*redteam*", "tests/*guard*", "tests/*auth*", "tests/*sentinel*", "tests/*isolation*", "tests/*keystore*",
-    "tests/*sandbox*", "tests/*secret*", "tests/*credential*", "tests/*weakened*", "tests/*lead_review*",
+    "tests/*sandbox*", "tests/*secret*", "tests/*credential*", "tests/*weakened*", "tests/*lead_review*", "tests/*review_scope*",
+    "tests/*github_protection*", "tests/*dev_branch_rule*", "tests/*hooks_*", "tests/*hook_*", "tests/*_gate*", "tests/*gates*",
+    "tests/*workflow*", "tests/*release*", "tests/*budget*", "tests/*glossary*", "tests/*vocabulary*",
 )
-"""Paths inside the allowed ones that still need a full review."""
+"""Paths inside the allowed ones that still need a full review. Matched against the lower-cased path, so a file system that ignores case
+cannot slip `Conftest.py` past them."""
 
-SECURITY = (
-    "src/poolhouse/isolation/*", "src/poolhouse/guard/*", "src/poolhouse/sandbox/*", "src/poolhouse/sentinel/*",
-    "src/poolhouse/taint/*", "src/poolhouse/credentials/*", "src/poolhouse/redact/*",
-    "src/poolhouse/authority.py", "src/poolhouse/keystore*.py", "src/poolhouse/caller.py", "src/poolhouse/worktreerules.py",
-    "src/poolhouse/secretpaths.py", "src/poolhouse/protectedwrites.py", "src/poolhouse/httpguard.py", "src/poolhouse/board/person.py",
-    "src/poolhouse/workspace/harness_ancestry.py", "src/poolhouse/fleet/signing.py", "src/poolhouse/fleet/updates.py",
-    "app/poolhouse-authority/*", "app/poolhouse-node/*", "scripts/hooks/*", "scripts/gates/*", "scripts/lead-review",
-    "scripts/review_scope.py", ".github/*",
-)
-"""Where a branch that is behind development is accepted only once development is merged into it: isolation, authority, the
-keystore, the sentinel and what judges a change."""
+PINNING = ("tests/*ci_*", "tests/*workflow*", "tests/*release*", "tests/*github_protection*", "tests/*dev_branch_rule*", "tests/*_gate*")
+"""Tests that pin what a workflow does: `ci.yml` changed together with one of them is not a delta, since the job and its pin move at once."""
 
 TOO_MANY = 300
 """GitHub lists at most this many files of a comparison; a comparison that fills it is not known whole."""
@@ -45,6 +41,10 @@ TOO_MANY = 300
 
 def _matches(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
+
+
+def _denied(path: str) -> bool:
+    return _matches(path.lower(), DELTA_DENIED)
 
 
 def delta_refusal(files: Iterable[str], listed: int | None = None) -> str:
@@ -55,31 +55,36 @@ def delta_refusal(files: Iterable[str], listed: int | None = None) -> str:
         return f"the comparison lists {listed} files, which is the most GitHub shows, so the delta is not known whole"
     if not names:
         return "the delta changes no file, so there is nothing to re-review; review the commit as it is"
-    outside = [n for n in names if ".." in n.split("/") or n.startswith("/") or not _matches(n, DELTA_ALLOWED) or _matches(n, DELTA_DENIED)]
+    outside = [n for n in names if ".." in n.split("/") or n.startswith("/") or not _matches(n, DELTA_ALLOWED) or _denied(n)]
     if outside:
         shown = ", ".join(outside[:5]) + (f" and {len(outside) - 5} more" if len(outside) > 5 else "")
         return (f"a delta re-review covers only tests, documentation and ci.yml, and this one also touches {shown}: "
                 "it needs a full review of the commit, not a delta")
+    if ".github/workflows/ci.yml" in names and any(_matches(n.lower(), PINNING) for n in names):
+        return "ci.yml changes together with a test that pins a workflow, so the job and its pin move at once: it needs a full review, not a delta"
     return ""
 
 
-def stale_refusal(behind_by: int, pull_files: Iterable[str], base_files: Iterable[str]) -> str:
+def stale_refusal(behind_by: int, pull_files: Iterable[str], base_files: Iterable[str], listed: int | None = None) -> str:
     """Why a pull request that is ``behind_by`` commits behind development is not accepted yet, or an empty string.
 
     ``pull_files`` are the paths the pull request changes, ``base_files`` those development changed since the branch left it (renamed
-    files under both names). A branch that is behind is accepted when no path is in both and the pull request touches none of the
-    ``SECURITY`` paths; the checks it already passed ran on the merge result of its last push, so only these two cases need the merge
-    to be seen again."""
+    files under both names), ``listed`` the most files either comparison listed. A branch that is behind is accepted only when no path is in
+    both and every path the pull request changes is a plain test or plain documentation (`tests/*.py` and `docs/*.md`, none of
+    ``DELTA_DENIED``): anything else (source, scripts, contracts, rule files, workflows) needs development merged in and the result
+    reviewed, because the checks ran on the merge as of the last push. A default deny: a path nobody listed is never accepted behind."""
     if behind_by <= 0:
         return ""
+    if listed is not None and listed >= TOO_MANY:
+        return f"a comparison lists {listed} files, which is the most GitHub shows, so what the branch changes is not known whole: merge development into it"
     mine = set(pull_files)
     shared = sorted(mine & set(base_files))
     if shared:
         shown = ", ".join(shared[:5]) + (f" and {len(shared) - 5} more" if len(shared) > 5 else "")
         return f"the branch is {behind_by} commits behind development, which changed {shown} too: merge development into it, push, and review the result"
-    sensitive = sorted(n for n in mine if _matches(n, SECURITY))
-    if sensitive:
-        shown = ", ".join(sensitive[:5]) + (f" and {len(sensitive) - 5} more" if len(sensitive) > 5 else "")
-        return (f"the branch is {behind_by} commits behind development and changes {shown}, where the merge result must be checked: "
-                "merge development into it, push, and review the result")
+    other = sorted(n for n in mine if ".." in n.split("/") or not (_matches(n, ("tests/*.py", "docs/*.md")) and not _denied(n)))
+    if other:
+        shown = ", ".join(other[:5]) + (f" and {len(other) - 5} more" if len(other) > 5 else "")
+        return (f"the branch is {behind_by} commits behind development and changes {shown}, which is more than plain tests and documentation, so the "
+                "merge result must be checked: merge development into it, push, and review the result")
     return ""

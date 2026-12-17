@@ -66,8 +66,7 @@ def stale(dev: str, head: str) -> str:
     if mine["behind_by"] <= 0:
         return ""
     theirs = compare(mine["merge_base"], dev)
-    return review_scope.stale_refusal(mine["behind_by"], mine["files"], theirs["files"]) \
-        or (f"{theirs['listed']} files changed on development are too many to compare" if theirs["listed"] >= review_scope.TOO_MANY else "")
+    return review_scope.stale_refusal(mine["behind_by"], mine["files"], theirs["files"], max(mine["listed"], theirs["listed"]))
 
 
 def delta(session, found: dict, dev: str, head: str, earlier: str) -> str:

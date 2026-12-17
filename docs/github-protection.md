@@ -285,8 +285,8 @@ landing flow is on the branch: with it in force, a direct push is refused, and n
 
 `strict_required_status_checks_policy` is `false` in the ruleset (`scripts/dev-branch-rule` creates it so and never changes an existing value,
 and the live ruleset was read as `false`), so GitHub does not ask a branch to be up to date before it merges. A branch that is behind is
-judged in code instead: `scripts/lead-review` accepts it unless a path changed on both sides or it touches the isolation, authority,
-keystore, sentinel, hook, gate or workflow paths (`scripts/review_scope.py`, docs/landing.md). Turning the setting on would block every
+judged in code instead: `scripts/lead-review` accepts it only when no path changed on both sides and it changes nothing but plain tests and documentation (a default deny,
+`scripts/review_scope.py`, docs/landing.md). Turning the setting on would block every
 merge of a branch that is behind, with no path test, and is not wanted; nothing to apply.
 
 ### Release tag ruleset
