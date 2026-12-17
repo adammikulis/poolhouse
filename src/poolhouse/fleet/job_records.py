@@ -12,10 +12,15 @@ from pathlib import Path
 import psutil
 
 from poolhouse import jobs, lock
+from poolhouse.log import warn
 
 MAX_RECORD_BYTES = 256 * 1024
 MAX_RECORDS = 10000
 PHASES = {'', 'launching', 'preparing'}
+
+
+class UnsupportedVersion(ValueError):
+    """A record that another build of the store wrote: it is not this one's to read, and it is not corrupt."""
 
 
 def process_started(pid):
@@ -57,7 +62,7 @@ def _bounded(path):
     if not isinstance(row, dict):
         raise ValueError('Fleet job record must be an object')
     if row.get('version') != jobs.VERSION:
-        raise ValueError('Fleet job record version is unsupported')
+        raise UnsupportedVersion('Fleet job record version is unsupported')
     if os.name != 'nt' and mode & 0o077:
         raise ValueError('Fleet durable job records must be private')
     return row
@@ -142,7 +147,13 @@ class Records:
         paths = list(islice(self.directory.glob('*/job.json'), MAX_RECORDS + 1))
         if len(paths) > MAX_RECORDS:
             raise ValueError('Fleet job recovery exceeds its record limit')
-        return [self.read(path.parent.name) for path in paths]
+        found = []
+        for path in paths:
+            try:
+                found.append(self.read(path.parent.name))
+            except UnsupportedVersion:
+                warn(f'the job record {path.parent.name} was written by another version and is left as it is; the service goes on without it')
+        return found
 
     def _write(self, live):
         if self.fd is None:

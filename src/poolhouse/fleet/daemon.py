@@ -479,7 +479,7 @@ def serve(options: DaemonOptions) -> None:
         if not sole:
             say("another poolhouse-traind already runs from this root; exiting")
             return
-        if cleared := state_reset.apply(home.home(), home.state("jobs")):
+        if cleared := state_reset.apply(home.home(), home.state("jobs"), home.runner_store(files=runtime.files_root)):
             say(f"the state of the old build is cleared ({', '.join(cleared)}); `poolhouse pool found` founds this device's new pool")
         runtime.services()
         runtime.initialize_listener()

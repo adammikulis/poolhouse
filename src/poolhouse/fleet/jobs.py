@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from poolhouse import jobs as runner, maintenance
+from poolhouse import home, jobs as runner, maintenance
 from poolhouse.credentials import child_environment
 from poolhouse.log import say
 from poolhouse.studio_launch import FD_ENV, LaunchBroken
@@ -257,7 +257,7 @@ class JobRunner:
         self._held_because = ""
         self._boxes: dict[str, Any] = {}
         """The `isolation.member_box.Confined` start of each confined job not yet started; held in memory only, so a restart starts none."""
-        self._records = Records(self.files_root / "jobs")
+        self._records = Records(home.runner_store(files=self.files_root))
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(self._records.close)
             self._restore()
@@ -361,7 +361,7 @@ class JobRunner:
 
     # -- paths -----------------------------------------------------------
     def job_dir(self, job_id: str) -> Path:
-        return self.files_root / "jobs" / job_id
+        return home.runner_store(files=self.files_root) / job_id
 
     def log_path(self, job_id: str) -> Path:
         job = self.jobs.get(job_id)

@@ -219,8 +219,8 @@ def test_failed_restart_checkpoint_restores_dequeued_state_and_queue(tmp_path, m
 
 @pytest.mark.redteam
 @pytest.mark.parametrize('file,field,value', [('runs/1.json', 'pid', True), ('runs/1.json', 'pid', -2),
-                                               ('runs/1.json', 'process_started', 'wrong'), ('runs/1.json', 'version', 3),
-                                               ('job.json', 'created', 'nan'), ('job.json', 'version', 3)])
+                                               ('runs/1.json', 'process_started', 'wrong'),
+                                               ('job.json', 'created', 'nan')])
 def test_malformed_ownership_record_cannot_resume_execution(tmp_path, file, field, value):
     runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
     job = runner.submit('queued', [sys.executable, '-c', 'raise SystemExit(0)'], str(tmp_path))
@@ -368,5 +368,26 @@ def test_another_devices_queued_job_is_not_started_again_without_its_box(tmp_pat
         restored._wake.set()
         time.sleep(0.3)
         assert not marker.exists()
+    finally:
+        restored.shutdown()
+
+
+@pytest.mark.parametrize('file', ['job.json', 'runs/1.json'])
+def test_a_record_of_another_version_is_left_and_does_not_stop_the_service(tmp_path, file):
+    runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
+    kept = runner.submit('queued', [sys.executable, '-c', 'raise SystemExit(0)'], str(tmp_path))
+    old = runner.submit('queued', [sys.executable, '-c', 'raise SystemExit(0)'], str(tmp_path))
+    running = runner.jobs[old.id]
+    running.state, running.pid = 'running', os.getpid()
+    runner.record(running)
+    path = runner.job_dir(old.id) / file
+    row = json.loads(path.read_text())
+    row['version'] = 3
+    path.write_text(json.dumps(row))
+    runner.shutdown()
+    restored = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
+    try:
+        assert kept.id in restored.jobs and old.id not in restored.jobs
+        assert json.loads(path.read_text())['version'] == 3, 'the record is not rewritten or removed'
     finally:
         restored.shutdown()

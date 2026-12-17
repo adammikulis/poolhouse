@@ -23,7 +23,7 @@ if os.name == "posix":
     import pwd
 
 __all__ = ["CACHE_ENV", "OVERRIDES", "ROOT_ENV", "account_roots", "cache", "device_id", "expand", "guarded", "home", "machine_id",
-           "moved", "real_roots", "state", "under_test", "user_home", "using_real_roots"]
+           "moved", "real_roots", "runner_store", "state", "under_test", "user_home", "using_real_roots"]
 
 ROOT_ENV = "POOLHOUSE_HOME"
 """Moves the state root."""
@@ -117,6 +117,16 @@ def state(*parts: str) -> Path:
     if moved:
         return expand(moved).joinpath(*parts[1:])
     return home().joinpath(*parts)
+
+
+DAEMON = "traind"
+"""The folder of the state root that is the daemon's own."""
+
+
+def runner_store(root: Path | None = None, files: Path | None = None) -> Path:
+    """The job runner's own store of records: ``jobs`` in the daemon's files folder (``files``, else ``files`` of the daemon directory
+    ``root``, else of the daemon's folder of the state root). The one place the path is written."""
+    return (files if files is not None else (root if root is not None else state(DAEMON)) / "files") / "jobs"
 
 
 def cache(*parts: str) -> Path:

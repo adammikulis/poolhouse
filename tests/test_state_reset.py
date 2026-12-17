@@ -14,7 +14,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from poolhouse import jobs, state_reset
+from poolhouse import home, jobs, state_reset
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -242,3 +242,119 @@ def test_a_mark_that_cannot_be_read_does_not_wipe_a_marked_root(tmp_path, monkey
     assert state_reset.apply(tmp_path) == []
     monkeypatch.undo()
     assert all((tmp_path / name).exists() for name in state_reset.CLEARED) and not state_reset.pending(tmp_path)
+
+
+def _stamp(seconds: float) -> str:
+    return jobs.stamp(seconds)[:19]
+
+
+def test_a_record_whose_number_a_later_process_reuses_does_not_make_it_wait(tmp_path):
+    old_state(tmp_path)
+    (tmp_path / "delegates" / "agent-x").mkdir()
+    with living() as pid:
+        long_ago = jobs.started_at(pid) - 86400
+        (tmp_path / "delegates" / "agent-x" / "job.json").write_text(
+            json.dumps({"pid": pid, "started": _stamp(long_ago)}), encoding="utf-8")
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid, "process_started": long_ago}), encoding="utf-8")
+        assert "delegates" in state_reset.apply(tmp_path), "a live process that began a day after the record is not that work"
+
+
+def test_a_genuinely_live_old_process_makes_it_wait_by_start_time_too(tmp_path):
+    old_state(tmp_path)
+    with living() as pid:
+        mine = jobs.started_at(pid)
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid, "process_started": mine}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == []
+    (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": 0}), encoding="utf-8")
+    with living() as pid:
+        (tmp_path / "jobs" / "train.json").write_text(json.dumps({"pid": pid, "started": _stamp(jobs.started_at(pid) + 1)}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == [], "a record written just after its process began is that process"
+
+
+def test_a_record_with_no_start_or_an_unreadable_one_makes_it_wait(tmp_path):
+    old_state(tmp_path)
+    with living() as pid:
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid}), encoding="utf-8")
+        (tmp_path / "jobs" / "train.json").write_text(json.dumps({"pid": pid, "started": "not a time"}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == []
+        (tmp_path / "jobs" / "bench.json").unlink()
+        assert state_reset.apply(tmp_path) == []
+
+
+def test_a_live_process_whose_start_cannot_be_read_makes_it_wait(tmp_path, monkeypatch):
+    old_state(tmp_path)
+    with living() as pid:
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid, "process_started": 1.0}), encoding="utf-8")
+        monkeypatch.setattr(jobs, "started_at", lambda number: 0.0)
+        assert state_reset.apply(tmp_path) == []
+
+
+def test_a_run_of_the_store_whose_number_a_later_process_reuses_does_not_make_it_wait(tmp_path):
+    old_state(tmp_path)
+    shutil.rmtree(tmp_path / "jobs")
+    with living() as pid:
+        job = jobs.save(jobs.Job(kind="command", argv=("x",), home=tmp_path / "jobs"))
+        jobs.write_run(jobs.Run(job=job.id, number=1, started=_stamp(jobs.started_at(pid) - 86400), pid=pid,
+                                process_started=jobs.started_at(pid) - 86400, home=job.home))
+        assert "jobs" in state_reset.apply(tmp_path)
+
+
+def runner_records(root: Path) -> Path:
+    return home.runner_store(root / home.DAEMON)
+
+
+def test_the_job_runners_records_of_the_old_build_are_cleared_and_the_runner_starts_on_the_clean_folder(tmp_path):
+    from poolhouse.fleet.jobs import JobRunner
+
+    old_state(tmp_path)
+    store = runner_records(tmp_path)
+    (store / "job-old").mkdir(parents=True)
+    (store / "job-old" / "job.json").write_text(json.dumps({"version": 0, "id": "job-old"}), encoding="utf-8")
+    (tmp_path / home.DAEMON / "settings.json").write_text("{}", encoding="utf-8")
+    assert "runner" in state_reset.apply(tmp_path)
+    assert not store.exists() and (tmp_path / home.DAEMON / "settings.json").exists()
+    runner = JobRunner(tmp_path / home.DAEMON)
+    try:
+        assert runner.jobs == {}
+    finally:
+        runner.shutdown()
+    assert state_reset.apply(tmp_path) == [], "a marked root clears nothing again"
+    assert (store / ".runner.lock").exists()
+
+
+def test_a_live_process_of_the_runners_old_records_makes_it_wait(tmp_path):
+    old_state(tmp_path)
+    store = runner_records(tmp_path)
+    store.mkdir(parents=True)
+    with living() as pid:
+        (store / "bench.json").write_text(json.dumps({"pid": pid}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == [] and store.exists()
+    assert "runner" in state_reset.apply(tmp_path)
+
+
+def test_a_runner_store_that_is_a_link_leaves_what_it_points_to(tmp_path):
+    old_state(tmp_path)
+    outside = tmp_path.parent / (tmp_path.name + "-outside")
+    (outside / "keep").mkdir(parents=True)
+    store = runner_records(tmp_path)
+    store.parent.mkdir(parents=True)
+    store.symlink_to(outside, target_is_directory=True)
+    assert "runner" in state_reset.apply(tmp_path)
+    assert not store.exists() and not store.is_symlink() and (outside / "keep").is_dir()
+
+
+def test_a_runner_store_moved_out_of_the_state_root_loses_only_its_job_folders(tmp_path):
+    old_state(tmp_path)
+    moved = tmp_path.parent / (tmp_path.name + "-runner")
+    job = jobs.save(jobs.Job(kind="command", argv=("x",), home=moved))
+    jobs.finish(jobs.begin(job, pid=0), "done")
+    (moved / "mine.txt").write_text("mine", encoding="utf-8")
+    assert "runner" in state_reset.apply(tmp_path, runner=moved)
+    assert sorted(path.name for path in moved.iterdir()) == ["mine.txt"]
+
+
+def test_a_runner_store_that_holds_the_state_root_is_left_alone(tmp_path):
+    root = tmp_path / "state"
+    old_state(root)
+    assert "runner" not in state_reset.apply(root, runner=tmp_path)
+    assert (root / "keystore" / "master").exists()

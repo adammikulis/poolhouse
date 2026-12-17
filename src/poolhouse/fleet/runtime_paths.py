@@ -14,7 +14,7 @@ DAEMON_ENV = "POOLHOUSE_DAEMON_ROOT"
 
 def default_root() -> Path:
     """Return the daemon directory under the machine state root."""
-    return home.state("traind")
+    return home.state(home.DAEMON)
 
 
 def settings_root() -> Path:

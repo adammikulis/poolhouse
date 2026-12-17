@@ -15,7 +15,7 @@ import re
 import shutil
 from pathlib import Path
 
-from poolhouse import jobs
+from poolhouse import home, jobs
 from poolhouse.files import read_json, write_text
 
 __all__ = ["CLEARED", "GENERATION", "MARK", "apply", "pending"]
@@ -42,10 +42,34 @@ def pending(root: Path) -> bool:
         return False
 
 
+_SLACK = 2.0
+"""Seconds a process may begin after the time a record names and still be its process: a record is written just after its process
+starts, and a time stamp of a record is a whole second."""
+
+
+def _lives(pid: int, began: float) -> bool:
+    """Whether the process ``pid`` that a record began at ``began`` (seconds since the epoch, 0.0 when the record does not say) may
+    still be that work. A number a record holds is reused once its process ends, so a live process that began clearly after the record
+    did is another process and not the work; a process whose start cannot be read, or a record that names no start, cannot be told
+    apart, and that is busy."""
+    if jobs.ended(pid):
+        return False
+    now = jobs.started_at(pid)
+    return not (began > 0 and now > 0 and now > began + _SLACK)
+
+
 def _alive(record: object) -> bool:
-    """Whether a record names a process (``pid``) that still lives."""
-    pid = record.get("pid") if isinstance(record, dict) else 0
-    return isinstance(pid, int) and pid > 0 and not jobs.ended(pid)
+    """Whether a record names a process (``pid``) that still lives and could be the one the record began: its ``process_started``, else
+    its ``started`` time."""
+    if not isinstance(record, dict):
+        return False
+    pid = record.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    began = record.get("process_started")
+    if not isinstance(began, (int, float)) or isinstance(began, bool) or began <= 0:
+        began = jobs.epoch(str(record.get("started") or ""))
+    return _lives(pid, float(began))
 
 
 def _running(store: Path, root: Path) -> bool:
@@ -54,7 +78,7 @@ def _running(store: Path, root: Path) -> bool:
     try:
         for job in jobs.listed(home=store):
             run = jobs.latest(job)
-            if run is None or (not run.outcome and (run.pid <= 0 or not jobs.ended(run.pid))):
+            if run is None or (not run.outcome and (run.pid <= 0 or _lives(run.pid, run.process_started or jobs.epoch(run.started)))):
                 return True
         records = [*store.glob("*.json"), *(root / "delegates").glob("*/job.json")]
     except (OSError, ValueError, KeyError, TypeError):
@@ -112,16 +136,26 @@ def _clear_store(store: Path) -> bool:
     return done
 
 
-def apply(root: Path, store: Path | None = None) -> list[str]:
+def _clear_runner(root: Path, runner: Path) -> bool:
+    """Remove the job runner's own records ``runner`` (`home.runner_store`): the folder when it lies inside the state root, only
+    the job folders and records of it when it was moved out (the folder and what else it holds stay); a link is removed as a link."""
+    if runner.is_symlink() or not runner.resolve().is_relative_to(root.resolve()):
+        return _remove(runner) if runner.is_symlink() else _clear_store(runner)
+    return _remove(runner)
+
+
+def apply(root: Path, store: Path | None = None, runner: Path | None = None) -> list[str]:
     """Clear the old state under ``root`` once (``store`` is the job store when it was moved); the names removed, empty when nothing was,
     or when a running process made it wait. A folder that cannot be removed stays, and the mark is not written. A moved store that is the
-    state root or holds it makes the reset refuse: nothing is removed and no mark is written."""
+    state root or holds it makes the reset refuse: nothing is removed and no mark is written. ``runner`` is the job runner's store of
+    records (`home.runner_store`, under the daemon's folder, ``traind``, by default): it is cleared with the rest."""
     if not pending(root):
         return []
     held = store or root / "jobs"
     if store is not None and store.resolve() != (root / "jobs").resolve() and _unsafe(root, store):
         return []
-    if _running(held, root):
+    ours = runner or home.runner_store(root / home.DAEMON)
+    if _running(held, root) or (ours.exists() and _running(ours, root)):
         return []
     moved = held.resolve() != (root / "jobs").resolve()
     gone, kept = [], False
@@ -132,6 +166,11 @@ def apply(root: Path, store: Path | None = None) -> list[str]:
                 gone.append(name)
             else:
                 kept = True
+    if (ours.exists() or ours.is_symlink()) and not _unsafe(root, ours):
+        if _clear_runner(root, ours):
+            gone.append("runner")
+        else:
+            kept = True
     if not kept:
         root.mkdir(parents=True, exist_ok=True)
         write_text(root / MARK, GENERATION + "\n")
