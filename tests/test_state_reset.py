@@ -242,3 +242,58 @@ def test_a_mark_that_cannot_be_read_does_not_wipe_a_marked_root(tmp_path, monkey
     assert state_reset.apply(tmp_path) == []
     monkeypatch.undo()
     assert all((tmp_path / name).exists() for name in state_reset.CLEARED) and not state_reset.pending(tmp_path)
+
+
+def _stamp(seconds: float) -> str:
+    return jobs.stamp(seconds)[:19]
+
+
+def test_a_record_whose_number_a_later_process_reuses_does_not_make_it_wait(tmp_path):
+    old_state(tmp_path)
+    (tmp_path / "delegates" / "agent-x").mkdir()
+    with living() as pid:
+        long_ago = jobs.started_at(pid) - 86400
+        (tmp_path / "delegates" / "agent-x" / "job.json").write_text(
+            json.dumps({"pid": pid, "started": _stamp(long_ago)}), encoding="utf-8")
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid, "process_started": long_ago}), encoding="utf-8")
+        assert "delegates" in state_reset.apply(tmp_path), "a live process that began a day after the record is not that work"
+
+
+def test_a_genuinely_live_old_process_makes_it_wait_by_start_time_too(tmp_path):
+    old_state(tmp_path)
+    with living() as pid:
+        mine = jobs.started_at(pid)
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid, "process_started": mine}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == []
+    (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": 0}), encoding="utf-8")
+    with living() as pid:
+        (tmp_path / "jobs" / "train.json").write_text(json.dumps({"pid": pid, "started": _stamp(jobs.started_at(pid) + 1)}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == [], "a record written just after its process began is that process"
+
+
+def test_a_record_with_no_start_or_an_unreadable_one_makes_it_wait(tmp_path):
+    old_state(tmp_path)
+    with living() as pid:
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid}), encoding="utf-8")
+        (tmp_path / "jobs" / "train.json").write_text(json.dumps({"pid": pid, "started": "not a time"}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == []
+        (tmp_path / "jobs" / "bench.json").unlink()
+        assert state_reset.apply(tmp_path) == []
+
+
+def test_a_live_process_whose_start_cannot_be_read_makes_it_wait(tmp_path, monkeypatch):
+    old_state(tmp_path)
+    with living() as pid:
+        (tmp_path / "jobs" / "bench.json").write_text(json.dumps({"pid": pid, "process_started": 1.0}), encoding="utf-8")
+        monkeypatch.setattr(jobs, "started_at", lambda number: 0.0)
+        assert state_reset.apply(tmp_path) == []
+
+
+def test_a_run_of_the_store_whose_number_a_later_process_reuses_does_not_make_it_wait(tmp_path):
+    old_state(tmp_path)
+    shutil.rmtree(tmp_path / "jobs")
+    with living() as pid:
+        job = jobs.save(jobs.Job(kind="command", argv=("x",), home=tmp_path / "jobs"))
+        jobs.write_run(jobs.Run(job=job.id, number=1, started=_stamp(jobs.started_at(pid) - 86400), pid=pid,
+                                process_started=jobs.started_at(pid) - 86400, home=job.home))
+        assert "jobs" in state_reset.apply(tmp_path)

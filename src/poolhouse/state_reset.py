@@ -42,10 +42,34 @@ def pending(root: Path) -> bool:
         return False
 
 
+_SLACK = 2.0
+"""Seconds a process may begin after the time a record names and still be its process: a record is written just after its process
+starts, and a time stamp of a record is a whole second."""
+
+
+def _lives(pid: int, began: float) -> bool:
+    """Whether the process ``pid`` that a record began at ``began`` (seconds since the epoch, 0.0 when the record does not say) may
+    still be that work. A number a record holds is reused once its process ends, so a live process that began clearly after the record
+    did is another process and not the work; a process whose start cannot be read, or a record that names no start, cannot be told
+    apart, and that is busy."""
+    if jobs.ended(pid):
+        return False
+    now = jobs.started_at(pid)
+    return not (began > 0 and now > 0 and now > began + _SLACK)
+
+
 def _alive(record: object) -> bool:
-    """Whether a record names a process (``pid``) that still lives."""
-    pid = record.get("pid") if isinstance(record, dict) else 0
-    return isinstance(pid, int) and pid > 0 and not jobs.ended(pid)
+    """Whether a record names a process (``pid``) that still lives and could be the one the record began: its ``process_started``, else
+    its ``started`` time."""
+    if not isinstance(record, dict):
+        return False
+    pid = record.get("pid")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    began = record.get("process_started")
+    if not isinstance(began, (int, float)) or isinstance(began, bool) or began <= 0:
+        began = jobs.epoch(str(record.get("started") or ""))
+    return _lives(pid, float(began))
 
 
 def _running(store: Path, root: Path) -> bool:
@@ -54,7 +78,7 @@ def _running(store: Path, root: Path) -> bool:
     try:
         for job in jobs.listed(home=store):
             run = jobs.latest(job)
-            if run is None or (not run.outcome and (run.pid <= 0 or not jobs.ended(run.pid))):
+            if run is None or (not run.outcome and (run.pid <= 0 or _lives(run.pid, run.process_started or jobs.epoch(run.started)))):
                 return True
         records = [*store.glob("*.json"), *(root / "delegates").glob("*/job.json")]
     except (OSError, ValueError, KeyError, TypeError):
