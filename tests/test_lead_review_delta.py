@@ -268,3 +268,32 @@ def test_a_job_and_the_test_that_pins_it_do_not_move_in_one_delta():
     assert review_scope.delta_refusal([".github/workflows/ci.yml", "tests/test_ci_runs_the_gate.py"])
     assert review_scope.delta_refusal([".github/workflows/ci.yml", "tests/test_release_workflows.py"])
     assert not review_scope.delta_refusal([".github/workflows/ci.yml", "tests/test_plain.py", "docs/a.md"])
+
+
+@pytest.mark.parametrize("helper", [
+    "tests/memory_keys.py", "tests/web_site.py", "tests/foreign_writers.py", "tests/confinement.py", "tests/taint_session.py",
+    "tests/extras.py", "tests/pool_check/test_x.py", "tests/pool_check/helper.py", "tests/test_sub/x.py", "tests/fixtures/data.py"])
+def test_only_a_test_file_directly_in_tests_is_a_delta_or_accepted_behind(helper):
+    """The helper modules `conftest.py` imports (autouse fixtures among them) change how every test runs."""
+    assert review_scope.delta_refusal(["docs/a.md", helper]), helper
+    assert review_scope.stale_refusal(2, ["docs/a.md", helper], ["docs/z.md"]), helper
+
+
+@pytest.mark.parametrize("gate", ["tests/test_no_data_files.py", "tests/test_affected_scripts.py", "tests/test_onboard_human.py",
+                                  "tests/test_cli_reference.py", "tests/test_documented_env_vars.py", "tests/test_net_no_bypass.py"])
+def test_the_gates_structure_tests_are_never_a_delta(gate):
+    assert review_scope.delta_refusal([gate])
+
+
+def test_every_structure_test_of_the_gate_and_every_test_module_conftest_loads_is_denied():
+    """Derived from the tree, so a new one fails here: the files `scripts/test` runs as the gate, and each `test_*` module `conftest.py` imports."""
+    import ast
+    import re
+
+    names = set(re.findall(r'"(tests/test_[a-z_]+\.py)"', (ROOT / "scripts" / "test").read_text().split("def gate_steps")[1].split("STALE_HINTS")[0]))
+    tree = ast.parse((ROOT / "tests" / "conftest.py").read_text())
+    for node in ast.walk(tree):
+        module = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
+        names |= {f"tests/{m.removeprefix('tests.')}.py" for m in module if m.removeprefix("tests.").startswith("test_")}
+    assert len(names) >= 10
+    assert [n for n in sorted(names) if not review_scope.delta_refusal([n])] == []

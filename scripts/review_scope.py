@@ -14,8 +14,9 @@ from collections.abc import Iterable
 
 __all__ = ["delta_refusal", "stale_refusal"]
 
-DELTA_ALLOWED = ("tests/*.py", "docs/*.md", ".github/workflows/ci.yml")
-"""The only paths a delta may touch (`*` crosses a slash, so these reach every depth; a path with a `..` part is refused first)."""
+DELTA_ALLOWED = ("tests/test_*.py", "docs/*.md", ".github/workflows/ci.yml")
+"""The only paths a delta may touch. In `tests/` that is a test file directly in the folder (`_plain_test`): every other file there (helper
+modules, plugins, fixtures, `pool_check/`) is read by `conftest.py` or by other tests and changes how every test runs, so it is never a delta."""
 
 DELTA_DENIED = (
     # what agents read as their rules, what hooks and tests read as data, and what decides what a gate accepts (lower case: see ``_denied``)
@@ -23,6 +24,8 @@ DELTA_DENIED = (
     "docs/*agents.md", "docs/*claude*.md", "docs/agent-rules.md", "docs/person-delegation.md", "docs/redteam/*",
     # tests that guard something, the gate tests, the test kernel, shared kits and support files, and the tests that pin workflows and checks
     "tests/*conftest.py", "tests/*__init__.py", "tests/test_budgets.py", "tests/test_wiring.py", "tests/test_layers.py",
+    "tests/test_no_data_files.py", "tests/test_affected_scripts.py", "tests/test_onboard_human.py", "tests/test_cli_reference.py",
+    "tests/test_documented_env_vars.py", "tests/test_net_no_bypass.py",
     "tests/known-fixtures.txt", "tests/*kit*", "tests/*kernel*", "tests/*support*", "tests/*world*",
     "tests/*redteam*", "tests/*guard*", "tests/*auth*", "tests/*sentinel*", "tests/*isolation*", "tests/*keystore*",
     "tests/*sandbox*", "tests/*secret*", "tests/*credential*", "tests/*weakened*", "tests/*lead_review*", "tests/*review_scope*",
@@ -43,6 +46,15 @@ def _matches(path: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
+def _plain_test(path: str) -> bool:
+    """Whether ``path`` is a `test_*.py` file directly in `tests/` (case-sensitive, as git is)."""
+    return path.startswith("tests/test_") and path.endswith(".py") and "/" not in path[len("tests/"):]
+
+
+def _allowed(path: str) -> bool:
+    return _plain_test(path) or _matches(path, ("docs/*.md", ".github/workflows/ci.yml"))
+
+
 def _denied(path: str) -> bool:
     return _matches(path.lower(), DELTA_DENIED)
 
@@ -55,7 +67,7 @@ def delta_refusal(files: Iterable[str], listed: int | None = None) -> str:
         return f"the comparison lists {listed} files, which is the most GitHub shows, so the delta is not known whole"
     if not names:
         return "the delta changes no file, so there is nothing to re-review; review the commit as it is"
-    outside = [n for n in names if ".." in n.split("/") or n.startswith("/") or not _matches(n, DELTA_ALLOWED) or _denied(n)]
+    outside = [n for n in names if ".." in n.split("/") or n.startswith("/") or not _allowed(n) or _denied(n)]
     if outside:
         shown = ", ".join(outside[:5]) + (f" and {len(outside) - 5} more" if len(outside) > 5 else "")
         return (f"a delta re-review covers only tests, documentation and ci.yml, and this one also touches {shown}: "
@@ -70,7 +82,7 @@ def stale_refusal(behind_by: int, pull_files: Iterable[str], base_files: Iterabl
 
     ``pull_files`` are the paths the pull request changes, ``base_files`` those development changed since the branch left it (renamed
     files under both names), ``listed`` the most files either comparison listed. A branch that is behind is accepted only when no path is in
-    both and every path the pull request changes is a plain test or plain documentation (`tests/*.py` and `docs/*.md`, none of
+    both and every path the pull request changes is a plain test or plain documentation (`tests/test_*.py` directly in `tests/` and `docs/*.md`, none of
     ``DELTA_DENIED``): anything else (source, scripts, contracts, rule files, workflows) needs development merged in and the result
     reviewed, because the checks ran on the merge as of the last push. A default deny: a path nobody listed is never accepted behind."""
     if behind_by <= 0:
@@ -82,7 +94,7 @@ def stale_refusal(behind_by: int, pull_files: Iterable[str], base_files: Iterabl
     if shared:
         shown = ", ".join(shared[:5]) + (f" and {len(shared) - 5} more" if len(shared) > 5 else "")
         return f"the branch is {behind_by} commits behind development, which changed {shown} too: merge development into it, push, and review the result"
-    other = sorted(n for n in mine if ".." in n.split("/") or not (_matches(n, ("tests/*.py", "docs/*.md")) and not _denied(n)))
+    other = sorted(n for n in mine if ".." in n.split("/") or not ((_plain_test(n) or _matches(n, ("docs/*.md",))) and not _denied(n)))
     if other:
         shown = ", ".join(other[:5]) + (f" and {len(other) - 5} more" if len(other) > 5 else "")
         return (f"the branch is {behind_by} commits behind development and changes {shown}, which is more than plain tests and documentation, so the "

@@ -35,14 +35,14 @@ scripts/lead-review <PR> <SHA> --verdict accept --note "what changed since, and 
 
 `EARLIER` is a commit of the pull request, before its head, with a standing accept; no reject may stand on a commit after it; the head is ahead
 of it in a straight line. The paths the pull request itself changes since `EARLIER` (what development brought in by a merge is left out, a rename is
-counted under both names) must all be tests, documentation (`docs/*.md`) or `.github/workflows/ci.yml`, and none of the guard, authority,
+counted under both names) must all be test files (`tests/test_*.py` directly in `tests/`; every helper module, plugin and fixture there is read by `conftest.py` and so never a delta), documentation (`docs/*.md`) or `.github/workflows/ci.yml`, and none of the guard, authority,
 red-team, gate, isolation or workflow-pinning tests, the shared kits and support files, any `conftest.py` or `__init__.py`, the rule files,
 `docs/agent-policy.md`, `docs/github-protection.md`, `docs/landing.md`, `docs/gates.md` and `docs/glossary.md`; `ci.yml` never together with a test
 that pins a workflow; case is ignored. The list is `scripts/review_scope.py`; what it does not name needs a full review. The comment and the status
-(`passed by NAME (delta from EARLIER)`) record the base. The author's own session never delta-accepts either: the author check is the same.
+(`passed by NAME (delta from EARLIER)`) record the base. The author's own session never delta-accepts either: the author check is the same. GitHub's comparison shows a symlink by name only, so the reviewer reads the target of any link in a delta.
 
 **A branch that is behind the development branch** is accepted only when no path changed on both sides since it left (the comparison is
-GitHub's `compare`, so a rename counts under both names) and everything it changes is a plain test or plain documentation (`tests/*.py`,
+GitHub's `compare`, so a rename counts under both names) and everything it changes is a plain test or plain documentation (`tests/test_*.py` directly in `tests/`,
 `docs/*.md`, none of the denied paths in `scripts/review_scope.py`). Anything else, or a comparison that fills GitHub's 300-file list on either
 side, needs development merged into the branch, pushed and the result reviewed (a default deny). The development
 branch's rule asks for no up-to-date branch, so GitHub never blocks a merge for being behind; the required checks ran on GitHub's merge of the

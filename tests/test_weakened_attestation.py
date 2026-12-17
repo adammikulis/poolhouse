@@ -127,3 +127,15 @@ def test_a_staged_commit_is_attested_by_a_name_that_is_not_its_own_author(repo, 
     extra = {"POOLHOUSE_WORKSPACE_AGENT": agent} if agent else {}
     done = sh(repo, sys.executable, str(HOOK), "--staged", "--message", str(message), **extra)
     assert (done.returncode == 0) is ok, done.stderr
+
+
+def test_a_co_authored_by_trailer_and_the_name_compares_without_case(repo):
+    sh(repo, "git", "commit", "-q", "--amend", "--no-verify", "-m", "chore: weaken\n\nAuthor-agent: agent-writer\nCo-Authored-By: Second Helper <p@example.invalid>")
+    attest(repo, "Reviewed-by-second: Agent-Writer", "reviewer")
+    assert check(repo).returncode == 1
+
+
+def test_a_co_authored_by_name_given_whole_does_not_attest(repo):
+    sh(repo, "git", "commit", "-q", "--amend", "--no-verify", "-m", "chore: weaken\n\nCo-Authored-By: agent-helper <p@example.invalid>")
+    attest(repo, "Reviewed-by-second: Agent-Helper", "reviewer")
+    assert check(repo).returncode == 1

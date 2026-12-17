@@ -31,8 +31,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import merge_history  # noqa: E402
-import renames  # noqa: E402
+import merge_history
+import renames
 
 NAMES = ("test_redteam_*", "test_*guard*", "test_*auth*")
 ORDER = re.compile(r"^Owner-order:\s*\S", re.M)
@@ -100,7 +100,7 @@ def swapped(diff: str) -> dict[str, set[str]]:
 
     def settle() -> None:
         if gone and len(gone) == len(came) and (path in renamed or all(
-                len(os.path.commonprefix([a, b])) >= SAME_FILE_PREFIX for a, b in zip(gone, came))):
+                len(os.path.commonprefix([a, b])) >= SAME_FILE_PREFIX for a, b in zip(gone, came, strict=False))):
             out.setdefault(path, set()).update(gone)
         gone.clear()
         came.clear()
@@ -171,6 +171,9 @@ def commits(rev: str) -> list[Commit]:
     return out
 
 
+COAUTHOR = re.compile(r"^Co-authored-by:[ \t]*(.+?)[ \t]*(?:<[^>]*>)?[ \t]*$", re.M | re.I)
+
+
 def names_in(pattern: re.Pattern, text: str) -> set[str]:
     return {name.lower() for name in pattern.findall(text)}
 
@@ -184,7 +187,7 @@ def attested_range(found: list[Commit], body: str) -> bool:
     """Whether an empty commit of the range attests: its line names no author, and its own git author is no author either, where the
     authors are the `Author-agent:` names of every message and of the description, and the git authors of the commits that are not empty."""
     writers = {c.author for c in found if not c.empty}
-    authors = writers | names_in(AUTHOR, body) | {n for c in found for n in names_in(AUTHOR, c.message)}
+    authors = writers | names_in(AUTHOR, body) | names_in(COAUTHOR, body) | {n for c in found for n in names_in(AUTHOR, c.message) | names_in(COAUTHOR, c.message)}
     return any(c.empty and c.author not in authors and attested(c.message, authors) for c in found)
 
 
@@ -376,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
             befores = [base]
         else:
             diff = merge_own(run(*DIFF, "--cached", "--", "tests"))
-            second = attested(message, names_in(AUTHOR, message) | {os.environ.get("POOLHOUSE_WORKSPACE_AGENT", "").lower()})
+            second = attested(message, names_in(AUTHOR, message) | names_in(COAUTHOR, message) | {os.environ.get("POOLHOUSE_WORKSPACE_AGENT", "").lower()})
             befores = ["HEAD", *merge_heads()]
         found = weakened(diff, lambda p: "\n".join(show(rev, p) for rev in befores))
     except Unread as why:

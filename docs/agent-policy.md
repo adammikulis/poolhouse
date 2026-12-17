@@ -664,7 +664,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   No check limits a pull request to one cause.
 - **A branch that is behind the development branch is not out of date for that.** The development branch's rule does not ask a branch to be
   up to date (`strict_required_status_checks_policy` is false, docs/github-protection.md), and `scripts/lead-review` accepts a branch that is behind
-  only when no path changed on both sides since it left and everything the pull request changes is a plain test (`tests/*.py`) or plain
+  only when no path changed on both sides since it left and everything the pull request changes is a plain test (`tests/test_*.py`, directly in `tests/`) or plain
   documentation (`docs/*.md`), none of the denied paths of `scripts/review_scope.py`. Anything else (source, scripts, contracts, rule files,
   workflows, `pyproject.toml`), and a comparison that fills GitHub's 300-file list on either side, needs development merged in, pushed and the
   result reviewed: a default deny, so a path nobody listed is never accepted behind. The checks a pull request passed ran on GitHub's merge of its
