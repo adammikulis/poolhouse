@@ -146,6 +146,16 @@ def pull(tmp_path, number, head, base, **found):
     (tmp_path / "replies" / f"pr_{number}.json").write_text(json.dumps(reply))
 
 
+def compare(tmp_path, base, head, files=(), commits=(), **found):
+    """After `serve`: what `gh api repos/{owner}/{repo}/compare/BASE...HEAD` answers (canned): the ``files`` (a name, or a tuple of name
+    and previous name), the ``commits`` (oldest first); ``found`` may hold ``status`` (ahead), ``behind_by`` (0) and ``merge_base``."""
+    listed = [{"filename": f} if isinstance(f, str) else {"filename": f[0], "previous_filename": f[1]} for f in files]
+    reply = {"status": found.get("status", "ahead"), "behind_by": found.get("behind_by", 0),
+             "merge_base_commit": {"sha": found.get("merge_base", "b" * 40)}, "files": listed, "commits": [{"sha": c} for c in commits]}
+    name = f"repos/{{owner}}/{{repo}}/compare/{base}...{head}".replace("/", "_")
+    (tmp_path / "replies" / f"{name}.json").write_text(json.dumps([reply]))
+
+
 def sign_out(monkeypatch):
     """Make every call of the `gh` from ``serve`` exit 4, as `gh` does when it holds no credential."""
     monkeypatch.setenv("GH_NOAUTH", "1")

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from git_world import DEV, ROOT, Project, git
-from github_support import pull, serve
+from github_support import compare, pull, serve
 
 from poolhouse.board import place
 from poolhouse.workspace import landing
@@ -46,7 +46,8 @@ def world(tmp_path, monkeypatch, workspace_node):
         return [tuple(line.split(" ", 2)) for line in log.read_text().splitlines() if not line.startswith("GET ")]
 
     answers(author_agent=author.name)
-    return SimpleNamespace(project=project, node=workspace_node, lead=lead, author=author, sibling=sibling, other=other,
+    compare(tmp_path, DEV, head)
+    return SimpleNamespace(tmp_path=tmp_path, project=project, node=workspace_node, lead=lead, author=author, sibling=sibling, other=other,
                            head=head, answers=answers, writes=writes)
 
 

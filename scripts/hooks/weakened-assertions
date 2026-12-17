@@ -6,7 +6,14 @@
 
 Covers tests/ files named test_redteam_*, test_*guard* or test_*auth*, and files that use the
 redteam marker. Weakening is fewer assertions than before, a removed test function, or an added
-skip, skipif or xfail. A `Reviewed-by-second:` or `Owner-order:` line in the commit message accepts the diff.
+skip, skipif or xfail. An `Owner-order:` line in a commit message accepts the diff. So does a `Reviewed-by-second: NAME` line that a
+reviewer other than the authors wrote: any session may attest, none of the authors may (``attested``). Over a range (CI) the line
+counts only in an empty commit (no change of any file) whose git author is none of the authors of the range's other commits and
+whose NAME is none of the `Author-agent:` names in the range's messages and the pull request's description (environment
+``PR_BODY``) or the git authors of its other commits; the reviewer pushes that one empty commit (`git commit --allow-empty`) under
+its own git identity. Over a staged commit the line must name someone other than the message's `Author-agent:` names and the
+running agent (``POOLHOUSE_WORKSPACE_AGENT``). The line names a reviewer; it is not a signature, so what the code proves is only
+that no author's name or git identity attests its own work (docs/agent-policy.md, section 4).
 Every diff is read as text, whatever attributes and diff settings the repository carries, and over the whole repository from
 whichever of its folders the check starts in. Exit 0 when nothing is weakened or the message accepts it, 1 with the list, and 2
 when git does not give what the check has to read, or --against names no commit.
@@ -28,7 +35,9 @@ import merge_history  # noqa: E402
 import renames  # noqa: E402
 
 NAMES = ("test_redteam_*", "test_*guard*", "test_*auth*")
-SIGN = re.compile(r"^(Reviewed-by-second|Owner-order):\s*\S", re.M)
+ORDER = re.compile(r"^Owner-order:\s*\S", re.M)
+SECOND = re.compile(r"^Reviewed-by-second:[ \t]*([A-Za-z0-9][A-Za-z0-9_.-]*)", re.M)
+AUTHOR = re.compile(r"^[ \t]*Author-agent:[ \t]*([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t\r]*$", re.M | re.I)
 ASSERT = re.compile(r"^\s*(assert\b|self\.assert\w*\(|with pytest\.raises\b|pytest\.raises\()")
 DEF = re.compile(r"^\s*(?:async\s+)?def (test\w*)\(")
 SKIP = re.compile(r"pytest\.(mark\.(skip|skipif|xfail)\b|skip\(|xfail\(|importorskip\()")
@@ -140,6 +149,43 @@ def run(*args: str) -> str:
     if done.returncode:
         raise Unread(f"git {' '.join(args)}: {(done.stderr.strip() or f'exit {done.returncode}').splitlines()[0]}")
     return done.stdout
+
+
+class Commit:
+    """One commit of the range a pull request adds: who wrote it (git author), its message and whether it changes no file."""
+
+    def __init__(self, author: str, message: str, empty: bool) -> None:
+        self.author, self.message, self.empty = author.strip().lower(), message, empty
+
+
+def commits(rev: str) -> list[Commit]:
+    """The commits of ``rev..HEAD``, oldest first."""
+    out = []
+    for entry in run("log", "--reverse", "--format=%H%x1f%an%x1f%B%x1e", f"{rev}..HEAD").split("\x1e"):
+        if not entry.strip():
+            continue
+        sha, author, message = entry.strip("\n").split("\x1f", 2)
+        tree = merge_history.output("rev-parse", f"{sha}^{{tree}}", f"{sha}^1^{{tree}}")
+        same = tree.returncode == 0 and len(set(tree.stdout.split())) == 1
+        out.append(Commit(author, message, same))
+    return out
+
+
+def names_in(pattern: re.Pattern, text: str) -> set[str]:
+    return {name.lower() for name in pattern.findall(text)}
+
+
+def attested(message: str, authors: set[str]) -> bool:
+    """Whether ``message`` carries a `Reviewed-by-second:` line naming someone who is not in ``authors`` (lower case names)."""
+    return any(name not in authors for name in names_in(SECOND, message))
+
+
+def attested_range(found: list[Commit], body: str) -> bool:
+    """Whether an empty commit of the range attests: its line names no author, and its own git author is no author either, where the
+    authors are the `Author-agent:` names of every message and of the description, and the git authors of the commits that are not empty."""
+    writers = {c.author for c in found if not c.empty}
+    authors = writers | names_in(AUTHOR, body) | {n for c in found for n in names_in(AUTHOR, c.message)}
+    return any(c.empty and c.author not in authors and attested(c.message, authors) for c in found)
 
 
 def merge_heads() -> list[str]:
@@ -326,21 +372,24 @@ def main(argv: list[str] | None = None) -> int:
             against = run("rev-parse", "--verify", f"{args.against}^{{commit}}").strip()
             diff, base = range_changes(against)
             message = run("log", "--format=%B", f"{against}..HEAD")
+            second = attested_range(commits(against), os.environ.get("PR_BODY", ""))
             befores = [base]
         else:
             diff = merge_own(run(*DIFF, "--cached", "--", "tests"))
+            second = attested(message, names_in(AUTHOR, message) | {os.environ.get("POOLHOUSE_WORKSPACE_AGENT", "").lower()})
             befores = ["HEAD", *merge_heads()]
         found = weakened(diff, lambda p: "\n".join(show(rev, p) for rev in befores))
     except Unread as why:
         print(f"weakened-assertions: could not read the change, so it is not clean: {why}", file=sys.stderr)
         return 2
-    if not found or SIGN.search(message):
+    if not found or ORDER.search(message) or second:
         return 0
     print("weakened-assertions: a guard, authority or red-team test lost strength", file=sys.stderr)
     for line in found:
         print(f"  {line}", file=sys.stderr)
-    print("  add a `Reviewed-by-second: <name>` line once a second reviewer has read it, or an "
-          "`Owner-order: <what the owner said>` line.", file=sys.stderr)
+    print("  a reviewer other than the authors reads the change and pushes an empty commit under its own git identity "
+          "(`git commit --allow-empty`) whose message has a `Reviewed-by-second: <its name>` line; an author's name or git identity "
+          "does not count. Or add an `Owner-order: <what the owner said>` line.", file=sys.stderr)
     return 1
 
 

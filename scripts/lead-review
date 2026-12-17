@@ -2,7 +2,7 @@
 """Review a pull request into the development branch: record the verdict on the board, comment on the pull request and set the
 `lead-review` status on the commit that was reviewed (docs/landing.md).
 
-    scripts/lead-review PR SHA --verdict accept|reject --note TEXT
+    scripts/lead-review PR SHA --verdict accept|reject --note TEXT [--delta-from EARLIER]
 
 SHA is the commit that was read; a pull request whose head has moved since is refused, since a new commit needs a new review.
 The agents the pull request names in `Author-agent: NAME` lines do not accept it; any other session does, whatever its model, harness
@@ -21,7 +21,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
+import review_scope  # noqa: E402  (beside this script)
 from poolhouse import backlog_keep, board, devbranch  # noqa: E402
 from poolhouse.workspace import landing, release_check  # noqa: E402
 
@@ -39,6 +41,60 @@ def gh(*args: str, given: str) -> None:
     done = subprocess.run(["gh", *args], input=given, capture_output=True, text=True, timeout=60, check=False)
     if done.returncode:
         raise Refused(f"gh {' '.join(args[:2])} failed: {(done.stderr.strip() or 'no reason given').splitlines()[0]}")
+
+
+def compare(base: str, head: str) -> dict:
+    """What GitHub says of ``base...head``: ``status``, ``behind_by``, the ``merge_base``, ``commits`` (oldest first) and ``files`` as the
+    set of every path touched (a renamed file under both names) with how many files were listed."""
+    argv = ["gh", "api", f"repos/{{owner}}/{{repo}}/compare/{base}...{head}", "--paginate", "--slurp"]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
+    if done.returncode:
+        raise Refused(f"gh could not compare {base[:12]} with {head[:12]}: {(done.stderr.strip() or 'no reason given').splitlines()[0]}")
+    pages = json.loads(done.stdout)
+    pages = [pages] if isinstance(pages, dict) else pages
+    first = pages[0] if pages else {}
+    listed = [f for page in pages for f in page.get("files", [])]
+    return {"status": first.get("status"), "behind_by": int(first.get("behind_by") or 0),
+            "merge_base": (first.get("merge_base_commit") or {}).get("sha", ""),
+            "commits": [c["sha"] for page in pages for c in page.get("commits", [])],
+            "files": {n for f in listed for n in (f.get("filename"), f.get("previous_filename")) if n}, "listed": len(listed)}
+
+
+def stale(dev: str, head: str) -> str:
+    """Why the pull request at ``head`` is not accepted for being behind ``dev`` (review_scope.stale_refusal), or an empty string."""
+    mine = compare(dev, head)
+    if mine["behind_by"] <= 0:
+        return ""
+    theirs = compare(mine["merge_base"], dev)
+    return review_scope.stale_refusal(mine["behind_by"], mine["files"], theirs["files"]) \
+        or (f"{theirs['listed']} files changed on development are too many to compare" if theirs["listed"] >= review_scope.TOO_MANY else "")
+
+
+def delta(session, found: dict, dev: str, head: str, earlier: str) -> str:
+    """The full commit a delta re-review is from. Refuses (by the exception below) unless ``earlier`` is a commit of this pull request, before ``head``,
+    with a standing accept and no reject standing on a commit since, and what changed since touches only what a delta may."""
+    if not SHA.fullmatch(earlier):
+        raise Refused("--delta-from names a commit by 7 to 40 hexadecimal characters")
+    mine = compare(dev, head)
+    matching = [i for i, sha in enumerate(mine["commits"]) if sha.startswith(earlier)]
+    if len(matching) != 1 or mine["commits"][matching[0]] == head:
+        raise Refused(f"{earlier} is not one earlier commit of this pull request (a delta is read from a commit the pull request holds before its head)")
+    base, branch = mine["commits"][matching[0]], str(found.get("headRefName"))
+    why = landing.standing(session, landing.accepts(session, base, branch=branch))
+    if why:
+        raise Refused(f"the earlier commit {base[:12]} is not a standing accept, so there is nothing to re-review ({why})")
+    for between in mine["commits"][matching[0] + 1:]:
+        if landing.rejected(session, landing.accepts(session, between, branch=branch)):
+            raise Refused(f"a reviewer rejected {between[:12]}, which is after {base[:12]}: a delta cannot stand over a reject")
+    since = compare(base, head)
+    if since["status"] != "ahead":
+        raise Refused(f"{head[:12]} is not ahead of {base[:12]} in a straight line ({since['status']}): review the commit as it is")
+    # only what the pull request itself changes since: a merge of development brings in files that were reviewed on their own pull requests
+    changed = since["files"] & mine["files"]
+    why = review_scope.delta_refusal(changed, max(since["listed"], mine["listed"]))
+    if why:
+        raise Refused(why)
+    return base
 
 
 def reviewed(number: str, sha: str, found: dict) -> str:
@@ -65,17 +121,27 @@ def review(args: argparse.Namespace) -> str:
     me = session.whoami()
     if me.harness == backlog_keep.HARNESS:
         raise Refused(f"{me.name} is a backlog runner's session, which reviews nothing: a lead's own session records the review")
+    earlier = ""
+    if args.delta_from and args.verdict != "accept":
+        raise Refused("--delta-from is for an accept; a reject is of the commit as it is")
     if args.verdict == "accept":
         authors = AUTHOR.findall(str(found.get("body") or ""))
         if not authors and not (found.get("author") or {}).get("is_bot"):
             raise Refused("the pull request names no author: its description needs an `Author-agent: NAME` line")
         if me.name in authors:
             raise Refused(f"{me.name} is an author of this pull request and does not accept its own work")
+        dev = devbranch.development_branch(Path.cwd())
+        if args.delta_from:
+            earlier = delta(session, found, dev, head, args.delta_from.lower())
+        if behind := stale(dev, head):
+            raise Refused(behind)
     landing.review(session, str(found.get("headRefName")), head, args.verdict)
     state, word = WORDS[args.verdict]
+    covers = f" (a delta re-review of the changes since {earlier}, which had a standing accept)" if args.verdict == "accept" and earlier else ""
     gh("pr", "comment", args.number, "--body-file", "-",
-       given=f"{release_check.REVIEW_STATUS} {word} for {head}, by {me.name} (model {me.model or 'unknown'}; harness {me.harness or 'unknown'}).\n\n{note}")
-    status = {"state": state, "context": release_check.REVIEW_STATUS, "description": f"{word} by {me.name}"[:140]}
+       given=f"{release_check.REVIEW_STATUS} {word} for {head}, by {me.name} (model {me.model or 'unknown'}; harness {me.harness or 'unknown'}){covers}.\n\n{note}")
+    seen = f" (delta from {earlier[:12]})" if args.verdict == "accept" and earlier else ""
+    status = {"state": state, "context": release_check.REVIEW_STATUS, "description": f"{word} by {me.name}{seen}"[:140]}
     gh("api", "-X", "POST", "repos/{owner}/{repo}/statuses/" + head, "--input", "-", given=json.dumps(status))
     # "recorded" first: a bare "failed" reads as the command failing, when it is the review that was recorded
     said = f"review recorded for pull request {args.number} at {head[:12]}: {word}"
@@ -90,6 +156,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("sha", help="the head commit that was reviewed (7 to 40 hexadecimal characters)")
     parser.add_argument("--verdict", choices=tuple(WORDS), required=True)
     parser.add_argument("--note", required=True, help="posted on the pull request, which may be public")
+    parser.add_argument("--delta-from", default="", metavar="EARLIER",
+                        help="an earlier commit of the pull request with a standing accept: review only what changed since")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     if not args.number.isdigit():
         parser.error("a pull request is named by its number")

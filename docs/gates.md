@@ -25,6 +25,32 @@ request. `POOLHOUSE_BUDGET_RISE=yes` is for the owner's own commit. When `budget
 (absent, not JSON, or the base commit not fetched) the hook prints `ratchet not checked` with the reason and exits 1
 against a revision or for an unreadable staged copy; over an unreadable `HEAD` copy it exits 0 after the notice.
 
+## The base commit's checkers over a pull request, and a vocabulary change in the same pull request
+
+On a pull request the `gates` job of `ci.yml` checks out the base commit beside the tree (`trusted/`) and, before it runs `scripts/budgets`, replaces
+`scripts/hooks`, `scripts/budgets` and `scripts/gates/*.py` of the pull request's tree with the base commit's copies. The checkers are therefore the
+base's and the data they read is the pull request's own: `budgets.json`, `contracts/glossary-rules.toml`, `contracts/glossary-allowlist.toml`, the
+pinned tools. A pull request cannot loosen the check that judges it, and a change to a checker lands before the numbers it moves.
+
+The bootstrap problem: the copied files are the base's, and when a pull request rewords a retired word out of a hook or a gate (the vocabulary of
+docs/glossary.md and `contracts/glossary-rules.toml`), the tree the job scans holds the base's older text of those files, which still says the
+word. The pull request's own copy is clean and the scanned one is not. The sanctioned path, which keeps the anti-tamper purpose whole:
+
+1. Put a `[[retired_allow]]` entry in `contracts/glossary-allowlist.toml` for exactly the overlaid files (`scripts/hooks/*` and `scripts/gates/*.py`
+   files that still say the word), naming the retired rules, with the reason "CI checks a pull request with the base commit's hooks laid over its
+   tree". The last entry of that file is the example.
+2. The first change after the pull request lands deletes that entry; the base now has the reworded files. Budgets only fall, so the entry is
+   removed, never grown.
+3. The same pull request may add or change a rule in `contracts/glossary-rules.toml` and the words it retires: the rules are the pull request's
+   own data, and `scripts/hooks/budgets` judges the base side of each changed file by the base's rules (a tightened rule that finds old text is
+   reported, so the pull request names the allowance, `tests/test_glossary_snapshot.py`, `test_head_policy_is_not_replaced_by_staged_policy`).
+
+The mechanism that would need no entry runs the base's checkers from `trusted/` with the pull request's tree as their root (so its own hook files stay
+in the tree, and `scripts/nomenclature.py`, which the vocabulary checks load, comes from the base too). It needs `scripts/budgets` to take a root,
+and the `gates` job to call `trusted/scripts/budgets --root .`: a checker change that lands first and a workflow change after it, because the
+base commit cannot take a flag it does not have yet. It is not made here: until it is, step 1 is the sanctioned path. The job's time limit is
+10 minutes (`timeout-minutes` of `gates`); the glossary scan is the longest step.
+
 ## What the gates do not read
 
 A gate result depends on the change under test, never on the machine around it: no checker reads other

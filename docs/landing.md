@@ -25,7 +25,26 @@ who started whom, because a different session is a different context window. The
 scripts/lead-review <PR> <SHA> --verdict accept|reject --note "what was read and why"
 ```
 
-It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`. It accepts
+It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`.
+
+**A delta re-review** stands on an earlier accept of the same pull request and covers only what changed since:
+
+```sh
+scripts/lead-review <PR> <SHA> --verdict accept --note "what changed since, and why it is safe" --delta-from <EARLIER>
+```
+
+`EARLIER` is a commit of the pull request, before its head, with a standing accept; no reject may stand on a commit after it; the head is ahead
+of it in a straight line. The paths the pull request itself changes since `EARLIER` (what development brought in by a merge is left out, a rename is
+counted under both names) must all be tests, documentation (`docs/*.md`) or `.github/workflows/ci.yml`, and none of the guard, authority,
+red-team, gate or isolation tests, the test kernel (`tests/conftest.py`), the rule files or `docs/agent-policy.md`, `docs/github-protection.md`,
+`docs/landing.md` and `docs/gates.md`. The list is `scripts/review_scope.py`; what it does not name needs a full review. The comment and the status
+(`passed by NAME (delta from EARLIER)`) record the base. The author's own session never delta-accepts either: the author check is the same.
+
+**A branch that is behind the development branch** is accepted unless a path changed on both sides since it left (the comparison is GitHub's
+`compare`, so a rename counts under both names) or it touches `SECURITY` in `scripts/review_scope.py`: isolation, authority, the keystore, the
+sentinel, the hooks and gates, the workflows. Then development is merged into the branch, pushed and the result reviewed. The development
+branch's rule asks for no up-to-date branch, so GitHub never blocks a merge for being behind; the required checks ran on GitHub's merge of the
+head with the development branch as of its last push, and a merge conflict is GitHub's own refusal. It accepts
 nothing for an author the description names, however that session comes back (the same name, resumed, or ended and
 registered again), and nothing from a backlog runner's session; every other session may accept. The node adds the same rule
 for the commit, judged when the review is written: a session that ever held the claim on the branch named, or on any local branch of

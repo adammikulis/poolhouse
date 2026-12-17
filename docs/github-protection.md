@@ -281,6 +281,14 @@ block its own fix; the bypass reaches no other rule. `lead-review` records that 
 it is no security boundary, since anything with the owner's sign-in can set it. Turn it on only once the pull request
 landing flow is on the branch: with it in force, a direct push is refused, and no agent can remove it.
 
+#### Up-to-date branches
+
+`strict_required_status_checks_policy` is `false` in the ruleset (`scripts/dev-branch-rule` creates it so and never changes an existing value,
+and the live ruleset was read as `false`), so GitHub does not ask a branch to be up to date before it merges. A branch that is behind is
+judged in code instead: `scripts/lead-review` accepts it unless a path changed on both sides or it touches the isolation, authority,
+keystore, sentinel, hook, gate or workflow paths (`scripts/review_scope.py`, docs/landing.md). Turning the setting on would block every
+merge of a branch that is behind, with no path test, and is not wanted; nothing to apply.
+
 ### Release tag ruleset
 
 A `v*` tag cannot be moved, re-pointed or deleted.
