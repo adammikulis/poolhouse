@@ -134,15 +134,7 @@ capabilities, not only the feature.
 default, and any other session may instead: a subagent of the author, a sibling, another agent of the same model, whatever its
 model, harness or place in the tree of who started whom, since a different session is a different context window (a different
 KV cache). It comments on the pull request and marks that exact commit passed or failed (`scripts/lead-review`, section 4,
-"Landing"); a new commit needs a new review, except a **delta re-review**: when the pull request already has a standing accept at an
-earlier commit E and everything the pull request itself changed since E is in tests, documentation or `ci.yml` (nothing in `src/`, `app/`,
-`contracts/`, `scripts/`, the hooks, the guard, gate, red-team and workflow-pinning tests, the shared test kits and support files, the rule files,
-`docs/agent-policy.md`, `docs/glossary.md` or any workflow but `ci.yml`, and `ci.yml` never together with a test that pins a workflow; paths are matched
-without regard to case), a session
-other than the authors accepts the new head on that change alone with `scripts/lead-review PR SHA --verdict accept --note TEXT --delta-from E`.
-The script refuses it unless E is a commit of the pull request before its head, E has a standing accept, no reject stands on a commit after E, the
-head is ahead of E in a straight line, and the changed paths (a rename counted under both names) are all of that kind (`scripts/review_scope.py`
-is the list; a path nobody listed needs a full review). It records E in the comment and the status. A reject needs no delta flag. The author's own session never reviews its work, however it comes back (the same
+"Landing"); a new commit needs a new review. The author's own session never reviews its work, however it comes back (the same
 name, resumed, or ended and registered again); a reject by any reviewer stands until that reviewer accepts the rejected commit.
 "Independent" in this document, in `scripts/lead-review` and in the messages of `poolhouse.workspace.landing` means that and only that: a
 session other than the author's own, with its own context window. It says nothing of how much better or differently the reviewer
@@ -642,7 +634,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
    `Author-agent: <your name>` line in the description. Never merge your own. The pre-push hook guards refs only.
 3. **Review.** The agent that spawned the author, or any other session than its authors, reads the diff and records its verdict on that commit:
    `scripts/lead-review <PR> <SHA> --verdict accept|reject --note TEXT` (section 1, "Review scope"). A later commit is
-   reviewed again, as a delta (`--delta-from`) when it changes only tests, documentation or `ci.yml` since an accepted commit.
+   reviewed again.
 4. **Merge.** Once the review passed and the required checks pass, the reviewer runs the command `scripts/lead-review`
    printed, `gh pr merge <PR> --merge --match-head-commit <SHA>`, as the whole command. GitHub CI is
    otherwise a signal: the `affected` job and the workflows of a pull request into `main` hold nothing here.
@@ -659,13 +651,13 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
 - **A bundle is one reviewed pull request for related fixes found in one investigation.** Related means one investigation of one
   observed failure or one area turned up each cause, and the causes would be reviewed by the same reader from the same context. Each cause
   has its own fail-first test (section 5, "Fail first") and its own commit, the commit messages and the description name each cause, and the
-  review covers every commit (the reviewer reads each, and `--delta-from` only ever covers later tests, documentation and `ci.yml`). Causes that
+  review covers every commit (the reviewer reads each). Causes that
   were found apart, or that touch security (isolation, authority, the keystore, the sentinel) beside causes that do not, are separate pull requests.
   No check limits a pull request to one cause.
 - **A branch that is behind the development branch is not out of date for that.** The development branch's rule does not ask a branch to be
   up to date (`strict_required_status_checks_policy` is false, docs/github-protection.md), and `scripts/lead-review` accepts a branch that is behind
-  only when no path changed on both sides since it left and everything the pull request changes is a plain test (`tests/test_*.py`, directly in `tests/`) or plain
-  documentation (`docs/*.md`), none of the denied paths of `scripts/review_scope.py`. Anything else (source, scripts, contracts, rule files,
+  only when no path changed on both sides since it left and everything the pull request changes is a plain test (`tests/test_*.py`, directly in `tests/`, that no workflow, script, gate or `conftest.py` names) or plain
+  document (`docs/NAME.md`, no folder), none of the denied paths of `scripts/review_scope.py`. Anything else (source, scripts, contracts, rule files,
   workflows, `pyproject.toml`), and a comparison that fills GitHub's 300-file list on either side, needs development merged in, pushed and the
   result reviewed: a default deny, so a path nobody listed is never accepted behind. The checks a pull request passed ran on GitHub's merge of its
   head with the development branch as it was at its last push.
@@ -712,9 +704,10 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   ordered is made on purpose and named in the commit message. A diff removing or weakening an assertion in a red-team, guard or
   authority test fails the pull request's `gates` job (`scripts/hooks/weakened-assertions`, which the commit-msg hook only
   reports) unless the pull request carries an attestation: a reviewer other than the authors reads it and pushes one empty commit
-  (`git commit --allow-empty`) under its own git identity whose message has a `Reviewed-by-second: <its name>` line. Any such session may
-  attest; the check refuses a line that names an author (an `Author-agent:` of a commit or of the description) and a commit by the git
-  identity of a commit that changed files. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
+  under its own git name whose message has a `Reviewed-by-second: NAME` line. Any such session may
+  attest; the check refuses a line that names an author (an `Author-agent:` or `Co-Authored-By:` of a commit or of the description, compared without case) and a commit by the git
+  identity of a commit that changed files. The reviewer sets its own git name for that one empty commit, since all sessions here share one:
+  `git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty` with `Reviewed-by-second: NAME` in the message. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
 - Code on the default path of `scripts/test` or a hook has a measured fixed cost and a test that bounds it.
 
 ### Cleanup

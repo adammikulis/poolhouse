@@ -10,8 +10,8 @@ skip, skipif or xfail. An `Owner-order:` line in a commit message accepts the di
 reviewer other than the authors wrote: any session may attest, none of the authors may (``attested``). Over a range (CI) the line
 counts only in an empty commit (no change of any file) whose git author is none of the authors of the range's other commits and
 whose NAME is none of the `Author-agent:` names in the range's messages and the pull request's description (environment
-``PR_BODY``) or the git authors of its other commits; the reviewer pushes that one empty commit (`git commit --allow-empty`) under
-its own git identity. Over a staged commit the line must name someone other than the message's `Author-agent:` names and the
+``PR_BODY``) or the git authors of its other commits; the reviewer pushes that one empty commit under its own git name, which it sets because
+all sessions here share one (`git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty`). Over a staged commit the line must name someone other than the message's `Author-agent:` names and the
 running agent (``POOLHOUSE_WORKSPACE_AGENT``). The line names a reviewer; it is not a signature, so what the code proves is only
 that no author's name or git identity attests its own work (docs/agent-policy.md, section 4).
 Every diff is read as text, whatever attributes and diff settings the repository carries, and over the whole repository from
