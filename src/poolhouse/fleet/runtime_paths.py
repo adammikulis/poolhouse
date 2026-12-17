@@ -17,6 +17,16 @@ def default_root() -> Path:
     return home.state("traind")
 
 
+def files_root(root: Path) -> Path:
+    """The folder of the daemon directory ``root`` that holds the files of the jobs it runs."""
+    return root / "files"
+
+
+def runner_store(files: Path) -> Path:
+    """The store of the job runner's own records (`poolhouse.fleet.jobs.JobRunner`) in the files folder ``files``."""
+    return files / "jobs"
+
+
 def settings_root() -> Path:
     """The daemon directory whose saved settings govern this process: the one of the daemon that started it, else the
     default."""

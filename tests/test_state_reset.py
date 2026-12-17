@@ -297,3 +297,66 @@ def test_a_run_of_the_store_whose_number_a_later_process_reuses_does_not_make_it
         jobs.write_run(jobs.Run(job=job.id, number=1, started=_stamp(jobs.started_at(pid) - 86400), pid=pid,
                                 process_started=jobs.started_at(pid) - 86400, home=job.home))
         assert "jobs" in state_reset.apply(tmp_path)
+
+
+def runner_records(root: Path) -> Path:
+    from poolhouse.fleet import runtime_paths
+
+    return runtime_paths.runner_store(runtime_paths.files_root(root / "traind"))
+
+
+def test_the_job_runners_records_of_the_old_build_are_cleared_and_the_runner_starts_on_the_clean_folder(tmp_path):
+    from poolhouse.fleet.jobs import JobRunner
+
+    old_state(tmp_path)
+    store = runner_records(tmp_path)
+    (store / "job-old").mkdir(parents=True)
+    (store / "job-old" / "job.json").write_text(json.dumps({"version": 0, "id": "job-old"}), encoding="utf-8")
+    (tmp_path / "traind" / "settings.json").write_text("{}", encoding="utf-8")
+    assert "runner" in state_reset.apply(tmp_path)
+    assert not store.exists() and (tmp_path / "traind" / "settings.json").exists()
+    runner = JobRunner(tmp_path / "traind")
+    try:
+        assert runner.jobs == {}
+    finally:
+        runner.shutdown()
+    assert state_reset.apply(tmp_path) == [], "a marked root clears nothing again"
+    assert (store / ".runner.lock").exists()
+
+
+def test_a_live_process_of_the_runners_old_records_makes_it_wait(tmp_path):
+    old_state(tmp_path)
+    store = runner_records(tmp_path)
+    store.mkdir(parents=True)
+    with living() as pid:
+        (store / "bench.json").write_text(json.dumps({"pid": pid}), encoding="utf-8")
+        assert state_reset.apply(tmp_path) == [] and store.exists()
+    assert "runner" in state_reset.apply(tmp_path)
+
+
+def test_a_runner_store_that_is_a_link_leaves_what_it_points_to(tmp_path):
+    old_state(tmp_path)
+    outside = tmp_path.parent / (tmp_path.name + "-outside")
+    (outside / "keep").mkdir(parents=True)
+    store = runner_records(tmp_path)
+    store.parent.mkdir(parents=True)
+    store.symlink_to(outside, target_is_directory=True)
+    assert "runner" in state_reset.apply(tmp_path)
+    assert not store.exists() and not store.is_symlink() and (outside / "keep").is_dir()
+
+
+def test_a_runner_store_moved_out_of_the_state_root_loses_only_its_job_folders(tmp_path):
+    old_state(tmp_path)
+    moved = tmp_path.parent / (tmp_path.name + "-runner")
+    job = jobs.save(jobs.Job(kind="command", argv=("x",), home=moved))
+    jobs.finish(jobs.begin(job, pid=0), "done")
+    (moved / "mine.txt").write_text("mine", encoding="utf-8")
+    assert "runner" in state_reset.apply(tmp_path, runner=moved)
+    assert sorted(path.name for path in moved.iterdir()) == ["mine.txt"]
+
+
+def test_a_runner_store_that_holds_the_state_root_is_left_alone(tmp_path):
+    root = tmp_path / "state"
+    old_state(root)
+    assert "runner" not in state_reset.apply(root, runner=tmp_path)
+    assert (root / "keystore" / "master").exists()

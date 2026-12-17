@@ -17,6 +17,7 @@ from pathlib import Path
 
 from poolhouse import jobs
 from poolhouse.files import read_json, write_text
+from poolhouse.fleet import runtime_paths
 
 __all__ = ["CLEARED", "GENERATION", "MARK", "apply", "pending"]
 
@@ -136,16 +137,26 @@ def _clear_store(store: Path) -> bool:
     return done
 
 
-def apply(root: Path, store: Path | None = None) -> list[str]:
+def _clear_runner(root: Path, runner: Path) -> bool:
+    """Remove the job runner's own records ``runner`` (`runtime_paths.runner_store`): the folder when it lies inside the state root, only
+    the job folders and records of it when it was moved out (the folder and what else it holds stay); a link is removed as a link."""
+    if runner.is_symlink() or not runner.resolve().is_relative_to(root.resolve()):
+        return _remove(runner) if runner.is_symlink() else _clear_store(runner)
+    return _remove(runner)
+
+
+def apply(root: Path, store: Path | None = None, runner: Path | None = None) -> list[str]:
     """Clear the old state under ``root`` once (``store`` is the job store when it was moved); the names removed, empty when nothing was,
     or when a running process made it wait. A folder that cannot be removed stays, and the mark is not written. A moved store that is the
-    state root or holds it makes the reset refuse: nothing is removed and no mark is written."""
+    state root or holds it makes the reset refuse: nothing is removed and no mark is written. ``runner`` is the job runner's store of
+    records (`runtime_paths.runner_store`, under the daemon's folder, ``traind``, by default): it is cleared with the rest."""
     if not pending(root):
         return []
     held = store or root / "jobs"
     if store is not None and store.resolve() != (root / "jobs").resolve() and _unsafe(root, store):
         return []
-    if _running(held, root):
+    ours = runner or runtime_paths.runner_store(runtime_paths.files_root(root / "traind"))
+    if _running(held, root) or (ours.exists() and _running(ours, root)):
         return []
     moved = held.resolve() != (root / "jobs").resolve()
     gone, kept = [], False
@@ -156,6 +167,11 @@ def apply(root: Path, store: Path | None = None) -> list[str]:
                 gone.append(name)
             else:
                 kept = True
+    if (ours.exists() or ours.is_symlink()) and not _unsafe(root, ours):
+        if _clear_runner(root, ours):
+            gone.append("runner")
+        else:
+            kept = True
     if not kept:
         root.mkdir(parents=True, exist_ok=True)
         write_text(root / MARK, GENERATION + "\n")
