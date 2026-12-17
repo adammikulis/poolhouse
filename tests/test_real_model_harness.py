@@ -90,7 +90,7 @@ def test_a_partial_download_fails_instead_of_loading_half_a_model(tmp_path):
 
 
 def test_the_models_are_the_accounts_though_the_runs_home_and_state_are_its_own(tmp_path, monkeypatch):
-    """A delegate's fenced run has a home and Poolhouse state of its own, and reads the account's models where the account keeps them."""
+    """An agent job's fenced run has a home and Poolhouse state of its own, and reads the account's models where the account keeps them."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
     assert real_model.account() == home.account_roots()[0].parent and not real_model.account().is_relative_to(tmp_path)

@@ -17,7 +17,7 @@ from . import (
     experimental_routes,
     project_client,
 )
-from .agent_task_routes import AgentTaskRoutes
+from .agent_job_routes import AgentJobRoutes
 from .board_routes import BoardRoutes
 from .chat_routes import ChatRoutes
 from .extension_routes import ExtensionRoutes
@@ -34,8 +34,8 @@ from .runtime_repair_routes import RuntimeRepairRoutes
 from .schedule_routes import ScheduleRoutes
 from .serving_routes import route as serving_route
 from .session import SignInHeld, parse_cookie
-from .setup_jobs import jobs, libraries, provenance, server
 from .setup_preparation import choices_for
+from .setup_queue import jobs, libraries, provenance, server
 from .setup_routes import SetupRoutes
 from .studio_native_picks import NativePickRoutes
 from .studio_routes import StudioRoutes
@@ -316,7 +316,7 @@ class SettingsRoutes:
             return True
         drop = [str(s) for s in req.get("remove") or []]
         if self.ui.root is None:
-            self.send(501, {"error": "this daemon does not know where to keep setup jobs"})
+            self.send(501, {"error": "this daemon does not know where to keep setups"})
             return True
         try:
             job = jobs(self.ui).start("libraries", {"install": add, "remove": drop},
@@ -599,7 +599,7 @@ class JobRoutes:
 
 
 class Router(InitialSetupRoutes, RuntimeRepairRoutes, PageRoutes, SetupRoutes, SessionRoutes, MeasureRoutes, SettingsRoutes,
-             BoardRoutes, AgentTaskRoutes, ScheduleRoutes, RoomRoutes, FeatureRoutes, ModelRoutes, ChatRoutes, UpdateRoutes, PoolRoutes, JobRoutes,
+             BoardRoutes, AgentJobRoutes, ScheduleRoutes, RoomRoutes, FeatureRoutes, ModelRoutes, ChatRoutes, UpdateRoutes, PoolRoutes, JobRoutes,
              KnowledgeRoutes, *experimental_routes.load(), NativePickRoutes, StudioRoutes, WorkspaceRoutes, LaunchRoutes, ExtensionRoutes, Base):
     """Every screen's routes, in the order a request meets them."""
 

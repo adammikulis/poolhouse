@@ -14,14 +14,14 @@ from test_fleet_ui import Serving
 
 from poolhouse.board import person, place
 from poolhouse.board.client import Client
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.fleet import extension_routes, project_client
 from poolhouse.fleet.projects import ProjectRegistry, identity
-from poolhouse.workspace import fleet_routes, task_routes
+from poolhouse.workspace import fleet_routes, job_routes
 
 pytest_plugins = ['node_kit', 'person_kit']
 
-READS = ('tasks', 'board/boards', 'board/head', 'board/wait')
+READS = ('jobs', 'board/boards', 'board/head', 'board/wait')
 
 
 def git(root, *args):
@@ -45,7 +45,7 @@ def app(project_tasks, tmp_path):
     registry = ProjectRegistry(tmp_path / 'registry', 'local')
     call.ui.projects = registry
 
-    def ask(ident, suffix='tasks', **options):
+    def ask(ident, suffix='jobs', **options):
         if suffix == 'board/wait':
             options.setdefault('path', f'/ui/projects/{ident}/board/wait?after=0&timeout=0')
         return call(suffix, project=ident, **options)
@@ -84,7 +84,7 @@ def test_joining_registers_the_chosen_project_and_its_pages_answer(app):
     status, made = app.ask(ident, method='POST', body={'spec': {'title': 'First', 'acceptance': ['Done']}})
     assert status == 200, made
     session = person.session(root, app.node.client)
-    assert [task['id'] for task in Tasks(session).list()['tasks']] == [made['id']]
+    assert [task['id'] for task in Jobs(session).list()['jobs']] == [made['id']]
 
 
 def test_a_removed_project_stays_removed_until_its_person_joins_again(app):
@@ -101,8 +101,8 @@ def test_a_removed_project_stays_removed_until_its_person_joins_again(app):
 
 
 @pytest.mark.parametrize(('suffix', 'options', 'status'), [
-    ('tasks', {'method': 'POST', 'raw': b'[1]'}, 403),
-    ('tasks', {'method': 'POST', 'body': {'spec': {'title': 'No', 'acceptance': ['No']}}}, 403),
+    ('jobs', {'method': 'POST', 'raw': b'[1]'}, 403),
+    ('jobs', {'method': 'POST', 'body': {'spec': {'title': 'No', 'acceptance': ['No']}}}, 403),
     ('board/connect', {'method': 'POST', 'body': {'name': 'other'}}, 400),
     ('board/connect', {'method': 'POST', 'raw': b'[1]'}, 400),
     ('board/connect', {}, 405),
@@ -182,7 +182,7 @@ def test_a_chosen_folder_that_changed_is_neither_registered_nor_read_as_another_
     status, body = app.join(ident)
     assert status == 403 and 'person_setup_required' not in body, body
     status, body = app.ask(ident)
-    assert status == 403 and 'tasks' not in body and 'person_setup_required' not in body, body
+    assert status == 403 and 'jobs' not in body and 'person_setup_required' not in body, body
     assert app.held() == before
 
 
@@ -305,7 +305,7 @@ def test_a_folder_swapped_before_a_read_shows_no_other_board(app, monkeypatch):
     swap, _ = swaps(app, root, victim)
     during(monkeypatch, 'project_resolve', swap)
     status, body = app.ask(ident)
-    assert status == 403 and 'tasks' not in body, body
+    assert status == 403 and 'jobs' not in body, body
 
 
 @pytest.mark.parametrize('place_of', ['nested', 'submodule', 'foreign-worktree'])
@@ -330,9 +330,9 @@ def test_a_folder_inside_a_joined_project_neither_shows_nor_writes_its_board(app
             'spec': {'title': 'Written from inside', 'acceptance': ['x']}})):
         said = 'terminal agent' if place_of == 'submodule' else str(outer)
         assert status == 403 and said in body['error'] and 'person_setup_required' not in body, body
-        assert 'tasks' not in body
+        assert 'jobs' not in body
     assert app.held() == before
-    assert [task['title'] for task in app.ask(outer_ident)[1]['tasks']] == ['Outer secret']
+    assert [task['title'] for task in app.ask(outer_ident)[1]['jobs']] == ['Outer secret']
 
 
 def test_a_folder_around_a_joined_project_is_refused_in_plain_words(app):
@@ -465,7 +465,7 @@ def test_unsharing_needs_a_signed_in_window(tmp_path, signed_in):
 def test_the_tasks_page_offers_to_join_a_chosen_project_and_then_shows_it(tasks_ui, browser_owner, tmp_path, monkeypatch):
     pytest.importorskip('playwright.sync_api')
     served, node = tasks_ui
-    routes = {'tasks': task_routes.route, 'board': fleet_routes.route}
+    routes = {'jobs': job_routes.route, 'board': fleet_routes.route}
     monkeypatch.setattr(extension_routes, 'entry_points', lambda **kw: [
         SimpleNamespace(name=name, load=lambda route=route: route) for name, route in routes.items()])
     root = repository(tmp_path / 'chosen-in-app', 'chosen')
@@ -473,12 +473,12 @@ def test_the_tasks_page_offers_to_join_a_chosen_project_and_then_shows_it(tasks_
     served.ui.projects.register(root, identity(root))
     served.ui.settings.setup_done = True
     with browser_owner.pages() as page:
-        page.goto(f'http://127.0.0.1:{served.port}/ui/#tasks')
-        join = page.locator('tasks-view').get_by_role('button', name='Join workspace as person', exact=True)
+        page.goto(f'http://127.0.0.1:{served.port}/ui/#jobs')
+        join = page.locator('jobs-view').get_by_role('button', name='Join workspace as person', exact=True)
         expect(join).to_be_visible()
         assert str(root) not in str(node.client.call('project_list'))
         join.click()
-        expect(page.locator('tasks-view')).to_contain_text('Updated')
+        expect(page.locator('jobs-view')).to_contain_text('Updated')
         expect(join).to_have_count(0)
     assert str(root) in str(node.client.call('project_list'))
 

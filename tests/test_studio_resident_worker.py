@@ -62,7 +62,7 @@ def test_changed_request_refuses_before_dispatch_or_result(launched, changed):
         request['inputs']['record']['text'] = 'Substituted content'
     else:
         request['output_dir'] += '/not-created'
-    with pytest.raises(worker.studio_launch.LaunchInterrupted, match='changed'):
+    with pytest.raises(worker.studio_launch.LaunchBroken, match='changed'):
         run()
     assert not calls and not result.exists()
 
@@ -74,7 +74,7 @@ def test_private_proof_needs_exact_server_selection(launched, marker):
         del request['execution']
     else:
         request['execution'] = marker
-    with pytest.raises(worker.studio_launch.LaunchInterrupted, match='proof'):
+    with pytest.raises(worker.studio_launch.LaunchBroken, match='proof'):
         run()
     assert not calls and not result.exists()
 
@@ -82,7 +82,7 @@ def test_private_proof_needs_exact_server_selection(launched, marker):
 def test_selected_marker_needs_private_proof(launched, monkeypatch):
     _, _, calls, run, result = launched
     monkeypatch.delenv(worker.studio_launch.FD_ENV)
-    with pytest.raises(worker.studio_launch.LaunchInterrupted, match='proof'):
+    with pytest.raises(worker.studio_launch.LaunchBroken, match='proof'):
         run()
     assert not calls and not result.exists()
 
@@ -104,9 +104,9 @@ def test_resident_authorization_or_unknown_outcome_never_becomes_guard_success(l
 def test_private_ack_refusal_never_dispatches_or_falls_back(launched, monkeypatch):
     _, _, calls, run, result = launched
     def refused():
-        raise worker.studio_launch.LaunchInterrupted('Private admission is unavailable')
+        raise worker.studio_launch.LaunchBroken('Private admission is unavailable')
     monkeypatch.setattr(worker.studio_launch, 'worker_context', refused)
-    with pytest.raises(worker.studio_launch.LaunchInterrupted, match='unavailable'):
+    with pytest.raises(worker.studio_launch.LaunchBroken, match='unavailable'):
         run()
     assert not calls and not result.exists()
 

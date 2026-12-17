@@ -63,15 +63,15 @@ def reviewed_files(root: Path, commit: str, artifacts: dict[str, str]) -> None:
 
 
 def native_patch(root: Path, commit: str, baseline: str, artifacts: dict[str, str]) -> None:
-    if not {'.task.patch', '.task-report.md'} <= set(artifacts):
+    if not {'.job.patch', '.job-report.md'} <= set(artifacts):
         raise Denied('native integration requires the reviewed full patch and committed task report')
     parents = git(root, 'rev-list', '--parents', '-n', '1', commit).split()
     if len(parents) != 2 or not ancestor(root, baseline, parents[1]):
         raise Denied('the native artifact commit must follow its assigned source baseline')
     metadata = set(git(root, 'diff', '--name-only', parents[1], commit).splitlines())
-    if metadata != {'.task.patch', '.task-report.md'}:
+    if metadata != {'.job.patch', '.job-report.md'}:
         raise Denied('the final artifact commit changed source after recording the reviewed patch')
-    patch = git(root, 'show', f'{commit}:.task.patch', binary=True)
+    patch = git(root, 'show', f'{commit}:.job.patch', binary=True)
     expected = git(root, 'diff', '--binary', '--full-index', baseline, parents[1], binary=True)
     if patch != expected:
         raise Denied('the committed native patch does not describe the exact reviewed source changes')

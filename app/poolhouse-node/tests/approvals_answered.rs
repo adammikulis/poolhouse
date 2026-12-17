@@ -116,7 +116,7 @@ fn the_first_request_of_a_new_session_is_a_note_when_it_is_routine_and_a_flag_wh
 fn a_session_reads_only_its_own_pending_requests_and_a_key_that_signs_reads_every_one() {
     let (rig, phone) = setup();
     let ((_, one), (_, two)) = (rig.session("demo", "agent-1"), rig.session("demo", "agent-2"));
-    let made = ok(rig.ask("demo", &one, json!([ask("add_device", "*")]), json!({"note": "the quiet reason", "task": ""})));
+    let made = ok(rig.ask("demo", &one, json!([ask("add_device", "*")]), json!({"note": "the quiet reason", "job": ""})));
     let theirs = ok(rig.call("approval_pending", "", &two, json!({})));
     assert!(theirs["approvals"].as_array().unwrap().is_empty(), "another session sees none of what agent-1 asked: {theirs}");
     assert!(!theirs.to_string().contains("quiet reason") && !theirs.to_string().contains(made["id"].as_str().unwrap()));

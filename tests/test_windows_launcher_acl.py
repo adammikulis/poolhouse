@@ -232,7 +232,7 @@ def test_an_inherit_only_creator_owner_entry_is_no_grant_on_the_folder_it_is_in(
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
 def test_the_storage_check_asks_windows_for_the_owner_and_never_for_a_user_id(tmp_path, monkeypatch):
-    # validate_storage called os.getuid, which Windows has not: every delegate project check ended in an AttributeError
+    # validate_storage called os.getuid, which Windows has not: every agent job project check ended in an AttributeError
     from poolhouse import windows_private
     from poolhouse.activity import source_snapshot
 

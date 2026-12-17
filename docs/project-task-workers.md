@@ -8,7 +8,7 @@ launcher runs `poolhouse.workspace.localcoding` for the saved worker. A worker i
 
 The scheduler runs as the parent's own session. It selects queued tasks whose dependencies are completed and whose
 model and capability requirements match the model lease the worker holds and its configuration, and assigns the
-oldest one to the worker with `task-assign`; the allocation it prints is what the worker claims. A task is eligible
+oldest one to the worker with `job-assign`; the allocation it prints is what the worker claims. A task is eligible
 when it names the worker, was created by the worker's parent, or names no one. Only the session that started the
 worker, or the creator of a task that names it, manages it, and a worker never manages itself. Blocked tasks require
 authorized resumption; the scheduler does not retry them automatically. The project is the saved worker's source; it

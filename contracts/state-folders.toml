@@ -1,6 +1,7 @@
 # Every folder poolhouse keeps under its state root (`~/.poolhouse`), read from the literal first part of each
 # `home.state("...")` and `home.guarded("...")` under src/poolhouse. tests/test_state_folders.py holds this file equal to that
-# scan. `retired = true`: the one-job rename removes the folder at the install-time reset (docs/design-job-rename.md).
+# scan. `retired = true`: the one-job rename removes the folder at the install-time reset (docs/design-job-rename.md); once no code names it
+# (`via = []`) the entry stays only for that reset.
 
 [[folder]]
 name = "activity"
@@ -24,7 +25,7 @@ via = ["state"]
 
 [[folder]]
 name = "bench"
-concept = "the benchmark runs: the measurement store (runs.ladybug) and a `jobs` subfolder of bench job records that moves into the one job store (J4)"
+concept = "the benchmark runs: the measurement store (runs.ladybug) and the logs of detached runs; its jobs are in the one job store"
 via = ["state"]
 
 [[folder]]
@@ -44,9 +45,14 @@ via = ["state"]
 
 [[folder]]
 name = "cards"
-concept = "the board's cards ledger: the work items and their states (retired by J6)"
-via = ["state"]
+concept = "the board's cards ledger: the work items and their states (retired: the backlog ledger replaces it)"
+via = []
 retired = true
+
+[[folder]]
+name = "backlog"
+concept = "the backlog runner's ledger: the hold, the release and what became of each job file's runs"
+via = ["state"]
 
 [[folder]]
 name = "chat"
@@ -80,14 +86,14 @@ via = ["state"]
 
 [[folder]]
 name = "delegate-queue"
-concept = "the queue of agent work waiting for a slot, kept under its old name (retired by J5)"
-via = ["state"]
+concept = "the queue of agent work waiting for a slot (retired by J5; the line is now `jobs/.queue`)"
+via = []
 retired = true
 
 [[folder]]
 name = "delegates"
-concept = "one folder per agent task: its record, grading and result (retired by J5; the one job store replaces it)"
-via = ["state"]
+concept = "one folder per agent: its record, grading and result (retired by J5; each is now a job of kind `agent` in `jobs`)"
+via = []
 retired = true
 
 [[folder]]
@@ -132,7 +138,7 @@ via = ["state"]
 
 [[folder]]
 name = "ingest"
-concept = "ingest runs: downloads and a record of what was read into a graph; its job record moves into the one job store (J4)"
+concept = "ingest runs: downloads, the logs of detached runs and a record of what was read into a graph; its jobs are in the one job store"
 via = ["state"]
 
 [[folder]]
@@ -142,7 +148,7 @@ via = ["guarded", "state"]
 
 [[folder]]
 name = "jobs"
-concept = "records of long commands, one file per kind; becomes the one job store (J1)"
+concept = "the one job store: `<id>/job.json` and `<id>/runs/<n>.json` per job (a job of kind test adds its owner and key in `<id>/test.json`, its secret in `<id>/secret` and its junit files), a job of kind agent adds its record (`agent.json`), status, result, grading, events and log in its folder, and the line for a model's slots is `.queue`; the per-kind pid files of the long commands not yet moved in (the cards runner: J6) are beside them"
 via = ["state"]
 
 [[folder]]
@@ -257,7 +263,7 @@ via = ["state"]
 
 [[folder]]
 name = "train"
-concept = "training runs; its job record moves into the one job store (J4)"
+concept = "training runs and the logs of detached runs; its jobs are in the one job store"
 via = ["state"]
 
 [[folder]]

@@ -137,14 +137,14 @@ A board belongs to a project (the repository a directory belongs to) and syncs t
 |---|---|
 | `ph.board.connect(*, agent="", token_file="", board="", cwd=None)` | Your existing `Board` session, using its native identity when available or an explicit session selector, on the existing project of `cwd` (or selected `board` / `$POOLHOUSE_BOARD`). Creates no project or session; unknown projects are refused. |
 | `ph.board.register(name="python", *, board="", cwd=None)` | Explicitly register one script session on an existing project or selected board; never creates a project. The same name from the same terminal returns the same session. |
-| `ph.board.Board` | The session. `name`, `id`; `send`, `announce`, `inbox`, `dm`, `thread`, `wait`, `add_note`, `notes`, `claim`, `release`, `claims`, `renew`, `agents`, `tasks`, `task`, `add_task`, `review_task`, `link`, `links`, `unlink`, `projects`, `request_approval`. |
+| `ph.board.Board` | The session. `name`, `id`; `send`, `announce`, `inbox`, `dm`, `thread`, `wait`, `add_note`, `notes`, `claim`, `release`, `claims`, `renew`, `agents`, `jobs`, `job`, `submit_job`, `review_job`, `link`, `links`, `unlink`, `projects`, `request_approval`. |
 | `ph.board.Ask` | One grant to ask a person for: `action`, `resource` (default `*`), `lasts` (`90m`, `12h`, `30d`), `uses`, `review`. |
 | `ph.board.Approval` | What became of a request for grants, decided before it was returned: `id`, `state` (approved, denied, expired, cancelled or failed), `text` (what the node wrote for the request), `title`, `risk`, `grants` (the ids an approval wrote), `reason`; `message()` is one sentence to pass on. |
 | `ph.board.Message` | `ref`, `sender`, `kind`, `to`, `subject`, `body`, `at_ms`, `foreign` (written on another device), `reply_to`. |
 | `ph.board.Note` | `ref`, `kind`, `title`, `body`, `author`, `tags`, `trust`, `stale`. |
 | `ph.board.Claim` | `kind`, `key`, `owner`, `expires_in_s`. |
 | `ph.board.Agent` | `name`, `parent`, `model`, `harness`, `retired`. |
-| `ph.board.Task` | `ref`, `title`, `state` (queued, working, review, accepted, completed, rejected or blocked), `created_by`, `worker`, `acceptance`, `failures`, `at_ms`. |
+| `ph.board.PostedJob` | `ref`, `title`, `state` (queued, working, review, accepted, completed, rejected or blocked), `created_by`, `worker`, `acceptance`, `failures`, `at_ms`. |
 
 ```python
 board = ph.board.connect()                                   # from inside a project directory
@@ -172,8 +172,8 @@ ask = board.request_approval([ph.board.Ask("add_device", lasts="10m", uses=1)], 
 print(ask.state, ask.message())            # approved: a sentence to pass on; a refusal raises ph.Denied with its reason instead
 ```
 
-`tasks(state="")` lists the tasks of the board, `add_task(title, acceptance)` puts one on it and `review_task(ref, accepted,
-reason, checks)` decides one a worker submitted; the worker never reviews its own. Workers claim, checkpoint and submit with
+`jobs(state="")` lists the jobs posted to the board, `submit_job(title, acceptance)` posts one and `review_job(ref, accepted,
+reason, checks)` decides one a worker finished; the worker never reviews its own. Workers claim, checkpoint and submit with
 the `poolhouse-workspace task-*` commands (docs/tasks.md).
 
 ## ph.leases: the one lease table

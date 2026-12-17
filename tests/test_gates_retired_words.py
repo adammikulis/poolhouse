@@ -34,6 +34,7 @@ PLANTED = {
     "test-job": "the test job ended",
     "member-job": "a member job runs",
     "setup-job": "the setup job ended",
+    "studio-run-record": "reads studio.run:abc",
     "job-state": "the run was cancelled",
 }
 JOB_MODULE = "src/poolhouse/jobs.py"
@@ -55,15 +56,20 @@ def found(root: Path) -> list[str]:
     return [f.detail for f in retired_words.find(root)]
 
 
+LANDED = {r["name"] for r in RULES if r.get("landed")}
+
+
 def test_every_retired_word_has_a_planted_case() -> None:
     assert {r["name"] for r in RULES} == set(PLANTED)
 
 
 @pytest.mark.parametrize("name", sorted(PLANTED))
 def test_a_planted_use_of_a_retired_word_is_counted(tmp_path: Path, name: str) -> None:
+    """Counted by `retired-words` until its step lands, and failed by `glossary-words` once it has."""
     root = tree(tmp_path)
     plant(root, "src/poolhouse/cards_x.py" if name == "card" else JOB_MODULE, PLANTED[name])
-    assert [d for d in found(root) if d.endswith(f"({name})")], found(root)
+    seen = [f.detail for f in (glossary_words if name in LANDED else retired_words).find(root)]
+    assert [d for d in seen if d.endswith(f"({name})")], seen
 
 
 @pytest.mark.parametrize("text", [
@@ -79,7 +85,7 @@ def test_an_ordinary_word_that_only_contains_one_is_not_counted(tmp_path: Path, 
 def test_the_parts_of_an_identifier_are_found_and_counted_once_each(tmp_path: Path) -> None:
     root = tree(tmp_path)
     plant(root, "src/poolhouse/cards_x.py", "def cards_land(ProjectCard, delegates_of): pass")
-    assert sorted(d.split(" ")[0] for d in found(root) if d.endswith("(card)") or d.endswith("(delegate)")) == [
+    assert sorted(f.detail.split(" ")[0] for f in glossary_words.find(root) if f.detail.endswith(("(card)", "(delegate)"))) == [
         "ProjectCard", "cards_land", "delegates_of"]
 
 
@@ -96,27 +102,28 @@ def test_the_ordinary_senses_of_card_and_task_are_not_counted(tmp_path: Path, wh
 
 def test_the_board_work_request_names_are_counted(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    plant(root, "src/poolhouse/workspace/task_runtime.py", "import task_runtime\nimport poolhouse.board.tasks as domain_tasks")
-    assert sorted(d.split(" ")[0] for d in found(root)) == ["domain_tasks", "poolhouse.board.tasks", "task_runtime"]
+    plant(root, "src/poolhouse/workspace/x.py", "import task_runtime\nimport poolhouse.board.tasks as domain_tasks")
+    assert "task" in LANDED and found(root) == []
+    assert sorted(f.detail.split(" ")[0] for f in glossary_words.find(root)) == ["domain_tasks", "poolhouse.board.tasks", "task_runtime"]
 
 
-def test_the_job_state_words_count_only_inside_the_job_modules(tmp_path: Path) -> None:
+def test_the_job_state_words_are_refused_only_inside_the_job_modules(tmp_path: Path) -> None:
     root = tree(tmp_path)
     plant(root, "src/poolhouse/elsewhere.py", "the walk was interrupted and a flight was missed")
-    assert found(root) == []
+    assert glossary_words.find(root) == []
     plant(root, JOB_MODULE, "the run was interrupted")
-    assert found(root) == ["interrupted (job-state)"]
+    assert [f.detail for f in glossary_words.find(root)] == ["interrupted (job-state)"]
 
 
 def test_an_allowlisted_place_is_not_counted_and_its_neighbour_is(tmp_path: Path) -> None:
     root = tree(tmp_path)
     plant(root, "app/poolhouse-node/src/gov/x.rs", "the signed act delegate")
     plant(root, "src/poolhouse/cards_run.py", "the delegate of a card")
-    assert sorted(found(root)) == ["card (card)", "delegate (delegate)"]
+    assert sorted(f.detail for f in glossary_words.find(root)) == ["card (card)", "delegate (delegate)"]
     path = root / "contracts" / FILES[1]
     path.write_text(path.read_text() + '\n[[retired_allow]]\npath = "src/poolhouse/cards_run.py"\n'
                     'names = ["card", "delegate"]\nreason = "a test of the allowance"\n')
-    assert found(root) == []
+    assert glossary_words.find(root) == []
 
 
 def test_an_excluded_file_is_outside_the_count(tmp_path: Path) -> None:
@@ -127,13 +134,27 @@ def test_an_excluded_file_is_outside_the_count(tmp_path: Path) -> None:
 
 def test_a_rule_that_has_landed_fails_the_vocabulary_check_and_leaves_the_count(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    plant(root, "src/poolhouse/cards_x.py", "the card")
-    assert found(root) == ["card (card)"] and glossary_words.find(root) == []
+    plant(root, JOB_MODULE, "the run was cancelled")
+    assert found(root) == [] and [f.detail for f in glossary_words.find(root)] == ["cancelled (job-state)"]
     path = root / "contracts" / FILES[0]
-    path.write_text(path.read_text().replace('name = "card"\nwords = ["card", "cards"]',
-                                             'name = "card"\nlanded = true\nwords = ["card", "cards"]'))
-    assert found(root) == []
-    assert [f.detail for f in glossary_words.find(root)] == ["card (card)"]
+    head, tail = path.read_text().split('name = "job-state"')
+    path.write_text(head + 'name = "job-state"' + tail.replace("landed = true", "landed = false", 1))
+    assert found(root) == ["cancelled (job-state)"] and glossary_words.find(root) == []
+
+
+def test_the_card_rule_has_landed_for_every_file_and_the_other_senses_are_named_in_the_allowlist(tmp_path: Path) -> None:
+    """J6: a job-meaning `card` anywhere is refused by `glossary-words`; the graphics card, a model's card, the approval card, a card of a
+    page and a payment card stay where the allowlist names them."""
+    assert "card" in LANDED
+    root = tree(tmp_path)
+    plant(root, "src/poolhouse/anywhere/new.py", "the card of the backlog")
+    plant(root, "docs/anywhere.md", "a backlog card")
+    assert [f.detail for f in glossary_words.find(root)] == ["card (card)", "card (card)"]
+    for where, text in (("src/poolhouse/serve/plan.py", "a larger card"), ("src/poolhouse/hub/cards.py", "a model card"),
+                        ("app/native-approval/Card.swift", "the approval card"), ("src/poolhouse/fleet/web/components/x.html", '<div class="card">'),
+                        ("src/poolhouse/redact/audit.py", "CREDIT_CARD")):
+        plant(root, where, text)
+    assert [f.path for f in glossary_words.find(root)] == ["docs/anywhere.md", "src/poolhouse/anywhere/new.py"]
 
 
 @pytest.mark.parametrize("change", [
@@ -180,18 +201,19 @@ def test_the_glossary_names_every_retired_word_and_the_design_names_its_step() -
         assert rule["say"].strip(), rule
     banned = GLOSSARY.split("## The banned words")[1].split("## Where the words")[0].lower()
     for word in ("card", "task", "delegate", "agent task", "poolhouse-agent", "poolhouse-jobs", "scheduled job", "test job",
-                 "member job", "setup job", "cancelled", "interrupted", "missed", "windows job object", "build threads"):
+                 "member job", "setup job", "studio's own run record", "cancelled", "interrupted", "missed", "windows job object", "build threads"):
         assert word in banned, word
 
 
-@pytest.mark.parametrize("word", ["job", "run", "kind", "step", "process group", "build threads", "check"])
-def test_the_glossary_defines_each_job_word_and_says_the_code_still_uses_the_old_names(word: str) -> None:
+@pytest.mark.parametrize("word", ["job", "run", "kind", "step", "build threads", "check"])
+def test_the_glossary_defines_each_job_word_without_a_note_about_old_names(word: str) -> None:
     row = next((line for line in GLOSSARY.splitlines() if line.startswith(f"| **{word}** |")), "")
     assert row, word
-    assert re.search(r"Code today|code still uses", row), word
+    assert not re.search(r"Code today|code still uses", row), word
     assert "| **task** |" not in GLOSSARY
 
 
-def test_the_retired_count_is_what_the_budget_records() -> None:
+def test_every_rule_has_landed_and_the_count_is_zero() -> None:
     import json
-    assert json.loads((REPO / "budgets.json").read_text(encoding="utf-8"))["retired-words"] > 0
+    assert all(rule.get("landed") for rule in RULES)
+    assert json.loads((REPO / "budgets.json").read_text(encoding="utf-8"))["retired-words"] == 0

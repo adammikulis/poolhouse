@@ -5,8 +5,8 @@ from poolhouse.guard.harm import Finding
 
 READ = {"tasks": (0, 0), "task": (1, 1), "inbox": (0, 0), "thread": (1, 1), "who": (2, 2), "roster": (0, 0),
         "status": (0, 0), "nudge": (0, 0)}
-WRITE = {"task-claim": (2, 2), "task-heartbeat": (1, 1),
-         "task-checkpoint": (2, 2), "task-submit": (2, 2), "task-review": (2, 2), "task-credit": (1, 1), "send": (3, 3), "announce": (2, 2), "claim": (2, 2)}
+WRITE = {"job-claim": (2, 2), "job-heartbeat": (1, 1),
+         "job-checkpoint": (2, 2), "job-finish": (2, 2), "job-review": (2, 2), "job-credit": (1, 1), "send": (3, 3), "announce": (2, 2), "claim": (2, 2)}
 
 
 def effect(args: list[str]) -> list[Finding]:

@@ -1,10 +1,10 @@
 {
  "surfaces": 945,
  "by_status": {
-  "covered": 619,
+  "covered": 620,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 98,
+  "n/a": 97,
   "unmapped": 0
  },
  "by_kind": {
@@ -19,7 +19,7 @@
    "covered": 7,
    "partial": 4,
    "uncovered": 0,
-   "n/a": 24,
+   "n/a": 23,
    "unmapped": 0
   },
   "context": {
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 121,
+   "covered": 122,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -511,19 +511,6 @@
    "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
   },
   {
-   "id": "cli:poolhouse-agent",
-   "kind": "cli",
-   "source": "poolhouse.agent_tasks:main",
-   "trust": "the person at a terminal; arguments may carry text from outside",
-   "attacker": "hostile argument text or path reaches the command",
-   "status": "partial",
-   "tests": [
-    "tests/test_roles.py",
-    "tests/test_redteam_chat.py"
-   ],
-   "note": "roles, rules and the taint rail are attacked; hostile --resume session files are tested only for shape in tests/test_chat.py"
-  },
-  {
    "id": "cli:poolhouse-audit",
    "kind": "cli",
    "source": "poolhouse.redact.audit:main",
@@ -652,14 +639,17 @@
    "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
   },
   {
-   "id": "cli:poolhouse-jobs",
+   "id": "cli:poolhouse-job",
    "kind": "cli",
-   "source": "poolhouse.jobs:main",
+   "source": "poolhouse.agent_jobs:main",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
-   "status": "n/a",
-   "tests": [],
-   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
+   "status": "partial",
+   "tests": [
+    "tests/test_roles.py",
+    "tests/test_redteam_chat.py"
+   ],
+   "note": "roles, rules and the taint rail are attacked; hostile --resume session files are tested only for shape in tests/test_chat.py"
   },
   {
    "id": "cli:poolhouse-local-network",
@@ -3843,9 +3833,9 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
-   "id": "human:agent_tasks.py:start",
+   "id": "human:agent_jobs.py:start",
    "kind": "human",
-   "source": "agent_tasks.py:start",
+   "source": "agent_jobs.py:start",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -3888,6 +3878,21 @@
    "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
   },
   {
+   "id": "human:backlog_cli.py:_leads",
+   "kind": "human",
+   "source": "backlog_cli.py:_leads",
+   "trust": "an agent process or a member",
+   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
+    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
+    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
+    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
+   ],
+   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
+  },
+  {
    "id": "human:board/credentials.py:prepare",
    "kind": "human",
    "source": "board/credentials.py:prepare",
@@ -3906,21 +3911,6 @@
    "id": "human:caller.py:refuse_agent",
    "kind": "human",
    "source": "caller.py:refuse_agent",
-   "trust": "an agent process or a member",
-   "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
-    "tests/test_redteam_automatic_floor.py::test_a_gate_held_back_from_agents_refuses_an_agent_at_once_and_runs_for_everyone_else",
-    "tests/test_sentinel_redteam.py::test_a_permit_cannot_be_forged_and_an_agent_cannot_mint_one",
-    "tests/test_workspace_model.py::test_a_claimed_model_changes_no_right"
-   ],
-   "note": "grant minting, release and purge, signing keys, host approval, vault rekey, workspace human tokens"
-  },
-  {
-   "id": "human:cards_cli.py:_leads",
-   "kind": "human",
-   "source": "cards_cli.py:_leads",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4406,9 +4396,9 @@
    "note": "both authority gates, authenticated main-session identity, exact queue review and source commit are rechecked at runtime selection and node admission"
   },
   {
-   "id": "human:schedule/who.py:agent_task_gates",
+   "id": "human:schedule/who.py:agent_job_gates",
    "kind": "human",
-   "source": "schedule/who.py:agent_task_gates",
+   "source": "schedule/who.py:agent_job_gates",
    "trust": "an agent process or a member",
    "attacker": "an agent takes an action that is refused to agents, or a forged permit lets it",
    "status": "covered",
@@ -4810,7 +4800,7 @@
    "attacker": "a failure path leaks, downgrades or overwrites a secret",
    "status": "covered",
    "tests": [
-    "tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
+    "tests/test_agent_job_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"
    ],
    "note": "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
   },
@@ -5965,6 +5955,114 @@
    "note": ""
   },
   {
+   "id": "mcp-tool:workspace_job",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_checkpoint",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_checkpoint",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_claim",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_claim",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_credit",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_credit",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_finish",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_finish",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_heartbeat",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_heartbeat",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_integrate",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_integrate",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_job_review",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_job_review",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
+   "id": "mcp-tool:workspace_jobs",
+   "kind": "mcp-tool",
+   "source": "mcp.py:workspace_jobs",
+   "trust": "tool arguments written by a model that may have read hostile text",
+   "attacker": "a prompt-injected model calls the tool with hostile arguments",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
+   ],
+   "note": ""
+  },
+  {
    "id": "mcp-tool:workspace_note_add",
    "kind": "mcp-tool",
    "source": "mcp.py:workspace_note_add",
@@ -6021,7 +6119,7 @@
    "status": "covered",
    "tests": [
     "tests/test_work_reputation.py::test_local_tools_read_reputation_and_task_frame_contains_team_awareness",
-    "tests/test_board_task_credit.py::test_the_reputation_tool_reads_the_boards_own_standings"
+    "tests/test_board_job_credit.py::test_the_reputation_tool_reads_the_boards_own_standings"
    ],
    "note": "Reputation reads use the authenticated caller token and delegated read capability; local and MCP tools expose evidence without any self-award operation"
   },
@@ -6089,114 +6187,6 @@
    "id": "mcp-tool:workspace_status",
    "kind": "mcp-tool",
    "source": "mcp.py:workspace_status",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_checkpoint",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_checkpoint",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_claim",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_claim",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_credit",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_credit",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_heartbeat",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_heartbeat",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_integrate",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_integrate",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_review",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_review",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_task_submit",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_task_submit",
-   "trust": "tool arguments written by a model that may have read hostile text",
-   "attacker": "a prompt-injected model calls the tool with hostile arguments",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_surface.py::test_mcp_returns_injected_text_fenced_and_never_raw"
-   ],
-   "note": ""
-  },
-  {
-   "id": "mcp-tool:workspace_tasks",
-   "kind": "mcp-tool",
-   "source": "mcp.py:workspace_tasks",
    "trust": "tool arguments written by a model that may have read hostile text",
    "attacker": "a prompt-injected model calls the tool with hostile arguments",
    "status": "covered",
@@ -7970,6 +7960,32 @@
    "note": ""
   },
   {
+   "id": "parser:workspace/job_caps.py",
+   "kind": "parser",
+   "source": "workspace/job_caps.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_workspace_rules.py"
+   ],
+   "note": ""
+  },
+  {
+   "id": "parser:workspace/job_routes.py",
+   "kind": "parser",
+   "source": "workspace/job_routes.py",
+   "trust": "files, pages and archives from outside",
+   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_job_routes.py::test_foreign_page_cannot_create_tasks",
+    "tests/test_fleet_job_routes.py::test_joined_unsigned_and_browser_claims_are_refused",
+    "tests/test_fleet_job_routes.py::test_malformed_requests_and_identity_overrides_do_not_mutate"
+   ],
+   "note": "Native coordinator graphs and Fleet sockets reject self-review, same-device economic review, missing read/project authority, altered task/proposal/review hashes, browser identity overrides and foreign-page mutations"
+  },
+  {
    "id": "parser:workspace/localroute.py",
    "kind": "parser",
    "source": "workspace/localroute.py",
@@ -7977,7 +7993,7 @@
    "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
    "status": "covered",
    "tests": [
-    "tests/test_task_coding.py::test_native_turn_and_output_limits_preserve_authority",
+    "tests/test_posted_job_coding.py::test_native_turn_and_output_limits_preserve_authority",
     "tests/test_workspace_local_agent.py::test_stop_never_releases_a_foreign_holder",
     "tests/test_workspace_local_agent.py::test_start_and_stop_refuse_a_process_an_agent_started",
     "tests/test_workspace_local_agent.py::test_paused_own_chat_worker_keeps_tasks_queued_until_resume",
@@ -8053,32 +8069,6 @@
     "tests/test_workspace_rules.py"
    ],
    "note": ""
-  },
-  {
-   "id": "parser:workspace/task_caps.py",
-   "kind": "parser",
-   "source": "workspace/task_caps.py",
-   "trust": "files, pages and archives from outside",
-   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_rules.py"
-   ],
-   "note": ""
-  },
-  {
-   "id": "parser:workspace/task_routes.py",
-   "kind": "parser",
-   "source": "workspace/task_routes.py",
-   "trust": "files, pages and archives from outside",
-   "attacker": "a crafted file or page crashes the reader, exhausts it or smuggles text",
-   "status": "covered",
-   "tests": [
-    "tests/test_fleet_task_routes.py::test_foreign_page_cannot_create_tasks",
-    "tests/test_fleet_task_routes.py::test_joined_unsigned_and_browser_claims_are_refused",
-    "tests/test_fleet_task_routes.py::test_malformed_requests_and_identity_overrides_do_not_mutate"
-   ],
-   "note": "Native coordinator graphs and Fleet sockets reject self-review, same-device economic review, missing read/project authority, altered task/proposal/review hashes, browser identity overrides and foreign-page mutations"
   },
   {
    "id": "parser:workspace/worktree_cleanup.py",
@@ -9270,7 +9260,7 @@
    "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
    "status": "covered",
    "tests": [
-    "tests/test_fleet_initial_setup.py::test_setup_jobs_refuses_untrusted_readers_and_ignores_external_paths"
+    "tests/test_fleet_initial_setup.py::test_setup_queue_refuses_untrusted_readers_and_ignores_external_paths"
    ],
    "note": "Joined job history refuses anonymous and forged cookies, missing UI headers and rebound hosts; authenticated hostile path queries cannot read an external job store"
   },
@@ -9808,7 +9798,7 @@
     "tests/test_studio_decision_setup.py::test_revocation_between_libraries_and_model_fetch_stops_new_downloads",
     "tests/test_studio_decision_setup.py::test_duplicate_click_attaches_pending_install"
    ],
-   "note": "Explicit authenticated setup accepts an empty body and only the fixed dependency extra and compiled official model pins. Current resource and download policy are rechecked, while duplicate clicks attach to the durable setup job."
+   "note": "Explicit authenticated setup accepts an empty body and only the fixed dependency extra and compiled official model pins. Current resource and download policy are rechecked, while duplicate clicks attach to the durable setup."
   },
   {
    "id": "route:fleet/studio_routes.py:/ui/studio/runs",
@@ -10894,9 +10884,9 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:agent_task_candidate.py:_run_git",
+   "id": "spawn:agent_job_candidate.py:_run_git",
    "kind": "spawn",
-   "source": "agent_task_candidate.py:_run_git",
+   "source": "agent_job_candidate.py:_run_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -10916,6 +10906,56 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:backlog_keep.py:code",
+   "kind": "spawn",
+   "source": "backlog_keep.py:code",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_backlog.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"
+   ],
+   "note": "a fixed git rev-parse argv with a timeout; the source checkout folder is the one value of git -C, and what git prints is only compared"
+  },
+  {
+   "id": "spawn:backlog_keep.py:reexec",
+   "kind": "spawn",
+   "source": "backlog_keep.py:reexec",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_backlog.py::test_a_runner_that_runs_itself_again_keeps_each_hostile_argument_as_it_was"
+   ],
+   "note": "the interpreter runs again with the argument list it was started with, no shell: each hostile argument stays one argument (attacked on POSIX)"
+  },
+  {
+   "id": "spawn:backlog_land.py:run",
+   "kind": "spawn",
+   "source": "backlog_land.py:run",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_backlog.py::test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_input_to_read",
+    "tests/test_backlog_land.py::test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed"
+   ],
+   "note": "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; job titles and review notes are single arguments"
+  },
+  {
+   "id": "spawn:backlog_run.py:landed_as",
+   "kind": "spawn",
+   "source": "backlog_run.py:landed_as",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_backlog.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_job_as_landed",
+    "tests/test_redteam_backlog.py::test_a_job_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"
+   ],
+   "note": "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the job file"
   },
   {
    "id": "spawn:bench/keep.py:_commit.git",
@@ -11057,56 +11097,6 @@
     "tests/test_build_update.py::test_a_hostile_build_id_is_never_passed_to_the_node_or_to_git"
    ],
    "note": "the argv is fixed; the origin address and branch name are checked before git sees them, a commit must be 40 hex characters, and what a member reports about its build is only ever shown"
-  },
-  {
-   "id": "spawn:cards_keep.py:code",
-   "kind": "spawn",
-   "source": "cards_keep.py:code",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_cards.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"
-   ],
-   "note": "a fixed git rev-parse argv with a timeout; the source checkout folder is the one value of git -C, and what git prints is only compared"
-  },
-  {
-   "id": "spawn:cards_keep.py:reexec",
-   "kind": "spawn",
-   "source": "cards_keep.py:reexec",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_cards.py::test_a_runner_that_runs_itself_again_keeps_each_hostile_argument_as_it_was"
-   ],
-   "note": "the interpreter runs again with the argument list it was started with, no shell: each hostile argument stays one argument (attacked on POSIX)"
-  },
-  {
-   "id": "spawn:cards_land.py:run",
-   "kind": "spawn",
-   "source": "cards_land.py:run",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_cards.py::test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_input_to_read",
-    "tests/test_cards_land.py::test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed"
-   ],
-   "note": "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; card titles and review notes are single arguments"
-  },
-  {
-   "id": "spawn:cards_run.py:landed_as",
-   "kind": "spawn",
-   "source": "cards_run.py:landed_as",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_cards.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_card_as_landed",
-    "tests/test_redteam_cards.py::test_a_card_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"
-   ],
-   "note": "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
   },
   {
    "id": "spawn:coordination/docker.py:Docker.call",
@@ -12155,9 +12145,21 @@
    "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
   },
   {
-   "id": "spawn:jobs.py:_start",
+   "id": "spawn:jobs.py:Check.holds",
    "kind": "spawn",
-   "source": "jobs.py:_start",
+   "source": "jobs.py:Check.holds",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_redteam_spawn.py::test_a_hostile_check_argument_is_one_argv_item_and_never_reaches_a_shell"
+   ],
+   "note": "A check command runs as an argv list with no shell, and a program that cannot start fails the run's check."
+  },
+  {
+   "id": "spawn:jobs.py:launch",
+   "kind": "spawn",
+   "source": "jobs.py:launch",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -13310,9 +13312,9 @@
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
-    "tests/test_task_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-    "tests/test_task_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_task_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
+    "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
+    "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
+    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
    ],
    "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
   },
@@ -13324,9 +13326,9 @@
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
-    "tests/test_task_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-    "tests/test_task_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_task_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
+    "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
+    "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
+    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
    ],
    "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
   },
@@ -13338,9 +13340,9 @@
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
-    "tests/test_task_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-    "tests/test_task_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_task_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
+    "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
+    "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
+    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
    ],
    "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
   },

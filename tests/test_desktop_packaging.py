@@ -148,7 +148,7 @@ def test_frozen_collects_wheel_modules_and_dynamic_entrypoints(frozen_collector,
         SimpleNamespace(group="console_scripts", module="poolhouse.fleet.daemon"),
         SimpleNamespace(group="poolhouse.device_report", module="poolhouse.fleet.accelerator"),
         SimpleNamespace(group="poolhouse.ui_routes", module="poolhouse.workspace.agent_routes"),
-        SimpleNamespace(group="poolhouse.ui_routes", module="poolhouse.workspace.task_routes"),
+        SimpleNamespace(group="poolhouse.ui_routes", module="poolhouse.workspace.job_routes"),
     ]
     installed = SimpleNamespace(files=[PurePosixPath(path) for path in [
         "poolhouse/__init__.py", "poolhouse/world/__init__.py", "poolhouse/bench/cli.py",
@@ -164,7 +164,7 @@ def test_frozen_collects_wheel_modules_and_dynamic_entrypoints(frozen_collector,
     assert modules == [
         "plugin_provider.routes", "poolhouse", "poolhouse.bench.cli", "poolhouse.fleet.accelerator",
         "poolhouse.fleet.daemon", "poolhouse.ingest.cli", "poolhouse.workspace.agent_routes",
-        "poolhouse.workspace.task_routes", "poolhouse.world",
+        "poolhouse.workspace.job_routes", "poolhouse.world",
     ]
 
 

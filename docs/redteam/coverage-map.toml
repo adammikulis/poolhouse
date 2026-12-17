@@ -323,7 +323,7 @@ match = ["route:fleet/studio_routes.py:/ui/studio/resources/decision/install"]
 status = "covered"
 count = 1
 tests = ["tests/test_studio_decision_setup.py::test_configure_cannot_select_download_or_execution", "tests/test_studio_decision_setup.py::test_download_policy_and_current_setup_access_are_required", "tests/test_studio_decision_setup.py::test_revocation_between_libraries_and_model_fetch_stops_new_downloads", "tests/test_studio_decision_setup.py::test_duplicate_click_attaches_pending_install"]
-note = "Explicit authenticated setup accepts an empty body and only the fixed dependency extra and compiled official model pins. Current resource and download policy are rechecked, while duplicate clicks attach to the durable setup job."
+note = "Explicit authenticated setup accepts an empty body and only the fixed dependency extra and compiled official model pins. Current resource and download policy are rechecked, while duplicate clicks attach to the durable setup."
 
 [[group]]
 match = ["route:fleet/studio_native_picks.py:/ui/studio/native-picks/*", "route:fleet/studio_native_picks.py:/ui/studio/sources/pick"]
@@ -634,11 +634,11 @@ count = 1
 note = "The open command, every launcher path and the bundle smoke walk get no ticket from a live daemon for a marked or confined process; a process with no marker gets an address that signs in once"
 
 [[group]]
-match = ["human:workspace/taskboard.py:TaskBoard._reviewer", "human:workspace/taskboard.py:TaskBoard._scope", "human:workspace/taskboard.py:TaskBoard.create", "human:workspace/task_actions.py:block", "human:workspace/task_routes.py:route", "parser:workspace/task_routes.py"]
+match = ["human:workspace/taskboard.py:TaskBoard._reviewer", "human:workspace/taskboard.py:TaskBoard._scope", "human:workspace/taskboard.py:TaskBoard.create", "human:workspace/task_actions.py:block", "human:workspace/job_routes.py:route", "parser:workspace/job_routes.py"]
 status = "covered"
-tests = ["tests/test_fleet_task_routes.py::test_foreign_page_cannot_create_tasks",
-         "tests/test_fleet_task_routes.py::test_joined_unsigned_and_browser_claims_are_refused",
-         "tests/test_fleet_task_routes.py::test_malformed_requests_and_identity_overrides_do_not_mutate"]
+tests = ["tests/test_fleet_job_routes.py::test_foreign_page_cannot_create_tasks",
+         "tests/test_fleet_job_routes.py::test_joined_unsigned_and_browser_claims_are_refused",
+         "tests/test_fleet_job_routes.py::test_malformed_requests_and_identity_overrides_do_not_mutate"]
 note = "Native coordinator graphs and Fleet sockets reject self-review, same-device economic review, missing read/project authority, altered task/proposal/review hashes, browser identity overrides and foreign-page mutations"
 
 [[group]]
@@ -646,7 +646,7 @@ match = ["mcp-tool:workspace_reputation"]
 status = "covered"
 tests = [
          "tests/test_work_reputation.py::test_local_tools_read_reputation_and_task_frame_contains_team_awareness",
-         "tests/test_board_task_credit.py::test_the_reputation_tool_reads_the_boards_own_standings"]
+         "tests/test_board_job_credit.py::test_the_reputation_tool_reads_the_boards_own_standings"]
 note = "Reputation reads use the authenticated caller token and delegated read capability; local and MCP tools expose evidence without any self-award operation"
 
 [[group]]
@@ -793,7 +793,7 @@ note = "file names, notes, text and snippets are agent text: fenced, bounded, ac
 match = ["parser:workspace/localroute.py"]
 status = "covered"
 tests = [
-  "tests/test_task_coding.py::test_native_turn_and_output_limits_preserve_authority",
+  "tests/test_posted_job_coding.py::test_native_turn_and_output_limits_preserve_authority",
   "tests/test_workspace_local_agent.py::test_stop_never_releases_a_foreign_holder",
   "tests/test_workspace_local_agent.py::test_start_and_stop_refuse_a_process_an_agent_started",
   "tests/test_workspace_local_agent.py::test_paused_own_chat_worker_keeps_tasks_queued_until_resume",
@@ -1158,7 +1158,7 @@ note = "Real sockets refuse a request with no launch-ticket session however its 
 [[group]]
 match = ["route:fleet/routes.py:/ui/setup/jobs"]
 status = "covered"
-tests = ["tests/test_fleet_initial_setup.py::test_setup_jobs_refuses_untrusted_readers_and_ignores_external_paths"]
+tests = ["tests/test_fleet_initial_setup.py::test_setup_queue_refuses_untrusted_readers_and_ignores_external_paths"]
 note = "Joined job history refuses anonymous and forged cookies, missing UI headers and rebound hosts; authenticated hostile path queries cannot read an external job store"
 
 [[group]]
@@ -1284,7 +1284,7 @@ status = "covered"
 tests = ["tests/test_redteam_graph_serve.py::test_the_page_server_answers_hostile_requests_without_failing_or_leaking"]
 
 [[group]]
-match = ["cli:poolhouse-chat", "cli:poolhouse-agent"]
+match = ["cli:poolhouse-chat", "cli:poolhouse-job"]
 status = "partial"
 tests = ["tests/test_roles.py", "tests/test_redteam_chat.py"]
 note = "roles, rules and the taint rail are attacked; hostile --resume session files are tested only for shape in tests/test_chat.py"
@@ -1330,6 +1330,13 @@ tests = [
 ]
 
 [[group]]
+match = ["spawn:jobs.py:Check.holds"]
+status = "covered"
+count = 1
+tests = ["tests/test_redteam_spawn.py::test_a_hostile_check_argument_is_one_argv_item_and_never_reaches_a_shell"]
+note = "A check command runs as an argv list with no shell, and a program that cannot start fails the run's check."
+
+[[group]]
 match = ["spawn:node_app.py:*", "spawn:node_signing.py:*", "spawn:node_permission.py:*"]
 status = "covered"
 tests = ["tests/test_node_app.py::test_a_hostile_path_is_one_argument_in_every_command_line_the_app_builds"]
@@ -1361,9 +1368,9 @@ match = ["spawn:workspace/integration_git.py:git", "spawn:workspace/integration_
          "spawn:workspace/integration_git.py:gates"]
 status = "covered"
 tests = [
-  "tests/test_task_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-  "tests/test_task_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-  "tests/test_task_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"]
+  "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
+  "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
+  "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"]
 note = "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
 
 [[group]]
@@ -1475,26 +1482,26 @@ tests = ["tests/test_release_check.py::test_a_checkout_with_uncommitted_changes_
 note = "fixed git argument vectors with a timeout read the commit and the dirtiness a merge into a protected branch is judged on; a failure to read is a refusal"
 
 [[group]]
-match = ["spawn:cards_keep.py:code"]
+match = ["spawn:backlog_keep.py:code"]
 status = "covered"
 count = 1
-tests = ["tests/test_redteam_cards.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"]
+tests = ["tests/test_redteam_backlog.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"]
 note = "a fixed git rev-parse argv with a timeout; the source checkout folder is the one value of git -C, and what git prints is only compared"
 
 [[group]]
-match = ["spawn:cards_keep.py:reexec"]
+match = ["spawn:backlog_keep.py:reexec"]
 status = "covered"
 count = 1
-tests = ["tests/test_redteam_cards.py::test_a_runner_that_runs_itself_again_keeps_each_hostile_argument_as_it_was"]
+tests = ["tests/test_redteam_backlog.py::test_a_runner_that_runs_itself_again_keeps_each_hostile_argument_as_it_was"]
 note = "the interpreter runs again with the argument list it was started with, no shell: each hostile argument stays one argument (attacked on POSIX)"
 
 [[group]]
-match = ["spawn:cards_land.py:run"]
+match = ["spawn:backlog_land.py:run"]
 status = "covered"
 count = 1
-tests = ["tests/test_redteam_cards.py::test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_input_to_read",
-         "tests/test_cards_land.py::test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed"]
-note = "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; card titles and review notes are single arguments"
+tests = ["tests/test_redteam_backlog.py::test_hostile_words_of_a_landing_command_each_arrive_as_one_argument_with_no_input_to_read",
+         "tests/test_backlog_land.py::test_only_work_a_lead_accepted_at_the_commit_it_graded_is_proposed"]
+note = "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; job titles and review notes are single arguments"
 
 [[group]]
 match = ["spawn:keeping.py:network"]
@@ -1505,12 +1512,12 @@ tests = ["tests/test_redteam_push.py::test_a_hostile_folder_and_hostile_branch_n
 note = "the push of an ended run's branch starts git from an argument list with no shell, no input and a time limit, to the run's own branch name only: a hostile folder or branch name stays one argument, and a refused push is said and never forced"
 
 [[group]]
-match = ["spawn:cards_run.py:landed_as"]
+match = ["spawn:backlog_run.py:landed_as"]
 status = "covered"
 count = 1
-tests = ["tests/test_redteam_cards.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_card_as_landed",
-         "tests/test_redteam_cards.py::test_a_card_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"]
-note = "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the card"
+tests = ["tests/test_redteam_backlog.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_job_as_landed",
+         "tests/test_redteam_backlog.py::test_a_job_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"]
+note = "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the job file"
 
 [[group]]
 match = ["spawn:branches.py:delete_remote", "spawn:branches.py:open_pull_requests", "spawn:tidy.py:claimed", "spawn:tidy.py:fetch"]
@@ -1726,7 +1733,7 @@ note = "refusal, rate ceiling, background process, other-purpose key, label coll
 match = ["keystore:guard/unboxed.py:<module>"]
 status = "covered"
 count = 1
-tests = ["tests/test_agent_task_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"]
+tests = ["tests/test_agent_job_unsandboxed_blocks.py::test_a_read_of_a_common_credential_store_is_refused"]
 note = "the module only names the credential-store commands it refuses, opens no keystore and holds no secret; a call that reads a common credential store is refused"
 
 [[group]]

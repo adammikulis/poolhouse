@@ -149,14 +149,17 @@ def check_job_descendant(tmp_path, monkeypatch, *, stop):
     descendant = None
     try:
         with daemon_guard.watching():
-            ran = jobs.detach('poolhouse.cli.daemon', [str(marker)], log=tmp_path / 'daemon.log', kind='daemon', home=tmp_path)
+            ran = jobs.detach('poolhouse.cli.daemon', [str(marker)], log=tmp_path / 'daemon.log')
             deadline = time.monotonic() + 20
             while not marker.exists() or not marker.read_text():
                 assert time.monotonic() < deadline
                 time.sleep(.01)
             descendant = psutil.Process(int(marker.read_text()))
             if stop:
-                assert jobs.stop('daemon', home=tmp_path, wait=5) == 0
+                jobs.stop_group(ran.pid, grace_s=5)
+                while not jobs.ended(ran.pid) or live_process(descendant):   # the leader reaped, as a run's watcher reaps it, and the group gone
+                    assert time.monotonic() < deadline
+                    time.sleep(.01)
             else:
                 while not jobs.ended(ran.pid):
                     assert time.monotonic() < deadline

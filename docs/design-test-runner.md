@@ -9,7 +9,7 @@ reference, trust zones, the core, transports, presets, security attack list, mig
 
 | Built | Where |
 |---|---|
-| Poolhouse's own tier runner, jobs, history and phase line | `scripts/test`, `testjobs.py`, `testqueue.py`, `testclass.py`, `testprelude.py`, `testphases.py`, `testorder.py`, `testhistory.py`, `testdurations.py`, `testtime.py` |
+| Poolhouse's own tier runner, jobs, history and phase line | `scripts/test`, `testkind.py`, `testqueue.py`, `testclass.py`, `testprelude.py`, `testphases.py`, `testorder.py`, `testhistory.py`, `testdurations.py`, `testtime.py` |
 | Machine-wide admission: CPU permits, shortest estimate first, backfill, aging, per-test permits | `scripts/testslots.py`, `testslots_policy.py`, `testslots_rpc.py`, `testslots_runner.py`, `testslots_pytest.py`, `testqueue.py` |
 | Result reuse: per-file key, chain-hashed store, single flight, canary | `scripts/testreuse_{key,store,run,plugin,facts,imports,narrow}.py`, `docs/test-reuse.md` |
 | Gate steps reused while their inputs are unchanged | `scripts/gaterun.py`, `scripts/gatescope.py` |

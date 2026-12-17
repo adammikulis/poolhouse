@@ -9,14 +9,13 @@ import json
 import os
 import sys
 import threading
-import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
 # ruff: noqa: F811
-import testjobs
+import testkind
 import testreuse_key as keys
 import testreuse_plugin as plugin
 import testreuse_run as run
@@ -235,23 +234,20 @@ import os, sys, time
 from pathlib import Path
 sys.path.insert(0, {str(SCRIPTS)!r})
 sys.path.insert(0, {str(SCRIPTS.parent / "src")!r})
-import testjobs
-import testreuse_store as st
-jobs = testjobs.Jobs(Path(os.environ["JOBS_HOME"]))
-job = sys.argv[2]
-me = {{"pid": os.getpid(), "started": st.process_start(os.getpid())}}
-jobs.write(job, "status.json", {{"state": "running", "at": time.time(), **me}})
+import testkind
+jobs = testkind.Jobs("project", Path(os.environ["POOLHOUSE_JOBS_HOME"]))
+jobs.mark_running(sys.argv[2], os.getpid())
 time.sleep(30)
 """
 
 
 @pytest.fixture
 def table(tmp_path, monkeypatch):
-    monkeypatch.setenv("JOBS_HOME", str(tmp_path / "store"))
+    monkeypatch.setenv("POOLHOUSE_JOBS_HOME", str(tmp_path / "store"))
     fake = tmp_path / "fake.py"
     fake.write_text(FAKE)
     (tmp_path / "tests").mkdir(exist_ok=True)
-    return testjobs.Jobs(tmp_path / "store"), fake, tmp_path
+    return testkind.Jobs("project", tmp_path / "store"), fake, tmp_path
 
 
 def test_a_foreground_run_is_not_refused_by_a_live_whole_tier_job(table):
@@ -270,7 +266,7 @@ def test_the_whole_tier_check_is_atomic_and_counts_gate(table):
     def go():
         try:
             wins.append(jobs.submit(["gate"], {"id": "alice"}, root, fake, {}))
-        except testjobs.Refused:
+        except testkind.Refused:
             refusals.append(1)
 
     threads = [threading.Thread(target=go) for _ in range(4)]
@@ -319,13 +315,12 @@ def test_a_torn_last_chain_line_is_recovered_not_fatal(project, tmp_path):
     assert reuse.chain_ok(store.folder) and kinds(store)[-1] == "pass"
 
 
-def test_a_run_with_no_owner_is_not_queued_and_a_job_left_without_one_is_cancelled_by_any_caller(table):
+def test_a_run_with_no_owner_is_not_queued_and_a_job_left_without_one_is_stopped_by_any_caller(table):
     jobs, fake, root = table
-    with pytest.raises(testjobs.Refused, match="no valid local or workspace owner"):
+    with pytest.raises(testkind.Refused, match="no valid local or workspace owner"):
         jobs.submit(["tests/x.py"], {"id": ""}, root, fake, {})
-    jobs.write("old", "spec.json", {"id": "old", "argv": ["tests/x.py"], "owner": {"id": ""}})
-    jobs.write("old", "status.json", {"state": "queued", "at": time.time()})
-    assert jobs.cancel("old", "bob").endswith("cancelled")
+    jobs.record("old", ["tests/x.py"], {"id": ""}, root, {})
+    assert jobs.cancel("old", "bob").endswith("stopped")
 
 
 def test_failing_class_tests_get_node_ids_with_the_class(table):
@@ -341,12 +336,23 @@ def test_failing_class_tests_get_node_ids_with_the_class(table):
 
 def test_a_job_that_raises_systemexit_still_records_its_end(tmp_path, monkeypatch):
     module = script()
-    jobs = testjobs.Jobs(tmp_path / "store")
-    jobs.write("j1", "spec.json", {"id": "j1", "argv": ["fast"], "owner": {"id": ""}})
+    jobs = testkind.Jobs("project", tmp_path / "store")
+    jobs.record("j1", ["fast"], {"id": ""}, tmp_path, {})
     monkeypatch.setattr(module, "main", lambda argv: (_ for _ in ()).throw(SystemExit(3)))
     args = type("A", (), {"agent": "", "label": "", "task": ""})()
     module.run_job(jobs, "j1", args)
-    assert jobs.read("j1")["state"] in ("failed", "done") and jobs.read("j1")["exit"] == 3
+    assert jobs.read("j1")["state"] == "failed" and jobs.read("j1")["exit"] == 3
+
+
+def test_a_runner_whose_job_ended_before_it_started_runs_nothing(tmp_path, monkeypatch):
+    module = script()
+    jobs = testkind.Jobs("project", tmp_path / "store")
+    jobs.record("j1", ["fast"], {"id": ""}, tmp_path, {})
+    jobs.finish("j1", {"state": "failed", "exit": 3, "detail": "ended by the queue doctor"})
+    monkeypatch.setattr(module, "main", lambda argv: (_ for _ in ()).throw(AssertionError("a job that had ended was run")))
+    args = type("A", (), {"agent": "", "label": "", "task": ""})()
+    assert module.run_job(jobs, "j1", args) == 4
+    assert jobs.read("j1")["state"] == "failed" and jobs.read("j1")["exit"] == 3
 
 
 def test_a_board_notice_never_raises_out_of_a_run():

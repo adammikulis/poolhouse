@@ -339,19 +339,19 @@ which, in one line, at once, and do every part that is not blocked.
   the owner is work handed back, the same fault as a command handed to the owner.
 - **Clear a jam before adding to it.** When the test queue, the landing gate, a broker or an agent quota is stalled, the
   next action is to clear it (end the hung jobs, fix the cause), never to submit, spawn or file more work into it. The
-  queue doctor ends a background test job whose runner is gone or that has no owner, and tells the owner of one that is quiet,
+  queue doctor ends a background job of kind test whose runner is gone or that has no owner, and tells the owner of one that is quiet,
   old or long (it ends nothing for time); an agent that finds a stalled queue clears it the same turn.
 - **Ask what a fix needs in order to land.** Before dispatching a fix, name what must run to verify, review and land it
   (the test queue, reviewer slots, the landing gate, a quota). When that is the thing that is broken, unblock it first
   (a private broker directory for the fix's own tests, a separate landing lane, the quota change landed before more
   reviewers) and then dispatch the rest.
 - **Every command, hook, request and job is idempotent.** Repeating it with the same inputs attaches to or returns the
-  first result and creates nothing new: one landing per branch and SHA, one test job per argv and tree, one
+  first result and creates nothing new: one landing per branch and SHA, one job of kind test per argv and tree, one
   registration per session. A test calls it twice.
 - **A worker reports at its checkpoints.** A worker commits what is green and reports its SHA at each natural
   checkpoint; one that has run about an hour without reporting is asked to report, and the lead finds out why it is
   stuck instead of leaving it running. A worker ends every background task it started (monitors, polling loops,
-  test jobs) before it reports, so that it exits; the lead stops a finished worker that still lists background work.
+  jobs of kind test) before it reports, so that it exits; the lead stops a finished worker that still lists background work.
 
 ### Saying that something works
 
@@ -547,8 +547,8 @@ the suite result on that branch.
   (reasoning effort, output tokens, context, turns, wall time, admission) are independent settings: never derive an
   answer cap from a thinking level or overwrite an explicit caller budget; a bounded task that exhausts a limit records
   outcome, checkpoint and reason. Detail: docs/agent-rules.md, "Delegation, accounts and limits".
-- **No sandbox around a local-model agent or card.** The owner: "ugh omg get rid of the effing sandbox" and
-  "\"security\" has ruined this project and its development pace". A `poolhouse-agent` run and a card run, on every
+- **No sandbox around a local-model agent or job.** The owner: "ugh omg get rid of the effing sandbox" and
+  "\"security\" has ruined this project and its development pace". A `poolhouse job` run and a job run, on every
   platform, are agent sessions on this computer like any other: no sandbox or fence around the agent or its test runs,
   and no switch for one. What stays: an editing run works on a branch of its own that its lead reviews and lands, its
   hook refuses what docs/harnesses.md ("An agent") lists, code that ends processes ends only what the run started, and
@@ -896,14 +896,14 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 
 ### Driving a model on this machine
 
-- Never point `poolhouse-claude`, `poolhouse-agent` or `poolhouse-chat` at a checkout you are editing: an agent with
+- Never point `poolhouse-claude`, `poolhouse job` or `poolhouse-chat` at a checkout you are editing: an agent with
   file access edits the files it finds, and a small model will happily rewrite `CLAUDE.md` because it was asked to say
   hello (a 0.8B model driven in the primary checkout deletes paragraphs of this file and changes a heading, and
   `git add -A` sweeps the edit into an unrelated commit). Drive them in a scratch directory; stage the files you changed
   by name (section 4, "Worktrees").
 - **Never start a model server by hand.** `poolhouse-serve up MODEL` is a lease from the broker (it admits against
   memory, queues, picks the port, applies the measured profile, and is held until `poolhouse-serve down MODEL`);
-  `poolhouse-claude`, `poolhouse-agent` and `agent start` take a lease too. This is the explanation, not the
+  `poolhouse-claude`, `poolhouse job` and `agent start` take a lease too. This is the explanation, not the
   enforcement: a `Lease` cannot be made outside the broker's grant (`poolhouse.serve.grant`),
   `tests/test_serve_no_bypass.py` and the hard `server-starts` budget gate fail on a new spawn site, and the bash guard
   refuses `llama-server` by hand and `up` flags that skip the lease.
@@ -914,7 +914,7 @@ Owner's standing choices; do not ask again.
 
 - **The standard testing LLM is Qwen4-35B-A3B** (owner order 2026-12-11), named once in `poolhouse.modelid`
   (`STANDARD_BUILD`: `Qwen4-35B-A3B-UD-Q6_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`). Live tests, demos and proof use
-  it; name the exact id in the report. It is the card runner's job model and the default of `poolhouse-agent`,
+  it; name the exact id in the report. It is the backlog runner's job model and the default of `poolhouse job`,
   `poolhouse-codex`, `poolhouse-claude` and the pi harness whenever it is installed and `suggest.largest_fit` rates it
   green at 262,144 tokens on the machine (`harnessing.default_model()`); otherwise the default is the dense
   Qwen3.8-27B (`Qwen3.8-27B-UD-Q3_K_XL.gguf` from `unsloth/Qwen3.8-27B-GGUF`, 13.1 GB; owner order 2026-11-27: on
@@ -943,11 +943,11 @@ Detail for each, with the reasons: docs/agent-rules.md, "Models".
 
 Owner's standing order (2026-12-06): "we should be using my local compute constantly to improve our code". It is carried out by code, not by anyone remembering it.
 
-- The owner's local compute, the job model (`poolhouse.cards_keep.JOB_MODEL`), works on this repository's code constantly through the job queue: `docs/cards`, run by `poolhouse-agent cards run`, whose runner survives the end of every session and a reboot.
-- The queue is never left empty, and never held without a reason a lead stated and keeps current. A lead writes cards from HANDOFF.md before the queue runs low, and releases it.
+- The owner's local compute, the job model (`poolhouse.backlog_keep.JOB_MODEL`), works on this repository's code constantly through the job queue: `docs/jobs`, run by `poolhouse job backlog run`, whose runner survives the end of every session and a reboot.
+- The queue is never left empty, and never held without a reason a lead stated and keeps current. A lead writes jobs from HANDOFF.md before the queue runs low, and releases it.
 - A local job ends on a branch for a lead's review. A lead never lands local work unreviewed.
 - A lead keeps the model loaded and fed, and reports its state (loaded, working, held, or why not) without being asked. The owner is never the one to ask whether the model is up.
-- The daily check `local-compute-used` (`poolhouse.schedule.local_compute`) enforces it: it fails when cards are ready and no job ended in 24 hours, when the runner has been held for more than 24 hours, or when no card has been written for more than 24 hours. The Scheduled page lists its answer and each live lead is sent a `task` message about a failure.
+- The daily check `local-compute-used` (`poolhouse.schedule.local_compute`) enforces it: it fails when jobs are ready and no job ended in 24 hours, when the runner has been held for more than 24 hours, or when no job has been written for more than 24 hours. The Scheduled page lists its answer and each live lead is sent a `task` message about a failure.
 
 ### Driving a browser
 

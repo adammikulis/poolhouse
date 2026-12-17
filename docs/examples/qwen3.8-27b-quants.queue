@@ -1,4 +1,4 @@
-# Qwen3.8-27B quantisations compared on this computer, Metal against the CPU (docs/scheduled-jobs.md).
+# Qwen3.8-27B quantisations compared on this computer, Metal against the CPU (docs/schedules.md).
 #
 # The set `qwen3.8-27b` of docs/experiments/quants-qwen3.8.json: BF16 is the reference; against it UD-Q4_K_XL, UD-Q4_K_S and
 # UD-IQ4_XS, UD-Q3_K_XL and UD-IQ3_S, UD-IQ3_XXS and UD-Q2_K_XL. About 5.6 h by `quants plan --set qwen3.8-27b`, whose

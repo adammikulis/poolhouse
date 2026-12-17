@@ -39,7 +39,7 @@ def load_operations(root: Path, rows: list[dict], additional: list[dict] | None 
                 or len(checks) != len(set(checks)) or "authenticated-current-principal" not in checks):
             raise ValueError("invalid operation authorization requirements")
         if (operation["retry"] not in {"read-current-state", "durable-principal-resource-generation-payload-bound"}
-                or operation["cancellation"] not in {"request-detach-only", "atomic-intent-versus-launch-and-completion", "atomic-pause-versus-task-admission", "atomic-stop-versus-launch-and-completion", "task-owned-stop-versus-execution", "atomic-cancel-versus-domain-commit"}
+                or operation["cancellation"] not in {"request-detach-only", "atomic-intent-versus-launch-and-completion", "atomic-pause-versus-job-admission", "atomic-stop-versus-launch-and-completion", "job-owned-stop-versus-execution", "atomic-cancel-versus-domain-commit"}
                 or operation["subscription"] not in {"none", "ordered-resource-stream"}):
             raise ValueError("unsupported operation lifecycle")
         if operation["retry"] == "durable-principal-resource-generation-payload-bound":
@@ -83,9 +83,9 @@ def _agent_request(name: str, request: dict) -> None:
     expected = {"agent_id": "AgentId", "generation": "ResourceGeneration", "project_id": "ProjectId", "project_generation": "ResourceGeneration"}
     if name in {"agents.pause", "agents.resume", "agents.stop"}:
         expected["expected_control_revision"] = "U64"
-    if name.startswith("agents.task."):
-        expected.update({"task": "TaskRef", "task_generation": "ResourceGeneration"})
-    if name == "agents.task.stop":
-        expected.update({"execution_id": "TaskExecutionId", "execution_generation": "ResourceGeneration"})
+    if name.startswith("agents.job."):
+        expected.update({"job": "PostedJobRef", "job_generation": "ResourceGeneration"})
+    if name == "agents.job.stop":
+        expected.update({"execution_id": "AgentJobExecutionId", "execution_generation": "ResourceGeneration"})
     if any(members.get(field) != kind for field, kind in expected.items()):
         raise ValueError("agent operation omits exact resource generation binding")

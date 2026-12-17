@@ -34,7 +34,7 @@ scripts/close-work [PATH]     # the one command an agent runs last (the close-wo
 ```
 
 For a tree with commits development lacks it runs the affected tests and the gate and states what is open: commits not
-pushed or not landed, the pull request, uncommitted paths. It then cancels the caller's test jobs and stops the processes
+pushed or not landed, the pull request, uncommitted paths. It then cancels the caller's jobs of kind test and stops the processes
 the tests left in the tree (in a tree it does not run in, only when development holds all of it and nothing else works in or
 runs from it), deletes its build output, releases its claims and marks a tree with no uncommitted path
 *finished*. A finished tree that development holds is removed at once with its branch; a tree the harness locks for the
@@ -44,7 +44,7 @@ ends with the tidy. Exit 0: nothing is open; 1: a check failed; 3: something is 
 ## The tidy
 
 Nobody tidies by hand. `poolhouse.tidy` fetches origin, removes the trees that are due and deletes the branches
-development holds. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local agent task,
+development holds. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local agent job,
 a `gh pr merge` command of a Claude session and a `git merge` or `git pull` (the `post-merge` hook): only on the person's
 machine and in a repository whose hooks are installed (log: `<git-common-dir>/poolhouse-tidy.log`).
 `scripts/worktrees sweep` runs the same tidy in the foreground.

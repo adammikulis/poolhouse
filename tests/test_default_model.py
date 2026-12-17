@@ -1,4 +1,4 @@
-"""The model a coding session or agent_tasks gets when none is named.
+"""The model a coding session or agent_jobs gets when none is named.
 
 Models are headers in ``tmp_path`` with a sparse tail for their weights, found by the real
 installed-model discovery pointed at that folder; machines are `MachineMemory` values. No
@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 from conftest import write_gguf
 
-from poolhouse import agent_tasks, harnessing, hub, modelid
+from poolhouse import agent_jobs, harnessing, hub, modelid
 from poolhouse.hub.probe import GIB, MachineMemory
 
 STANDARD = modelid.STANDARD_FILE
@@ -67,15 +67,15 @@ def test_flash_next_installed_is_no_longer_the_default(installed_models_are_this
     assert harnessing.default_model(mac(128)) == harnessing.DEFAULT_MODEL
 
 
-def test_a_delegate_with_nothing_served_takes_the_same_default(installed_models_are_this_folder, monkeypatch):
+def test_an_agent_job_with_nothing_served_takes_the_same_default(installed_models_are_this_folder, monkeypatch):
     model_file(installed_models_are_this_folder, STANDARD, 40)
     monkeypatch.setattr("poolhouse.serve.suggest.machine_memory", lambda: mac(128))
-    assert agent_tasks.standing_model() == STANDARD
-    assert agent_tasks.standing_model("named-by-the-lead.gguf") == "named-by-the-lead.gguf"
+    assert agent_jobs.standing_model() == STANDARD
+    assert agent_jobs.standing_model("named-by-the-lead.gguf") == "named-by-the-lead.gguf"
 
 
 def test_an_upgraded_install_goes_on_with_the_27b_it_has_until_the_new_default_is_installed(installed_models_are_this_folder):
     for installed in ("Qwen3.8-27B-Q4_K_M.gguf", "Qwen3.8-27B-UD-Q4_K_XL.gguf", "Qwen3.8-27B-UD-Q3_K_XL.gguf"):
         model_file(installed_models_are_this_folder, installed, 12)
         assert harnessing.default_model(mac(32)) == installed
-        assert agent_tasks.standing_model() == installed
+        assert agent_jobs.standing_model() == installed

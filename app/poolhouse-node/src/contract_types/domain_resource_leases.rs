@@ -570,7 +570,7 @@ pub struct ResourceLeaseNamedRequest {
 pub struct ResourceLeaseOwnerView {
     pub owner: ResourceLeaseOwnerRef,
     #[serde(deserialize_with = "required_optional")]
-    pub agent: TaskOptionalActorRef,
+    pub agent: PostedJobOptionalActorRef,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -754,7 +754,7 @@ pub struct ResourceLeaseCapacityStreamItem {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
-pub struct ResourceLeaseOptionalTaskRef(pub Option<TaskScopedRef>);
+pub struct ResourceLeaseOptionalJobRef(pub Option<PostedJobScopedRef>);
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "Vec<ResourceLeaseResourceRequest>", into = "Vec<ResourceLeaseResourceRequest>")]
@@ -815,18 +815,18 @@ pub struct ResourceLeaseAcquireRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ResourceLeaseTaskHolding {
+pub struct ResourceLeaseJobHolding {
     pub resource: ResourceLeaseResourceRef,
-    pub source_task_key: ResourceLeaseModelKey,
+    pub source_job_key: ResourceLeaseModelKey,
     #[serde(deserialize_with = "required_optional")]
-    pub task: ResourceLeaseOptionalTaskRef,
+    pub job: ResourceLeaseOptionalJobRef,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum ResourceLeaseResourceHolding {
-    #[serde(rename = "task_coordination")]
-    TaskCoordination(ResourceLeaseTaskHolding),
+    #[serde(rename = "job_coordination")]
+    JobCoordination(ResourceLeaseJobHolding),
     #[serde(rename = "cpu_slots")]
     CpuSlots(ResourceLeaseCpuRequest),
     #[serde(rename = "memory_mebibytes")]

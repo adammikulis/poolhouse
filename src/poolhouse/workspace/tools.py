@@ -7,18 +7,18 @@ from argparse import Namespace
 from typing import Any
 
 from poolhouse.board import session
-from poolhouse.board.tasks import Tasks
+from poolhouse.board.jobs import Jobs
 from poolhouse.workspace import (
     board_cli,
     claims_cli,
     filecli,
+    job_integration,
+    job_outcomes,
     limits,
     mail_cli,
     notes_cli,
     scratch_cli,
     status_cli,
-    task_integration,
-    task_outcomes,
     work_reputation,
 )
 from poolhouse.workspace.files import read_source
@@ -26,15 +26,15 @@ from poolhouse.workspace.files import read_source
 __all__ = ["HINTS", "NAMES"]
 
 HINTS = {
-    "workspace_tasks": (True, False, True),
-    "workspace_task": (True, False, True),
-    "workspace_task_claim": (False, False, False),
-    "workspace_task_heartbeat": (False, False, False),
-    "workspace_task_checkpoint": (False, False, False),
-    "workspace_task_submit": (False, False, False),
-    "workspace_task_review": (False, False, False),
-    "workspace_task_credit": (False, False, False),
-    "workspace_task_integrate": (False, False, False),
+    "workspace_jobs": (True, False, True),
+    "workspace_job": (True, False, True),
+    "workspace_job_claim": (False, False, False),
+    "workspace_job_heartbeat": (False, False, False),
+    "workspace_job_checkpoint": (False, False, False),
+    "workspace_job_finish": (False, False, False),
+    "workspace_job_review": (False, False, False),
+    "workspace_job_credit": (False, False, False),
+    "workspace_job_integrate": (False, False, False),
 
     "workspace_status": (True, False, True),
     "workspace_reputation": (True, False, True),
@@ -233,46 +233,46 @@ def workspace_file_save(handle: str, path: str) -> dict[str, Any]:
     return filecli.save(_session(), handle, path)
 
 
-def workspace_tasks() -> dict[str, Any]:
+def workspace_jobs() -> dict[str, Any]:
     """List authorized tasks and verified progress metrics."""
-    return Tasks(_session()).list()
+    return Jobs(_session()).list()
 
 
-def workspace_task(id: str) -> dict[str, Any]:
+def workspace_job(id: str) -> dict[str, Any]:
     """Read an authorized task, its lease, checkpoints and review evidence."""
-    return Tasks(_session()).get(id)
+    return Jobs(_session()).get(id)
 
 
-def workspace_task_claim(id: str, allocation_id: str) -> dict[str, Any]:
+def workspace_job_claim(id: str, allocation_id: str) -> dict[str, Any]:
     """Claim a queued task using its existing trusted resource allocation."""
-    return Tasks(_session()).claim(id, allocation_id)
+    return Jobs(_session()).claim(id, allocation_id)
 
 
-def workspace_task_heartbeat(id: str) -> dict[str, Any]:
+def workspace_job_heartbeat(id: str) -> dict[str, Any]:
     """Renew your active task lease while its resource remains valid."""
-    return Tasks(_session()).heartbeat(id)
+    return Jobs(_session()).heartbeat(id)
 
 
-def workspace_task_checkpoint(id: str, value: dict[str, Any]) -> dict[str, Any]:
+def workspace_job_checkpoint(id: str, value: dict[str, Any]) -> dict[str, Any]:
     """Save a bounded checkpoint for your active task."""
-    return Tasks(_session()).checkpoint(id, value)
+    return Jobs(_session()).checkpoint(id, value)
 
 
-def workspace_task_submit(id: str, value: dict[str, Any]) -> dict[str, Any]:
+def workspace_job_finish(id: str, value: dict[str, Any]) -> dict[str, Any]:
     """Submit immutable artifact hashes and claimed checks for independent review."""
-    return Tasks(_session()).submit(id, value)
+    return Jobs(_session()).finish(id, value)
 
 
-def workspace_task_review(id: str, decision: dict[str, Any]) -> dict[str, Any]:
+def workspace_job_review(id: str, decision: dict[str, Any]) -> dict[str, Any]:
     """Record an authorized independent review and its outcome credit status."""
-    return task_outcomes.session_review(_session(), id, decision)
+    return job_outcomes.session_review(_session(), id, decision)
 
 
-def workspace_task_credit(id: str) -> dict[str, Any]:
+def workspace_job_credit(id: str) -> dict[str, Any]:
     """Retry authorized credit recording for an immutable reviewed outcome."""
-    return task_outcomes.session_credit(_session(), id)
+    return job_outcomes.session_credit(_session(), id)
 
 
-def workspace_task_integrate(id: str) -> dict[str, Any]:
+def workspace_job_integrate(id: str) -> dict[str, Any]:
     """Gate, land and clean an exact independently accepted native task using existing authority."""
-    return task_integration.integrate(_session(), limits.root(), id)
+    return job_integration.integrate(_session(), limits.root(), id)

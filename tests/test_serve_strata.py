@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import agent_task_review, harnessing, ownership, secretpaths, serverkeys
+from poolhouse import agent_job_review, harnessing, ownership, secretpaths, serverkeys
 from poolhouse.serve import (
     admission,
     broker,
@@ -186,7 +186,7 @@ class TestInstall:
 
 def job_for(tmp_path: Path, model: tuple[pins.ModelSet, tuple[Path, ...]], kind: str, memory: int, context: int = 262144):
     engine = install.Engine(tmp_path / "engine", tmp_path / "engine" / "source", tmp_path / "engine" / "strata")
-    return prepare.Job(engine, *model, kind, memory, context)
+    return prepare.Start(engine, *model, kind, memory, context)
 
 
 def made_for(tmp_path: Path, files: tuple[Path, ...], drafter: str = "mtp") -> prepare.Prepared:
@@ -435,8 +435,8 @@ class TestSessions:
         ap = harnessing.parser("claude", "Claude Code", 8080, 1)
         assert ap.parse_args(["--engine", "strata"]).engine == "strata" and ap.parse_args([]).engine == ""
 
-    def test_a_delegates_record_names_the_engine(self):
-        got = agent_task_review.served("/models/set.gguf", "set", Serving(model="/models/set.gguf", engine="strata"))
+    def test_an_agent_jobs_record_names_the_engine(self):
+        got = agent_job_review.served("/models/set.gguf", "set", Serving(model="/models/set.gguf", engine="strata"))
         assert got["settings"]["engine"] == "strata"
 
 

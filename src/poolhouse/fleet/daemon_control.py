@@ -387,7 +387,7 @@ def create(runtime):
 def _preserve(runtime):
     if (bool(runtime.web and runtime.initial_setup and not runtime.settings.setup_done)
             or any(row.state == 'getting' for row in runtime.downloads.active())
-            or bool(runtime.interface and runtime.interface.setup_jobs and runtime.interface.setup_jobs.active())
+            or bool(runtime.interface and runtime.interface.setup_queue and runtime.interface.setup_queue.active())
             or bool(runtime.bench_host and runtime.bench_host.measuring())):
         raise ControlError('Restart waits for setup, downloads or benchmark measurement; jobs and independent models are preserved.')
     return runtime.runner.checkpoint_restart()

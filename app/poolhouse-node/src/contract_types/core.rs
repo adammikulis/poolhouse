@@ -29,6 +29,19 @@ impl From<AgentId> for String { fn from(value: AgentId) -> Self { value.0 } }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
+pub struct AgentJobExecutionId(String);
+impl AgentJobExecutionId { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for AgentJobExecutionId {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        if valid("uuid", &value) { Ok(Self(value)) } else { Err("invalid AgentJobExecutionId") }
+    }
+}
+impl From<AgentJobExecutionId> for String { fn from(value: AgentJobExecutionId) -> Self { value.0 } }
+
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct ApprovalId(String);
 impl ApprovalId { pub fn as_str(&self) -> &str { &self.0 } }
 impl TryFrom<String> for ApprovalId {
@@ -395,6 +408,19 @@ impl From<PoolId> for String { fn from(value: PoolId) -> Self { value.0 } }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
+pub struct PostedJobId(String);
+impl PostedJobId { pub fn as_str(&self) -> &str { &self.0 } }
+impl TryFrom<String> for PostedJobId {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        if value.len() >= 1 && value.len() <= 256 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid PostedJobId") }
+    }
+}
+impl From<PostedJobId> for String { fn from(value: PostedJobId) -> Self { value.0 } }
+
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct ProjectId(String);
 impl ProjectId { pub fn as_str(&self) -> &str { &self.0 } }
 impl TryFrom<String> for ProjectId {
@@ -474,32 +500,6 @@ impl From<SessionLease> for String { fn from(value: SessionLease) -> Self { valu
 
 
 impl std::fmt::Debug for SessionLease { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("SessionLease([redacted])") } }
-
-#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct TaskExecutionId(String);
-impl TaskExecutionId { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskExecutionId {
-    type Error = &'static str;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        if valid("uuid", &value) { Ok(Self(value)) } else { Err("invalid TaskExecutionId") }
-    }
-}
-impl From<TaskExecutionId> for String { fn from(value: TaskExecutionId) -> Self { value.0 } }
-
-
-#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct TaskId(String);
-impl TaskId { pub fn as_str(&self) -> &str { &self.0 } }
-impl TryFrom<String> for TaskId {
-    type Error = &'static str;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() >= 1 && value.len() <= 256 && !value.chars().any(char::is_control) { Ok(Self(value)) } else { Err("invalid TaskId") }
-    }
-}
-impl From<TaskId> for String { fn from(value: TaskId) -> Self { value.0 } }
-
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -602,6 +602,27 @@ pub struct AgentGetRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum AgentJobExecutionState {
+    #[serde(rename = "queued")]
+    Queued(Empty),
+    #[serde(rename = "admitting")]
+    Admitting(Empty),
+    #[serde(rename = "running")]
+    Running(Empty),
+    #[serde(rename = "stopping")]
+    Stopping(Empty),
+    #[serde(rename = "succeeded")]
+    Succeeded(Empty),
+    #[serde(rename = "failed")]
+    Failed(Empty),
+    #[serde(rename = "cancelled")]
+    Cancelled(Empty),
+    #[serde(rename = "recovery_required")]
+    RecoveryRequired(Empty),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum AgentState {
     #[serde(rename = "starting")]
     Starting(Empty),
@@ -692,18 +713,16 @@ pub enum JobState {
     Launching(Empty),
     #[serde(rename = "running")]
     Running(Empty),
-    #[serde(rename = "cancelling")]
-    Cancelling(Empty),
-    #[serde(rename = "interrupted")]
-    Interrupted(Empty),
+    #[serde(rename = "stopping")]
+    Stopping(Empty),
     #[serde(rename = "recovery_required")]
     RecoveryRequired(Empty),
     #[serde(rename = "done")]
     Done(Empty),
     #[serde(rename = "failed")]
     Failed(Empty),
-    #[serde(rename = "cancelled")]
-    Cancelled(Empty),
+    #[serde(rename = "stopped")]
+    Stopped(Empty),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -765,31 +784,10 @@ pub(crate) struct ParentThread {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "kind", content = "value", deny_unknown_fields)]
-pub enum TaskExecutionState {
-    #[serde(rename = "queued")]
-    Queued(Empty),
-    #[serde(rename = "admitting")]
-    Admitting(Empty),
-    #[serde(rename = "running")]
-    Running(Empty),
-    #[serde(rename = "stopping")]
-    Stopping(Empty),
-    #[serde(rename = "succeeded")]
-    Succeeded(Empty),
-    #[serde(rename = "failed")]
-    Failed(Empty),
-    #[serde(rename = "cancelled")]
-    Cancelled(Empty),
-    #[serde(rename = "recovery_required")]
-    RecoveryRequired(Empty),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskRef {
+pub struct PostedJobRef {
     pub board_id: BoardId,
-    pub task_id: TaskId,
+    pub job_id: PostedJobId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -819,8 +817,8 @@ pub enum AgentControlError {
     Unavailable(JobErrorDetails),
     #[serde(rename = "internal")]
     Internal(JobErrorDetails),
-    #[serde(rename = "task_authority_changed")]
-    TaskAuthorityChanged(JobErrorDetails),
+    #[serde(rename = "job_authority_changed")]
+    JobAuthorityChanged(JobErrorDetails),
     #[serde(rename = "control_revision_conflict")]
     ControlRevisionConflict(JobErrorDetails),
 }
@@ -842,7 +840,7 @@ pub struct AgentControlSnapshot {
     #[serde(deserialize_with = "required_optional")]
     pub steps: OptionalU64,
     #[serde(deserialize_with = "required_optional")]
-    pub tasks: OptionalU64,
+    pub jobs: OptionalU64,
     #[serde(deserialize_with = "required_optional")]
     pub ignored: OptionalU64,
     #[serde(deserialize_with = "required_optional")]
@@ -851,41 +849,41 @@ pub struct AgentControlSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AgentTaskExecution {
+pub struct AgentJobExecution {
     pub agent_id: AgentId,
     pub generation: ResourceGeneration,
     pub project_id: ProjectId,
     pub project_generation: ResourceGeneration,
-    pub task: TaskRef,
-    pub task_generation: ResourceGeneration,
-    pub execution_id: TaskExecutionId,
+    pub job: PostedJobRef,
+    pub job_generation: ResourceGeneration,
+    pub execution_id: AgentJobExecutionId,
     pub execution_generation: ResourceGeneration,
-    pub state: TaskExecutionState,
+    pub state: AgentJobExecutionState,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AgentTaskStartRequest {
+pub struct AgentJobStartRequest {
     pub agent_id: AgentId,
     pub generation: ResourceGeneration,
     pub project_id: ProjectId,
     pub project_generation: ResourceGeneration,
     pub request_id: RequestId,
-    pub task: TaskRef,
-    pub task_generation: ResourceGeneration,
+    pub job: PostedJobRef,
+    pub job_generation: ResourceGeneration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AgentTaskStopRequest {
+pub struct AgentJobStopRequest {
     pub agent_id: AgentId,
     pub generation: ResourceGeneration,
     pub project_id: ProjectId,
     pub project_generation: ResourceGeneration,
     pub request_id: RequestId,
-    pub task: TaskRef,
-    pub task_generation: ResourceGeneration,
-    pub execution_id: TaskExecutionId,
+    pub job: PostedJobRef,
+    pub job_generation: ResourceGeneration,
+    pub execution_id: AgentJobExecutionId,
     pub execution_generation: ResourceGeneration,
 }
 
@@ -971,6 +969,25 @@ pub(crate) enum NativeParent {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AgentJobStartResult {
+    pub execution: AgentJobExecution,
+    pub request_id: RequestId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentJobStopResult {
+    pub execution: AgentJobExecution,
+    pub request_id: RequestId,
+    pub requested: Boolean,
+    pub settled: Boolean,
+    #[serde(deserialize_with = "required_optional")]
+    pub lease_released: OptionalBoolean,
+    pub warnings: AgentWarnings,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AgentPauseResult {
     pub agent: AgentControlSnapshot,
     pub request_id: RequestId,
@@ -986,25 +1003,6 @@ pub struct AgentStopResult {
     pub settled: Boolean,
     #[serde(deserialize_with = "required_optional")]
     pub forced: OptionalBoolean,
-    #[serde(deserialize_with = "required_optional")]
-    pub lease_released: OptionalBoolean,
-    pub warnings: AgentWarnings,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentTaskStartResult {
-    pub execution: AgentTaskExecution,
-    pub request_id: RequestId,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentTaskStopResult {
-    pub execution: AgentTaskExecution,
-    pub request_id: RequestId,
-    pub requested: Boolean,
-    pub settled: Boolean,
     #[serde(deserialize_with = "required_optional")]
     pub lease_released: OptionalBoolean,
     pub warnings: AgentWarnings,

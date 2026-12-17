@@ -9,13 +9,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from agent_task_kit import agent_names, said, started
+from agent_job_kit import agent_names, said, started
 from confined_kit import repository
 
 from poolhouse import harnessid
 from poolhouse.board import credentials, place, session
 
-pytest_plugins = ["node_kit", "agent_task_kit"]
+pytest_plugins = ["node_kit", "agent_job_kit"]
 
 
 def _fresh_project(node, tmp_path: Path, name: str = "fresh") -> tuple[Path, str]:
@@ -61,7 +61,7 @@ def test_a_caller_that_names_no_session_and_runs_in_none_is_given_one_and_the_he
     assert [a.parent for a in made.parent.agents() if a.name == made.name] == [made.parent.name]
 
 
-def test_a_delegate_started_in_a_project_the_lead_has_no_session_on_is_made_under_the_leads_session_there(lead_node, detached, tmp_path, monkeypatch, capsys):
+def test_an_agent_job_started_in_a_project_the_lead_has_no_session_on_is_made_under_the_leads_session_there(lead_node, detached, tmp_path, monkeypatch, capsys):
     node, lead, _project = lead_node
     fresh, board = _fresh_project(node, tmp_path)
     monkeypatch.setenv(session.AGENT_ENV, lead.name)

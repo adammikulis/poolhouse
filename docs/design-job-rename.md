@@ -1,7 +1,9 @@
 # The one-job rename
 
-Status: planned. Step J0 (this document, the glossary rows and the gates) is the only step that has landed; every other step is
-a pull request still to come. `docs/glossary.md` holds the target vocabulary and says which names the code still uses.
+Status: every step J0 to J10 is on `integration/jobs`: no retired word remains outside the allowlist, `glossary-words` refuses a new
+use, and the `retired-words` count is zero (its gate and budget line are removed in a later step, because the pull request check runs the base commit's gates and budget rules). What is left is the one install: merge `integration/jobs` into `0.3dev`, run `poolhouse runtime ensure`,
+and check live that a job of each kind runs, stops and shows in the app. The daemon's first start on the new build clears the old state once
+(`poolhouse.state_reset`) and the device founds its new pool with `poolhouse pool found`. `docs/glossary.md` holds the vocabulary.
 
 ## Owner decisions
 
@@ -30,7 +32,7 @@ a pull request still to come. `docs/glossary.md` holds the target vocabulary and
 | long command, `poolhouse.jobs` record per kind (`bench`, `ingest`, `train`) | job of kind `command`, `bench`, `ingest` or `train` | J1, J4 |
 | `Job` in `fleet/jobs.py`, `fleet/measuring.py`, `serve/strata/prepare.py`, `serve/llamacpp_compile.py` | the one `poolhouse.jobs.Job` (the compile's own record is a job of kind `command`) | J1, J4 |
 | test farm job, `scripts/testjobs.py` | job of kind `test` | J4 |
-| setup job (`fleet/setup_jobs.py`) and its stages | job of kind `setup`; stages are steps | J7 |
+| setup job (`fleet/setup_queue.py`) and its stages | job of kind `setup`; stages are steps | J7 |
 | member job (`isolation/member_jobs.py`) | job of kind X placed on a member device | J7 |
 | scheduled job | job with a schedule | J4 |
 | agent task, `agent_task_*`, `poolhouse-agent`, `~/.poolhouse/delegates`, `delegate-queue` | job of kind `agent`, `poolhouse job`, `~/.poolhouse/jobs` | J3, J5 |
@@ -50,9 +52,12 @@ admission signer). They are allowlisted for ever; every other use of the word go
 ## Target
 
 - Record. `~/.poolhouse/jobs/<id>/job.json`: `id`, `kind`, `argv` or `steps`, `device`, `schedule`, `check`, `requester`,
-  `claimant` (for a job posted to a board), `created`. Its runs are `runs/<n>.json`: `started`, `ended`, `outcome`
-  (`done`, `failed`, `stopped`), `reason`, `pid`, `process_group`, `log`. One module, `poolhouse.jobs`, owns both and holds the one
-  class `Job`.
+  `claimant` (for a job posted to a board), `name`, `cwd`, `env`, `confined` (a job another device asked this one to run, which
+  starts only in its box), `created`. Its runs are `runs/<n>.json`: `started`, `ended`, `outcome` (`done`, `failed`, `stopped`), `reason`,
+  `pid`, `process_group`, `log`, `returncode`, `phase` (what a run with no process yet waits for), `capacity_held` and its `steps`. One
+  module, `poolhouse.jobs`, owns both and holds the one class `Job`. The daemon's runner keeps its jobs in the same format under its own
+  files folder, and holds each with its latest run as a `fleet.jobs.Live` (a view that reads and changes the two records, never a record
+  of its own): what the daemon calls a job's state is read off that run.
 - Store. `~/.poolhouse/jobs` only. The other folders that hold jobs today (`delegates`, `delegate-queue`, `bench`, `train`, `ingest`,
   `engine-runs`, the test farm's and the setup's) are listed in `contracts/state-folders.toml` and go at the reset.
 - Runner. One runner starts the work in one process group, writes the log and the run, and stops the group as one unit. Kinds
@@ -72,14 +77,14 @@ it changes a command or a folder. No step raises a budget.
 | Step | Target | What it touches | How a reviewer verifies it |
 |---|---|---|---|
 | J0 | `0.3dev` | `docs/glossary.md`, this document, the retired-word rules and allowlist, `retired-words` and `job-types` gates, `contracts/command-names.toml`, `contracts/state-folders.toml`, `tests/test_console_scripts.py`. No code moves | `scripts/test gate`; `scripts/budgets` shows `retired-words` and `job-types` at today's counts; each new gate has a test that a planted violation fails |
-| J1 | `integration/jobs` | `poolhouse/jobs.py`: the one `Job` and `Run`, the check, outcomes `done`, `failed`, `stopped`, the store layout | `job-types` falls; `tests/test_jobs.py` covers retries, resume and a run that ends without its check holding |
+| J1 | `integration/jobs` | `poolhouse/jobs.py`: the one `Job` and `Run`, the check, outcomes `done`, `failed`, `stopped`, the store layout; the old per-kind pid record becomes `KindRecord` until J4, and the compile's parameter bundle `serve/llamacpp_compile.Job` is renamed `Build` (it is not a record of work) | `job-types` falls; `tests/test_jobs.py` covers retries, resume and a run that ends without its check holding |
 | J2 | `integration/jobs` | the one runner (process group start, log, stop as one unit) taking over `fleet/jobs.py`'s runner, `detach` and `scripts/testjobs.py`'s runner | one process-group test on macOS and Windows; "Windows Job object" gone from text; no second runner remains (`duplicates` gate) |
 | J3 | `integration/jobs` | `poolhouse job` command; `poolhouse-agent` and `poolhouse-jobs` removed from `pyproject.toml`, the registry and the launchers | `tests/test_console_scripts.py` and the command-names test; `poolhouse job --help` in an isolated state |
 | J4 | `integration/jobs` | kinds `bench`, `ingest`, `train`, `test`; schedule as a property; build threads; the three other `Job` classes deleted | `job-types` reaches 1; the bench, ingest, train and test-farm tests run through the one store |
 | J5 | `integration/jobs` | kind `agent`: `agent_task_*` become the job's agent module, `delegates` and `delegate-queue` folders go, `delegate` the word goes (the signed acts stay) | `retired-words` for `agent-task` and `delegate` at their allowlist only; agent job tests pass |
 | J6 | `integration/jobs` | cards become jobs posted to the board; `cards_*` modules, `docs/cards/*.toml` to `docs/jobs/*.toml` in the shared file format | `card` rule widened to every file and landed; the lead-review and landing flows run on a real board |
 | J7 | `integration/jobs` | kinds `setup`, `check`, `sequence`; steps; member placement | setup journeys (`tests/test_fleet_setup_*.py`) pass; `setup-job` and `member-job` landed |
-| J8 | `integration/jobs` | kind `studio`: a Studio node execution is a step | Studio browser tests pass; no second node-run record |
+| J8 | `integration/jobs` | kind `studio`: a Studio run is a job, its resume a run and each node's execution a step (`studio/run_records.py`); the graph keeps no run, child or active-index record | Studio browser tests pass; no second node-run record |
 | J9 | `integration/jobs` | the board's `tasks.*` to `jobs.*`: `contracts/node`, the Rust node, `poolhouse.api`, the app, the apps' Tasks view; the job-state words; the `task` rule is widened to every use that means a unit of work and its ordinary-English uses are allowlisted | the node's contract tests, the cargo tests and the contract-equality gates; `task` widened and landed, `job-state` landed |
 | J10 | `integration/jobs`, then `0.3dev` | every rule `landed = true`, the retired budgets deleted, `job-types` at 1, the install-time reset, the docs sweep, this document's status | `scripts/test gate` green; one install and reset on the owner's setup, checked live: a job of each kind runs, stops and shows in the app |
 
@@ -94,9 +99,8 @@ for it.
 
 ## The gates J0 adds
 
-- `retired-words` (budgeted): counts every use of a retired word that `contracts/glossary-allowlist.toml` does not name. The count
-  may only fall (`scripts/budgets`, `budgets.json`). A step sets `landed = true` on its rules when it has removed the words; from
-  then one use fails `glossary-words`.
+- `retired-words` (budgeted): counted every use of a retired word that `contracts/glossary-allowlist.toml` does not name until each step had
+  removed its words; every rule has landed and the count is zero.
 - `job-types` (budgeted): counts classes named `Job` under `src/poolhouse`; it falls to 1 and no further.
 - `tests/test_command_names.py`: every current name in `contracts/command-names.toml` is a console script or an umbrella
   subcommand, every console script is listed, and no retired name resolves.
@@ -106,5 +110,7 @@ for it.
 
 ## Open points for the owner
 
-- The old boards (above): confirm that re-founding is accepted, or say which entries must stay readable.
-- `card` and `task` are ordinary English too, so J0 counts `card` only in the files of the board's cards and `task` only by the names of the board's work-request domain (its operations, `domain_tasks`, the `task_*` workspace modules, the board's tasks module and views). J6 widens the `card` rule to every file and J9 widens `task` to every use that means a unit of work, each allowlisting the ordinary uses it finds before it sets `landed = true`.
+- Decided by the owner on 2026-12-14, no longer open: the install founds a new pool and converts nothing. All old state is cleared; no step
+  writes a reader, a converter or a compatibility path for old boards, cards, delegate folders or ledgers. Old entries are not read, and J10's
+  reset removes them.
+- `card` and `task` are ordinary English too, so J0 counts `card` only in the files of the board's cards and `task` only by the names of the board's work-request domain (its operations, `domain_tasks`, the `task_*` workspace modules, the board's tasks module and views). J6 widened the `card` rule to every file (the files where `card` means a graphics card, a model's card, an approval card, a card of a page or a payment card are named in `contracts/glossary-allowlist.toml`, each with its meaning) and J9 widens `task` to every use that means a unit of work, each allowlisting the ordinary uses it finds before it sets `landed = true`.

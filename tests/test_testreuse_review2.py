@@ -11,12 +11,12 @@ from pathlib import Path
 import pytest
 import testreuse_key as keys
 import testreuse_store as storage
+from jobboard_kit import board  # noqa: F401  (fixture)
 from node_kit import node_binary, workspace_node  # noqa: F401  (fixtures)
-from taskboard_kit import board  # noqa: F401  (fixture)
 from test_testreuse import FILE, Recorder, hows, project  # noqa: F401  (fixture)
 from test_testreuse_review import attempt, kinds
 
-from poolhouse.workspace import task_worktrees, testboard, testruns
+from poolhouse.workspace import job_worktrees, testboard, testruns
 
 pytestmark = pytest.mark.slow
 HELPER = "src/poolhouse/helper.py"
@@ -114,7 +114,7 @@ def start(kit, monkeypatch, tmp_path):
     base = tmp_path / "reuse"
     monkeypatch.setattr(testruns, "STORE_BASE", base)
     kit.work.claim(kit.task["id"], kit.allocation["allocation_id"])
-    task_worktrees.activate(kit.child, kit.work.get(kit.task["id"]))
+    job_worktrees.activate(kit.child, kit.work.get(kit.task["id"]))
     return base
 
 

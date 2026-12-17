@@ -1,4 +1,4 @@
-"""The rules the written jobs (docs/cards/*.toml) hand the local model, held as tests that pass on the tree as it is and must go on passing.
+"""The rules the written jobs (docs/jobs/*.toml) hand the local model, held as tests that pass on the tree as it is and must go on passing.
 
 A job's `check` runs the rule tests of its job beside the tests the model writes for the outcome, so a rule the task states that the model breaks
 fails the check; that its own tests pass is not enough. A pin here (a digest of what a function makes today) is changed on purpose, in the change
@@ -212,6 +212,6 @@ TREES_TESTS, TREES_SKIPS = 49, 1
 
 
 @pytest.mark.parametrize("path", ["contracts/node/operation-mapping.json", "contracts/node/domain-evidence/models.json",
-                                  "contracts/node/domain-evidence/tasks.json", "contracts/node/domain-evidence/inference.json"])
+                                  "contracts/node/domain-evidence/posted_jobs.json", "contracts/node/domain-evidence/inference.json"])
 def test_the_contract_files_a_job_edits_are_json(path):
     assert json.loads((ROOT / path).read_text(encoding="utf-8"))

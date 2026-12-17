@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from poolhouse.board.taskspec import fingerprint
+from poolhouse.board.jobspec import fingerprint
 from poolhouse.reputation import economy
 
 
@@ -13,7 +13,7 @@ def _outcomes(team):
         awards = {item['completion']: item for item in row['evidence']}
         for item in row.get('contributions', []):
             award = awards.get(item['completion'])
-            result.append({**item, 'provenance': item.get('provenance') or {}, 'source': 'taskboard',
+            result.append({**item, 'provenance': item.get('provenance') or {}, 'source': 'jobboard',
                            'award': award['award'] if award else None, 'evidence_id': award['id'] if award else None})
     return result
 

@@ -528,10 +528,10 @@ def test_build_subcommand_is_wired_to_cmd_build(monkeypatch):
         return 0
 
     monkeypatch.setattr(build, "cmd_build", fake)
-    assert cli.main(["build", "--commit", "deadbeef", "--jobs", "4", "--from", "release",
+    assert cli.main(["build", "--commit", "deadbeef", "--threads", "4", "--from", "release",
                      "--force"]) == 0
     assert seen["commit"] == "deadbeef"
-    assert seen["jobs"] == 4
+    assert seen["threads"] == 4
     assert seen["source_kind"] == "release"
     assert seen["force"] is True
     assert seen["check"] is False

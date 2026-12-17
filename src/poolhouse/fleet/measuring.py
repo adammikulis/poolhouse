@@ -2,7 +2,7 @@
 detached ``python -m poolhouse.bench`` it starts and watches.
 
 `installed_commit` is the poolhouse this process runs and `same_commit` compares two of
-them. `Job` is one ``python -m poolhouse.bench`` invocation on the wire, `jobs_from` builds one per
+them. `BenchRequest` is one ``python -m poolhouse.bench`` invocation on the wire, `jobs_from` builds one per
 member out of a plan, and `Refused` is what a member answers when it will not take one.
 `BenchHost` is the bench side of a daemon; `Local` is this machine answering as a member
 would, for a dispatcher with no daemon of its own.
@@ -36,7 +36,7 @@ from poolhouse.paths import repo_root
 from poolhouse.units import human_bytes
 
 from .environment import Environment
-from .jobs import DaemonError, Job as DaemonJob, JobRunner
+from .jobs import DaemonError, JobRunner, Live
 
 __all__ = [
     "FAILED_MARKS",
@@ -44,7 +44,7 @@ __all__ = [
     "STORE",
     "TAIL",
     "BenchHost",
-    "Job",
+    "BenchRequest",
     "Local",
     "Refused",
     "bench_home",
@@ -62,7 +62,7 @@ is held is measuring already, whoever started it, and gets no second job."""
 
 STORE = "runs.ladybug"
 """Where a member's ``python -m poolhouse.bench`` keeps its runs, under `bench_home`: the store its
-``--kept`` defaults to, which is why a `Job` may not name one."""
+``--kept`` defaults to, which is why a `BenchRequest` may not name one."""
 
 FAILED_MARKS = ("error:", "Traceback (most recent call last)", "[killed]")
 """What the end of a detached bench's log says when it did not finish. A detached child is
@@ -100,7 +100,7 @@ def installed_commit() -> str:
     directory or a worktree's file (``poolhouse`` is a namespace package and has no
     ``__file__``) -- because that is the code that will measure, whatever ``pip`` thinks
     is installed. A dispatcher and a member on different commits measure
-    different things and file them under one name, so `BenchHost.submit` refuses a `Job`
+    different things and file them under one name, so `BenchHost.submit` refuses a `BenchRequest`
     whose ``commit`` differs from this. Compared with `same_commit`, which ignores dirtiness
     -- a tree edited on one side is a warning in the record, not a reason to refuse.
     """
@@ -147,7 +147,7 @@ SHIPPED = {"--graph": "graph.json", "--questions": "questions.jsonl"}
 
 
 class Refused(RuntimeError):
-    """A well-formed `Job` this member will not run now. ``kind`` says which of the three
+    """A well-formed `BenchRequest` this member will not run now. ``kind`` says which of the three
     reasons: ``commit`` (its code differs), ``lock`` (it is measuring) or ``room`` (a
     model would not fit its memory) -- or ``launch`` when the bench would not start."""
 
@@ -157,7 +157,7 @@ class Refused(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
-class Job:
+class BenchRequest:
     """One ``python -m poolhouse.bench`` invocation for one member.
 
     ``argv`` is the line after ``python -m poolhouse.bench`` with this member's ``--serve`` flags;
@@ -202,8 +202,8 @@ class Job:
                 "files": dict(self.files)}
 
     @classmethod
-    def from_request(cls, req: Mapping[str, Any]) -> Job:
-        """A `Job` out of a request body, or a `ValueError` saying what was wrong."""
+    def from_request(cls, req: Mapping[str, Any]) -> BenchRequest:
+        """A `BenchRequest` out of a request body, or a `ValueError` saying what was wrong."""
         if not isinstance(req, Mapping):
             raise ValueError("a bench job is a JSON object")
         argv_ = req.get("argv")
@@ -234,12 +234,12 @@ class Job:
         return f"bench:{self.kept_label or ' '.join(self.models) or self.argv[0]}"
 
 
-def jobs_from(planned: Mapping[Any, Sequence[str]], base: Job, *,
-              drafts: Mapping[str, str] | None = None) -> dict[Any, Job]:
-    """One `Job` per member in a `plan`: ``base`` -- the sweep's line without any ``--serve``,
+def jobs_from(planned: Mapping[Any, Sequence[str]], base: BenchRequest, *,
+              drafts: Mapping[str, str] | None = None) -> dict[Any, BenchRequest]:
+    """One `BenchRequest` per member in a `plan`: ``base`` -- the sweep's line without any ``--serve``,
     and the needs of every model -- with ``--serve MODEL`` for each model the member got, and
     ``--serve-draft`` beside it when ``drafts`` names one for that model."""
-    out: dict[Any, Job] = {}
+    out: dict[Any, BenchRequest] = {}
     for member, models in planned.items():
         if not models:
             continue
@@ -336,7 +336,7 @@ def ended_badly(log: Path, *, lines: int = 60) -> str:
 
 
 class BenchHost:
-    """The bench side of one daemon: takes a `Job`, starts it detached, watches it, and
+    """The bench side of one daemon: takes a `BenchRequest`, starts it detached, watches it, and
     hands back what it measured.
 
     ``runner`` is the daemon's `JobRunner`: an accepted job is adopted into it, so it is
@@ -362,7 +362,7 @@ class BenchHost:
         self.launch = launch
         self.name = name or socket.gethostname()
         self.machine = machine_id()
-        self._mine: dict[str, DaemonJob] = {}
+        self._mine: dict[str, Live] = {}
         self._lock = threading.Lock()
 
     # -- what this machine says about itself --
@@ -389,7 +389,7 @@ class BenchHost:
             return [j.public() for j in self._mine.values()]
 
     # -- taking a job --
-    def admit(self, job: Job) -> None:
+    def admit(self, job: BenchRequest) -> None:
         """Raise `Refused` saying why ``job`` may not start here now, in this order: the dispatcher's ``commit`` is not this machine's
         (`same_commit`); the measuring lock is held or a job of ours is still running; a model's ``needs`` exceeds `room` (a need of 0 is
         unknown, and passes -- the member's own preflight sizes it before the load)."""
@@ -417,7 +417,7 @@ class BenchHost:
                     raise Refused("room", f"{model} needs {human_bytes(need)} and {self.name} may "
                                           f"use {human_bytes(room)}")
 
-    def submit(self, job: Job) -> DaemonJob:
+    def submit(self, job: BenchRequest) -> Live:
         """Start ``job`` here, or raise `Refused` saying why not (`admit`). Then `launch` starts the bench detached, the pid is adopted into
         the runner under ``bench:<label>`` with the bench's own log, and a thread watches the pid and settles the job."""
         self.admit(job)
@@ -426,8 +426,8 @@ class BenchHost:
         prepared.parent.mkdir(parents=True, exist_ok=True)
         prepared.write_text("preparing: finding the interpreter to run python -m poolhouse.bench with\n",
                             encoding="utf-8")
-        mine = DaemonJob(id=job_id, name=job.name, argv=["python", "-m", "poolhouse.bench", *job.argv],
-                         cwd=str(self.home), submitted_at=time.time(), log=str(prepared))
+        mine = Live(id=job_id, name=job.name, argv=["python", "-m", "poolhouse.bench", *job.argv], kind="bench",
+                    cwd=str(self.home), submitted_at=time.time(), log=str(prepared), home=self.runner.job_dir(job_id).parent)
         self.runner.hold(mine)
         with self._lock:
             self._mine[mine.id] = mine
@@ -437,7 +437,7 @@ class BenchHost:
                          name=f"bench-start-{mine.id}").start()
         return accepted
 
-    def _start(self, mine: DaemonJob, job: Job) -> None:
+    def _start(self, mine: Live, job: BenchRequest) -> None:
         """Find the interpreter, write what the job shipped, launch the bench and watch
         it; a job that cannot start ends ``failed`` with the reason at the end of its log."""
         try:
@@ -472,7 +472,7 @@ class BenchHost:
             out += [flag, str(where)]
         return out
 
-    def _watch(self, job: DaemonJob) -> None:
+    def _watch(self, job: Live) -> None:
         """Wait for the detached pid to go, then settle the job from its log and remove
         what it shipped. A job `stop` already marked ``stopped`` stays so."""
         while pid_alive(int(job.pid or 0)):

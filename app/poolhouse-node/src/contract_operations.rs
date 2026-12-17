@@ -1,4 +1,4 @@
-// Generated proposal. No dispatch or authority is implemented. Schema 6ab05fda7ddfd23707fd675ad600c4176d14b0e69e78a4caa187bbb783955683
+// Generated proposal. No dispatch or authority is implemented. Schema fabeb5bac0714fa01f9b5b7fca3d3b3251cfc79d57cf462454fcae91c18e830e
 use super::contract::*;
 
 pub trait Operation { type Request; type Response; type Error; const NAME: &'static str; }
@@ -27,11 +27,11 @@ impl Operation for AgentsResume { type Request = AgentControlRequest; type Respo
 pub struct AgentsStop;
 impl Operation for AgentsStop { type Request = AgentControlRequest; type Response = AgentStopResult; type Error = AgentControlError; const NAME: &'static str = "agents.stop"; }
 
-pub struct AgentsTaskStart;
-impl Operation for AgentsTaskStart { type Request = AgentTaskStartRequest; type Response = AgentTaskStartResult; type Error = AgentControlError; const NAME: &'static str = "agents.task.start"; }
+pub struct AgentsJobStart;
+impl Operation for AgentsJobStart { type Request = AgentJobStartRequest; type Response = AgentJobStartResult; type Error = AgentControlError; const NAME: &'static str = "agents.job.start"; }
 
-pub struct AgentsTaskStop;
-impl Operation for AgentsTaskStop { type Request = AgentTaskStopRequest; type Response = AgentTaskStopResult; type Error = AgentControlError; const NAME: &'static str = "agents.task.stop"; }
+pub struct AgentsJobStop;
+impl Operation for AgentsJobStop { type Request = AgentJobStopRequest; type Response = AgentJobStopResult; type Error = AgentControlError; const NAME: &'static str = "agents.job.stop"; }
 
 pub struct ApprovalsRequest;
 impl Operation for ApprovalsRequest { type Request = ApprovalRequest; type Response = ApprovalRequestResult; type Error = ApprovalError; const NAME: &'static str = "approvals.request"; }
@@ -396,8 +396,8 @@ impl Operation for InferenceDomainInferencePrepare { type Request = InferencePre
 pub struct JobsPrepare;
 impl Operation for JobsPrepare { type Request = JobPrepareRequest; type Response = JobPreparationView; type Error = JobError; const NAME: &'static str = "jobs.prepare"; }
 
-pub struct JobsSubmit;
-impl Operation for JobsSubmit { type Request = JobPreparationControlRequest; type Response = JobPreparationView; type Error = JobError; const NAME: &'static str = "jobs.submit"; }
+pub struct JobsPreparationsSubmit;
+impl Operation for JobsPreparationsSubmit { type Request = JobPreparationControlRequest; type Response = JobPreparationView; type Error = JobError; const NAME: &'static str = "jobs.preparations.submit"; }
 
 pub struct JobsPreparationsInspect;
 impl Operation for JobsPreparationsInspect { type Request = JobPreparationInspectRequest; type Response = JobPreparationView; type Error = JobError; const NAME: &'static str = "jobs.preparations.inspect"; }
@@ -515,6 +515,87 @@ impl Operation for ModelsDomainResourcesModelsWatch { type Request = ModelWatchR
 
 pub struct ModelsDomainModelsStartupChoices;
 impl Operation for ModelsDomainModelsStartupChoices { type Request = ModelStartupChoicesRequest; type Response = ModelStartupChoicesResponse; type Error = ModelDomainError; const NAME: &'static str = "models.startup.choices"; }
+
+pub struct PostedJobExtensionScopeReplace;
+impl Operation for PostedJobExtensionScopeReplace { type Request = PostedJobExtensionScopeReplaceRequest; type Response = PostedJobExtensionScopeView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.scope.replace"; }
+
+pub struct PostedJobExtensionScopeInspect;
+impl Operation for PostedJobExtensionScopeInspect { type Request = PostedJobExtensionScopeInspectRequest; type Response = PostedJobExtensionOptionalScopeView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.scope.inspect"; }
+
+pub struct PostedJobExtensionRecordsMerge;
+impl Operation for PostedJobExtensionRecordsMerge { type Request = PostedJobExtensionRecordMergeRequest; type Response = PostedJobExtensionRecordReceipt; type Error = PostedJobContractError; const NAME: &'static str = "jobs.records.merge"; }
+
+pub struct PostedJobExtensionRecordsList;
+impl Operation for PostedJobExtensionRecordsList { type Request = PostedJobExtensionRecordsListRequest; type Response = PostedJobExtensionRecordsEvent; type Error = PostedJobContractError; const NAME: &'static str = "jobs.records.list"; }
+
+pub struct CoordinationReservationsBegin;
+impl Operation for CoordinationReservationsBegin { type Request = CoordinationReservationBeginRequest; type Response = CoordinationReservationView; type Error = PostedJobContractError; const NAME: &'static str = "claims.reservations.begin"; }
+
+pub struct CoordinationReservationsInputSet;
+impl Operation for CoordinationReservationsInputSet { type Request = CoordinationReservationInputRequest; type Response = CoordinationReservationInputReceipt; type Error = PostedJobContractError; const NAME: &'static str = "claims.reservations.input.set"; }
+
+pub struct CoordinationReservationsCommit;
+impl Operation for CoordinationReservationsCommit { type Request = CoordinationReservationCommitRequest; type Response = CoordinationReservationView; type Error = PostedJobContractError; const NAME: &'static str = "claims.reservations.commit"; }
+
+pub struct CoordinationReservationsCancel;
+impl Operation for CoordinationReservationsCancel { type Request = CoordinationReservationCancelRequest; type Response = CoordinationReservationView; type Error = PostedJobContractError; const NAME: &'static str = "claims.reservations.cancel"; }
+
+pub struct CoordinationReservationsInspect;
+impl Operation for CoordinationReservationsInspect { type Request = CoordinationReservationInspectRequest; type Response = CoordinationReservationEvent; type Error = PostedJobContractError; const NAME: &'static str = "claims.reservations.inspect"; }
+
+pub struct JobsSubmit;
+impl Operation for JobsSubmit { type Request = PostedJobSubmitRequest; type Response = PostedJobView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.submit"; }
+
+pub struct JobsPostedList;
+impl Operation for JobsPostedList { type Request = PostedJobListRequest; type Response = PostedJobReadEvent; type Error = PostedJobContractError; const NAME: &'static str = "jobs.posted.list"; }
+
+pub struct JobsPostedGet;
+impl Operation for JobsPostedGet { type Request = PostedJobGetRequest; type Response = PostedJobReadEvent; type Error = PostedJobContractError; const NAME: &'static str = "jobs.posted.get"; }
+
+pub struct JobsWatchersList;
+impl Operation for JobsWatchersList { type Request = PostedJobGetRequest; type Response = PostedJobReadEvent; type Error = PostedJobContractError; const NAME: &'static str = "jobs.watchers.list"; }
+
+pub struct JobsWatchersSet;
+impl Operation for JobsWatchersSet { type Request = PostedJobWatchSetRequest; type Response = PostedJobWatcherView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.watchers.set"; }
+
+pub struct JobsAssign;
+impl Operation for JobsAssign { type Request = PostedJobAssignRequest; type Response = PostedJobAllocationView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.assign"; }
+
+pub struct JobsClaim;
+impl Operation for JobsClaim { type Request = PostedJobClaimRequest; type Response = PostedJobLeaseView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.claim"; }
+
+pub struct JobsHeartbeat;
+impl Operation for JobsHeartbeat { type Request = PostedJobHeartbeatRequest; type Response = PostedJobLeaseView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.heartbeat"; }
+
+pub struct JobsCheckpoint;
+impl Operation for JobsCheckpoint { type Request = PostedJobCheckpointRequest; type Response = PostedJobCheckpointView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.checkpoint"; }
+
+pub struct JobsFinish;
+impl Operation for JobsFinish { type Request = PostedJobFinishRequest; type Response = PostedJobProposalView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.finish"; }
+
+pub struct JobsReview;
+impl Operation for JobsReview { type Request = PostedJobReviewRequest; type Response = PostedJobReviewView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.review"; }
+
+pub struct JobsBlock;
+impl Operation for JobsBlock { type Request = PostedJobBlockRequest; type Response = PostedJobView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.block"; }
+
+pub struct JobsReady;
+impl Operation for JobsReady { type Request = PostedJobReadyRequest; type Response = PostedJobView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.ready"; }
+
+pub struct JobsComplete;
+impl Operation for JobsComplete { type Request = PostedJobCompleteRequest; type Response = PostedJobView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.complete"; }
+
+pub struct JobsAdmitInspect;
+impl Operation for JobsAdmitInspect { type Request = PostedJobAdmitInspectRequest; type Response = PostedJobView; type Error = PostedJobContractError; const NAME: &'static str = "jobs.admit.inspect"; }
+
+pub struct CoordinationClaimsTake;
+impl Operation for CoordinationClaimsTake { type Request = CoordinationClaimTakeRequest; type Response = CoordinationClaimTakeResult; type Error = PostedJobContractError; const NAME: &'static str = "claims.take"; }
+
+pub struct CoordinationClaimsRelease;
+impl Operation for CoordinationClaimsRelease { type Request = CoordinationClaimReleaseRequest; type Response = CoordinationClaimReleaseResult; type Error = PostedJobContractError; const NAME: &'static str = "claims.release"; }
+
+pub struct CoordinationClaimsList;
+impl Operation for CoordinationClaimsList { type Request = CoordinationClaimsListRequest; type Response = CoordinationClaimsEvent; type Error = PostedJobContractError; const NAME: &'static str = "claims.list"; }
 
 pub struct ProjectsCatalogInspect;
 impl Operation for ProjectsCatalogInspect { type Request = Empty; type Response = ProjectRegistryContext; type Error = ProjectCatalogError; const NAME: &'static str = "projects.catalog.inspect"; }
@@ -830,84 +911,3 @@ impl Operation for StudioValueRowsRead { type Request = StudioValueRowsReadReque
 
 pub struct StudioValueMetricsRead;
 impl Operation for StudioValueMetricsRead { type Request = StudioValueMetricsReadRequest; type Response = StudioValueHistoryReadEvent; type Error = StudioControlError; const NAME: &'static str = "studio.metrics.read"; }
-
-pub struct TaskExtensionScopeReplace;
-impl Operation for TaskExtensionScopeReplace { type Request = TaskExtensionScopeReplaceRequest; type Response = TaskExtensionScopeView; type Error = TaskContractError; const NAME: &'static str = "tasks.scope.replace"; }
-
-pub struct TaskExtensionScopeInspect;
-impl Operation for TaskExtensionScopeInspect { type Request = TaskExtensionScopeInspectRequest; type Response = TaskExtensionOptionalScopeView; type Error = TaskContractError; const NAME: &'static str = "tasks.scope.inspect"; }
-
-pub struct TaskExtensionRecordsMerge;
-impl Operation for TaskExtensionRecordsMerge { type Request = TaskExtensionRecordMergeRequest; type Response = TaskExtensionRecordReceipt; type Error = TaskContractError; const NAME: &'static str = "tasks.records.merge"; }
-
-pub struct TaskExtensionRecordsList;
-impl Operation for TaskExtensionRecordsList { type Request = TaskExtensionRecordsListRequest; type Response = TaskExtensionRecordsEvent; type Error = TaskContractError; const NAME: &'static str = "tasks.records.list"; }
-
-pub struct CoordinationReservationsBegin;
-impl Operation for CoordinationReservationsBegin { type Request = CoordinationReservationBeginRequest; type Response = CoordinationReservationView; type Error = TaskContractError; const NAME: &'static str = "claims.reservations.begin"; }
-
-pub struct CoordinationReservationsInputSet;
-impl Operation for CoordinationReservationsInputSet { type Request = CoordinationReservationInputRequest; type Response = CoordinationReservationInputReceipt; type Error = TaskContractError; const NAME: &'static str = "claims.reservations.input.set"; }
-
-pub struct CoordinationReservationsCommit;
-impl Operation for CoordinationReservationsCommit { type Request = CoordinationReservationCommitRequest; type Response = CoordinationReservationView; type Error = TaskContractError; const NAME: &'static str = "claims.reservations.commit"; }
-
-pub struct CoordinationReservationsCancel;
-impl Operation for CoordinationReservationsCancel { type Request = CoordinationReservationCancelRequest; type Response = CoordinationReservationView; type Error = TaskContractError; const NAME: &'static str = "claims.reservations.cancel"; }
-
-pub struct CoordinationReservationsInspect;
-impl Operation for CoordinationReservationsInspect { type Request = CoordinationReservationInspectRequest; type Response = CoordinationReservationEvent; type Error = TaskContractError; const NAME: &'static str = "claims.reservations.inspect"; }
-
-pub struct TasksCreate;
-impl Operation for TasksCreate { type Request = TaskCreateRequest; type Response = TaskView; type Error = TaskContractError; const NAME: &'static str = "tasks.create"; }
-
-pub struct TasksList;
-impl Operation for TasksList { type Request = TaskListRequest; type Response = TaskReadEvent; type Error = TaskContractError; const NAME: &'static str = "tasks.list"; }
-
-pub struct TasksGet;
-impl Operation for TasksGet { type Request = TaskGetRequest; type Response = TaskReadEvent; type Error = TaskContractError; const NAME: &'static str = "tasks.get"; }
-
-pub struct TasksWatchersList;
-impl Operation for TasksWatchersList { type Request = TaskGetRequest; type Response = TaskReadEvent; type Error = TaskContractError; const NAME: &'static str = "tasks.watchers.list"; }
-
-pub struct TasksWatchersSet;
-impl Operation for TasksWatchersSet { type Request = TaskWatchSetRequest; type Response = TaskWatcherView; type Error = TaskContractError; const NAME: &'static str = "tasks.watchers.set"; }
-
-pub struct TasksAssign;
-impl Operation for TasksAssign { type Request = TaskAssignRequest; type Response = TaskAllocationView; type Error = TaskContractError; const NAME: &'static str = "tasks.assign"; }
-
-pub struct TasksClaim;
-impl Operation for TasksClaim { type Request = TaskClaimRequest; type Response = TaskLeaseView; type Error = TaskContractError; const NAME: &'static str = "tasks.claim"; }
-
-pub struct TasksHeartbeat;
-impl Operation for TasksHeartbeat { type Request = TaskHeartbeatRequest; type Response = TaskLeaseView; type Error = TaskContractError; const NAME: &'static str = "tasks.heartbeat"; }
-
-pub struct TasksCheckpoint;
-impl Operation for TasksCheckpoint { type Request = TaskCheckpointRequest; type Response = TaskCheckpointView; type Error = TaskContractError; const NAME: &'static str = "tasks.checkpoint"; }
-
-pub struct TasksSubmit;
-impl Operation for TasksSubmit { type Request = TaskSubmitRequest; type Response = TaskProposalView; type Error = TaskContractError; const NAME: &'static str = "tasks.submit"; }
-
-pub struct TasksReview;
-impl Operation for TasksReview { type Request = TaskReviewRequest; type Response = TaskReviewView; type Error = TaskContractError; const NAME: &'static str = "tasks.review"; }
-
-pub struct TasksBlock;
-impl Operation for TasksBlock { type Request = TaskBlockRequest; type Response = TaskView; type Error = TaskContractError; const NAME: &'static str = "tasks.block"; }
-
-pub struct TasksReady;
-impl Operation for TasksReady { type Request = TaskReadyRequest; type Response = TaskView; type Error = TaskContractError; const NAME: &'static str = "tasks.ready"; }
-
-pub struct TasksComplete;
-impl Operation for TasksComplete { type Request = TaskCompleteRequest; type Response = TaskView; type Error = TaskContractError; const NAME: &'static str = "tasks.complete"; }
-
-pub struct TasksAdmitInspect;
-impl Operation for TasksAdmitInspect { type Request = TaskAdmitInspectRequest; type Response = TaskView; type Error = TaskContractError; const NAME: &'static str = "tasks.admit.inspect"; }
-
-pub struct CoordinationClaimsTake;
-impl Operation for CoordinationClaimsTake { type Request = CoordinationClaimTakeRequest; type Response = CoordinationClaimTakeResult; type Error = TaskContractError; const NAME: &'static str = "claims.take"; }
-
-pub struct CoordinationClaimsRelease;
-impl Operation for CoordinationClaimsRelease { type Request = CoordinationClaimReleaseRequest; type Response = CoordinationClaimReleaseResult; type Error = TaskContractError; const NAME: &'static str = "claims.release"; }
-
-pub struct CoordinationClaimsList;
-impl Operation for CoordinationClaimsList { type Request = CoordinationClaimsListRequest; type Response = CoordinationClaimsEvent; type Error = TaskContractError; const NAME: &'static str = "claims.list"; }

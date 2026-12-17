@@ -19,7 +19,7 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import envcheck  # noqa: E402
-import testjobs  # noqa: E402
+import testkind  # noqa: E402
 import testqueue  # noqa: E402
 import testreuse_run as run  # noqa: E402
 import testreuse_store as storage  # noqa: E402
@@ -55,7 +55,7 @@ def test_the_runner_and_the_kits_it_loads_import_no_module_only_posix_has():
 
 @pytest.mark.parametrize("held", ["jobs", "reuse"])
 def test_the_job_table_and_the_reuse_store_let_one_process_in_at_a_time(tmp_path, held):
-    table = testjobs.Jobs(tmp_path) if held == "jobs" else storage.Store(tmp_path)
+    table = testkind.Jobs("project", tmp_path) if held == "jobs" else storage.Store(tmp_path)
     inside = threading.Event()
 
     def second():
@@ -71,8 +71,8 @@ def test_the_job_table_and_the_reuse_store_let_one_process_in_at_a_time(tmp_path
 
 
 def test_the_signals_that_end_a_run_are_the_ones_this_platform_has():
-    assert signal.SIGTERM in testjobs.STOP_SIGNALS
-    assert all(isinstance(number, signal.Signals) for number in testjobs.STOP_SIGNALS)
+    assert signal.SIGTERM in testkind.STOP_SIGNALS
+    assert all(isinstance(number, signal.Signals) for number in testkind.STOP_SIGNALS)
 
 
 def test_the_admission_server_loads_where_python_has_no_unix_sockets(monkeypatch):

@@ -24,7 +24,7 @@ from poolhouse.interventions import Call
 __all__ = ["CATALOG", "LEAD_TOOLS", "SHELL_TOOLS", "Decision", "confined_decision", "decide", "workspace_authority"]
 
 LEAD_TOOLS = ("mcp__lead__ask", "mcp__lead__note")
-"""The two tools of an agent a session started (`poolhouse.lead_bridge`; a read-only agent's are `poolhouse.agent_task_run`): a message to the one
+"""The two tools of an agent a session started (`poolhouse.lead_bridge`; a read-only agent's are `poolhouse.agent_job_run`): a message to the one
 session that started it, and the wait for its reply."""
 
 CATALOG: dict[str, str] = {
@@ -34,11 +34,11 @@ CATALOG: dict[str, str] = {
                      "ToolSearch", "BashOutput", "read_file", "list_dir", "grep_files", "update_plan"), "safe"),
     **dict.fromkeys(("mcp__workspace__workspace_inbox", "mcp__workspace__workspace_thread",
                      "mcp__workspace__workspace_who_owns", "mcp__workspace__workspace_status",
-                     "mcp__workspace__workspace_tasks", "mcp__workspace__workspace_task",
+                     "mcp__workspace__workspace_jobs", "mcp__workspace__workspace_job",
                      "mcp__workspace__workspace_reputation"), "safe"),
-    **dict.fromkeys(("mcp__workspace__workspace_task_claim", "mcp__workspace__workspace_task_heartbeat",
-                     "mcp__workspace__workspace_task_checkpoint", "mcp__workspace__workspace_task_submit",
-                     "mcp__workspace__workspace_task_review", "mcp__workspace__workspace_task_credit",
+    **dict.fromkeys(("mcp__workspace__workspace_job_claim", "mcp__workspace__workspace_job_heartbeat",
+                     "mcp__workspace__workspace_job_checkpoint", "mcp__workspace__workspace_job_finish",
+                     "mcp__workspace__workspace_job_review", "mcp__workspace__workspace_job_credit",
                      "mcp__workspace__workspace_send", "mcp__workspace__workspace_claim",
                      "mcp__workspace__workspace_announce", "mcp__workspace__workspace_ack"), "reversible"),
     **dict.fromkeys(("Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "WebFetch", "WebSearch"), "reversible"),

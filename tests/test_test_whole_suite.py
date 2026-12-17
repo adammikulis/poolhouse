@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-import testjobs  # noqa: E402
+import testkind  # noqa: E402
 
 LINE = "the whole suite runs on a schedule and on pull requests; name the test files your change affects"
 MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")
@@ -46,9 +46,9 @@ def scratch(tmp_path):
 
 
 def environment(tmp_path: Path, marker: str = "") -> dict[str, str]:
-    base = {name: value for name, value in os.environ.items() if name not in MARKERS and name != "DEV_TEST_JOB"}
+    base = {name: value for name, value in os.environ.items() if name not in MARKERS and name != "DEV_TEST_ID"}
     base.update(DEV_TEST_SLOTS_DIR=str(tmp_path / "slots"), DEV_TEST_REUSE_DIR=str(tmp_path / "reuse"),
-                HOME=str(tmp_path / "home"))
+                HOME=str(tmp_path / "home"), POOLHOUSE_JOBS_HOME=str(tmp_path / "jobs"))
     return {**base, marker: "1"} if marker else base
 
 
@@ -59,7 +59,7 @@ def scripts_test(tmp_path: Path, repo: Path, marker: str, *arguments: str) -> su
 
 def queued(tmp_path: Path) -> list[Path]:
     """Job records and run records the broker or the job table wrote under the scratch state."""
-    return [path for path in tmp_path.rglob("*") if path.is_file() and (path.name == "spec.json" or path.suffix == ".run")]
+    return [path for path in tmp_path.rglob("*") if path.is_file() and (path.name == testkind.SIDECAR or path.suffix == ".run")]
 
 
 @pytest.mark.parametrize(("marker", "arguments"), [
@@ -101,7 +101,7 @@ def table(tmp_path, scratch, monkeypatch):
     script = tmp_path / "runner.py"
     script.write_text(OWNER)
     monkeypatch.setenv("JOBS_HOME", str(tmp_path / "store"))
-    return testjobs.Jobs(tmp_path / "store"), script, scratch
+    return testkind.Jobs("project", tmp_path / "store"), script, scratch
 
 
 def submit(table, argv):
@@ -120,7 +120,7 @@ def test_the_job_table_takes_any_list_of_files_short_of_the_suite_from_an_agent(
 @pytest.mark.parametrize("argv", [["all", *named(40)], ["full"], ["all"], ["slow", "tests"], ["fast"]])
 def test_the_job_table_never_admits_an_agent_whole_run(table, monkeypatch, argv):
     monkeypatch.setenv("POOLHOUSE_NONINTERACTIVE", "1")
-    with pytest.raises(testjobs.Refused, match="whole suite runs on a schedule"):
+    with pytest.raises(testkind.Refused, match="whole suite runs on a schedule"):
         submit(table, argv)
     assert table[0].ids() == []
 

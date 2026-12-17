@@ -11,7 +11,7 @@ import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
 from test_fleet_ui import Serving
 
-from poolhouse.fleet.jobs import Job
+from poolhouse.fleet.jobs import Live
 from poolhouse.fleet.studio_service import scope
 
 
@@ -184,7 +184,7 @@ def test_cached_artifacts_resolve_exact_authorized_original_without_copying(stud
 def test_run_logs_use_owned_child_identity_and_current_resource_authorization(studio):
     cookie, _ = _cookie(studio)
     run = _report_run(studio, cookie)
-    job = Job("owned-child", "Report", ["fixed-worker"], str(studio.files), state="done")
+    job = Live("owned-child", "Report", ["fixed-worker"], str(studio.files), state="done")
     studio.runner.jobs[job.id] = job
     folder = studio.runner.job_dir(job.id)
     folder.mkdir(parents=True)

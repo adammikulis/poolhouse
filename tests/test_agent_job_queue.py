@@ -1,0 +1,148 @@
+"""One agent_jobs at a time on each slot of a model: real processes hold and wait for real tickets.
+
+PLUMBING ONLY where an agent runs: no model is served, and the stand-in for OpenCode of `test_agent_job_run` is used.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+from agent_job_kit import agent_names, started, this_process_runs
+from test_agent_job_run import LEASED, delegating  # noqa: F401 - the fixture
+
+from poolhouse import (
+    agent_job_passes,
+    agent_job_run,
+    agent_job_store as store,
+    agent_jobs,
+    backlog_run,
+)
+
+pytest_plugins = ["node_kit", "agent_job_kit"]
+MODEL = "Qwen3.8-Flash-Next"
+HOLD = """import sys, time
+from poolhouse import agent_job_queue
+with agent_job_queue.turn(sys.argv[1], sys.argv[2], float(sys.argv[3]), lambda at: print("queued", at, flush=True)):
+    print("held", flush=True)
+    time.sleep(600)
+"""
+
+
+@pytest.fixture
+def asking(tmp_path, monkeypatch):
+    """Start a process that asks for a slot as one agent_jobs, in the state of this test; every one is ended with it."""
+    if not os.environ.get("POOLHOUSE_HOME"):
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
+    made: list[subprocess.Popen] = []
+
+    def ask(name: str, since: int, model: str = MODEL) -> subprocess.Popen:
+        made.append(subprocess.Popen([sys.executable, "-c", HOLD, model, name, str(since)], stdout=subprocess.PIPE, text=True))
+        return made[-1]
+
+    yield ask
+    for each in made:
+        each.kill()
+        each.wait(30)
+
+
+def heard(process: subprocess.Popen) -> str:
+    return process.stdout.readline().strip()
+
+
+def test_they_work_one_at_a_time_in_order_and_a_dead_or_stopped_one_holds_nobody_up(asking):
+    from poolhouse import agent_job_queue
+
+    first = asking("first", 1)
+    assert heard(first) == "held"
+    second = asking("second", 2)
+    assert heard(second) == "queued 1"
+    third = asking("third", 3)
+    assert heard(third) == "queued 2"
+    fourth = asking("fourth", 4)
+    assert heard(fourth) == "queued 3"
+    third.terminate()   # a queued one is stopped: those behind move up, the holder keeps its slot
+    third.wait(30)
+    assert heard(fourth) == "queued 2"
+    assert [each.name for each in agent_job_queue.line(MODEL)] == ["first", "second", "fourth"]
+    first.kill()   # the holder dies with no word
+    assert heard(second) == "held"
+    assert heard(fourth) == "queued 1"
+    second.kill()
+    assert heard(fourth) == "held"
+
+
+def test_the_line_is_kept_in_the_one_job_store(asking):
+    from poolhouse import agent_job_queue, home
+
+    first = asking("first", 1)
+    assert heard(first) == "held"
+    queue = home.state("jobs", ".queue")
+    assert (queue / "first.ticket").exists() and [each.name for each in agent_job_queue.line(MODEL)] == ["first"]
+    assert not list(home.state("jobs").glob("*/job.json")), "a ticket's folder is no job and no agent's folder"
+
+
+def test_more_slots_allow_that_many(asking, monkeypatch):
+    from poolhouse import agent_job_queue
+
+    monkeypatch.setattr(agent_job_queue, "recorded_servers", lambda: {1: {"model": MODEL, "parallel": 2}})
+    monkeypatch.setattr(agent_job_queue.admission, "live", lambda _entry: True)
+    with agent_job_queue.turn(MODEL, "one", 1, pytest.fail):
+        assert agent_job_queue.taken(MODEL) == ""
+        with agent_job_queue.turn(MODEL, "two", 2, pytest.fail):
+            assert "one is running" in agent_job_queue.taken(MODEL)
+    assert agent_job_queue.line(MODEL) == []
+
+
+def test_the_job_runner_reads_the_same_queue_and_gives_its_slot_to_one_that_waits(asking):
+    host = backlog_run.Host(start=lambda _words: 0, measuring=lambda: None, model=MODEL)
+    assert heard(asking("spec", 1)) == "held"
+    assert "spec is running" in backlog_run._not_free(host)[0]
+    assert heard(asking("lead", 2)) == "queued 1"
+    assert backlog_run._intruder(host, "spec") == "lead waits for the model's slot"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="an agent's bounded shell is a POSIX one")
+@pytest.mark.parametrize("end", ["the one ahead dies", "it is stopped"])
+def test_an_agent_job_behind_another_is_queued_until_that_one_ends_or_it_is_stopped(delegating, asking, monkeypatch, capsys, end):  # noqa: F811
+    node, lead, project, _outside = delegating
+    assert started("--task", "mode:retries", "--project", str(project), "--edit") == 0
+    [name] = agent_names(node, lead)
+    ahead = asking("ahead", 0, store.load(name).model)
+    assert heard(ahead) == "held"
+    this_process_runs(monkeypatch, name)
+    seen: list[object] = []
+
+    def act_when_queued():
+        deadline = time.time() + 60
+        while time.time() < deadline and store.status(name).get("state") != "queued":
+            time.sleep(0.05)
+        agent_jobs.main(["status", name])
+        seen.extend([store.status(name).get("detail"), len(LEASED)])
+        if end == "it is stopped":
+            agent_jobs.main(["stop", name])
+        else:
+            ahead.kill()
+
+    acting = threading.Thread(target=act_when_queued, daemon=True)
+    acting.start()
+    agent_job_run.run(name)
+    acting.join(30)
+    assert seen == ["position 1 in the queue for the model's slot", 0]
+    assert " queued " in capsys.readouterr().out
+    if end == "it is stopped":
+        assert (store.result(name)["state"], len(LEASED), ahead.poll()) == ("stopped", 0, None)
+    else:
+        assert len(LEASED) == 1 and store.result(name)["state"] != "stopped"
+
+
+@pytest.mark.parametrize("edit", [True, False])
+def test_every_local_agents_prompt_says_delivery_ends_with_the_merged_change_installed(edit):
+    said = agent_job_passes.brief_of(store.AgentJob("one", "lead", "board", "task", ".", MODEL, edit=edit))
+    for needed in ("merged into development and installed", "`git pull --ff-only` in the primary checkout", "`poolhouse runtime ensure`",
+                   "poolhouse-traind", "Never install an unreviewed branch", "next step"):
+        assert needed in said

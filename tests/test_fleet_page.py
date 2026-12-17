@@ -287,7 +287,7 @@ class TestFirstRun:
         import threading
 
         from poolhouse.fleet import llama
-        from poolhouse.fleet.setup_jobs import jobs, server
+        from poolhouse.fleet.setup_queue import jobs, server
         entered, release = threading.Event(), threading.Event()
         def install(root, **options):
             options["on_progress"]("Downloading model server")

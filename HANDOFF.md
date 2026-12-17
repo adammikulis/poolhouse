@@ -4,7 +4,7 @@ The backlog, highest priority first. Take work from the numbered tiers top down;
 
 A branch named below without a pull request is on GitHub and unmerged, except one called local. Every item needs an accepting review of its exact commit before it lands; security items also need an attack pass.
 
-A row's sessions for the local model are cards in [docs/cards](docs/cards/README.md), worked by `poolhouse-agent cards`; a card has no place or state of its own.
+A row's sessions for the local model are jobs in [docs/jobs](docs/jobs/README.md), worked by `poolhouse job backlog`; a job has no place or state of its own.
 
 ## 0. 0.3.0: core flows proven (active)
 
@@ -13,20 +13,20 @@ The bar and its checked state are in [docs/release-readiness.md](docs/release-re
 | Release step, in order | Next | Where |
 |---|---|---|
 | Merge ready work | Review and merge #318, #319; finish the draft #268 | `docs/landing.md` |
-| Finish the card-to-job rename | Cut `integration/jobs` and take steps J1 to J10 | `docs/design-job-rename.md` |
+| Install the one-job rename once | Merge `integration/jobs` into `0.3dev`, `poolhouse runtime ensure`, restart `poolhouse-traind` (its first start clears the old state), `poolhouse pool found`; check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 
 A check that cannot run says why and stops nothing; every held state has one release that always works, with a test; done means proven on the installed devices; fewer branches at once.
 
 | Flow, in order | Next | Where |
 |---|---|---|
 | Updates need nothing from a person | The host follows the selected runtime itself and says what it waits for. The service manager starts the replacement. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
-| The local model takes a task, runs its tests and delivers | Live proof of an agent and a card with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_task_review.py`, `guard/unboxed.py` |
+| The local model takes a task, runs its tests and delivers | Live proof of an agent and a backlog job with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_job_review.py`, `guard/unboxed.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
 | Tests run across pool devices | #191 merged. Open: live run on two devices | `docs/test-farm.md` |
 | Talk to the local model from the phone | Check app chat from the phone against a pool device's model | `src/poolhouse/fleet/chat_routes.py` |
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
-| Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/scheduled-jobs.md`, `src/poolhouse/schedule/checks.py` |
-| The local model's jobs never run dry | Mechanical jobs (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/cards/` |
+| Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/schedules.md`, `src/poolhouse/schedule/checks.py` |
+| The local model's jobs never run dry | Mechanical jobs (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/jobs/` |
 
 | Release step, after the flows | Next | Where |
 |---|---|---|
@@ -43,10 +43,10 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | 1 | A long agent run keeps the server's prompt cache | Merged. Open: with the model server restarted on the installed build, rerun a long agent task as the live proof | #113 |
 | 2 | Current llama.cpp with the newest draft head serves Qwen3.8-Flash-Next by default | Merged. Open: live proof of head choice, fallback and reuse on the real model, clean speed compared with the older fork, attack pass on the automatic head download | #120, branch `backup/bench-engines` |
 | 3 | Strata engine | Served on a Windows 24 GB card (`unsloth-ud-iq2_xs`, context 262,144, MTP, 64 to 111 tok/s). Open: the same on the Apple silicon computer with MTP and DFlash2 beside llama.cpp; the Windows measurements are in #180's rows below | #116, `docs/strata.md` |
-| 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Measure with a scheduled job once the device is free | `docs/scheduled-jobs.md`, `docs/examples/qwen3.8-27b-quants.queue` |
-| 5 | Card runner follow-ups | Start the next card while a finished one is rechecked, same verdict; a module that exits 0 early must not pass; a stop that fails must not mark the card ready; a lead whose terminal was killed reads as live | `src/poolhouse/cards_check.py`, `src/poolhouse/cards_run.py` |
-| 6 | An agent is cut off only for want of progress | Live proof of narrower later reviews and the repeat note. Replace or justify the fixed limits: `SHELL_DEFAULT_S`, `SHELL_MAX_S`, 120 s a git call, `MOST_SECONDS`, `MOST_RUNS`, `FOLDER_BYTES`, the 30 s capture stall. Tell a fix pass what its reviewer ran | `agent_task_review.py`, `isolation/environment.py`, `agent_task_candidate.py` |
-| 7 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and cards, one implementation behind command and tools | Design and build | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
+| 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Measure with a job with a schedule once the device is free | `docs/schedules.md`, `docs/examples/qwen3.8-27b-quants.queue` |
+| 5 | Backlog runner follow-ups | Start the next job while a finished one is rechecked, same verdict; a module that exits 0 early must not pass; a stop that fails must not mark the job ready; a lead whose terminal was killed reads as live | `src/poolhouse/backlog_check.py`, `src/poolhouse/backlog_run.py` |
+| 6 | An agent is cut off only for want of progress | Live proof of narrower later reviews and the repeat note. Replace or justify the fixed limits: `SHELL_DEFAULT_S`, `SHELL_MAX_S`, 120 s a git call, `MOST_SECONDS`, `MOST_RUNS`, `FOLDER_BYTES`, the 30 s capture stall. Tell a fix pass what its reviewer ran | `agent_job_review.py`, `isolation/environment.py`, `agent_task_candidate.py` |
+| 7 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and backlog jobs, one implementation behind command and tools | Design and build | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
 | 8 | A session on `--on URL` holds a lease on this computer's server | Hold a lease for the session, with a test. A stopped attempt found: the fit check raises before an adopt-only lease, and `ServerFailed` and `BrokerError` escape the session | `src/poolhouse/harnessing.py` |
 | 9 | One private-folder helper replaces `mkdir(mode=0o700)` | On Windows that mode grants the system and administrators too, so folders made so fail `windows_private.problem` (#174, #177 fixed two). Give the ~94 places one helper that restricts the folder, with a test | `src/poolhouse`, `runtime.protect` |
 | 10 | `runtime ensure --checkout PATH` from a clone on a non-development branch | Fails with "git rev-parse failed: fatal: Needed a single revision": name the branch it needs, with a test | `src/poolhouse/runtime_source.py`, `runtime_trust.py` |
@@ -68,7 +68,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 
 | Item | Next | Where |
 |---|---|---|
-| Another device's bench jobs (refused to members: the bench starts a model server and writes the measuring store, neither boxed); member jobs on Windows (no box there, so refused) | Box the bench and its model server, then let members measure; the Windows box | `src/poolhouse/fleet/api.py` (`/bench`), `src/poolhouse/isolation/member_jobs.py` |
+| Another device's bench jobs (refused to members: the bench starts a model server and writes the measuring store, neither boxed); jobs on a member device on Windows (no box there, so refused) | Box the bench and its model server, then let members measure; the Windows box | `src/poolhouse/fleet/api.py` (`/bench`), `src/poolhouse/isolation/member_box.py` |
 | Live proof of member compute between two real devices of the owner's pool | Bind, run a job, chat, and read files across the owner's Mac and PC | `docs/pools-and-serving.md` |
 | Windows runs natively, without WSL (the branch also holds the macOS telemetry fix, #112) | Pull request, green Windows installer check, install over an older release, then confinement of the model server and agents | branch `worktree-agent-adc2b4ba43534d41d` |
 | Phone linking to a computer, including native Windows | Attack pass of the Windows permission changes; take its Windows fixes into the native branch | #111 |
@@ -120,7 +120,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Design reviews | Open notes on session capabilities, pool keys and signed ordering | `docs/notes/attack-*.md` |
 | Strata pictures | Off: its server reads a file path or an address a request names. Limit it to `data:` pictures, test that a path and an http address are refused, then enable | `src/poolhouse/serve/strata/backend.py` |
 | Strata Windows install check | No CI job installs it | `src/poolhouse/serve/strata` |
-| Strata engine choice in the app and agents | Both serve llama.cpp unless a Strata server is already up, which a session or agent then takes; no start control in the app, no `poolhouse-agent start --engine` | `src/poolhouse/fleet/serving.py` |
+| Strata engine choice in the app and agents | Both serve llama.cpp unless a Strata server is already up, which a session or agent then takes; no start control in the app, no `poolhouse job start --engine` | `src/poolhouse/fleet/serving.py` |
 | Model sharing between devices | No node design: add-device with a model, join-with-code sharing, accept, remove and `fetch` | `docs/pool.md` |
 | Test shards between two real devices | Not driven on real hardware, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Canned node replies in tests | `test_fleet_plan.py`, `test_setup.py`, `test_fleet_tls.py`, `test_node_health_deadline.py`, `test_node_service_pool.py`, `test_fleet_pausing.py` and `test_fleet_roster.py` answer for the node; replacing them with `two_nodes` needs node-side service unbind | `tests/` |

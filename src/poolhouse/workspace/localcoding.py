@@ -3,7 +3,7 @@
 import os
 import sys
 
-from poolhouse.workspace import limits, localagent, task_worker
+from poolhouse.workspace import job_worker, limits, localagent
 
 __all__ = ['run_detached']
 
@@ -16,7 +16,7 @@ def run_detached(argv=None):
         return 2
     os.environ['POOLHOUSE_AGENT'] = '1'
     os.environ['POOLHOUSE_NONINTERACTIVE'] = '1'
-    task_worker.run(limits.root(), localagent.check_name(args[0]))
+    job_worker.run(limits.root(), localagent.check_name(args[0]))
     return 0
 
 

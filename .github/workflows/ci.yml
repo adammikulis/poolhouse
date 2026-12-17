@@ -83,7 +83,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
-          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           # the store, the Hub client and the page reader: 150 tests build a real store,
           # and a title read without trafilatura is a different title
@@ -187,7 +187,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
-          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
@@ -262,11 +262,11 @@ jobs:
           vm_stat
 
   # An agent can run every test it is assigned: the whole suite, nightly, as an agent's launcher runs it (a copy of the commit inside the
-  # fence, scripts/agent_task_suite.py), in the same shards as the `macos` job, since one runner ends the whole suite in no limit. The crates and the
+  # fence, scripts/agent_job_suite.py), in the same shards as the `macos` job, since one runner ends the whole suite in no limit. The crates and the
   # node's build are made first, since a fenced run reaches no other computer. A run that outlasts its deadline is ended and the end of its output printed.
-  agent-task-suite:
+  agent-job-suite:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    name: agent-task-suite shard ${{ matrix.shard }}
+    name: agent-job-suite shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
       matrix:
@@ -306,7 +306,7 @@ jobs:
         run: |
           files=($(python scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}))   # the runner's bash is 3.2
           [ "${#files[@]}" -gt 0 ] || { echo "no test files for shard ${{ matrix.shard }}"; exit 1; }
-          python scripts/agent_task_suite.py -n 3 --deadline 25 "${files[@]}"
+          python scripts/agent_job_suite.py -n 3 --deadline 25 "${files[@]}"
         env:
           PYTHONUNBUFFERED: "1"
 
@@ -437,7 +437,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography pyyaml pywin32
           $env:PYTHONPATH = "src"
-          python -m pytest tests/test_owned_windows.py tests/test_shell_silence.py -q -n 0 -p no:cacheprovider
+          python -m pytest tests/test_owned_windows.py tests/test_shell_silence.py tests/test_process_group.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows process tests failed" }
 
   # Runs install.ps1 -Headless end to end: a virtualenv under a scratch prefix, the console
@@ -554,7 +554,7 @@ jobs:
 
   gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -599,7 +599,7 @@ jobs:
         run: python scripts/reference --check
 
       # What this job has always run. The structure test files of `scripts/test gate` run in gate-node: on this runner they take four
-      # minutes, and the job has five.
+      # minutes, and the job has ten (the budgets step alone takes about three and a half: the glossary scan reads every tracked file against the vocabulary).
       - name: gate tests
         run: python -m pytest -q tests/test_budgets.py tests/test_wiring.py tests/test_layers.py
 
@@ -639,7 +639,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
 
-  # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no five minutes for: they take four on
+  # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no minutes to spare for: they take four on
   # this runner, and one file starts the node, whose Rust build comes first. tests/test_ci_runs_the_gate.py holds that this job names every file
   # of the local gate and that `gates` names none that starts the node.
   gate-node:
@@ -713,7 +713,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
-          # the Claude Agent SDK, which tests/test_agent_tasks.py reads a run through
+          # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
           python -m pip install claude-agent-sdk==0.2.152
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update,redteam]"
           python -m spacy download en_core_web_sm

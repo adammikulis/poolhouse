@@ -32,9 +32,9 @@ A person runs nothing to connect a coding agent: nobody mints, copies or pastes 
    `poolhouse-codex` by a session or one of its helpers (or from a terminal) registers the git project it works in when the node
    does not hold it, with no step for anyone; `poolhouse-workspace project list` shows the projects of this computer and
    `project remove PROJECT` (the project's id, or a folder of it, one that no longer exists too) forgets one at once, for the
-   same callers. An agent task, a local agent of a board and what the process table shows below either do neither
+   same callers. An agent job, a local agent of a board and what the process table shows below either do neither
    (docs/design-isolated-launcher.md, 8.3, which names what that check does not see). A project the person chose or shared in the
-   app is registered when they press **Join workspace as person** on its Tasks or Board page, and by nothing else there: reading
+   app is registered when they press **Join workspace as person** on its Jobs or Board page, and by nothing else there: reading
    a page registers nothing. The folder must still be the one recorded (no link), the top of its own git worktree with the git
    identity it had when chosen, in storage only the account writes. A folder the app only found is shared first, in Projects.
    The app joins a repository with its own `.git` directory and a linked worktree of one whose record names the folder
@@ -131,7 +131,7 @@ places of a project ([docs/node.md](node.md), "Standing grants", has the registr
 | `grants [--status S] [--mine]`, `grant-log [--limit N]` | any session: who holds which grant, its state, what it covers, when it ends and how often it was used; every issue, revocation and use |
 | `grant ACTION --to NAME [--with-subagents] --scope RESOURCE --until 30d [--uses N]` | a person at a terminal: allows an action to one session (`--class FAMILY` and `--account MODEL` need the options their refusal names) |
 | `revoke-grant ID` | a person at a terminal: ends a grant at once |
-| `grants-setup [--session NAME]` | a person at a terminal, once: approves the grants the lead sessions of this board need (`task_authority` and `note_verify` for their subagents), 30 days each; enrols the person's key if the node holds none |
+| `grants-setup [--session NAME]` | a person at a terminal, once: approves the grants the lead sessions of this board need (`job_authority` and `note_verify` for their subagents), 30 days each; enrols the person's key if the node holds none |
 | `person-proof`, `person-enroll --proof TEXT`, `person-unenroll --key FINGERPRINT` | a person at a terminal: carry a key to another device, put it on a node, take one off |
 | `rebind HARNESS SESSION` | optional, any terminal: takes a main session over now, to the terminal the command runs in (nothing is signed or tapped) |
 
@@ -256,7 +256,7 @@ not allowed, 4 over a quota, 5 claim conflict; `watch --timeout` exits 3 when no
 | scratch | `scratch-new NAME [--ttl-hours H]`, `scratch-ls`, `scratch-path NAME [REL]`, `scratch-rm NAME` |
 | claims | `claim KIND KEY [--ttl S] [--pid N]`, `release KIND KEY [--held-by NAME]`, `heartbeat`, `who KIND KEY`, `claims [--kind K]` |
 | reviews | `land-review`, `device-trust` (docs/landing.md) |
-| tasks | `task-create`, `tasks`, `task`, `task-subscribe`, `task-unsubscribe`, `task-assign`, `task-claim`, `task-heartbeat`, `task-checkpoint`, `task-submit`, `task-review`, `task-credit`, `task-integrate`, `task-rebind-source`, `task-dematerialize`, `enforcement`, `issue-subscribe`, `issue-unsubscribe`, `worktrees` (docs/tasks.md) |
+| tasks | `job-submit`, `tasks`, `task`, `job-subscribe`, `job-unsubscribe`, `job-assign`, `job-claim`, `job-heartbeat`, `job-checkpoint`, `job-finish`, `job-review`, `job-credit`, `job-integrate`, `job-rebind-source`, `job-dematerialize`, `enforcement`, `issue-subscribe`, `issue-unsubscribe`, `worktrees` (docs/tasks.md) |
 | local agents | `agent start\|stop\|list\|backlog\|schedule\|supersede-issue\|resume-issue` (docs/local-agent.md) |
 | authority | `authority show\|set\|preset` (below) |
 | safety | `quarantine-ls`, `quarantine-release QID` (a person at a terminal) |
@@ -601,19 +601,19 @@ areas. `install` claims identify an absolute environment or target directory. Th
 
 ## Structured tasks
 
-The main **Tasks** view organizes project claims, resource leases, checkpoints, submitted artifacts, independent
-outcomes and credit recording. See [Tasks and independent outcomes](tasks.md) for the person workflow, service
+The main **Jobs** view organizes project claims, resource leases, checkpoints, submitted artifacts, independent
+outcomes and credit recording. See [Jobs and independent outcomes](tasks.md) for the person workflow, service
 contract, recovery and supported limits. Task outcomes are verified separately from room discussion and worker
 progress reports.
 
-Follow a project task or GitHub issue with `poolhouse-workspace task-subscribe TASK_ID` or
-`poolhouse-workspace issue-subscribe OWNER/REPO#NUMBER`. Use the matching `task-unsubscribe` or `issue-unsubscribe`
+Follow a project task or GitHub issue with `poolhouse-workspace job-subscribe JOB_ID` or
+`poolhouse-workspace issue-subscribe OWNER/REPO#NUMBER`. Use the matching `job-unsubscribe` or `issue-unsubscribe`
 command to stop updates. Issue-driven workers subscribe to each task before receiving its assignment notice.
 Followers hear each state change as a direct `status` message from whoever changed it. Messages can arrive late; the
 task queue shows the current task state.
 
 A task worker is a registered session that holds the lease of its model (`model_slot`). The scheduler's parent
-assigns a queued task to the worker on that lease (`task-assign`), and the worker claims the allocation printed. The
+assigns a queued task to the worker on that lease (`job-assign`), and the worker claims the allocation printed. The
 checkout of a task, its branch and its baseline are the task's `scope`, which the node keeps on the task; the guard
 checks the assignment, the actual parent relationship, the active task lease and the live allocation before a native
 mutation. Only that physical worktree claim transfers to the child; another parent-owned file or source-area claim
@@ -628,7 +628,7 @@ override.
 
 The local UI can hand a signed-in browser launcher a short-lived, single-use session ticket through
 `POST /ui/launch-ticket`. This requires an existing UI session, the UI request header, and a local machine address.
-Opening `/ui/?launch_ticket=…#tasks` exchanges the ticket for the normal browser cookie and immediately removes it from
+Opening `/ui/?launch_ticket=…#jobs` exchanges the ticket for the normal browser cookie and immediately removes it from
 the address bar. Tickets do not expose the person's credentials and cannot be reused. The request requires a session
 opened with a credential (a spent ticket). The first ticket of a daemon run comes from its
 launch secret; see section 6.1 of `docs/person-delegation.md`.
@@ -650,7 +650,7 @@ History shows one family credit balance and its contributing device IDs.
 
 ### Task limits
 
-Agent output tokens, turns, tool calls, model calls and wall time default to **None**. Tasks with no limits could run
+Agent output tokens, turns, tool calls, model calls and wall time default to **None**. Jobs with no limits could run
 indefinitely until you cancel or stop them. The Agents panel shows effective limits and provides optional limits under
 Advanced settings.
 

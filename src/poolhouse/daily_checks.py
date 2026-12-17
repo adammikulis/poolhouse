@@ -19,7 +19,7 @@ OFF = "Poolhouse: the daily-checks setting is off"
 
 DEFINITIONS: tuple[tuple[str, str, str, bool], ...] = (
     ("free-card", "Free the graphics card", "card", True),
-    ("agent-round-trip", "A local agent task round trip", "card", False),
+    ("agent-round-trip", "A local agent job round trip", "card", False),
     ("host-runtime", "The installed host follows the selected runtime", "core", False),
     ("app-answers", "The app answers and its log has no traceback", "core", False),
     ("kill-helper", "The helper that ends a run's processes leaves the others alone", "core", False),

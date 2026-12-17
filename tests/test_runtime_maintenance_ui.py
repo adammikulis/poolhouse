@@ -9,7 +9,7 @@ from poolhouse import agent_dependency
 from poolhouse.fleet import runtime_repair
 from poolhouse.fleet.conversations import Conversations
 from poolhouse.fleet.serving import Serving as ModelsServing
-from poolhouse.fleet.setup_jobs import Jobs
+from poolhouse.fleet.setup_queue import Jobs
 from poolhouse.scrape.browser import Window, browser
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer
 
@@ -21,7 +21,7 @@ def test_healthy_chat_and_advanced_maintenance_repair_use_saved_preferences(tmp_
     model = CannedServer(Canned(pieces=("hello",)))
     served = Serving(tmp_path)
     served.ui.root = tmp_path
-    served.ui.setup_jobs = Jobs(tmp_path)
+    served.ui.setup_queue = Jobs(tmp_path)
     served.ui.settings.setup_done = True
     served.ui.serving = ModelsServing(tmp_path / "models.json")
     served.ui.serving.register(model.port, [CANNED_MODEL_ID])
@@ -52,7 +52,7 @@ def test_healthy_chat_and_advanced_maintenance_repair_use_saved_preferences(tmp_
             repair.click()
             expect(repair).to_be_disabled()
             expect(settings.locator("#settings-agent-runtime")).to_contain_text("Waiting to install")
-            row = served.ui.setup_jobs.all()[0]
+            row = served.ui.setup_queue.all()[0]
             assert row["request"] == {"repair": True} and row["state"] == "waiting"
             assert row["provenance"]["authentication"] == "ticket"
             reach(page, 'chat')

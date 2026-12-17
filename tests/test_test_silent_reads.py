@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import testhistory
-import testjobs
+import testkind
 import testphases
 
 
@@ -21,13 +21,13 @@ def test_a_corrupt_duration_history_is_empty_and_names_the_file_and_what_follows
 
 
 def test_a_job_file_that_is_missing_is_empty_and_quiet_and_a_corrupt_one_is_named(tmp_path, capsys):
-    jobs = testjobs.Jobs(tmp_path)
-    (tmp_path / "jobs" / "j1").mkdir(parents=True)
-    assert jobs.read("j1") == {} and capsys.readouterr().err == ""
-    (tmp_path / "jobs" / "j1" / "status.json").write_text("{not json")
-    assert jobs.read("j1") == {}
+    jobs = testkind.Jobs("project", tmp_path)
+    (tmp_path / "j1").mkdir(parents=True)
+    assert jobs.side("j1") == {} and capsys.readouterr().err == ""
+    (tmp_path / "j1" / testkind.SIDECAR).write_text("{not json")
+    assert jobs.side("j1") == {}
     err = capsys.readouterr().err
-    assert "job j1" in err and "status.json is unreadable" in err
+    assert "job j1" in err and "test.json is unreadable" in err
 
 
 def test_a_run_over_the_fixed_overhead_limit_is_recorded_with_its_seconds():

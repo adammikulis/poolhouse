@@ -20,8 +20,8 @@ def status(body: str, subject: str = "") -> dict:
 def test_a_row_is_named_by_what_it_records():
     assert tally.label("message", status("test-run key=ab12 file=tests/test_a.py state=running agent=x")).startswith("message status test-run")
     assert tally.label("message", status("test-result key=ab12 outcome=pass")).startswith("message status test-result")
-    assert tally.label("message", status("test-job job=j tier=all owner=x state=running")).endswith("test-job start")
-    assert tally.label("message", status("test-job job=j tier=all outcome=pass")).endswith("test-job end")
+    assert tally.label("message", status("testkind job=j tier=all owner=x state=running")).endswith("testkind start")
+    assert tally.label("message", status("testkind job=j tier=all outcome=pass")).endswith("testkind end")
     assert tally.label("message", status("done: finished on 0.3dev", "done")).startswith("message status done")
     assert tally.label("lease", {"action": "acquire", "resources": ["claim:install:/a/b"]}) == "lease install acquire"
     assert tally.label("lease", {"action": "expire", "resources": []}) == "lease ? expire"

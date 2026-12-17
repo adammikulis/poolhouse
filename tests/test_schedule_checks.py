@@ -1,8 +1,8 @@
-"""The daily checks of Poolhouse's core flows, which the device runs itself as scheduled jobs (`poolhouse.schedule.checks`).
+"""The daily checks of Poolhouse's core flows, which the device runs itself as jobs with a schedule (`poolhouse.schedule.checks`).
 
 Each check answers pass, fail, or skipped with the reason, and the app lists the answers. The processes here are real (the
 sentinels a test run must not signal, the broker and its claims, a real log file read back); the one thing no test can have is an
-installed model, so the round trip is run on the plumbing stand-in for `poolhouse-agent` that `schedule_kit` names, and its skip
+installed model, so the round trip is run on the plumbing stand-in for `poolhouse job` that `schedule_kit` names, and its skip
 paths are the real ones.
 """
 
@@ -19,13 +19,13 @@ import pytest
 from reservation_kit import Wire
 from test_schedule import (  # noqa: F401 - unboxed is the fixture these tests use
     ME,
-    an_agent_task_step,
+    an_agent_job_step,
     job_file,
     unboxed,
 )
 from test_schedule_runner import drive
 
-from poolhouse import agent_task_record, daily_checks, features, joblines, schedule_record as record
+from poolhouse import agent_job_record, daily_checks, features, joblines, schedule_record as record
 from poolhouse.schedule import checks, cli, execute, keeper, notice, steps
 from poolhouse.serve import broker_holds
 from poolhouse.serve.broker import Ask
@@ -131,7 +131,7 @@ def test_a_run_that_signals_a_process_outside_the_run_fails_the_check_and_one_th
 def test_the_kill_helper_check_runs_the_helper_in_a_real_child_of_its_own_and_nothing_of_a_checkout(tmp_path, monkeypatch):
     """The run is `checks.CHILD` in a real child process of a job's step: no scripts/test, no source checkout, so it is the same on an
     installed runtime."""
-    run, _step = an_agent_task_step(tmp_path, lambda: "")
+    run, _step = an_agent_job_step(tmp_path, lambda: "")
     monkeypatch.chdir(tmp_path)
     state, why = checks.kill_helper(run=run)
     assert state == "ok", why
@@ -143,7 +143,7 @@ def test_the_kill_helper_check_runs_the_helper_in_a_real_child_of_its_own_and_no
 def test_the_card_check_passes_when_down_leaves_only_this_jobs_reservation_and_fails_naming_what_still_holds(device_broker):
     broker, _process = device_broker
     wire = Wire(broker, os.getpid())
-    assert wire.claim(broker_holds.JOB_CLAIM, {"purpose": "a scheduled job"})["granted"]
+    assert wire.claim(broker_holds.JOB_CLAIM, {"purpose": "a job with a schedule"})["granted"]
     assert checks.free_card(down=lambda: 0, wire=wire)[0] == "ok"
     holder, = [_process()]
     assert broker.claim(broker_holds.MODEL_START + "x", holder.pid, {"purpose": "a start nobody ended"})["granted"]
@@ -153,10 +153,10 @@ def test_the_card_check_passes_when_down_leaves_only_this_jobs_reservation_and_f
     assert state == "failed" and "exit 2" in why, why
 
 
-# -- a local agent task round trip --------------------------------------------------------------------------------------------
+# -- a local agent job round trip --------------------------------------------------------------------------------------------
 
 def test_the_round_trip_is_skipped_with_its_reason_when_no_model_is_installed_or_the_card_is_busy(tmp_path):
-    run, step = an_agent_task_step(tmp_path, lambda: "")
+    run, step = an_agent_job_step(tmp_path, lambda: "")
     state, why = checks.agent_round_trip(run, step, models=lambda: [], blockers=lambda: [])
     assert state == "skipped" and "no model is installed" in why
     model = type("Installed", (), {"path": Path("/models/small.gguf"), "format": "gguf", "size_bytes": 1})()
@@ -164,15 +164,15 @@ def test_the_round_trip_is_skipped_with_its_reason_when_no_model_is_installed_or
     assert state == "skipped" and "the card is not free" in why and "a bench" in why
 
 
-def test_the_round_trip_asks_the_smallest_installed_model_and_passes_when_its_agent_task_is_done(tmp_path, agent_task_command,
+def test_the_round_trip_asks_the_smallest_installed_model_and_passes_when_its_agent_job_is_done(tmp_path, agent_job_command,
                                                                                                 monkeypatch):
-    """PLUMBING: the stand-in for `poolhouse-agent` starts nothing and asks no model (schedule_kit); the choice of model and the
-    reading of the agent task's end are the real code."""
-    monkeypatch.setattr(agent_task_record, "state_of", lambda _name: ("done", ""))
-    run, step = an_agent_task_step(tmp_path, lambda: "")
+    """PLUMBING: the stand-in for `poolhouse job` starts nothing and asks no model (schedule_kit); the choice of model and the
+    reading of the agent job's end are the real code."""
+    monkeypatch.setattr(agent_job_record, "state_of", lambda _name: ("done", ""))
+    run, step = an_agent_job_step(tmp_path, lambda: "")
     asked: list[str] = []
-    ran = execute._one_agent_task
-    monkeypatch.setattr(execute, "_one_agent_task", lambda _run, _asked, model, label: asked.append(model) or ran(_run, _asked, model, label))
+    ran = execute._one_agent_job
+    monkeypatch.setattr(execute, "_one_agent_job", lambda _run, _asked, model, label: asked.append(model) or ran(_run, _asked, model, label))
     small = type("Installed", (), {"path": Path("/models/small.gguf"), "format": "gguf", "size_bytes": 1})()
     large = type("Installed", (), {"path": Path("/models/large.gguf"), "format": "gguf", "size_bytes": 9})()
     state, why = checks.agent_round_trip(run, step, models=lambda: [large, small], blockers=lambda: [])
@@ -221,7 +221,7 @@ def test_the_host_check_ends_when_the_job_is_cancelled_and_the_unknown_name_is_a
     state, why = checks.host_runtime(selected=SELECTED, health=lambda: {"commit": OLDER}, wait_s=60.0, look_s=0.01,
                                      stop=lambda: "cancelled by a person")
     assert state == "skipped" and "cancelled by a person" in why
-    run, _step = an_agent_task_step(tmp_path, lambda: "")
+    run, _step = an_agent_job_step(tmp_path, lambda: "")
     assert checks.step(run, {"check": "no-such-check"})[0] == "failed"
 
 
@@ -270,7 +270,7 @@ def test_the_daily_checks_are_on_until_the_owner_turns_them_off():
 
 
 def test_a_shipped_daily_file_holds_check_lines_and_nothing_else(tmp_path):
-    for line in ("bench quants report --set qwen3.8-27b", "agent-task --model m --task x", "remove-model hf:a/b/c.gguf"):
+    for line in ("bench quants report --set qwen3.8-27b", "agent-job --model m --task x", "remove-model hf:a/b/c.gguf"):
         (tmp_path / "bad.job").write_text(f"check host-runtime\n{line}\n", encoding="utf-8")
         with pytest.raises(ValueError, match=r"holds .*nothing else"):
             keeper.install(begin=lambda _job: None, folder=tmp_path)
@@ -323,7 +323,7 @@ def test_a_request_waiting_behind_the_reservation_is_named_and_is_not_the_card_h
     broker, process = device_broker
     job, waiter = process(), process()   # the job's process holds the reservation; what asks from outside it waits
     wire = Wire(broker, os.getpid())
-    assert Wire(broker, job.pid).claim(broker_holds.JOB_CLAIM, {"purpose": "a scheduled job"})["granted"]
+    assert Wire(broker, job.pid).claim(broker_holds.JOB_CLAIM, {"purpose": "a job with a schedule"})["granted"]
 
     def check(code: int) -> tuple[str, str]:
         return checks.free_card(down=lambda: code, wire=wire, reservation_pid=job.pid)

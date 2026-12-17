@@ -1,6 +1,6 @@
 //! Retained executor, its cooperative cancellation channel and the group it owns.
 //!
-//! The executor is started as the leader of a process group of its own (a Job object on Windows), so that this node can end the executor and
+//! The executor is started as the leader of a process group of its own (on Windows, the process tree the node owns), so that this node can end the executor and
 //! what the executor left in that group without naming a process by number: the group is the one handle. A process of the run that left the group
 //! on its own (POSIX `setsid`) is not in it; the executor ends the run's own group before it exits and says when something got away
 //! (docs/test-farm.md, "What a run cannot do to the device").

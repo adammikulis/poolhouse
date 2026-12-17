@@ -79,7 +79,7 @@ def build_tool(say: Callable[[str], None] = print, *, jobs: int = 0) -> Path:
     try:
         (work / "scratch").mkdir()
         llamacpp_compile.checkout(Upstream(), str(info["commit"]), work / "src", net.default())
-        job = llamacpp_compile.Job(work / "src", work / "scratch", info.get("build"), str(info["commit"]),
+        job = llamacpp_compile.Build(work / "src", work / "scratch", info.get("build"), str(info["commit"]),
                                    jobs or max(1, (os.cpu_count() or 2) - 2), llamacpp_compile.toolchain(),
                                    target=TOOL)
         shutil.copy2(llamacpp_compile.compile_source(job, say), made)

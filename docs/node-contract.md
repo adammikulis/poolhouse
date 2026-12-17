@@ -205,7 +205,7 @@ replacement generation's authority. These contracts cover control observations,
 not the complete models/preferences/backlog catalogue required by agents.describe.
 
 Pause acknowledgment names the request and revision. Pause intent is distinct
-from observed state: a working task may finish while pause_requested is true.
+from observed state: a working job may finish while pause_requested is true.
 The node must atomically exclude new admission after pause acknowledgment. Resume
 rechecks current authority; delayed older pause/resume requests cannot reorder a
 newer control revision. Pause/resume/stop requests include expected_control_revision;
@@ -217,7 +217,7 @@ a new stale request cannot advance or overwrite the newer intent. Clients refres
 conflicting observations and never silently force an older intent through.
 Running is true only for a verified live execution of the
 same incarnation, false only for verified absence, and null when unknown. Steps,
-tasks, ignored counts and memory bytes also use explicit null for unavailable
+jobs, ignored counts and memory bytes also use explicit null for unavailable
 observations. No zero or readiness is invented. Snapshots contain no PID, lease,
 credential or person assertion.
 
@@ -228,25 +228,25 @@ messages, never arbitrary exception strings. Disconnect cancels observation only
 not accepted stop intent. General lifecycle authority remains a protected native
 caller decision, not a public person flag or authority borrowed from project access.
 
-`agents.task.start` and `agents.task.stop` are separate from general lifecycle
-control. TaskRef binds nominal BoardId and an opaque TaskId preserved exactly;
-formatting alone proves no task exists. Task IDs are never silently normalized.
-Both operations bind task, worker and project generations. Task stop additionally
-names TaskExecutionId and its generation and may stop only that task-owned
+`agents.job.start` and `agents.job.stop` are separate from general lifecycle
+control. PostedJobRef binds nominal BoardId and an opaque PostedJobId preserved exactly;
+formatting alone proves no job exists. Job IDs are never silently normalized.
+Both operations bind job, worker and project generations. Job stop additionally
+names AgentJobExecutionId and its generation and may stop only that job-owned
 execution; it cannot stop a replacement worker or grant general agent-stop rights.
 
-The node rechecks the actual active task, creator/assignee relation, separate
+The node rechecks the actual active job, creator/assignee relation, separate
 caller/worker sessions, same-board owned checkout, worker orders relation and no
-conflicting active task at admission and execution. Reassignment, closure, source
+conflicting active job at admission and execution. Reassignment, closure, source
 change or revoked orders invalidates pending execution. No parent exception is
-inferred. Task start preserves the saved model and execution limits; none can be
+inferred. Job start preserves the saved model and execution limits; none can be
 reconfigured through this request. Resource admission and current membership are
-still required. Pause prevents queued-task admission until resumed.
+still required. Pause prevents queued-job admission until resumed.
 
 These are generated data declarations only. Board anchor/catalogue identity,
 protected controller authority, transaction ordering, state transitions, native
 process proofs and resource release remain implementation obligations. Existing
-signed task/board records are preserved without importing legacy authority.
+signed job/board records are preserved without importing legacy authority.
 
 The [fresh Linux/WSL rendezvous observation](notes/native-linux-rendezvous.md)
 records distinct public-key/certificate hashes, local API/socket readiness, the
@@ -504,7 +504,7 @@ catalog lookup/open. Creation can report pending or unknown selection outcomes;
 picker completion retains its original selection context. Directory references
 are lookup data, with actual native directory attachment and custody still
 required. Six semantic Python modules keep these declarations separate from the
-shared identity scalars. Board content, tasks and source sharing remain separate
+shared identity scalars. Board content, jobs and source sharing remain separate
 retained requirements; these catalog declarations implement no filesystem work.
 
 The Studio worker proposal adds 263 private data types covering the 31 retained
@@ -515,21 +515,21 @@ Source defaults, fractional metadata, backend-specific training fields and
 nonfinite observations remain explicit. These declarations supply no engine,
 parser, private transport or execution/provenance implementation.
 
-Board content and task/coordination proposals add 266 public data types and 45
+Board content and job/coordination proposals add 266 public data types and 45
 operations. They preserve signed source identities, content-size accounting,
-scoped read acknowledgements, task incarnations, independent review and
+scoped read acknowledgements, job incarnations, independent review and
 diagnostic claim semantics. Complete frozen read streams avoid new history caps.
 Python groups these declarations by domain; numbered symbols retain natural
 ordering in imports and the static public export list. Runtime dispatch,
-signature/content validation, task settlement and atomic effects remain
-unfinished. Bulk reservations and generic task extensions are specified
+signature/content validation, job settlement and atomic effects remain
+unfinished. Bulk reservations and generic job extensions are specified
 separately rather than accepted through an arbitrary control-body object.
 
-Task extensions add 69 data types and nine operations for scope replacement,
+Job extensions add 69 data types and nine operations for scope replacement,
 typed record contributions and staged batch reservations. Immutable indexed
 inputs preserve the original batch count and size accounting before one atomic
 reservation commit. Retrying a committed request preserves its original result
 and expiry; cancelling staging never releases committed claims. Contribution
 streams preserve accumulated records without inventing an aggregate cap.
 Staging admission, source codecs and durable backend/recovery remain runtime
-requirements; these declarations perform no reservation or task mutation.
+requirements; these declarations perform no reservation or job mutation.

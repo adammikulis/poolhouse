@@ -1,4 +1,4 @@
-"""The CI test job's shards: balanced from recorded times, covering every test file once, run with a timeout."""
+"""The CI job of kind test's shards: balanced from recorded times, covering every test file once, run with a timeout."""
 
 from __future__ import annotations
 
@@ -163,7 +163,7 @@ def test_each_shard_uploads_its_junit_file_however_the_tests_ended():
     assert uploads[0]["with"]["name"] == "junit-${{ matrix.python }}-${{ matrix.shard }}"
 
 
-SHARDED = ["shards", "macos", "agent-task-suite"]
+SHARDED = ["shards", "macos", "agent-job-suite"]
 """The jobs that run the whole suite, each a job of every shard so that none outlasts its limit."""
 
 

@@ -35,7 +35,7 @@ the client by a MAC over the request, not by a client certificate and not bound 
 | Model requests, `/infer/*` proxy (`fleet/api.py:_proxy`) | sealed request body; streamed answer is TLS only | MAC | as above | as above | Streamed tokens are not sealed by the application (`docs/fleet.md:315`). The proxy hop to the model server is plaintext loopback, and the model server sees plaintext prompts |
 | Board entries, notes and DMs between devices (node sync: `app/poolhouse-node/src/{net,tls,sync}.rs`) | TLS 1.3 only, to the certificate the device pinned; a joining device takes any certificate and the join exchange authenticates it | Both sides show a certificate and the other device must be an active member of the pool; every row is a signed log row checked on arrival (chain, hashes, head signature, pinned key) | Ed25519 device key (`device.key`), rustls with the ring provider | the keystore, a passphrase file or a 0600 file the node calls weak (section 10) | No sealing beyond TLS, and no forward secrecy beyond TLS 1.3's. Every member keeps a copy of every board it syncs in the clear (section 2.2) |
 | Board listener and `/ui` routes (`workspace/boardroute.py`, `fleet/ui.py`) | `/ui` on a LAN is TLS-only (`--ui-from-lan`); loopback is plaintext | Passphrase sign-in; same-origin and Origin checks (`boardroute._checked`) | cookie session | session in memory | Passphrase travels inside TLS only; no second factor. Loopback session is exposed to a same-user process (out of scope) |
-| Test job results and logs (`workspace/testruns.py`, `activity/reuse.py`) | local files; remote fetch sealed JSON | hash-chained entries (unkeyed hashing) | sha-256 hashes | none | Integrity only; contents plaintext on disk |
+| Job of kind test results and logs (`workspace/testruns.py`, `activity/reuse.py`) | local files; remote fetch sealed JSON | hash-chained entries (unkeyed hashing) | sha-256 hashes | none | Integrity only; contents plaintext on disk |
 | Model weights and file transfer (`fleet/onboard/transfer.py`, `fleet/files.py`) | TLS to the pinned device; ranged chunks | Manifest signed with Ed25519 (`fleet/onboard/signing.py`), each chunk sha256-checked | `cryptography` Ed25519 | signing key wrapped under the OS keystore | **Signed, not sealed**: with TLS off the weights are readable on the wire. Fine otherwise; weights are not secret except private fine-tunes (section 5, slice 6) |
 | Phone app (`app/android/.../PinnedHttps.java`) | TLS 1.3/1.2 to a pinned certificate; `usesCleartextTraffic=false` | server pinned; client by enrolment secret | platform JSSE | enrolment sealed with AES-GCM in the Android keystore (`DeviceVault.java`) | Good. No hardware-backed attestation requested |
 | Desktop app (Tauri) | opens only the local UI; tests refuse other origins | n/a | n/a | n/a | n/a |
@@ -155,7 +155,7 @@ which machine, not which person or tenant.
 
 ## 7. Guest tenancy
 
-Scenario: a friend joins the owner's pool and sends test jobs, model requests and files to the owner's
+Scenario: a friend joins the owner's pool and sends jobs of kind test, model requests and files to the owner's
 devices; the owner must not see that work. And in reverse, the guest must not see the owner's data.
 
 ### 7.1 What today's design gives a guest, honestly
@@ -180,7 +180,7 @@ sandbox's key**, and never decrypted into anything the owner's tooling renders.
 
 - **Identity and role.** Guest gets its own device certificate and membership record with `role: guest`
   and a `valid_until`. It receives a per-join key (slice 5) for each
-  device it uses. A guest capability is scoped (`workspace/task_caps.py`-style, project/tenant
+  device it uses. A guest capability is scoped (`workspace/job_caps.py`-style, project/tenant
   bound): submit job, read own job, read own result. No read of owner boards, channels, DMs, notes,
   conversations, memory, activity log or other guests' jobs. The board enforces that on the server by
   tenant id from the certificate, never from a field the client sends.
@@ -216,7 +216,7 @@ sandbox's key**, and never decrypted into anything the owner's tooling renders.
   memory); (b) for sensitive work, **the guest brings their own device** and sends only the result of
   the pool (the recommendation for anything the guest would not email the owner); (c) wait for Level 2.
   Do not claim more than (a) offers.
-- **Test jobs.** Source and tests arrive encrypted; the sandbox user unpacks to the encrypted scratch;
+- **Jobs of kind test.** Source and tests arrive encrypted; the sandbox user unpacks to the encrypted scratch;
   results are encrypted to the guest.
 - **Caches and reuse.** The test-reuse cache (`docs/test-reuse.md`, `activity/reuse.py`) is keyed by
   sha256 over file bytes and settings: anyone who can guess a file can probe the cache for a hit, and

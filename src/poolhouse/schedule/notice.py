@@ -26,7 +26,7 @@ def message(job: dict[str, Any]) -> str:
     tally = ", ".join(f"{sum(1 for one in steps.values() if one.get('state') == state)} {state}"
                       for state in ("ok", "failed", "skipped") if any(one.get("state") == state for one in steps.values()))
     name = f" ({job['name']})" if job.get("name") else ""
-    said = f"Scheduled job {job['id']}{name}, due {record.when(job['at'])}, ended {job['state']}"
+    said = f"Job with a schedule {job['id']}{name}, due {record.when(job['at'])}, ended {job['state']}"
     said += f": {job['why']}" if job.get("why") else ""
     said += f". Steps: {tally}" if tally else ""
     if job.get("next"):
@@ -49,7 +49,7 @@ def send(job: dict[str, Any], client: Client | None = None) -> str:
         mine = sessions.Session(node, board, made.token, made.name)
         if agent:
             try:
-                mine.post(agent, "note", message(job), subject="scheduled job")
+                mine.post(agent, "note", message(job), subject="job with a schedule")
                 return ""
             except (Denied, NodeError):
                 pass  # the session is gone: said to everybody on the board instead

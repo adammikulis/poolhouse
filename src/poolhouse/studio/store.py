@@ -13,6 +13,8 @@ from typing import Any
 
 from poolhouse.graph import GraphStore
 
+from .run_records import RunRecords
+
 
 def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
@@ -26,12 +28,13 @@ class Conflict(ValueError):
 
 
 class StudioStore:
-    """Persist Studio records in the graph under one transaction lock."""
+    """Persist Studio records in the graph under one transaction lock, except a run: that is a job of kind `studio` in a store of its
+    own beside the graph (``<name>-runs``, `RunRecords`), and every call that names the kind ``run`` reaches it."""
 
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.graph = GraphStore(path)
-        self.graph.query("CREATE NODE TABLE IF NOT EXISTS StudioRunActive(id STRING, PRIMARY KEY(id))")
+        self.runs = RunRecords(path.with_name(path.stem + "-runs"))
         self.lock = threading.RLock()
 
     def close(self) -> None:
@@ -40,6 +43,8 @@ class StudioStore:
 
     def records(self, kind: str, scope: str) -> list[dict]:
         with self.lock:
+            if kind == "run":
+                return [row for ident in self.runs.ids() if self.runs.scope(ident) == scope and (row := self.runs.get(ident))]
             rows = self.graph.query("MATCH (n:Node) WHERE n.kind=$kind RETURN n.id AS id",
                                     {"kind": "studio." + kind})
             values = [self.graph.get_doc(row["id"]) for row in rows]
@@ -47,61 +52,54 @@ class StudioStore:
 
     def get(self, kind: str, ident: str, scope: str) -> dict:
         with self.lock:
-            row = self.graph.get_doc(f"studio.{kind}:{ident}")
+            row = self.runs.get(ident) if kind == "run" else self.graph.get_doc(f"studio.{kind}:{ident}")
             if not row or row.get("scope") != scope:
                 raise KeyError("No such Studio " + kind + ".")
             return copy.deepcopy(row)
 
-    def put(self, kind: str, row: dict) -> dict:
-        with self.lock, self.graph.transaction():
-            key = f"studio.{kind}:{row['id']}"
-            self.graph.upsert_node({"id": key, "kind": "studio." + kind,
-                                    "label": row.get("title", row["id"])})
-            self.graph.put_doc(key, row)
-            if kind == "run":
-                self._run_indexes(row)
-            return copy.deepcopy(row)
+    def find(self, kind: str, ident: str) -> dict | None:
+        """The row of ``kind`` named ``ident`` whatever its scope, or None: for the service's own code, which holds no principal
+        (`get` answers a principal's scope only)."""
+        with self.lock:
+            row = self.runs.get(ident) if kind == "run" else self.graph.get_doc(f"studio.{kind}:{ident}")
+            return copy.deepcopy(row) if row else None
 
-    def _run_indexes(self, row: dict) -> None:
-        index = row["id"]
-        if row["state"] in {"queued", "running", "interrupted"}:
-            self.graph.query("MERGE (a:StudioRunActive {id:$id})", {"id": index})
-        else:
-            self.graph.query("MATCH (a:StudioRunActive {id:$id}) DELETE a", {"id": index})
-        for node, state in row["nodes"].items():
-            if state.get("job_id"):
-                self.graph.put_doc("studio.child:" + state["job_id"], {"run": row["id"], "node": node})
+    def put(self, kind: str, row: dict) -> dict:
+        with self.lock:
+            if kind == "run":
+                return self.runs.save(row)
+            with self.graph.transaction():
+                key = f"studio.{kind}:{row['id']}"
+                self.graph.upsert_node({"id": key, "kind": "studio." + kind,
+                                        "label": row.get("title", row["id"])})
+                self.graph.put_doc(key, row)
+                return copy.deepcopy(row)
+
+    @staticmethod
+    def run_id(principal: dict, key: str) -> str:
+        """The run a submission makes: named by who submitted it and under what key, so that the same submission is the same run."""
+        return digest({"principal": principal, "key": key})[:32]
+
+    def discard_run(self, ident: str) -> None:
+        """Remove the run ``ident`` and nothing else: a submission that failed after it was made takes it back."""
+        with self.lock:
+            self.runs.remove(ident)
 
     def tracked_runs(self) -> list[dict]:
         """Read unresolved run pointers, independent of completed history size."""
         with self.lock:
-            indexes = self.graph.query("MATCH (a:StudioRunActive) RETURN a.id AS id")
-            runs = []
-            for index in indexes:
-                ident = index["id"]
-                key = ident
-                run = self.graph.get_doc("studio.run:" + key)
-                if run and run.get("id") == key and run.get("state") in {"queued", "running", "interrupted"}:
-                    runs.append(run)
-                else:
-                    self.graph.put_doc("studio.index_error:" + ident, {"error": "Run index requires reconciliation.", "run": key})
-            return runs
+            return self.runs.tracked()
 
     def child_run(self, job: str) -> tuple[dict, dict] | None:
-        """A child must match its exact durable run/node ownership before admission."""
+        """The active run and the node of it that owns the child ``job``, found among the runs that are not over and nowhere else."""
         with self.lock:
-            index = self.graph.get_doc("studio.child:" + job)
-            if not isinstance(index, dict) or set(index) != {"run", "node"}:
-                return None
-            run = self.graph.get_doc("studio.run:" + str(index["run"]))
-            if not run or run.get("id") != index["run"] or run.get("state") not in {"queued", "running"}:
-                return None
-            node = next((node for node in run["graph"]["nodes"] if node["id"] == index["node"]), None)
-            if node is None or run["nodes"].get(index["node"], {}).get("job_id") != job:
-                return None
-            active = self.graph.query("MATCH (a:StudioRunActive {id:$id}) RETURN a.id AS id",
-                                      {"id": run["id"]})
-            return (run, node) if active else None
+            for run in self.runs.tracked():
+                if run["state"] not in {"queued", "running"}:
+                    continue
+                for node in run["graph"]["nodes"]:
+                    if run["nodes"].get(node["id"], {}).get("job_id") == job:
+                        return run, node
+            return None
 
     def save_workflow(self, scope: str, title: str, graph: dict, *,
                       ident: str | None = None, revision: int | None = None) -> dict:
@@ -123,14 +121,13 @@ class StudioStore:
             raise ValueError("A submission identity is required.")
         fingerprint = digest({"graph": graph, "workflow": workflow["id"],
                               "revision": workflow["revision"], "outputs": sorted(outputs), "event": event})
-        identity = "studio.submission:" + digest({"principal": principal, "key": key})
-        with self.lock, self.graph.transaction():
-            prior = self.graph.get_doc(identity)
-            if prior:
-                if prior["digest"] != fingerprint:
+        ident = self.run_id(principal, key)
+        with self.lock:
+            if self.runs.exists(ident):
+                if self.runs.submission(ident) != fingerprint:
                     raise Conflict("This submission identity already names a different experiment.")
-                return self.get("run", prior["run"], principal["scope"]), False
-            row = {"id": uuid.uuid4().hex, "scope": principal["scope"],
+                return self.get("run", ident, principal["scope"]), False
+            row = {"id": ident, "scope": principal["scope"],
                    "principal": copy.deepcopy(principal), "workflow_id": workflow["id"],
                    "revision": workflow["revision"], "graph": copy.deepcopy(graph),
                    "output_nodes": outputs, "state": "queued", "created_at": time.time(),
@@ -138,6 +135,4 @@ class StudioStore:
                              for node in graph["nodes"]}}
             if event is not None:
                 row["event"] = copy.deepcopy(event)
-            self.put("run", row)
-            self.graph.put_doc(identity, {"digest": fingerprint, "run": row["id"]})
-            return row, True
+            return self.runs.save(row, submission=fingerprint), True

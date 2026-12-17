@@ -272,7 +272,7 @@ def test_an_agents_down_releases_a_hold_it_took_in_another_command(  # noqa: PLR
     assert sleeper.wait(timeout=10) is not None and not pid_exists(pid) and servers(machine) == []
 
 
-def lease_claimed(manager, model, holder, claim, label="agent task"):
+def lease_claimed(manager, model, holder, claim, label="agent job"):
     """A lease a holder process took from the broker, saying who it works for (`provenance.asked`'s `claim`)."""
     return manager.broker.lease(Ask(purpose="chat", models=(str(model),), pid=holder.pid, label=label, claim=claim), timeout=60)
 
@@ -288,11 +288,11 @@ def in_session(monkeypatch):
 
 def test_an_agents_down_frees_the_server_its_own_task_holds(  # noqa: PLR0913
         tmp_path, machine, of_the_broker, sleeper, agent, in_session, capsys):
-    """The agent started the server through `poolhouse-agent`: the lease is its task's, a process of its own that runs on, in a worktree
+    """The agent started the server through `poolhouse job`: the lease is its task's, a process of its own that runs on, in a worktree
     of its own, under another program's name, and the agent's `down` frees it."""
     of_the_broker(machine.broker)
     grant = lease_claimed(machine, weights(tmp_path), sleeper,
-                          {"requester": "session abc-123", "program": "poolhouse.agent_task_run",
+                          {"requester": "session abc-123", "program": "poolhouse.agent_job_run",
                            "origin": {"worktree": "/the/task/own/tree", "branch": "agent/task-1"}})
     pid = recorded_servers(lease_file())[grant.port]["pid"]
     agent()
@@ -300,7 +300,7 @@ def test_an_agents_down_frees_the_server_its_own_task_holds(  # noqa: PLR0913
     assert cli.main(["down", str(grant.port)]) == 0
 
     said = capsys.readouterr().out
-    assert f"freed lease {grant.lease[:8]} of pid {sleeper.pid} (agent task)" in said
+    assert f"freed lease {grant.lease[:8]} of pid {sleeper.pid} (agent job)" in said
     assert not pid_exists(pid) and servers(machine) == []
 
 
@@ -308,12 +308,12 @@ def test_an_agents_down_leaves_the_server_another_agents_task_holds(  # noqa: PL
         tmp_path, machine, of_the_broker, sleeper, agent, in_session, capsys):
     of_the_broker(machine.broker)
     grant = lease_claimed(machine, weights(tmp_path), sleeper,
-                          {"requester": "session other-9", "program": "poolhouse.agent_task_run"})
+                          {"requester": "session other-9", "program": "poolhouse.agent_job_run"})
     pid = recorded_servers(lease_file())[grant.port]["pid"]
     agent()
 
     assert cli.main(["down", str(grant.port)]) != 0
 
     said = capsys.readouterr()
-    assert f"lease {grant.lease} of pid {sleeper.pid} (agent task)" in said.out + said.err
+    assert f"lease {grant.lease} of pid {sleeper.pid} (agent job)" in said.out + said.err
     assert pid_exists(pid) and servers(machine) == [grant.port] and sleeper.poll() is None

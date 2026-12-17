@@ -136,7 +136,7 @@ def test_queued_studio_child_waits_for_current_authorization_after_restart(tmp_p
     runner.shutdown()
     restored = JobRunner(tmp_path, gate=lambda: (False, "test"))
     try:
-        assert restored.jobs["studio-restart"].state == "interrupted"
+        assert restored.jobs["studio-restart"].state == "failed" and restored.jobs["studio-restart"].broke
         assert restored.status()["queued"] == 0
         restored.reauthorize_studio("studio-restart")
         assert restored.status()["queued"] == 1
@@ -181,7 +181,7 @@ def test_queued_child_rechecks_authorization_at_actual_dispatch(tmp_path):
         runner.submit("example", ["unused"], str(tmp_path), job_id="studio-revoked")
         assert checked.wait(3)
         row = next(job for job in runner.snapshot() if job["id"] == "studio-revoked")
-        assert row["state"] == "interrupted"
+        assert row["state"] == "failed" and runner.jobs["studio-revoked"].broke
         assert row["pid"] is None
     finally:
         runner.shutdown()
@@ -284,3 +284,14 @@ def test_inventory_model_completion_never_registers_checkpoint_producer(setup, t
         assert run['state'] == 'done', run['nodes']
         assert run['nodes']['model']['outputs']['model'] == handle
     assert store.records('model-reference', PRINCIPAL['scope']) == []
+
+
+def test_find_reads_a_run_whatever_its_scope_and_none_for_one_that_is_not_there(setup):
+    store, engine, _ = setup
+    workflow = store.save_workflow(PRINCIPAL["scope"], "Example", graph())
+    run = engine.submit(PRINCIPAL, workflow, [], "one")
+    assert store.find("run", run["id"]) == store.get("run", run["id"], PRINCIPAL["scope"])
+    assert store.find("run", "0" * 32) is None
+    with pytest.raises(KeyError):
+        store.get("run", run["id"], "another-board")
+    assert store.find("run", run["id"])["scope"] == PRINCIPAL["scope"]

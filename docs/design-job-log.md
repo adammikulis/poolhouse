@@ -28,7 +28,7 @@ volume of the owner's real board is the reviewer's count (section 8), not the au
 
 | State | Where | Written by | Read by |
 | --- | --- | --- | --- |
-| Lease table | `<state>/leases.json`, node memory | `lease/rpc.rs`, `claims.rs`, `tasks/calls.rs` | node sweep; `leasetable.py` (serve broker, request gate, `localslot.py`); `api/leases.py`; `api/pool.py` (slots and leases held and queued, shown as the pool's capacity); `gate.py` (the GPU turn, taken quietly); `board/session.py` |
+| Lease table | `<state>/leases.json`, node memory | `lease/rpc.rs`, `claims.rs`, `jobs/calls.rs` | node sweep; `leasetable.py` (serve broker, request gate, `localslot.py`); `api/leases.py`; `api/pool.py` (slots and leases held and queued, shown as the pool's capacity); `gate.py` (the GPU turn, taken quietly); `board/session.py` |
 | Lease entries | board kind `lease`, `#leases` | `mirror` in `lease/rpc.rs` (grants, ends, takeover audit; queued requests are not written; a quiet lease writes nothing) | `lease/merge.rs` (pool-wide holds of other devices); board pages |
 | Claims | `Resource::Claim`: worktree, branch, area, port, server, install, task; 15 min TTL; 8 h cap (`MAX_CLAIM_LIFETIME_S`, removed by (L)) | `claim`, `reserve`, `release`, `heartbeat`; hooks (`harness_claims.py`) | `claims`, `who`; `stop_landed.py` |
 | Announcements | `#announcements` messages: joined, milestone, done, blocked | `announce` (`board_cli.py`, `board/public.py`); SubagentStart and SubagentStop hooks; `stop_jobs.py`, `stop_landed.py`; `status_cli.py` (autostart line), `testboard.py` (canary), `queue_notice.py`; the text of `onboard.py` and of the two `.claude/agents` files tells agents to post | `inbox` roll-up and `digest` (`board_cli.py`); `subs.rs` (digest and inbox delivery; the `agent` subscription a parent holds on its subagents, made by `child_watch.py`); `rooms.rs` (the channels everyone reads); `workspace/attention.py` and `claude-lead-attention` (the lead's line and its new-news count); `board_page.py`; `rooms_cli.py` |
@@ -36,16 +36,16 @@ volume of the owner's real board is the reviewer's count (section 8), not the au
 | Test permits | `~/.cache/dev-test-slots`: `*.slot`, `*.run`, `allocation.json`, `heavy-N.lane`, and the admission socket | `testslots.py`, `testqueue.py`, `testslots_rpc.py` (admission socket for sandboxed pytest) | `runstatus.py`, `scripts/test status`, `workspace/slots.py`, `queue_doctor.py`, `queue_notice.py`; `agent_sandbox_profile.py` (the sandbox may write the folder) |
 | Cores for pytest workers | the serve broker's in-memory `cores` (`broker_holds.take_cores`: never refuses, never waits), the op `cores` of `broker_wire.py` | `testing/cores.py` (`pytest_workers`, called from `tests/conftest.py`) | the broker's status; a second CPU allocator beside the test permits |
 | Serve broker records | `broker.json` (port and token), `broker-leases.json` (holders of each served model, kept so a restart does not unload a server in use), `lease-history.ladybug` (ended model leases), in-memory `claims`; `broker-handoff.json` is named only in `scripts/testkit/kernel_role_home.py` and no source here writes it | `serve/broker.py`, `broker_holds.py`, `broker_wire.py` | the broker at restart; `test_kernel_role_home.py` |
-| Test jobs | job folders: `spec.json`, `status.json`, `followers.json`, log; kept 3 days | `testjobs.py` | `scripts/test` `status`, `wait`, `result`, `cancel`; `queue_doctor.py`, `hooks/stop_jobs.py`, `runstatus.py` |
+| Jobs of kind test | job folders: `spec.json`, `status.json`, `followers.json`, log; kept 3 days | `testkind.py` | `scripts/test` `status`, `wait`, `result`, `cancel`; `queue_doctor.py`, `hooks/stop_jobs.py`, `runstatus.py` |
 | Reuse claims | `inflight/<lookup>.json` in the reuse store, one per test file (owner pid and start time) | `testreuse_run.py` (`Store.claim`, line 320) | other runs waiting on the same file |
-| Worktree locks | `git worktree lock --reason <ident>` | `task_integration.py`; `integration_git.py` unlocks (line 137 refuses a lock whose reason is not its own) | git itself (`worktree remove` and `prune` honour it), a person's terminal, `trees.py` (`locked`, `dead_owner` reads "pid N"), `scripts/worktrees` |
-| Worktree ownership | `worktree-lifecycle.json` (+ lock), `local-agents/<id>.assigned` | `claims_cli.claim` (worktree), `task_worktrees.py`, `harness_claims.py` (`remember`), `notification_reader.py` | `harness_claims.py`, `harnesshook.py`, `harness_session.py`, `codex_hooks.py`, `task_runtime.py`, `task_cli.py`, `board_cli.py`, `poolhouse-workspace worktrees`, Stop hooks, `task_worktree_recovery.py` |
+| Worktree locks | `git worktree lock --reason <ident>` | `job_integration.py`; `integration_git.py` unlocks (line 137 refuses a lock whose reason is not its own) | git itself (`worktree remove` and `prune` honour it), a person's terminal, `trees.py` (`locked`, `dead_owner` reads "pid N"), `scripts/worktrees` |
+| Worktree ownership | `worktree-lifecycle.json` (+ lock), `local-agents/<id>.assigned` | `claims_cli.claim` (worktree), `job_worktrees.py`, `harness_claims.py` (`remember`), `notification_reader.py` | `harness_claims.py`, `harnesshook.py`, `harness_session.py`, `codex_hooks.py`, `job_runtime.py`, `job_cli.py`, `board_cli.py`, `poolhouse-workspace worktrees`, Stop hooks, `job_worktree_recovery.py` |
 | Primary sync locks | `<git-common>/primary-sync.lock`, `primary-sync.again` | `primary_sync.py` | a second `primary_sync.py` |
 | Cutover lock | `<git-common>/runtime-cutover.lock` (held while a runtime build or switch crosses the boundary) | `runtime_git.crossing` | the runtime cutover (`runtime_git.until_free`, `worktreerules.cutover_lock`), `node_supervise`, the node launch |
 | CI watcher | `<git-common>/ci-watch/<sha>.json`, `.lock`, `.log`, `.stuck-N` | `ci_watch.py` (started by `hooks/pushed`) | `ci_watch.py` (a second call prints the first result; red streak) |
-| Status | none; reads the test permits, test jobs and `gh run list` (20 s timeout, no cache; `github_status.py` 3 s, only when something is stuck) | `runstatus.py` | `scripts/status`; the lead's attention hook (cached 5 minutes) |
+| Status | none; reads the test permits, jobs of kind test and `gh run list` (20 s timeout, no cache; `github_status.py` 3 s, only when something is stuck) | `runstatus.py` | `scripts/status`; the lead's attention hook (cached 5 minutes) |
 | Session liveness | `seen_ms` in `names.json`; live lease test in `writes.rs::is_live` | node | idle retire, `agents` |
-| Detached commands | one JSON per kind (`src/poolhouse/jobs.py`) | `poolhouse-jobs` | `status`, `wait`, `stop` |
+| Detached commands | one JSON per kind (`src/poolhouse/jobs.py`) | `poolhouse job` | `status`, `wait`, `stop` |
 | Landing reviews | board kind `landing` | `land_review` | `pushed` hook, `runtime_unmerged.py` |
 | Model servers | `servers.json` (`serve/leases.py`) | serve manager | `reclaim.py` |
 | Test nodes left behind | processes whose state folder is under `/tmp/ml` | `testreap.py` | reads processes only, no lease or job state |
@@ -63,7 +63,7 @@ for a resource, shown by the job's `grant` row.
 
 The node keeps one index, the fold of every `job` row it holds (its own and those of other members). It is changed by one
 function, `Index::apply(row)`. Nothing of that name exists today: the nearest code is `Tally::catch_up` (`tally.rs`), which
-counts rows by a per-origin position cursor, and the private `apply` of `tasks/fold.rs`. `Index::apply` is new and is the
+counts rows by a per-origin position cursor, and the private `apply` of `jobs/fold.rs`. `Index::apply` is new and is the
 only code that changes the index; it runs when this node appends, when the log is read at start and when rows arrive from
 another device, so no view can disagree with another. What it does:
 
@@ -149,8 +149,8 @@ stopped session whose tree this job continues.
 | `ci` | the `pushed` hook | nothing | `ci:<sha>`, once per actor | green, red, skipped |
 | `sync` | `primary_sync.py` | a device-local claim on its path | `sync:<dev>` | done |
 | `tidy` | `worktrees close` and `sweep` | a device-local claim on the tree while it is removed | `tidy:<tree>:<head>`, once per actor | landed, bundled, abandoned |
-| `task` | `task_claim` (`tasks/`) | the `task` claim, beaten every 120 s | `task:<id>` | by the task's own state |
-| `detach` | `poolhouse-jobs` | nothing | `detach:<kind>` | exit code |
+| `task` | `job_claim` (`jobs/`) | the `task` claim, beaten every 120 s | `task:<id>` | by the task's own state |
+| `detach` | `poolhouse job` | nothing | `detach:<kind>` | exit code |
 
 The task board keeps its own `task` entries; only its claim lease becomes a `task` job. A person's terminal is a session
 registered per terminal (`board.terminal.terminal_id`) like any other and writes under its own name; no person credential
@@ -324,11 +324,11 @@ The Stop hooks read the session's `work` jobs and git, not claims and `worktree-
 
 **The git worktree lock stays, as a mirror of the job.** Git itself (`worktree remove`, `prune`), a person's terminal and
 `integration_git.py` honour `git worktree lock`; none of them reads a job. So the Python code that opens a `work` or
-`tidy` job runs `git worktree lock --reason job:<id>` on the tree, as `task_integration.py` does today, and the code that ends
+`tidy` job runs `git worktree lock --reason job:<id>` on the tree, as `job_integration.py` does today, and the code that ends
 it runs `unlock`; `scripts/worktrees sweep` repairs a difference (a tree with an open job and no lock is locked, a lock naming
 an ended job is removed). The job is the source of truth; the lock is derived from it.
 `trees.py` keeps `locked` and reads the reason as a job id; `dead_owner` asks the node whether that job is open instead of
-reading "pid N"; `stale_lock` goes. `task_integration.py` and `integration_git.py` take the lock reason from the job (they
+reading "pid N"; `stale_lock` goes. `job_integration.py` and `integration_git.py` take the lock reason from the job (they
 compare it at line 137 as now) and stop inventing their own.
 
 ### 4.5 CI and sync
@@ -377,7 +377,7 @@ persistence) replaced by `jobs/` (`types`, `fold` with `Index::apply`, `sweep`, 
 `lease/merge.rs` becomes `jobs/view.rs`; the lease arm of `fold::entry` (a `lease` row, foreign or own, is rejected like a kind
 with no arm), `ANNOUNCE`, `ANNOUNCE_TYPES` and the `claim` and `release` message types in `fold.rs`, and `#leases` from
 `FIXED_CHANNELS`; `Kind::Lease` stays in the enum so a row of it still parses; the send and announce half of `writes.rs`; the
-announcement paths of `subs.rs` and `rooms.rs`; the `task` claim code in `tasks/calls.rs` (rewritten to a `task` job).
+announcement paths of `subs.rs` and `rooms.rs`; the `task` claim code in `jobs/calls.rs` (rewritten to a `task` job).
 `lease/types.rs`, `lease/table.rs` and `lease/policy.rs` move under `jobs/` with their rules; `QUIET_MAX_TTL_S` and
 `MAX_CLAIM_LIFETIME_S` do not move with them.
 
@@ -385,16 +385,16 @@ Python: `scripts/testslots.py`, `testslots_policy.py`, `testqueue.py`, `queue_do
 `hooks/tree_watch.py` (already an empty stub), `testing/cores.py`; `testslots_pytest.py`, `testslots_runner.py` and `testslots_rpc.py`
 lose their file locks and their calls into `testslots.py` and keep the runner side; `serve/broker_holds.py` loses `take_cores`
 and `give_back_cores`, `broker_wire.py` the op `cores`, and the broker its `cores`, its `broker-leases.json` and its in-memory
-claims (it reads the job index); `testjobs.py` loses `spec.json`, `status.json`, `followers.json` and keeps spawning, log and
+claims (it reads the job index); `testkind.py` loses `spec.json`, `status.json`, `followers.json` and keeps spawning, log and
 junit files; `testreuse_run.py` waits on the run's job instead of a pid; `ci_watch.py` loses `state_dir`, `load`, `save`,
 `records`, the markers and the lock; `primary_sync.py` loses its lock
-and again files; `trees.py` loses `stale_lock` and reads the lock reason as a job id; `task_integration.py` and
-`integration_git.py` take their lock reason from the job; `worktree_lifecycle.py`, `task_worktree_recovery.py` and the record
+and again files; `trees.py` loses `stale_lock` and reads the lock reason as a job id; `job_integration.py` and
+`integration_git.py` take their lock reason from the job; `worktree_lifecycle.py`, `job_worktree_recovery.py` and the record
 half of `worktree_archive.py` go, and so do the calls into `worktree_lifecycle` of `harness_claims.py`, `harnesshook.py`,
-`harness_session.py`, `codex_hooks.py`, `task_runtime.py`, `notification_reader.py`, `task_cli.py` and `board_cli.py`;
+`harness_session.py`, `codex_hooks.py`, `job_runtime.py`, `notification_reader.py`, `job_cli.py` and `board_cli.py`;
 `claims_cli.py` shrinks to the verbs; `leasetable.py`, `api/leases.py`, `api/pool.py`, `gate.py`, `board/session.py` claim
 methods and `harness_claims.py` call `job_*`; `agent_sandbox_profile.py` keeps the folder (it holds the admission socket) and
-no permit file is read; `workspace/limits.py` loses `claim_ttl_s`; `runstatus.py` reads jobs; `jobs.py` (`poolhouse-jobs`)
+no permit file is read; `workspace/limits.py` loses `claim_ttl_s`; `runstatus.py` reads jobs; `jobs.py` (`poolhouse job`)
 writes `detach` jobs. For the news view: the `announce` verb of `board_cli.py` and `board/public.py`, the posts of
 `claude-subagent-start`, `claude-subagent-stop`, `stop_jobs.py`, `stop_landed.py`, `status_cli.py` and `testboard.py`, the
 `announce` entry of `guard/workspacecmds.py` and the announcing text of `onboard.py`.
@@ -402,8 +402,8 @@ writes `detach` jobs. For the news view: the `announce` verb of `board_cli.py` a
 Tests retired, each ported (the assertions kept, run against the new calls, watched failing before the code): Rust
 `tests/claims.rs`, `claims_foreign.rs`, `lease.rs`, `lease_parties.rs`, `writes.rs`, `limits.rs`; Python `test_testslots.py`,
 `test_testslots_classes.py`, `_fair`, `_holds`, `_queue`, `_storm`, `_wait`, `test_queue_watch.py`, `test_queue_doctor.py`,
-`test_testjobs.py`, `test_testjobs_cancel.py`, `test_ci_watch.py`, `test_status.py`, `test_trees.py` (lock cases),
-`test_worktree_lifecycle.py`, `test_worktree_archive.py`, `test_task_worktree_recovery.py`, `test_leasetable.py`,
+`test_testkind.py`, `test_testkind_cancel.py`, `test_ci_watch.py`, `test_status.py`, `test_trees.py` (lock cases),
+`test_worktree_lifecycle.py`, `test_worktree_archive.py`, `test_posted_job_worktree_recovery.py`, `test_leasetable.py`,
 `test_board_claims.py`, `test_workspace_claim_output.py`, `test_primary_sync.py`, `test_subagent_stop_jobs.py`,
 `test_subagent_stop_landed.py`. A diff that weakens an assertion of a red-team, guard or authority test needs a
 `Reviewed-by-second:` line; a port keeps the assertion.
@@ -557,7 +557,7 @@ after the views that replace it.
 | 2 | The log is the table (Rust; the same calls, a different store) | `jobs/` with `Index::apply` and `view.rs` (pool-wide holds of other devices); `leases.json` deleted, the table is the fold; `open`, `grant`, `end` rows with write-ahead for `open` and `grant` (queued requests are now written); the refusal of the device's own old state; the lease arm of `fold::entry` deleted; the rows-per-day counter and the 75 percent verdict in `scripts/status`; glossary row | port `lease.rs`, `lease_parties.rs`; new: cross-origin `end` ignored, an `end` never refused for a full log, a replayed request is one row, a foreign `node` row ends nothing local, a foreign `lease` row is rejected and refuses nothing, a restart folds to the same table, an earlier foreign row arriving late changes the winner and costs only the contested resource, an origin of a non-member counts for nothing, a rebuild when a log is refetched to the same length, fixed-cost bound of the start fold |
 | 3 | The job calls | `job_open`, `job_wait`, `job_note`, `job_beat`, `job_end`, `job_follow`, `job_list` with `what`, `key`, `on`, `once`, notes and follow; the verbs, `leasetable.py`, `api/leases.py`, `api/pool.py`, `gate.py`, `board/session.py`, `harness_claims.py`, the serve broker (its holders read from jobs) and the request gate call them; `claims.rs` and the `claim`, `reserve`, `release`, `claims`, `lease_*` methods deleted; path claims confined to `git worktree list` paths; ancestors end a child's job; foreign job text screened | port `claims.rs`, `claims_foreign.rs`, `test_leasetable.py`, `test_board_claims.py`, `test_workspace_claim_output.py`; new: a parent and a grandparent end a child's job, a stranger cannot, `once` of one actor never returns another's job, a claim of `/` and of a planted `~/.git` home are refused, a quiet hold is written after 10 minutes |
 | 4 | Test permits | `test` jobs with `cpu_slots min..count` and `lanes`; exempt from `work_gate` and the 90 percent refusal; the worker count from the grant; `testslots.py`, `testslots_policy.py`, `testqueue.py`, `slots.py`, `testing/cores.py`, the broker's `cores` and the file locks of `testslots_pytest.py` and `testslots_runner.py` deleted; the runner holds the job | port the `testslots` tests onto a private node (`tests/node_kit.py`); a killed runner ends `dead` and frees its slots; a stale-build node and a full job log still grant a `test` job; a sleep gap ends no job; fixed-cost test of reaching the node |
-| 5 | Test jobs and the reaper | follow, cancel and status as `follow`, `end` and `job_list`; `testjobs.py` loses its records; `queue_doctor.py`, `queue_notice.py` replaced by the node's sweep and notices; `stop_jobs.py` reads jobs; one `reuse` hold per run, the reuse store's marks name the job; a main session of the device ends a queued `test` job or one whose runner stopped renewing | port `test_testjobs*.py`, `test_queue_*.py`, `test_subagent_stop_jobs.py`; two runs of one tree and selectors follow one job; the last `unfollow` ends it; a gate run of 920 files writes under 10 rows; a follower with another tree hash does not take the result |
+| 5 | Jobs of kind test and the reaper | follow, cancel and status as `follow`, `end` and `job_list`; `testkind.py` loses its records; `queue_doctor.py`, `queue_notice.py` replaced by the node's sweep and notices; `stop_jobs.py` reads jobs; one `reuse` hold per run, the reuse store's marks name the job; a main session of the device ends a queued `test` job or one whose runner stopped renewing | port `test_testkind*.py`, `test_queue_*.py`, `test_subagent_stop_jobs.py`; two runs of one tree and selectors follow one job; the last `unfollow` ends it; a gate run of 920 files writes under 10 rows; a follower with another tree hash does not take the result |
 | 6 | Worktrees | `work` and `tidy` jobs; `worktree-lifecycle.json`, `.assigned` deleted; the git lock mirrors the job (`job:<id>`); `trees.py`, `scripts/worktrees` and the Stop hooks and the other readers of section 5 read jobs | port `test_trees.py`, `test_worktree_lifecycle.py`, `test_subagent_stop_landed.py`; a dead owner leaves a `work` tree that a `resumes` job takes; a terminal's `git worktree remove` of a tree with an open job is refused by git; sweep ignores job text |
 | 7 | CI watcher and status | `ci` jobs; `ci-watch` deleted; `runstatus.py` reads jobs and prints a section per device; the `github:` section with a 3 second timeout and a 60 second cache | port `test_ci_watch.py`, `test_status.py`; a second call while the job is open follows it and after it ends reads GitHub; a job of a second device shows as `name@d2` and `stale`; GitHub not answering leaves the section out |
 | 8 | Sync | `sync` jobs; the `primary-sync` files deleted | port `test_primary_sync.py`; a second request while a sync runs is a `follow` row and makes the holder go round again |
@@ -662,7 +662,7 @@ section 11 (old 1 is now 2, old 2 is 3, old 3 is 1, old 4 is 9, old 5 to 9 are 4
 | HIGH 2: a `lease` row in the log makes the device abandon its pool | Confirmed: `fold::entry` rejects a kind with no arm, and `Kind::Lease` is in the enum so the row parses | Section 9: only the device's own old state (its `leases.json`, `lease` rows in its own entry log) is refused; foreign rows of a retired kind are rejected like unknown ones; `Kind::Lease` stays parse-only |
 | HIGH 3: "cross-pool replay refused by board id and pinned key" is false | Confirmed: `Node.pool` is `String::new()` (`node.rs:157`) and never assigned, heads sign an empty pool id (`node.md` says so too); `Board::store` pins the first key and `check_heads` takes an unpinned key from the head's body, so a relay can hand over any origin; `check_chain` needs only a non-decreasing clock per origin and the first row has no previous one | Slice 0 (pool id in the head, fresh origin on join, relayed origin needs an active member's key, `node` reserved); `Index::apply` counts only active members' origins; a lost pool-wide claim drops only the contested resource; backdating named as an accepted residual with its cost (sections 7 and 12) |
 | HIGH 4: slice 4 cannot land alone; `Rates` also guards new boards and `pool_submit`; announcement readers missing | Confirmed: on `origin/0.3dev` `node.rs:271` (16 an hour per lineage), `api.rs:141` (links and projects a minute) and `poolapi.rs:135` (120 a minute) use `Rates`; `fix/node-limits` removes those callers and keeps `Rates` for the security floors, but is not landed; readers `subs.rs`, `rooms.rs`, `attention.py`, `claude-lead-attention`, `board_page.py`, `child_watch.py` found, and `rooms_cli.py`, `status_cli.py`, `testboard.py`, `queue_notice.py`, `onboard.py` and the two `.claude/agents` files as posters | The news and quota slice is 9, after worktrees (6) and landing (8); it deletes only the send and announce keys and touches no other `Rates` caller; section 2 and section 4.6 list every reader and poster, `subs.rs` included |
-| MEDIUM 5: `apply(row)` does not exist | Confirmed; the nearest code is `Tally::catch_up` (a position cursor, reset only when a log gets shorter) and the private `apply` of `tasks/fold.rs` | Section 3.1 specifies `Index::apply`: winner is the least (hlc, origin, seq), re-evaluated when an earlier foreign row arrives; dedupe by (origin, actor, `idem`) as `rules::merge` does; held-back rows skipped; rebuild on cut, reset, forgive, damaged and member removal with a cursor tied to a hash; per-origin limits on foreign rows; holds of a removed or silent origin end or go stale |
+| MEDIUM 5: `apply(row)` does not exist | Confirmed; the nearest code is `Tally::catch_up` (a position cursor, reset only when a log gets shorter) and the private `apply` of `jobs/fold.rs` | Section 3.1 specifies `Index::apply`: winner is the least (hlc, origin, seq), re-evaluated when an earlier foreign row arrives; dedupe by (origin, actor, `idem`) as `rules::merge` does; held-back rows skipped; rebuild on cut, reset, forgive, damaged and member removal with a cursor tied to a hash; per-origin limits on foreign rows; holds of a removed or silent origin end or go stale |
 | 6: path claims; `git_root` trusts any `.git` file | Confirmed: `registry::git_root` follows any `gitdir:` file, `Projects::resolve` accepts its result, `refuse_broad` runs only in `source()` | Section 4.1: a path claim must lie below a path `git worktree list` prints for the project's git source or below a registered source; slice 3 tests it with a planted `~/.git` |
 | 7: dead workers: start time, wall-clock expiry, `EPERM`, a quiet hold with no row | Confirmed: `live::inspect` returns `None` for any failure and `is_alive` reads it as dead; `expires_ms` is wall time (`Leases::now`); a quiet lease writes no row. The 8 hour cap is not adopted as an end: the owner's order removes lifetime caps (`fix/node-limits` removes `MAX_CLAIM_LIFETIME_S` and `QUIET_MAX_TTL_S`) and AGENTS.md has the queue doctor end nothing for time | Section 6: `pid_start` in the `grant` row, a missing start means dead; monotonic time and a 30 second tick-gap grace; `inspect` answers seen, gone or unknown, and unknown keeps the job; a quiet hold writes its `grant` row after 10 minutes and a notice at 8 hours |
 | 8: `once` and `follow` let any session end `ci:<sha>` or `land:<branch>:<sha>` green for everyone | Confirmed as a design flaw: `once` returned the first job of any actor and its outcome was trusted | Section 3.5: `once` is per actor; a follower joins only a live job; the verdict is GitHub's, git's or junit bound to the tree hash, never an `outcome` |

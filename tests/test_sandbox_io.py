@@ -206,12 +206,12 @@ time.sleep(.1)
     child = int(result.stdout.strip())
     try:
         assert result.ok
-        assert psutil.pid_exists(child), "the detached child outlives the run"   # signal 0, which a delegate's fenced run is refused
+        assert psutil.pid_exists(child), "the detached child outlives the run"   # signal 0, which an agent job's fenced run is refused
         assert not finished.exists()
         assert not any(isinstance(thread, (sandbox.run.__globals__["_Capture"], sandbox.run.__globals__["_Input"]))
                        for thread in threading.enumerate())
     finally:
-        with suppress(ProcessLookupError, PermissionError):   # refused in a delegate's fenced run: the child ends by itself within a second
+        with suppress(ProcessLookupError, PermissionError):   # refused in an agent job's fenced run: the child ends by itself within a second
             os.kill(child, signal.SIGKILL)
 
 

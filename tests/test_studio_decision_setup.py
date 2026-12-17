@@ -18,7 +18,7 @@ def configured_route(tmp_path, monkeypatch):
                                   require_compute=lambda: 'verified',
                                   installed=lambda: dict.fromkeys(setup.REQUIRED, '1') if state['installed'] else {}, install=install)
     ui = SimpleNamespace(root=tmp_path, environment=environment, settings=SimpleNamespace(download_sources='both'),
-                         _setup_jobs_lock=threading.RLock(), setup_jobs=None)
+                         _setup_queue_lock=threading.RLock(), setup_queue=None)
     route = SimpleNamespace(ui=ui, body=lambda: {}, cookie='', client_ip='127.0.0.1')
     engine = SimpleNamespace(implementation='frozen-runtime', authorize=lambda *_: state['authorized'])
     principal = {'id': 'current-session', 'scope': 'current-pool', 'owner': True}
@@ -33,16 +33,16 @@ def configured_route(tmp_path, monkeypatch):
     monkeypatch.setattr(setup, 'resource', resource)
     monkeypatch.setattr(setup, 'locate', locate)
     yield route, engine, principal, state
-    if ui.setup_jobs and (worker := ui.setup_jobs._worker):
+    if ui.setup_queue and (worker := ui.setup_queue._worker):
         worker.join(5)
         assert not worker.is_alive()
 
 
 def finish(ui):
-    if worker := ui.setup_jobs._worker:
+    if worker := ui.setup_queue._worker:
         worker.join(5)
         assert not worker.is_alive()
-    return ui.setup_jobs.all()[-1]
+    return ui.setup_queue.all()[-1]
 
 
 def test_explicit_configure_installs_only_fixed_dependencies_and_pins(configured_route):
@@ -56,7 +56,7 @@ def test_explicit_configure_installs_only_fixed_dependencies_and_pins(configured
     assert len(state['calls']) == 1 + len(setup.STRANDS_V19.files)
     prior = list(state['calls'])
     assert setup.configure(route, engine, principal) == (200, {'ok': True, 'ready': True})
-    assert state['calls'] == prior and len(route.ui.setup_jobs.all()) == 1
+    assert state['calls'] == prior and len(route.ui.setup_queue.all()) == 1
 
 
 def test_duplicate_click_attaches_pending_install(configured_route):
@@ -76,7 +76,7 @@ def test_duplicate_click_attaches_pending_install(configured_route):
     finally:
         release.set()
     assert finish(route.ui)['state'] == 'done'
-    assert len(route.ui.setup_jobs.all()) == 1
+    assert len(route.ui.setup_queue.all()) == 1
 
 
 @pytest.mark.parametrize('body', [{'url': 'https://untrusted.invalid'}, {'packages': ['untrusted']}, {'argv': ['untrusted']}])
@@ -85,7 +85,7 @@ def test_configure_cannot_select_download_or_execution(configured_route, body):
     route.body = lambda: body
     with pytest.raises(ValueError, match='no configuration fields'):
         setup.configure(route, engine, principal)
-    assert not state['calls'] and route.ui.setup_jobs is None
+    assert not state['calls'] and route.ui.setup_queue is None
 
 
 def test_download_policy_and_current_setup_access_are_required(configured_route):

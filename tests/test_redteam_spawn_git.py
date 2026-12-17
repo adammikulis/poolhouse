@@ -1,4 +1,4 @@
-"""Red-team: the git processes that run over a tree something else wrote. The tree hash of a test run, the git of a delegate's reader and
+"""Red-team: the git processes that run over a tree something else wrote. The tree hash of a test run, the git of an agent job's reader and
 the git that gives a confined session its history are each fed hostile file names, configuration and variables, and must read them as data."""
 
 from __future__ import annotations

@@ -209,7 +209,7 @@ _register(JobOutputResume)
 
 class JobPreparationEffect(_Union):
     _variants: ClassVar[dict[str, str]] = {'not_committed': 'Empty',
- 'cancelled_before_commit': 'Empty',
+ 'stopped_before_commit': 'Empty',
  'failed_before_commit': 'Empty',
  'commit_fenced': 'Empty',
  'outcome_unknown': 'Empty',
@@ -290,12 +290,11 @@ class JobState(_Union):
  'preparing': 'Empty',
  'launching': 'Empty',
  'running': 'Empty',
- 'cancelling': 'Empty',
- 'interrupted': 'Empty',
+ 'stopping': 'Empty',
  'recovery_required': 'Empty',
  'done': 'Empty',
  'failed': 'Empty',
- 'cancelled': 'Empty'}
+ 'stopped': 'Empty'}
 
 
 _register(JobState)

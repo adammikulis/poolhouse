@@ -42,6 +42,13 @@ class AgentId(_Scalar):
 _register(AgentId)
 
 
+class AgentJobExecutionId(_Scalar):
+    _encoding = "uuid"
+
+
+_register(AgentJobExecutionId)
+
+
 class BoardId(_Scalar):
     _encoding = "hex32"
 
@@ -49,19 +56,12 @@ class BoardId(_Scalar):
 _register(BoardId)
 
 
-class TaskExecutionId(_Scalar):
-    _encoding = "uuid"
-
-
-_register(TaskExecutionId)
-
-
-class TaskId(_Scalar):
+class PostedJobId(_Scalar):
     _encoding = "text"
     _bounds = (1, 256)
 
 
-_register(TaskId)
+_register(PostedJobId)
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,20 @@ class AgentGetRequest(_Record):
 _register(AgentGetRequest)
 
 
+class AgentJobExecutionState(_Union):
+    _variants: ClassVar[dict[str, str]] = {'queued': 'Empty',
+ 'admitting': 'Empty',
+ 'running': 'Empty',
+ 'stopping': 'Empty',
+ 'succeeded': 'Empty',
+ 'failed': 'Empty',
+ 'cancelled': 'Empty',
+ 'recovery_required': 'Empty'}
+
+
+_register(AgentJobExecutionState)
+
+
 class AgentState(_Union):
     _variants: ClassVar[dict[str, str]] = {'starting': 'Empty',
  'loading': 'Empty',
@@ -121,28 +135,14 @@ class AgentWarnings(_List):
 _register(AgentWarnings)
 
 
-class TaskExecutionState(_Union):
-    _variants: ClassVar[dict[str, str]] = {'queued': 'Empty',
- 'admitting': 'Empty',
- 'running': 'Empty',
- 'stopping': 'Empty',
- 'succeeded': 'Empty',
- 'failed': 'Empty',
- 'cancelled': 'Empty',
- 'recovery_required': 'Empty'}
-
-
-_register(TaskExecutionState)
-
-
 @dataclass(frozen=True)
-class TaskRef(_Record):
+class PostedJobRef(_Record):
     board_id: BoardId
-    task_id: TaskId
-    _fields: ClassVar[dict[str, str]] = {'board_id': 'BoardId', 'task_id': 'TaskId'}
+    job_id: PostedJobId
+    _fields: ClassVar[dict[str, str]] = {'board_id': 'BoardId', 'job_id': 'PostedJobId'}
 
 
-_register(TaskRef)
+_register(PostedJobRef)
 
 
 class AgentControlError(_Union):
@@ -154,7 +154,7 @@ class AgentControlError(_Union):
  'recovery_required': 'JobErrorDetails',
  'unavailable': 'JobErrorDetails',
  'internal': 'JobErrorDetails',
- 'task_authority_changed': 'JobErrorDetails',
+ 'job_authority_changed': 'JobErrorDetails',
  'control_revision_conflict': 'JobErrorDetails'}
 
 
@@ -174,7 +174,7 @@ class AgentControlSnapshot(_Record):
     pause_requested: Boolean
     running: OptionalBoolean
     steps: OptionalU64
-    tasks: OptionalU64
+    jobs: OptionalU64
     ignored: OptionalU64
     memory_bytes: OptionalU64
     _fields: ClassVar[dict[str, str]] = {'agent_id': 'AgentId',
@@ -188,7 +188,7 @@ class AgentControlSnapshot(_Record):
  'pause_requested': 'Boolean',
  'running': 'OptionalBoolean',
  'steps': 'OptionalU64',
- 'tasks': 'OptionalU64',
+ 'jobs': 'OptionalU64',
  'ignored': 'OptionalU64',
  'memory_bytes': 'OptionalU64'}
 
@@ -197,74 +197,103 @@ _register(AgentControlSnapshot)
 
 
 @dataclass(frozen=True)
-class AgentTaskExecution(_Record):
+class AgentJobExecution(_Record):
     agent_id: AgentId
     generation: ResourceGeneration
     project_id: ProjectId
     project_generation: ResourceGeneration
-    task: TaskRef
-    task_generation: ResourceGeneration
-    execution_id: TaskExecutionId
+    job: PostedJobRef
+    job_generation: ResourceGeneration
+    execution_id: AgentJobExecutionId
     execution_generation: ResourceGeneration
-    state: TaskExecutionState
+    state: AgentJobExecutionState
     _fields: ClassVar[dict[str, str]] = {'agent_id': 'AgentId',
  'generation': 'ResourceGeneration',
  'project_id': 'ProjectId',
  'project_generation': 'ResourceGeneration',
- 'task': 'TaskRef',
- 'task_generation': 'ResourceGeneration',
- 'execution_id': 'TaskExecutionId',
+ 'job': 'PostedJobRef',
+ 'job_generation': 'ResourceGeneration',
+ 'execution_id': 'AgentJobExecutionId',
  'execution_generation': 'ResourceGeneration',
- 'state': 'TaskExecutionState'}
+ 'state': 'AgentJobExecutionState'}
 
 
-_register(AgentTaskExecution)
+_register(AgentJobExecution)
 
 
 @dataclass(frozen=True)
-class AgentTaskStartRequest(_Record):
+class AgentJobStartRequest(_Record):
     agent_id: AgentId
     generation: ResourceGeneration
     project_id: ProjectId
     project_generation: ResourceGeneration
     request_id: RequestId
-    task: TaskRef
-    task_generation: ResourceGeneration
+    job: PostedJobRef
+    job_generation: ResourceGeneration
     _fields: ClassVar[dict[str, str]] = {'agent_id': 'AgentId',
  'generation': 'ResourceGeneration',
  'project_id': 'ProjectId',
  'project_generation': 'ResourceGeneration',
  'request_id': 'RequestId',
- 'task': 'TaskRef',
- 'task_generation': 'ResourceGeneration'}
+ 'job': 'PostedJobRef',
+ 'job_generation': 'ResourceGeneration'}
 
 
-_register(AgentTaskStartRequest)
+_register(AgentJobStartRequest)
 
 
 @dataclass(frozen=True)
-class AgentTaskStopRequest(_Record):
+class AgentJobStopRequest(_Record):
     agent_id: AgentId
     generation: ResourceGeneration
     project_id: ProjectId
     project_generation: ResourceGeneration
     request_id: RequestId
-    task: TaskRef
-    task_generation: ResourceGeneration
-    execution_id: TaskExecutionId
+    job: PostedJobRef
+    job_generation: ResourceGeneration
+    execution_id: AgentJobExecutionId
     execution_generation: ResourceGeneration
     _fields: ClassVar[dict[str, str]] = {'agent_id': 'AgentId',
  'generation': 'ResourceGeneration',
  'project_id': 'ProjectId',
  'project_generation': 'ResourceGeneration',
  'request_id': 'RequestId',
- 'task': 'TaskRef',
- 'task_generation': 'ResourceGeneration',
- 'execution_id': 'TaskExecutionId',
+ 'job': 'PostedJobRef',
+ 'job_generation': 'ResourceGeneration',
+ 'execution_id': 'AgentJobExecutionId',
  'execution_generation': 'ResourceGeneration'}
 
 
-_register(AgentTaskStopRequest)
+_register(AgentJobStopRequest)
+
+
+@dataclass(frozen=True)
+class AgentJobStartResult(_Record):
+    execution: AgentJobExecution
+    request_id: RequestId
+    _fields: ClassVar[dict[str, str]] = {'execution': 'AgentJobExecution', 'request_id': 'RequestId'}
+
+
+_register(AgentJobStartResult)
+
+
+@dataclass(frozen=True)
+class AgentJobStopResult(_Record):
+    execution: AgentJobExecution
+    request_id: RequestId
+    requested: Boolean
+    settled: Boolean
+    lease_released: OptionalBoolean
+    warnings: AgentWarnings
+    _fields: ClassVar[dict[str, str]] = {'execution': 'AgentJobExecution',
+ 'request_id': 'RequestId',
+ 'requested': 'Boolean',
+ 'settled': 'Boolean',
+ 'lease_released': 'OptionalBoolean',
+ 'warnings': 'AgentWarnings'}
+
+
+_register(AgentJobStopResult)
 
 
 @dataclass(frozen=True)
@@ -297,33 +326,4 @@ class AgentStopResult(_Record):
 
 
 _register(AgentStopResult)
-
-
-@dataclass(frozen=True)
-class AgentTaskStartResult(_Record):
-    execution: AgentTaskExecution
-    request_id: RequestId
-    _fields: ClassVar[dict[str, str]] = {'execution': 'AgentTaskExecution', 'request_id': 'RequestId'}
-
-
-_register(AgentTaskStartResult)
-
-
-@dataclass(frozen=True)
-class AgentTaskStopResult(_Record):
-    execution: AgentTaskExecution
-    request_id: RequestId
-    requested: Boolean
-    settled: Boolean
-    lease_released: OptionalBoolean
-    warnings: AgentWarnings
-    _fields: ClassVar[dict[str, str]] = {'execution': 'AgentTaskExecution',
- 'request_id': 'RequestId',
- 'requested': 'Boolean',
- 'settled': 'Boolean',
- 'lease_released': 'OptionalBoolean',
- 'warnings': 'AgentWarnings'}
-
-
-_register(AgentTaskStopResult)
 

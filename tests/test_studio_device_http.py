@@ -19,7 +19,7 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member
 from poolhouse.fleet.service_pool import Pool
 from poolhouse.fleet.studio_transport import MemberExecution
-from poolhouse.isolation import member_jobs
+from poolhouse.isolation import member_box
 from poolhouse.studio.catalog import node_spec
 from poolhouse.studio.store import digest
 
@@ -130,10 +130,10 @@ def devices(three_nodes, tmp_path, monkeypatch, request):  # noqa: F811
             pool = Pool(node.state)
             runner = JobRunner(root, slots=2)
             ui = SimpleNamespace(root=root, runner=runner, pool=pool)
-            service = studio_device_routes.service(ui, member_jobs)
+            service = studio_device_routes.service(ui, member_box)
             service.adapters = NativeWork()
             daemon = Daemon(runner, runner.files_root, macauth.derive(name.encode()), name=name, members=pool, ui=ui,
-                            service_identity=lambda identity=identity: identity, member_jobs=member_jobs)
+                            service_identity=lambda identity=identity: identity, member_box=member_box)
             server = LimitedServer(('127.0.0.1', 0), make_handler(daemon), tls=tls.member_context(identity, pool))
             threading.Thread(target=server.serve_forever, daemon=True).start()
             opened.append(Opened(None, service, runner, server, node, identity))

@@ -114,19 +114,19 @@ def test_settings_failure_is_visible_and_only_selected_libraries_install(usabili
 def _assert_workspace_pages(page, primary, expect):
     headings = {'Models': ('models-view', 'Models'), 'Training': ('training-view', 'Fine-tuning'),
                 'Gym': ('gym-view', 'Reinforcement learning'), 'Evaluation': ('benchmarks-view', 'Benchmarks'),
-                'Agent tasks': ('agent-tasks-view', 'Agent tasks'), 'Scheduled': ('schedule-view', 'Scheduled jobs'),
+                'Agent jobs': ('agent-jobs-view', 'Agent jobs'), 'Scheduled': ('schedule-view', 'Jobs with a schedule'),
                 'Projects': ('projects-view', 'Projects'),
                 'Tools': ('tools-view', 'Tools'), 'Graph': ('knowledge-view', 'Graph inspector'),
                 'Activity': ('history-view', 'Activity'), 'Devices': ('pool-view', 'Devices')}
     for group, titles in [('Studio', ['Canvas', 'Training', 'Gym', 'Evaluation', 'Datasets']),
-                          ('Chats and work', ['Model chats', 'Team channels', 'Tasks', 'Agent tasks', 'Scheduled', 'Projects', 'Tools', 'Graph', 'Activity']),
+                          ('Chats and work', ['Model chats', 'Team channels', 'Jobs','Agent jobs', 'Scheduled', 'Projects', 'Tools', 'Graph', 'Activity']),
                           ('Pool', ['Devices', 'Capacity'])]:
         primary.get_by_role('link', name=group, exact=True).click()
         context = page.get_by_role('navigation', name='Workspace pages')
         listed = titles
         if group == 'Chats and work':
             expect(context).to_be_hidden()
-            page.get_by_role('navigation', name='Other pages').get_by_role('link', name='Tasks', exact=True).click()
+            page.get_by_role('navigation', name='Other pages').get_by_role('link', name='Jobs', exact=True).click()
             expect(context).to_be_visible()
             titles = titles[2:]
         assert context.locator('a').all_text_contents() == listed

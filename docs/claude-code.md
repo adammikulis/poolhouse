@@ -54,11 +54,11 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
 - The file's exports of the session's name and id apply only where `POOLHOUSE_SUBAGENT` is unset, so a file that holds two
   different lines cannot hand them back to a helper's shell.
 - A review verdict is refused to a subagent there in two places. The hook reads the command's text
-  (`scripts/hooks/review_verdicts.py`) for `scripts/lead-review`, `land-review`, `task-review`, `poolhouse-agent grade`,
+  (`scripts/hooks/review_verdicts.py`) for `scripts/lead-review`, `land-review`, `job-review`, `poolhouse job grade`,
   `gh pr review --approve` or `--request-changes` and a status or review written with `gh api`, also as handed to a shell,
   `env -S`, `find -exec`, `git` or a pipe into a shell. Poolhouse's own recorders then ask who runs them, whatever form the
-  command took (a script file, a program, the Python library): a board session refuses `land_review` and `task_review`, and
-  `poolhouse-agent grade` refuses, when the text of a shell above the process matches a record the Bash hook kept for a
+  command took (a script file, a program, the Python library): a board session refuses `land_review` and `job_review`, and
+  `poolhouse job grade` refuses, when the text of a shell above the process matches a record the Bash hook kept for a
   subagent whose call that shell may be (`poolhouse.shellcalls`). A session that runs the identical command while a subagent's
   call of it is unfinished is refused too; changing the command's text lifts that.
 - The recorders find those records whatever the command's environment says. The hooks keep them in the account's own temporary
@@ -70,8 +70,8 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   file); a process that takes the harness's shell out from above it (`exec` in place of the shell, or one left running after the
   shell ended) while also hiding the verdict from the text; and a program that reads the session's token and calls the node
   itself. An MCP tool runs as the session whoever calls it, so the tool guard refuses a subagent the one that records a verdict
-  (`workspace_task_review`) in every session. A subagent the board named, in a session whose shells name it, is told to record the
-  verdict itself with `poolhouse-workspace task-review` in a Bash call; any other is told to hand the review to the session.
+  (`workspace_job_review`) in every session. A subagent the board named, in a session whose shells name it, is told to record the
+  verdict itself with `poolhouse-workspace job-review` in a Bash call; any other is told to hand the review to the session.
 - The guards and the line each shell runs load under the Python macOS ships (`/usr/bin/python3`). The hooks that register sessions
   and speak to the board need the package's dependencies, which the `python3` the harness's PATH finds may lack (a newly installed
   Python on Windows has none): `scripts/hooks/hook_python.py` runs such a hook again under the installed runtime's interpreter (the

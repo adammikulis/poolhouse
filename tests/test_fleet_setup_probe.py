@@ -14,8 +14,8 @@ import pytest
 from poolhouse import gate, home
 from poolhouse.client import Client
 from poolhouse.files import write_json
-from poolhouse.fleet import setup_jobs, setup_probe
-from poolhouse.fleet.setup_jobs import PreparationStopped
+from poolhouse.fleet import setup_probe, setup_queue
+from poolhouse.fleet.setup_queue import PreparationStopped
 from poolhouse.platform import private_file
 from poolhouse.serve import broker_wire
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
@@ -84,7 +84,7 @@ def command():
 
 
 def test_actual_native_broker_node_turn_and_sdk_complete_three_inert_requests(tmp_path, native_probe):
-    jobs = setup_jobs.Jobs(tmp_path / 'jobs')
+    jobs = setup_queue.Jobs(tmp_path / 'jobs')
     control = setup_probe.Control(lambda: True)
 
     def operation(progress):
@@ -95,10 +95,10 @@ def test_actual_native_broker_node_turn_and_sdk_complete_three_inert_requests(tm
         result = complete(jobs, row)
         assert result['state'] == 'done', result['error']
         assert result['result']['chat_ready'] is True and result['result']['tools_ready'] is True
-        assert set(result['probes']) == set(setup_jobs.PROBES)
+        assert set(result['probes']) == set(setup_queue.PROBES)
         assert {value['status'] for value in result['probes'].values()} == {'accepted'}
         assert {value['startup_id'] for value in result['probes'].values()} == {native_probe.receipt['id']}
-        assert result['result']['evidence']['parsers'] == dict.fromkeys(setup_jobs.PROBES, 'generic')
+        assert result['result']['evidence']['parsers'] == dict.fromkeys(setup_queue.PROBES, 'generic')
         assert jobs.prepare(command(), operation, current=lambda: True)['id'] == row['id']
         assert native_probe.info.log_path.read_text().splitlines().count('POST') == 3
         assert gate.snapshot().get('gpu', []) == []
@@ -109,7 +109,7 @@ def test_actual_native_broker_node_turn_and_sdk_complete_three_inert_requests(tm
 
 def test_changed_loaded_artifact_is_unverified_without_probe_or_server_stop(tmp_path, native_probe):
     native_probe.model.write_bytes(native_probe.model.read_bytes() + b'changed')
-    jobs = setup_jobs.Jobs(tmp_path / 'jobs')
+    jobs = setup_queue.Jobs(tmp_path / 'jobs')
     control = setup_probe.Control(lambda: True)
     try:
         row = jobs.prepare(command(), lambda progress: setup_probe.observe(native_probe.target, progress, control),
@@ -125,7 +125,7 @@ def test_changed_loaded_artifact_is_unverified_without_probe_or_server_stop(tmp_
 
 
 def test_parallel_bypass_cannot_be_used_as_setup_compute_admission(tmp_path, native_probe):
-    jobs = setup_jobs.Jobs(tmp_path / 'jobs')
+    jobs = setup_queue.Jobs(tmp_path / 'jobs')
     control = setup_probe.Control(lambda: True)
 
     def operation(progress):
@@ -134,7 +134,7 @@ def test_parallel_bypass_cannot_be_used_as_setup_compute_admission(tmp_path, nat
 
     try:
         result = complete(jobs, jobs.prepare(command(), operation, current=lambda: True))
-        assert result['state'] == 'interrupted' and 'probes' not in result
+        assert result['state'] == 'failed' and 'probes' not in result
         assert native_probe.info.log_path.read_text().splitlines().count('POST') == 0
     finally:
         control.set()
@@ -205,7 +205,7 @@ def test_native_fixture_says_it_is_canned_on_every_response(probe_executable):
 
 def test_local_parser_mismatch_cannot_adopt_broker_readiness(tmp_path, native_probe, monkeypatch):
     monkeypatch.setattr(setup_probe, 'startup', SimpleNamespace(parser_identity=lambda: 'f' * 64))
-    jobs = setup_jobs.Jobs(tmp_path / 'jobs')
+    jobs = setup_queue.Jobs(tmp_path / 'jobs')
     control = setup_probe.Control(lambda: True)
     try:
         row = jobs.prepare(command(), lambda progress: setup_probe.observe(native_probe.target, progress, control),
@@ -221,7 +221,7 @@ def test_local_parser_mismatch_cannot_adopt_broker_readiness(tmp_path, native_pr
 @pytest.mark.parametrize('change', ['artifact', 'authority'])
 def test_change_after_chat_stops_future_probe_requests(tmp_path, native_probe, monkeypatch, change):
     active = [True]
-    jobs = setup_jobs.Jobs(tmp_path / 'jobs')
+    jobs = setup_queue.Jobs(tmp_path / 'jobs')
     original = jobs._probe
 
     def checked(row, phase, request_digest, completion, current):
@@ -239,7 +239,7 @@ def test_change_after_chat_stops_future_probe_requests(tmp_path, native_probe, m
         row = jobs.prepare(command(), lambda progress: setup_probe.observe(native_probe.target, progress, control),
                            current=lambda: active[0])
         result = complete(jobs, row)
-        assert result['state'] == 'interrupted' and set(result['probes']) == {'chat'}
+        assert result['state'] == 'failed' and set(result['probes']) == {'chat'}
         assert result['probes']['chat']['status'] == 'accepted'
         assert native_probe.info.log_path.read_text().splitlines().count('POST') == 1
         assert gate.snapshot().get('gpu', []) == []

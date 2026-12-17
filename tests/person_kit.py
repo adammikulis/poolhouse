@@ -18,7 +18,7 @@ from poolhouse.fleet import extension_routes
 from poolhouse.fleet.board_routes import BoardRoutes
 from poolhouse.fleet.routes import Base
 from poolhouse.fleet.session import Sessions
-from poolhouse.workspace import task_routes
+from poolhouse.workspace import job_routes
 
 PROJECT = "a" * 32
 OTHER = "b" * 32
@@ -26,13 +26,13 @@ OTHER = "b" * 32
 
 def install_tasks_extension(monkeypatch) -> None:
     """Register the ``tasks`` UI extension the way the installed package does, for a page that asks for a project's tasks."""
-    entry = SimpleNamespace(name="tasks", load=lambda: task_routes.route)
+    entry = SimpleNamespace(name="jobs", load=lambda: job_routes.route)
     monkeypatch.setattr(extension_routes, "entry_points", lambda **kw: [entry])
 
 
 @pytest.fixture
 def tasks_ui(workspace_node, monkeypatch, tmp_path):
-    """A signed-in daemon serving ``/ui/tasks`` for the node's board, and the node: ``(server, node)``."""
+    """A signed-in daemon serving ``/ui/jobs`` for the node's board, and the node: ``(server, node)``."""
     monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
     install_tasks_extension(monkeypatch)
     server = signed(Serving(tmp_path))
@@ -87,7 +87,7 @@ def project_tasks(workspace_node, monkeypatch, tmp_path):
                          credentialed=lambda cookie: cookie == cookie_value and session.credentialed,
                          host_ok=lambda host: host == "127.0.0.1:8770")
 
-    def call(suffix="tasks", *, project=PROJECT, method="GET", body=None, **options):
+    def call(suffix="jobs", *, project=PROJECT, method="GET", body=None, **options):
         raw = options.get("raw", json.dumps(body).encode() if body is not None else b"")
         headers = {"Host": "127.0.0.1:8770", "Cookie": options.get("cookie", cookie_value),
                    "Origin": options.get("origin", "http://127.0.0.1:8770"), "Content-Type": "application/json",

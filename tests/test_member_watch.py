@@ -29,7 +29,7 @@ from poolhouse import activity, home, sentinel
 from poolhouse.fleet import shard_tree
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member
-from poolhouse.isolation import member_jobs as members_box
+from poolhouse.isolation import member_box as members_box
 from poolhouse.sentinel import Mode, State, review
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,7 +141,7 @@ def test_a_member_s_job_over_the_daemon_is_recorded_with_what_it_asked_to_run(tm
 
     ident = tls.identity(tmp_path / "tls", "box")
     harmless = lambda argv: [sys.executable, "-c", "pass", *argv]  # noqa: E731
-    httpd, runner, token = serve(tmp_path, ident, service_authority, command=harmless, member_jobs=members_box)
+    httpd, runner, token = serve(tmp_path, ident, service_authority, command=harmless, member_box=members_box)
     try:
         job = Member(f"https://127.0.0.1:{httpd.server_port}", token).submit(["~/.netrc"], name="canary")
         assert job["id"]

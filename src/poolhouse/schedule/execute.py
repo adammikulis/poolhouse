@@ -18,17 +18,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_task_record, paths, schedule_record as record
+from poolhouse import agent_job_record, paths, schedule_record as record
 from poolhouse.hub import removal
 from poolhouse.platform import start_process
 from poolhouse.schedule import code, who
 from poolhouse.serve.process import kill_process_tree
 
-__all__ = ["STOP_S", "Run", "agent_task", "bench", "receipt", "remove", "stop_agent_task", "unusable"]
+__all__ = ["STOP_S", "Run", "agent_job", "bench", "receipt", "remove", "stop_agent_job", "unusable"]
 
 LOOK_S = 1.0
 STOP_S = 600.0
-"""The longest a command that no cancel may cut short, starting or stopping an agent task, is given."""
+"""The longest a command that no cancel may cut short, starting or stopping an agent job, is given."""
 STARTED = re.compile(r"^(?:started (\S+) \(pid|(\S+) is already running that task)", re.MULTILINE)
 
 
@@ -44,7 +44,7 @@ class Run:
     """Told the process of the step in flight, 0 when there is none, so a job's next process can find one left running."""
     look_s: float = LOOK_S
     awaiting: Callable[[str], None] = lambda _name: None
-    """Told the agent task the step in flight waits for, "" once it is over, for the same reason."""
+    """Told the agent job the step in flight waits for, "" once it is over, for the same reason."""
 
     def say(self, line: str) -> None:
         with contextlib.suppress(OSError):  # a full disk: the line is lost and the step in flight goes on being watched
@@ -128,7 +128,7 @@ def _own(module: str, *words: str) -> list[str]:
 
 
 def start_words(asked: dict[str, Any], model: str, label: str) -> list[str]:
-    """The words of ``poolhouse-agent`` that start the step's task on ``model``. Nothing wider than ``--edit`` is passed."""
+    """The words of ``poolhouse job`` that start the step's task on ``model``. Nothing wider than ``--edit`` is passed."""
     words = ["start", f"--task={asked['task']}", f"--model={model}", f"--name={label}"]
     words += [f"--project={asked['project']}"] if asked["project"] else []
     words += ["--edit"] if asked["edit"] else []
@@ -136,24 +136,24 @@ def start_words(asked: dict[str, Any], model: str, label: str) -> list[str]:
     return words + (["--no-review"] if asked["no_review"] else [])
 
 
-def stop_agent_task(run: Run, name: str, cwd: Path | None = None) -> None:
-    """End the agent task ``name`` that a step of the job waited for, if it still runs, and stop waiting for it once it is over.
+def stop_agent_job(run: Run, name: str, cwd: Path | None = None) -> None:
+    """End the agent job ``name`` that a step of the job waited for, if it still runs, and stop waiting for it once it is over.
     ``cwd`` is where it was started; the folder the job was added from when not given."""
-    if agent_task_record.state_of(name)[0] in agent_task_record.LIVE:
+    if agent_job_record.state_of(name)[0] in agent_job_record.LIVE:
         added = run.job["by"].get("cwd")
         where = cwd or (Path(added) if added and Path(added).is_dir() else run.folder / "work")
-        run.command(_own("poolhouse.agent_tasks", "stop", name), cwd=where, env=dict(os.environ), within=STOP_S)
-    if agent_task_record.state_of(name)[0] not in agent_task_record.LIVE:
+        run.command(_own("poolhouse.agent_jobs", "stop", name), cwd=where, env=dict(os.environ), within=STOP_S)
+    if agent_job_record.state_of(name)[0] not in agent_job_record.LIVE:
         run.awaiting("")
 
 
-def _one_agent_task(run: Run, asked: dict[str, Any], model: str, label: str) -> tuple[str, str]:
+def _one_agent_job(run: Run, asked: dict[str, Any], model: str, label: str) -> tuple[str, str]:
     where = Path(asked["project"] or run.job["by"].get("cwd") or run.folder / "work")
     if not where.is_dir():
         return "failed", f"the folder {where} is gone"
-    run.say(f"agent task to {model}")
+    run.say(f"agent job to {model}")
     begin = run.log.tell()
-    code_, why = run.command(_own("poolhouse.agent_tasks", *start_words(asked, model, label)), cwd=where, env=dict(os.environ),
+    code_, why = run.command(_own("poolhouse.agent_jobs", *start_words(asked, model, label)), cwd=where, env=dict(os.environ),
                              within=STOP_S)
     if code_ or why:
         return _ended(code_, why)
@@ -161,20 +161,20 @@ def _one_agent_task(run: Run, asked: dict[str, Any], model: str, label: str) -> 
         said.seek(begin)
         found = STARTED.search(said.read().decode("utf-8", "replace"))
     if found is None:
-        return "failed", "the agent task did not say what it started"
+        return "failed", "the agent job did not say what it started"
     name = found[1] or found[2]
     until = None if asked["hours"] is None else time.monotonic() + asked["hours"] * 3600   # no time ends the task unless the job line names one
     try:
         run.awaiting(name)
-        while agent_task_record.state_of(name)[0] in agent_task_record.LIVE:
+        while agent_job_record.state_of(name)[0] in agent_job_record.LIVE:
             why = run.stop() or ("" if until is None or time.monotonic() < until else f"it ran past its {asked['hours']:g} hours")
             if why:
                 return "failed", f"{name}: {why}"
             time.sleep(run.look_s)
     finally:
-        stop_agent_task(run, name, where)
-    seen = agent_task_record.view(name)
-    state, detail = agent_task_record.state_of(name)
+        stop_agent_job(run, name, where)
+    seen = agent_job_record.view(name)
+    state, detail = agent_job_record.state_of(name)
     spent = seen.get("spent") or {}
     said = (f"{name} on {model}: {state}, {seen.get('seconds', 0):.0f}s, {seen.get('turns', 0)} turn(s), "
             f"{spent.get('output_tokens', 0)} tokens written; {seen.get('tests_said') or 'no test run'}")
@@ -182,12 +182,12 @@ def _one_agent_task(run: Run, asked: dict[str, Any], model: str, label: str) -> 
     return ("ok", said) if state == "done" else ("failed", said)
 
 
-def agent_task(run: Run, step: dict[str, Any]) -> tuple[str, str]:
-    """The step's task to an agent task on each of its models, one after the other, so the two never compute at once; what each came
-    to is in the log and in the step's result, to compare. `poolhouse-agent record NAME` has the rest."""
-    asked = step["agent-task"]
-    who.agent_task_gates([step], run.job["by"].get("sessions") or [])
-    outcomes = [_one_agent_task(run, asked, model, f"{asked['name']}-{run.job['id'][-4:]}-{step['n']}-{index}")
+def agent_job(run: Run, step: dict[str, Any]) -> tuple[str, str]:
+    """The step's task to an agent job on each of its models, one after the other, so the two never compute at once; what each came
+    to is in the log and in the step's result, to compare. `poolhouse job record NAME` has the rest."""
+    asked = step["agent-job"]
+    who.agent_job_gates([step], run.job["by"].get("sessions") or [])
+    outcomes = [_one_agent_job(run, asked, model, f"{asked['name']}-{run.job['id'][-4:]}-{step['n']}-{index}")
                 for index, model in enumerate(asked["models"], start=1)]
     why = " | ".join(why for _state, why in outcomes)
     return ("ok" if all(state == "ok" for state, _why in outcomes) else "failed"), why

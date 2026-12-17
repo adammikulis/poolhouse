@@ -3,8 +3,8 @@
 A process that started earlier keeps running the code it started with, for days. After a switch each process of an older runtime
 (`poolhouse.strays`) is dealt with by what it is: the host moves itself (`fleet.updates.follow_runtime` waits until nothing is in
 the way and hands its served models over), so it is not restarted from here; the node's supervisor is replaced by `node_launch.swap`
-and the broker by its own hand-over, both already asked; a test's leftover is stopped; work in progress (an agent's run, a card
-runner mid-card) and a job's or a lease's own process are left to end; every other process is named with how to end it (a store
+and the broker by its own hand-over, both already asked; a test's leftover is stopped; work in progress (an agent's run, a backlog job
+runner mid-job) and a job's or a lease's own process are left to end; every other process is named with how to end it (a store
 writer is never killed). Last, runtimes no process uses are removed.
 """
 

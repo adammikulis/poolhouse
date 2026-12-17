@@ -170,14 +170,14 @@ approve it" (a computer with such a prompt asks for a password or a fingerprint,
 
 `poolhouse-claude`, `poolhouse-codex`, `poolhouse-pi`, the chat coding dialog and native tasks need no wrapper and no setting of yours: each
 launch builds its own confinement (`docs/design-isolated-launcher.md`) and refuses with one sentence where the computer cannot. What follows is for
-`poolhouse-agent` and `poolhouse-chat`, which run as one process that also reads files and starts commands, and for your own sessions.
+`poolhouse job` and `poolhouse-chat`, which run as one process that also reads files and starts commands, and for your own sessions.
 
-### sandbox-runtime for `poolhouse-agent` and `poolhouse-chat`
+### sandbox-runtime for `poolhouse job` and `poolhouse-chat`
 
 Wrap the whole process:
 
 ```
-srt --settings "/Library/Application Support/ClaudeCode/srt-settings.json" -- poolhouse-agent ...
+srt --settings "/Library/Application Support/ClaudeCode/srt-settings.json" -- poolhouse job ...
 ```
 
 `srt-settings.json` carries the same `denyRead`, `allowWrite`, `denyWrite` and host list as the

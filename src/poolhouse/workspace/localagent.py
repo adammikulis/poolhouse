@@ -97,7 +97,7 @@ class Agent:
     size_bytes: int = 0
     role: str = roles.DEFAULT
     profile: str = "chat"
-    harness: str = "poolhouse-agent"
+    harness: str = "poolhouse"
     ctx: int = 0
     effort: str = "off"
     max_effort: str = le.DEFAULT_MAX
@@ -217,7 +217,7 @@ def manages(s: Session, agent: Agent) -> bool:
 def leads(s: Session) -> frozenset[str]:
     """The sessions with no parent that hold a live grant of the task authority for themselves: the person's leads."""
     held = grants.listing(s).grants
-    return frozenset(g.to["name"] for g in held if g.action == "task_authority" and g.status == "live"
+    return frozenset(g.to["name"] for g in held if g.action == "job_authority" and g.status == "live"
                      and g.to.get("kind") == "session" and g.to.get("name"))
 
 
@@ -240,7 +240,7 @@ def _giver(agent: Agent, known: dict[str, Registered], lead: Callable[[], frozen
         elif not who.parent and name in lead():
             reason = f"{name}, a lead the person gave the task authority"
         if reason:
-            return reason if name == sender else f"a delegate of {name}, {reason}"
+            return reason if name == sender else f"an agent job of {name}, {reason}"
         name = who.parent
     return ""
 

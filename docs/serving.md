@@ -90,7 +90,7 @@ A person's `down` (and the app) cuts off a holder that still runs, and a request
 server from under a holder that still runs or a request in progress, and never signals the holder of an `up` it did not take (one
 asked under its own name from its own worktree and branch is its own): it leaves them, names who holds them, and exits 1; a holder
 whose process has ended never counts as one. The app's request waits at most 10 s for each `up` holder to end and `stopping.END_WAIT_S`
-for each server, one after another. `public.down`, which `cards_keep` uses, stays the library's release of one's own lease (the server
+for each server, one after another. `public.down`, which `backlog_keep` uses, stays the library's release of one's own lease (the server
 stops when no other lease uses it), not this one.
 
 **A context nobody names is the largest this machine holds.** `up`, `serve()`, `public.up`, the Fleet app, the local agent, the
@@ -152,7 +152,7 @@ long. A server is stopped or replaced only when nothing is shown to use it: no r
 live holder, no request is on it, and what cannot be read counts as use. `down PORT` run by a
 person stops it; run by an agent, a server others hold is left running. Every stop is written
 to the activity log with who asked and why: `poolhouse-log tail --kind model.stop`.
-`poolhouse-claude`, `poolhouse-agent` and `agent start` take their servers through the
+`poolhouse-claude`, `poolhouse job` and `agent start` take their servers through the
 same broker. The low-level start (`ServerManager`, `LlamaServerBackend.start`) needs a
 `Lease`, and a `Lease` cannot be made outside the broker's grant (`poolhouse.serve.grant`):
 calling it by hand raises `NoGrant`. `tests/test_serve_no_bypass.py`, the hard

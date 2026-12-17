@@ -1,4 +1,4 @@
-"""Board messages about the test jobs the queue doctor ends or admits: one to the job's owner and one `blocked` announcement, once per job."""
+"""Board messages about the jobs of kind test the queue doctor ends or admits: one to the job's owner and one `blocked` announcement, once per job."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import contextlib
 import os
 from collections.abc import Callable
 
-import testjobs
+import testkind
 
 from poolhouse.workspace import testboard
 
@@ -15,7 +15,7 @@ LINE_LIMIT = 200
 NOTE_ONLY = ("quiet", "old", "estimate")
 
 
-def claim(jobs: testjobs.Jobs, job: str, kind: str) -> bool:
+def claim(jobs: testkind.Jobs, job: str, kind: str) -> bool:
     """Take the job's notice of ``kind``; False when it was taken already."""
     try:
         os.close(os.open(jobs.path(job) / f"notice-{kind}", os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -24,12 +24,12 @@ def claim(jobs: testjobs.Jobs, job: str, kind: str) -> bool:
     return True
 
 
-def post(jobs: testjobs.Jobs, job: str, kind: str, what: str, say: Callable[[str], None] = print) -> bool:
+def post(jobs: testkind.Jobs, job: str, kind: str, what: str, say: Callable[[str], None] = print) -> bool:
     """Tell the owner of ``job`` and, unless ``kind`` is in `NOTE_ONLY`, the announcements what happened (``what``, naming the cause), each once per job and kind; False when one was not delivered.
 
     A process with no board identity sends nothing and leaves the notice for a later pass, saying so.
     """
-    spec = jobs.read(job, "spec.json")
+    spec = jobs.spec(job)
     owner = spec.get("owner", {}).get("id", "") if isinstance(spec, dict) else ""
     if not owner or spec.get("owner", {}).get("source") != "workspace-session":
         return False
@@ -37,7 +37,7 @@ def post(jobs: testjobs.Jobs, job: str, kind: str, what: str, say: Callable[[str
     if session is None:
         say(f"queue doctor: no board identity here, so the {kind} notice for job {job} is not sent")
         return False
-    line = f"test job {job} (owner {owner}) {what}"
+    line = f"job of kind test {job} (owner {owner}) {what}"
     delivered = True
     for part, to, type_, body in (("note", owner, "note", line), ("announce", ANNOUNCEMENTS, "blocked", line[:LINE_LIMIT])):
         if (part == "announce" and kind in NOTE_ONLY) or (part == "note" and to == session.name) or not claim(jobs, job, f"{kind}-{part}"):

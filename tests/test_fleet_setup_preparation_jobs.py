@@ -6,7 +6,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from poolhouse.fleet import setup_jobs
+from poolhouse.fleet import setup_queue
 
 
 def request(key='a' * 32):
@@ -23,19 +23,19 @@ def finished(jobs, ident):
     until = time.monotonic() + 5
     while time.monotonic() < until:
         row = jobs.get(ident)
-        if row['state'] not in setup_jobs.ACTIVE:
+        if row['state'] not in setup_queue.ACTIVE:
             return row
         time.sleep(.01)
     raise AssertionError(jobs.get(ident))
 
 
 def test_fixed_probe_intents_are_durable_once_and_receipts_are_immutable(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
 
     def operation(progress):
         progress.serving(serving_receipt())
         progress.stage('probe')
-        for phase in setup_jobs.PROBES:
+        for phase in setup_queue.PROBES:
             first = progress.probe(phase, 'b' * 64)
             assert first['fresh'] is True and first['status'] == 'intent'
             stored = jobs.get(progress.row['id'])['probes'][phase]
@@ -53,12 +53,12 @@ def test_fixed_probe_intents_are_durable_once_and_receipts_are_immutable(tmp_pat
     row = jobs.prepare(request(), operation, current=lambda: True)
     result = finished(jobs, row['id'])
     assert result['state'] == 'done'
-    assert set(result['probes']) == set(setup_jobs.PROBES)
+    assert set(result['probes']) == set(setup_queue.PROBES)
     assert len({receipt['id'] for receipt in result['probes'].values()}) == 3
 
 
 def test_uncertain_probe_intent_never_replays_after_reopen(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     effects = []
 
     def operation(progress):
@@ -70,14 +70,14 @@ def test_uncertain_probe_intent_never_replays_after_reopen(tmp_path):
 
     row = jobs.prepare(request(), operation, current=lambda: True)
     result = finished(jobs, row['id'])
-    assert result['state'] == 'interrupted' and result['probes']['chat']['status'] == 'intent'
-    reopened = setup_jobs.Jobs(tmp_path)
+    assert result['state'] == 'failed' and result['probes']['chat']['status'] == 'intent'
+    reopened = setup_queue.Jobs(tmp_path)
     assert reopened.prepare(request(), operation, current=lambda: True)['id'] == row['id']
     assert effects == ['request with lost response']
 
 
 def test_probe_phase_and_receipt_require_fixed_successful_predecessor(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
 
     def operation(progress):
         progress.serving(serving_receipt())
@@ -105,7 +105,7 @@ def test_probe_phase_and_receipt_require_fixed_successful_predecessor(tmp_path):
 
 
 def test_probe_current_revocation_after_save_rolls_back_before_fresh_claim(tmp_path, monkeypatch):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     active, effects = [True], []
 
     def operation(progress):
@@ -113,8 +113,8 @@ def test_probe_current_revocation_after_save_rolls_back_before_fresh_claim(tmp_p
         progress.stage('probe')
         save = jobs._save
 
-        def revoke(graph, row):
-            save(graph, row)
+        def revoke(row):
+            save(row)
             if row.get('probes'):
                 active[0] = False
 
@@ -125,12 +125,12 @@ def test_probe_current_revocation_after_save_rolls_back_before_fresh_claim(tmp_p
 
     row = jobs.prepare(request(), operation, current=lambda: active[0])
     result = finished(jobs, row['id'])
-    assert result['state'] == 'interrupted' and 'probes' not in result
+    assert result['state'] == 'failed' and 'probes' not in result
     assert effects == []
 
 
 def test_cancelled_preparation_cannot_claim_a_probe(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     entered, release = threading.Event(), threading.Event()
     effects = []
 
@@ -149,14 +149,14 @@ def test_cancelled_preparation_cannot_claim_a_probe(tmp_path):
         jobs.cancel_preparation(row['id'], binding=request()['binding'], current=lambda: True)
         release.set()
         result = finished(jobs, row['id'])
-        assert result['state'] == 'cancelled' and 'probes' not in result
+        assert result['state'] == 'stopped' and 'probes' not in result
         assert effects == []
     finally:
         release.set()
 
 
 def test_serving_receipt_is_exact_immutable_and_required_before_probe(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
 
     def operation(progress):
         progress.stage('probe')
@@ -182,14 +182,14 @@ def test_serving_receipt_is_exact_immutable_and_required_before_probe(tmp_path):
 
 
 def test_serving_receipt_current_revocation_after_save_rolls_back(tmp_path, monkeypatch):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     active, effects = [True], []
 
     def operation(progress):
         save = jobs._save
 
-        def revoke(graph, row):
-            save(graph, row)
+        def revoke(row):
+            save(row)
             if row.get('serving_receipt'):
                 active[0] = False
 
@@ -200,12 +200,12 @@ def test_serving_receipt_current_revocation_after_save_rolls_back(tmp_path, monk
 
     row = jobs.prepare(request(), operation, current=lambda: active[0])
     result = finished(jobs, row['id'])
-    assert result['state'] == 'interrupted' and 'serving_receipt' not in result
+    assert result['state'] == 'failed' and 'serving_receipt' not in result
     assert effects == []
 
 
 def test_probe_cannot_reuse_a_different_or_missing_startup_binding(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
 
     def operation(progress):
         progress.serving(serving_receipt())
@@ -227,7 +227,7 @@ def test_probe_cannot_reuse_a_different_or_missing_startup_binding(tmp_path):
 
 
 def test_concurrent_repeat_and_terminal_reopen_attach_one_operation(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     enter, release = threading.Event(), threading.Event()
     calls = []
 
@@ -256,7 +256,7 @@ def test_concurrent_repeat_and_terminal_reopen_attach_one_operation(tmp_path):
 
 
 def test_changed_command_conflicts_and_inputs_are_copied(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     body = request()
     first = jobs.prepare(body, lambda progress: {}, current=lambda: True)
     body['selection']['download'] = True
@@ -266,7 +266,7 @@ def test_changed_command_conflicts_and_inputs_are_copied(tmp_path):
 
 
 def test_cancel_running_preserves_intent_and_stops_next_effect(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     entered, release = threading.Event(), threading.Event()
     effects = []
 
@@ -288,7 +288,7 @@ def test_cancel_running_preserves_intent_and_stops_next_effect(tmp_path):
             assert receipt['state'] == 'installing'
         release.set()
         final = finished(jobs, row['id'])
-        assert final['state'] == 'cancelled'
+        assert final['state'] == 'stopped'
         assert final['stage'] == 'serve'
         assert effects == ['current indivisible effect']
         assert jobs.prepare(request(), operation, current=lambda: True)['id'] == row['id']
@@ -297,7 +297,7 @@ def test_cancel_running_preserves_intent_and_stops_next_effect(tmp_path):
 
 
 def test_current_revocation_interrupts_without_raw_error_or_repeat(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     current = [True]
 
     def operation(progress):
@@ -308,29 +308,28 @@ def test_current_revocation_interrupts_without_raw_error_or_repeat(tmp_path):
 
     row = jobs.prepare(request(), operation, current=lambda: current[0])
     final = finished(jobs, row['id'])
-    assert final['state'] == 'interrupted'
+    assert final['state'] == 'failed'
     assert final['progress'] == {'done': 2, 'total': 8}
     current[0] = True
     assert jobs.prepare(request(), lambda p: pytest.fail('must not repeat'), current=lambda: True)['id'] == row['id']
 
 
 def test_unknown_effect_after_intent_and_restart_never_replays(tmp_path, monkeypatch):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     row = jobs.prepare(request(), lambda progress: {}, current=lambda: True)
     finished(jobs, row['id'])
-    with jobs._store() as graph:
-        saved = row.copy()
-        saved.update(state='installing', stage='probe', pid=987654, born=0)
-        jobs._save(graph, saved)
-    monkeypatch.setattr(setup_jobs, 'pid_exists', lambda pid: False)
-    reopened = setup_jobs.Jobs(tmp_path)
-    assert reopened.get(row['id'])['state'] == 'interrupted'
+    saved = row.copy()
+    saved.update(state='installing', stage='probe', pid=987654, born=0)
+    jobs._save(saved)
+    monkeypatch.setattr(setup_queue, 'pid_exists', lambda pid: False)
+    reopened = setup_queue.Jobs(tmp_path)
+    assert reopened.get(row['id'])['state'] == 'failed'
     assert reopened.prepare(request(), lambda p: pytest.fail('must not repeat'), current=lambda: True)['id'] == row['id']
     assert reopened._pending == []
 
 
 def test_cancel_authorization_rolls_back_and_binding_is_not_adopted(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     entered, release = threading.Event(), threading.Event()
 
     def operation(progress):
@@ -355,7 +354,7 @@ def test_cancel_authorization_rolls_back_and_binding_is_not_adopted(tmp_path):
 @pytest.mark.parametrize('field,value', [('idempotency_key', True), ('idempotency_key', 'unknown'),
                                         ('binding', {}), ('selection', None)])
 def test_invalid_command_never_queues(tmp_path, field, value):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     body = request()
     body[field] = value
     with pytest.raises(ValueError):
@@ -365,7 +364,7 @@ def test_invalid_command_never_queues(tmp_path, field, value):
 
 @pytest.mark.parametrize('value', [False, 1, None])
 def test_current_requires_exact_true(tmp_path, value):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     with pytest.raises(PermissionError):
         jobs.prepare(request(), lambda progress: {}, current=lambda: value)
     assert jobs.all() == []
@@ -373,7 +372,7 @@ def test_current_requires_exact_true(tmp_path, value):
 
 @pytest.mark.parametrize('change', ['cancel', 'revoke'])
 def test_completion_reloads_cancel_and_current_before_publishing_ready(tmp_path, monkeypatch, change):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     allowed = [True]
     original = jobs._finish_preparation
 
@@ -387,12 +386,12 @@ def test_completion_reloads_cancel_and_current_before_publishing_ready(tmp_path,
     monkeypatch.setattr(jobs, '_finish_preparation', finish)
     row = jobs.prepare(request(), lambda progress: {'chat_ready': True}, current=lambda: allowed[0])
     final = finished(jobs, row['id'])
-    assert final['state'] == ('cancelled' if change == 'cancel' else 'interrupted')
+    assert final['state'] == ('stopped' if change == 'cancel' else 'failed')
     assert final['result'] == {}
 
 
 def test_completion_revocation_after_save_rolls_back_ready(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     entered, release = threading.Event(), threading.Event()
     allowed = [True]
 
@@ -405,53 +404,46 @@ def test_completion_revocation_after_save_rolls_back_ready(tmp_path):
     assert entered.wait(5)
     original = jobs._save
 
-    def save(graph, value):
-        original(graph, value)
+    def save(value):
+        original(value)
         if value.get('state') == 'done':
             allowed[0] = False
 
     jobs._save = save
     release.set()
     final = finished(jobs, row['id'])
-    assert final['state'] == 'interrupted'
+    assert final['state'] == 'failed'
     assert final['result'] == {}
 
 
 def test_failed_enqueue_transaction_never_schedules_or_executes(tmp_path, monkeypatch):
-    jobs = setup_jobs.Jobs(tmp_path)
-    original_store = jobs._store
+    jobs = setup_queue.Jobs(tmp_path)
+    original = jobs._transaction
     called = threading.Event()
+    depth = [0]
 
-    def store():
-        graph = original_store()
-        transaction = graph.transaction
-        depth = [0]
+    @contextmanager
+    def failure():
+        outer = depth[0] == 0
+        depth[0] += 1
+        try:
+            with original():
+                yield
+                if outer:
+                    raise RuntimeError('commit refused')
+        finally:
+            depth[0] -= 1
 
-        @contextmanager
-        def failure():
-            outer = depth[0] == 0
-            depth[0] += 1
-            try:
-                with transaction():
-                    yield
-                    if outer:
-                        raise RuntimeError('commit refused')
-            finally:
-                depth[0] -= 1
-
-        graph.transaction = failure
-        return graph
-
-    monkeypatch.setattr(jobs, '_store', store)
+    monkeypatch.setattr(jobs, '_transaction', failure)
     with pytest.raises(RuntimeError, match='commit refused'):
         jobs.prepare(request(), lambda progress: called.set(), current=lambda: True)
-    monkeypatch.setattr(jobs, '_store', original_store)
+    monkeypatch.setattr(jobs, '_transaction', original)
     assert jobs._pending == [] and jobs._worker is None
     assert jobs.all() == [] and not called.is_set()
 
 
 def test_owned_worker_start_failure_retains_interrupted_command_without_pending(tmp_path, monkeypatch):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
 
     def failure(thread):
         raise RuntimeError('thread start refused')
@@ -461,31 +453,31 @@ def test_owned_worker_start_failure_retains_interrupted_command_without_pending(
         jobs.prepare(request(), lambda progress: pytest.fail('must not execute'), current=lambda: True)
     assert jobs._pending == [] and jobs._worker is None
     row = jobs.all()[0]
-    assert row['state'] == 'interrupted'
+    assert row['state'] == 'failed'
     assert jobs.prepare(request(), lambda progress: pytest.fail('must not repeat'), current=lambda: True)['id'] == row['id']
 
 
 def test_local_chunk_check_uses_no_store_and_expires_with_actual_operation(tmp_path, monkeypatch):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     reporters = []
 
     def operation(progress):
         reporters.append(progress)
         with jobs._mutex, monkeypatch.context() as patch:
-            patch.setattr(jobs, '_store', lambda: pytest.fail('chunk check opened database'))
+            patch.setattr(jobs, '_locked', lambda: pytest.fail('chunk check opened the setup store'))
             for _ in range(1000):
                 assert progress.local_check() is True
         return {}
 
     row = jobs.prepare(request(), operation, current=lambda: True)
     assert finished(jobs, row['id'])['state'] == 'done'
-    with pytest.raises(setup_jobs.PreparationStopped):
+    with pytest.raises(setup_queue.PreparationStopped):
         reporters[0].local_check()
     assert jobs._running_preparations == {}
 
 
 def test_committed_cancel_stops_next_local_chunk_and_poll(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     entered, release = threading.Event(), threading.Event()
     reporters = []
 
@@ -500,16 +492,16 @@ def test_committed_cancel_stops_next_local_chunk_and_poll(tmp_path):
     assert entered.wait(5)
     try:
         jobs.cancel_preparation(row['id'], binding=request()['binding'], current=lambda: True)
-        with pytest.raises(setup_jobs.PreparationStopped):
+        with pytest.raises(setup_queue.PreparationStopped):
             reporters[0].local_check()
     finally:
         release.set()
-    assert finished(jobs, row['id'])['state'] == 'cancelled'
+    assert finished(jobs, row['id'])['state'] == 'stopped'
     assert jobs._running_preparations == {}
 
 
 def test_cancel_transaction_rollback_does_not_signal_active_operation(tmp_path, monkeypatch):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     entered, release = threading.Event(), threading.Event()
     reporters = []
 
@@ -524,8 +516,8 @@ def test_cancel_transaction_rollback_does_not_signal_active_operation(tmp_path, 
     assert entered.wait(5)
     save = jobs._save
 
-    def failure(graph, value):
-        save(graph, value)
+    def failure(value):
+        save(value)
         if value['cancel_requested']:
             raise RuntimeError('cancel commit refused')
 
@@ -542,7 +534,7 @@ def test_cancel_transaction_rollback_does_not_signal_active_operation(tmp_path, 
 
 
 def test_local_current_revoke_and_exception_remove_execution_registration(tmp_path):
-    jobs = setup_jobs.Jobs(tmp_path)
+    jobs = setup_queue.Jobs(tmp_path)
     allowed, reporters = [True], []
 
     def operation(progress):
@@ -552,7 +544,7 @@ def test_local_current_revoke_and_exception_remove_execution_registration(tmp_pa
         pytest.fail('revoked current crossed chunk')
 
     row = jobs.prepare(request(), operation, current=lambda: allowed[0])
-    assert finished(jobs, row['id'])['state'] == 'interrupted'
+    assert finished(jobs, row['id'])['state'] == 'failed'
     assert jobs._running_preparations == {}
-    with pytest.raises(setup_jobs.PreparationStopped):
+    with pytest.raises(setup_queue.PreparationStopped):
         reporters[0].local_check()

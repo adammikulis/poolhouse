@@ -284,31 +284,29 @@ def test_the_queue_runs_each_step_as_its_own_bench_so_each_takes_the_lock_itself
     assert "stdout" not in started["kw"]                     # the queue's log, unredirected
 
 
-def test_the_whole_queue_detaches_the_way_a_run_does(tmp_path, monkeypatch, capsys):
-    """One log for the evening, owned by no terminal, named after the queue file."""
-    import subprocess
+def test_the_whole_queue_detaches_the_way_a_run_does(tmp_path, capsys):
+    """One log for the evening, owned by no terminal, named after the queue file. A real queue of one real step."""
     import sys
 
-    monkeypatch.setattr(bench.platform, "system", lambda: "Darwin")
-    where = a_queue(tmp_path, "sweep --serve raincoat-2b.gguf --sample 10\n")
-    started = {}
-    monkeypatch.setattr(subprocess, "Popen",
-                        lambda command, **kw: started.update(command=command, kw=kw)
-                        or type("C", (), {"pid": 4343})())
+    from poolhouse import jobs
+
+    where = a_queue(tmp_path, "run tried --no-prefetch --smoke\n")
     argv = ["queue", str(where), "--detach", "--ceiling", "90"]
     assert bench.main(argv) == 0
 
-    assert started["command"][:5] == [sys.executable, "-B", "-u", "-m", "poolhouse.bench"]
-    assert started["command"][5:] == ["queue", str(where), "--ceiling", "90"]
-    assert started["kw"]["start_new_session"] is True
-    log = pathlib.Path(started["kw"]["stdout"].name)
+    (job,) = jobs.of_kind("bench")
+    assert list(job.argv)[:5] == [sys.executable, "-B", "-u", "-m", "poolhouse.bench"]
+    assert list(job.argv)[5:] == ["queue", str(where), "--ceiling", "90"]
+    run = jobs.latest(job)
+    assert run is not None and run.process_group == run.pid
+    log = pathlib.Path(run.log)
     assert log.parent == bench.home_dir() / "logs" and "evening.queue" in log.name
-
-    held = json.loads((bench.home_dir() / "measuring.json").read_text())
-    assert held["pid"] == 4343 and held["argv"] == ["queue", str(where), "--ceiling", "90"]
-
     said = capsys.readouterr().out
     assert "python -m poolhouse.bench status" in said and "python -m poolhouse.bench stop" in said
+
+    assert jobs.wait_kind("bench", every=0.05) == 0
+    assert jobs.standing(job) == "done", log.read_text()
+    assert "-- done" in log.read_text() or "tried" in log.read_text()
 
 
 def test_the_queue_is_dispatched_by_the_command_and_returns_what_the_steps_did(

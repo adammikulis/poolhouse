@@ -68,7 +68,7 @@ pub fn session_from(node: &mut Node, token: &str, peer: &Peer) -> Result<Holder>
     held
 }
 
-/// The live main session behind ``token``: what lets a device in or takes this one out of its pool is asked of a main session, and a subagent or task
+/// The live main session behind ``token``: what lets a device in or takes this one out of its pool is asked of a main session, and a subagent or job
 /// worker that registered with its parent's token is told to ask the session that started it. "Main" is a claim (a registration with no parent token, which any
 /// process of the account can make: `presence::main_session`), so this keeps a helper that registered honestly from doing what a main session does and
 /// does not stop one that registers fresh; what only a person does is `person_only`.
@@ -81,7 +81,7 @@ pub fn main_session(node: &mut Node, token: &str, peer: Option<&Peer>) -> Result
         return Err(Error::Denied("a live session is needed".into()));
     }
     if !crate::presence::main_session(node, &holder) {
-        return Err(Error::say("denied", "Only a main session does this without the person; a subagent or task worker asks the session that started it.", "none", "stop"));
+        return Err(Error::say("denied", "Only a main session does this without the person; a subagent or job worker asks the session that started it.", "none", "stop"));
     }
     Ok(holder)
 }

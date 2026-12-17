@@ -54,7 +54,7 @@ class DeviceExecutions:
 
     def __init__(self, ui, admitted, origin_authorized, *, own=lambda source: False, boxes=None) -> None:
         """``own`` says a source is this device; a node from any other source starts only in the box ``boxes`` makes
-        (`isolation.member_jobs`), and not at all without one."""
+        (`isolation.member_box`), and not at all without one."""
         self.ui, self.admitted, self.origin_authorized = ui, admitted, origin_authorized
         self.own, self.boxes = own, boxes
         self.store = StudioStore(Path(ui.root) / "studio-executions.ladybug")
@@ -194,7 +194,7 @@ class DeviceExecutions:
             if job is None:
                 row.update(state="interrupted", error="The execution outcome is unknown; it was not repeated.")
             else:
-                row["state"] = {"stopped": "cancelled"}.get(job.state, job.state)
+                row["state"] = "interrupted" if job.broke else {"stopped": "cancelled"}.get(job.state, job.state)
             self.store.put("execution", row)
             return self._public(row)
 

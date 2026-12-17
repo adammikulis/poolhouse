@@ -98,3 +98,17 @@ def test_a_name_no_file_system_can_hold_is_an_error_and_starts_nothing(recorded,
     for tool, arguments in (("models_fetch", {"reference": text}), ("serve_up", {"model": text})):
         assert mcp.call(tool, arguments)["isError"], (tool, text[:10])
     assert recorded.calls == []
+
+
+def test_a_hostile_check_argument_is_one_argv_item_and_never_reaches_a_shell(tmp_path):
+    import sys
+
+    planted = tmp_path / "planted"
+    hostile = f"x; touch {planted}; $(touch {planted}) `touch {planted}`"
+    script = "import sys; sys.exit(0 if sys.argv[1].startswith('x;') else 9)"
+    job = jobs.save(jobs.Job(kind="command", home=tmp_path, check=jobs.Check(command=(sys.executable, "-c", script, hostile))))
+    assert jobs.finish(jobs.begin(job), "done").outcome == "done", "the whole text arrived as one argument"
+    assert not planted.exists(), "no shell ever read it"
+    missing = jobs.save(jobs.Job(kind="command", home=tmp_path, check=jobs.Check(command=(str(tmp_path / "no-such-program"),))))
+    run = jobs.finish(jobs.begin(missing), "done")
+    assert run.outcome == "failed" and "could not start" in run.reason

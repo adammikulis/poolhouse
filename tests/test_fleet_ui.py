@@ -416,12 +416,12 @@ class TestSignIn:
         with playwright.sync_playwright() as driver:
             browser = driver.chromium.launch(headless=True)
             page = browser.new_page()
-            page.goto(f'http://127.0.0.1:{joined.port}/ui/?launch_ticket={body["ticket"]}#tasks')
+            page.goto(f'http://127.0.0.1:{joined.port}/ui/?launch_ticket={body["ticket"]}#jobs')
             page.wait_for_function("() => !location.search.includes('launch_ticket')")
             page.wait_for_function("() => document.cookie !== undefined && window.fleetModel !== undefined")
             status = page.evaluate("async () => (await fetch('/ui/session',{headers:{'X-Poolhouse-UI':'1'}})).json()")
             assert status['signed_in']
-            assert page.url.endswith('#tasks')
+            assert page.url.endswith('#jobs')
             browser.close()
 
     def test_signing_out_ends_the_session(self, joined):

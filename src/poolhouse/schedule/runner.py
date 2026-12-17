@@ -2,7 +2,7 @@
 when it is free, runs the steps one at a time, records what came of each and tells whoever scheduled it.
 
 One process holds a job at a time (`record.RUNNER_LOCK`). It belongs to no terminal, app or daemon, so quitting or updating
-any of them leaves it running; one that only waits moves to a newly selected runtime that has scheduled jobs by starting its
+any of them leaves it running; one that only waits moves to a newly selected runtime that has jobs with a schedule by starting its
 successor, and keeps the job when the successor does not take it. A time that passes without a start is recorded as
 ``missed`` with why, never dropped. A job whose process ended while it ran is failed, and nothing of it is run a second time.
 Of a job that repeats, only the run ends so (`Runner._ran`).
@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from poolhouse import agent_task_record, caller, runtime, schedule_record as record
+from poolhouse import agent_job_record, caller, runtime, schedule_record as record
 from poolhouse.lock import Busy, only_one, pid_alive
 from poolhouse.log import say, warn
 from poolhouse.schedule import checks, execute, notice, spawn, steps, who
@@ -41,18 +41,18 @@ HANDOVER_BEFORE_S = 300.0
 """A job due sooner than this keeps its process: none is started anew just before the time."""
 SETTLE_S = 7 * 86400.0
 """How long the process of an ended job stays to write what the disk refused."""
-RUNS = 20
+RUNS = record.RUNS
 """How many past runs of a job that repeats are kept."""
 LOG_MOST = 8 * 1024 * 1024
 """Past this size the log of a job that repeats keeps only its newer half."""
-STEPS = {"bench": execute.bench, "agent-task": execute.agent_task, "check": checks.step, "remove-model": execute.remove}
+STEPS = {"bench": execute.bench, "agent-job": execute.agent_job, "check": checks.step, "remove-model": execute.remove}
 Change = Callable[[dict[str, Any]], object]
 
 
 @dataclass(frozen=True)
 class World:
     """What a job's process reads and does around it: the time, waiting, telling, which runtime is selected and whether it has
-    scheduled jobs, and how often a step in flight is looked at."""
+    jobs with a schedule, and how often a step in flight is looked at."""
 
     clock: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
@@ -95,7 +95,7 @@ class Runner:
         """The job's record with every change the disk has not taken yet."""
         found = record.load(self.job)
         if found is None:
-            raise record.Refused(f"no scheduled job {self.job}")
+            raise record.Refused(f"no job with a schedule {self.job}")
         for change in self._owed:
             change(found)
         return found
@@ -296,7 +296,7 @@ class Runner:
                 began = self.world.clock()
                 state, why = self._one(run, step)
                 more: dict[str, Any] = {}
-                if state == "ok" and step["kind"] == "agent-task":
+                if state == "ok" and step["kind"] == "agent-job":
                     proven = True
                 elif state == "ok" and step.get("measures"):
                     lack = execute.unusable(run, step)
@@ -325,7 +325,7 @@ class Runner:
             if why := self._device_again():
                 return "failed", why
         else:
-            self.device.give_back()   # an agent task leases its own model, and a removal needs no device
+            self.device.give_back()   # an agent job leases its own model, and a removal needs no device
         if step.get("kind") not in STEPS:   # a record edited or from another Poolhouse: fail the step, never the process
             return "failed", f"this Poolhouse does not run a step of kind {step.get('kind')!r}"
         try:
@@ -340,13 +340,13 @@ class Runner:
         while True:
             alive = bool(child.get("pid") and child.get("started")
                          and pid_alive(child["pid"], child["started"], tolerance=1.0))
-            if not alive and not (name and agent_task_record.state_of(name)[0] in agent_task_record.LIVE):
+            if not alive and not (name and agent_job_record.state_of(name)[0] in agent_job_record.LIVE):
                 break
             if self._stop():
                 if alive:
                     kill_process_tree(child["pid"], grace_s=60.0)
                 if name:
-                    execute.stop_agent_task(self._step_run(job), name)
+                    execute.stop_agent_job(self._step_run(job), name)
                 break
             self._checked("a step an earlier process of this job started is still running")
             self.world.sleep(POLL_S)
@@ -415,7 +415,7 @@ class Runner:
             self.world.sleep(POLL_S)
             self.keep()
         if self._owed:
-            warn(f"the end of scheduled job {self.job} was never written to its record")
+            warn(f"the end of job with a schedule {self.job} was never written to its record")
 
     def _notice(self, job: dict[str, Any]) -> None:
         if (job.get("notice") or {}).get("sent"):
@@ -457,7 +457,7 @@ def hold(job: str) -> int:
     signal.signal(signal.SIGTERM, _stopped)
     while True:
         try:
-            with only_one(record.folder(job) / record.RUNNER_LOCK, wait=False, note="scheduled job", announce=say):
+            with only_one(record.folder(job) / record.RUNNER_LOCK, wait=False, note="job with a schedule", announce=say):
                 _take_up(job)
                 outcome = Runner(job).run()
         except Busy:

@@ -1,5 +1,5 @@
 //! Every action the node used to allow to any session is refused to a session no grant names, and works once one does:
-//! the pool actions on a device, trust, and the task authority.
+//! the pool actions on a device, trust, and the job authority.
 
 mod kit;
 

@@ -13,7 +13,7 @@ import sys
 import pytest
 from close_work_kit import DEV, ENV, REPO, Project, commit, end, git, gone, orphan, stand_ins
 
-from poolhouse import agent_task_tree, tidy, trees
+from poolhouse import agent_job_tree, tidy, trees
 from poolhouse.workspace import codex_hooks
 
 HOOKS = REPO / "scripts" / "hooks"
@@ -185,11 +185,11 @@ def test_a_codex_stop_starts_the_tidy(project, started):
     assert codex_hooks.completion(event) == {} and started == [str(project.root)]
 
 
-def test_the_end_of_a_local_agent_task_starts_the_tidy(project, started):
-    folder, branch = agent_task_tree.made(str(project.root), "agent-aaaaaa")
+def test_the_end_of_a_local_agent_job_starts_the_tidy(project, started):
+    folder, branch = agent_job_tree.made(str(project.root), "agent-aaaaaa")
     record = type("Record", (), {"name": "agent-aaaaaa", "workdir": folder, "source": str(project.root), "branch": branch,
                                  "commit": git(project.root, "rev-parse", "HEAD"), "task": "t", "lead": "lead"})()
-    agent_task_tree.settled(record, "failed")
+    agent_job_tree.settled(record, "failed")
     assert started == [str(project.root)]
 
 

@@ -204,7 +204,7 @@ def test_cancel_ends_the_run_and_gives_its_slots_back(pool):
     runner, child = (int(p) for p in pids.read_text().split())
     assert not gone(runner) and not gone(child)
     shards.cancel(fp, shard)
-    with pytest.raises(ShardError, match="cancelled"):
+    with pytest.raises(ShardError, match="stopped"):
         shards.wait(fp, shard, timeout_s=60, poll_s=0.2)
     until("the fixture runner and its child to be gone", 30, lambda: gone(runner) and gone(child))
     until("the slots to be given back", 30, lambda: shards.capability(fp)["free"] == 2)
@@ -220,13 +220,13 @@ def test_at_most_two_run_at_once_and_a_third_is_told_to_wait(pool):
     for shard in held:
         shards.cancel(fp, shard)
     for shard in held:
-        with pytest.raises(ShardError, match="cancelled"):
+        with pytest.raises(ShardError, match="stopped"):
             shards.wait(fp, shard, timeout_s=60, poll_s=0.2)
     # Two cancels leave the device able to take tests again: a third starts at once.
     until("the device has its capacity again", 30, lambda: shards.capability(fp)["free"] == 2)
     again = shards.send(fp, tree, "all", ["tests/test_hang.py"], 600)
     shards.cancel(fp, again)
-    with pytest.raises(ShardError, match="cancelled"):
+    with pytest.raises(ShardError, match="stopped"):
         shards.wait(fp, again, timeout_s=60, poll_s=0.2)
 
 

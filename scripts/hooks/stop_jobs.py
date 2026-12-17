@@ -1,4 +1,4 @@
-"""Ends the test jobs a stopped subagent left running or queued."""
+"""Ends the jobs of kind test a stopped subagent left running or queued."""
 
 from __future__ import annotations
 
@@ -26,19 +26,17 @@ def mine(spec: object, name: str, worktree: Path | None) -> bool:
 
 
 def jobs_of(root: Path):
-    """The job table of the project that ``root`` belongs to, or None when it has no table yet."""
-    import testjobs
+    """The jobs of kind test of the project that ``root`` belongs to."""
+    import testkind
 
-    from poolhouse.activity import reuse
     from poolhouse.workspace import testruns
-    jobs = testjobs.Jobs(reuse.reuse_base() / testruns.scope(root))
-    return jobs if jobs.folder.is_dir() else None
+    return testkind.Jobs(testruns.scope(root))
 
 
 def cancel(stage: str, cwd: str, name: str, environment: dict) -> list[str]:
-    """Cancel every queued or running test job of the subagent ``name`` that stopped in ``cwd``; returns the ids cancelled.
+    """Cancel every queued or running job of kind test of the subagent ``name`` that stopped in ``cwd``; returns the ids stopped.
 
-    A job that cannot be cancelled is reported as a warning and as an `announce blocked`.
+    A job that cannot be stopped is reported as a warning and as an `announce blocked`.
     """
     if not cwd or not Path(cwd).is_dir():
         return []
@@ -46,26 +44,26 @@ def cancel(stage: str, cwd: str, name: str, environment: dict) -> list[str]:
     root = Path(top.stdout.strip()).resolve() if top is not None and top.returncode == 0 and top.stdout.strip() else None
     if root is None:
         return []
-    cancelled, failed = [], []
+    stopped, failed = [], []
     try:
-        import testjobs
+        import testkind
         jobs = jobs_of(root)
-        for job in jobs.ids() if jobs is not None else []:
-            if jobs.read(job, "status.json").get("state") not in ("queued", "running"):
+        for job in jobs.ids():
+            if jobs.read(job).get("state") not in ("queued", "running"):
                 continue
-            spec = jobs.read(job, "spec.json")
+            spec = jobs.spec(job)
             if not mine(spec, name, root):
                 continue
             try:
                 jobs.cancel(job, name)
-                cancelled.append(job)
-            except (OSError, ValueError, KeyError, testjobs.Refused) as error:
+                stopped.append(job)
+            except (OSError, ValueError, KeyError, testkind.Refused) as error:
                 failed.append(f"{job}: {type(error).__name__}: {error}")
     except (ImportError, OSError, ValueError, RuntimeError) as error:
-        failed.append(f"test jobs unreadable: {type(error).__name__}: {error}")
+        failed.append(f"jobs of kind test unreadable: {type(error).__name__}: {error}")
     for reason in failed:
-        workspace_hook.warning(stage, f"could not cancel a test job of {name}: {reason}")
+        workspace_hook.warning(stage, f"could not stop a job of kind test of {name}: {reason}")
     if failed:
         workspace_hook.run(["poolhouse-workspace", "announce", "blocked",
-                            f"{name} stopped with test jobs left: {failed[0]}"[:200]], stage, environment=environment)
-    return cancelled
+                            f"{name} stopped with jobs of kind test left: {failed[0]}"[:200]], stage, environment=environment)
+    return stopped

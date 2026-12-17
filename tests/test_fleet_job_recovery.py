@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from poolhouse import jobs
 from poolhouse.fleet.job_records import process_started
-from poolhouse.fleet.jobs import DaemonError, Job, JobRunner
+from poolhouse.fleet.jobs import DaemonError, JobRunner, Live
 
 
 def wait_for(check, timeout=10):
@@ -88,27 +89,21 @@ def test_queued_cancellation_is_durable(tmp_path):
 
 
 @pytest.mark.redteam
-@pytest.mark.parametrize('state', ['queued-legacy', 'launching', 'running'])
+@pytest.mark.parametrize('state', ['launching', 'running'])
 def test_uncertain_or_reused_process_records_are_never_replayed_or_signalled(tmp_path, monkeypatch, state):
     runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
-    job = Job('uncertain', 'Uncertain work', [sys.executable, '-c', 'raise SystemExit(99)'], str(tmp_path),
-              state='queued' if state == 'queued-legacy' else state,
-              pid=os.getpid() if state == 'running' else None,
-              process_started=(process_started(os.getpid()) or 0) + 1)
+    job = Live('uncertain', 'Uncertain work', [sys.executable, '-c', 'raise SystemExit(99)'], str(tmp_path), state=state,
+               pid=os.getpid() if state == 'running' else None,
+               process_started=(process_started(os.getpid()) or 0) + 1)
     runner.record(job)
-    path = runner.job_dir(job.id) / 'job.json'
-    if state == 'queued-legacy':
-        document = json.loads(path.read_text())
-        document.pop('version')
-        path.write_text(json.dumps(document))
     runner.shutdown()
-    monkeypatch.setattr('poolhouse.fleet.jobs.stop_pid', lambda pid: pytest.fail('signalled unrelated process'))
+    monkeypatch.setattr('poolhouse.jobs.stop_group', lambda *args, **kwargs: pytest.fail('signalled unrelated process'))
     restored = JobRunner(tmp_path / 'runner')
     try:
-        assert restored.jobs[job.id].state == 'interrupted'
+        assert restored.jobs[job.id].broke
         assert restored.status()['queued'] == 0
         if state == 'running':
-            assert restored.stop(job.id).state == 'interrupted'
+            assert restored.stop(job.id).broke
         else:
             assert restored.status()['busy']
             with pytest.raises(DaemonError, match='verified process recovery'):
@@ -197,8 +192,8 @@ def test_closed_runner_completion_cannot_overwrite_new_owner_terminal_state(tmp_
         restored.record(active)
         release.touch()
         wait_for(lambda: job.state == 'done')
-        saved = json.loads((restored.job_dir(job.id) / 'job.json').read_text())
-        assert saved['state'] == 'stopped' and restored.snapshot()[0]['state'] == 'stopped'
+        saved = jobs.latest(jobs.load(job.id, home=restored.job_dir(job.id).parent))
+        assert saved.outcome == 'stopped' and restored.snapshot()[0]['state'] == 'stopped'
     finally:
         release.touch()
         restored.shutdown()
@@ -223,12 +218,16 @@ def test_failed_restart_checkpoint_restores_dequeued_state_and_queue(tmp_path, m
 
 
 @pytest.mark.redteam
-@pytest.mark.parametrize('field,value', [('pid', True), ('pid', -2), ('process_started', 'wrong'),
-                                         ('submitted_at', float('nan')), ('version', 3)])
-def test_malformed_ownership_record_cannot_resume_execution(tmp_path, field, value):
+@pytest.mark.parametrize('file,field,value', [('runs/1.json', 'pid', True), ('runs/1.json', 'pid', -2),
+                                               ('runs/1.json', 'process_started', 'wrong'), ('runs/1.json', 'version', 3),
+                                               ('job.json', 'created', 'nan'), ('job.json', 'version', 3)])
+def test_malformed_ownership_record_cannot_resume_execution(tmp_path, file, field, value):
     runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
     job = runner.submit('queued', [sys.executable, '-c', 'raise SystemExit(0)'], str(tmp_path))
-    path = runner.job_dir(job.id) / 'job.json'
+    running = runner.jobs[job.id]
+    running.state, running.pid = 'running', os.getpid()
+    runner.record(running)
+    path = runner.job_dir(job.id) / file
     row = json.loads(path.read_text())
     row[field] = value
     path.write_text(json.dumps(row))
@@ -269,7 +268,7 @@ def test_running_checkpoint_failure_keeps_child_capacity_and_freezes_queue(tmp_p
 def test_uncertain_launch_reserves_capacity_across_restarts(tmp_path):
     marker = tmp_path / 'must-not-run'
     runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
-    uncertain = Job('uncertain-launch', 'Prior launch', [sys.executable, '-c', 'pass'], str(tmp_path), state='launching')
+    uncertain = Live('uncertain-launch', 'Prior launch', [sys.executable, '-c', 'pass'], str(tmp_path), state='launching')
     runner.record(uncertain)
     argv, env = command(marker)
     runner.submit('queued', argv, str(tmp_path), env)
@@ -277,7 +276,7 @@ def test_uncertain_launch_reserves_capacity_across_restarts(tmp_path):
     for _ in range(2):
         restored = JobRunner(tmp_path / 'runner')
         try:
-            assert restored.jobs[uncertain.id].state == 'interrupted'
+            assert restored.jobs[uncertain.id].broke
             assert restored.status()['busy'] and restored.status()['free'] == 0
             assert restored.status()['queued'] == 1 and not marker.exists()
         finally:
@@ -288,16 +287,16 @@ def test_uncertain_launch_reserves_capacity_across_restarts(tmp_path):
 def test_inaccessible_process_identity_holds_capacity_without_signalling(tmp_path, monkeypatch):
     from poolhouse.fleet import job_records
     runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
-    job = Job('unverifiable', 'Unverifiable process', [sys.executable, '-c', 'pass'], str(tmp_path),
-              state='running', pid=os.getpid(), process_started=process_started(os.getpid()))
+    job = Live('unverifiable', 'Unverifiable process', [sys.executable, '-c', 'pass'], str(tmp_path),
+               state='running', pid=os.getpid(), process_started=process_started(os.getpid()))
     runner.record(job)
     runner.shutdown()
     monkeypatch.setattr(job_records, 'ownership', lambda job: None)
     monkeypatch.setattr('poolhouse.fleet.jobs.ownership', lambda job: None)
-    monkeypatch.setattr('poolhouse.fleet.jobs.stop_pid', lambda pid: pytest.fail('signalled inaccessible process'))
+    monkeypatch.setattr('poolhouse.jobs.stop_group', lambda *args, **kwargs: pytest.fail('signalled inaccessible process'))
     restored = JobRunner(tmp_path / 'runner')
     try:
-        assert restored.jobs[job.id].state == 'interrupted'
+        assert restored.jobs[job.id].broke
         assert restored.status()['busy'] and restored.status()['free'] == 0
         with pytest.raises(DaemonError):
             restored.stop(job.id)
@@ -319,20 +318,18 @@ def test_frozen_and_closed_runners_refuse_new_submissions(tmp_path):
 def test_record_write_finishes_before_generation_lock_release(tmp_path, monkeypatch):
     import threading
 
-    from poolhouse.fleet import job_records
-
     runner = JobRunner(tmp_path / 'runner', gate=lambda: (False, 'Held'))
     job = runner.submit('history', [sys.executable, '-c', 'pass'], str(tmp_path))
     job.state = 'done'
     entered, resume, closed = threading.Event(), threading.Event(), threading.Event()
-    actual, calls = job_records.write_json, []
+    actual, calls = jobs.write_json, []
     def paused(path, row):
         if not calls:
             calls.append(True)
             entered.set()
             assert resume.wait(10)
         actual(path, row)
-    monkeypatch.setattr(job_records, 'write_json', paused)
+    monkeypatch.setattr(jobs, 'write_json', paused)
     writer = threading.Thread(target=lambda: runner.record(job))
     shutdown = threading.Thread(target=lambda: (runner.shutdown(), closed.set()))
     writer.start()
@@ -365,7 +362,7 @@ def test_another_devices_queued_job_is_not_started_again_without_its_box(tmp_pat
     restored = JobRunner(tmp_path / 'runner')
     try:
         again = restored.jobs[job.id]
-        assert again.state == 'interrupted' and again.by == 'member-fingerprint' and again.confined
+        assert again.broke and again.by == 'member-fingerprint' and again.confined
         assert 'not started again' in again.recovery_note
         assert restored.status()['queued'] == 0
         restored._wake.set()

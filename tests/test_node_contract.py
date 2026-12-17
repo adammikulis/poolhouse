@@ -292,7 +292,7 @@ def agent_control_snapshot():
             "project_id": "00000000-0000-4000-8000-000000000003",
             "project_generation": "00000000-0000-4000-8000-000000000004",
             "revision": "1", "control_revision": "3", "name": "local-worker", "state": {"kind": "working", "value": {}},
-            "pause_requested": True, "running": None, "steps": None, "tasks": "0",
+            "pause_requested": True, "running": None, "steps": None, "jobs": "0",
             "ignored": None, "memory_bytes": None}
 
 
@@ -300,8 +300,8 @@ def test_agent_snapshot_distinguishes_pause_intent_and_unknown_observations():
     value = agent_control_snapshot()
     assert public.AgentControlSnapshot.from_wire(value).to_wire() == value
     assert public.AgentId(value["agent_id"]) != public.JobId(value["agent_id"])
-    assert public.TaskId("task-001").value == "task-001"
-    assert public.TaskId("task:0123456789abcdef0123456789abcdef").value.startswith("task:")
+    assert public.PostedJobId("job-001").value == "job-001"
+    assert public.PostedJobId("job:0123456789abcdef0123456789abcdef").value.startswith("job:")
 
 
 @pytest.mark.parametrize("change", ["missing_unknown", "authority", "process", "lease", "numeric_bool", "unknown_state"])
@@ -323,50 +323,50 @@ def test_agent_snapshot_refuses_authority_process_and_ambiguous_fields(change):
         public.AgentControlSnapshot.from_wire(value)
 
 
-def task_stop_request():
+def job_stop_request():
     return {**{key: value for key, value in agent_control_snapshot().items()
                if key in {"agent_id", "generation", "project_id", "project_generation"}},
             "request_id": "00000000-0000-4000-8000-000000000005",
-            "task": {"board_id": "ab" * 32, "task_id": "task-001"},
-            "task_generation": "00000000-0000-4000-8000-000000000006",
+            "job": {"board_id": "ab" * 32, "job_id": "job-001"},
+            "job_generation": "00000000-0000-4000-8000-000000000006",
             "execution_id": "00000000-0000-4000-8000-000000000007",
             "execution_generation": "00000000-0000-4000-8000-000000000008"}
 
 
-def test_task_stop_names_exact_execution_and_preserves_opaque_task_id():
+def test_stopping_a_job_names_exact_execution_and_preserves_opaque_job_id():
     from poolhouse.api.node_operations import OPERATION_TYPES
-    value = task_stop_request()
-    assert public.AgentTaskStopRequest.from_wire(value).to_wire() == value
-    assert OPERATION_TYPES["agents.task.stop"][0] is public.AgentTaskStopRequest
+    value = job_stop_request()
+    assert public.AgentJobStopRequest.from_wire(value).to_wire() == value
+    assert OPERATION_TYPES["agents.job.stop"][0] is public.AgentJobStopRequest
     assert OPERATION_TYPES["agents.stop"][0] is public.AgentControlRequest
     with pytest.raises(ValueError):
         public.AgentControlRequest.from_wire(value)
-    for field in ("task_generation", "execution_id", "execution_generation", "project_generation"):
+    for field in ("job_generation", "execution_id", "execution_generation", "project_generation"):
         missing = dict(value)
         del missing[field]
         with pytest.raises(ValueError):
-            public.AgentTaskStopRequest.from_wire(missing)
+            public.AgentJobStopRequest.from_wire(missing)
 
 
-@pytest.mark.parametrize("change", ["project_generation", "task_generation", "execution_generation", "task_request"])
+@pytest.mark.parametrize("change", ["project_generation", "job_generation", "execution_generation", "job_request"])
 def test_agent_operation_source_requires_generation_bindings(tmp_path, change):
     source = tmp_path / "node"
     shutil.copytree(ROOT / "contracts/node", source)
     path = source / "types.toml"
     text = path.read_text()
-    if change in {"project_generation", "task_generation", "execution_generation"}:
+    if change in {"project_generation", "job_generation", "execution_generation"}:
         text = text.replace('{name = "' + change + '", type = "ResourceGeneration"}',
                             '{name = "' + change + '", type = "ProjectId"}')
         path.write_text(text)
     else:
         path = source / "operations.toml"
-        path.write_text(path.read_text().replace('request = "AgentTaskStopRequest"', 'request = "AgentTaskStartRequest"'))
+        path.write_text(path.read_text().replace('request = "AgentJobStopRequest"', 'request = "AgentJobStartRequest"'))
     with pytest.raises(ValueError, match="generation binding"):
         load(source)
 
 
 def test_agent_control_requires_compare_and_swap_revision():
-    value = {key: value for key, value in task_stop_request().items()
+    value = {key: value for key, value in job_stop_request().items()
              if key in {"agent_id", "generation", "project_id", "project_generation", "request_id"}}
     with pytest.raises(ValueError):
         public.AgentControlRequest.from_wire(value)

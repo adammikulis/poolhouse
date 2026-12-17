@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -889,41 +890,37 @@ def test_temperature_zero_keeps_a_knob_given_explicitly():
                                       "min_p": 0.0}
 
 
-def test_stop_ends_the_recorded_run_and_says_so_when_there_is_none(tmp_path, capsys):
-    import subprocess
-    import sys
+def running_ingest(*argv: str, code: str = "import time; time.sleep(60)") -> tuple[jobs.Job, jobs.Run]:
+    """A job of kind `ingest` running a real child under its watcher, as a detached run is: ``code`` is what the child runs."""
+    job = jobs.save(jobs.Job(kind="ingest", argv=(sys.executable, "-c", code, *argv)))
+    return job, jobs.run_detached(job)
 
-    assert ingest.stop(home=tmp_path) == 1
+
+def test_stop_ends_the_running_job_and_says_so_when_there_is_none(capsys):
+    assert ingest.stop() == 1
     assert "no detached ingest" in capsys.readouterr().out
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    jobs.record("ingest", pid=child.pid, home=tmp_path / "jobs")
-    try:
-        assert ingest.stop(home=tmp_path) == 0
-        child.wait(timeout=10)          # stop waits for it, and reaps it if it is a child
-        assert not (tmp_path / "jobs" / "ingest.json").exists()
-        assert "--resume" in capsys.readouterr().out
-    finally:
-        if child.poll() is None:
-            child.kill()
+    job, run = running_ingest()
+    assert ingest.stop() == 0
+    assert jobs.standing(job) == "stopped" and jobs.ended(run.pid), "stop waits for it to go"
+    assert "--resume" in capsys.readouterr().out
 
 
-def test_stale_ingesting_record_never_adopts_or_signals_a_process(tmp_path):
-    import subprocess
-
+def test_a_run_whose_pid_is_another_process_now_is_never_signalled(tmp_path):
+    """A pid a run recorded is reused by an unrelated process once the run has ended: nothing is signalled on the number alone."""
     from poolhouse.ingest.cli import _recorded_alive
 
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    record = tmp_path / "ingesting.json"
-    payload = json.dumps({"pid": child.pid, "argv": []})
-    record.write_text(payload)
+    job = jobs.save(jobs.Job(kind="ingest", argv=("source.pdf",)))
+    jobs.begin(job, pid=child.pid)
+    held = job.home / job.id / "runs" / "1.json"
+    row = json.loads(held.read_text())
+    held.write_text(json.dumps({**row, "process_started": 1.0}))     # the process the run began is long gone: this one began later
     try:
-        for _ in range(2):
-            assert ingest.stop(home=tmp_path, say=lambda _: None) == 1
-            assert ingest.wait(home=tmp_path, say=lambda _: None) == 0
-            assert _recorded_alive(home=tmp_path) == 0
-            assert child.poll() is None
-            assert record.read_text() == payload
-            assert not jobs.recorded("ingest", home=tmp_path / "jobs")
+        assert _recorded_alive() == 0
+        assert ingest.wait(say=lambda _: None) == 0
+        assert ingest.stop(say=lambda _: None) == 1
+        assert child.poll() is None, "the unrelated process was left alone"
+        assert jobs.standing(job) == "running", "a run nothing can be told of is not ended on its word"
     finally:
         child.terminate()
         child.wait(timeout=10)
@@ -1338,8 +1335,6 @@ def test_a_run_told_to_stop_folds_what_it_read_and_ends_cleanly(tmp_path):
 
 
 def test_stop_waits_for_the_run_and_says_the_fold_landed(tmp_path, capsys):
-    import subprocess
-
     store = tmp_path / "sources.ladybug"
     a_part_read_source(tmp_path, slug="lattice-studies", title="Lattice Studies", store=store,
                      sections=4, rows=[a_read("lattice-studies:1:1.1", source="lattice-studies",
@@ -1356,38 +1351,28 @@ def test_stop_waits_for_the_run_and_says_the_fold_landed(tmp_path, capsys):
         "ready.write_text('up')\n"
         "time.sleep(60)\n")
     ready = tmp_path / "ready"
-    child = subprocess.Popen([sys.executable, "-c", folding,
-                              str(ingest.Progress.beside(store)), str(ready)])
-    jobs.record("ingest", pid=child.pid, argv=["source.pdf", "--out", str(store)],
-                home=tmp_path / "jobs")
+    job, run = running_ingest(str(ingest.Progress.beside(store)), str(ready), "source.pdf", "--out", str(store), code=folding)
     try:
         _until(ready.is_file, "the run installed its stop handler")
-        assert ingest.stop(home=tmp_path) == 0
+        assert ingest.stop() == 0
         line = capsys.readouterr().out.strip()
         assert line.count("\n") == 0, "one line for what it did"
         assert "folded lattice-studies at unit 1" in line and "--resume" in line
+        assert jobs.standing(job) == "stopped"
     finally:
-        if child.poll() is None:                # pragma: no cover - only on a hung child
-            child.kill()
+        jobs.stop_run(run, grace_s=5)
 
 
-def test_stop_says_so_when_the_run_will_not_end(tmp_path, capsys):
-    import subprocess
-
+def test_stop_ends_a_run_that_ignores_the_ask_once_the_wait_is_over(tmp_path, capsys):
     deaf = ("import pathlib, signal, sys, time\n"
             "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
             "pathlib.Path(sys.argv[1]).write_text('up')\n"
             "time.sleep(60)\n")
     ready = tmp_path / "ready"
-    child = subprocess.Popen([sys.executable, "-c", deaf, str(ready)])
-    jobs.record("ingest", pid=child.pid, argv=[], home=tmp_path / "jobs")
-    try:
-        _until(ready.is_file, "the run is ignoring SIGTERM")
-        assert ingest.stop(home=tmp_path, wait=1.0) == 1
-        assert "had not ended after 1s" in capsys.readouterr().out
-    finally:
-        child.kill()
-        child.wait(timeout=10)
+    job, run = running_ingest(str(ready), code=deaf)
+    _until(ready.is_file, "the run is ignoring SIGTERM")
+    assert ingest.stop(wait=1.0) == 0
+    assert jobs.ended(run.pid) and jobs.standing(job) == "stopped", "its group is killed, nothing is left holding the store"
 
 
 # -- what was read ------------------------------------------------------------------------------

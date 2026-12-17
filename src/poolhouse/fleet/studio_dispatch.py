@@ -155,10 +155,7 @@ class DeviceDispatch:
         if len(found) != 1:
             return False
         target = found[0].beacon.machine
-        with self.store.lock:
-            rows = self.store.graph.query("MATCH (n:Node) WHERE n.kind='studio.run' RETURN n.id AS id")
-            runs = [self.store.graph.get_doc(row["id"]) for row in rows]
-        for run in runs:
+        for run in self.store.tracked_runs():
             if run["state"] not in {"running", "queued"}:
                 continue
             for node in run["graph"]["nodes"]:

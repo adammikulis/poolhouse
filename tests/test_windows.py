@@ -283,7 +283,7 @@ class TestStopByPid:
 class _FakeProc:
     """A Popen that runs until it is signalled, recording what it was sent."""
 
-    pid = 4242
+    pid = 2**30 + 7  # no process has it: the runner lists the tree under a pid before it stops it
 
     def __init__(self) -> None:
         self._done = threading.Event()

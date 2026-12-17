@@ -34,7 +34,7 @@ matter.
 
 ## 1. Every kind of state
 
-Surveyed in `app/poolhouse-node/src` (`lease/`, `claims.rs`, `sessions.rs`, `board.rs`, `landing.rs`, `tasks/`, `presence/`,
+Surveyed in `app/poolhouse-node/src` (`lease/`, `claims.rs`, `sessions.rs`, `board.rs`, `landing.rs`, `jobs/`, `presence/`,
 `rooms.rs`, `subs.rs`, `notes.rs`, `files.rs`, `scratch.rs`, `notice.rs`, `events.rs`, `api.rs`, `poolops.rs`, `grants/`,
 `approvals/`, `shard/`) and in the Python tools named in design-job-log section 2 (the files this design touches were opened;
 `trees.py`, `harness_claims.py` and `testboard.py` are under `src/poolhouse/` and `src/poolhouse/workspace/`). Every place the
@@ -51,10 +51,10 @@ a day in the 7.49-day tally.
 | Messages to `#general`, `#announcements`, a room, a session of another device; file messages | sessions; members | shared by definition | `status` to `#general` refused; a message between two sessions of one device leaves (section 1.B, mail) |
 | Rooms (`room`) | sessions; fold on every device | members must agree on who is in a room | one row, not a row and an audit copy (`rooms.rs:201-202`) |
 | Notes and `verify` rows | sessions; members | shared knowledge, and who ran the check | unchanged |
-| Tasks (`task`) | sessions; members that trust the writer (`device_trust`) | the shared task board; `tasks/fold.rs:344` also reads other devices' held claims | unchanged; no `enforcement.set` audit copy |
-| Grants: issue, revoke, use (`grants/`, `approvals/decide.rs`) | a person's signature or approval; members | four actions travel between devices (`task_authority`, `note_verify`, `sync_now`, `shard_call`) | unchanged; no volume (zero rows in the tally) |
+| Tasks (`task`) | sessions; members that trust the writer (`device_trust`) | the shared task board; `jobs/fold.rs:344` also reads other devices' held claims | unchanged; no `enforcement.set` audit copy |
+| Grants: issue, revoke, use (`grants/`, `approvals/decide.rs`) | a person's signature or approval; members | four actions travel between devices (`job_authority`, `note_verify`, `sync_now`, `shard_call`) | unchanged; no volume (zero rows in the tally) |
 | Landing reviews (`landing.rs`) | reviewer session; pre-push and `land_accepts` | an attributable verdict about a commit that any device may push | the `review` row only (was 43 a day, plus a 43 a day audit copy); queue kinds stay retired |
-| Pool-wide claims (`lease` rows) | the holder's device; every device that wants the same thing | `branch` and `area` name the shared repository (areas are `/.poolhouse-areas/<project>/<path>`, not device paths); `tasks/fold.rs:344` reads held `task` claims and `model_slot` leases to tell that a worker still holds its lease, counted only for the worker's own origin (section 3.1) | only these four keys (branch and area were 416 a day; the other keys 1,228 a day) |
+| Pool-wide claims (`lease` rows) | the holder's device; every device that wants the same thing | `branch` and `area` name the shared repository (areas are `/.poolhouse-areas/<project>/<path>`, not device paths); `jobs/fold.rs:344` reads held `task` claims and `model_slot` leases to tell that a worker still holds its lease, counted only for the worker's own origin (section 3.1) | only these four keys (branch and area were 416 a day; the other keys 1,228 a day) |
 | Authority audits: `device.trust`, `device.untrust`, `quarantine.release`, `authority.set_denied`, and a session ended for cause | node; every member | a record of a change of authority that no process of one device can rewrite | stay log rows (node class, a few a day) |
 | Heads | node; verifying members | every stored row hangs from one | unchanged |
 
@@ -79,8 +79,8 @@ a day in the 7.49-day tally.
 | State | Where, writer, reader | Target |
 | --- | --- | --- |
 | Test permits, cores for pytest workers | `~/.cache/dev-test-slots`; `testslots*.py`, `testqueue.py`, `testing/cores.py`, broker `cores`; read by `runstatus.py`, `scripts/test status`, `queue_doctor.py` | `test` jobs, a `cpu_slots` grant (S5) |
-| Test jobs, reuse marks | job folders (`testjobs.py`, 3 days), `inflight/*.json` (`testreuse_run.py`) | `test` jobs and one `hold` per run; logs and junit files stay (S5) |
-| Worktree locks and ownership | `git worktree lock`, `worktree-lifecycle.json`, `local-agents/*.assigned` (`trees.py`, `task_worktrees.py`, `harness_claims.py`) | `work` and `tidy` jobs; the git lock mirrors the job (S6) |
+| Jobs of kind test, reuse marks | job folders (`testkind.py`, 3 days), `inflight/*.json` (`testreuse_run.py`) | `test` jobs and one `hold` per run; logs and junit files stay (S5) |
+| Worktree locks and ownership | `git worktree lock`, `worktree-lifecycle.json`, `local-agents/*.assigned` (`trees.py`, `job_worktrees.py`, `harness_claims.py`) | `work` and `tidy` jobs; the git lock mirrors the job (S6) |
 | Landing locks and history, primary sync | `<git-common>/land/*.lock`, `landings.jsonl`, `primary-sync.*` (`land_steps.py`, `primary_sync.py`) | `land` and `sync` jobs; `landings.jsonl` stays (S7) |
 | CI watcher | `<git-common>/ci-watch/<sha>.json` (`ci_watch.py`) | `ci` jobs (S7) |
 | Install claims of a runtime switch | none: the deploy holds the OS lock `deploy.lock` | no row |
@@ -95,7 +95,7 @@ a day in the 7.49-day tally.
 - Landing reviews count only on the device that wrote them (`landing.rs`, `e.origin == own`) and each also writes an audit copy.
 - No reader of `worktree` lease rows is left: `landing.rs::creators` and `lease::merge::ever_held` are deleted with the lander
   (`docs/notes/landing-deletion.md`), so those rows stop in S1 with no ledger behind them.
-- `tasks/fold.rs:344` reads other devices' held leases through `merge::view`, so `task` claims and `model_slot` stay rows.
+- `jobs/fold.rs:344` reads other devices' held leases through `merge::view`, so `task` claims and `model_slot` stay rows.
 - Direct messages replicate to every member today (`node.md`, "Direct messages"). A malicious member reads every conversation
   between two local sessions, and every absolute worktree path. This design closes both (section 7).
 - `HANDOFF.md` says to keep `branch` and `task` claims as rows. Confirmed; `area` (pool-wide on purpose) and `model_slot` stay too.
@@ -183,7 +183,7 @@ lease tick). So each of the rules below is new.
 4. **A foreign origin holds at most 512 pool-wide claims** (`max_leases_per_holder`); an acquire beyond it is stored, not folded,
    and recorded in `rejected`. `rejected` in `state.json` keeps the newest 1,000 ids and a count per origin.
 5. **A task counts a lease as held** only when its holder is the task's worker and its origin is the origin that wrote the
-   assignment (`tasks/fold.rs:344`), so a foreign row naming a dead worker's lease id keeps nothing alive.
+   assignment (`jobs/fold.rs:344`), so a foreign row naming a dead worker's lease id keeps nothing alive.
 6. **Rows are matched exactly.** A `lease` row is accepted only if every one of its (up to eight) resource lines has the kind
    `claim:branch:`, `claim:area:`, `claim:task:` or `model_slot:` exactly (not a prefix such as `claim:branchx`); one line outside
    rejects the whole row, so a row cannot mix a pool-wide and a device-only line.
@@ -288,7 +288,7 @@ until 1.0"):
 - S1: the `lease_takeover` audit in `mirror`; every `lease` line but
   `claim:branch`, `claim:area`, `claim:task` and `model_slot` from `fold::lease` (a foreign row with another key is rejected,
   not folded); the fold per tick in `lease/rpc.rs::foreign` (replaced by the incremental index of section 3.1).
-- S2: the `land.review` audit copy (`landing.rs`, `audit()` in `review`), the `board.*` audit (`rooms.rs:202`), `enforcement.set` (`tasks/calls.rs:483`), the `retire` audit
+- S2: the `land.review` audit copy (`landing.rs`, `audit()` in `review`), the `board.*` audit (`rooms.rs:202`), `enforcement.set` (`jobs/calls.rs:483`), the `retire` audit
   except for cause (`sessions.rs:178`), `rebind` (`sessions.rs:99`), `link`/`unlink` (`api.rs:168`), `file.delete`; `events.rs`
   writes `local/events.jsonl`. `device.trust`, `device.untrust`, `quarantine.release` and `authority.set_denied` stay log rows. All
   of `logbounds.rs` stays, `RESERVED_ROWS`, `RESERVED_BYTES` and `Class::Node` included: the node stretch holds the end rows of
@@ -304,8 +304,8 @@ until 1.0"):
 **Python and tests.** Reduced or deleted, from design-job-log section 5 and re-checked: `scripts/testslots.py`,
 `testslots_policy.py`, `testqueue.py`, `queue_doctor.py`, `queue_notice.py`, `src/poolhouse/workspace/slots.py`,
 `src/poolhouse/testing/cores.py`, the file locks of `testslots_pytest.py` and `testslots_runner.py`, the record files of
-`testjobs.py`, `take_cores` and `give_back_cores` of `serve/broker_holds.py` and the op `cores` of `broker_wire.py` (S5);
-`workspace/worktree_lifecycle.py`, `task_worktree_recovery.py`, the record half of `worktree_archive.py`, the `stale_lock` field of
+`testkind.py`, `take_cores` and `give_back_cores` of `serve/broker_holds.py` and the op `cores` of `broker_wire.py` (S5);
+`workspace/worktree_lifecycle.py`, `job_worktree_recovery.py`, the record half of `worktree_archive.py`, the `stale_lock` field of
 `trees.py` (S6); the state of
 `ci_watch.py`, the locks of `land_steps.py` and `primary_sync.py` (S7). Kept: `announce` and its posters (those named in table C
 change recipient), `landings.jsonl`, `servers.json`, `broker.json`, `lease-history.ladybug`, `testreap.py`. The `news` view is not
@@ -324,7 +324,7 @@ total):
 
 | Writer | Was, per day | After |
 | --- | --- | --- |
-| test runner (`test-run`, `test-result`, `test-job`) | 3,572 | 0 (cut in code; now refused by the node) |
+| test runner (`test-run`, `test-result`, `test-run`) | 3,572 | 0 (cut in code; now refused by the node) |
 | landing queue and its audit copies | 1,994 | 0 (retired) |
 | device-only claims: install 1,083, worktree 128, server 12, port 7 | 1,228 | 0 |
 | branch and area claims | 416 (area 251) | 416 |
@@ -390,7 +390,7 @@ post with one `idem`, an ask).
   `test_workspace_claim_output.py`; new: a stranger cannot end a job, an ancestor can, `once` never returns another actor's job,
   a claim of `/` or of a planted `~/.git` home is refused, a sleep gap ends no job, a restart folds to the same table. Cost: start
   fold of 1,024 open and 1,024 ended jobs per kind under 50 ms; a job call under 5 ms with 4,096 leases.
-- **S5 Test permits and test jobs.** design-job-log slices 4 and 5, retargeted. Tests as there; plus a gate run of 920 files
+- **S5 Test permits and jobs of kind test.** design-job-log slices 4 and 5, retargeted. Tests as there; plus a gate run of 920 files
   writes 0 log rows. Cost: reaching the node from `scripts/test` as in design-job-log slice 4.
 - **S6 Worktrees.** design-job-log slice 6.
 - **S7 CI watcher and landing.** design-job-log slices 7 (without its status part) and 8.

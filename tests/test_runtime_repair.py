@@ -14,7 +14,7 @@ from rail import reach
 from poolhouse.fleet import daemon, runtime_repair
 from poolhouse.fleet.initial_setup_routes import InitialSetupRoutes
 from poolhouse.fleet.runtime_repair_routes import RuntimeRepairRoutes
-from poolhouse.fleet.setup_jobs import Jobs
+from poolhouse.fleet.setup_queue import Jobs
 from poolhouse.fleet.ui import UI
 
 
@@ -127,7 +127,7 @@ def test_install_queues_fixed_action_with_server_person_provenance(tmp_path, mon
     monkeypatch.setattr(runtime_repair, "resume", lambda *args: None)
     assert route.route()
     assert route.replies[0][0] == 202
-    row = route.ui.setup_jobs.all()[0]
+    row = route.ui.setup_queue.all()[0]
     assert row["request"] == {"repair": False} and row["kind"] == runtime_repair.KIND
     assert row["provenance"]["authentication"] == "setup"
 
@@ -137,9 +137,9 @@ def test_status_does_not_expose_artifact_paths_or_person_provenance(tmp_path, mo
     route.path = "/ui/agent-runtime/status"
     route.cookie = ""
     monkeypatch.setattr(runtime_repair, "resume", lambda *args: None)
-    route.ui.setup_jobs = Jobs(tmp_path)
-    row = route.ui.setup_jobs.start(runtime_repair.KIND, {}, None, provenance={"private": "person"})
-    route.ui.setup_jobs._update(row, result={"candidate": {"path": "/private/artifact"}})
+    route.ui.setup_queue = Jobs(tmp_path)
+    row = route.ui.setup_queue.start(runtime_repair.KIND, {}, None, provenance={"private": "person"})
+    route.ui.setup_queue._update(row, result={"candidate": {"path": "/private/artifact"}})
     assert route.public_route()
     assert set(route.replies[0][1]["job"]) == {"id", "state", "note", "error"}
 
@@ -177,9 +177,9 @@ def test_public_errors_redact_environment_credentials(tmp_path, monkeypatch):
     route = Route(tmp_path)
     route.path = "/ui/agent-runtime/status"
     monkeypatch.setattr(runtime_repair, "resume", lambda *args: None)
-    route.ui.setup_jobs = Jobs(tmp_path)
-    row = route.ui.setup_jobs.start(runtime_repair.KIND, {}, None)
-    route.ui.setup_jobs._update(row, state="failed", error="Denied " + secret)
+    route.ui.setup_queue = Jobs(tmp_path)
+    row = route.ui.setup_queue.start(runtime_repair.KIND, {}, None)
+    route.ui.setup_queue._update(row, state="failed", error="Denied " + secret)
     assert route.public_route()
     assert secret not in route.replies[0][1]["job"]["error"]
 
@@ -240,7 +240,7 @@ def test_missing_runtime_install_runs_in_background_and_readiness_enables_chat(t
     model = CannedServer(Canned(pieces=("hello",)))
     served = Serving(tmp_path)
     served.ui.root = tmp_path
-    served.ui.setup_jobs = Jobs(tmp_path)
+    served.ui.setup_queue = Jobs(tmp_path)
     served.ui.settings.setup_done = True
     served.ui.serving = ModelsServing(tmp_path / "models.json")
     served.ui.serving.register(model.port, [CANNED_MODEL_ID])
@@ -260,11 +260,11 @@ def test_missing_runtime_install_runs_in_background_and_readiness_enables_chat(t
         install.click()
         expect(install).to_be_disabled()
         expect(page.locator("chat-view #chat-note")).to_contain_text("Waiting to install")
-        row = served.ui.setup_jobs.all()[0]
-        assert row["state"] == "waiting" and not served.ui.setup_jobs.active()
+        row = served.ui.setup_queue.all()[0]
+        assert row["state"] == "waiting" and not served.ui.setup_queue.active()
         reach(page, 'settings')
         expect(page.locator("settings-view")).to_be_visible()
-        served.ui.setup_jobs._update(row, state="done", note="Agent runtime ready")
+        served.ui.setup_queue._update(row, state="done", note="Agent runtime ready")
         ready["value"] = True
         page.get_by_role("link", name="Chats and work", exact=True).click()
         expect(page.locator("chat-view #chat-send")).to_be_enabled(timeout=10000)
@@ -371,7 +371,7 @@ def test_failed_runtime_job_survives_reload_and_retries_through_actual_api(tmp_p
     model = CannedServer(Canned(pieces=("hello",)))
     served = Serving(tmp_path)
     served.ui.root = tmp_path
-    served.ui.setup_jobs = Jobs(tmp_path)
+    served.ui.setup_queue = Jobs(tmp_path)
     served.ui.settings.setup_done = True
     served.ui.serving = ModelsServing(tmp_path / "models.json")
     served.ui.serving.register(model.port, [CANNED_MODEL_ID])
@@ -384,8 +384,8 @@ def test_failed_runtime_job_survives_reload_and_retries_through_actual_api(tmp_p
             page.goto(f"http://127.0.0.1:{served.port}/ui/#chat", wait_until="domcontentloaded")
             page.get_by_role("button", name="Install agent runtime", exact=True).click()
             expect(page.locator("chat-view #chat-note")).to_contain_text("Waiting to install")
-            row = served.ui.setup_jobs.all()[0]
-            served.ui.setup_jobs._update(row, state="failed", error="Reviewed artifact unavailable", note="Installation failed")
+            row = served.ui.setup_queue.all()[0]
+            served.ui.setup_queue._update(row, state="failed", error="Reviewed artifact unavailable", note="Installation failed")
             retry = page.get_by_role("button", name="Retry installation", exact=True)
             expect(retry).to_be_enabled(timeout=10000)
             expect(page.locator("chat-view #chat-note")).to_contain_text("Reviewed artifact unavailable")
@@ -395,7 +395,7 @@ def test_failed_runtime_job_survives_reload_and_retries_through_actual_api(tmp_p
             retry.click()
             expect(retry).to_have_count(0)
             expect(page.get_by_role("button", name="Install agent runtime", exact=True)).to_be_disabled()
-            rows = served.ui.setup_jobs.all()
+            rows = served.ui.setup_queue.all()
             assert len(rows) == 2 and rows[0]["state"] == "failed" and rows[1]["state"] == "waiting"
             assert rows[1]["request"] == {"repair": False}
     finally:

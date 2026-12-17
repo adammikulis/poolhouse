@@ -149,7 +149,7 @@ def test_actual_task_admission_helper_ignores_repository_imports_and_python_envi
     project, marker = hostile
     counter = project.parent / "parent-owned-tool-counter.json"
     counter.write_text(json.dumps({"version": 1, "calls": 0, "limit": 1}))
-    command = runtime.module_argv("poolhouse.workspace.task_caps", project, str(counter))
+    command = runtime.module_argv("poolhouse.workspace.job_caps", project, str(counter))
     first = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
     second = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
     assert first.returncode == 0 and second.returncode == 2

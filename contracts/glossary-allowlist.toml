@@ -298,3 +298,147 @@ path = ["src/poolhouse/bench/extract.py", "src/poolhouse/ingest/extract.py", "sr
         "tests/test_node_contract_training_jobs.py"]
 names = ["delegate"]
 reason = "ordinary English or another library's word: an object that delegates a call, a congress delegate, a LiteRT GPU delegate, a verb in a word list; no agent is meant"
+
+[[retired_allow]]
+path = ["src/poolhouse/fleet/api.py", "src/poolhouse/fleet/initial_setup_routes.py", "src/poolhouse/fleet/remote.py",
+        "tests/test_fleet_initial_setup.py", "tests/test_runtime_repair.py", "tests/test_setup_preparation_routes.py"]
+names = ["poolhouse-agent"]
+reason = "the HTTP header `X-Poolhouse-Agent`, which names the agent session that sends a request; it is a header name, not the retired command"
+
+[[retired_allow]]
+path = ["scripts/hooks/claude-bash-guard", "tests/test_agent_interface.py", "tests/test_redteam_no_synthetic_identity.py", "tests/test_redteam_automatic_floor.py"]
+names = ["delegate"]
+reason = "the bash guard and its tests refuse the removed `poolhouse-workspace delegate` verb by name, and the red-team checks that no tool offers it: the word is what is refused, so it cannot go"
+
+[[retired_allow]]
+path = ["contracts/node/operation-mapping.json", "contracts/node/domain-evidence/job_submission.json"]
+names = ["member-job", "setup-job"]
+reason = "the node contract's evidence names the callers of the current work-request operations by their present labels (`member_jobs` is `Member.jobs`, a remote read of another member's jobs): the contract is the board's, and J9 renames its labels with the rest of the work-request domain"
+
+[[retired_allow]]
+path = ["tests/test_runtime_retired_commands.py"]
+names = ["delegate"]
+reason = "the retired `poolhouse-delegate` launcher and its module `poolhouse.delegate`, which the runtime removes at an upgrade: the test names what it removes"
+
+[[retired_allow]]
+path = ["tests/test_taint.py"]
+names = ["delegate"]
+reason = "a tool named delegate in a fake agent loop of the taint test: a name the test gives a tool, no agent job is meant"
+
+[[retired_allow]]
+path = ["tests/test_studio_authority.py", "tests/test_studio_context_arrange_browser.py", "tests/test_studio_stream_http.py",
+        "tests/test_wsl_autostart.py", "tests/test_train_decider_flow.py", "tests/test_runtime_agent_deploy.py",
+        "docs/redteam/coverage-map.toml", "docs/redteam/coverage.json"]
+names = ["delegate"]
+reason = "ordinary English or the signed concept, no agent job meant: a studio session that cannot delegate a gate, a service that delegates to the broker, a deploy gate the Dev preset delegates; the red-team map names those tests"
+
+# The retired word `card` (J6). Each entry names the files where `card` means something else, with the meaning; every other use is the job it was.
+
+[[retired_allow]]
+path = ["app/android/*", "app/native-approval/*", "app/native-host/*",
+        "app/native-provider/*", "app/phone-governance-jni/*", "app/poolhouse-authority/*",
+        "app/poolhouse-node/*", "docs/compromise-containment.md", "docs/compromised-agents.md",
+        "docs/design-multi-pool-devices.md", "docs/design-phone-free-pools.md", "docs/design-pool-keys-and-custody.md",
+        "docs/design-session-capabilities.md", "docs/design-state-split.md", "docs/design-isolated-launcher.md",
+        "docs/extension-registry.md", "docs/node.md", "docs/pool-check.md",
+        "docs/pools-and-serving.md", "docs/native-plan-macos.md", "docs/limits.md",
+        "src/poolhouse/board/computer_key.py", "src/poolhouse/board/credentials.py", "src/poolhouse/board/founding.py",
+        "src/poolhouse/board/presence.py", "tests/test_computer_key.py", "tests/test_pool_found.py",
+        "tests/test_presence_reports.py", "tests/pool_check/steps_levels.py"]
+names = ["card"]
+reason = "the approval card: the screen of a request that a person answers on a phone or in the app (the founding card, a pool's card, the landing card, the admit card), a word of the signed node contract and of the phone apps, no job meant"
+
+[[retired_allow]]
+path = ["docs/FEATURES.md", "docs/onboarding.md", "docs/serving.md",
+        "docs/strata.md", "docs/serve-admission.md", "docs/schedules.md",
+        "docs/model-discovery.md", "docs/verify_release.py", "src/poolhouse/serve/*",
+        "src/poolhouse/schedule/checks.py", "src/poolhouse/schedule/device.py", "src/poolhouse/schedule/daily/*",
+        "src/poolhouse/daily_checks.py", "src/poolhouse/features.py", "src/poolhouse/fleet/accelerator.py",
+        "src/poolhouse/fleet/daemon.py", "src/poolhouse/fleet/environment.py", "src/poolhouse/fleet/hardware.py",
+        "src/poolhouse/fleet/startup_models.py", "src/poolhouse/fleet/telemetry.py", "src/poolhouse/fleet/infer_proxy.py",
+        "src/poolhouse/fleet/llama.py", "src/poolhouse/fleet/ui.py", "src/poolhouse/draft/__init__.py",
+        "src/poolhouse/decide/window.py", "src/poolhouse/train/suite.py", "src/poolhouse/backlog_run.py",
+        "src/poolhouse/isolation/probe.py", "tests/conftest.py", "tests/test_backend_device.py",
+        "tests/test_bench_beside.py", "tests/test_bench_quiet.py", "tests/test_cuda_server_install.py",
+        "tests/test_draft.py", "tests/test_fleet_context_defaults.py", "tests/test_fleet_environment.py",
+        "tests/test_fleet_work.py", "tests/test_llamacpp_ensure.py", "tests/test_memory.py",
+        "tests/test_memory_graph.py", "tests/test_release_without_graph_extras.py", "tests/test_release_without_train.py",
+        "tests/test_schedule_card_check.py", "tests/test_schedule_checks.py", "tests/test_serve_*",
+        "tests/test_startup_models.py", "tests/ci-durations.json", "src/poolhouse/bench/progress.py",
+        "src/poolhouse/bench/quiet.py", "src/poolhouse/bench/system.py", "src/poolhouse/bench/serve.py",
+        "src/poolhouse/bench/underway.py", "src/poolhouse/bench/gathered.py", "src/poolhouse/bench/keep.py"]
+names = ["card"]
+reason = "the graphics card, the GPU a model is served on and the broker frees (`free-card`, `beside_on_the_card`, `measurement_on_the_card`, a 24 GB card), never a job"
+
+[[retired_allow]]
+path = ["docs/bench.md", "docs/chat.md", "docs/assistant-security.md",
+        "docs/architectures/gemma4.md", "docs/decision-models.md", "docs/drone-search.md",
+        "docs/internet.md", "docs/litert-lm-gemma4-pin-2026-10-16.md", "docs/medical-decision-model-plan.md",
+        "docs/model-benchmarks.md", "docs/research/*", "docs/security.md",
+        "docs/redteam/coverage.json", "docs/redteam/coverage-map.toml", "scripts/redteam_coverage.py",
+        "scripts/testkit/kernel_holder_imports.json", "src/poolhouse/hub/*", "src/poolhouse/client/*",
+        "src/poolhouse/bench/__init__.py", "src/poolhouse/bench/animate.py", "src/poolhouse/bench/animate_scene.py",
+        "src/poolhouse/bench/askings.py", "src/poolhouse/bench/extract.py", "src/poolhouse/bench/options.py",
+        "src/poolhouse/bench/record.py", "src/poolhouse/bench/run.py", "src/poolhouse/bench/score.py",
+        "src/poolhouse/bench/show.py", "src/poolhouse/decide/cases.py", "src/poolhouse/setup.py",
+        "src/poolhouse/mcp.py", "src/poolhouse/testing/fakes.py", "src/poolhouse/testing/injection_corpus.py",
+        "src/poolhouse/train/decider.py", "src/poolhouse/train/decider_cli.py", "src/poolhouse/train/decider_data.py",
+        "src/poolhouse/fleet/dataset_catalogue.py", "tests/api-signatures.json", "tests/bench_clients.py",
+        "tests/test_bench_extract.py", "tests/test_chat.py", "tests/test_client.py",
+        "tests/test_client_ollama.py", "tests/test_graph_bench*.py", "tests/test_hub*.py",
+        "tests/test_redteam_chat.py", "tests/test_roles.py", "tests/test_serve_profile.py",
+        "tests/test_testing_fakes.py", "tests/test_train_decider.py", "tests/test_train_decider_flow.py"]
+names = ["card"]
+reason = "a model's card: the publisher's or repository's page of a model and the settings it asks for (`--card`, `--also card`, `hub/cards.py`), or the model card our own training writes; the bench's title and closing card of its video; never a job"
+
+[[retired_allow]]
+path = ["src/poolhouse/fleet/web/*", "src/poolhouse/fleet/page.py", "examples/rbmk/*",
+        "contracts/node/domain-evidence/studio_workers.json", "docs/ui-primitives.md", "docs/UI-WORKFLOWS.md",
+        "docs/workspace.md", "src/poolhouse/walk/ops.py", "tests/test_board_model_attribution.py",
+        "tests/test_dataset_import_browser.py", "tests/test_dataset_visual_journeys_browser.py", "tests/test_fleet_member_address.py",
+        "tests/test_fleet_notice_inline.py", "tests/test_fleet_onboarding_browser.py", "tests/test_fleet_page.py",
+        "tests/test_fleet_ui.py", "tests/test_fleet_ui_fit.py", "tests/test_gym_studio_ui.py",
+        "tests/test_page_shell_browser.py", "tests/test_poolhouse_shots.py", "tests/test_rbmk_app.py",
+        "tests/test_rbmk_room_2d.py", "tests/test_schedule_ui.py", "tests/test_setup_preparation_browser.py",
+        "tests/test_startup_model_page.py", "tests/test_studio_*browser.py", "tests/test_vocabulary_browser.py",
+        "tests/test_fleet_daemon.py"]
+names = ["card"]
+reason = "a card of a page: a panel of the app's web components and styles, a machine's, a member's or a scenario's card, the first-run card, a room's card of the RBMK example; or a card of a video; never a job"
+
+[[retired_allow]]
+path = ["src/poolhouse/redact/audit.py", "src/poolhouse/memory/facts.py", "src/poolhouse/decide/guards/destructive_adversarial.py",
+        "src/poolhouse/decide/guards/grounding.py", "src/poolhouse/world/catalogue.py", "tests/test_redact_audit.py",
+        "docs/service.md", "scripts/audit-pii", "docs/agent-jobs-a2a.md"]
+names = ["card"]
+reason = "a payment card (`CREDIT_CARD`, a card processor), a business card, or the A2A protocol's agent card, which this repository has none of: ordinary English, no job meant"
+
+[[retired_allow]]
+path = ["AGENTS.md"]
+names = ["card"]
+reason = "the rule file's \"card queue\" is the backlog's job queue: a rule file that changes only on the owner's order, so the retired word stays there until the owner has it reworded"
+
+[[retired_allow]]
+path = ["docs/commands.md", "src/poolhouse/cli/reference.py"]
+names = ["card"]
+reason = "the command table describes `models find` (a model's card), `serve fit` and `traind` (the graphics card) and `audit` (a payment card): ordinary English, no job meant"
+
+# The retired word `task` (J9). The retired names are the board's work-request domain: its operations, `domain_tasks`, the `task_*`
+# workspace modules, CLI commands and MCP tools, the Jobs view and its classes. Ordinary English `task` (a person's order to an agent,
+# a dataset's ML task, a scheduled task of the operating system) is not matched by the rule; these files quote the old names of the
+# domain as history.
+
+[[retired_allow]]
+path = ["contracts/node/domain-evidence/*", "docs/earned-trust.md", "docs/board-replication.md", "docs/test-time.md",
+        "docs/redteam/coverage-map.toml", "docs/redteam/coverage.json"]
+names = ["task"]
+reason = "history pinned to the commit it was measured at: the evidence files name the source paths and operations of that commit, the earned-trust document cites 0.2dev, the redteam coverage map names the hand-matched source ids of that code, the replication note and the test-time table name the old module and test names they describe"
+
+[[retired_allow]]
+path = ["src/poolhouse/state_reset.py", "tests/test_state_reset.py"]
+names = ["card", "delegate"]
+reason = "the install-time reset removes the folders of the retired names (`cards`, `delegates`, `delegate-queue`) by name: the names are what it deletes, and nothing else reads them"
+
+[[retired_allow]]
+path = ["scripts/hooks/claude-tool-guard", "scripts/hooks/review_verdicts.py", "scripts/hooks/stop_jobs.py"]
+names = ["task", "agent-task", "poolhouse-agent", "test-job", "job-state"]
+reason = "CI checks a pull request with the base commit's hooks laid over its tree (anti-tamper), and until this rename lands those three base hook files still say the retired words; the pull request's own copies are reworded. Remove this entry in the first change after the rename lands on the base branch"

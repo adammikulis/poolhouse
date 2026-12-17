@@ -63,7 +63,7 @@ class Env:
 
     upstream: Upstream = field(default_factory=Upstream)
     pipeline: net.Pipeline = field(default_factory=net.default)
-    jobs: int = 0
+    threads: int = 0
     say: Callable[[str], None] = lambda _text: None
     status: Callable[..., dict] = llamacpp_status.gather
     update: Callable[..., llamacpp_update.Outcome] = llamacpp_update.update
@@ -74,10 +74,10 @@ class Env:
     age_hours: Callable[[], float | None] = build_age_hours
 
 
-def default_env(upstream: Upstream | None, pipeline: net.Pipeline | None, jobs: int,
+def default_env(upstream: Upstream | None, pipeline: net.Pipeline | None, threads: int,
                 say: Callable[[str], None] = lambda _text: None) -> Env:
     """An `Env` over the real machine, with ``upstream`` and ``pipeline`` when given."""
-    env = Env(jobs=jobs, say=say)
+    env = Env(threads=threads, say=say)
     env.upstream = upstream or env.upstream
     env.pipeline = pipeline or env.pipeline
     return env
@@ -143,7 +143,7 @@ def ensure(env: Env | None = None, *, max_behind_hours: float = 0.0) -> Result:
     if why := busy_reason(env):
         return Result("deferred", f"deferred: {why}")
     outcome = env.update(master or str(up.get("tag")),
-                         llamacpp_update.Env(env.upstream, env.pipeline, jobs=env.jobs, say=env.say))
+                         llamacpp_update.Env(env.upstream, env.pipeline, threads=env.threads, say=env.say))
     if outcome.status == "failed":
         llamacpp_state.record_failure(master, outcome.detail, at=env.now())
         return Result("failed", f"failed: {outcome.build} did not pass its smoke test ({outcome.detail}); "

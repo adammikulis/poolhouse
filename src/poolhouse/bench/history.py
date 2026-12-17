@@ -68,6 +68,12 @@ def _now() -> float:
     return time.time()
 
 
+def _after_module(words: list[str]) -> list[str]:
+    """What follows ``python -m poolhouse.bench`` in a header's command (the job's whole argv), or the words themselves when it names no module."""
+    at = next((i for i, word in enumerate(words) if word == "-m" and words[i + 1:i + 2] == ["poolhouse.bench"]), -1)
+    return words[at + 2:] if at >= 0 else words
+
+
 def _epoch(iso: str) -> float | None:
     for shape in (ISO, "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
         try:
@@ -121,7 +127,7 @@ def _read(log: Path, held: Mapping[str, Any], kept: Sequence[Mapping[str, Any]],
 
     mine = str(held.get("log") or "")
     this_one = bool(mine) and (Path(mine).name == log.name)
-    argv = header["argv"].split() if "argv" in header else \
+    argv = _after_module(header["argv"].split()) if "argv" in header else \
         [str(a) for a in (held.get("argv") or [])] if this_one else []
     commit = header.get("commit", "") or (str(held.get("commit") or "") if this_one else "")
 

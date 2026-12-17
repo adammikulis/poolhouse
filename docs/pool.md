@@ -181,7 +181,7 @@ Missing, ranked:
    the host itself. (`docs/person-delegation.md` invariants 1, 2, 4 [D].)
 2. **Capabilities beyond status and chat.** Needed in order: read the board and pool status; approve or deny
    a pending approval (the structured approval question channel, `docs/person-delegation.md` sections 7 and 12
-   [D]); start or stop a model lease; submit a test job; read results. Each a named capability on the
+   [D]); start or stop a model lease; submit a job of kind test; read results. Each a named capability on the
    credential. Machine settings, daemon install and guards stay terminal-only.
 3. **A phone client surface.** Two ways, section 4 decides:
    - PWA served by the pool daemon. Needs HTTPS the phone trusts (section 3.2), a web app manifest and a
@@ -204,7 +204,7 @@ Mostly present: workspace CLI and MCP exist (section 1.7). Gaps, ranked:
 
 1. **The MCP surface covers the board, not the pool.** Tools for the pool are `look`, `bench` and a few
    serving reads (`mcp.py` [V]); missing tools: list devices with capability, request a lease on a device, submit
-   or read a test job on a device. Each takes the agent's own token (`_token()`
+   or read a job of kind test on a device. Each takes the agent's own token (`_token()`
    in `workspace/tools.py` [V]); none takes a person credential.
 2. **Board access from another device is the node's replication.** A harness on each device registers on that
    device's node (`docs/node.md`); the claim that Codex and Claude on two devices both reach
@@ -273,7 +273,7 @@ branch landed before the next starts. Dependencies name slice numbers.
 |---|---|---|---|---|
 | 1 | `poolhouse-pool devices` shows the route per device | S | none | `fleet/onboard/lan.py:in_tailnet`; `tests/test_onboard_tailnet.py` |
 | 2 | Device capability block in `Daemon.report()` (test capacity, platform key, checkouts, awake/asleep) and a `Requires` filter on it | S-M | none | `fleet/pool.py`, `fleet/daemon.py:report`, `scripts/testslots.py status` |
-| 3 | Board-fed landing reviews (built: `land-review`, the push hook) | done | none (single device) | `docs/landing.md`; `docs/node.md`; `workspace/task_integration.py` |
+| 3 | Board-fed landing reviews (built: `land-review`, the push hook) | done | none (single device) | `docs/landing.md`; `docs/node.md`; `workspace/job_integration.py` |
 | 4 | Phone person credential: device-key enrollment from the owner page, named capabilities, expiry, revoke, read-only status and board | M-L | 1 | `docs/person-delegation.md` |
 | 5 | Remote test runner: a person-granted job kind for `scripts/test` on a named commit, result posted as evidence by the runner's own agent | L | 2, 3 | `fleet/commands.py`, `docs/test-execution.md`, `docs/test-reuse.md`, `workspace/testruns.py`; branches `docs/linux-wsl-current`, `fix/linux-admission-stdio-current`, `fix/linux-immutable-runner` to be reviewed first |
 | 6 | Replica board: logs between devices, outbox, no agent-settable host (built by the node) | done | none, but ahead of any N>2 claim | `docs/node.md`; `docs/board-replication.md` (the design record) |

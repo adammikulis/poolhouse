@@ -161,7 +161,7 @@ class StrataBackend(ServerBackend):
             raise ServerFailed("the model_server sandbox cannot hold Strata's server yet (it listens on a TCP port); "
                                "serve with llama.cpp, or without the sandbox")
 
-    def written(self, spec: ServerSpec, job: prepare.Job, made: prepare.Prepared, shaped: config.Shape) -> dict[str, Any]:
+    def written(self, spec: ServerSpec, job: prepare.Start, made: prepare.Prepared, shaped: config.Shape) -> dict[str, Any]:
         """The run config of one start, without its key and library folders."""
         run = self._config_path(spec.port).parent
         args = list(shaped.args)
@@ -192,7 +192,7 @@ class StrataBackend(ServerBackend):
         spec = replace(spec, model=fetched(spec.model, "model"))
         chosen, files = self.model_of(spec)
         spec, _said = self.fit(spec)
-        job = prepare.Job(install.ensure(say=logger.info), chosen, files, install.platform_kind(),
+        job = prepare.Start(install.ensure(say=logger.info), chosen, files, install.platform_kind(),
                           psutil.virtual_memory().total, spec.context, max(1, int(spec.parallel or 1)))
         made = prepare.prepare(job, asked, say=logger.info)
         shaped = config.shape(job, made)

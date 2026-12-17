@@ -9,7 +9,7 @@ import pytest
 from poolhouse import authority, caller
 
 
-def delegate(gates: Iterable[str], project: str = "") -> list[dict[str, str]]:
+def delegated(gates: Iterable[str], project: str = "") -> list[dict[str, str]]:
     """Move ``gates`` to delegated as a process with no agent marker (the only caller that may loosen a gate); nothing is typed."""
     with pytest.MonkeyPatch.context() as context:
         for marker in caller.AGENT_MARKERS:

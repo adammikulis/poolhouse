@@ -58,7 +58,7 @@ fn another_admins_distrust_cuts_a_compromised_admin_off_on_every_board_and_its_r
     let made = ok(pool.rig.ask("other", &other_token, json!([kit::phone::ask("sync_now", "*")]), json!({})));
     ok(pool.answer(&pool.phone, made["id"].as_str().unwrap(), "approve"));
     pool.approve_with(&pool.phone, "sync_now", "*");
-    let waiting = pool.request("task_authority", "*");
+    let waiting = pool.request("job_authority", "*");
     let seen = pool.rig.get(&pool.phone, &waiting);
     let listing = |token: &str, board: &str| ok(pool.rig.call("grants", board, token, json!({})));
     let gids: Vec<String> = [("demo", pool.token.clone()), ("other", other_token.clone())].iter().map(|(b, t)| listing(t, b)["grants"][0]["gid"].as_str().unwrap().to_string()).collect();

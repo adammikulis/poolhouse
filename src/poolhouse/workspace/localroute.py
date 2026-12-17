@@ -40,7 +40,7 @@ __all__ = ["PREFIX", "respond", "serve"]
 
 PREFIX = "/agents/"
 BODY_MAX = 4096
-START_KEYS = {"model": str, "name": str, "role": str, "effort": str, "max_effort": str, "profile": str, "ctx": str, "project": str, "repo": str, "harness": str, "max_output_tokens": (int, type(None)), "task_caps": dict}
+START_KEYS = {"model": str, "name": str, "role": str, "effort": str, "max_effort": str, "profile": str, "ctx": str, "project": str, "repo": str, "harness": str, "max_output_tokens": (int, type(None)), "job_caps": dict}
 STOP_WAIT_S = 10.0
 
 
@@ -69,10 +69,10 @@ def _model_view(*, coding: bool = False) -> dict[str, Any]:
 def _read(base: Path, route: str) -> Any:
     if route == "list":
         return {"agents": ls.listing(base), "roles": la.role_choices(), "default_role": roles.DEFAULT, "efforts": [*le.LEVELS, le.AUTO],
-                "default_effort": le.DEFAULT, "default_max_effort": le.DEFAULT_MAX, "default_max_output_tokens": None, "default_task_caps": {},
+                "default_effort": le.DEFAULT, "default_max_effort": le.DEFAULT_MAX, "default_max_output_tokens": None, "default_job_caps": {},
                 "orders_from": list(la.DEFAULT_ORDERS_FROM), "harnesses": [localharness.OWN, *coding.HARNESSES],
                 "saved": [{key: (agent.extra.get("backlog", {}).get("repo", "") if key == "repo"
-                                 else asdict(localloop.caps_of(agent)) if key == "task_caps"
+                                 else asdict(localloop.caps_of(agent)) if key == "job_caps"
                                  else getattr(agent, key)) for key in START_KEYS}
                           for name in la.names(base) if (agent := la.load(base, name)) is not None]}
     if route == "model":
@@ -108,7 +108,7 @@ def _write(base: Path, session: Callable[[], Session], route: str, body: bytes) 
                                       profile, context,
                                       data.get("project", ""), harness=data.get("harness") or "pi",
                                       repo=data.get("repo", ""), max_output_tokens=data.get('max_output_tokens'),
-                                      task_caps=data.get('task_caps', {})), base=base)
+                                      job_caps=data.get('job_caps', {})), base=base)
         except ls.Unavailable as err:
             return 409, {"error": plain.line(err.problem, 300), "hint": plain.line(err.hint, 200)}
         return 200, {"name": got.name, "pid": got.pid, "model": plain.line(got.model, 80),

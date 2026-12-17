@@ -24,8 +24,8 @@ pub fn risk_of(action: &str) -> (&'static str, &'static str) {
         "join_pool" => (SENSITIVE, "It joins this device to another pool and shares its boards with it."),
         "board_share" => (SENSITIVE, "Another device can read and write the boards of this computer that you share with it."),
         "service_bind" => (SENSITIVE, "It lets the pool recognize this computer's compute service."),
-        "device_trust" => (SENSITIVE, "It makes this device count the tasks, grants and reviews another device wrote."),
-        "task_authority" => (SENSITIVE, "It acts for you on tasks, including accepting them and marking them done."),
+        "device_trust" => (SENSITIVE, "It makes this device count the jobs, grants and reviews another device wrote."),
+        "job_authority" => (SENSITIVE, "It acts for you on jobs, including accepting them and marking them done."),
         "quarantine_release" => (SENSITIVE, "It releases a held message that may carry instructions meant to mislead an agent."),
         "link_write" => (SENSITIVE, "Another board can write into this one."),
         "source_add" => (SENSITIVE, "It makes a folder part of a project, so the project's agents can read it."),
@@ -69,7 +69,7 @@ pub fn label_of(action: &str) -> &'static str {
         "link_remove" => "end a sharing link",
         "service_bind" => "connect this computer's compute service",
         "device_trust" => "trust another device's entries",
-        "task_authority" => "act on tasks",
+        "job_authority" => "act on jobs",
         "note_verify" => "verify a note",
         "quarantine_release" => "release a held message",
         "file_delete" => "delete a file",
@@ -128,7 +128,7 @@ pub fn sentence(action: &str, resource: &str) -> String {
         "sync_now" => "Swap board entries with the pool's devices now.".into(),
         "service_bind" => "Let the pool recognize this computer's compute service for this session.".into(),
         "device_trust" => format!("Count the board entries of the device {named} as if they were made here."),
-        "task_authority" => format!("Act for you on tasks ({named}): assign, review, mark done."),
+        "job_authority" => format!("Act for you on jobs ({named}): assign, review, mark done."),
         "note_verify" => format!("Record that a note's command was run ({named})."),
         "quarantine_release" => format!("Release the held message {named} so agents can read it."),
         "file_delete" => format!("Delete the shared file {named} for good."),
@@ -182,9 +182,9 @@ pub struct Draft<'a> {
     /// What else the person weighs; its lines are part of the text.
     pub ctx: &'a Context,
     pub note: &'a str,
-    /// The task the request came from and whether the board has it.
-    pub task: &'a str,
-    pub task_known: bool,
+    /// The job the request came from and whether the board has it.
+    pub job: &'a str,
+    pub job_known: bool,
     pub created_ms: u64,
     pub expires_ms: u64,
 }
@@ -221,12 +221,12 @@ pub fn grants_text(d: &Draft) -> (String, String, &'static str) {
     out.extend(d.ctx.held_line());
     out.extend(d.ctx.pick_line());
     out.push("CANNOT: Nothing beyond what is listed: no other action, board or device, nothing after the end shown, no more uses than shown. It can never approve anything or act as you.".into());
-    let task = match (d.task.is_empty(), d.task_known) {
+    let job = match (d.job.is_empty(), d.job_known) {
         (true, _) => String::new(),
-        (false, true) => format!(" From {} on board {}.", d.task, d.who.board),
-        (false, false) => format!(" It names {}, which is not on board {}.", d.task, d.who.board),
+        (false, true) => format!(" From {} on board {}.", d.job, d.who.board),
+        (false, false) => format!(" It names {}, which is not on board {}.", d.job, d.who.board),
     };
-    out.push(if d.note.is_empty() && task.is_empty() { "WHY: The agent gave no reason.".into() } else if d.note.is_empty() { format!("WHY:{task}") } else { format!("WHY: The agent says: \"{}\" (not checked by anyone).{task}", d.note) });
+    out.push(if d.note.is_empty() && job.is_empty() { "WHY: The agent gave no reason.".into() } else if d.note.is_empty() { format!("WHY:{job}") } else { format!("WHY: The agent says: \"{}\" (not checked by anyone).{job}", d.note) });
     out.push(d.ctx.deny_line());
     out.push(format!("EXPIRES: This request ends at {}.", utc(d.expires_ms)));
     let title = match d.lines.as_slice() {

@@ -3,7 +3,7 @@
 from poolhouse import agent_dependency
 
 from . import runtime_repair, session
-from .setup_jobs import jobs, provenance
+from .setup_queue import jobs, provenance
 
 
 def _public_job(row):

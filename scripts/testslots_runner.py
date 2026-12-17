@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psutil
-import testjobs
+import testkind
 import testqueue
 import testscope
 import testslots
@@ -147,7 +147,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                 confined.bootstrap.launched(process)
             deadline = time.monotonic() + testslots.wait_limit(environment)
             while not admission.ready.wait(.01):
-                testjobs.check_cancelled()
+                testkind.check_stopped()
                 if process.poll() is not None:
                     return ended(process)
                 if time.monotonic() > deadline:
@@ -155,9 +155,9 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
                                        f"(DEV_TEST_WAIT_S, default {testslots.WAIT_S:.0f})")
         admission.admitted.set()
         while process.poll() is None:
-            testjobs.CANCEL_REQUESTED.wait(.02)
-            testjobs.check_cancelled()
-        testjobs.check_cancelled()
+            testkind.CANCEL_REQUESTED.wait(.02)
+            testkind.check_stopped()
+        testkind.check_stopped()
         return ended(process)
     finally:
         if process is not None:

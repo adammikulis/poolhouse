@@ -13,7 +13,7 @@ from .session import parse_cookie
 
 class BoardRoutes:
     def route(self) -> bool:
-        match = re.fullmatch(r"/ui/projects/([a-f0-9]{32})/(board/[a-z]+|tasks|preview)", self.path)
+        match = re.fullmatch(r"/ui/projects/([a-f0-9]{32})/(board/[a-z]+|jobs|preview)", self.path)
         if match is None:
             return super().route()
         projects = getattr(self.ui, "projects", None)
@@ -60,8 +60,8 @@ class BoardRoutes:
                     raise PermissionError("Project access changed")
                 self.send(200, result, {"Cache-Control": "no-store"})
                 return True
-            if match[2] == "tasks":
-                return load("tasks")(self, prefix=self.path, app=folder, project={"key": match[1], "name": project.name})
+            if match[2] == "jobs":
+                return load("jobs")(self, prefix=self.path, app=folder, project={"key": match[1], "name": project.name})
             opened = self.ui.sessions.get(parse_cookie(self.cookie))
             return load("board")(self, app=folder, prefix=f"/ui/projects/{match[1]}/board/",
                                       audit=lambda name: self.ui.record("person.connect", actor=name, project=match[1],

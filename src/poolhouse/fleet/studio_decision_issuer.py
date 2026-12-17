@@ -40,7 +40,7 @@ class DecisionIssuer:
             raise PermissionError('The decision issuer instance ended.')
         engine = self.engine
         with engine.lock, engine.store.lock:
-            run = copy.deepcopy(engine.store.graph.get_doc('studio.run:' + run_id))
+            run = engine.store.find('run', run_id)
             if not run or run['state'] != 'running':
                 raise PermissionError('The decision run is no longer active.')
             node = next((item for item in run['graph']['nodes'] if item['id'] == node_id), None)

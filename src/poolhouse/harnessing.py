@@ -269,7 +269,7 @@ class Want:
     engine: str = ""
     """Another engine than llama.cpp to serve with (`poolhouse.serve.engines`)."""
     adopt_only: bool = False
-    """Take a server already up as it stands and never start, grow or replace one (a session card's agent)."""
+    """Take a server already up as it stands and never start, grow or replace one (a backlog job's agent)."""
 
 
 MIN_WINDOW = 65_536

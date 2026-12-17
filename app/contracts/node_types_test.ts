@@ -41,14 +41,14 @@ declare const jobPage: JobViewList;
 // @ts-expect-error generated lists are immutable
 jobPage.push({});
 
-import type { AgentId, TaskExecutionId } from "./node";
+import type { AgentId, AgentJobExecutionId } from "./node";
 declare const agentId: AgentId;
 // @ts-expect-error stable agent identity is not an execution identity
-const wrongExecution: TaskExecutionId = agentId;
+const wrongExecution: AgentJobExecutionId = agentId;
 void wrongExecution;
-declare const taskStop: NodeOperations["agents.task.stop"]["request"];
-// @ts-expect-error task stop cannot become general agent control
-const generalStop: NodeOperations["agents.stop"]["request"] = { ...taskStop, task: taskStop.task };
+declare const jobStop: NodeOperations["agents.job.stop"]["request"];
+// @ts-expect-error job stop cannot become general agent control
+const generalStop: NodeOperations["agents.stop"]["request"] = { ...jobStop, job: jobStop.job };
 void generalStop;
 
 import { unixMicrosFromParts } from "./node";

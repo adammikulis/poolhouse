@@ -27,8 +27,8 @@ _WHERE = {
     "stdlib_device_report": "device",
     "safe_relpath": "files",
     "DaemonError": "jobs",
-    "Job": "jobs",
     "JobRunner": "jobs",
+    "Live": "jobs",
     "Suggestion": "catalogue",
     "families": "catalogue",
     "family_of": "catalogue",
@@ -75,8 +75,8 @@ DaemonError: Any
 Downloads: Any
 Endpoint: Any
 Getting: Any
-Job: Any
 JobRunner: Any
+Live: Any
 Message: Any
 Model: Any
 ModelError: Any
@@ -134,8 +134,8 @@ __all__ = [
     'Downloads',
     'Endpoint',
     'Getting',
-    'Job',
     'JobRunner',
+    'Live',
     'Member',
     'MemberError',
     'Message',

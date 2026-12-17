@@ -215,7 +215,7 @@ fn what_a_removed_key_signed_stays_void_and_the_key_is_not_enrolled_again() {
     let me = Holder { board: "demo".into(), name: name.clone() };
     assert!(check(&mut n, &me, "note_verify", &Scope::any()).unwrap());
 
-    let kept_back = second.issue_params("demo", "g-00000000000000c4", &Spec::session(&name, "task_authority"));
+    let kept_back = second.issue_params("demo", "g-00000000000000c4", &Spec::session(&name, "job_authority"));
     ok(req(&mut n, "person_unenroll", "", &token, first.unenroll_params(&second.fingerprint(), &device)));
     assert!(!check(&mut n, &me, "note_verify", &Scope::any()).unwrap());
     std::thread::sleep(std::time::Duration::from_millis(5));

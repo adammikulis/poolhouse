@@ -269,7 +269,7 @@ def gated(reply) -> bool:
     return status == 403 and any(gate in str(body.get("error", "")) for gate in GATES)
 
 
-@pytest.mark.parametrize("path", ["/ui/board/agents", "/ui/tasks", "/ui/history/events",
+@pytest.mark.parametrize("path", ["/ui/board/agents", "/ui/jobs", "/ui/history/events",
                                   "/ui/projects/PROJECT/board/agents", "/ui/work-reputation/standings"])
 def test_the_routes_that_act_for_the_person_answer_only_a_credentialed_session(window, path):
     path = path.replace("PROJECT", window.project)

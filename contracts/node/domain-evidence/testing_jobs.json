@@ -145,7 +145,7 @@
     "intent": "managed_test_unit",
     "existing_operations": [
       "jobs.prepare",
-      "jobs.submit",
+      "jobs.preparations.submit",
       "jobs.preparations.inspect",
       "jobs.preparations.cancel",
       "jobs.preparations.watch"

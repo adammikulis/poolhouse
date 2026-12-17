@@ -9,7 +9,7 @@ import argparse
 from pathlib import Path
 
 import pytest
-from taskboard_kit import board as _board_fixture
+from jobboard_kit import board as _board_fixture
 
 from poolhouse import authority, caller, home
 from poolhouse.caller import AgentRefused

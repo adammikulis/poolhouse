@@ -109,9 +109,9 @@ class BoardEvents(Events):
         if not named:
             return
         state = status.get("state")
-        outcome = "pass" if status.get("exit") == 0 else state if state in ("cancelled", "failed") else "fail"
+        outcome = "pass" if status.get("exit") == 0 else state if state in ("stopped", "failed") else "fail"
         summary = status.get("summary", {})
-        body = (f"test-job job={job} tier={(spec.get('argv') or ['?'])[0]} outcome={outcome} "
+        body = (f"testkind job={job} tier={(spec.get('argv') or ['?'])[0]} outcome={outcome} "
                 f"exit={status.get('exit')} ran={summary.get('ran', '?')} reused={summary.get('reused', '?')} "
                 f"result=scripts/test result {job}")
-        self.session.post(CHANNEL, "status", body + "".join(f" @{name}" for name in named), subject=f"test job {job} {outcome}")
+        self.session.post(CHANNEL, "status", body + "".join(f" @{name}" for name in named), subject=f"test run {job} {outcome}")

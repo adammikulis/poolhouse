@@ -1487,46 +1487,36 @@ def test_forgetting_a_label_deletes_its_runs_at_once(tmp_path, capsys):
 
 # -- the measuring subcommands detach themselves -------------------------------------------
 
-def test_detach_reruns_the_command_in_its_own_session_with_a_log_of_its_own(tmp_path, monkeypatch,
-                                                                          capsys):
+def test_detach_runs_the_command_as_a_job_of_kind_bench_in_its_own_group_with_a_log_of_its_own(tmp_path, monkeypatch,
+                                                                                            capsys):
     """Not nohup, not &: a sweep started as a backgrounded shell command was killed the
     moment the agent that started it was resumed, and its log was a hand-made redirect
-    into a scratch directory."""
-    import subprocess
+    into a scratch directory. A real run (`run tried --smoke` measures nothing but the
+    plumbing), recorded in the one store."""
     import sys
 
     import poolhouse.bench as bench
+    from poolhouse import jobs
 
     monkeypatch.setenv("POOLHOUSE_BENCH_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(bench.platform, "system", lambda: "Darwin")
-    started = {}
-
-    class FakeChild:
-        pid = 4242
-
-    def fake_popen(command, **kw):
-        started["command"], started["kw"] = command, kw
-        return FakeChild()
-
-    monkeypatch.setattr(subprocess, "Popen", fake_popen)
-    argv = ["sweep", "--serve", "models/tiny.gguf", "--detach", "--also", "terse", "--smoke"]
+    argv = ["run", "tried", "--detach", "--no-prefetch", "--smoke"]
     assert bench.main(argv) == 0
 
-    command = started["command"]
+    (job,) = jobs.of_kind("bench")
+    command = list(job.argv)
     at = command.index("-m")        # the interpreter, whatever isolation flags jobs.py gives it
     assert command[0] == sys.executable and command[at:at + 2] == ["-m", "poolhouse.bench"]
     assert command[at + 2:] == [a for a in argv if a != "--detach"]
-    kw = started["kw"]
-    assert kw["start_new_session"] is True and "creationflags" not in kw
-    assert kw["stdin"] is subprocess.DEVNULL and kw["stderr"] is subprocess.STDOUT
-    log = pathlib.Path(kw["stdout"].name)
-    assert log.parent == tmp_path / "home" / "logs"
-    assert log.name.startswith("sweep-tiny-") and log.suffix == ".log"
-    assert len(log.stem.split("-")[-1]) == 15                       # YYYYmmddTHHMMSS
     assert "-u" in command[:at], "unbuffered, so the log is current while the run goes"
+    run = jobs.latest(job)
+    assert run is not None and run.process_group == run.pid, "a group of its own: a stop reaches it and what it started, nothing beside it"
+    log = pathlib.Path(run.log)
+    assert log.parent == tmp_path / "home" / "logs"
+    assert log.name.startswith("run-tried-") and log.suffix == ".log"
+    assert len(log.stem.split("-")[-1]) == 15                       # YYYYmmddTHHMMSS
 
     held = json.loads((tmp_path / "home" / "measuring.json").read_text())
-    assert held["pid"] == 4242 and held["log"] == str(log)
+    assert held["pid"] == run.pid and held["log"] == str(log)
     assert held["argv"] == [a for a in argv if a != "--detach"]
     assert held["started"]
 
@@ -1535,20 +1525,9 @@ def test_detach_reruns_the_command_in_its_own_session_with_a_log_of_its_own(tmp_
     assert "python -m poolhouse.bench status" in said and "python -m poolhouse.bench tail -f" in said
     assert "python -m poolhouse.bench stop" in said
 
-
-def test_detach_on_windows_asks_for_a_detached_process_group(tmp_path, monkeypatch):
-    import subprocess
-
-    import poolhouse.bench as bench
-
-    monkeypatch.setenv("POOLHOUSE_BENCH_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(bench.platform, "system", lambda: "Windows")
-    seen = {}
-    monkeypatch.setattr(subprocess, "Popen",
-                        lambda command, **kw: seen.update(kw) or type("C", (), {"pid": 7})())
-    bench.main(["run", "tried", "--detach"])
-    assert seen["creationflags"] == 0x200 | 0x08000000   # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-    assert "start_new_session" not in seen
+    assert jobs.wait_kind("bench", every=0.05) == 0
+    assert jobs.standing(job) == "done", "the run it started really measured"
+    assert "kept as bench:tried" in log.read_text()
 
 
 def test_the_log_is_named_after_the_label_or_the_first_model():
@@ -3107,25 +3086,22 @@ def test_detach_writes_argv_started_and_commit_at_the_top_of_the_log(tmp_path, m
                                                                      capsys):
     """The log's first lines are its record: `history` reads them back once
     `measuring.json` has moved on to the next run, and `measuring.json` carries the commit
-    while the run is going."""
+    while the run is going (its own, written by the run itself). A real run each time."""
     import pathlib
-    import subprocess
 
     import poolhouse.bench as bench
+    from poolhouse import jobs
     from poolhouse.bench import history, underway as recording
 
     monkeypatch.setenv("POOLHOUSE_BENCH_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(bench.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(recording, "_commit", lambda root=None: "0f1e2d3 (dirty)")
-    monkeypatch.setattr(subprocess, "Popen",
-                        lambda command, **kw: type("C", (), {"pid": 4242})())
-    argv = ["sweep", "--serve", "models/tiny.gguf", "--detach", "--also", "terse", "--smoke"]
+    argv = ["run", "tried", "--detach", "--no-prefetch", "--smoke", "--also", "terse"]
     assert bench.main(argv) == 0
     capsys.readouterr()
+    assert jobs.wait_kind("bench", every=0.05) == 0
     held = json.loads((tmp_path / "home" / "measuring.json").read_text())
-    assert held["commit"] == "0f1e2d3 (dirty)"
-    lines = pathlib.Path(held["log"]).read_text().splitlines()
-    assert lines[0] == "argv: sweep --serve models/tiny.gguf --also terse --smoke"
+    lines = pathlib.Path(held["log"]).read_text().splitlines()    # the run's own record took the lock after this: its commit is the real one
+    assert lines[0].startswith("argv: ") and lines[0].endswith("-m poolhouse.bench run tried --no-prefetch --smoke --also terse")
     assert lines[1] == f"started: {held['started']}"
     assert lines[2] == "commit: 0f1e2d3 (dirty)"
 
@@ -3137,62 +3113,49 @@ def test_detach_writes_argv_started_and_commit_at_the_top_of_the_log(tmp_path, m
 
     # no repository to ask: the header has no commit line and the record an empty one
     monkeypatch.setattr(recording, "_commit", lambda root=None: "")
-    assert bench.main(["run", "tried", "--detach"]) == 0
+    assert bench.main(["run", "tried", "--detach", "--no-prefetch", "--smoke"]) == 0
     capsys.readouterr()
+    assert jobs.wait_kind("bench", every=0.05) == 0
     held = json.loads((tmp_path / "home" / "measuring.json").read_text())
-    assert held["commit"] == ""
-    assert pathlib.Path(held["log"]).read_text().splitlines() == \
-        ["argv: run tried", f"started: {held['started']}"]
+    lines = pathlib.Path(held["log"]).read_text().splitlines()
+    assert lines[1] == f"started: {held['started']}" and not lines[2].startswith("commit:")
 
 
 def test_detach_records_the_job_for_wait_and_status(tmp_path, monkeypatch, capsys):
-    """`python -m poolhouse.bench wait` blocks on the same pid `detach` wrote, through `poolhouse.jobs`,
+    """`python -m poolhouse.bench wait` blocks on the jobs of kind bench in the one store,
     without refusing a second `--detach` -- the queue behind the lock is bench's own."""
-    import subprocess
-
     import poolhouse.bench as bench
     from poolhouse import jobs
 
     monkeypatch.setenv("POOLHOUSE_BENCH_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(bench.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(subprocess, "Popen",
-                        lambda command, **kw: type("C", (), {"pid": 4242})())
-    assert bench.main(["sweep", "--serve", "models/tiny.gguf", "--detach", "--smoke"]) == 0
+    argv = ["run", "tried", "--detach", "--no-prefetch", "--smoke"]
+    assert bench.main(argv) == 0
+    assert bench.main(argv) == 0, "a second detach is not refused: bench queues it behind the measuring lock itself"
     capsys.readouterr()
 
-    job_home = tmp_path / "home" / "jobs"
-    held = json.loads((job_home / "bench.json").read_text())
-    assert held["pid"] == 4242
-    assert held["argv"] == ["sweep", "--serve", "models/tiny.gguf", "--smoke"]
-    assert jobs.alive("bench", home=job_home) == 0, "pid 4242 is not a real process here"
-
-    # a second detach is not refused: bench queues it behind the measuring lock itself
-    assert bench.main(["sweep", "--serve", "models/tiny.gguf", "--detach", "--smoke"]) == 0
+    first, second = jobs.of_kind("bench")
+    assert first.id != second.id and first.argv == second.argv
+    assert jobs.latest(first).pid != jobs.latest(second).pid
+    assert bench.main(["wait", "--every", "0.05"]) == 0
+    assert "has ended" in capsys.readouterr().out
+    assert [jobs.standing(first), jobs.standing(second)] == ["done", "done"]
 
 
-def test_wait_blocks_on_the_detached_pid_and_says_when_it_has_ended(tmp_path, monkeypatch,
-                                                                    capsys):
-    import subprocess
+def test_wait_blocks_on_the_running_job_and_says_when_it_has_ended(tmp_path, monkeypatch, capsys):
     import sys
 
     import poolhouse.bench as bench
+    from poolhouse import jobs
 
     monkeypatch.setenv("POOLHOUSE_BENCH_HOME", str(tmp_path / "home"))
     assert bench.main(["wait"]) == 0
     assert "no bench job is running" in capsys.readouterr().out
 
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.3)"])
-    from poolhouse import jobs
-
-    jobs.record("bench", pid=child.pid, argv=["sweep"], log="s.log",
-               home=tmp_path / "home" / "jobs")
-    try:
-        assert bench.main(["wait", "--every", "0.05"]) == 0
-        assert f"the bench job (pid {child.pid}) has ended" in capsys.readouterr().out
-    finally:
-        if child.poll() is None:
-            child.kill()
-        child.wait(timeout=10)
+    job = jobs.save(jobs.Job(kind="bench", argv=(sys.executable, "-c", "import time; time.sleep(0.3)")))
+    run = jobs.run_detached(job)
+    assert bench.main(["wait", "--every", "0.05"]) == 0
+    assert f"the bench job (pid {run.pid}) has ended" in capsys.readouterr().out
+    assert jobs.standing(job) == "done"
 
 
 def test_commit_reads_the_short_sha_and_marks_a_dirty_tree(tmp_path):
@@ -3630,28 +3593,25 @@ def test_a_detached_run_is_estimated_in_the_terminal_and_a_refusal_never_detache
                                                                                   monkeypatch,
                                                                                   capsys):
     """A refusal at the top of a log nobody is watching is not a refusal."""
-    import subprocess
-
     import poolhouse.bench as bench
+    from poolhouse import jobs
 
     monkeypatch.setenv("POOLHOUSE_BENCH_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(bench.platform, "system", lambda: "Darwin")
-    started = []
-    monkeypatch.setattr(subprocess, "Popen",
-                        lambda command, **kw: started.append(command) or type(
-                            "C", (), {"pid": 4242})())
-    argv = ["sweep", "--serve", "models/tiny.gguf", "--plain-only", "--detach", "--no-smoke",
+    argv = ["sweep", "--serve", "models/tiny.gguf", "--plain-only", "--detach", "--no-smoke", "--no-prefetch",
             "--questions", _twelve(tmp_path), "--ceiling", "1"]
     assert bench.main(argv) == 5
     said = capsys.readouterr()
-    assert started == [] and not (tmp_path / "home" / "measuring.json").exists()
+    assert jobs.of_kind("bench") == [] and not (tmp_path / "home" / "measuring.json").exists()
     assert said.out.startswith("estimate: 4 min (tiny 12 q x 1 asking x 15 s/q + load 30 s;")
     assert "over the 1 min ceiling" in said.err
 
     assert bench.main([*argv[:-1], "60"]) == 0
     said = capsys.readouterr().out
-    assert len(started) == 1 and started[0][-1] == "60"
+    (job,) = jobs.of_kind("bench")
+    assert job.argv[-1] == "60"
     assert said.startswith("estimate: 4 min (tiny") and "measuring in the background" in said
+    assert jobs.wait_kind("bench", every=0.05) == 0, "the run it started has no weights to serve: it ends, failed"
+    assert jobs.standing(job) == "failed"
 
 
 def test_an_embedded_head_serves_with_the_speculative_type_and_no_file(monkeypatch, tmp_path):

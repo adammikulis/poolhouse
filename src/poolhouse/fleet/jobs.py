@@ -1,4 +1,5 @@
-"""The daemon's work queue: a `Job`, and the `JobRunner` that owns their processes."""
+"""The daemon's work queue: the jobs of its store (`poolhouse.jobs`, at ``<files>/jobs``) as `Live` holds them, and the `JobRunner` that owns
+their processes."""
 
 from __future__ import annotations
 
@@ -9,16 +10,15 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass, field
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-from poolhouse import maintenance
+from poolhouse import jobs as runner, maintenance
 from poolhouse.credentials import child_environment
 from poolhouse.log import say
-from poolhouse.platform import process_group_kwargs, stop_gently, stop_pid
-from poolhouse.studio_launch import FD_ENV, LaunchInterrupted
+from poolhouse.studio_launch import FD_ENV, LaunchBroken
 
 from . import job_exit
 from .environment import Environment, provide
@@ -30,36 +30,192 @@ class DaemonError(RuntimeError):
     pass
 
 
-@dataclass
-class Job:
-    id: str
-    name: str
-    argv: list[str]
-    cwd: str
-    state: str = "queued"          # queued | preparing | running | done | failed | stopped
-    pid: int | None = None
-    process_started: float | None = None
-    recovery_note: str = ""
-    capacity_held: bool = False
-    returncode: int | None = None
-    submitted_at: float = 0.0
-    started_at: float | None = None
-    finished_at: float | None = None
-    env: dict[str, str] = field(default_factory=dict)
-    log: str = ""
-    """Where its output goes, when that is not the runner's own ``job.log``: a bench job
-    started with ``--detach`` writes under the bench's home, and the runner reads that."""
-    by: str = ""
+INTERRUPTION = "interruption: "
+"""What the reason of a run that ended `failed` for want of an outcome begins with (`poolhouse.jobs` settles an abandoned run the same way):
+the job `broke` (a restart, a process that vanished) and nobody wrote how it ended."""
+REQUEUED = "requeued: stopped so that the daemon could restart, and it waits for a slot again"
+"""The reason of the run that ended `stopped` and put its job back in the queue: the job is `queued` again, not `stopped`."""
+ENDED = ("done", "failed", "stopped")
+JOB_FIELDS = ("kind", "env", "by", "confined", "submitted_at", "home")
+RUN_FIELDS = ("state", "pid", "process_started", "recovery_note", "capacity_held", "returncode", "started_at", "finished_at", "log")
+
+
+class Live:
+    """A job of the daemon's store together with its latest run, as the runner holds it: there is no record of its own, only the one
+    `poolhouse.jobs.Job` (what to run, where, who asked) and the one `poolhouse.jobs.Run` (how far it got), and `JobRunner.record` writes both
+    back. What the daemon calls a job's state is read off that run: no run, or one that was put back in the queue, is ``queued``; a run
+    with no outcome is ``launching`` or ``preparing`` until it has a process, then ``running``; an outcome is ``done``, ``failed`` or
+    ``stopped``, and a ``failed`` one whose reason began with `INTERRUPTION` has ``broke``. Setting a state or a
+    process field changes the run (a new run when the latest one has ended and the job starts again), so a job that is restarted has more
+    runs, not more records."""
+
+    def __init__(self, id: str, name: str, argv: Iterable[str], cwd: str, **fields: Any) -> None:
+        """A job that has not run: ``fields`` name what else is known, as keywords: of the job its ``kind`` (default `command`), ``env``,
+        ``by``, ``confined``, ``submitted_at`` and the ``home`` of its store, and of its latest run ``state``, ``pid``, ``process_started``,
+        ``recovery_note``, ``capacity_held``, ``returncode``, ``started_at``, ``finished_at`` and ``log``."""
+        if unknown := sorted(set(fields) - set(JOB_FIELDS) - set(RUN_FIELDS)):
+            raise TypeError(f"a job has no {unknown[0]}")
+        self.job = runner.Job(kind=fields.get("kind", "command"), argv=tuple(str(a) for a in argv), name=name, cwd=cwd,
+                              env=dict(fields.get("env") or {}), requester=fields.get("by", ""), confined=bool(fields.get("confined")), id=id,
+                              created=runner.stamp(fields.get("submitted_at") or time.time()),
+                              home=Path(fields["home"]) if fields.get("home") else Path())
+        self.run: runner.Run | None = None
+        for field in RUN_FIELDS:   # the state first: it makes the run the rest are changes to
+            if field in fields:
+                setattr(self, field, fields[field])
+
+    @classmethod
+    def restore(cls, job: runner.Job, run: runner.Run | None) -> Live:
+        """The job ``job`` of the store with its latest run ``run`` (None when it has not run)."""
+        live = object.__new__(cls)
+        live.job, live.run = job, run
+        return live
+
+    # -- what is in the job
+    id = property(lambda self: self.job.id)
+    name = property(lambda self: self.job.name, lambda self, value: self._amend(name=value))
+    argv = property(lambda self: list(self.job.argv), lambda self, value: self._amend(argv=tuple(str(a) for a in value)))
+    cwd = property(lambda self: self.job.cwd, lambda self, value: self._amend(cwd=value))
+    env = property(lambda self: self.job.env, lambda self, value: self._amend(env=dict(value)))
+    by = property(lambda self: self.job.requester, lambda self, value: self._amend(requester=value))
     """Who asked: the member device's fingerprint and, when it said so, the agent behind the request."""
-    confined: bool = False
-    """Whether it runs in the box another device's job runs in (`isolation.member_jobs`); such a job is never started without one."""
+    confined = property(lambda self: self.job.confined, lambda self, value: self._amend(confined=bool(value)))
+    """Whether it runs in the box another device's job runs in (`isolation.member_box`); such a job is never started without one."""
+    submitted_at = property(lambda self: runner.epoch(self.job.created), lambda self, value: self._amend(created=runner.stamp(value)))
+
+    def _amend(self, **changes: Any) -> None:
+        self.job = replace(self.job, **changes)
+
+    # -- what is in the latest run
+    def _change(self, **changes: Any) -> None:
+        """Change the latest run; a job that has none gets one only for a value that says something (a process, a log, a note)."""
+        if self.run is None:
+            if not any(value for value in changes.values()):
+                return
+            self.run = self._fresh()
+        self.run = replace(self.run, **changes)
+
+    def _fresh(self, phase: str = "") -> runner.Run:
+        """The next run of this job, begun now: the number after the latest's."""
+        return runner.Run(job=self.id, number=self.run.number + 1 if self.run else 1, started=runner.stamp(time.time()), phase=phase,
+                          home=self.job.home)
+
+    @property
+    def state(self) -> str:
+        run = self.run
+        if run is None:
+            return "queued"
+        if run.outcome:
+            if run.outcome == "stopped" and run.reason == REQUEUED:
+                return "queued"
+            return run.outcome
+        return run.phase or "running"
+
+    @state.setter
+    def state(self, value: str) -> None:
+        run, now = self.run, runner.stamp(time.time())
+        if value == "queued":
+            if run is not None:
+                self.run = replace(run, ended=run.ended or now, outcome="stopped", reason=REQUEUED, phase="")
+        elif value in ("launching", "preparing", "running"):
+            phase = "" if value == "running" else value
+            self.run = self._fresh(phase) if run is None or run.outcome else replace(run, phase=phase)
+        elif value in ENDED:
+            note = self.recovery_note
+            run = run or self._fresh()
+            self.run = replace(run, ended=run.ended or now, outcome=value, phase="", reason=note)
+        else:
+            raise ValueError(f"{value!r} is not a state of a job")
+
+    @property
+    def pid(self) -> int | None:
+        return (self.run.pid or None) if self.run else None
+
+    @pid.setter
+    def pid(self, value: int | None) -> None:
+        self._change(pid=int(value or 0))
+
+    @property
+    def process_started(self) -> float | None:
+        return (self.run.process_started or None) if self.run else None
+
+    @process_started.setter
+    def process_started(self, value: float | None) -> None:
+        self._change(process_started=float(value or 0.0))
+
+    @property
+    def recovery_note(self) -> str:
+        reason = self.run.reason if self.run else ""
+        return "" if reason == REQUEUED else reason.removeprefix(INTERRUPTION)
+
+    @recovery_note.setter
+    def recovery_note(self, value: str) -> None:
+        self._change(reason=(INTERRUPTION if self.broke else "") + (value or ""))
+
+    @property
+    def broke(self) -> bool:
+        """Whether the run ended ``failed`` for want of an outcome (a restart, a process that vanished): what was written is why, not how."""
+        return bool(self.run and self.run.outcome == "failed" and self.run.reason.startswith(INTERRUPTION))
+
+    def break_off(self) -> None:
+        """End the job ``failed`` as one that broke, keeping the note."""
+        self.state = "failed"
+        self._change(reason=INTERRUPTION + self.recovery_note)
+
+    @property
+    def capacity_held(self) -> bool:
+        return self.run.capacity_held if self.run else False
+
+    @capacity_held.setter
+    def capacity_held(self, value: bool) -> None:
+        self._change(capacity_held=bool(value))
+
+    @property
+    def returncode(self) -> int | None:
+        return self.run.returncode if self.run else None
+
+    @returncode.setter
+    def returncode(self, value: int | None) -> None:
+        self._change(returncode=value)
+
+    @property
+    def log(self) -> str:
+        """Where its output goes, when that is not the runner's own ``job.log``: a bench job started with ``--detach`` writes under the
+        bench's home, and the runner reads that."""
+        return self.run.log if self.run else ""
+
+    @log.setter
+    def log(self, value: str) -> None:
+        self._change(log=str(value or ""))
+
+    @property
+    def started_at(self) -> float | None:
+        """When its process began; None while it has none."""
+        run = self.run
+        return runner.epoch(run.started) if run and (run.pid or run.returncode is not None) and not run.phase else None
+
+    @started_at.setter
+    def started_at(self, value: float | None) -> None:
+        if value:
+            self._change(started=runner.stamp(value))
+
+    @property
+    def finished_at(self) -> float | None:
+        return (runner.epoch(self.run.ended) or None) if self.run and self.run.ended else None
+
+    @finished_at.setter
+    def finished_at(self, value: float | None) -> None:
+        self._change(ended=runner.stamp(value) if value else "")
 
     def public(self) -> dict[str, Any]:
         """The view clients see. A launch in progress is still waiting from where they stand;
         the durable record keeps the exact state."""
-        d = asdict(self)
-        if self.state == "launching":
-            d["state"] = "queued"
+        state = self.state
+        d = {"id": self.id, "name": self.name, "argv": self.argv, "cwd": self.cwd, "state": "queued" if state == "launching" else state,
+             "pid": self.pid, "process_started": self.process_started, "recovery_note": self.recovery_note,
+             "capacity_held": self.capacity_held, "returncode": self.returncode, "submitted_at": self.submitted_at,
+             "started_at": self.started_at, "finished_at": self.finished_at, "env": dict(self.env), "log": self.log, "by": self.by,
+             "confined": self.confined}
         if self.started_at:
             end = self.finished_at or time.time()
             d["elapsed_s"] = round(end - self.started_at, 1)
@@ -84,7 +240,7 @@ class JobRunner:
         self._studio_proof_lock = threading.RLock()
         self.environment = environment
         self.slots = slots
-        self.jobs: dict[str, Job] = {}
+        self.jobs: dict[str, Live] = {}
         self._queue: list[str] = []
         self._running: dict[str, subprocess.Popen] = {}
         self._ends: dict[str, Callable[[], None]] = {}
@@ -100,7 +256,7 @@ class JobRunner:
         self._threads: list[threading.Thread] = []
         self._held_because = ""
         self._boxes: dict[str, Any] = {}
-        """The `isolation.member_jobs.Confined` start of each confined job not yet started; held in memory only, so a restart starts none."""
+        """The `isolation.member_box.Confined` start of each confined job not yet started; held in memory only, so a restart starts none."""
         self._records = Records(self.files_root / "jobs")
         with contextlib.ExitStack() as cleanup:
             cleanup.callback(self._records.close)
@@ -109,28 +265,27 @@ class JobRunner:
             cleanup.pop_all()
 
     def _restore(self):
-        for row in self._records.load():
-            values = {key: value for key, value in row.items() if key in Job.__dataclass_fields__}
-            job = Job(**values)
+        for stored, last in self._records.load():
+            job = Live.restore(stored, last)
             self.jobs[job.id] = job
             if job.state == 'queued' and job.id.startswith('studio-'):
-                job.state = 'interrupted'
+                job.break_off()
                 job.recovery_note = 'Studio execution requires renewed authorization after restart.'
                 job.finished_at = time.time()
             elif job.state == 'queued' and job.confined:
-                job.state = 'interrupted'
+                job.break_off()
                 job.recovery_note = "Another device's job is not started again after a restart; it may ask again."
                 job.finished_at = time.time()
-            elif job.state == 'queued' and row.get('version') == 2:
+            elif job.state == 'queued':
                 self._queue.append(job.id)
-            elif row.get('version') == 2 and job.state == 'running' and owns(job):
+            elif job.state == 'running' and owns(job):
                 self._adopted.add(job.id)
                 self._recovered.add(job.id)
             elif self._finished(job):
                 pass
-            elif job.state in ('queued', 'launching', 'preparing', 'running'):
+            elif job.state in ('launching', 'preparing', 'running'):
                 job.capacity_held = ownership(job) is None
-                job.state = 'interrupted'
+                job.break_off()
                 job.finished_at = time.time()
                 job.recovery_note = 'The prior execution outcome is unknown; the job was not replayed.'
             if job.capacity_held:
@@ -154,11 +309,9 @@ class JobRunner:
     def _reconcile(self):
         for ident in list(self._recovered):
             job = self.jobs[ident]
-            saved = self._records.read(self.job_dir(ident) / 'job.json')
-            if saved['state'] in ('done', 'failed', 'stopped'):
-                for key in Job.__dataclass_fields__:
-                    if key in saved:
-                        setattr(job, key, saved[key])
+            saved = Live.restore(*self._records.read(ident))
+            if saved.state in ENDED:
+                job.job, job.run = saved.job, saved.run
                 self._recovered.discard(ident)
             elif job.state == 'running' and not owns(job) and self._finished(job):
                 self._recovered.discard(ident)
@@ -167,7 +320,7 @@ class JobRunner:
                 job.capacity_held = ownership(job) is None
                 if job.capacity_held:
                     self._uncertain.add(ident)
-                job.state = 'interrupted'
+                job.break_off()
                 job.finished_at = time.time()
                 job.recovery_note = 'The recovered process exited without a durable terminal outcome.'
                 self.record(job)
@@ -216,7 +369,7 @@ class JobRunner:
             return Path(job.log)
         return self.job_dir(job_id) / "job.log"
 
-    def hold(self, job: Job) -> Job:
+    def hold(self, job: Live) -> Live:
         """List a job some other process will own once it starts, as ``preparing``, so it
         is polled and stopped like any other until `adopt` takes it in."""
         job.submitted_at = job.submitted_at or time.time()
@@ -228,7 +381,7 @@ class JobRunner:
         self.record(job)
         return job
 
-    def adopt(self, job: Job) -> Job:
+    def adopt(self, job: Live) -> Live:
         """Take in a job some other process owns -- a bench started detached, whose pid
         and log are known -- so it is listed, polled and stopped like one of ours; a job
         `stop` ended while it was preparing stays stopped and its pid is stopped.
@@ -253,29 +406,28 @@ class JobRunner:
             self._uncertain.discard(job.id)
         if stopped and owns(job):
             with contextlib.suppress(OSError):
-                stop_pid(job.pid)
+                runner.stop_group(job.pid)
         self.record(job)
         return job
 
-    def record(self, job: Job) -> None:
+    def record(self, job: Live) -> None:
         """Write a job's public view beside its log, as `_run_one` does on every change."""
         self._records.write(job)
 
     # -- submission ------------------------------------------------------
     def submit(self, name: str, argv: Iterable[str], cwd: str,  # noqa: PLR0913 - one keyword per choice
                env: dict[str, str] | None = None, *, job_id: str | None = None, by: str = "",
-               confine: Callable[[str], Any] | None = None) -> Job:
-        """Queue ``argv`` to run in ``cwd``. ``by`` is who asked (`Job.by`). ``confine``, given the new job's id, makes the box it runs in
-        (`isolation.member_jobs.confine`): the job is then started with that box's command and environment alone, never without it."""
+               confine: Callable[[str], Any] | None = None) -> Live:
+        """Queue ``argv`` to run in ``cwd``. ``by`` is who asked (`Live.by`). ``confine``, given the new job's id, makes the box it runs in
+        (`isolation.member_box.confine`): the job is then started with that box's command and environment alone, never without it."""
         argv = [str(a) for a in argv]
         if not argv:
             raise DaemonError("empty argv")
         job_id = job_id or f"{int(time.time())}-{secrets.token_hex(3)}"
         if not job_id or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for c in job_id):
             raise DaemonError("invalid job identity")
-        job = Job(id=job_id, name=name or argv[0], argv=argv, cwd=cwd,
-                  submitted_at=time.time(), by=by, confined=confine is not None,
-                  env={str(k): str(v) for k, v in (env or {}).items()})
+        job = Live(id=job_id, name=name or argv[0], argv=argv, cwd=cwd, submitted_at=time.time(), by=by, confined=confine is not None,
+                   env={str(k): str(v) for k, v in (env or {}).items()}, home=self._records.directory)
         with self._lock:
             if prior := self.jobs.get(job_id):
                 if (prior.argv, prior.cwd, prior.env, prior.by, prior.confined) != (job.argv, job.cwd, job.env, job.by, job.confined):
@@ -291,20 +443,20 @@ class JobRunner:
         self._wake.set()
         return job
 
-    def label(self, job: Job, by: str) -> Job:
+    def label(self, job: Live, by: str) -> Live:
         """Record who asked for ``job``, unless it already says."""
         if by and not job.by:
             job.by = by
             self.record(job)
         return job
 
-    def stop(self, job_id: str, *, grace_s: float = 30.0) -> Job:
+    def stop(self, job_id: str, *, grace_s: float = 30.0) -> Live:
         with self._lock:
             job = self.jobs.get(job_id)
             if job is None:
                 raise DaemonError(f"unknown job {job_id}")
             if job_id in self._uncertain:
-                raise DaemonError('this interrupted launch requires verified process recovery before releasing capacity')
+                raise DaemonError('this launch that broke off requires verified process recovery before releasing capacity')
             if job.state == "queued":
                 self._queue.remove(job_id)
                 self._boxes.pop(job_id, None)
@@ -324,31 +476,27 @@ class JobRunner:
                 self.record(job)
             if adopted and job.state == "running" and job.pid and owns(job):
                 # By pid, never by name: the bench turns the signal into an exit that
-                # takes its served model down, and nobody else's server with it. There
-                # is no Popen to hand `stop_gently`, so `stop_pid` does the same by pid.
+                # takes its served model down, and nobody else's server with it. It is
+                # asked first and given the grace, and its process group ends with it.
                 with contextlib.suppress(OSError):
-                    stop_pid(job.pid)
+                    runner.stop_group(job.pid, grace_s=grace_s)
                 job.state = "stopped"
                 job.finished_at = time.time()
                 self.record(job)
             return job
-        # SIGTERM, or on Windows a CTRL_BREAK_EVENT aimed at the job's own process group
-        # -- the one thing there a checkpointing loop can catch (as SIGBREAK).
-        stop_gently(proc)
-        deadline = time.time() + grace_s
-        while time.time() < deadline and proc.poll() is None:
-            time.sleep(0.25)
-        if proc.poll() is None:
-            proc.kill()
+        # The job's process group ends as one unit: its leader is asked first (SIGTERM, or on Windows
+        # a CTRL_BREAK_EVENT aimed at the group, the one thing there a checkpointing loop can catch),
+        # then everything still in the group is killed.
+        runner.stop_group(proc, grace_s=grace_s)
         job.state = "stopped"
         self.record(job)
         return job
 
-    def reauthorize_studio(self, job_id: str, *, confine: Callable[[str], Any] | None = None) -> Job:
+    def reauthorize_studio(self, job_id: str, *, confine: Callable[[str], Any] | None = None) -> Live:
         """Requeue a Studio child whose durable record proves it never launched."""
         with self._lock:
             job = self.jobs[job_id]
-            if (not job.id.startswith("studio-") or job.state != "interrupted" or job.pid is not None
+            if (not job.id.startswith("studio-") or not job.broke or job.pid is not None
                     or job.recovery_note != "Studio execution requires renewed authorization after restart."):
                 raise DaemonError("The prior child outcome is uncertain; it cannot be replayed.")
             if job.confined:
@@ -387,7 +535,7 @@ class JobRunner:
                     continue
                 admission = self.studio_device_gate if job_id.startswith("studio-remote-") else self.studio_gate
                 if job_id.startswith("studio-") and (admission is None or not admission(job)):
-                    job.state = "interrupted"
+                    job.break_off()
                     job.recovery_note = "Studio execution requires renewed authorization after restart."
                     job.finished_at = time.time()
                     self.record(job)
@@ -442,7 +590,7 @@ class JobRunner:
     def _current_studio_context(self, job):
         if (self._stop.is_set() or job.state != 'running'
                 or self._running.get(job.id) is None or not owns(job)):
-            raise LaunchInterrupted('Studio worker launch is no longer current')
+            raise LaunchBroken('Studio worker launch is no longer current')
         return self.studio_launch_context(job)
 
     def _launch(self, job, fh, env):
@@ -451,7 +599,7 @@ class JobRunner:
             context = self.studio_launch_context(job) if self.studio_launch_context else None
             proof = LaunchProof(job.id, context) if context is not None else None
         except (OSError, ValueError) as exc:
-            raise LaunchInterrupted('Studio worker authorization is unavailable') from exc
+            raise LaunchBroken('Studio worker authorization is unavailable') from exc
         try:
             return self._launch_process(job, fh, env, proof)
         finally:
@@ -473,14 +621,13 @@ class JobRunner:
                 # The exit is recorded outside the box, in the runner's own folder, which the job does not write.
                 start = self._boxes.pop(job.id, None)
                 if start is None:
-                    raise LaunchInterrupted("another device's job starts only in its box, and this one has none")
+                    raise LaunchBroken("another device's job starts only in its box, and this one has none")
                 try:
                     argv, env = start.wrap(job.argv), start.env
                 except RuntimeError as exc:   # no box can be made here now
-                    raise LaunchInterrupted(f"another device's job starts only in its box: {exc}") from None
-            popen = partial(subprocess.Popen, job_exit.command(self.job_dir(job.id), argv, setup=proof.setup() if proof else ''),
-                            cwd=job.cwd or None, env=env, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT,
-                            **process_group_kwargs(), **({'pass_fds': proof.descriptors} if proof else {}))
+                    raise LaunchBroken(f"another device's job starts only in its box: {exc}") from None
+            popen = partial(runner.launch, job_exit.command(self.job_dir(job.id), argv, setup=proof.setup() if proof else ''),
+                            log=fh, env=env, cwd=job.cwd or None, **({'pass_fds': proof.descriptors} if proof else {}))
             if start is None:
                 proc = popen()
             else:
@@ -499,14 +646,23 @@ class JobRunner:
                         self._studio_workers[job.id] = value
                 proof.admit(proc, lambda: self._current_studio_context(job), register)
             except (OSError, ValueError) as exc:
-                stop_gently(proc)
-                raise LaunchInterrupted('Studio worker launch admission interrupted') from exc
+                proof.close()   # the wrapper waits on the handshake until its end is closed: it cannot leave before
+                runner.stop_group(proc)
+                raise LaunchBroken('Studio worker launch admission broke off') from exc
             finally:
                 proof.close()
         return proc
 
+    @staticmethod
+    def _end_after_error(job: Live, exc: Exception, outcome: str) -> None:
+        """End ``job`` after an error of its launch: ``broke`` when the launch itself was cut off, else with ``outcome``."""
+        if isinstance(exc, LaunchBroken):
+            job.break_off()
+        else:
+            job.state = outcome
+
     @maintenance.reading
-    def _run_one(self, job: Job) -> None:
+    def _run_one(self, job: Live) -> None:
         log = self.log_path(job.id)
         log.parent.mkdir(parents=True, exist_ok=True)
         env = self._environment(job)
@@ -518,8 +674,7 @@ class JobRunner:
             if self.environment is not None and managed:
                 provide(self.environment, ["core"], self.environment.require_current_runtime)
             with log.open("ab") as fh:
-                # Its own process group (a session on POSIX, CREATE_NEW_PROCESS_GROUP on
-                # Windows), so a stop reaches this job and nothing beside it.
+                # Started by `runner.launch`: its own process group, so a stop reaches this job and nothing beside it.
                 proc = self._launch(job, fh, env)
                 if proc is None:
                     return
@@ -528,17 +683,17 @@ class JobRunner:
                 rc = rc if recorded is None else recorded
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             if proc := self._running.get(job.id):
-                if not isinstance(exc, LaunchInterrupted):
+                if not isinstance(exc, LaunchBroken):
                     self._stop.set()
-                job.recovery_note = ('Studio worker launch interrupted; reconcile before resuming.'
-                                     if isinstance(exc, LaunchInterrupted) else
+                job.recovery_note = ('Studio worker launch broke off; reconcile before resuming.'
+                                     if isinstance(exc, LaunchBroken) else
                                      'Process ownership checkpoint failed; admission is frozen.')
                 with log.open('a') as failure_log:
                     failure_log.write(f'ownership checkpoint failed: {exc}\n')
                 job.returncode = proc.wait()
-                job.state = 'interrupted' if isinstance(exc, LaunchInterrupted) else ('done' if job.returncode == 0 else 'failed')
+                self._end_after_error(job, exc, 'done' if job.returncode == 0 else 'failed')
             else:
-                job.state = "interrupted" if isinstance(exc, LaunchInterrupted) else "failed"
+                self._end_after_error(job, exc, "failed")
                 job.returncode = -1
                 log.write_text(f"failed to start: {exc}\n")
         else:

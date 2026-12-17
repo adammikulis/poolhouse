@@ -393,28 +393,28 @@ never replicated) decides whose `task` and `grant` entries count besides this de
 (`device` the certificate fingerprint, `trusted` a boolean): any session of the board, the device must be an active member and not this one, and the change is an audit entry (`device.trust`,
 `device.untrust`).
 
-**The task board** is the `task` entries of the board (channel `#tasks`), one kind with an `op` field: `create` (title,
+**The job board** is the `job` entries of the board (channel `#jobs`), one kind with an `op` field: `submit` (title,
 description, acceptance criteria, `deps`, `capabilities`, `limits` of `model`, `max_wall_s` and `max_retries`, a
-`source_key`, `assignees`, `reviewers`), `watch`, `assign`, `claim`, `checkpoint`, `submit`, `review`, `block`, `ready`
-(a recovery or a resumption), `scope`, `record` and `complete`. `task_list` and `task_get` fold them
-into tasks named `task-N` (the entry id from another device); a task is `queued`, `working`, `review`, `accepted`,
+`source_key`, `assignees`, `reviewers`), `watch`, `assign`, `claim`, `checkpoint`, `finish`, `review`, `block`, `ready`
+(a recovery or a resumption), `scope`, `record` and `complete`. `job_list` and `job_get` fold them
+into tasks named `job-N` (the entry id from another device); a task is `queued`, `working`, `review`, `accepted`,
 `completed`, `rejected` or `blocked`, and each step moves it only from the state that allows it. The node stamps every
 entry with the caller's name and the time, and checks the rest before it writes: a session of this board only, a worker
-needs an `assign` entry that names it and a model lease of this device's table that it still holds (`task_assign`, by the
-any session of the board), and `task_claim` takes the claim lease `task` of the task for two minutes at a time, which
-`task_beat` renews and a lost worker lets lapse; an expired lease is recovered by any session of the board (`task_ready`), which
-spends a retry, and a blocked task is resumed the same way. `task_admit` is the worker's read-only check before it works: it returns the working task with its lease and scope only to the worker the task is assigned to, and renews nothing. A submission is stamped with the model of the lease and the
+needs an `assign` entry that names it and a model lease of this device's table that it still holds (`job_assign`, by the
+any session of the board), and `job_claim` takes the claim lease `task` of the task for two minutes at a time, which
+`job_beat` renews and a lost worker lets lapse; an expired lease is recovered by any session of the board (`job_ready`), which
+spends a retry, and a blocked task is resumed the same way. `job_admit` is the worker's read-only check before it works: it returns the working task with its lease and scope only to the worker the task is assigned to, and renews nothing. A submission is stamped with the model of the lease and the
 worker's own registration; a review names the exact proposal and hash and needs every acceptance criterion passed by an
 independent check. The worker never reviews its own task, and any other session of the board does. A task with a `scope` (a
 checkout reserved for it: an object of at most 16 fields, the latest write wins) stays `accepted` after its review until
-`task_complete` records its landing. `task_scope` and `task_record` are written by any session of the board; `task_record` keeps
+`job_complete` records its landing. `job_scope` and `job_record` are written by any session of the board; `job_record` keeps
 records on the task, each under a `kind` and an id: `integration`, `attempt`, `event` (appended; never merged),
 `allocation` (what the worker's parent recorded when it assigned the task: the model lease, the execution configuration, the checkout, the
 scheduler's process) and `evidence` (the runner entries a checkpoint or a proposal cites, verified on the worker's device before they are written);
 a later record of one id adds its fields to the first. A task's specification (title, description, acceptance, deps,
 capabilities, limits, source key, assignees, reviewers) is the signed `create` entry and no later entry or call carries one, so a task has
 no specification hash to check. A
-body holds no fractions: times are whole milliseconds. Followers (`task_watch`) hear each state change as a direct
+body holds no fractions: times are whole milliseconds. Followers (`job_watch`) hear each state change as a direct
 `status` message from whoever changed it. Only the entries of this device and of a device on the landing list count; the
 others are shown under `foreign_ignored`. The `task` claim kind is the node's own: `claim` refuses it and `claims` does not list it.
 
@@ -439,7 +439,7 @@ allows nothing. What gates a signature is the custody of the key: the operating-
 ("Key custody" below says exactly what that does and does not protect).
 
 **The registry.** The actions in `grants::spec::ACTIONS` are `member_remove`, `add_device`, `join_pool`, `board_share`,
-`sync_now`, `device_trust`, `task_authority`, `note_verify`, `quarantine_release`,
+`sync_now`, `device_trust`, `job_authority`, `note_verify`, `quarantine_release`,
 `file_delete`, `link_read`, `link_write`, `link_remove`, `source_add`, `pool_create`, `pool_leave`, `admin_manage` and `service_bind`. Anything else is `invalid` to grant. A `service_bind` grant names one exact `service:<digest>` resource, the receiving device fingerprint and one use; it authorizes the compute certificate and endpoint shown by `service_draft`. A fresh proof of the same service private key renews the current approved capability across restarts, with a new live generation. **The floors** are refused by name, at issue, in the fold and at every
 use, whoever signed: `push_main`, `merge_main`, `release_main`, `tag_release`, `force_push`, `act_as_person`, `agent_is_human`,
 `keystore`, `second_gpu`, `forge`, `grant_issue`, `grant_revoke`, `person_enroll` and `sudo`. Pushing `main` stays with the
@@ -456,7 +456,7 @@ each use needs an independent review behind it, which no call site supplies yet,
 is Ed25519 over `poolhouse/grant/v1` and a line break, then the canonical JSON of the body without `sig` (including `op` and
 `board`); bodies are plain ASCII so Rust and Python canonicalise alike. `at_ms` must be within five minutes of the node's clock
 when it is issued, so a captured request cannot be replayed later, and a repeated `gid` is refused. A grant with `uses` on an action
-another device may use (`task_authority`, `note_verify`, `sync_now`) names the one device it is used on, so its count is
+another device may use (`job_authority`, `note_verify`, `sync_now`) names the one device it is used on, so its count is
 kept where it is spent.
 
 **Who may sign.** On a device in no pool, any key enrolled in `persons.json`. On a device in a pool (founded or joined; leaving keeps it so) the
@@ -595,7 +595,7 @@ other users, bound to a lineage ("Identity").
 board, this device (or `*`), a resource the pattern covers, a session or class the grant names (a class never covers a subagent
 unless `main` is false), before `until_ms`, with uses left, not revoked. `holds` asks without spending. An entry written on
 another device counts only when that device is on this device's device trust list and still a member, the signature verifies
-against a key enrolled here, and the action may travel: `task_authority`, `note_verify` and `sync_now`. The rest (the
+against a key enrolled here, and the action may travel: `job_authority`, `note_verify` and `sync_now`. The rest (the
 pool actions, `device_trust`, `quarantine_release`, `file_delete`) are granted on the device they apply to.
 A revocation or a use from a device this one does not trust changes nothing.
 
@@ -1190,12 +1190,12 @@ question (inbox, announcements); `session.Session` is one token's typed API (`po
 board's tasks as one session uses them (`create`, `assign`, `claim`, `checkpoint`, `submit`, `review`, `block`, `recover`, `resume`,
 `scope`, `record`, `complete`). `board.names` says what a session name may look like. Every workspace command runs on the node
 (`workspace/cli.py` lists them; `board_cli.py`, `claims_cli.py`, `notes_cli.py`, `mail_cli.py`, `rooms_cli.py`, `scratch_cli.py`,
-`filecli.py`, `status_cli.py`, `landing_cli.py`, `task_cli.py`, `grants_cli.py`, `authority_cli.py`, `localcli.py`), and so do the local
+`filecli.py`, `status_cli.py`, `landing_cli.py`, `job_cli.py`, `grants_cli.py`, `authority_cli.py`, `localcli.py`), and so do the local
 agent loop (`localloop.py`, `localinbox.py`, `localtools.py`, `localstart.py`: a local worker is a registered session whose inbox, sends,
-claims and tasks are the node's, started as a subagent of the session that starts it) and the task worker (`task_scheduler.py` assigns
-a queued task to a worker that holds its model's `model_slot` lease, `task_worker.py` and `task_runtime.py` claim and run it, `task_worktrees.py`
-reserves and takes its checkout as `worktree` and `branch` claims, `task_integration.py` lands it and `task_worktree_recovery.py` and
-`task_source_recovery.py` recover a stopped worker's checkout and source). The checkout of a task, the branch and the baseline are the
+claims and tasks are the node's, started as a subagent of the session that starts it) and the task worker (`job_scheduler.py` assigns
+a queued task to a worker that holds its model's `model_slot` lease, `job_worker.py` and `job_runtime.py` claim and run it, `job_worktrees.py`
+reserves and takes its checkout as `worktree` and `branch` claims, `job_integration.py` lands it and `job_worktree_recovery.py` and
+`job_source_recovery.py` recover a stopped worker's checkout and source). The checkout of a task, the branch and the baseline are the
 task's `scope`; what git does stays in `integration_git.py`. Text from other
 sessions is fenced as untrusted data on the way out and a credential in outgoing text is refused on the way in
 (`screen`, still Python). Tests use `tests/node_kit.py`: a real node on a short `/tmp` root.
@@ -1221,8 +1221,8 @@ node refuses a call of the page for want of one, the person's key (kept beside t
 (`<state>/client/<board>/`), never in a page; a page's request is checked (loopback, credentialed launch session, same
 origin) and then answered by that session. `root` is a project's checkout: `place.resolve` makes it the board, so a
 directory that is no project is refused (`403`) and never given another project's board. The Tasks page
-(`workspace/task_routes.py`) and the Board page (`workspace/boardroute.py`, `board_page.py`, `fleet_routes.py`) read and
-write the node only; a task made by `poolhouse-workspace task-create` and a task made on the page are the same row.
+(`workspace/job_routes.py`) and the Board page (`workspace/boardroute.py`, `board_page.py`, `fleet_routes.py`) read and
+write the node only; a task made by `poolhouse-workspace job-submit` and a task made on the page are the same row.
 
 The Board page counts messages with whole numbers, which the node does not have: a message's number is its time in
 milliseconds times 4096 plus its tick, moved up past the number before it when two share one (`board_page.Log`), the same
