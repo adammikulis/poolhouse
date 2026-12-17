@@ -648,6 +648,19 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   maintained checks. Do not extract, print or copy credentials, redirect the remote, or bypass checks. App availability
   never blocks development synchronization. Release signing and promotion of `main` stay separate automatic checks.
 
+- **A bundle is one reviewed pull request for related fixes found in one investigation.** Related means one investigation of one
+  observed failure or one area turned up each cause, and the causes would be reviewed by the same reader from the same context. Each cause
+  has its own fail-first test (section 5, "Fail first") and its own commit, the commit messages and the description name each cause, and the
+  review covers every commit (the reviewer reads each). Causes that
+  were found apart, or that touch security (isolation, authority, the keystore, the sentinel) beside causes that do not, are separate pull requests.
+  No check limits a pull request to one cause.
+- **A branch that is behind the development branch is not out of date for that.** The development branch's rule does not ask a branch to be
+  up to date (`strict_required_status_checks_policy` is false, docs/github-protection.md), and `scripts/lead-review` accepts a branch that is behind
+  only when no path changed on both sides since it left and everything the pull request changes is a plain test (`tests/test_*.py`, directly in `tests/`, that no workflow, script, gate or `conftest.py` names) or plain
+  document (`docs/NAME.md`, no folder), none of the denied paths of `scripts/review_scope.py`. Anything else (source, scripts, contracts, rule files,
+  workflows, `pyproject.toml`), and a comparison that fills GitHub's 300-file list on either side, needs development merged in, pushed and the
+  result reviewed: a default deny, so a path nobody listed is never accepted behind. The checks a pull request passed ran on GitHub's merge of its
+  head with the development branch as it was at its last push.
 - **The development branch takes work only by pull request.** It is whichever branch the primary checkout is
   on (`POOLHOUSE_DEV_BRANCH` overrides it); nothing names it. A branch is landed only when its commit is on `origin/<dev>`.
 - **A rule-file edit the owner orders lands at once.** When the owner asks for a change to `AGENTS.md` or `CLAUDE.md`,
@@ -690,7 +703,11 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
 - A conflict resolution does not weaken an authority, locality or verification check by accident; a weakening the owner
   ordered is made on purpose and named in the commit message. A diff removing or weakening an assertion in a red-team, guard or
   authority test fails the pull request's `gates` job (`scripts/hooks/weakened-assertions`, which the commit-msg hook only
-  reports) unless a commit message of the pull request carries a `Reviewed-by-second:` line.
+  reports) unless the pull request carries an attestation: a reviewer other than the authors reads it and pushes one empty commit
+  under its own git name whose message has a `Reviewed-by-second: NAME` line. Any such session may
+  attest; the check refuses a line that names an author (an `Author-agent:` or `Co-Authored-By:` of a commit or of the description, compared without case) and a commit by the git
+  identity of a commit that changed files. The reviewer sets its own git name for that one empty commit, since all sessions here share one:
+  `git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty` with `Reviewed-by-second: NAME` in the message. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
 - Code on the default path of `scripts/test` or a hook has a measured fixed cost and a test that bounds it.
 
 ### Cleanup

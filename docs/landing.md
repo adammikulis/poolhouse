@@ -25,7 +25,14 @@ who started whom, because a different session is a different context window. The
 scripts/lead-review <PR> <SHA> --verdict accept|reject --note "what was read and why"
 ```
 
-It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`. It accepts
+It refuses a pull request that is not open into the development branch, or whose head is no longer `<SHA>`.
+
+**A branch that is behind the development branch** is accepted only when no path changed on both sides since it left (the comparison is
+GitHub's `compare`, so a rename counts under both names) and everything it changes is a plain test (`tests/test_*.py` directly in `tests/`) that no workflow, script, gate or `conftest.py` names, or a plain document
+(`docs/NAME.md`, no folder), none of the denied paths in `scripts/review_scope.py`. Anything else, or a comparison that fills GitHub's 300-file list on either
+side, needs development merged into the branch, pushed and the result reviewed (a default deny). The development
+branch's rule asks for no up-to-date branch, so GitHub never blocks a merge for being behind; the required checks ran on GitHub's merge of the
+head with the development branch as of its last push, and a merge conflict is GitHub's own refusal. It accepts
 nothing for an author the description names, however that session comes back (the same name, resumed, or ended and
 registered again), and nothing from a backlog runner's session; every other session may accept. The node adds the same rule
 for the commit, judged when the review is written: a session that ever held the claim on the branch named, or on any local branch of

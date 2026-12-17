@@ -638,6 +638,8 @@ jobs:
           python scripts/hooks/weakened-assertions --against "$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          # the Author-agent names of the description: a reviewer's attestation must name none of them
+          PR_BODY: ${{ github.event.pull_request.body }}
 
   # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no minutes to spare for: they take four on
   # this runner, and one file starts the node, whose Rust build comes first. tests/test_ci_runs_the_gate.py holds that this job names every file

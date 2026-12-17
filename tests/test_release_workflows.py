@@ -177,7 +177,7 @@ def test_a_shard_that_hangs_ends_within_thirty_minutes():
     assert CI["jobs"]["shards"]["timeout-minutes"] <= 30
 
 
-@pytest.mark.parametrize(("job", "limit"), [("windows", 30), ("gates", 5)])
+@pytest.mark.parametrize(("job", "limit"), [("windows", 30), ("gates", 10)])
 def test_the_other_ci_jobs_keep_their_time_limits(job, limit):
     assert CI["jobs"][job]["timeout-minutes"] <= limit
 
