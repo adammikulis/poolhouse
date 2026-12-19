@@ -152,7 +152,15 @@ GEMMA = Family(
                   why="gemma-4 card, Best Practices / Sampling Parameters"),
 )
 
-KNOWN: tuple[Family, ...] = (GPT_OSS, QWEN, GEMMA)
+NEMOCHONK = Family(
+    name="nemochonk",
+    model_ids=("nemochonk",),
+    think_kwargs=reasoning_effort,
+    card=Sampling(temperature=1.0, top_p=1.0, min_p=0.005,
+                  why="NemoChonk-Nano-95B card, Recommended sampling"),
+)
+
+KNOWN: tuple[Family, ...] = (GPT_OSS, QWEN, GEMMA, NEMOCHONK)
 
 
 def by_name(name: str) -> Family:
