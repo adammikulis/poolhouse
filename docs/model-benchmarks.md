@@ -338,3 +338,29 @@ scored the diffs and ran a differential test of old against new code.
 - Haiku's diffs carried more unrequested churn on T2 and T4 (reflowed continuation lines, docstrings, one
   rename). Price at the vendor's figures is about twenty times lower for Haiku.
 - Limits: three tasks, one attempt each, one reviewer. Not a measurement of design-heavy refactors.
+
+## 6. In-repo run: Qwen4-35B-A3B against NemoChonk-Nano-95B, local agentic coding
+
+Run 2026-12-19 on an M4 Max (128 GB), llama.cpp `517de4be6`, one request at a time, q8_0 K/V and draft K/V,
+1,048,576-token context, drafting on. Qwen4 `UD-Q6_K_XL`; NemoChonk `UD-Q4_K_XL` with the `mtp-…-Q8_0` head, reasoning
+effort `high`, temperature 1.0, top_p 1.0, min_p 0.005. NemoChonk's memory by context size is in
+[architectures/nemochonk.md](architectures/nemochonk.md).
+
+### Speed (tok/s; time to first token in seconds)
+
+| Prompt tokens | Qwen4 prefill / decode / TTFT | NemoChonk prefill / decode / TTFT |
+|---|---|---|
+| 16K | 985 / 81 / 17 | 469 / 51 / 35 |
+| 64K | 964 / 87 / 68 | 387 / 56 / 167 |
+| 256K | 864 / 68 / 300 | 221 / 41 / 1,186 |
+
+Peak memory: 46 GB for Qwen4, 61 GB for NemoChonk. The Metal error reported for NemoChonk on long prompts
+(llama.cpp issue 35215) did not reproduce.
+
+### SWE-bench Verified: no valid comparison
+
+A 30-instance run with mini-swe-agent is withdrawn: its containers had network access, and Qwen4 downloaded later
+releases of the project under test in 14 instances, so its solve count, time and tokens measure something else. A rerun
+needs `--network none` on the task containers (`environment.run_args`).
+
+Verdict: Qwen4 stays the local model, on speed and memory. Which of the two solves more coding tasks is not measured.

@@ -229,8 +229,9 @@ def _plain(name: str) -> str:
 
 
 def known_architectures(binary: str | Path) -> set[str]:
-    """The architectures a build reads: the names in its source checkout's llama-arch.cpp
-    when the managed build's source is at hand, else what `strings` finds in libllama.
+    """The architectures a build reads: the names its own ``BUILD.json`` recorded from the source
+    it was built from, else those in the managed source checkout's llama-arch.cpp and what
+    `strings` finds in libllama.
 
     Measured 2026-09-01: the strings guess keeps only alphanumeric words beginning with a
     family prefix, so `gpt-oss` was never in it and a preflight refused a model the same
@@ -239,8 +240,11 @@ def known_architectures(binary: str | Path) -> set[str]:
 
     found: set[str] = set()
     try:
-        from poolhouse.serve.build_platform import arches_from_source
+        from poolhouse.serve.build_platform import arches_from_source, recorded_arches
 
+        recorded = recorded_arches(Path(binary).resolve().parent)
+        if recorded:
+            return recorded
         found |= arches_from_source(Path(source_dir()))
     except Exception as exc:  # noqa: BLE001 - no source checkout, or a table that moved
         logging.getLogger(__name__).debug("Managed architecture table unavailable: %s", exc)
@@ -289,13 +293,17 @@ def _per_layer(value: object, n_layer: int) -> list[float]:
 def _recurrent_layers(key: Callable[[str], object], n_layer: int) -> list[bool]:
     """Which layers keep a *state* rather than a history, and so cost nothing per token.
 
-    Two ways a GGUF says so, both read the way llama.cpp's own loader reads them
-    (`models/qwen4exp.cpp`): an explicit `attention.recurrent_layers` array wins, and
-    otherwise `full_attention_interval = N` means every Nth layer holds a cache and the
-    other N-1 do not -- `(il + 1) % N != 0` is recurrent. Qwen3.8-Flash-Next is 4, so three
-    layers in four cost nothing at all as the context grows.
+    Three ways a GGUF says so, each read the way llama.cpp's own loader reads it: an explicit
+    `attention.recurrent_layers` array wins (`models/qwen4exp.cpp`), then a 0 in a per-layer
+    `attention.head_count_kv` array (`models/nemochonk.cpp`: its GDP layers), and otherwise
+    `full_attention_interval = N` means every Nth layer holds a cache and the other N-1 do
+    not -- `(il + 1) % N != 0` is recurrent. Qwen3.8-Flash-Next is 4, so three layers in four
+    cost nothing at all as the context grows.
     """
     explicit = key("attention.recurrent_layers")
+    heads = key("attention.head_count_kv")
+    if not explicit and isinstance(heads, (list, tuple)) and any(not v for v in heads):
+        explicit = [not v for v in heads]
     if isinstance(explicit, (list, tuple)) and explicit:
         rows = [bool(v) for v in explicit]
         return (rows + [rows[-1]] * n_layer)[:n_layer]
@@ -344,7 +352,12 @@ def recurrent_state_bytes(found: Mapping[str, object]) -> int:
     state, groups = int(key("ssm.state_size") or 0), int(key("ssm.group_count") or 0)  # type: ignore[call-overload]
     if not (conv and inner and state):
         return 0
-    per_layer = (max(conv - 1, 0) * (inner + 2 * max(groups, 1) * state) + state * inner) * 4
+    if arch == "nemochonk":
+        # `llama_hparams::n_embd_r/_s` where `ssm_householder_count` is set (3, fixed by the model source).
+        width = groups * state
+        per_layer = (max(conv - 1, 0) * (width + 3 * (width + inner)) + state * state * groups) * 4
+    else:
+        per_layer = (max(conv - 1, 0) * (inner + 2 * max(groups, 1) * state) + state * inner) * 4
     return steps * per_layer
 
 

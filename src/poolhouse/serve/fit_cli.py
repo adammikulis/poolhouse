@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import platform
+from dataclasses import replace
 from pathlib import Path
 
 from poolhouse import home
@@ -152,10 +153,13 @@ def _measure_each(args: argparse.Namespace, *, room: int) -> int:
                       cache_type_k=kv or DEFAULT_KV_CACHE, cache_type_v=kv or DEFAULT_KV_CACHE,
                       spec_draft_type_k=draft_k or DEFAULT_KV_CACHE,
                       spec_draft_type_v=draft_v or DEFAULT_KV_CACHE, warmup=False)
+    draft = str(getattr(args, "draft", "") or "")
+    if draft.lower() == "none":
+        draft, spec = "", replace(spec, mtp=False)
     try:
         recorded = ops.measure(
             list(args.model), spec=spec, backend=backend, timeout=args.timeout, room=room,
-            draft=str(getattr(args, "draft", "") or ""),
+            draft=draft,
             resident=(int(getattr(args, "resident_peak", 0) or 0),
                       int(getattr(args, "resident_after", 0) or 0)))
     except Refused as no:

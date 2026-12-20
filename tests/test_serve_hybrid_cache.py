@@ -131,6 +131,19 @@ def test_another_hybrid_layout_is_read_from_its_own_header_without_an_indexer(tm
     assert _kv_estimate_bytes(meta, 1000, "f16", "f16") == 4 * 2 * 512 * 2 * 1000
 
 
+def test_nemochonk_layers_with_no_kv_head_are_recurrent():
+    """NemoChonk-Nano-95B's header: 8 of 40 layers hold a KV head, the other 32 keep a fixed state.
+    The figures are what llama.cpp 517de4be6 allocated for it, without a draft head."""
+    heads = [1 if il in (3, 7, 12, 17, 22, 27, 32, 36) else 0 for il in range(40)]
+    meta = {"general.architecture": "nemochonk", "nemochonk.block_count": 40,
+            "nemochonk.attention.head_count_kv": heads, "nemochonk.attention.key_length": 256,
+            "nemochonk.attention.value_length": 256, "nemochonk.attention.indexer.key_length": 128,
+            "nemochonk.ssm.conv_kernel": 4, "nemochonk.ssm.inner_size": 1536,
+            "nemochonk.ssm.state_size": 128, "nemochonk.ssm.group_count": 24}
+    assert _kv_estimate_bytes(meta, 32768, "q8_0", "q8_0") == (136 + 34) * 2**20
+    assert round(recurrent_state_bytes(meta) / 2**20, 2) == 54.19
+
+
 def embedding(tmp_path, name="model.gguf"):
     """A Qwen4 trunk file that carries its prediction block: the header names it
     (`nextn_predict_layers`) and the tensor table has the `blk.40.nextn.*` tensors that

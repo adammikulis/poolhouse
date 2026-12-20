@@ -4,6 +4,7 @@ One file per architecture that behaves unlike a dense transformer when served --
 GGUF header says it is, and what that meant when it was measured. Written when a model
 surprised us; kept because the next release of the same family will not.
 
+- [nemochonk](nemochonk.md) -- Mistral 5 Nano: 8 of 40 layers keep a K/V cache, the rest a recurrent state
 - [qwen4exp](qwen4exp.md) -- Qwen3.8-Flash-Next: hybrid recurrent, 1-in-4 compressed sparse
   attention, 512 experts, and a 51B-parameter 3-gram lookup table in one tensor that is
   paged on demand.

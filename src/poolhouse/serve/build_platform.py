@@ -4,6 +4,7 @@ install copied into place, and the architectures a checkout's own source reads."
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
@@ -16,11 +17,20 @@ from poolhouse import provision, safelaunch
 from poolhouse.serve.binary import child_env, is_windows
 
 __all__ = ["arches_from_source", "arches_in", "can_build_from_source", "cmake_flags", "cmake_program", "copy_flat",
-           "now_iso", "server_name", "verify_libraries", "version_of", "vulkan_available"]
+           "now_iso", "recorded_arches", "server_name","verify_libraries", "version_of", "vulkan_available"]
 
 # `LLM_ARCH_QWEN4EXP, "qwen4exp"` -- every architecture name llama.cpp's own source reads,
 # read straight out of the enum-to-string table rather than kept as a separate list.
 _ARCH_NAME = re.compile(r'LLM_ARCH_\w+,\s*"([a-z0-9_]+)"')
+
+
+def recorded_arches(build: Path) -> set[str]:
+    """The architectures ``build``'s own ``BUILD.json`` recorded; empty when it records none."""
+    try:
+        info = json.loads((build / "BUILD.json").read_text())
+    except (OSError, ValueError):
+        return set()
+    return set(info.get("arches") or []) if isinstance(info, dict) else set()
 
 
 def server_name() -> str:

@@ -16,7 +16,7 @@ from poolhouse.httpguard import Refused
 from poolhouse.sandbox import policies
 from poolhouse.serve import llamacpp_compile, llamacpp_smoke, llamacpp_state, llamacpp_trust
 from poolhouse.serve.build_paths import BuildFailed, builds_dir, root
-from poolhouse.serve.build_platform import now_iso, server_name
+from poolhouse.serve.build_platform import arches_from_source, now_iso, server_name
 from poolhouse.serve.llamacpp_upstream import Unresolved, Upstream, latest, resolve, tag_number
 
 __all__ = ["Env", "Outcome", "build_name", "update"]
@@ -157,6 +157,7 @@ def _stage(env: Env, tools: llamacpp_compile.Toolchain, stamp: Stamp, work: Path
     info = {"schema": 1, "track": True, "source": "track", "commit": stamp.sha, "short": stamp.sha[:SHORT],
             "build": stamp.number, "ref": stamp.ref, "tag": stamp.tag, "name": stamp.name,
             "built_at": now_iso(), "sha256": files.sha256_file(binary), "version": _version(binary) or "unknown",
+            "arches": sorted(arches_from_source(work / "src")),
             "patches": [], "platform": f"{platform.system().lower()}-{platform.machine()}",
             "toolchain": {"cmake": tools.cmake, "cc": tools.cc, "cxx": tools.cxx}}
     if not env.upstream.mainline:

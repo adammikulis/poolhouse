@@ -26,6 +26,7 @@ from poolhouse.serve.build_platform import (
     arches_from_source,
     copy_flat,
     now_iso,
+    recorded_arches,
     server_name,
     version_of,
 )
@@ -121,14 +122,6 @@ def _current_server() -> Path | None:
     return binary if binary.is_file() else None
 
 
-def _recorded_arches(build: Path) -> set[str]:
-    try:
-        info = json.loads((build / "BUILD.json").read_text())
-    except (OSError, ValueError):
-        return set()
-    return set(info.get("arches") or []) if isinstance(info, dict) else set()
-
-
 def _known_arches(dest: Path, current: Path | None) -> set[str] | None:
     """The architecture names llama.cpp's source defines for either build; None when unread.
 
@@ -136,9 +129,9 @@ def _known_arches(dest: Path, current: Path | None) -> set[str] | None:
     architecture, so the strings are read against these names when there are any.
     """
     names = arches_from_source(src_dir()) if src_dir().is_dir() else set()
-    names |= _recorded_arches(dest)
+    names |= recorded_arches(dest)
     if current is not None:
-        names |= _recorded_arches(current.resolve().parent)
+        names |= recorded_arches(current.resolve().parent)
     return names or None
 
 
