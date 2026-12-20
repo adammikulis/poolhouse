@@ -254,3 +254,14 @@ def _free_port() -> int:
     with socket.socket() as found:
         found.bind(("127.0.0.1", 0))
         return found.getsockname()[1]
+
+
+def test_a_command_reaches_its_program_as_one_argument_each_and_a_missing_program_is_a_failure(tmp_path):
+    hostile = "a b'c\"$x;`id`|&>\nz"
+    out = tmp_path / "argument"
+    put = "import sys, pathlib; pathlib.Path(sys.argv[1]).write_text(sys.argv[2])"
+
+    assert old._run([sys.executable, "-c", put, str(out), hostile]) == 0
+    assert out.read_text() == hostile
+
+    assert old._run([str(tmp_path / "no-such-program"), hostile]) == 1
