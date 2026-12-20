@@ -15,6 +15,7 @@ from poolhouse import (
     device_setup,
     errors,
     jobs,
+    lock,
     node_binary,
     node_join_check,
     node_launch,
@@ -244,6 +245,27 @@ def test_a_bundle_with_no_prepared_runtime_runs_its_own_node_supervisor_and_no_o
     assert jobs.module_command("poolhouse.node_launch", ["supervise"]) == [sys.executable, "-m", "poolhouse.node_launch", "supervise"]
     with pytest.raises(OSError, match="standalone runtime"):
         jobs.module_command("poolhouse.fleet.train_shard", [])
+
+
+def test_the_bundles_own_node_supervisor_unpacks_its_own_copy(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(runtime, "available", lambda: None)
+    for name in ("_PYI_APPLICATION_HOME_DIR", "_PYI_ARCHIVE_FILE", "_MEIPASS2"):
+        monkeypatch.setenv(name, str(tmp_path / "unpacked"))
+    monkeypatch.setattr(jobs, "_start", lambda _command, environment, _out, _disclaimed: started.append(environment) or (1, None))
+    jobs.detach("poolhouse.node_launch", ["supervise"], log=tmp_path / "supervisor.log")
+    (environment,) = started
+    assert environment.get("PYINSTALLER_RESET_ENVIRONMENT") == "1", "a onefile child of its own executable shares the daemon's unpacked files"
+    assert not [name for name in environment if name.startswith(("_PYI_", "_MEIPASS"))]
+
+
+def test_a_node_start_that_waits_too_long_for_another_does_not_end_the_daemon(tmp_path, monkeypatch):
+    def busy():
+        raise lock.Busy("another process holds node-build.lock")
+    monkeypatch.setattr(node_binary, "shipped", lambda: tmp_path / "node")
+    monkeypatch.setattr(node_launch, "ensure_node", busy)
+    assert node_launch.start_carried() == "another process holds node-build.lock"
 
 
 def test_the_bundles_entry_point_hands_its_daemon_the_node_start(monkeypatch):

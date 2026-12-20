@@ -90,14 +90,27 @@ def _keep_shipped(state: Path) -> None:
         node_supervise.point(state, kept, digest, built=True)
 
 
+def _end_earlier(state: Path) -> None:
+    """End the node an earlier bundle left running from its own copy: a bundle has no checkout, so its supervisor follows no new pointer and the
+    node would stay the old one for as long as it answered. A selected runtime's node and a binary somebody chose keep running."""
+    if node_binary.shipped() is None or node_health(state) is None:
+        return
+    _keep_shipped(state)
+    chosen, ran = node_supervise.pointer(state), node_supervise.running(state).get("sha256")
+    stale = runtime.selection_prefix() is None and chosen.get("built") and ran and ran != chosen.get("sha256")
+    if stale and not stop_node(state):
+        raise NodeUnavailable("the node of the earlier bundle did not stop")
+
+
 def start_carried() -> str:
     """Start the device's node where this is a bundle that carries it: its page asks the node from the first screen, and nobody else on a fresh
-    install starts one. Why it did not start, or "" when it did or this is no bundle."""
+    install starts one. An upgrade's node replaces the earlier one. Why it did not start, or "" when it did or this is no bundle."""
     if node_binary.shipped() is None:
         return ""
     try:
+        _end_earlier(default_state())
         ensure_node()
-    except (OSError, ValueError, node_binary.NodeBinaryError) as exc:
+    except (OSError, ValueError, Busy, node_binary.NodeBinaryError) as exc:
         return str(exc)
     return ""
 
