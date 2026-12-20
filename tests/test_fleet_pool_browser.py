@@ -85,3 +85,15 @@ def test_pool_fingerprint_can_be_copied_without_using_device_name(pool_page):
     expect(page.locator('.device-fingerprint [role=status]')).to_have_text('Select the fingerprint to copy it.')
     expect(page.locator('.device-fingerprint code')).to_have_text('a' * 64)
     assert not errors
+
+
+def test_the_pool_page_of_a_build_with_no_benchmark_panel_draws_with_no_error(pool_page, monkeypatch):
+    from playwright.sync_api import expect
+
+    from poolhouse.fleet import page as fleet_page
+
+    monkeypatch.setattr(fleet_page, "_absent", lambda part: part == "fleet-benchmark")
+    page, errors = pool_page({"/ui/fleet": fleet_answer({"name": "cedar", "slots": 3, "device": {}, "models": []})})
+    expect(page.locator("#pool-stat")).to_contain_text("0/3")
+    expect(page.locator("fleet-benchmark")).to_have_count(0)
+    assert not errors
