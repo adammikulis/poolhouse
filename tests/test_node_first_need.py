@@ -13,6 +13,7 @@ import pytest
 from poolhouse import (
     device_setup,
     errors,
+    jobs,
     node_binary,
     node_join_check,
     node_launch,
@@ -234,3 +235,11 @@ def test_a_bundles_daemon_starts_its_node_once_the_old_builds_state_is_cleared(c
     monkeypatch.setattr(node_launch, "ensure_node", lambda: order.append("node"))
     daemon.serve(None)
     assert order[:4] == (["configure", "reset", "node", "services"] if carries else ["configure", "reset", "services", "initialize_listener"])
+
+
+def test_a_bundle_with_no_prepared_runtime_runs_its_own_node_supervisor_and_no_other_module(monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(runtime, "available", lambda: None)
+    assert jobs.module_command("poolhouse.node_launch", ["supervise"]) == [sys.executable, "-m", "poolhouse.node_launch", "supervise"]
+    with pytest.raises(OSError, match="standalone runtime"):
+        jobs.module_command("poolhouse.fleet.train_shard", [])
