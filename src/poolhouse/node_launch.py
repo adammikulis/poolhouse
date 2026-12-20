@@ -39,6 +39,7 @@ from poolhouse import (
     win32,
 )
 from poolhouse.command import Group, flag
+from poolhouse.files import promote
 from poolhouse.lock import Busy, held_by, only_one
 from poolhouse.log import say, warn
 from poolhouse.node_health import node_health, node_stop_event, socket_path
@@ -69,12 +70,33 @@ SOURCE = Path(__file__).resolve().parents[2]
 BUILD_LOCK = "node-build.lock"
 
 
+def _keep_shipped(state: Path) -> None:
+    """Keep the node a bundle carries in ``state`` and choose it, again after an upgrade carries another. The bundle unpacks into a folder that goes
+    with its process, so the node runs from the kept copy. A selected runtime and a binary somebody chose stay as they are."""
+    carried = node_binary.shipped()
+    if carried is None or runtime.selection_prefix() is not None:
+        return
+    chosen = node_supervise.pointer(state)
+    if chosen and not chosen.get("built"):
+        return
+    digest, kept = node_binary.sha256(carried), state / "shipped" / node_binary.name()
+    with only_one(state / BUILD_LOCK, timeout=node_binary.BUILD_TIMEOUT, announce=lambda _: None, note="node from the bundle"):
+        if not kept.is_file() or node_binary.sha256(kept) != digest:
+            kept.parent.mkdir(mode=0o700, exist_ok=True)
+            partial = kept.with_name(kept.name + ".new")
+            shutil.copyfile(carried, partial)
+            partial.chmod(0o700)
+            promote(partial, kept)
+        node_supervise.point(state, kept, digest, built=True)
+
+
 def provide(state: Path) -> None:
     """Make sure ``state`` has a node binary that starts (`node_supervise.resolve`), building one the first time it is needed or again when the one
     chosen is gone or no longer matches its checksum (a cargo clean, a rebuild, a removed worktree): the node is built from this checkout
     (`SOURCE`) and chosen as the built-here node, which a runtime selected later replaces. A selected runtime's node is never built over; where
     a binary may not be built (installing at need is off, this install holds no source, Rust is not here and Poolhouse never installs it) the
-    refusal of `resolve` stands, with the reason, on one line."""
+    refusal of `resolve` stands, with the reason, on one line. A bundle chooses the node it carries (`_keep_shipped`)."""
+    _keep_shipped(state)
     try:
         node_supervise.resolve(state)
         return

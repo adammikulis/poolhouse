@@ -92,7 +92,7 @@ def pointer(state: Path) -> dict:
 
 def point(state: Path, binary: Path | None, sha: str = "", *, built: bool = False) -> None:
     """Choose the binary the next start runs; None goes back to the selected runtime's. ``built`` marks a choice nobody made: the node built
-    from this checkout because none existed, which a runtime selected later replaces (`resolve`)."""
+    from this checkout because none existed, or carried by the bundle that runs, which a runtime selected later replaces (`resolve`)."""
     if binary is None:
         (state / POINTER).unlink(missing_ok=True)
     else:

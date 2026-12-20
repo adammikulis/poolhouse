@@ -49,8 +49,12 @@ project_data, project_modules = runpy.run_path(str(Path(SPECPATH) / "frozen.py")
 datas += project_data
 hidden += project_modules
 
+# The node the daemon starts, which build.py builds first: an installed bundle has no source and no Rust to make one with.
+binaries = collect_dynamic_libs("ladybug")
+binaries += [(str(made), "node") for made in Path("../dist/carried").glob("poolhouse-node*")]
+
 a = Analysis(["launcher-headless.py"], datas=datas, hiddenimports=hidden,
-             binaries=collect_dynamic_libs("ladybug"),
+             binaries=binaries,
              excludes=["tkinter", "test", "unittest", "pydoc_data", "webview",
                        "numpy", "torch", "torch_geometric", "pandas", "polars", "pyarrow"])
 pyz = PYZ(a.pure)
