@@ -44,18 +44,25 @@ def say(text: str) -> None:
 
 
 def run(argv: list[str], env: dict[str, str] | None = None, *, seconds: int = INSTALL_SECONDS, check: bool = True) -> str:
-    """Run a command with nothing on its input, showing what it says."""
+    """Run a command with nothing on its input, showing what it says. It writes to a file, not a pipe: a daemon it starts holds what
+    it inherited open, and a pipe would be waited on for as long as the daemon lives."""
     say(f"$ {' '.join(argv)}")
-    try:
-        done = subprocess.run(argv, env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, timeout=seconds, check=False, encoding="utf-8", errors="replace")
-    except subprocess.TimeoutExpired as exc:
-        say(str(exc.stdout or ""))
-        raise SystemExit(f"FAIL: no end after {seconds} s: something waits for an answer or hangs") from None
-    say(done.stdout)
-    if check and done.returncode:
-        raise SystemExit(f"FAIL: exit {done.returncode} from {argv[0]}")
-    return done.stdout
+    with tempfile.TemporaryFile() as out:
+        try:
+            done = subprocess.run(argv, env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL, stdout=out,
+                                  stderr=subprocess.STDOUT, timeout=seconds, check=False)
+            ended = done.returncode
+        except subprocess.TimeoutExpired:
+            ended = None
+        out.seek(0)
+        said = out.read().decode("utf-8", errors="replace")
+    say(said)
+    if ended is None:
+        processes()
+        raise SystemExit(f"FAIL: no end after {seconds} s: something waits for an answer or hangs")
+    if check and ended:
+        raise SystemExit(f"FAIL: exit {ended} from {argv[0]}")
+    return said
 
 
 def fetch(name: str, into: Path) -> Path:
