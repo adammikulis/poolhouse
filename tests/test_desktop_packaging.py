@@ -168,6 +168,22 @@ def test_frozen_collects_wheel_modules_and_dynamic_entrypoints(frozen_collector,
     ]
 
 
+def test_frozen_collects_the_data_files_modules_read(frozen_collector, monkeypatch, tmp_path):
+    from pathlib import PurePosixPath
+    from types import SimpleNamespace
+
+    hooks = type(sys)("PyInstaller.utils.hooks")
+    hooks.collect_entry_point = lambda group: ([], [])
+    monkeypatch.setitem(sys.modules, "PyInstaller.utils.hooks", hooks)
+    files = [PurePosixPath(path) for path in ("poolhouse/data/credential-home-dirs.json", "poolhouse/secretpaths.py",
+                                              "poolhouse/__pycache__/secretpaths.cpython-313.pyc")]
+    monkeypatch.setattr(frozen_collector, "distribution",
+                        lambda name: SimpleNamespace(files=files, entry_points=[], locate_file=lambda path: ROOT / "src" / str(path)))
+    datas, _ = frozen_collector.collect_project()
+    assert datas == [(str(ROOT / "src/poolhouse/data/credential-home-dirs.json"), "poolhouse/data"),
+                     (str(ROOT / "src/poolhouse/secretpaths.py"), "poolhouse")]
+
+
 def test_frozen_source_claim_git_module_is_available_for_parsing(frozen_collector, monkeypatch, tmp_path):
     import ast
     import shutil
