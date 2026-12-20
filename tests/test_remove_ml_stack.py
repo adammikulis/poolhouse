@@ -111,6 +111,20 @@ def test_the_open_window_and_its_web_views_are_not_work(tmp_path):
     assert not (at.system / "Applications" / "ml-stack.app").exists()
 
 
+def test_the_windows_daemon_under_its_command_file_and_console_is_not_work(tmp_path):
+    at = places(tmp_path, "win32", system=False)
+    python = str(write(at.local / "ml-stack" / "venv" / "Scripts" / "python.exe"))
+    wrapper = str(write(at.state / "ml-stack-traind.cmd"))
+    said = Recorded([(30, 1, ["C:\\Windows\\SYSTEM32\\cmd.exe", "/c", wrapper]), (31, 30, [python, "-m", "ml_stack.fleet.daemon"]),
+                     (32, 30, ["\\??\\C:\\Windows\\system32\\conhost.exe", "0x4"]), (33, 31, [python, "-m", "ml_stack.fleet.daemon"])])
+
+    outcome = old.remove(at, said.tools())
+
+    assert not outcome.waiting, "the daemon's own console kept the old install"
+    assert sorted(said.stopped) == [30, 31, 33]
+    assert not (at.local / "ml-stack" / "venv").exists()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_nothing_is_removed_while_ml_stack_runs_work(tmp_path):
     at = places(tmp_path, "darwin")

@@ -179,7 +179,7 @@ def _module(argv: list[str]) -> str:
 
 
 def _name(word: str) -> str:
-    return word.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".exe")
+    return word.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".exe").removesuffix(".cmd")   # Windows starts it from a .cmd
 
 
 def _serving(argv: list[str]) -> bool:
@@ -198,7 +198,8 @@ def _serving(argv: list[str]) -> bool:
 def _running(places: Places, tools: Tools) -> tuple[list[int], list[str]]:
     """The daemon and window processes of ml-stack, and the names of the ones doing work."""
     roots = [way for root in (places.state, *_programs(places)) for way in (root, root.resolve())]
-    table = {pid: (parent, argv) for pid, parent, argv in tools.processes() if pid != os.getpid()}
+    table = {pid: (parent, argv) for pid, parent, argv in tools.processes()
+             if pid != os.getpid() and not (argv and _name(argv[0]) == "conhost")}   # a Windows console window is nobody's work
     old = {pid for pid, (_parent, argv) in table.items()
            if (places.system is not None and _module(argv).startswith("ml_stack.")) or any(_inside(a, roots) for a in argv[:3])}
     serving = {pid for pid in old if _serving(table[pid][1])}
