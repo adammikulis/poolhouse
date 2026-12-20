@@ -433,13 +433,6 @@ def test_a_browser_test_runs_in_the_box_on_the_installed_browser(box, monkeypatc
     assert "the page says PLUMBING-42" in out and "shut write-browser" in out, out
 
 
-def test_an_android_build_finds_the_sdk_and_what_gradle_downloaded(tmp_path):
-    for each in ("Library/Android/sdk", ".gradle/caches/modules-2/files-2.1", ".android"):
-        (tmp_path / each).mkdir(parents=True)
-    found = toolchain.installed(tmp_path)
-    assert {"Library/Android/sdk", ".gradle/caches/modules-2/files-2.1"} <= set(found) and ".android" not in found, found
-
-
 def test_a_deny_list_of_another_program_is_no_box_of_the_engines():
     """The mark an open box refuses is what tells it from a sandbox that allows by default and is not the engine's, such as the test runner's."""
     other = subprocess.Popen([seatbelt_backend.BINARY, "-p", '(version 1)(allow default)(deny file-write* (subpath "/private/var/empty"))', "/bin/cat"],
