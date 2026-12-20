@@ -225,6 +225,49 @@ def test_current_wheel_requires_matching_immutable_commit(tmp_path, monkeypatch)
         runtime_wheel.current_wheel()
 
 
+def _pip_installed(folder, monkeypatch, *, direct_url=None, built_from=""):
+    """What pip leaves behind for an install: the package's files, its record, and no wheel. This module's code is made to
+    look as if it came from there."""
+    files = {"poolhouse/fleet/runtime_wheel.py": "", "poolhouse/data/thing.json": "{}",
+             "poolhouse-0.1.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: poolhouse\nVersion: 0.1.0\n",
+             "poolhouse-0.1.0.dist-info/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+             "poolhouse-0.1.0.dist-info/INSTALLER": "pip\n"}
+    if direct_url:
+        files["poolhouse-0.1.0.dist-info/direct_url.json"] = json.dumps(direct_url)
+    if built_from:
+        files["poolhouse/fleet/built-from"] = built_from
+    for name, text in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text)
+    (folder / "poolhouse-0.1.0.dist-info/RECORD").write_text("".join(f"{name},,\n" for name in files))
+    monkeypatch.syspath_prepend(str(folder))
+    monkeypatch.setattr(runtime_wheel, "__file__", str(folder / "poolhouse/fleet/runtime_wheel.py"))
+
+
+@pytest.mark.parametrize("kind", ["repository", "stamped wheel"])
+def test_an_install_pip_kept_no_wheel_for_makes_its_own(tmp_path, monkeypatch, kind):
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "prefix"))
+    given = ({"direct_url": {"url": "https://example.invalid/p.git", "vcs_info": {"vcs": "git", "commit_id": COMMIT}}}
+             if kind == "repository" else {"built_from": COMMIT})
+    _pip_installed(tmp_path / "site", monkeypatch, **given)
+    made = runtime_wheel.current_wheel()
+    assert made == tmp_path / "prefix" / "poolhouse-wheels" / COMMIT / "poolhouse-0.1.0-py3-none-any.whl"
+    assert runtime_wheel.wheel_commit(made) == COMMIT
+    again = tmp_path / "again"
+    subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps", "--no-index", "--target", str(again), str(made)],
+                   check=True, capture_output=True)
+    assert (again / "poolhouse/data/thing.json").read_text() == "{}"
+    assert "example.invalid" not in "".join(path.read_text() for path in again.glob("poolhouse-0.1.0.dist-info/*.json"))
+
+
+def test_the_frozen_app_hands_over_the_wheel_it_carries(tmp_path, monkeypatch):
+    wheel = _wheel(tmp_path / "bundle" / "wheels" / "poolhouse-0.1.0-py3-none-any.whl")
+    runtime_wheel.stamp(wheel, COMMIT, tmp_path)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
+    assert runtime_wheel.current_wheel() == wheel
+
+
 def test_managed_install_uses_direct_cached_wheel_and_refreshes_same_version(tmp_path, monkeypatch):
     from poolhouse.fleet.environment import Environment
     wheel = _wheel(tmp_path / "wheels" / "poolhouse-0.1.0-py3-none-any.whl")

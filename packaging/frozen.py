@@ -15,7 +15,8 @@ def collect_project():
         if file.parts[0] != "poolhouse" or file.suffix == ".pyc" or "__pycache__" in file.parts:
             continue
         if file.suffix != ".py":   # a module reads its data files when it is imported, so each one ships
-            datas.append((str(installed.locate_file(file)), str(Path(*file.parts[:-1]))))
+            if file.name not in ("built-from", "source-checkout"):   # the spec writes the first; the second names this machine
+                datas.append((str(installed.locate_file(file)), str(Path(*file.parts[:-1]))))
             continue
         parts = list(file.with_suffix("").parts)
         if parts[-1] == "__init__":

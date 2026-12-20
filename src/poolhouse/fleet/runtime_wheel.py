@@ -8,16 +8,18 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 import zipfile
 from dataclasses import asdict, dataclass
 from email.parser import BytesParser
+from importlib.metadata import Distribution, PackageNotFoundError, distribution
 from pathlib import Path
 
 from poolhouse import runtime, runtime_git, worktreerules
 from poolhouse.files import write_json, writing
 from poolhouse.fleet import compute_artifact
-from poolhouse.fleet.wheel_provenance import ORIGIN, stamp, wheel_commit
+from poolhouse.fleet.wheel_provenance import ORIGIN, stamp, wheel_commit, write_wheel
 from poolhouse.installed import extras
 from poolhouse.lock import only_one
 from poolhouse.net import packages, uvinstall
@@ -47,14 +49,27 @@ def cache_wheel(wheel: Path, commit: str, *, prefix: Path | None = None) -> Path
 
 
 def current_wheel() -> Path | None:
-    """Return the cached wheel matching the imported immutable runtime."""
+    """Return the wheel of the imported immutable runtime: the frozen app's bundled one, else the one cached in this
+    installation, made from the installed files when pip kept none. None for a checkout."""
+    if getattr(sys, "frozen", False):
+        found = list((Path(getattr(sys, "_MEIPASS", "")) / "wheels").glob("poolhouse-*.whl"))
+        commit = wheel_commit(found[0]) if len(found) == 1 else ""
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise OSError("this app bundles no runtime wheel; update the installed app")
+        return found[0]
+    installed = _installed()
     marker = Path(__file__).with_name("built-from")
-    if not marker.is_file():
-        return None
-    commit = marker.read_text(encoding="utf-8").strip()
+    if marker.is_file():
+        commit = marker.read_text(encoding="utf-8").strip()
+    else:
+        commit = _vcs_commit(installed) if installed is not None else ""
+        if not commit:
+            return None
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise OSError("the installed runtime has no full commit provenance")
     found = list((Path(sys.prefix) / "poolhouse-wheels" / commit).glob("poolhouse-*.whl"))
+    if not found and installed is not None:
+        found = [_repack(installed, commit)]
     if len(found) != 1:
         raise OSError("the current runtime wheel is unavailable; update the installed runtime before installing libraries")
     try:
@@ -64,6 +79,47 @@ def current_wheel() -> Path | None:
         raise OSError("the cached runtime wheel is invalid") from exc
 
     return found[0]
+
+
+def _installed() -> Distribution | None:
+    """The distribution record of this very code; None when it runs from somewhere pip did not put it."""
+    try:
+        found = distribution("poolhouse")
+    except PackageNotFoundError:
+        return None
+    mine = Path(str(found.locate_file("poolhouse/fleet/runtime_wheel.py")))
+    return found if mine.resolve() == Path(__file__).resolve() else None
+
+
+def _vcs_commit(installed: Distribution) -> str:
+    """The full commit pip recorded for an install from a repository (PEP 610), or ""."""
+    try:
+        said = json.loads(installed.read_text("direct_url.json") or "{}")
+    except ValueError:
+        return ""
+    return str((said.get("vcs_info") or {}).get("commit_id") or "")
+
+
+def _repack(installed: Distribution, commit: str) -> Path:
+    """Cache the wheel pip did not keep, made from the files it installed. The compute companion is not among them, so the
+    wheel does not name one."""
+    contents, record = {}, ""
+    for file in installed.files or ():
+        top = file.parts[0]
+        if top.endswith(".dist-info"):
+            record = f"{top}/RECORD"
+            if file.name in ("RECORD", "INSTALLER", "REQUESTED", "direct_url.json"):
+                continue
+        elif top != "poolhouse" or file.suffix == ".pyc" or "__pycache__" in file.parts:
+            continue
+        contents[file.as_posix()] = Path(str(installed.locate_file(file))).read_bytes()
+    contents.pop(compute_artifact.MANIFEST, None)
+    contents[record] = b""
+    contents["poolhouse/fleet/built-from"] = (commit + "\n").encode()
+    with tempfile.TemporaryDirectory(prefix="poolhouse-runtime-wheel-") as temporary:
+        wheel = Path(temporary) / f"poolhouse-{installed.version}-py3-none-any.whl"
+        write_wheel(wheel, contents)
+        return cache_wheel(wheel, commit)
 
 
 @dataclass(frozen=True, slots=True)

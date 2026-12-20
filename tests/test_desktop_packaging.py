@@ -176,7 +176,8 @@ def test_frozen_collects_the_data_files_modules_read(frozen_collector, monkeypat
     hooks.collect_entry_point = lambda group: ([], [])
     monkeypatch.setitem(sys.modules, "PyInstaller.utils.hooks", hooks)
     files = [PurePosixPath(path) for path in ("poolhouse/data/credential-home-dirs.json", "poolhouse/secretpaths.py",
-                                              "poolhouse/__pycache__/secretpaths.cpython-313.pyc")]
+                                              "poolhouse/__pycache__/secretpaths.cpython-313.pyc",
+                                              "poolhouse/fleet/built-from", "poolhouse/fleet/source-checkout")]
     monkeypatch.setattr(frozen_collector, "distribution",
                         lambda name: SimpleNamespace(files=files, entry_points=[], locate_file=lambda path: ROOT / "src" / str(path)))
     datas, _ = frozen_collector.collect_project()
