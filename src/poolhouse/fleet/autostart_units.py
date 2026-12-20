@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import plistlib
+import os
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -81,11 +82,22 @@ def _sub(parent: ET.Element, tag: str, text: str = "") -> ET.Element:
     return child
 
 
-def _task(role: Role) -> bytes:
+def _account(user: str) -> str:
+    """The account a task names: DOMAIN\\user on Windows, where a bare name can be read as a local or a domain one."""
+    domain = os.environ.get("USERDOMAIN", "")
+    return f"{domain}\\{user}" if domain and user and "\\" not in user else user
+
+
+def _task(role: Role, user: str) -> bytes:
+    """The task, naming the user it logs on and runs as: a logon trigger for no one in particular is refused to a standard account."""
     ET.register_namespace("", _NS)
+    user = _account(user)
     task = ET.Element(f"{{{_NS}}}Task", version="1.2")
     triggers = _sub(task, "Triggers")
-    _sub(_sub(triggers, "LogonTrigger"), "Enabled", "true")
+    logon = _sub(triggers, "LogonTrigger")
+    _sub(logon, "Enabled", "true")
+    if user:
+        _sub(logon, "UserId", user)
     if role.role in SCHEDULED:
         timed = _sub(triggers, "TimeTrigger")
         repeat = _sub(timed, "Repetition")
@@ -93,6 +105,8 @@ def _task(role: Role) -> bytes:
         _sub(repeat, "StopAtDurationEnd", "false")
         _sub(timed, "StartBoundary", "2000-01-01T00:00:00")
     principal = _sub(_sub(task, "Principals"), "Principal", "")
+    if user:
+        _sub(principal, "UserId", user)
     _sub(principal, "LogonType", "InteractiveToken")
     _sub(principal, "RunLevel", "LeastPrivilege")
     settings = _sub(task, "Settings")
@@ -115,7 +129,7 @@ def render(role: Role, platform: str, scope: str, user: str) -> dict[str, bytes]
     if platform == "darwin":
         return {"plist": _plist(role, scope, user)}
     if platform == "win32":
-        return {"task": _task(role)}
+        return {"task": _task(role, user)}
     out = {"service": _service(role, scope, user)}
     if role.role in SCHEDULED:
         out["timer"] = _timer(role)

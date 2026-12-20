@@ -88,6 +88,7 @@ def test_each_platform_renders_a_restart_policy_and_the_argv_list(tmp_path, user
     xml = (staged_dir(win) / "com.poolhouse.traind.xml").read_bytes().decode("utf-16")
     for tag in ("<LogonTrigger>", "<RestartOnFailure>", "<Exec>", "<RunLevel>LeastPrivilege</RunLevel>"):
         assert tag in xml
+    assert xml.count("<UserId>") == 2 and "</UserId></LogonTrigger>" in xml, "a task for no named user is refused to a standard account"
 
 
 def staged_dir(manifest) -> Path:
