@@ -9,6 +9,7 @@ paths are the real ones.
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import threading
 import time
@@ -23,7 +24,7 @@ from test_schedule import (  # noqa: F401 - unboxed is the fixture these tests u
     job_file,
     unboxed,
 )
-from test_schedule_runner import drive
+from test_schedule_runner import Clock, drive
 
 from poolhouse import agent_job_record, daily_checks, features, joblines, schedule_record as record
 from poolhouse.schedule import checks, cli, execute, keeper, notice, steps
@@ -423,3 +424,43 @@ def test_the_scheduled_page_route_lists_the_checks_with_their_states(tmp_path, m
         server.close()
     assert status == 200, body
     assert {one["name"]: one["state"] for one in body["checks"]} == {one.name: "pending" for one in checks.CHECKS}
+
+
+# -- found live on 2026-12-20: every core check was missed while the device served a model, and two sets of daily jobs waited --
+
+def test_a_job_of_checks_that_need_no_device_runs_while_the_device_is_in_use(tmp_path, monkeypatch, device_broker):
+    broker, process = device_broker
+    assert Wire(broker, process().pid).claim(broker_holds.GPU_CLAIM, {"purpose": "a training run"})["granted"]
+    monkeypatch.setattr(checks, "CHECKS", tuple(checks.Check(one.name, one.flow, one.job, one.alone, lambda _run, _step: ("ok", "fine"))
+                                                for one in checks.CHECKS))
+    clock, ended = Clock(), {}
+    for held in ("core", "compute", "card"):
+        text = "".join(f"check {name}\n" for name in daily_checks.names_in(held))
+        made = cli.add_job(job_file(tmp_path, text), cli.Asked(clock.now - 1, clock.now + 600, name=daily_checks.job_name(held)),
+                           identity=ME, cwd=tmp_path, begin=lambda _job: None)
+        ended[held] = drive(made, broker, clock)
+    assert ended == {"core": "done", "compute": "done", "card": "missed"}, "only the card's checks wait for the device"
+    assert broker_holds.JOB_CLAIM not in broker.claims
+
+
+def test_the_daily_jobs_are_one_set_whichever_runtime_installed_them(tmp_path):
+    """Each runtime ships the job files in a folder of its own, so an update installed a second set beside the waiting first."""
+    folders = [tmp_path / name for name in ("runtime-a", "runtime-b")]
+    for folder in folders:
+        shutil.copytree(checks.DAILY, folder)
+    began: list[str] = []
+    first = keeper.install(begin=began.append, folder=folders[0])
+    assert keeper.install(begin=began.append, folder=folders[1]) == [], "an update of the runtime installs no second set"
+    now = time.time()
+    for job in first:   # the second set, as it was found waiting
+        cli.add_job(folders[1] / f"{job['name'].split('-')[1]}.job", cli.Asked(now, now + 3600, name=job["name"], every=checks.EVERY_S),
+                    identity=checks.BY, cwd=folders[1], begin=lambda _job: None)
+    assert len([one for one in record.jobs() if one["state"] == "waiting"]) == 6
+    assert keeper.install(begin=began.append, folder=folders[1]) == []
+    waiting = [one for one in record.jobs() if one["state"] == "waiting"]
+    assert sorted(one["name"] for one in waiting) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"]
+    assert {one["by"]["cwd"] for one in waiting} == {str(folders[1].resolve())}, "the newest of each stays"
+    core = next(one for one in waiting if one["name"] == "daily-core-checks")
+    record.cancel(core["id"], "a person")
+    assert keeper.install(begin=began.append, folder=folders[0]) == [], "a person's cancel stays across an update"
+    assert sorted(one["name"] for one in record.jobs() if one["state"] == "waiting") == ["daily-card-checks", "daily-compute-checks"]

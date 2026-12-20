@@ -26,7 +26,7 @@ from poolhouse import joblines
 from poolhouse.home import expand
 from poolhouse.schedule import checks
 
-__all__ = ["BENCH", "CODE_FLAGS", "INPUTS", "REF", "alone", "bench_rows", "judge", "parse"]
+__all__ = ["BENCH", "CODE_FLAGS", "INPUTS", "REF", "alone", "bench_rows", "judge", "parse", "waits_for_device"]
 
 BENCH = ("run", "sweep", "concurrent", "drafts", "retrieval", "speed", "quants", "show", "report", "compare")
 """The bench subcommands a job may run: measurements and the reports on them."""
@@ -135,6 +135,11 @@ def parse(text: str, *, base: Path) -> list[dict[str, Any]]:
 def alone(step: dict[str, Any]) -> bool:
     """Whether ``step`` needs the device to itself: a bench step does, and so does a check that says it does."""
     return step["kind"] == "bench" or (step["kind"] == "check" and any(one.alone for one in checks.CHECKS if one.name == step["check"]))
+
+
+def waits_for_device(found: list[dict[str, Any]]) -> bool:
+    """Whether a job of these steps starts only once the device is free: it holds a step that is not a check, or a check that needs the device."""
+    return any(step["kind"] != "check" or alone(step) for step in found)
 
 
 def judge(step: dict[str, Any], read: dict[str, Any]) -> list[str]:
