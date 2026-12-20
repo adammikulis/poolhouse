@@ -453,3 +453,132 @@ def test_the_accounts_own_session_records_count_whatever_home_the_looking_proces
     monkeypatch.setattr(home, "account_roots", lambda: (account / ".poolhouse", account / ".cache" / "poolhouse"))
     monkeypatch.setattr(home, "under_test", lambda: False)
     assert left.pid not in verdicts(rows, DAYS), "the account records that session as running"
+
+
+def grandchild(root: subprocess.Popen) -> tuple[int, int]:
+    """The pids of what ``root`` started and of what that started, once both run."""
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        for child in psutil.Process(root.pid).children():
+            if below := child.children():
+                return child.pid, below[0].pid
+        time.sleep(0.05)
+    raise AssertionError("the processes did not start")
+
+
+@posix_only
+def test_an_orphan_with_a_process_whose_command_line_cannot_be_read_below_it_is_only_named(tmp_path, monkeypatch, children):
+    """`screen` starts its job through root's `login`, whose command line no other account can read, so no listing has it or finds the job."""
+    bare = f"subprocess.Popen([sys.executable, '-c', {SLEEP!r}], env={{'PATH': '/usr/bin:/bin'}}, cwd='/')"
+    middle = f"import subprocess, sys, time; {bare}; time.sleep(300)"
+    start_middle = f"subprocess.Popen([sys.executable, '-c', {middle!r}])"
+    tree = removed_tree(tmp_path, "agent-gone")
+    screen = decoy(children, spawn=start_middle, cwd=tree)
+    state = tmp_path / "state"
+    state.mkdir()
+    on_state = environment(POOLHOUSE_HOME=str(state))
+    broker = decoy(children, "-m", "poolhouse.serve.cli", "broker", spawn=start_middle, env=on_state)
+    holder = decoy(children, "-m", "poolhouse.cli.daemon", env=on_state)
+    unread = {grandchild(screen)[0], grandchild(broker)[0]}
+    shutil.rmtree(tree)
+    readable = psutil.Process.cmdline
+
+    def cmdline(process):
+        if process.pid in unread:
+            raise psutil.AccessDenied(process.pid)
+        return readable(process)
+
+    monkeypatch.setattr(psutil.Process, "cmdline", cmdline)
+    rows = adrift(screen, broker, holder)
+    assert not unread & {row[0] for row in rows}, "the listing leaves out what cannot be read"
+    found = verdicts(rows, DAYS)
+    for each in (screen, broker):
+        assert not found[each.pid].safe and "cannot be read" in found[each.pid].why, found[each.pid]
+    assert not found[holder.pid].safe and str(broker.pid) in found[holder.pid].why, "state such a tree is on is in use"
+    assert reaped(rows, DAYS) == set() and all(each.poll() is None for each in (screen, broker, holder))
+
+
+@posix_only
+def test_a_program_waiting_on_a_local_socket_it_connected_to_is_only_named(tmp_path, children):
+    """macOS shows no address and no state of the connecting end of a local socket: a docker, database or local-server wait."""
+    served = "import socket, time; s = socket.socket(socket.AF_UNIX); s.bind('u.sock'); s.listen(); a = s.accept(); time.sleep(300)"
+    server = start(children, [sys.executable, "-c", served], cwd=tmp_path)
+    up(server.pid)
+    tree = removed_tree(tmp_path, "agent-gone")
+    connect = ("import os, socket; os.chdir(os.environ['SERVED']); c = socket.socket(socket.AF_UNIX); c.connect('u.sock'); "
+               "os.chdir(os.environ['TREE'])")
+    client = decoy(children, spawn=connect, cwd=tree, env=environment(SERVED=str(tmp_path), TREE=str(tree)))
+    deadline = time.monotonic() + 20
+    while (not psutil.Process(client.pid).net_connections(kind="unix") or psutil.Process(client.pid).cwd() != os.path.realpath(tree)) \
+            and time.monotonic() < deadline:
+        time.sleep(0.05)
+    shutil.rmtree(tree)
+    rows = adrift(client)
+    found = verdicts(rows, HOURS)
+    assert not found[client.pid].safe and "connection" in found[client.pid].why, found[client.pid]
+    assert reaped(rows, HOURS) == set() and client.poll() is None
+
+
+def test_an_argument_that_names_a_pytest_folder_sets_no_sparing_rule_aside(tmp_path, children):
+    """A live session's server that serves a test's artifacts is not a test's: only its environment, or a program of Poolhouse's, says so."""
+    serving = start(children, [sys.executable, "-c", SERVE, str(tmp_path)])
+    owned = decoy(children, str(tmp_path), env=environment(CLAUDE_PID=str(os.getpid())))
+    up(serving.pid)
+    rows = adrift(serving, owned)
+    found = verdicts(rows, DAYS)
+    assert not found[serving.pid].safe and "listens" in found[serving.pid].why, found[serving.pid]
+    assert not found[owned.pid].safe and str(os.getpid()) in found[owned.pid].why, found[owned.pid]
+    assert reaped(rows, DAYS) == set() and serving.poll() is None and owned.poll() is None
+
+
+@posix_only
+def test_a_listening_broker_on_temporary_state_nothing_uses_is_stopped_unless_somebody_is_connected(tmp_path, children):
+    """Found live: `serve.cli broker` 12 days on a temporary home. A real one listens, so it is stopped as a test's server is."""
+    source = str(Path(__file__).resolve().parents[1] / "src")
+
+    def broker(name: str) -> tuple[subprocess.Popen, int]:
+        state = tmp_path / name
+        child = start(children, [sys.executable, "-m", "poolhouse.serve.cli", "broker", "--quit-after", "120"], cwd=tmp_path,
+                      env=environment(POOLHOUSE_HOME=str(state), PYTHONPATH=source), out=tmp_path / f"{name}.log")
+        record, deadline = state / "broker.json", time.monotonic() + 60
+        while time.monotonic() < deadline and child.poll() is None:
+            if record.is_file() and record.stat().st_size and (said := json.loads(record.read_text()))["pid"] == child.pid:
+                return child, said["port"]
+            time.sleep(0.1)
+        raise AssertionError((tmp_path / f"{name}.log").read_text())
+
+    idle, _port = broker("idle")
+    used, port = broker("used")
+    for each in ("held", "host"):
+        (tmp_path / each / "schedule" / JOB).mkdir(parents=True)
+        for name in ("job.json", "schedule.json"):
+            (tmp_path / each / "schedule" / JOB / name).write_text("{}")
+    listen = "s = __import__('socket').create_server(('127.0.0.1', 0))"
+    started = f"subprocess.Popen([sys.executable, '-c', {SERVE!r}, '-m', 'poolhouse.serve.cli', 'broker'])"
+    holder = decoy(children, "-m", "poolhouse.schedule.cli", "hold", JOB, spawn=started, env=environment(POOLHOUSE_HOME=str(tmp_path / "held")))
+    spawned = below(holder)
+    host = decoy(children, "-m", "poolhouse.cli.daemon", spawn=listen, env=environment(POOLHOUSE_HOME=str(tmp_path / "host")))
+
+    node = tmp_path / "leaked"
+    (node / "node").mkdir(parents=True)
+    (node / "run").write_text(SERVE)
+    (node / "poolhouse-node").symlink_to(sys.executable)
+    words = [str(node / "poolhouse-node"), "run", "--state", str(node / "node")]
+    supervisor = decoy(children, "-m", "poolhouse.node_launch", "supervise", "--state", str(node / "node"),
+                       spawn=f"subprocess.Popen({words!r}, cwd={str(node)!r})")
+    served = below(supervisor)
+    for pid in (spawned, host.pid, served):
+        up(pid)
+
+    with socket.create_connection(("127.0.0.1", port)):
+        deadline = time.monotonic() + 20
+        while not any(each.status == psutil.CONN_ESTABLISHED for each in psutil.Process(used.pid).net_connections(kind="tcp")):
+            assert time.monotonic() < deadline, "the broker took no connection"
+            time.sleep(0.05)
+        rows = adrift(idle, used, holder, host, supervisor)
+        found = verdicts(rows, DAYS)
+        assert found[idle.pid].safe, found[idle.pid]
+        assert not found[used.pid].safe and "client" in found[used.pid].why, found[used.pid]
+        assert not found[host.pid].safe and "listens" in found[host.pid].why, "only a broker and a test's server listen for nobody"
+        assert reaped(rows, DAYS) == {idle.pid, holder.pid, spawned, supervisor.pid, served} and gone(idle) and gone(holder)
+        assert used.poll() is None and host.poll() is None

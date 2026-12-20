@@ -21,11 +21,13 @@ __all__ = ["Facts", "Sockets", "mine"]
 
 class Sockets(NamedTuple):
     """What a process has open to others: whether it listens (a TCP port or a named local socket), whether somebody is connected to it,
-    and whether it holds a connection it made."""
+    whether it holds a connection it made, and whether it holds a local socket at all."""
 
     listens: bool
     clients: bool
     calls: bool
+    local: bool
+    """macOS shows no address and no state of the connecting end of a local socket, so holding one is all there is to see."""
 
 
 def mine(process: psutil.Process) -> bool:
@@ -73,8 +75,9 @@ class Facts:
         if found is None:
             return None
         ports = {each.laddr.port for each in found if each.status == psutil.CONN_LISTEN}
-        local = [each.laddr for each in found if each.family == getattr(socket, "AF_UNIX", None) and each.laddr]
+        local = [each.laddr for each in found if each.family == getattr(socket, "AF_UNIX", None)]
+        named = [each for each in local if each]
         connected = [each for each in found if each.status == psutil.CONN_ESTABLISHED]
-        accepted = len(local) > len(set(local))   # an accepted connection of a local socket carries the name it listens on
-        return Sockets(bool(ports or local), accepted or any(each.laddr.port in ports for each in connected),
-                       any(each.laddr.port not in ports for each in connected))
+        accepted = len(named) > len(set(named))   # an accepted connection of a local socket carries the name it listens on
+        return Sockets(bool(ports or named), accepted or any(each.laddr.port in ports for each in connected),
+                       any(each.laddr.port not in ports for each in connected), bool(local))

@@ -243,6 +243,8 @@ class _Look:
             self._started.setdefault(parent, []).append(pid)
         self.explained: dict[int, Callable[[str], bool] | None] = {}
         """For each orphan found to be stopped, the files the evidence explains, which what it started may hold too."""
+        self.unused: dict[int, Path] = {}
+        """For each orphan to be stopped as left on temporary state nothing else uses, that state's folder."""
 
     def facts(self, pid: int) -> process_facts.Facts:
         return self._facts.setdefault(pid, process_facts.Facts(pid))
@@ -257,6 +259,15 @@ class _Look:
                     found.append(child)
                     waiting.append(child)
         return found
+
+    def hidden(self, pid: int) -> int:
+        """A running process below ``pid``, by every process's parent, whose command line cannot be read: no listing has it, so no rule is
+        read for it or for what it started. 0 when there is none; ``pid`` when its tree cannot be read."""
+        try:
+            below = psutil.Process(pid).children(recursive=True)
+        except procscan.UNREADABLE:
+            return pid
+        return next((each.pid for each in below if each.pid not in self.rows and _unreadable(each)), 0)
 
     def adrift(self, row: Row) -> bool:
         """Whether what started it has ended: the owner a supervisor names, else its parent."""
@@ -288,6 +299,16 @@ class _Look:
         return bool(harness_files.SESSION.fullmatch(session)) and self.sessions is not None and session not in self.sessions
 
 
+def _unreadable(process: psutil.Process) -> bool:
+    """Whether a running process shows no command line; one that has ended or waits to be collected runs nothing."""
+    try:
+        return process.status() != psutil.STATUS_ZOMBIE and not process.cmdline()
+    except psutil.NoSuchProcess:
+        return False
+    except procscan.UNREADABLE:
+        return True
+
+
 def _verdict(row: Row, why: str, *, stops: bool = False) -> Stray:
     """What an orphan is, stopped or only named."""
     pid, _parent, started, argv = row
@@ -307,6 +328,10 @@ def _module(argv: tuple[str, ...]) -> str:
 def _ours(argv: tuple[str, ...]) -> bool:
     """Whether it is Poolhouse's own program: a module of it, its node or its command."""
     return bool(_module(argv)) or any(Path(word).name.lower().startswith("poolhouse") for word in argv[:2])
+
+
+def _broker(argv: tuple[str, ...]) -> bool:
+    return _follows(argv, ("-m", "poolhouse.serve.cli", "broker"))
 
 
 def _service(argv: tuple[str, ...]) -> bool:
@@ -370,7 +395,7 @@ def _serving(pid: int, look: _Look, *, ours: bool, listening: bool) -> str:
         return "a client is connected to it"
     if sockets.listens and listening:
         return "it listens for connections"
-    if sockets.calls and not ours:   # what Poolhouse's own waits on is its broker or its node
+    if (sockets.calls or sockets.local) and not ours:   # what Poolhouse's own waits on is its broker or its node
         return "it has a connection open to another process"
     return ""
 
@@ -379,17 +404,18 @@ def _kept(row: Row, look: _Look, *, expected: Callable[[str], bool] | None = Non
     """The sparing rules, the same for an orphan and for each process it started: why this one is not stopped, "" when nothing keeps it.
 
     ``expected`` covers the files the evidence explains; ``writes`` is off where what a process writes is only its own log; ``listening`` is
-    off where the question is only whether it uses a folder, and for a test's server, which listens as a matter of course."""
+    off where listening says nothing: whether it only uses a folder, a broker of state nothing uses, and a test's server."""
     pid, _parent, _started, argv = row
-    test = leftovers.from_a_test(argv, look.facts(pid).environment or {})
+    # an argument of another's program that names a test's folder says nothing of who started it
+    test = leftovers.from_a_test(argv if _ours(argv) else (), look.facts(pid).environment or {})
     if why := _in_a_session(pid, look, test) or _serving(pid, look, ours=_ours(argv), listening=listening and not test):
         return why
     return _at_work(look, pid, expected=expected) if writes else ""
 
 
-def _judged(row: Row, look: _Look, why: str, *, expected: Callable[[str], bool] | None = None, writes: bool = True) -> Stray:
-    """An orphan that ``why`` makes a leftover: stopped, unless a sparing rule (`_kept`) keeps it, when it is only named."""
-    if kept := _kept(row, look, expected=expected, writes=writes):
+def _judged(row: Row, look: _Look, why: str, *, expected: Callable[[str], bool] | None = None, **rules: bool) -> Stray:
+    """An orphan that ``why`` makes a leftover: stopped, unless a sparing rule (`_kept`, with ``rules`` off as it says) keeps it."""
+    if kept := _kept(row, look, expected=expected, **rules):
         return _verdict(row, f"{why}, but {kept}")
     look.explained[row[0]] = expected
     return _verdict(row, why, stops=True)
@@ -433,7 +459,7 @@ def _abandons(row: Row, base: Path, look: _Look) -> bool:
     if not _ours(argv) or look.now - started < ABANDONED_AFTER_S or not look.adrift(row):
         return False
     state = _state_root(argv, look.facts(pid))
-    return state is not None and _base(state) == base and not any(
+    return state is not None and _base(state) == base and not look.hidden(pid) and not any(
         _spared(look.rows[each], look, listening=False) for each in (pid, *look.below(pid)))
 
 
@@ -457,7 +483,10 @@ def _on_temporary(row: Row, state: Path, look: _Look) -> Stray | None:
         if look.now - started < ABANDONED_AFTER_S:
             return None
     why = f"it has run {_age(look.now, started)} on temporary state {state} that nothing else uses" if there else f"its folder {base} is gone"
-    return _judged(row, look, why, expected=partial(_under, base=base), writes=not _service(argv))
+    found = _judged(row, look, why, expected=partial(_under, base=base), writes=not _service(argv), listening=not _broker(argv))
+    if found.due:
+        look.unused[pid] = base
+    return found
 
 
 def _left_by_session(row: Row, heard: set[str], look: _Look) -> Stray | None:
@@ -524,15 +553,33 @@ def _spared(row: Row, look: _Look, *, expected: Callable[[str], bool] | None = N
     return _kept(row, look, expected=expected, writes=not (_service(argv) or _helps(argv)), listening=listening)
 
 
+def _broker_of(row: Row, base: Path | None, look: _Look) -> bool:
+    """Whether ``row`` is a broker of the temporary state ``base`` that nothing else uses, which listens for nobody."""
+    if base is None or not _broker(row[3]):
+        return False
+    state = _state_root(row[3], look.facts(row[0]))
+    return state is not None and _base(state) == base
+
+
+def _below_kept(pid: int, look: _Look) -> str:
+    """Why what the due orphan ``pid`` started keeps the whole tree, "" when it all may be stopped."""
+    if unread := look.hidden(pid):
+        return f"what process {unread} below it runs cannot be read"
+    expected, unused = look.explained.get(pid), look.unused.get(pid)
+    for row in (look.rows[each] for each in look.below(pid)):
+        if why := _spared(row, look, expected=expected, listening=not _broker_of(row, unused, look)):
+            return f"a process it started is at work: {why}"
+    return ""
+
+
 def _with_what_they_started(found: dict[int, Stray], look: _Look) -> None:
     """Stop each due orphan together with what it started, or only name all of it when one of those is kept."""
     for pid in [each.pid for each in found.values() if each.due]:
         if not (root := found[pid]).due:   # named already, with what started it
             continue
         below = [look.rows[each] for each in look.below(pid)]
-        expected = look.explained.get(pid)
-        if why := next((why for row in below if (why := _spared(row, look, expected=expected))), ""):
-            found[pid] = replace(root, safe=False, due=False, why=f"{root.why}, but a process it started is at work: {why}")
+        if why := _below_kept(pid, look):
+            found[pid] = replace(root, safe=False, due=False, why=f"{root.why}, but {why}")
             for row in below:
                 if each := found.get(row[0]):
                     found[row[0]] = replace(each, safe=False, due=False)

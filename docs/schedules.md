@@ -127,26 +127,30 @@ started:**
 - it is on the device's own state (its node, host, broker, leases and jobs), but for a job's process whose job has no record;
 - a coding session that runs may own it: the harness records it as a session, or its environment names a running session's process
   (`CLAUDE_PID`) or a session not shown to have ended (for a test's leftover the record alone counts);
-- it serves somebody: a client is connected to it, or it listens on a TCP port or a named local socket (a server a test started
-  listens as a matter of course, and is stopped when nobody is connected to it), or it is not Poolhouse's and holds a connection
-  it made;
+- it serves somebody: a client is connected to it, or it listens on a TCP port or a named local socket, or it is not Poolhouse's and
+  holds a connection it made or a local socket of any kind (macOS shows nothing else of the connecting end);
 - it wrote to a file it holds open in the last 6 hours (what a Poolhouse service or a supervisor's node writes is its log);
 - it holds a file of its own open, where the evidence is a session, a removed worktree or temporary state: only the harness's task
   files, the removed checkout or that state are explained by it, and a log in a scratchpad is somebody's own redirection;
 - its session folder does not say which session made it (`claude-<uid>/s/<digits>/`).
 
-Also named: a job's process with no record that still runs something, and temporary state another process names. So a detached
-benchmark stays: its watcher runs it, and it writes its own log. Age or load alone decides nothing. The session records read are
-those of the account's own harness folder, whatever `HOME` the looking process was given.
+Two servers listen as a matter of course, and for them a port alone keeps nothing (a connected client still does): a test's, and
+the broker of temporary state nothing else uses. A test's means pytest's variables in its environment, or a Poolhouse program on a
+test's folder; another program's argument that names such a folder says nothing of who started it.
+
+Also named: a job's process with no record that still runs something, temporary state another process names, and an orphan with a
+process below it, at any depth, whose command line cannot be read (root's `login` under `screen`), since no rule can be read for it
+or for what it started. So a detached benchmark stays: its watcher runs it, and it writes its own log. Age or load alone decides
+nothing. The session records read are those of the account's own harness folder, whatever `HOME` the looking process was given.
 
 Not covered: a harness other than Claude Code has no session folders known here, and a session that keeps no record and whose
-running commands carry neither `CLAUDE_CODE_SESSION_ID` nor `CLAUDE_PID` counts as ended. A leftover server that no test started
-is only named, whatever else ties it: a broker left on abandoned temporary state ends by itself once it has nothing to supervise.
-A server of UDP alone does not count as listening. "Written in the last 6 hours" is wall-clock time, so a long sleep of the
-computer counts, and what a program writes by opening, appending and closing is not seen. Windows gives no descriptor numbers, so
-the session rule does not apply there; a process adopted by a Linux subreaper is not seen as orphaned; macOS shows no environment
-of its own programs, so a test's `/bin` program is judged by its command line alone; an experiment on temporary state that nothing
-else names, serving nobody and silent for hours, is stopped after a day.
+running commands carry neither `CLAUDE_CODE_SESSION_ID` nor `CLAUDE_PID` counts as ended. A leftover server that no test started,
+other than such a broker, is only named, whatever else ties it, and so is a broker that still runs a model server. A server of UDP
+alone does not count as listening. "Written in the last 6 hours" is wall-clock time, so a long sleep of the computer counts, and
+what a program writes by opening, appending and closing is not seen. Windows gives no descriptor numbers, so the session rule does
+not apply there; a process adopted by a Linux subreaper is not seen as orphaned; macOS shows no environment of its own programs, so
+a test's `/bin` program is judged by its command line alone; an experiment on temporary state that nothing else names, serving
+nobody and silent for hours, is stopped after a day.
 
 ## What is fixed when a job is scheduled
 
