@@ -2,11 +2,12 @@
 
 import errno
 import json
-import sys
-import subprocess
 import os
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -170,7 +171,6 @@ def test_status_updates_preserve_open_and_concurrent_snapshots(tmp_path):
         return count
 
     code = '''import sys
-from pathlib import Path
 from poolhouse.workspace.localagent import Status
 status = Status(Path(sys.argv[1]), "worker")
 for counter in range(1, 51):
