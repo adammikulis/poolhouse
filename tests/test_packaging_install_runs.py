@@ -301,6 +301,31 @@ def test_the_windows_installer_adds_each_firewall_rule_with_its_own_command():
     assert [line.split("localport=")[1] for line in ran] == ["8770", "7447", "7448"]
 
 
+# The installer's closing step for an install that follows releases, with a python that shows what it is handed.
+ENDS_THE_INSTALL = r"""
+$ErrorActionPreference = "Stop"
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:POOLHOUSE_PS1, [ref]$null, [ref]$null)
+$last = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Last-Screen' }, $true)
+Invoke-Expression $last.Extent.Text
+function Step($what) { }
+function Join-Path($folder, $name) { "Show-Arguments" }
+function Test-Path($path) { $true }
+function Show-Arguments { "args: " + ($args -join "|") }
+$script:track = ""
+Last-Screen
+"""
+
+
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="pwsh is not on this machine")
+def test_the_windows_installer_ends_an_install_that_follows_releases_without_an_empty_track():
+    done = subprocess.run(["pwsh", "-NoProfile", "-Command", ENDS_THE_INSTALL], capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "POOLHOUSE_PS1": str(REPO / "packaging" / "install.ps1"), "COMPUTERNAME": "here",
+                               "POOLHOUSE_NAME": ""})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "args: -m|poolhouse.fleet.autostart|done|--name|here\n" in done.stdout, done.stdout
+
+
 def stand_in_wheel(into: Path, name: str, version: str, module: str) -> Path:
     """A wheel holding one empty module, named so pip reads it as ``name==version``."""
     dist = name.replace("-", "_")

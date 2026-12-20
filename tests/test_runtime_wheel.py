@@ -229,7 +229,7 @@ def _pip_installed(folder, monkeypatch, *, direct_url=None, built_from=""):
     """What pip leaves behind for an install: the package's files, its record, and no wheel. This module's code is made to
     look as if it came from there."""
     files = {"poolhouse/fleet/runtime_wheel.py": "", "poolhouse/data/thing.json": "{}",
-             "poolhouse-0.1.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: poolhouse\nVersion: 0.1.0\n",
+             "poolhouse-0.1.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: poolhouse\nVersion: 0.1.0-dev.1\n",
              "poolhouse-0.1.0.dist-info/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
              "poolhouse-0.1.0.dist-info/INSTALLER": "pip\n"}
     if direct_url:
@@ -251,7 +251,7 @@ def test_an_install_pip_kept_no_wheel_for_makes_its_own(tmp_path, monkeypatch, k
              if kind == "repository" else {"built_from": COMMIT})
     _pip_installed(tmp_path / "site", monkeypatch, **given)
     made = runtime_wheel.current_wheel()
-    assert made == tmp_path / "prefix" / "poolhouse-wheels" / COMMIT / "poolhouse-0.1.0-py3-none-any.whl"
+    assert made == tmp_path / "prefix" / "poolhouse-wheels" / COMMIT / "poolhouse-0.1.0.dev1-py3-none-any.whl"
     assert runtime_wheel.wheel_commit(made) == COMMIT
     again = tmp_path / "again"
     subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps", "--no-index", "--target", str(again), str(made)],

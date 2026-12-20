@@ -16,6 +16,8 @@ from email.parser import BytesParser
 from importlib.metadata import Distribution, PackageNotFoundError, distribution
 from pathlib import Path
 
+from packaging.version import Version
+
 from poolhouse import runtime, runtime_git, worktreerules
 from poolhouse.files import write_json, writing
 from poolhouse.fleet import compute_artifact
@@ -117,7 +119,7 @@ def _repack(installed: Distribution, commit: str) -> Path:
     contents[record] = b""
     contents["poolhouse/fleet/built-from"] = (commit + "\n").encode()
     with tempfile.TemporaryDirectory(prefix="poolhouse-runtime-wheel-") as temporary:
-        wheel = Path(temporary) / f"poolhouse-{installed.version}-py3-none-any.whl"
+        wheel = Path(temporary) / f"poolhouse-{Version(installed.version)}-py3-none-any.whl"   # a file name takes no `-dev.1`
         write_wheel(wheel, contents)
         return cache_wheel(wheel, commit)
 
