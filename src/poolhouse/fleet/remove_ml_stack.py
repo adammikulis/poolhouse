@@ -68,7 +68,7 @@ def here(account: Path | None = None) -> Places:
         if account is None:
             local = Path(os.environ.get("LOCALAPPDATA") or local)
             appdata = Path(os.environ.get("APPDATA") or appdata)
-        system = Path(f"{os.environ.get('SystemDrive', 'C:')}/" if sys.platform == "win32" else "/")
+        system = Path(f"{os.environ.get('SYSTEMDRIVE', 'C:')}/" if sys.platform == "win32" else "/")
     return Places(user, local, appdata, system)
 
 
@@ -167,7 +167,7 @@ def _inside(argument: str, roots: list[Path]) -> bool:
         return False
     path = Path(argument)
     try:
-        ways = (Path(os.path.abspath(argument)), path.parent.resolve() / path.name, path.resolve())
+        ways = (path.absolute(), path.parent.resolve() / path.name, path.resolve())
     except OSError:
         return False
     return any(way.is_relative_to(root) for way in ways for root in roots)
@@ -232,7 +232,7 @@ def _links(places: Places) -> Iterator[Path]:
     roots = [way for root in roots for way in (root, root.resolve())]
     for folder in folders:
         for path in sorted(folder.glob("ml-stack*")):
-            if path.is_symlink() and _inside(os.path.join(folder, os.readlink(path)), roots):
+            if path.is_symlink() and _inside(str(folder / path.readlink()), roots):
                 yield path
 
 

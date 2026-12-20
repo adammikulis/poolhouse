@@ -6,7 +6,7 @@ Processes that are stopped are stubs this file started itself.
 
 from __future__ import annotations
 
-import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -14,8 +14,6 @@ from pathlib import Path
 import pytest
 
 from poolhouse.fleet import autostart, launch, remove_ml_stack as old
-
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 
 
 def write(path: Path, text: str = "x") -> Path:
@@ -38,7 +36,7 @@ def person_made(at: old.Places) -> list[Path]:
 
 
 def old_state(at: old.Places) -> list[Path]:
-    return [write(at.state / part) for part in ("cluster.key", "cluster.group", "traind/token", "traind/settings.json",
+    return [write(at.state / part) for part in ("machine-id", "rates.json", "traind/token", "traind/settings.json",
                                                "traind/chats/one.json", "llama.cpp/current/llama-server", "broker.json")] + \
            [write(at.home / ".cache" / "ml_stack" / "slots" / "a")]
 
@@ -76,6 +74,7 @@ def mac_install(at: old.Places) -> None:
     write(at.system / "opt" / "ml-stack" / "venv" / "bin" / "python")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_the_mac_install_goes_and_what_the_person_made_stays(tmp_path):
     at = places(tmp_path, "darwin")
     mac_install(at)
@@ -97,6 +96,7 @@ def test_the_mac_install_goes_and_what_the_person_made_stays(tmp_path):
     assert not old.present(at), "a second start would do it all again"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_nothing_is_removed_while_ml_stack_runs_work(tmp_path):
     at = places(tmp_path, "darwin")
     mac_install(at)
@@ -114,6 +114,7 @@ def test_nothing_is_removed_while_ml_stack_runs_work(tmp_path):
         assert all(path.exists() for path in before) and (at.state / "venv").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_a_redirected_home_leaves_the_computer_wide_places_alone(tmp_path):
     everywhere = places(tmp_path, "darwin")
     mac_install(everywhere)
@@ -128,6 +129,7 @@ def test_a_redirected_home_leaves_the_computer_wide_places_alone(tmp_path):
     assert not (at.state / "venv").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_the_windows_install_goes_and_a_source_checkout_stays(tmp_path):
     at = places(tmp_path, "win32")
     local = at.local / "ml-stack"
@@ -151,6 +153,7 @@ def test_the_windows_install_goes_and_a_source_checkout_stays(tmp_path):
     assert not old.present(at)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_a_computer_with_no_ml_stack_runs_no_command(tmp_path):
     at = places(tmp_path, "darwin")
     said = Recorded()
@@ -165,6 +168,7 @@ def stub(path: Path) -> subprocess.Popen:
     return child
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_the_running_daemon_is_stopped_and_work_is_not(tmp_path):
     at = places(tmp_path, sys.platform, system=False)
     work = stub(at.state / "venv" / "bin" / "ml-stack-bench")
@@ -185,6 +189,7 @@ def test_the_running_daemon_is_stopped_and_work_is_not(tmp_path):
                 child.wait(timeout=30)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_the_launcher_removes_ml_stack_before_it_starts(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     installed = write(tmp_path / "home" / ".ml-stack" / "venv" / "bin" / "ml-stack-traind")
@@ -197,6 +202,7 @@ def test_the_launcher_removes_ml_stack_before_it_starts(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("had_login", [True, False])
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_the_installer_command_starts_at_login_only_where_ml_stack_did(tmp_path, monkeypatch, had_login):
     at = places(tmp_path, "darwin", system=False)
     write(at.state / "venv" / "bin" / "python")
@@ -215,8 +221,6 @@ def test_the_installer_command_starts_at_login_only_where_ml_stack_did(tmp_path,
 
 
 def _free_port() -> int:
-    import socket
-
     with socket.socket() as found:
         found.bind(("127.0.0.1", 0))
         return found.getsockname()[1]
