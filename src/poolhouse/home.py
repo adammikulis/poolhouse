@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import ctypes
 import os
 import secrets
 import sys
+import uuid
 from importlib import import_module
 from pathlib import Path
 
@@ -22,7 +24,7 @@ from poolhouse.files import promote
 if os.name == "posix":
     import pwd
 
-__all__ = ["CACHE_ENV", "OVERRIDES", "ROOT_ENV", "account_roots", "cache", "device_id", "expand", "guarded", "home", "machine_id",
+__all__ = ["CACHE_ENV", "OVERRIDES", "ROOT_ENV", "account_home", "account_roots", "cache", "device_id", "expand", "guarded", "home", "machine_id",
            "moved", "real_roots", "runner_store", "state", "under_test", "user_home", "using_real_roots"]
 
 ROOT_ENV = "POOLHOUSE_HOME"
@@ -57,6 +59,21 @@ def account_roots() -> tuple[Path, Path]:
     account = Path(pwd.getpwuid(os.getuid()).pw_dir) if os.name == "posix" else user_home()
     account = account.resolve()
     return account / DEFAULT_NAME, account / ".cache" / CACHE_NAME
+
+
+def account_home() -> Path:
+    """The home directory the system records for this account, whatever ``HOME`` or ``USERPROFILE`` say."""
+    if os.name == "posix":
+        return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    profile = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID("5e6c858f-0e22-4760-9afe-ea3317b67173").bytes_le)  # FOLDERID_Profile
+    found = ctypes.c_wchar_p()
+    status = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(profile), 0, None, ctypes.byref(found))
+    if status:
+        raise OSError(f"the account's home directory lookup failed: {status}")
+    try:
+        return Path(found.value).resolve()
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(found)
 
 
 def expand(path: str | Path) -> Path:

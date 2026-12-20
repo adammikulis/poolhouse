@@ -18,7 +18,7 @@ from poolhouse import node_pool, runtime, spawned
 from poolhouse.http import Options, ServerError, request_json
 from poolhouse.log import say, warn
 
-from . import launch_health, launch_open, wsl_network, wsl_registration, wsl_startup
+from . import launch_health, launch_open, remove_ml_stack, wsl_network, wsl_registration, wsl_startup
 from .daemon_control import ControlError, launch_of, request_replacement
 from .daemon_service import Replaced, Service, hand_back, unit_for
 from .handover import claim, finish
@@ -273,6 +273,14 @@ def main(argv: list[str] | None = None, *,
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
 
     linux_executable = None
+    try:
+        if remove_ml_stack.present():
+            if sys.platform == "win32":
+                linux_executable = prepare()   # the old install goes only once this one can start
+            remove_ml_stack.remove()
+    except (WSLError, OSError) as exc:
+        warn(f"{exc} ml-stack stays installed until Poolhouse can start.")
+        return 1
     try:
         with contextlib.ExitStack() as held:
             if sys.platform != "win32":

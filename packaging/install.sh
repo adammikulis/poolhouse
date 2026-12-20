@@ -300,6 +300,14 @@ install_dev() {
   link_scripts "$BIN"
 }
 
+# -- an earlier ml-stack -------------------------------------------------------
+# ml-stack is the earlier name of this program. Its daemon holds the same port and may start at
+# login, so an install of it is removed; models and the files somebody made stay.
+replace_ml_stack() {
+  "$BIN/python" -m poolhouse.fleet.autostart replace-ml-stack "$@" \
+    || say "  ml-stack was not removed; starting poolhouse removes it"
+}
+
 # -- per machine: at boot, as the user who installed it -----------------------
 install_system() {
   step "per machine"
@@ -310,6 +318,7 @@ install_system() {
      the service is installed to run as you, so it reads the models you already have."
   HOME_DIR=$(eval echo "~$RUNAS")
   say "the service will run as $RUNAS ($HOME_DIR)"
+  replace_ml_stack --home "$HOME_DIR"
 
   # The models already on this disk. Running as the installing user means the service opens
   # that cache where it is -- nothing moved, nothing linked, nothing downloaded twice.
@@ -479,6 +488,7 @@ case "$MODE" in
 esac
 
 if [ "$MODE" != app ]; then
+  [ "$MODE" = system ] || replace_ml_stack --start-at-login
   choose_model
   llama_build
   fetch_models

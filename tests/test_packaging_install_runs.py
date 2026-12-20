@@ -147,6 +147,25 @@ def test_the_headless_installer_leaves_a_machine_that_works(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="install.ps1 is the Windows installer")
+def test_the_headless_installer_takes_ml_stack_away(tmp_path):
+    state = tmp_path / "home" / ".ml-stack"
+    program = state / "venv" / "bin" / "ml-stack-serve"
+    link = tmp_path / "home" / ".local" / "bin" / "ml-stack-serve"
+    for path in (program, state / "cluster.key", state / "traind" / "files" / "mine.jsonl"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+    link.parent.mkdir(parents=True)
+    link.symlink_to(program)
+
+    done = run_installer(tmp_path, "--headless")
+
+    assert done.returncode == 0, done.stdout
+    assert not (state / "venv").exists() and not (state / "cluster.key").exists(), done.stdout
+    assert not link.is_symlink(), done.stdout
+    assert (state / "traind" / "files" / "mine.jsonl").read_text() == "x"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="install.ps1 is the Windows installer")
 def test_the_installed_machine_says_which_version_it_runs(tmp_path):
     done = run_installer(tmp_path, "--headless")
     assert done.returncode == 0, done.stdout
