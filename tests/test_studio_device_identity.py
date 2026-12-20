@@ -4,7 +4,6 @@ The pool, its nodes and their compute service bindings are real (``service_kit``
 authorized services as members, without the health request a live listing makes to each: no daemon listens at these endpoints.
 """
 
-from threading import RLock
 from types import SimpleNamespace
 
 import pytest

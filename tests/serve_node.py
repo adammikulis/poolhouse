@@ -15,7 +15,13 @@ from pathlib import Path
 import node_orphans
 import pytest
 
-from poolhouse import leasetable, node_binary as node_binary_module, node_launch, node_supervise, state_reset
+from poolhouse import (
+    leasetable,
+    node_binary as node_binary_module,
+    node_launch,
+    node_supervise,
+    state_reset,
+)
 
 pytest_plugins = ["node_kit"]
 
