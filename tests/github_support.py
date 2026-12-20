@@ -132,7 +132,7 @@ def serve(tmp_path, monkeypatch, replies, fail="", headers=None):
 def pull(tmp_path, number, head, base, **found):
     """After `serve`: what `gh pr view NUMBER` answers (canned). ``found`` may hold ``review``, the state of the `lead-review`
     commit status on ``head``; ``check_run``, the conclusion of a workflow job of the same name, which is not that status;
-    ``author_agent``, ``state`` and ``bot``."""
+    ``author_agent``, ``state``, ``bot`` and ``commit_bodies``, the message bodies of its commits."""
     review, check_run, author_agent = (found.get(key, "") for key in ("review", "check_run", "author_agent"))
     rollup = [{"__typename": "CheckRun", "name": "gates", "conclusion": "SUCCESS"}]
     if review:
@@ -142,7 +142,7 @@ def pull(tmp_path, number, head, base, **found):
     body = "A change.\n" + (f"\nAuthor-agent: {author_agent}\n" if author_agent else "")
     reply = {"number": number, "state": found.get("state", "OPEN"), "baseRefName": base, "headRefName": "work/change",
              "headRefOid": head, "body": body, "author": {"login": "someone", "is_bot": found.get("bot", False)},
-             "statusCheckRollup": rollup}
+             "statusCheckRollup": rollup, "commits": [{"messageBody": b} for b in found.get("commit_bodies", ())]}
     (tmp_path / "replies" / f"pr_{number}.json").write_text(json.dumps(reply))
 
 

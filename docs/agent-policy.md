@@ -630,8 +630,8 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
 
 1. **Prepare.** In your own worktree beside the primary checkout: fetch, merge `origin/<dev>`, run the change's own
    tests with `scripts/test all <files>`, commit by named files.
-2. **Open a pull request.** `git push origin HEAD` (your own branch), then `gh pr create --base <dev>` with an
-   `Author-agent: <your name>` line in the description. Never merge your own. The pre-push hook guards refs only.
+2. **Open a pull request.** `git push origin HEAD` (your own branch), then `gh pr create --base <dev>`. The commit
+   hook records the authoring agent in each commit message. Never merge your own. The pre-push hook guards refs only.
 3. **Review.** The agent that spawned the author, or any other session than its authors, reads the diff and records its verdict on that commit:
    `scripts/lead-review <PR> <SHA> --verdict accept|reject --note TEXT` (section 1, "Review scope"). A later commit is
    reviewed again.

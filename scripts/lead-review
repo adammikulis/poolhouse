@@ -5,7 +5,8 @@
     scripts/lead-review PR SHA --verdict accept|reject --note TEXT
 
 SHA is the commit that was read; a pull request whose head has moved since is refused, since a new commit needs a new review.
-The agents the pull request names in `Author-agent: NAME` lines do not accept it; any other session does, whatever its model, harness
+The agents named in `Author-agent: NAME` lines, in the pull request's commit messages (the commit-msg hook adds them) or its
+description, do not accept it; any other session does, whatever its model, harness
 or place in the tree of who started whom (a subagent of the author, the author's spawner, a sibling, another agent of the same
 model), since a different session is a different context window. A backlog runner's session reviews nothing. All agents use one GitHub
 sign-in, so the status records the process and is not a security boundary. A pull request that is behind the development branch is accepted unless a path changed on both sides or it changes anything but
@@ -91,16 +92,19 @@ def review(args: argparse.Namespace) -> str:
     note = args.note.strip()
     if not note:
         raise Refused("--note says what was read and why the verdict is that")
-    found = release_check.pull_request(".", args.number, "number", "state", "baseRefName", "headRefName", "headRefOid", "body", "author")
+    found = release_check.pull_request(".", args.number, "number", "state", "baseRefName", "headRefName", "headRefOid", "body", "author",
+                                       "commits")
     head = reviewed(args.number, args.sha.lower(), found)
     session = board.session.connect(cwd=Path.cwd(), client=board.client.Client(autostart=False))
     me = session.whoami()
     if me.harness == backlog_keep.HARNESS:
         raise Refused(f"{me.name} is a backlog runner's session, which reviews nothing: a lead's own session records the review")
     if args.verdict == "accept":
-        authors = AUTHOR.findall(str(found.get("body") or ""))
+        messages = [str(found.get("body") or ""), *(str(c.get("messageBody") or "") for c in found.get("commits") or [])]
+        authors = [name for message in messages for name in AUTHOR.findall(message)]
         if not authors and not (found.get("author") or {}).get("is_bot"):
-            raise Refused("the pull request names no author: its description needs an `Author-agent: NAME` line")
+            raise Refused("the pull request names no author: no commit message or description has an `Author-agent: NAME` line "
+                          "(`python scripts/install-hooks.py` installs the hook that adds it to each commit)")
         if me.name in authors:
             raise Refused(f"{me.name} is an author of this pull request and does not accept its own work")
         dev = devbranch.development_branch(Path.cwd())

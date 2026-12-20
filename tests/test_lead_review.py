@@ -196,6 +196,29 @@ def test_a_pull_request_that_names_no_author_is_not_accepted_unless_a_bot_opened
     assert done.returncode == 0, done.stderr
 
 
+def committed(world, who, message):
+    """The message as the repository's commit-msg hook leaves it when ``who`` commits."""
+    text = world.tmp_path / "MSG"
+    text.write_text(message)
+    done = subprocess.run(["sh", str(ROOT / "scripts" / "hooks" / "commit-msg"), str(text)], cwd=world.project.root,
+                          env={**env(world, who), "PYTHON": sys.executable}, capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr
+    return text.read_text()
+
+
+def test_the_commit_hook_names_the_author_so_the_description_need_not(world):
+    body = committed(world, world.author, "A change\n\nWhy it was made.\n")
+    assert f"Author-agent: {world.author.name}" in body.splitlines()
+    world.answers(commit_bodies=[body])
+    refused(world, run(world, world.author), "its own work")
+    done = run(world, world.sibling)
+    assert done.returncode == 0, done.stderr
+
+
+def test_the_commit_hook_leaves_an_empty_message_empty_for_git_to_refuse(world):
+    assert committed(world, world.author, "\n# Please enter the commit message\n") == "\n# Please enter the commit message\n"
+
+
 def test_a_head_that_moved_since_the_review_needs_a_new_review(world):
     refused(world, run(world, world.lead, sha="0" * 40), "new commit needs a new review")
     done = run(world, world.lead, sha=world.head[:12])

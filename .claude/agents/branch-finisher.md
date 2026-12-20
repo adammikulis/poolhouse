@@ -28,9 +28,8 @@ Rules:
 - Add files by name; never `git add -A`, `.` or `-u`. Never `pip install -e`.
 - Never tag, touch `main`, push the development branch or merge a pull request you worked on. Hand the finished branch
   over as a pull request: fetch, merge `origin/<dev>`, run the affected tests, `git push origin HEAD` (never forced), then
-  `gh pr create --base <dev>` (or push to the branch's open one) with a description that ends in the line
-  `Author-agent: <your name>`. The agent that spawned you reviews and merges it (docs/landing.md). Report the pull
-  request and the ready SHA.
+  `gh pr create --base <dev>` (or push to the branch's open one); the commit hook records you as author. The agent that
+  spawned you reviews and merges it (docs/landing.md). Report the pull request and the ready SHA.
 - Run git as one plain command per call: `git -C <worktree> push origin HEAD`, never `cd … && …` or a pipe, which the auto-mode classifier does not match to the allow rules.
 - No GPU lease unless the brief gives one.
 - Last, after the pull request is open, run the close-work skill (`scripts/close-work`) and report its `open:` lines.

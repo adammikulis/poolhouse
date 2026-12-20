@@ -6,7 +6,8 @@ one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `
 1. **Prepare.** In the branch's own worktree beside the primary checkout: `git fetch origin`, merge `origin/<dev>`, run the
    change's focused tests with explicit `scripts/test` selectors, and commit by named files. Avoid repeated unaffected checks.
 2. **Open a pull request.** `git push origin HEAD` (plain, never forced), then `gh pr create --base <dev>`. The
-   description holds one `Author-agent: <name>` line for each agent that wrote the change. The author never merges it.
+   commit-msg hook writes an `Author-agent: <name>` line into each agent's commit message, and review reads the authors
+   from those (and from any such line in the description). The author never merges it.
 3. **Review.** "Review of a pull request" below. A new commit needs a new review.
 4. **Merge.** The reviewer waits for the required checks and runs the printed command.
    A backlog job's accepted work takes steps 2 to 4 in one command, `poolhouse job backlog land ID`, which a lead runs after its grade and the
