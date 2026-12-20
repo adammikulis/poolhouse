@@ -1,5 +1,8 @@
 """Pool overview and benchmark controls driven in Chromium, on a daemon simulated in the browser (tests/web_assets.py)."""
 
+import runpy
+from pathlib import Path
+
 import pytest
 from web_assets import SimulatedDaemon, canned, fleet_answer, pool_answer
 
@@ -97,3 +100,15 @@ def test_the_pool_page_of_a_build_with_no_benchmark_panel_draws_with_no_error(po
     expect(page.locator("#pool-stat")).to_contain_text("0/3")
     expect(page.locator("fleet-benchmark")).to_have_count(0)
     assert not errors
+
+
+def test_the_release_walk_settles_beside_a_long_poll_and_not_beside_a_question_with_no_answer(pool_page):
+    smoke = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/smoke.py"))
+    page, _ = pool_page({"/ui/fleet": fleet_answer({"name": "cedar", "device": {}, "models": []})})
+    page.route("**/unanswered**", lambda route: None)
+    asked = smoke["watch"](page)
+    page.evaluate("fetch('/unanswered/wait?after=1&timeout=20'); null")
+    smoke["settle"](page, asked)
+    page.evaluate("fetch('/unanswered/ui/models'); null")
+    with pytest.raises(AssertionError, match=r"never settled.*unanswered/ui/models"):
+        smoke["settle"](page, asked, polls=10)
