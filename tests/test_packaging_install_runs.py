@@ -277,6 +277,30 @@ def test_the_windows_installer_parses_and_offers_every_mode_and_step():
     assert done.returncode == 0, done.stdout + done.stderr
 
 
+# Runs Open-Firewall by name as an administrator would, with no rule yet, and shows each command it hands to cmd.
+OPENS_THE_FIREWALL = r"""
+$ErrorActionPreference = "Stop"
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:POOLHOUSE_PS1, [ref]$null, [ref]$null)
+$open = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Open-Firewall' }, $true)
+Invoke-Expression $open.Extent.Text
+function Test-Admin { $true }
+function Get-NetFirewallRule { }
+function cmd { "ran: " + $args[1] }
+Open-Firewall
+"""
+
+
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="pwsh is not on this machine")
+def test_the_windows_installer_adds_each_firewall_rule_with_its_own_command():
+    done = subprocess.run(["pwsh", "-NoProfile", "-Command", OPENS_THE_FIREWALL], capture_output=True, text=True,
+                          timeout=120, env={**os.environ, "POOLHOUSE_PS1": str(REPO / "packaging" / "install.ps1")})
+    assert done.returncode == 0, done.stdout + done.stderr
+    ran = [line for line in done.stdout.splitlines() if line.startswith("ran: ")]
+    assert [line.count("netsh advfirewall firewall add rule") for line in ran] == [1, 1, 1], done.stdout
+    assert [line.split("localport=")[1] for line in ran] == ["8770", "7447", "7448"]
+
+
 def stand_in_wheel(into: Path, name: str, version: str, module: str) -> Path:
     """A wheel holding one empty module, named so pip reads it as ``name==version``."""
     dist = name.replace("-", "_")

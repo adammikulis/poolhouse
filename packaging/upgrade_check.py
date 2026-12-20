@@ -210,9 +210,12 @@ def upgrade(args: argparse.Namespace) -> None:
 
 
 def ours() -> str | None:
-    """The command line of the listener, when the daemon that answers is this install's."""
+    """What listens on the port, when the daemon that answers is this install's. On Windows the daemon runs in WSL and the Windows side
+    of the port is WSL's relay, so there the launcher's authenticated look afterwards says whose it is."""
     said = listener()
-    return said if health() and "poolhouse" in said.lower() and "ml-stack" not in said else None
+    if "ml-stack" in said or "ml_stack" in said or not health():
+        return None
+    return (said or "WSL's relay") if WINDOWS or "poolhouse" in said.lower() else None
 
 
 def verify(args: argparse.Namespace) -> None:
@@ -225,6 +228,10 @@ def verify(args: argparse.Namespace) -> None:
         raise SystemExit(f"FAIL: the upgrade removed what the person made: {missing}")
     say("ok: what the person made is still there")
     if args.mode == "app":
+        if WINDOWS:
+            said = run([str(LOCAL / "Programs" / "poolhouse" / "poolhouse-headless.exe"), "--no-browser"], seconds=600)
+            if "already running" not in said:
+                raise SystemExit("FAIL: the app's launcher does not recognise the daemon as its own")
         return
     if not starts_at_login("poolhouse"):
         raise SystemExit("FAIL: ml-stack started at login and the upgraded install does not")

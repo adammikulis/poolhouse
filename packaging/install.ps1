@@ -88,6 +88,11 @@ poolhouse runs on Python $python. Install it with:
 # invisible to the rest of the pool: the daemon (TCP 8770) and the Rust node's pool port and
 # its beacons (TCP 7447, UDP 7448). Names and ports match poolhouse.device_host.RULES and
 # poolhouse.fleet.windows_firewall. One approval prompt.
+function Test-Admin {
+    return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
 function Open-Firewall {
     $rules = @(
         @{ Name = "Poolhouse";                Protocol = "TCP"; Port = 8770 },
@@ -97,19 +102,18 @@ function Open-Firewall {
     $missing = @($rules | Where-Object {
         -not (Get-NetFirewallRule -DisplayName $_.Name -ErrorAction SilentlyContinue) })
     if ($missing.Count -eq 0) { return }
-    $lines = ($missing | ForEach-Object {
+    # One command for each rule: cmd reads no `;`, so a joined line reaches netsh as one rule named three times.
+    $lines = @($missing | ForEach-Object {
         "netsh advfirewall firewall add rule name=`"$($_.Name)`" dir=in action=allow profile=private " +
-        "protocol=$($_.Protocol) localport=$($_.Port)" }) -join " ; "
-    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-        [Security.Principal.WindowsBuiltInRole]::Administrator)
-    if ($admin) {
+        "protocol=$($_.Protocol) localport=$($_.Port)" })
+    if (Test-Admin) {
         Write-Host "Letting the pool reach this machine..."
-        cmd /c $lines
+        foreach ($line in $lines) { cmd /c $line }
     }
     else {
         Write-Host "Other machines will not see this one: only an administrator's PowerShell adds the firewall rules, and nothing here asks for one."
-        Write-Host "Run this once in an administrator prompt:"
-        Write-Host "  $lines"
+        Write-Host "Run these once in an administrator prompt:"
+        $lines | ForEach-Object { Write-Host "  $_" }
     }
 }
 
@@ -293,8 +297,7 @@ function Replace-MlStack([string[]]$more) {
 # -- per machine: at startup, as the user who installed it --------------------
 function Install-System {
     Step "per machine"
-    $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-    if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    if (-not (Test-Admin)) {
         throw @"
 -System installs for the whole machine, so it needs an administrator. Open PowerShell as
 administrator and run:
