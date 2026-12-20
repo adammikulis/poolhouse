@@ -90,6 +90,18 @@ def _keep_shipped(state: Path) -> None:
         node_supervise.point(state, kept, digest, built=True)
 
 
+def start_carried() -> str:
+    """Start the device's node where this is a bundle that carries it: its page asks the node from the first screen, and nobody else on a fresh
+    install starts one. Why it did not start, or "" when it did or this is no bundle."""
+    if node_binary.shipped() is None:
+        return ""
+    try:
+        ensure_node()
+    except (OSError, ValueError, node_binary.NodeBinaryError) as exc:
+        return str(exc)
+    return ""
+
+
 def provide(state: Path) -> None:
     """Make sure ``state`` has a node binary that starts (`node_supervise.resolve`), building one the first time it is needed or again when the one
     chosen is gone or no longer matches its checksum (a cargo clean, a rebuild, a removed worktree): the node is built from this checkout

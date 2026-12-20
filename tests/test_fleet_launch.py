@@ -264,17 +264,6 @@ def test_a_port_nothing_listens_on_starts_the_daemon(monkeypatch):
     assert calls
 
 
-@pytest.mark.parametrize("carries", [True, False])
-def test_a_bundle_that_carries_a_node_starts_it_before_its_daemon_and_nothing_else_does(carries, monkeypatch, tmp_path):
-    order = []
-    monkeypatch.setattr(launch, "already_running", lambda _port: None)
-    monkeypatch.setattr(launch, "_open_when_ready", lambda *_args: None)
-    monkeypatch.setattr(launch.node_binary, "shipped", lambda: tmp_path / "node" if carries else None)
-    monkeypatch.setattr(launch.node_launch, "ensure_node", lambda: order.append("node"))
-    assert launch.main(["--no-browser", "--port", str(_free_port())], daemon_main=lambda _argv: order.append("daemon") or 0) == 0
-    assert order == (["node", "daemon"] if carries else ["daemon"])
-
-
 def test_the_restart_the_autostart_path_builds_is_accepted_by_the_launcher_and_the_daemons_parser(monkeypatch):
     import argparse
     import sys

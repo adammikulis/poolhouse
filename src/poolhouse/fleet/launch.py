@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import node_binary, node_launch, node_pool, runtime, spawned
+from poolhouse import node_pool, runtime, spawned
 from poolhouse.http import Options, ServerError, request_json
 from poolhouse.log import say, warn
 
@@ -266,17 +266,6 @@ def _settle(known: argparse.Namespace, rest: list[str], release: Callable[[], No
     return _reuse(authenticated, known, rest)
 
 
-def _start_carried_node() -> None:
-    """Start the device's node where this is a bundle that carries it: its page asks the node from the first screen, and nobody else on a
-    fresh install starts one. A node that does not start is said, and the interface still opens to say what is refused."""
-    if node_binary.shipped() is None:
-        return
-    try:
-        node_launch.ensure_node()
-    except (OSError, ValueError, node_binary.NodeBinaryError) as exc:
-        warn(f"poolhouse: this device's node did not start: {exc}")
-
-
 def main(argv: list[str] | None = None, *,
          daemon_main: Callable[[list[str]], int] | None = None) -> int:
     known, rest = _arguments(argv)
@@ -321,7 +310,6 @@ def main(argv: list[str] | None = None, *,
     if daemon_main is None:
         from .daemon import run as daemon_main
 
-    _start_carried_node()
     try:
         return daemon_main(arguments)
     finally:

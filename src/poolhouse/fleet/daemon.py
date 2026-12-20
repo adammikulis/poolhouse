@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, lan as lan_policy, macauth, runtime_identity, sentinel, state_reset
+from poolhouse import home, lan as lan_policy, macauth, node_launch, runtime_identity, sentinel, state_reset
 from poolhouse.files import write_text
 from poolhouse.fleet.onboard.devices import Devices
 from poolhouse.fleet.onboard.lan import primary_ip
@@ -481,6 +481,9 @@ def serve(options: DaemonOptions) -> None:
             return
         if cleared := state_reset.apply(home.home(), home.state("jobs"), home.runner_store(files=runtime.files_root)):
             say(f"the state of the old build is cleared ({', '.join(cleared)}); `poolhouse pool found` founds this device's new pool")
+        # after the reset, which clears the node's folder on a state root without this build's mark
+        if why := node_launch.start_carried():
+            warn(f"this device's node did not start: {why}")
         runtime.services()
         runtime.initialize_listener()
         runtime.updates()
