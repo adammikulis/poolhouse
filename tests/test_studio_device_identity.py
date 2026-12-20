@@ -59,8 +59,7 @@ def test_origin_callback_rechecks_current_predecessor_resource_authority(two_nod
         run = {'state': 'running', 'principal': {'id': 'session'}, 'graph': {'nodes': [node], 'edges': [
             {'source': {'node': 'base', 'port': 'model'}, 'target': {'node': 'generation', 'port': 'model'}}]},
             'nodes': {'base': {'outputs': {'model': output}}, 'generation': {'execution': execution}}}
-        dispatcher.store = SimpleNamespace(lock=RLock(), graph=SimpleNamespace(
-            query=lambda query: [{'id': 'run'}], get_doc=lambda identifier: run))
+        dispatcher.store = SimpleNamespace(tracked_runs=lambda: [run])
         source = certificate + ':' + snapshot['pool'] + ':origin'
         request = {'dispatch_id': 'e' * 64, 'spec_digest': 'd' * 64}
         assert dispatcher.authorize_execution(source, request)
