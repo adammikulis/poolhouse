@@ -252,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", default="adammikulis/poolhouse")
     ap.add_argument("--bundle", default="", help="the built zip the app installer installs")
     args = ap.parse_args(argv)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # an installer's output holds more than a Windows console's code page
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("this installs and removes real programs of the account that runs it: it runs on a CI runner only")
     if (args.mode == "headless" and not args.ref) or (args.mode == "app" and not args.bundle):
