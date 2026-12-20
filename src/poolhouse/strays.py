@@ -5,8 +5,9 @@ Every process Poolhouse or a test starts has an owner and ends with it; this rea
 * a node on temporary state whose owner, supervisor or state folder is gone (one that is only old is named);
 * a process of an older runtime than the selected one (named);
 * an orphan, old enough, that concrete evidence ties to a job with no record, temporary state nothing else uses, a coding session that has
-  ended, a test run or a removed worktree (`_orphan`). One that may be doing a job is named, never stopped.
+  ended, a test run or a removed worktree (`_orphan`).
 
+One that may be doing a job, serving somebody or belonging to a session that runs, or that started such a process, is named (`_kept`).
 `scan` serves the daily check `no-stale-processes`, `runtime ensure` (`poolhouse.runtime_retire`) and `reap`, which the device's host runs.
 """
 
@@ -20,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 
 import psutil
@@ -60,6 +61,8 @@ SERVICES = ("poolhouse.node_launch", "poolhouse.schedule.cli", "poolhouse.serve.
 """Programs of Poolhouse that only serve others: on temporary state that nothing uses they have no work of their own to lose."""
 WORKTREES = "/.claude/worktrees/"
 SESSION_VARIABLE = "CLAUDE_CODE_SESSION_ID"
+HARNESS_VARIABLE = "CLAUDE_PID"
+"""The process of the coding session that started a command; most commands carry it and not the session's identifier."""
 GRACE_S = 10.0
 """How long a process asked to stop has to go before it is forced to."""
 HOLDERS = (("poolhouse.schedule.cli", "poolhouse schedule cancel"), ("poolhouse.serve.cli", "poolhouse serve down"))
@@ -238,6 +241,8 @@ class _Look:
         self._started: dict[int, list[int]] = {}
         for pid, parent, *_rest in listed:
             self._started.setdefault(parent, []).append(pid)
+        self.explained: dict[int, Callable[[str], bool] | None] = {}
+        """For each orphan found to be stopped, the files the evidence explains, which what it started may hold too."""
 
     def facts(self, pid: int) -> process_facts.Facts:
         return self._facts.setdefault(pid, process_facts.Facts(pid))
@@ -261,14 +266,26 @@ class _Look:
         return parent <= 1 or not _runs(parent, self.live)
 
     @cached_property
-    def sessions(self) -> set[str] | None:
-        """The coding sessions that still run: by the harness's records, and those a process that still has its starter belongs to."""
+    def _running(self) -> tuple[set[str] | None, frozenset[int]]:
         attached = [shown for row in self.listed if not self.adrift(row) and (shown := self.facts(row[0]).environment)]
         found = harness_files.live_sessions([home.expand(env["CLAUDE_CONFIG_DIR"]) for env in attached if env.get("CLAUDE_CONFIG_DIR")])
-        return None if found is None else found | {env[SESSION_VARIABLE] for env in attached if env.get(SESSION_VARIABLE)}
+        if found is None:
+            return None, frozenset()
+        return set(found) | {env[SESSION_VARIABLE] for env in attached if env.get(SESSION_VARIABLE)}, frozenset(found.values())
+
+    @property
+    def sessions(self) -> set[str] | None:
+        """The coding sessions that still run: by the harness's records, and those a process that still has its starter belongs to."""
+        return self._running[0]
+
+    @property
+    def harnesses(self) -> frozenset[int]:
+        """The processes the harness records as running sessions."""
+        return self._running[1]
 
     def ended(self, session: str) -> bool:
-        return self.sessions is not None and session not in self.sessions
+        """Whether the session has ended; only one that names itself (`harness_files.SESSION`) can be shown to."""
+        return bool(harness_files.SESSION.fullmatch(session)) and self.sessions is not None and session not in self.sessions
 
 
 def _verdict(row: Row, why: str, *, stops: bool = False) -> Stray:
@@ -318,9 +335,9 @@ def _devices_own(state: Path) -> bool:
     return any(where.is_relative_to(os.path.realpath(each)) for each in (home.home(), home.account_roots()[0], node_health.default_state()))
 
 
-def _at_work(look: _Look, pid: int, *, expected: Callable[[str], bool] | None = None, serves: bool = False) -> str:
-    """Why the process may be doing a job, "" when nothing says so: a file it holds open that ``expected`` does not cover, one it holds
-    open that was written within `QUIET_S`, or, with ``serves``, a port it listens on."""
+def _at_work(look: _Look, pid: int, *, expected: Callable[[str], bool] | None = None) -> str:
+    """Why the process's files say it may be doing a job, "" when nothing does: one it holds open that ``expected`` does not cover, or one
+    it holds open that was written within `QUIET_S`."""
     facts = look.facts(pid)
     if facts.files is None:
         return "the files it holds open cannot be read"
@@ -330,9 +347,52 @@ def _at_work(look: _Look, pid: int, *, expected: Callable[[str], bool] | None = 
         with contextlib.suppress(OSError):
             if look.now - (wrote := Path(path).stat().st_mtime) < QUIET_S:
                 return f"{path} was written {_age(look.now, wrote)} ago"
-    if serves and facts.listens:
-        return "it listens on a network port, or its ports cannot be read"
     return ""
+
+
+def _in_a_session(pid: int, look: _Look, test: bool) -> str:
+    """Why a coding session that runs may own the process, "" when nothing says so. What a ``test`` started is over with its test run."""
+    if pid in look.harnesses:
+        return "it is a coding session that runs"
+    shown = {} if test else look.facts(pid).environment or {}
+    if (harness := shown.get(HARNESS_VARIABLE, "")).isdigit() and _runs(int(harness), look.live):
+        return f"the coding session that started it, process {harness}, still runs"
+    if (session := shown.get(SESSION_VARIABLE)) and not look.ended(session):
+        return "the coding session that started it may still run"
+    return ""
+
+
+def _serving(pid: int, look: _Look, *, ours: bool, listening: bool) -> str:
+    """Why its connections keep a process, "" when they do not; with ``listening`` off, a port alone does not."""
+    if (sockets := look.facts(pid).sockets) is None:
+        return "its open connections cannot be read"
+    if sockets.clients:
+        return "a client is connected to it"
+    if sockets.listens and listening:
+        return "it listens for connections"
+    if sockets.calls and not ours:   # what Poolhouse's own waits on is its broker or its node
+        return "it has a connection open to another process"
+    return ""
+
+
+def _kept(row: Row, look: _Look, *, expected: Callable[[str], bool] | None = None, writes: bool = True, listening: bool = True) -> str:
+    """The sparing rules, the same for an orphan and for each process it started: why this one is not stopped, "" when nothing keeps it.
+
+    ``expected`` covers the files the evidence explains; ``writes`` is off where what a process writes is only its own log; ``listening`` is
+    off where the question is only whether it uses a folder, and for a test's server, which listens as a matter of course."""
+    pid, _parent, _started, argv = row
+    test = leftovers.from_a_test(argv, look.facts(pid).environment or {})
+    if why := _in_a_session(pid, look, test) or _serving(pid, look, ours=_ours(argv), listening=listening and not test):
+        return why
+    return _at_work(look, pid, expected=expected) if writes else ""
+
+
+def _judged(row: Row, look: _Look, why: str, *, expected: Callable[[str], bool] | None = None, writes: bool = True) -> Stray:
+    """An orphan that ``why`` makes a leftover: stopped, unless a sparing rule (`_kept`) keeps it, when it is only named."""
+    if kept := _kept(row, look, expected=expected, writes=writes):
+        return _verdict(row, f"{why}, but {kept}")
+    look.explained[row[0]] = expected
+    return _verdict(row, why, stops=True)
 
 
 def _jobless(row: Row, state: Path, look: _Look) -> Stray | None:
@@ -344,7 +404,7 @@ def _jobless(row: Row, state: Path, look: _Look) -> Stray | None:
         return None
     if running := [each for each in look.below(pid) if not _helps(look.rows[each][3])]:
         return _verdict(row, f"its job {job} has no record in {state}, but it still runs {len(running)} process(es)")
-    return _verdict(row, f"its job {job} has no record in {state}, so nothing it could do is left", stops=True)
+    return _judged(row, look, f"its job {job} has no record in {state}", writes=False)
 
 
 def _base(state: Path) -> Path | None:
@@ -373,7 +433,8 @@ def _abandons(row: Row, base: Path, look: _Look) -> bool:
     if not _ours(argv) or look.now - started < ABANDONED_AFTER_S or not look.adrift(row):
         return False
     state = _state_root(argv, look.facts(pid))
-    return state is not None and _base(state) == base and not any(_spared(look.rows[each], look) for each in (pid, *look.below(pid)))
+    return state is not None and _base(state) == base and not any(
+        _spared(look.rows[each], look, listening=False) for each in (pid, *look.below(pid)))
 
 
 def _user_of(base: Path, pid: int, look: _Look) -> int:
@@ -395,24 +456,22 @@ def _on_temporary(row: Row, state: Path, look: _Look) -> Stray | None:
             return _verdict(row, f"its temporary state {base} is in the folder of a session that still runs, or cannot be told to have ended")
         if look.now - started < ABANDONED_AFTER_S:
             return None
-    if not _service(argv) and (why := _at_work(look, pid)):
-        return _verdict(row, why)
     why = f"it has run {_age(look.now, started)} on temporary state {state} that nothing else uses" if there else f"its folder {base} is gone"
-    return _verdict(row, why, stops=True)
+    return _judged(row, look, why, expected=partial(_under, base=base), writes=not _service(argv))
 
 
 def _left_by_session(row: Row, heard: set[str], look: _Look) -> Stray | None:
-    """A process whose output goes to the folders of the sessions ``heard``: a leftover once they have all ended."""
-    if look.sessions is None:
+    """A process whose output goes to the folders of the sessions ``heard``: a leftover once they have all ended, when it holds nothing but
+    what the harness captured for them."""
+    if look.sessions is None or not all(harness_files.SESSION.fullmatch(each) for each in heard):
         return _verdict(row, "its output goes to a coding session's folder, and whether that session runs cannot be told")
     if not all(look.ended(session) for session in heard):
         return None
-    def over(path: str) -> bool:
-        return bool(session := harness_files.session_in(path)) and look.ended(session)
 
-    if why := _at_work(look, row[0], expected=over, serves=True):
-        return _verdict(row, f"its coding session has ended, but {why}")
-    return _verdict(row, "its output goes to a task file of a coding session that has ended", stops=True)
+    def captured(path: str) -> bool:
+        return harness_files.task_output(path) and look.ended(harness_files.session_in(path))
+
+    return _judged(row, look, "its coding session has ended", expected=captured)
 
 
 def _left_by_test(row: Row, look: _Look) -> Stray | None:
@@ -420,9 +479,7 @@ def _left_by_test(row: Row, look: _Look) -> Stray | None:
     pid, _parent, started, argv = row
     if look.now - started < ABANDONED_AFTER_S or not leftovers.from_a_test(argv, look.facts(pid).environment or {}):
         return None
-    if why := _at_work(look, pid):
-        return _verdict(row, f"a test started it and that run has ended, but {why}")
-    return _verdict(row, "a test started it, that test run has ended and it has written nothing since", stops=True)
+    return _judged(row, look, "a test started it and that test run has ended")
 
 
 def _left_in_removed_tree(row: Row, look: _Look) -> Stray | None:
@@ -432,9 +489,11 @@ def _left_in_removed_tree(row: Row, look: _Look) -> Stray | None:
     tree = above + found + below.split("/")[0]
     if not found or Path(tree).is_dir():
         return None
-    if why := _at_work(look, row[0], expected=lambda path: path.replace(os.sep, "/").startswith(tree + "/"), serves=True):
-        return _verdict(row, f"its worktree {tree} was removed, but {why}")
-    return _verdict(row, f"the worktree it works in, {tree}, was removed", stops=True)
+
+    def inside(path: str) -> bool:
+        return path.replace(os.sep, "/").startswith(tree + "/")
+
+    return _judged(row, look, f"the worktree it works in, {tree}, was removed", expected=inside)
 
 
 def _orphan(row: Row, look: _Look) -> Stray | None:
@@ -457,25 +516,39 @@ def _orphan(row: Row, look: _Look) -> Stray | None:
     return _left_by_test(row, look) or _left_in_removed_tree(row, look)
 
 
-def _spared(row: Row, look: _Look) -> str:
-    """Why a process an orphan started is not to be stopped with it, "" when it may be."""
+def _spared(row: Row, look: _Look, *, expected: Callable[[str], bool] | None = None, listening: bool = True) -> str:
+    """Why a process is not stopped along with the orphan that started it, "" when it may be: every sparing rule, read as for the orphan."""
     pid, _parent, _started, argv = row
     if _ours(argv) and ((state := _state_root(argv, look.facts(pid))) is None or not is_temporary(state) or _devices_own(state)):
-        return "is Poolhouse's own on this device's state"
-    if not _service(argv) and not _helps(argv) and (why := _at_work(look, pid)):
-        return f"is at work: {why}"
-    return ""
+        return "it is Poolhouse's own on this device's state"
+    return _kept(row, look, expected=expected, writes=not (_service(argv) or _helps(argv)), listening=listening)
 
 
 def _with_what_they_started(found: dict[int, Stray], look: _Look) -> None:
-    """Stop each due orphan together with what it started, or only name it when one of those may be at work."""
-    for root in [each for each in found.values() if each.due]:
-        below = [look.rows[pid] for pid in look.below(root.pid)]
-        if why := next((why for row in below if (why := _spared(row, look))), ""):
-            found[root.pid] = replace(root, safe=False, due=False, why=f"{root.why}, but a process it started {why}")
+    """Stop each due orphan together with what it started, or only name all of it when one of those is kept."""
+    for pid in [each.pid for each in found.values() if each.due]:
+        if not (root := found[pid]).due:   # named already, with what started it
             continue
-        for row in below:
-            found[row[0]] = _verdict(row, f"process {root.pid} started it, and that one is stopped: {root.why}", stops=True)
+        below = [look.rows[each] for each in look.below(pid)]
+        expected = look.explained.get(pid)
+        if why := next((why for row in below if (why := _spared(row, look, expected=expected))), ""):
+            found[pid] = replace(root, safe=False, due=False, why=f"{root.why}, but a process it started is at work: {why}")
+            for row in below:
+                if each := found.get(row[0]):
+                    found[row[0]] = replace(each, safe=False, due=False)
+        else:
+            for row in below:
+                found[row[0]] = _verdict(row, f"process {pid} started it, and that one is stopped: {root.why}", stops=True)
+
+
+def _left_node(row: Row, node: Stray, look: _Look) -> Stray:
+    """A node or supervisor on temporary state whose cause is gone, kept by the same rules; what a supervisor or a test's node writes is its
+    log. One of another account is never signalled, whatever it shows (`stop`)."""
+    pid, _parent, started, argv = row
+    logs = _follows(argv, SUPERVISOR) or leftovers.from_a_test(argv, look.facts(pid).environment or {})
+    if look.facts(pid).mine and (kept := _kept(row, look, writes=not logs)):
+        return replace(node, safe=False, why=f"{node.why}, but {kept}")
+    return replace(node, due=look.now - started >= REAP_AFTER_S and pid not in look.own and look.adrift(row))
 
 
 def _older(row: Row, listed: list[Row], known: tuple[list[Path], Path | None, float], now: float, limits: Limits) -> Stray | None:
@@ -504,10 +577,7 @@ def scan(*, procs: list[Row] | None = None, now: float | None = None, limits: Li
     found: dict[int, Stray] = {}
     for row in sorted(listed, key=lambda one: one[2]):
         node = _temporary_node(row, look.live, now, limits.temporary_s, default)
-        if node and node.safe:
-            stray = replace(node, due=now - row[2] >= REAP_AFTER_S and row[0] not in look.own and look.adrift(row))
-        else:
-            stray = _orphan(row, look) or node or _older(row, listed, known, now, limits)
+        stray = _left_node(row, node, look) if node and node.safe else _orphan(row, look) or node or _older(row, listed, known, now, limits)
         if stray:
             found[row[0]] = replace(stray, started=row[2])
     _with_what_they_started(found, look)

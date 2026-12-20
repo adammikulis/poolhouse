@@ -11,11 +11,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
+import psutil
 import pytest
 
 from poolhouse import daily_checks, home, leftovers, strays
@@ -29,6 +32,9 @@ DAYS = 2 * 86400.0
 HOURS = 2 * 3600.0
 ELSEWHERE = Path("/usr")
 """A state folder that is not temporary, as the device's own is not, and holds no jobs; nothing is ever written there."""
+SERVE = "import socket, time; s = socket.create_server(('127.0.0.1', 0)); time.sleep(300)"
+LOCAL = "import socket, time; s = socket.socket(socket.AF_UNIX); s.bind('u.sock'); s.listen(); time.sleep(300)"
+HOLD_FILE = "import os, time; f = open(os.environ['HELD']); time.sleep(300)"
 
 
 def posix_only(test):
@@ -39,7 +45,7 @@ def posix_only(test):
 def environment(**more: str) -> dict[str, str]:
     """This test's environment without what marks a process as a test's or a session's, so each decoy is only what the test makes it."""
     out = {name: value for name, value in os.environ.items()
-           if name not in (*leftovers.VARIABLES, "CLAUDE_CODE_SESSION_ID", "POOLHOUSE_HOME")}
+           if name not in (*leftovers.VARIABLES, "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "POOLHOUSE_HOME")}
     return {**out, **more}
 
 
@@ -78,6 +84,20 @@ def below(child: subprocess.Popen) -> int:
     while not (found := strays.descendants_alive(child.pid)) and time.monotonic() < deadline:
         time.sleep(0.05)
     return found[0].pid
+
+
+def up(pid: int) -> None:
+    """Wait until the process ``pid`` has its socket."""
+    deadline = time.monotonic() + 20
+    while not psutil.Process(pid).net_connections(kind="all") and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
+def removed_tree(tmp_path: Path, name: str) -> Path:
+    """An agent's worktree, to be removed once the processes started in it run."""
+    tree = tmp_path / "project" / ".claude" / "worktrees" / name
+    tree.mkdir(parents=True)
+    return tree
 
 
 def adrift(*orphans: subprocess.Popen, others: tuple[subprocess.Popen, ...] = ()) -> list[strays.Row]:
@@ -309,3 +329,127 @@ def test_the_devices_host_reaps_on_a_schedule_and_the_host_of_a_test_or_of_tempo
     assert "temporary" in strays.host_refusal()
     monkeypatch.setenv("POOLHOUSE_HOME", str(ELSEWHERE))
     assert strays.host_refusal() == ""
+
+
+@posix_only
+def test_an_orphan_that_started_something_kept_is_only_named_with_all_of_it(harness, tmp_path, children):
+    """Each sparing rule is read for what an orphan started as for the orphan: a server, a file of its own, a running coding session."""
+    tree = removed_tree(tmp_path, "agent-gone")
+    held = tmp_path / "results.db"
+    held.write_text("x")
+    os.utime(held, (time.time() - DAYS, time.time() - DAYS))
+
+    def wrapper(code: str, **options) -> tuple[subprocess.Popen, int]:
+        root = decoy(children, spawn=f"subprocess.Popen([sys.executable, '-c', {code!r}])", **options)
+        return root, below(root)
+
+    server, serving = wrapper(SERVE, cwd=tree)
+    job, holding = wrapper(HOLD_FILE, cwd=tree, env=environment(HELD=str(held)))
+    shell, pane = wrapper(SLEEP, cwd=tree)
+    said = harness(ENDED) / "tasks" / "b1.output"
+    task, child = wrapper(SERVE, err=said)
+    os.utime(said, (time.time() - DAYS, time.time() - DAYS))
+    plain, idle = wrapper(SLEEP, cwd=tree)
+    local = start(children, [sys.executable, "-c", LOCAL], cwd=tree)   # a tmux server listens on such a socket
+    record = tmp_path / "harness-config" / "sessions" / f"{pane}.json"
+    record.write_text(json.dumps({"pid": pane, "sessionId": str(uuid.uuid4())}))
+    for pid in (serving, child, local.pid):
+        up(pid)
+    deadline = time.monotonic() + 20
+    while not psutil.Process(holding).open_files() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    shutil.rmtree(tree)
+    rows = adrift(server, job, shell, task, plain, local)
+    found = verdicts(rows, HOURS)
+    for root, started, why in ((server, serving, "listens"), (job, holding, "results.db"), (shell, pane, "coding session"),
+                               (task, child, "listens")):
+        assert not found[root.pid].safe and why in found[root.pid].why, found[root.pid]
+        assert started not in found or not found[started].safe
+    assert not found[local.pid].safe and "listens" in found[local.pid].why, found[local.pid]
+    assert reaped(rows, HOURS) == {plain.pid, idle} and gone(plain)
+    assert all(each.poll() is None for each in (server, job, shell, task, local))
+
+
+@posix_only
+def test_a_scratchpad_is_never_taken_for_an_ended_sessions_captured_output(harness, tmp_path, children):
+    """The harness also makes scratchpads that name no session, and a run that logs into one was redirected there by whoever started it."""
+    short = tmp_path / f"claude-{os.getuid()}" / "s" / "318416524440" / "scratchpad"
+    state = short / "exp" / ".poolhouse"
+    state.mkdir(parents=True)
+    broker = decoy(children, "-m", "poolhouse.serve.cli", "broker", env=environment(POOLHOUSE_HOME=str(state)))
+    unknown = start(children, ["/bin/sleep", "300"], out=short / "run.log")
+    logging = start(children, ["/bin/sleep", "300"], out=harness(ENDED) / "scratchpad" / "bench.log")
+    rows = adrift(broker, unknown, logging)
+    found = verdicts(rows, DAYS)
+    for each in (broker, unknown):
+        assert not found[each.pid].safe and "session" in found[each.pid].why, found[each.pid]
+    assert not found[logging.pid].safe and "bench.log" in found[logging.pid].why, found[logging.pid]
+    assert "task file" not in found[logging.pid].why
+    assert reaped(rows, DAYS) == set() and all(each.poll() is None for each in (broker, unknown, logging))
+
+
+@posix_only
+def test_a_server_somebody_started_on_temporary_state_is_only_named(tmp_path, children):
+    """A host with a client, and a node with no supervisor that listens or writes its log, are somebody's; a test's own server is not."""
+    client = "import socket; s = socket.create_server(('127.0.0.1', 0)); c = socket.create_connection(s.getsockname()); a = s.accept()[0]"
+    (tmp_path / "host").mkdir()
+    host = decoy(children, "-m", "poolhouse.cli.daemon", spawn=client, env=environment(POOLHOUSE_HOME=str(tmp_path / "host")))
+
+    def node(name: str, code: str, *, by_hand: bool = True, **to: Path) -> subprocess.Popen:
+        where = tmp_path / name
+        (where / "node").mkdir(parents=True)
+        (where / "run").write_text(code)
+        (where / "poolhouse-node").symlink_to(sys.executable)
+        program, state = ("./poolhouse-node", "node") if by_hand else (str(where / "poolhouse-node"), str(where / "node"))
+        return start(children, [program, "run", "--state", state], cwd=where, **to)
+
+    listening = node("listening", SERVE)
+    writing = node("writing", "import time\nwhile True:\n    print('serving', flush=True)\n    time.sleep(0.2)\n", out=tmp_path / "node.log")
+    quiet = node("quiet", SLEEP)
+    tested = node("tested", SERVE, by_hand=False)
+    for each in (host, listening, tested):
+        up(each.pid)
+    deadline = time.monotonic() + 20
+    while not (tmp_path / "node.log").stat().st_size and time.monotonic() < deadline:
+        time.sleep(0.05)
+    nodes = adrift(listening, writing, quiet, tested)
+    found = verdicts(nodes, 3660.0)
+    assert not found[listening.pid].safe and "listens" in found[listening.pid].why, found[listening.pid]
+    assert not found[writing.pid].safe and "written" in found[writing.pid].why, found[writing.pid]
+    hosted = verdicts(adrift(host), 25 * 3600.0)[host.pid]
+    assert not hosted.safe and "client" in hosted.why, hosted
+    assert reaped(nodes, 3660.0) == {quiet.pid, tested.pid} and reaped(adrift(host), 25 * 3600.0) == set()
+    assert all(each.poll() is None for each in (host, listening, writing))
+
+
+@posix_only
+def test_what_a_running_harness_started_or_has_a_connection_open_is_only_named(tmp_path, children):
+    tree = removed_tree(tmp_path, "agent-gone")
+    done = subprocess.Popen([sys.executable, "-c", ""])
+    done.wait()
+    owned = decoy(children, cwd=tree, env=environment(CLAUDE_PID=str(os.getpid())))
+    over = decoy(children, cwd=tree, env=environment(CLAUDE_PID=str(done.pid)))
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        talking = decoy(children, spawn="import os, socket; c = socket.create_connection(('127.0.0.1', int(os.environ['PORT'])))",
+                        cwd=tree, env=environment(PORT=str(server.getsockname()[1])))
+        connection, _from = server.accept()
+        shutil.rmtree(tree)
+        rows = adrift(owned, over, talking)
+        found = verdicts(rows, HOURS)
+        assert not found[owned.pid].safe and str(os.getpid()) in found[owned.pid].why, found[owned.pid]
+        assert not found[talking.pid].safe and "connection" in found[talking.pid].why, found[talking.pid]
+        assert reaped(rows, HOURS) == {over.pid} and gone(over)
+        assert owned.poll() is None and talking.poll() is None
+        connection.close()
+
+
+@posix_only
+def test_the_accounts_own_session_records_count_whatever_home_the_looking_process_has(harness, tmp_path, monkeypatch, children):
+    account = tmp_path / "account"
+    (account / ".claude" / "sessions").mkdir(parents=True)
+    (account / ".claude" / "sessions" / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": ENDED}))
+    left = start(children, ["/bin/sleep", "300"], err=harness(ENDED) / "tasks" / "b1.output")
+    rows = adrift(left)
+    monkeypatch.setattr(home, "account_roots", lambda: (account / ".poolhouse", account / ".cache" / "poolhouse"))
+    monkeypatch.setattr(home, "under_test", lambda: False)
+    assert left.pid not in verdicts(rows, DAYS), "the account records that session as running"

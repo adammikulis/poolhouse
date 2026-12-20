@@ -7,15 +7,25 @@ from __future__ import annotations
 
 import getpass
 import os
+import socket
 from collections.abc import Callable
 from functools import cached_property
-from typing import Any
+from typing import Any, NamedTuple
 
 import psutil
 
 from poolhouse import procscan
 
-__all__ = ["Facts", "mine"]
+__all__ = ["Facts", "Sockets", "mine"]
+
+
+class Sockets(NamedTuple):
+    """What a process has open to others: whether it listens (a TCP port or a named local socket), whether somebody is connected to it,
+    and whether it holds a connection it made."""
+
+    listens: bool
+    clients: bool
+    calls: bool
 
 
 def mine(process: psutil.Process) -> bool:
@@ -58,7 +68,13 @@ class Facts:
         return self._read(lambda process: [(each.path, getattr(each, "fd", -1)) for each in process.open_files()])
 
     @cached_property
-    def listens(self) -> bool:
-        """Whether it listens on a TCP port; also True when its sockets cannot be read."""
-        found = self._read(lambda process: [each.status for each in process.net_connections(kind="tcp")])
-        return found is None or psutil.CONN_LISTEN in found
+    def sockets(self) -> Sockets | None:
+        found = self._read(lambda process: process.net_connections(kind="all"))
+        if found is None:
+            return None
+        ports = {each.laddr.port for each in found if each.status == psutil.CONN_LISTEN}
+        local = [each.laddr for each in found if each.family == getattr(socket, "AF_UNIX", None) and each.laddr]
+        connected = [each for each in found if each.status == psutil.CONN_ESTABLISHED]
+        accepted = len(local) > len(set(local))   # an accepted connection of a local socket carries the name it listens on
+        return Sockets(bool(ports or local), accepted or any(each.laddr.port in ports for each in connected),
+                       any(each.laddr.port not in ports for each in connected))

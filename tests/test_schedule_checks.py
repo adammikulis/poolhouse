@@ -129,6 +129,12 @@ def test_a_run_that_signals_a_process_outside_the_run_fails_the_check_and_one_th
         assert sentinels() == []
 
 
+def test_the_kill_helper_check_does_not_start_its_processes_beside_a_measurement():
+    ran: list[int] = []
+    state, why = checks.kill_helper(tests=lambda: ran.append(1) or 0, measuring=lambda: {"pid": 4321, "argv": ["run", "a-model"]})
+    assert state == "skipped" and "4321" in why and ran == []
+
+
 def test_the_kill_helper_check_runs_the_helper_in_a_real_child_of_its_own_and_nothing_of_a_checkout(tmp_path, monkeypatch):
     """The run is `checks.CHILD` in a real child process of a job's step: no scripts/test, no source checkout, so it is the same on an
     installed runtime."""

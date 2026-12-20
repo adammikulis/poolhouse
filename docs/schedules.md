@@ -91,7 +91,7 @@ job files in a folder of its own, so after an update the keeper keeps the newest
 | `agent-round-trip` | a local agent job takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
 | `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds (a cancel ends the wait); skipped with no installed runtime or no host |
 | `app-answers` | the app answers and its log is clean | the port answers and `traind.log` holds no traceback after the daemon's last start line; skipped when there is no log |
-| `kill-helper` | the helper that ends a run's processes leaves the others alone | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own (not a test run) that starts a child and ends its tree with Poolhouse's own helper (`kill_process_tree`); every one must be alive and not stopped after, and no process that ran before may be stopped. **It does not prove that an ordinary test run signals nothing outside itself**: that stays a live proof (HANDOFF.md, section 0). A process the owner stops or ends by hand in those seconds reads as signalled and fails it |
+| `kill-helper` | the helper that ends a run's processes leaves the others alone | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own (not a test run) that starts a child and ends its tree with Poolhouse's own helper (`kill_process_tree`); every one must be alive and not stopped after, and no process that ran before may be stopped; it is skipped while a benchmark measures. **It does not prove that an ordinary test run signals nothing outside itself**: that stays a live proof (HANDOFF.md, section 0). A process the owner stops or ends by hand in those seconds reads as signalled and fails it |
 | `local-compute-used` | the owner's local compute works on the repository's code (docs/agent-policy.md, section 6) | read from the backlog runner's ledger (`poolhouse.backlog_ledger`: the latest run that ended with an outcome, the hold and the jobs), never its log. **ok** when a job ended in the last 24 hours or no job was ready (running, waiting for a lead, waiting on another job); **failed** when jobs are ready and no job ended in 24 hours (saying whether the runner runs), when the runner has been held more than 24 hours (a lead's `backlog hold`, `docs/jobs/hold.txt`, or no lead has released it: dated from when it was written or first seen), or when no job has been written for more than 24 hours ("no jobs written: stock the queue"); **skipped** when no project with a job queue is known here or the job model is not installed. A failure is also sent as a `task` message to each live lead of the project's board (the runner's own channel, `backlog_keep.Teller`) |
 | `no-stale-processes` | every process Poolhouse or a test starts has an owner and ends with it, and none runs from an older runtime (docs/agent-policy.md, section 4) | read from the process list (`poolhouse.strays`). **ok** when none is stray; **failed**, naming each pid, why and how to end it (`kill PID`, or `poolhouse runtime restart-host` / `ensure` for a service), when a node or supervisor on a state folder in the operating system's temporary area has outlived its owner (`--parent-pid`), its supervisor or its state folder, or has run there for an hour, or when a process runs from a runtime other than the selected one an hour after the selected one was verified (a day for one that is working, with a live parent or live children, so it ends with its work; a job's or a lease's own process, `schedule hold` or `serve hold`, ends with what it holds and never fails it); **skipped** where the computer lists no processes. It also names each leftover of "Leftover processes" below, and says what the device stopped by itself in the last day. `poolhouse runtime ensure` retires what is older when it selects a runtime (`poolhouse.runtime_retire`) and stops the leftovers that are safe to stop, never one for its age alone; an older runtime's node supervisor is replaced by every `ensure` |
 
@@ -116,22 +116,37 @@ counts as its starter), **old**, and tied to one of these:
 |---|---|
 | a job's process whose job has no record (`job.json` or `schedule.json` gone), with nothing running under it | 1 h |
 | a test's node or supervisor whose owner, supervisor or state folder is gone, or any Poolhouse process whose temporary home or test folder is gone | 1 h |
-| its output goes to a task or scratchpad file of a coding session that has ended | 1 h |
+| its output goes to a task file of a coding session that has ended | 1 h |
 | it works in a `.claude/worktrees/` checkout that was removed | 1 h |
 | a Poolhouse process on temporary state that no other process uses, in no running session's folder | 24 h |
 | a test started it (pytest's variables or folders) | 24 h |
 
-**What is doing a job is named, never stopped:** a process with a running starter; anything on the device's own state (its node,
-host, broker, leases and jobs), but for a job's process whose job has no record; one that wrote to a file it holds open in the last
-6 hours (a service on unused temporary state excepted); one that holds a file of its own open or listens on a port, where the
-evidence is a session or a removed worktree; one whose temporary folder another process names; and one that started a process of
-these kinds. So a detached benchmark stays: its watcher runs it, and it writes its own log. Age or load alone decides nothing.
+**Whatever ties it, it is named and not stopped, with everything it started, when one of these holds for it or for a process it
+started:**
+
+- it is on the device's own state (its node, host, broker, leases and jobs), but for a job's process whose job has no record;
+- a coding session that runs may own it: the harness records it as a session, or its environment names a running session's process
+  (`CLAUDE_PID`) or a session not shown to have ended (for a test's leftover the record alone counts);
+- it serves somebody: a client is connected to it, or it listens on a TCP port or a named local socket (a server a test started
+  listens as a matter of course, and is stopped when nobody is connected to it), or it is not Poolhouse's and holds a connection
+  it made;
+- it wrote to a file it holds open in the last 6 hours (what a Poolhouse service or a supervisor's node writes is its log);
+- it holds a file of its own open, where the evidence is a session, a removed worktree or temporary state: only the harness's task
+  files, the removed checkout or that state are explained by it, and a log in a scratchpad is somebody's own redirection;
+- its session folder does not say which session made it (`claude-<uid>/s/<digits>/`).
+
+Also named: a job's process with no record that still runs something, and temporary state another process names. So a detached
+benchmark stays: its watcher runs it, and it writes its own log. Age or load alone decides nothing. The session records read are
+those of the account's own harness folder, whatever `HOME` the looking process was given.
 
 Not covered: a harness other than Claude Code has no session folders known here, and a session that keeps no record and whose
-running commands carry no `CLAUDE_CODE_SESSION_ID` counts as ended; Windows gives no descriptor numbers, so the session rule does
-not apply there; a process adopted by a Linux subreaper is not seen as orphaned; macOS shows no environment of its own programs,
-so a test's `/bin` program is judged by its command line alone; an experiment on temporary state that nothing else names, silent
-for hours, is stopped after a day.
+running commands carry neither `CLAUDE_CODE_SESSION_ID` nor `CLAUDE_PID` counts as ended. A leftover server that no test started
+is only named, whatever else ties it: a broker left on abandoned temporary state ends by itself once it has nothing to supervise.
+A server of UDP alone does not count as listening. "Written in the last 6 hours" is wall-clock time, so a long sleep of the
+computer counts, and what a program writes by opening, appending and closing is not seen. Windows gives no descriptor numbers, so
+the session rule does not apply there; a process adopted by a Linux subreaper is not seen as orphaned; macOS shows no environment
+of its own programs, so a test's `/bin` program is judged by its command line alone; an experiment on temporary state that nothing
+else names, serving nobody and silent for hours, is stopped after a day.
 
 ## What is fixed when a job is scheduled
 
