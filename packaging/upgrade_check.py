@@ -1,0 +1,254 @@
+"""Install ml-stack 0.2.1, upgrade it with this tree's installer, and check that the upgraded install works.
+
+For a computer that is thrown away afterwards: it installs, starts and removes real programs, services and state of the account that
+runs it, so it refuses to run outside GitHub Actions. The old installer and its downloads are the ones the v0.2.1 release
+published, held to their digests. Every installer runs with no input to answer a prompt with.
+
+    python packaging/upgrade_check.py headless --ref COMMIT --repo OWNER/NAME    # install.sh / install.ps1 -Headless
+    python packaging/upgrade_check.py app --bundle poolhouse-OS-ARCH-X.zip        # the app, from a built bundle
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RELEASE = "https://github.com/adammikulis/poolhouse/releases/download/v0.2.1/"
+DIGESTS = {
+    "install.sh": "a7a843f50f2ebad9a225d74c9a1cc32462e6efc238e0e98cfddacf57babce75b",
+    "install.ps1": "9a7c7e0cfc4d7f572b05e27ce3ef4422509f3c3ba3c90f2ff9c73fea771b7564",
+    "ml-stack-macos-arm64-v0.2.1.zip": "00cae9a0b42afd473a602aa1048d46e6652fd5145f8a9a5f6d560ac2ad804c7e",
+    "ml-stack-windows-x86_64-v0.2.1.zip": "84e685367fd87997b633ca5734c7590a18a9d13e33da32ecf5668e9d05aa1126",
+}
+WINDOWS = sys.platform == "win32"
+HOME = Path.home()
+LOCAL = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
+HEALTH = "http://127.0.0.1:8770/health"
+INSTALL_SECONDS = 1800
+KEPT = (".ml-stack/traind/files/mine.jsonl", ".ml-stack/bench/mine.txt", ".cache/huggingface/hub/upgrade-check")
+"""Files the person made: the upgrade leaves them."""
+
+
+def say(text: str) -> None:
+    print(text, flush=True)
+
+
+def run(argv: list[str], env: dict[str, str] | None = None, *, seconds: int = INSTALL_SECONDS, check: bool = True) -> str:
+    """Run a command with nothing on its input, showing what it says."""
+    say(f"$ {' '.join(argv)}")
+    try:
+        done = subprocess.run(argv, env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=seconds, check=False, encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as exc:
+        say(str(exc.stdout or ""))
+        raise SystemExit(f"FAIL: no end after {seconds} s: something waits for an answer or hangs") from None
+    say(done.stdout)
+    if check and done.returncode:
+        raise SystemExit(f"FAIL: exit {done.returncode} from {argv[0]}")
+    return done.stdout
+
+
+def fetch(name: str, into: Path) -> Path:
+    target = into / name
+    with urllib.request.urlopen(RELEASE + name, timeout=600) as answer, target.open("wb") as out:   # noqa: S310 -- a fixed https address
+        shutil.copyfileobj(answer, out)
+    if hashlib.sha256(target.read_bytes()).hexdigest() != DIGESTS[name]:
+        raise SystemExit(f"FAIL: {name} is not the file the v0.2.1 release published")
+    return target
+
+
+def installer(script: Path, mode: str) -> list[str]:
+    if WINDOWS:
+        flags = [] if mode == "app" else ["-Headless"]
+        return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *flags]
+    return ["sh", str(script), *([] if mode == "app" else ["--headless"])]
+
+
+def health() -> dict | None:
+    try:
+        with urllib.request.urlopen(HEALTH, timeout=5) as answer:   # noqa: S310 -- a fixed loopback address
+            return json.load(answer)
+    except (OSError, ValueError):
+        return None
+
+
+def wait_for(what: str, ready, seconds: int = 300):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        found = ready()
+        if found:
+            say(f"ok: {what}")
+            return found
+        time.sleep(3)
+    processes()
+    logs()
+    raise SystemExit(f"FAIL: not within {seconds} s: {what}")
+
+
+def table() -> list[str]:
+    """One line for each process: its id and command line."""
+    if WINDOWS:
+        ask = "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"
+        argv = ["powershell", "-NoProfile", "-Command", ask]
+    else:
+        argv = ["ps", "-axww", "-o", "pid=,command="]
+    return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=120).stdout.splitlines()
+
+
+def processes() -> None:
+    say("\n".join(line for line in table() if "stack" in line or "poolhouse" in line.lower()))
+
+
+def logs() -> None:
+    for log in (HOME / ".ml-stack" / "traind.log", HOME / ".poolhouse" / "traind.log"):
+        if log.is_file():
+            say(f"--- {log}\n" + log.read_text(encoding="utf-8", errors="replace")[-6000:])
+
+
+def old_processes() -> list[str]:
+    marks = ("ml-stack-headless", "ml_stack.", "ml-stack-traind", "ml-stack.app/", f"ml-stack{os.sep}venv")
+    return [line for line in table() if any(mark in line for mark in marks)]
+
+
+def listener() -> str:
+    """The command line of the process that listens on the daemon's port."""
+    if WINDOWS:
+        ask = ("$p = (Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1)."
+               "OwningProcess; if ($p) { (Get-CimInstance Win32_Process -Filter \"ProcessId=$p\").CommandLine }")
+        argv = ["powershell", "-NoProfile", "-Command", ask]
+        return subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=120).stdout.strip()
+    pids = subprocess.run(["lsof", "-nP", "-t", "-iTCP:8770", "-sTCP:LISTEN"], capture_output=True, text=True, check=False).stdout.split()
+    return " ".join(subprocess.run(["ps", "-ww", "-o", "command=", "-p", pid], capture_output=True, text=True, check=False).stdout.strip()
+                    for pid in pids)
+
+
+def starts_at_login(name: str) -> bool:
+    """Whether the program ``name`` (ml-stack or poolhouse) is set to start at login."""
+    if WINDOWS:
+        task = subprocess.run(["schtasks", "/Query", "/TN", f"com.{name}.traind.login"], capture_output=True, check=False)
+        startup = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Startup" / f"{name}-traind.cmd"
+        return task.returncode == 0 or startup.is_file()
+    return (HOME / "Library" / "LaunchAgents" / f"com.{name}.traind.plist").is_file()
+
+
+def old_traces() -> list[str]:
+    """What of an ml-stack install is on the computer."""
+    paths = [HOME / ".ml-stack" / part for part in ("venv", "traind/token", "traind/settings.json", "cluster.key", "llama.cpp")]
+    if WINDOWS:
+        paths += [LOCAL / "ml-stack" / "venv", LOCAL / "ml-stack" / "ml-stack.exe", LOCAL / "Programs" / "ml-stack"]
+    else:
+        paths += [Path("/Applications/ml-stack.app"), HOME / "Applications" / "ml-stack.app"]
+        paths += sorted((HOME / ".local" / "bin").glob("ml-stack*"))
+    found = [str(p) for p in paths if p.exists() or p.is_symlink()]
+    return found + (["its start at login"] if starts_at_login("ml-stack") else [])
+
+
+def install_old(mode: str, work: Path) -> None:
+    say(f"\n== ml-stack 0.2.1, {mode}")
+    script = fetch("install.ps1" if WINDOWS else "install.sh", work)
+    env = {"ML_STACK_MODE": mode, "ML_STACK_MODELS": "none", "ML_STACK_NAME": "upgrade-check"}
+    if mode == "headless":   # with a passphrase the installer makes its pool, starts the daemon and sets it to start at login
+        env.update({"ML_STACK_REF": "v0.2.1", "ML_STACK_PASSPHRASE": "words of an upgrade check, of no account"})
+    else:
+        env["ML_STACK_OFFLINE_ZIP"] = str(fetch(f"ml-stack-{'windows-x86_64' if WINDOWS else 'macos-arm64'}-v0.2.1.zip", work))
+    run(installer(script, mode), env)
+    if mode == "app":   # the person opens it and chooses, in its settings, that it starts when they log in
+        if WINDOWS:
+            program = LOCAL / "Programs" / "ml-stack" / "ml-stack-headless.exe"
+            subprocess.Popen([str(LOCAL / "ml-stack" / "ml-stack.exe")], stdin=subprocess.DEVNULL)
+        else:
+            program = Path("/Applications/ml-stack.app/Contents/MacOS/ml-stack-headless")
+        wait_for("the 0.2.1 app serves", health)
+        run([str(program), "--persist"], seconds=300)
+    wait_for("the 0.2.1 daemon answers", health)
+    if not starts_at_login("ml-stack"):
+        raise SystemExit("FAIL: the 0.2.1 install is not set to start at login, so this does not check what an install leaves")
+    say(f"0.2.1 is installed and listening: {listener()}")
+    for part in KEPT:
+        (HOME / part).parent.mkdir(parents=True, exist_ok=True)
+        (HOME / part).write_text("mine", encoding="utf-8")
+
+
+def new_python(mode: str) -> Path:
+    root = LOCAL / "poolhouse" / "venv" / "Scripts" if WINDOWS else HOME / ".poolhouse" / "venv" / "bin"
+    return root / ("python.exe" if WINDOWS else "python")
+
+
+def upgrade(args: argparse.Namespace) -> None:
+    say(f"\n== upgrade to this tree, {args.mode}")
+    script = ROOT / "packaging" / ("install.ps1" if WINDOWS else "install.sh")
+    env = {"POOLHOUSE_MODE": args.mode, "POOLHOUSE_MODELS": "none", "POOLHOUSE_NAME": "upgrade-check"}
+    if args.mode == "headless":
+        env.update(POOLHOUSE_REF=args.ref, POOLHOUSE_REPO=args.repo)
+    else:
+        env["POOLHOUSE_OFFLINE_ZIP"] = str(Path(args.bundle).resolve())
+    said = run(installer(script, args.mode), env)
+    if "Traceback (most recent call last)" in said:
+        raise SystemExit("FAIL: a step of the installer crashed")
+    if args.mode == "app" and WINDOWS:   # the installer asks the person to open the app
+        program = next(iter(sorted(LOCAL.glob("Poolhouse/Poolhouse.exe")) + sorted(LOCAL.glob("Programs/*/Poolhouse.exe"))), None)
+        if program is None:
+            raise SystemExit("FAIL: the installer left no Poolhouse.exe to open")
+        subprocess.Popen([str(program)], stdin=subprocess.DEVNULL)
+
+
+def ours() -> str | None:
+    """The command line of the listener, when the daemon that answers is this install's."""
+    said = listener()
+    return said if health() and "poolhouse" in said.lower() and "ml-stack" not in said else None
+
+
+def verify(args: argparse.Namespace) -> None:
+    say("\n== the upgraded install")
+    wait_for("Poolhouse serves on the port, with no command run for it", ours, seconds=900)
+    say(f"listening: {listener()}")
+    wait_for("ml-stack is gone", lambda: not old_traces() and not old_processes(), seconds=120)
+    missing = [part for part in KEPT if not (HOME / part).is_file()]
+    if missing:
+        raise SystemExit(f"FAIL: the upgrade removed what the person made: {missing}")
+    say("ok: what the person made is still there")
+    if args.mode == "app":
+        return
+    if not starts_at_login("poolhouse"):
+        raise SystemExit("FAIL: ml-stack started at login and the upgraded install does not")
+    say("ok: it starts at login, as ml-stack did")
+    python = str(new_python(args.mode))
+    said = run([python, "-m", "poolhouse.fleet.launch", "--no-browser"], seconds=600)
+    if "already running" not in said:
+        raise SystemExit("FAIL: the installed launcher does not recognise the daemon as its own")
+    for module in ("poolhouse.doctor", "poolhouse.installed"):
+        if "Traceback (most recent call last)" in run([python, "-m", module], check=False, seconds=600):
+            raise SystemExit(f"FAIL: {module} crashed")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("mode", choices=("headless", "app"))
+    ap.add_argument("--ref", default="", help="the commit the headless installer installs")
+    ap.add_argument("--repo", default="adammikulis/poolhouse")
+    ap.add_argument("--bundle", default="", help="the built zip the app installer installs")
+    args = ap.parse_args(argv)
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise SystemExit("this installs and removes real programs of the account that runs it: it runs on a CI runner only")
+    if (args.mode == "headless" and not args.ref) or (args.mode == "app" and not args.bundle):
+        raise SystemExit("headless needs --ref, app needs --bundle")
+    with tempfile.TemporaryDirectory(prefix="old-release-") as work:
+        install_old(args.mode, Path(work))
+    upgrade(args)
+    verify(args)
+    say("\nPASS: ml-stack 0.2.1 upgraded to this tree and the upgraded install works")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
