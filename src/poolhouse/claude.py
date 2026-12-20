@@ -10,7 +10,15 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
-from poolhouse import coding_policy, harnessing, home, inplace, isolation, lead_bridge, serverkeys
+from poolhouse import (
+    coding_policy,
+    harness_files,
+    harnessing,
+    inplace,
+    isolation,
+    lead_bridge,
+    serverkeys,
+)
 from poolhouse.client import reported_models
 from poolhouse.client.health import served_alias
 from poolhouse.files import read_json
@@ -70,8 +78,7 @@ def settings(pre: str = "", post: str = "", wait: float = 0.0, stop: str = "", e
 
 def _own_setting(name: str) -> str:
     """What the ``env`` block of the person's own user settings gives the variable ``name``, or empty."""
-    folder = home.expand(os.environ.get("CLAUDE_CONFIG_DIR") or home.user_home() / ".claude")
-    held = read_json(folder / "settings.json", {})
+    held = read_json(harness_files.config_folder() / "settings.json", {})
     env = held.get("env") if isinstance(held, dict) else None
     return str(env.get(name) or "") if isinstance(env, dict) else ""
 
