@@ -621,8 +621,11 @@ def detach(module: str, argv: Sequence[str], *, log: Path, lines: Sequence[str] 
     chosen = None if same_interpreter else runtime.available()
     command = module_command(module, rest, same_interpreter=same_interpreter, chosen=chosen)
     environment = {**os.environ, "PYTHONUNBUFFERED": "1"}
-    if chosen is not None or same_interpreter:
+    itself = getattr(sys, 'frozen', False) and command[0] == sys.executable  # a bundle running its own executable (`BUNDLE_RUNS`)
+    if chosen is not None or same_interpreter or itself:
         environment = runtime.environment(environment)
+    if itself:
+        environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # the child unpacks its own copy: this process's goes when it exits
     if same_interpreter:
         environment = {name: value for name, value in environment.items()
                        if not name.startswith(('PYTHON', 'DYLD_')) and name not in {'LD_PRELOAD', 'LD_AUDIT'}}
