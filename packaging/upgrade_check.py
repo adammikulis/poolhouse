@@ -33,6 +33,7 @@ DIGESTS = {
 WINDOWS = sys.platform == "win32"
 HOME = Path.home()
 LOCAL = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local")
+WINDOW: list[subprocess.Popen] = []   # the window this check opened
 HEALTH = "http://127.0.0.1:8770/health"
 INSTALL_SECONDS = 1800
 KEPT = (".ml-stack/traind/files/mine.jsonl", ".ml-stack/bench/mine.txt", ".cache/huggingface/hub/upgrade-check")
@@ -87,6 +88,15 @@ def health() -> dict | None:
             return json.load(answer)
     except (OSError, ValueError):
         return None
+
+
+def wait_until(ready, *, seconds: int, unless) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not unless():
+        if ready():
+            return True
+        time.sleep(3)
+    return bool(ready())
 
 
 def wait_for(what: str, ready, seconds: int = 300):
@@ -212,7 +222,29 @@ def upgrade(args: argparse.Namespace) -> None:
     if "Traceback (most recent call last)" in said:
         raise SystemExit("FAIL: a step of the installer crashed")
     if args.mode == "app" and WINDOWS:   # the installer asks the person to open the app
-        subprocess.Popen([str(window_program(LOCAL / "Poolhouse"))], stdin=subprocess.DEVNULL)
+        WINDOW.append(subprocess.Popen([str(window_program(LOCAL / "Poolhouse"))], stdin=subprocess.DEVNULL))
+
+
+def window_gave_up() -> bool:
+    return bool(WINDOW) and WINDOW[0].poll() is not None
+
+
+def show_the_daemon_the_window_started() -> None:
+    """The window ended without a daemon: start the program it starts, and say how long that takes and what it prints."""
+    program = LOCAL / "Programs" / "poolhouse" / "poolhouse-headless.exe"
+    out = Path(tempfile.mkdtemp()) / "daemon.txt"
+    began = time.monotonic()
+    with out.open("w", encoding="utf-8") as sink:
+        child = subprocess.Popen([str(program), "--port", "8770", "--root", str(HOME / ".poolhouse" / "traind"), "--no-browser"],
+                                 stdin=subprocess.DEVNULL, stdout=sink, stderr=subprocess.STDOUT)
+        up = None
+        while time.monotonic() - began < 600 and child.poll() is None and not up:
+            time.sleep(3)
+            up = ours()
+        took = time.monotonic() - began
+        child.terminate()
+    say(f"the window's daemon, started by hand: {'answered' if up else 'did not answer'} after {took:.0f} s (the window waits 60 s)")
+    say(out.read_text(encoding="utf-8", errors="replace")[-6000:])
 
 
 def ours() -> str | None:
@@ -226,6 +258,9 @@ def ours() -> str | None:
 
 def verify(args: argparse.Namespace) -> None:
     say("\n== the upgraded install")
+    if WINDOW and not wait_until(ours, seconds=150, unless=window_gave_up):
+        show_the_daemon_the_window_started()
+        raise SystemExit("FAIL: the window ended without a daemon on the port")
     wait_for("Poolhouse serves on the port, with no command run for it", ours, seconds=900)
     say(f"listening: {listener()}")
     wait_for("ml-stack is gone", lambda: not old_traces() and not old_processes(), seconds=120)
