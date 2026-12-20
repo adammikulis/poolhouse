@@ -55,6 +55,7 @@ class Device:
     def __init__(self, job: str, *, wire: Any = broker_wire, measuring: Callable[[], Any] = measurement_on_the_card,
                  say: Callable[[str], Any] = print) -> None:
         self.job, self.wire, self.measuring, self.say = job, wire, measuring, say
+        self._asked = False
 
     def take(self, *, alone: bool) -> str:
         """Reserve the device, "" once it is this job's; else why it is not free. ``alone`` also needs no model resident.
@@ -62,6 +63,7 @@ class Device:
         try:
             if (held := self.measuring()) is not None:
                 return f"a measurement holds the device: {measurement_said(held)}"
+            self._asked = True
             got = self.wire.claim(JOB_CLAIM, {"purpose": f"job with a schedule {self.job}"}, timeout=0.0)
             if not got.get("granted"):
                 return f"the device is in use: {(got.get('info') or {}).get('purpose') or 'held'} (pid {got.get('pid') or '?'})"
@@ -90,7 +92,9 @@ class Device:
         return "; ".join(left)
 
     def give_back(self) -> None:
-        """Let the reservation go; a broker that is gone holds none."""
+        """Let the reservation go; a broker that is gone holds none, and a job that never asked holds none."""
+        if not self._asked:
+            return
         try:
             self.wire.unclaim(JOB_CLAIM)
         except (BrokerError, OSError, RuntimeError, ValueError) as why:
