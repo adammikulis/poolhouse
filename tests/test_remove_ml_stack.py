@@ -97,6 +97,21 @@ def test_the_mac_install_goes_and_what_the_person_made_stays(tmp_path):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
+def test_the_open_window_and_its_web_views_are_not_work(tmp_path):
+    at = places(tmp_path, "darwin")
+    mac_install(at)
+    program = at.system / "Applications" / "ml-stack.app" / "Contents" / "MacOS"
+    said = Recorded([(20, 1, [str(program / "ml-stack-app")]), (21, 20, [str(program / "ml-stack-headless"), "--port", "8770"]),
+                     (22, 20, ["/x/msedgewebview2.exe", "--type=renderer"]), (23, 22, ["/x/msedgewebview2.exe", "--type=gpu"])])
+
+    outcome = old.remove(at, said.tools())
+
+    assert not outcome.waiting, "an open window kept the old install"
+    assert sorted(said.stopped) == [20, 21, 22, 23]
+    assert not (at.system / "Applications" / "ml-stack.app").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
 def test_nothing_is_removed_while_ml_stack_runs_work(tmp_path):
     at = places(tmp_path, "darwin")
     mac_install(at)

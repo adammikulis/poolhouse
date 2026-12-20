@@ -33,7 +33,8 @@ _AGENTS = ("com.ml-stack.traind", "com.ml-stack.llama-build")
 _DAEMONS = ("com.ml-stack.traind", "com.ml-stack.traind.system")
 _TASKS = ("com.ml-stack.traind", "com.ml-stack.traind.login", "com.ml-stack.traind.system", "MLStackLlamaBuild")
 _LOGIN = ("com.ml-stack.traind", "com.ml-stack.traind.login")
-_SERVING = ("ml-stack-traind", "ml-stack-headless")
+_WINDOW = "ml-stack-app"
+_SERVING = ("ml-stack-traind", "ml-stack-headless", _WINDOW)
 """The programs that are the daemon and the window, not work: they are stopped."""
 _SERVING_MODULES = ("ml_stack.fleet.daemon", "ml_stack.fleet.launch")
 _LOOKS = 3
@@ -177,12 +178,16 @@ def _module(argv: list[str]) -> str:
     return next((argv[at + 1] for at, word in enumerate(argv[:-1]) if word == "-m"), "")
 
 
+def _name(word: str) -> str:
+    return word.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".exe")
+
+
 def _serving(argv: list[str]) -> bool:
     """Whether a command line of ml-stack is the daemon or the window rather than work."""
     if _module(argv) in _SERVING_MODULES:
         return True
     for at, word in enumerate(argv[:3]):
-        name = word.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".exe")
+        name = _name(word)
         if name in _SERVING:
             return True
         if name == "ml-stack":   # bare or with flags it is the daemon; with a command word it runs that command
@@ -197,12 +202,15 @@ def _running(places: Places, tools: Tools) -> tuple[list[int], list[str]]:
     old = {pid for pid, (_parent, argv) in table.items()
            if (places.system is not None and _module(argv).startswith("ml_stack.")) or any(_inside(a, roots) for a in argv[:3])}
     serving = {pid for pid in old if _serving(table[pid][1])}
-    while True:   # what the daemon started is its work
+    window = {pid for pid in old if any(_name(word) == _WINDOW for word in table[pid][1][:1])}
+    while True:   # what the daemon started is its work; what the window starts beside the daemon (its web views) is the window
         more = {pid for pid, (parent, _argv) in table.items() if parent in old and pid not in old}
         if not more:
             break
         old |= more
-        serving |= {pid for pid in more if _serving(table[pid][1])}
+        drawn = {pid for pid in more if table[pid][0] in window and not _serving(table[pid][1])}
+        window |= drawn
+        serving |= drawn | {pid for pid in more if _serving(table[pid][1])}
     working = [" ".join(table[pid][1][:3]) or f"process {pid}" for pid in sorted(old - serving)]
     return sorted(serving), working
 

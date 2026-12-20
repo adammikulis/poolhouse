@@ -123,7 +123,7 @@ def logs() -> None:
 
 
 def old_processes() -> list[str]:
-    marks = ("ml-stack-headless", "ml_stack.", "ml-stack-traind", "ml-stack.app/", f"ml-stack{os.sep}venv")
+    marks = ("ml-stack-headless", "ml-stack-app", "ml_stack.", "ml-stack-traind", "ml-stack.app/", f"ml-stack{os.sep}venv")
     return [line for line in table() if any(mark in line for mark in marks)]
 
 
@@ -152,12 +152,20 @@ def old_traces() -> list[str]:
     """What of an ml-stack install is on the computer."""
     paths = [HOME / ".ml-stack" / part for part in ("venv", "traind/token", "traind/settings.json", "cluster.key", "llama.cpp")]
     if WINDOWS:
-        paths += [LOCAL / "ml-stack" / "venv", LOCAL / "ml-stack" / "ml-stack.exe", LOCAL / "Programs" / "ml-stack"]
+        paths += [LOCAL / "ml-stack" / "venv", LOCAL / "ml-stack" / "ml-stack-app.exe", LOCAL / "Programs" / "ml-stack"]
     else:
         paths += [Path("/Applications/ml-stack.app"), HOME / "Applications" / "ml-stack.app"]
         paths += sorted((HOME / ".local" / "bin").glob("ml-stack*"))
     found = [str(p) for p in paths if p.exists() or p.is_symlink()]
     return found + (["its start at login"] if starts_at_login("ml-stack") else [])
+
+
+def window_program(folder: Path) -> Path:
+    """The program a Windows installer put in ``folder`` for the person to open."""
+    found = sorted(path for path in folder.glob("*.exe") if path.stem.lower() != "uninstall")
+    if not found:
+        raise SystemExit(f"FAIL: no program to open in {folder}: {[p.name for p in folder.glob('*')]}")
+    return found[0]
 
 
 def install_old(mode: str, work: Path) -> None:
@@ -172,11 +180,12 @@ def install_old(mode: str, work: Path) -> None:
     if mode == "app":   # the person opens it and chooses, in its settings, that it starts when they log in
         if WINDOWS:
             program = LOCAL / "Programs" / "ml-stack" / "ml-stack-headless.exe"
-            subprocess.Popen([str(LOCAL / "ml-stack" / "ml-stack.exe")], stdin=subprocess.DEVNULL)
+            subprocess.Popen([str(window_program(LOCAL / "ml-stack"))], stdin=subprocess.DEVNULL)
         else:
             program = Path("/Applications/ml-stack.app/Contents/MacOS/ml-stack-headless")
         wait_for("the 0.2.1 app serves", health)
-        run([str(program), "--persist"], seconds=300)
+        # on another port, or the launcher says it is already running and passes nothing on to the daemon
+        run([str(program), "--port", "8772", "--persist"], seconds=300)
     wait_for("the 0.2.1 daemon answers", health)
     if not starts_at_login("ml-stack"):
         raise SystemExit("FAIL: the 0.2.1 install is not set to start at login, so this does not check what an install leaves")
@@ -203,10 +212,7 @@ def upgrade(args: argparse.Namespace) -> None:
     if "Traceback (most recent call last)" in said:
         raise SystemExit("FAIL: a step of the installer crashed")
     if args.mode == "app" and WINDOWS:   # the installer asks the person to open the app
-        program = next(iter(sorted(LOCAL.glob("Poolhouse/Poolhouse.exe")) + sorted(LOCAL.glob("Programs/*/Poolhouse.exe"))), None)
-        if program is None:
-            raise SystemExit("FAIL: the installer left no Poolhouse.exe to open")
-        subprocess.Popen([str(program)], stdin=subprocess.DEVNULL)
+        subprocess.Popen([str(window_program(LOCAL / "Poolhouse"))], stdin=subprocess.DEVNULL)
 
 
 def ours() -> str | None:
