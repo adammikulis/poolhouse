@@ -13,6 +13,7 @@ import pytest
 from poolhouse import (
     device_setup,
     errors,
+    jobs,
     node_binary,
     node_join_check,
     node_launch,
@@ -22,6 +23,7 @@ from poolhouse import (
     runtime,
 )
 from poolhouse.board import client as board_client
+from poolhouse.fleet import daemon
 
 
 @pytest.fixture
@@ -213,3 +215,31 @@ def test_a_bundle_starts_the_node_it_carries_and_takes_the_next_ones_after_an_up
     node_supervise.point(state, chosen, node_binary.sha256(chosen))
     node_launch.provide(state)
     assert node_supervise.resolve(state) == (chosen, node_binary.sha256(chosen)) and made == []
+
+
+@pytest.mark.parametrize("carries", [True, False])
+def test_a_bundles_daemon_starts_its_node_once_the_old_builds_state_is_cleared(carries, tmp_path, monkeypatch):
+    order = []
+
+    class Runtime:
+        def __init__(self, options):
+            self.root, self.files_root = tmp_path, tmp_path
+
+        def __getattr__(self, name):
+            return lambda: order.append(name)
+
+    monkeypatch.setattr(daemon, "DaemonRuntime", Runtime)
+    monkeypatch.setattr(daemon, "name_process", lambda _name: None)
+    monkeypatch.setattr(daemon.state_reset, "apply", lambda *_: order.append("reset") or [])
+    monkeypatch.setattr(node_binary, "shipped", lambda: tmp_path / "node" if carries else None)
+    monkeypatch.setattr(node_launch, "ensure_node", lambda: order.append("node"))
+    daemon.serve(None)
+    assert order[:4] == (["configure", "reset", "node", "services"] if carries else ["configure", "reset", "services", "initialize_listener"])
+
+
+def test_a_bundle_with_no_prepared_runtime_runs_its_own_node_supervisor_and_no_other_module(monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(runtime, "available", lambda: None)
+    assert jobs.module_command("poolhouse.node_launch", ["supervise"]) == [sys.executable, "-m", "poolhouse.node_launch", "supervise"]
+    with pytest.raises(OSError, match="standalone runtime"):
+        jobs.module_command("poolhouse.fleet.train_shard", [])

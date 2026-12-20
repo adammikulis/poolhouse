@@ -83,7 +83,7 @@ def test_board_package_names_resolve_and_poolhouse_board_is_callable():
     names = run("import poolhouse.board as b; print(sorted(n for n in b.__all__ if getattr(b, n) is None))")
     assert names == "[]"
     got = run("import poolhouse.board as b; print(sorted(b.__all__))")
-    for name in ("Agent", "Approval", "Ask", "Board", "Claim", "Message", "Note", "Task", "connect", "register"):
+    for name in ("Agent", "Approval", "Ask", "Board", "Claim", "Message", "Note", "PostedJob", "connect", "register"):
         assert repr(name) in got, f"{name} left the package's names"
     assert run("import poolhouse; print(callable(poolhouse.board))") == "True"
 

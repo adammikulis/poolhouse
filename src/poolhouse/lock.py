@@ -43,8 +43,9 @@ __all__ = ["Busy", "held", "held_by", "only_one", "release", "rewriting", "take"
 
 #: The byte locked on Windows. Past any pid text, so a reader is never refused by the lock.
 _LOCKED_BYTE = 1 << 30
-PROBE_GRACE_S = 0.1
-"""How long an attempt that must not wait still tries while the lock may be held only by somebody asking who holds it."""
+PROBE_GRACE_S = 1.0
+"""How long an attempt that must not wait still tries while the lock may be held only by somebody asking who holds it: a loaded computer
+sets an asker aside for longer than a tenth of a second, and an exclusive holder is told apart at once."""
 
 
 class Busy(RuntimeError):
