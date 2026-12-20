@@ -154,12 +154,15 @@ def test_frozen_collects_wheel_modules_and_dynamic_entrypoints(frozen_collector,
         "poolhouse/__init__.py", "poolhouse/world/__init__.py", "poolhouse/bench/cli.py",
         "poolhouse/ingest/cli.py", "poolhouse/fleet/accelerator.py",
         "poolhouse/ui/assets/index.html", "poolhouse-1.0.dist-info/METADATA",
-        "../bin/poolhouse", "poolhouse/non-module.py",
+        "../bin/poolhouse", "poolhouse/non-module.py", "poolhouse/data/credential-home-dirs.json", "poolhouse/__pycache__/x.pyc",
     ]], entry_points=entries, locate_file=lambda file: ROOT / "src" / str(file))
     monkeypatch.setattr(frozen_collector, "distribution", lambda name: installed)
     datas, modules = frozen_collector.collect_project()
     assert calls == ["poolhouse.device_report", "poolhouse.ui_routes"]
     assert (str(ROOT / "src/poolhouse/fleet/accelerator.py"), "poolhouse/fleet") in datas
+    # a data file a module reads at import (the frozen daemon died without this one) is carried, and compiled files are not
+    assert (str(ROOT / "src/poolhouse/data/credential-home-dirs.json"), "poolhouse/data") in datas
+    assert not any(source.endswith(".pyc") for source, _ in datas)
     assert datas[-2:] == [("plugin-metadata", group) for group in calls]
     assert modules == [
         "plugin_provider.routes", "poolhouse", "poolhouse.bench.cli", "poolhouse.fleet.accelerator",
