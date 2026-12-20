@@ -17,7 +17,15 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, lan as lan_policy, macauth, node_launch, runtime_identity, sentinel, state_reset
+from poolhouse import (
+    home,
+    lan as lan_policy,
+    macauth,
+    node_launch,
+    runtime_identity,
+    sentinel,
+    state_reset,
+)
 from poolhouse.files import write_text
 from poolhouse.fleet.onboard.devices import Devices
 from poolhouse.fleet.onboard.lan import primary_ip
