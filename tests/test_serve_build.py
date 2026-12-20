@@ -968,3 +968,14 @@ class TestReleaseInstallOfAMacosArchive:
         with pytest.raises(build_release.BuildFailed, match="refusing the archive"):
             build_release._release_install(dest, archive)
         assert not dest.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a junction is a Windows link")
+def test_relink_replaces_a_junction_and_leaves_its_target(tmp_path):
+    old, new, link = tmp_path / "old", tmp_path / "new", tmp_path / "current"
+    for folder in (old, new):
+        folder.mkdir()
+        (folder / "llama-server.exe").write_text(folder.name)
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(old)], check=True, capture_output=True)
+    build_verify.relink(link, new)
+    assert (link / "llama-server.exe").read_text() == "new" and (old / "llama-server.exe").read_text() == "old"
