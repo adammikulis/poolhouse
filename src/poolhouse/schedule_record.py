@@ -27,8 +27,8 @@ from poolhouse.files import read_json, versioned, write_json
 from poolhouse.lock import held_by, only_one
 from poolhouse.platform import private_dir, private_file
 
-__all__ = ["ENDED", "ID", "RUNNER_LOCK", "STATES", "Refused", "alive", "cancel", "create", "folder", "interpreters", "jobs",
-           "load", "log_tail", "period", "root", "update", "view", "when"]
+__all__ = ["ENDED", "FOLDER", "ID", "RUNNER_LOCK", "STATES", "Refused", "alive", "cancel", "create", "folder", "interpreters", "jobs",
+           "load", "log_tail", "period", "recordless", "root", "update", "view", "when"]
 
 STATES = ("waiting", "running", "done", "failed", "missed", "cancelled")
 ENDED = ("done", "failed", "missed", "cancelled")
@@ -39,6 +39,8 @@ LOG_TAIL = 16_000
 RUNS = 20
 """How many past runs of a job that repeats are kept in its record."""
 EXTRA = "schedule.json"
+FOLDER = "schedule"
+"""The folder of a state root that holds the jobs."""
 MISSED = "missed: "
 PAST = "past"
 _OWN = ("id", "name", "created", "at", "latest", "every", "state", "runs")
@@ -50,7 +52,7 @@ class Refused(ValueError):
 
 def root() -> Path:
     """Where the jobs are kept: under the state a person owns and an agent must not redirect (`poolhouse.home.guarded`)."""
-    return home.guarded("schedule")
+    return home.guarded(FOLDER)
 
 
 def folder(job: str) -> Path:
@@ -203,6 +205,18 @@ def create(record: dict[str, Any], prepare: Callable[[Path], None] | None = None
     with _locked():
         _write(where, record)
     return record
+
+
+def recordless(where: Path) -> bool:
+    """Whether the folder ``where`` of a job holds no record: one of its two files is not there. One that cannot be looked at is not taken for gone."""
+    for name in ("job.json", EXTRA):
+        try:
+            (where / name).lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return True
+        except OSError:
+            return False
+    return False
 
 
 def load(job: str) -> dict[str, Any] | None:
