@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import sys
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from poolhouse import (
     runtime,
 )
 from poolhouse.board import client as board_client
-from poolhouse.fleet import daemon
+from poolhouse.fleet import daemon, frozen_dispatch, launch
 
 
 @pytest.fixture
@@ -233,7 +234,7 @@ def test_a_bundles_daemon_starts_its_node_once_the_old_builds_state_is_cleared(c
     monkeypatch.setattr(daemon.state_reset, "apply", lambda *_: order.append("reset") or [])
     monkeypatch.setattr(node_binary, "shipped", lambda: tmp_path / "node" if carries else None)
     monkeypatch.setattr(node_launch, "ensure_node", lambda: order.append("node"))
-    daemon.serve(None)
+    daemon.serve(daemon.DaemonOptions(start_node=node_launch.start_carried))
     assert order[:4] == (["configure", "reset", "node", "services"] if carries else ["configure", "reset", "services", "initialize_listener"])
 
 
@@ -243,3 +244,23 @@ def test_a_bundle_with_no_prepared_runtime_runs_its_own_node_supervisor_and_no_o
     assert jobs.module_command("poolhouse.node_launch", ["supervise"]) == [sys.executable, "-m", "poolhouse.node_launch", "supervise"]
     with pytest.raises(OSError, match="standalone runtime"):
         jobs.module_command("poolhouse.fleet.train_shard", [])
+
+
+def test_the_bundles_entry_point_hands_its_daemon_the_node_start(monkeypatch):
+    got = []
+
+    def run(_arguments, *, handed):
+        got.append(handed.start_node)
+        return 0
+
+    def start() -> str:
+        return ""
+
+    monkeypatch.setattr(launch, "already_running", lambda _port: None)
+    monkeypatch.setattr(launch, "_open_when_ready", lambda *_args: None)
+    monkeypatch.setattr(daemon, "run", run)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    assert frozen_dispatch.main(["--no-browser", "--port", str(port)], start_node=start) == 0
+    assert got == [start]
