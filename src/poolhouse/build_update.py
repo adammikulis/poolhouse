@@ -1,4 +1,7 @@
-"""Keep this device on the newest build its pool runs, automatically and without asking.
+"""Keep this device on the newest build its pool runs, and on the newest development code at origin, automatically and without asking.
+
+A source checkout also follows its origin's development branch with no member ahead of it, and a checkout left on a branch
+origin has since deleted returns to the development branch when it is clean and holds nothing that branch lacks.
 
 A node advertises its build and learns its members'; one that hears of a newer build is catching up and takes no test
 shard from another device, while its own sessions' work goes on. This brings it current without waiting for that work:
@@ -117,6 +120,19 @@ def in_the_way(pool: dict) -> str:
     return f"a runtime build is running ({holder})" if lock.exists() and (holder := held_by(lock)) else ""
 
 
+def _fetch(checkout: Path, run: Callable[[list[str]], tuple[int, str]], url: str, branch: str) -> tuple[int, str]:
+    """Fetch ``branch`` from origin into its remote-tracking ref."""
+    refspec = f"{branch}:refs/remotes/origin/{branch}"
+    if Path(url).is_dir():  # an origin on this machine (a bare repository): no network, so no network guard
+        done = subprocess.run(["git", "-C", str(checkout), "fetch", "--", url, refspec], capture_output=True, text=True, timeout=updates.GIT_TIMEOUT, check=False)
+        return done.returncode, f"{done.stdout}{done.stderr}".strip()
+    try:
+        updates.check_remote(url, branch)
+    except updates.UpdateError as exc:
+        return 1, str(exc)
+    return run(["fetch", "--", url, refspec])
+
+
 def fast_forward(checkout: Path) -> tuple[int, str]:
     """Fetch the development branch from the checkout's own origin and fast-forward it; never anything else."""
     run = updates.git_in(checkout)
@@ -129,19 +145,30 @@ def fast_forward(checkout: Path) -> tuple[int, str]:
         return 1, f"{checkout} has no origin to follow"
     if not updates.BRANCH.fullmatch(branch) or ".." in branch or branch.endswith((".lock", "/")):
         return 1, f"{branch!r} is not a branch name"
-    refspec = f"{branch}:refs/remotes/origin/{branch}"
-    if Path(url).is_dir():  # an origin on this machine (a bare repository): no network, so no network guard
-        done = subprocess.run(["git", "-C", str(checkout), "fetch", "--", url, refspec], capture_output=True, text=True, timeout=updates.GIT_TIMEOUT, check=False)
-        rc, text = done.returncode, f"{done.stdout}{done.stderr}".strip()
-    else:
-        try:
-            updates.check_remote(url, branch)
-        except updates.UpdateError as exc:
-            return 1, str(exc)
-        rc, text = run(["fetch", "--", url, refspec])
+    rc, text = _fetch(checkout, run, url, branch)
+    if rc and "couldn't find remote ref" in text and branch != devbranch.configured():
+        return _return_to_development(checkout, run, url, branch)
     if rc:
         return rc, f"could not fetch {branch}: {text}"
     return run(["merge", "--ff-only", "FETCH_HEAD"])
+
+
+def _return_to_development(checkout: Path, run: Callable[[list[str]], tuple[int, str]], url: str, gone: str) -> tuple[int, str]:
+    """Put a checkout whose branch no longer exists at origin (merged and deleted) back on the development branch, so the
+    runtime built from it follows the code again. Only a clean checkout whose work all sits in the development branch moves."""
+    branch = devbranch.configured()
+    rc, text = _fetch(checkout, run, url, branch)
+    if rc:
+        return rc, f"could not fetch {branch}: {text}"
+    rc, dirty = run(["status", "--porcelain"])
+    if rc or dirty:
+        return 1, f"{checkout} is on {gone}, which origin no longer has, and holds changes; it cannot follow {branch} until they are committed or removed"
+    for ref in ("HEAD", f"refs/heads/{branch}"):
+        if run(["rev-parse", "--verify", "--quiet", ref])[0]:
+            continue  # no local branch of that name yet
+        if run(["merge-base", "--is-ancestor", ref, "FETCH_HEAD"])[0]:
+            return 1, f"{checkout} is on {gone}, which origin no longer has, and {ref} holds commits {branch} lacks"
+    return run(["checkout", "-B", branch, "--track", f"origin/{branch}"])
 
 
 def rebuild(checkout: Path) -> tuple[int, str]:
@@ -169,6 +196,7 @@ class Steps:
     rollback: Callable[[str], tuple[int, str]] = reselect
     release: Callable[[], dict] = updates.apply_if_newer
     selected: Callable[[], str] = updates.selected_commit
+    head: Callable[[Path], str] = lambda checkout: updates.git_in(checkout)(["rev-parse", "HEAD"])[1]
     now: Callable[[], float] = time.time
 
 
@@ -196,18 +224,50 @@ def update_once(state: Path | None = None, *, steps: Steps | None = None, agent:
         pool, why = node_pool.ask(state)
     if pool is None:
         return Result("no-node", f"no node answers ({why}), so no member's build is known")
-    ahead = newest(pool)
-    if ahead is None:
-        runtime_store.write_state({"update": None})
-        return Result("current")
-    target, now = int(ahead["build_seq"]), steps.now()
+    ahead, now = newest(pool), steps.now()
     held = runtime_store.read_state().get("update")
     held = held if isinstance(held, dict) else {}
+    if ahead is not None:
+        target = int(ahead["build_seq"])
+    else:
+        target, failure = _origin_target(steps, held, now)
+        if failure is not None:
+            return _audit(failure, agent)
+        if not target:
+            runtime_store.write_state({"update": None})
+            return Result("current")
     if now < float(held.get("next_at") or 0):
         return Result("waiting", f"waiting to try again after {held.get('detail', 'a failed update')}", target)
     if why := in_the_way(pool):
         return Result("waiting", f"{why}; the update waits", target)
     return _audit(_catch_up(steps, target, held, now), agent)
+
+
+def _origin_target(steps: Steps, held: dict, now: float) -> tuple[int, Result | None]:
+    """The order of the development branch's tip when origin holds a build newer than the selected runtime (so a device
+    follows the code with no member ahead of it), else 0; a failed look is a failed update."""
+    checkout = checkout_of()
+    if checkout is None or now < float(held.get("next_at") or 0):
+        return 0, None
+    code, text = steps.fetch(checkout)
+    if code:
+        return 0, _failed("fetch", text, held, now, 0, "")
+    tip, selected = steps.head(checkout), steps.selected()
+    if not runtime.COMMIT.fullmatch(tip) or tip == selected:
+        return 0, None
+    mine, theirs = count(selected, checkout), count(tip, checkout)
+    return (theirs, None) if theirs > mine else (0, None)
+
+
+def _failed(stage: str, text: str, held: dict, now: float, target: int, rolled_back: str) -> Result:
+    """Record a failed update: its cause, and the wait before the same cause is tried again."""
+    if rolled_back:
+        text = f"{text}; rolled back to {rolled_back[:7]}"
+    text = text or "the build did not become the selected runtime"
+    cause = _cause(stage, text)
+    fails = int(held.get("fails") or 0) + 1 if held.get("cause") == cause else 1
+    wait = min(BACKOFF_S * 2 ** (fails - 1), BACKOFF_MAX_S)
+    return _record(Result("failed", text[-300:], target), cause, fails, now + wait, now)
 
 
 def _cause(stage: str, text: str) -> str:
@@ -230,16 +290,13 @@ def _catch_up(steps: Steps, target: int, held: dict, now: float) -> Result:
             code, text = steps.ensure(checkout)
     if code == 0 and (checkout is None or steps.selected() != previous or count(steps.selected(), checkout) >= target):
         return _record(Result("updated", text[-200:], target), "", 0, 0.0, now)
+    rolled_back = ""
     if previous and steps.selected() != previous:
         steps.rollback(previous)
-        text = f"{text}; rolled back to {previous[:7]}"
+        rolled_back = previous
     elif code == 0:
         stage = "select"
-    text = text or "the build did not become the selected runtime"
-    cause = _cause(stage, text)
-    fails = int(held.get("fails") or 0) + 1 if held.get("cause") == cause else 1
-    wait = min(BACKOFF_S * 2 ** (fails - 1), BACKOFF_MAX_S)
-    return _record(Result("failed", text[-300:], target), cause, fails, now + wait, now)
+    return _failed(stage, text, held, now, target, rolled_back)
 
 
 def last_line() -> str:
