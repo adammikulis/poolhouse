@@ -251,7 +251,7 @@ def _origin_target(steps: Steps, held: dict, now: float) -> tuple[int, Result | 
         return 0, None
     code, text = steps.fetch(checkout)
     if code:
-        return 0, _failed("fetch", text, held, now, 0, "")
+        return 0, _failed("fetch", text, held, now, 0)
     tip, selected = steps.head(checkout), steps.selected()
     if not runtime.COMMIT.fullmatch(tip) or tip == selected:
         return 0, None
@@ -259,10 +259,8 @@ def _origin_target(steps: Steps, held: dict, now: float) -> tuple[int, Result | 
     return (theirs, None) if theirs > mine else (0, None)
 
 
-def _failed(stage: str, text: str, held: dict, now: float, target: int, rolled_back: str) -> Result:
+def _failed(stage: str, text: str, held: dict, now: float, target: int) -> Result:
     """Record a failed update: its cause, and the wait before the same cause is tried again."""
-    if rolled_back:
-        text = f"{text}; rolled back to {rolled_back[:7]}"
     text = text or "the build did not become the selected runtime"
     cause = _cause(stage, text)
     fails = int(held.get("fails") or 0) + 1 if held.get("cause") == cause else 1
@@ -290,13 +288,12 @@ def _catch_up(steps: Steps, target: int, held: dict, now: float) -> Result:
             code, text = steps.ensure(checkout)
     if code == 0 and (checkout is None or steps.selected() != previous or count(steps.selected(), checkout) >= target):
         return _record(Result("updated", text[-200:], target), "", 0, 0.0, now)
-    rolled_back = ""
     if previous and steps.selected() != previous:
         steps.rollback(previous)
-        rolled_back = previous
+        text = f"{text}; rolled back to {previous[:7]}"
     elif code == 0:
         stage = "select"
-    return _failed(stage, text, held, now, target, rolled_back)
+    return _failed(stage, text, held, now, target)
 
 
 def last_line() -> str:
