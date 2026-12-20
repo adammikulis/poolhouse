@@ -274,7 +274,8 @@ def _settle(known: argparse.Namespace, rest: list[str], release: Callable[[], No
 
 
 def main(argv: list[str] | None = None, *,
-         daemon_main: Callable[[list[str]], int] | None = None) -> int:
+         daemon_main: Callable[[list[str]], int] | None = None,
+         start_node: Callable[[], str] | None = None) -> int:
     known, rest = _arguments(argv)
     if daemon_main is None and known.restart:
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
@@ -323,7 +324,10 @@ def main(argv: list[str] | None = None, *,
     if wsl_startup.guest() and wsl_registration.configuration() is None and (note := wsl_network.nat_notice(primary_ip())):
         warn(note)
     if daemon_main is None:
-        from .daemon import run as daemon_main
+        from .daemon import DaemonOptions, run
+
+        def daemon_main(arguments: list[str]) -> int:
+            return run(arguments, handed=DaemonOptions(start_node=start_node))
 
     try:
         return daemon_main(arguments)
