@@ -357,22 +357,10 @@ effort `high`, temperature 1.0, top_p 1.0, min_p 0.005. NemoChonk's memory by co
 Peak memory: 46 GB for Qwen4, 61 GB for NemoChonk. The Metal error reported for NemoChonk on long prompts
 (llama.cpp issue 35215) did not reproduce.
 
-### SWE-bench Verified, 30 instances
+### SWE-bench Verified: no valid comparison
 
-A sample of 30 (`random.Random(0)`), mini-swe-agent 3.1.0 with no step or cost limit, one attempt each, graded by
-the swebench 5.0.2 harness on `SWE-bench/SWE-bench_Verified`. x86_64 images under emulation.
+A 30-instance run with mini-swe-agent is withdrawn: its containers had network access, and Qwen4 downloaded later
+releases of the project under test in 14 instances, so its solve count, time and tokens measure something else. A rerun
+needs `--network none` on the task containers (`environment.run_args`).
 
-| | Qwen4 | NemoChonk |
-|---|---|---|
-| Resolved | 23 | 21 |
-| Total agent time | 2.06 h | 3.39 h |
-| Median / mean per instance | 130 / 247 s | 275 / 407 s |
-| Model calls | 843 | 553 |
-| Prompt / output tokens | 12.7M / 257k | 17.0M / 367k |
-| Tool-call format errors | 0 | 0 |
-
-- Both resolved 18, neither 4, only Qwen4 5, only NemoChonk 3.
-- One Qwen4 miss was a truncated submission: it piped its own patch through `head -20`.
-- Verdict: Qwen4. The solve counts are too close for 30 instances to separate, and Qwen4 finished in about 60% of the
-  time with less memory.
-- Limits: one attempt each, one harness. Terminal-Bench and a 100-instance extension were not run.
+Verdict: Qwen4 stays the local model, on speed and memory. Which of the two solves more coding tasks is not measured.
