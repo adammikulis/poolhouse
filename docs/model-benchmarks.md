@@ -338,3 +338,41 @@ scored the diffs and ran a differential test of old against new code.
 - Haiku's diffs carried more unrequested churn on T2 and T4 (reflowed continuation lines, docstrings, one
   rename). Price at the vendor's figures is about twenty times lower for Haiku.
 - Limits: three tasks, one attempt each, one reviewer. Not a measurement of design-heavy refactors.
+
+## 6. In-repo run: Qwen4-35B-A3B against NemoChonk-Nano-95B, local agentic coding
+
+Run 2026-12-19 on an M4 Max (128 GB), llama.cpp `517de4be6`, one request at a time, q8_0 K/V and draft K/V,
+1,048,576-token context, drafting on. Qwen4 `UD-Q6_K_XL`; NemoChonk `UD-Q4_K_XL` with the `mtp-…-Q8_0` head, reasoning
+effort `high`, temperature 1.0, top_p 1.0, min_p 0.005. NemoChonk's memory by context size is in
+[architectures/nemochonk.md](architectures/nemochonk.md).
+
+### Speed (tok/s; time to first token in seconds)
+
+| Prompt tokens | Qwen4 prefill / decode / TTFT | NemoChonk prefill / decode / TTFT |
+|---|---|---|
+| 16K | 985 / 81 / 17 | 469 / 51 / 35 |
+| 64K | 964 / 87 / 68 | 387 / 56 / 167 |
+| 256K | 864 / 68 / 300 | 221 / 41 / 1,186 |
+
+Peak memory: 46 GB for Qwen4, 61 GB for NemoChonk. The Metal error reported for NemoChonk on long prompts
+(llama.cpp issue 35215) did not reproduce.
+
+### SWE-bench Verified, 30 instances
+
+A sample of 30 (`random.Random(0)`), mini-swe-agent 3.1.0 with no step or cost limit, one attempt each, graded by
+the swebench 5.0.2 harness on `SWE-bench/SWE-bench_Verified`. x86_64 images under emulation.
+
+| | Qwen4 | NemoChonk |
+|---|---|---|
+| Resolved | 23 | 21 |
+| Total agent time | 2.06 h | 3.39 h |
+| Median / mean per instance | 130 / 247 s | 275 / 407 s |
+| Model calls | 843 | 553 |
+| Prompt / output tokens | 12.7M / 257k | 17.0M / 367k |
+| Tool-call format errors | 0 | 0 |
+
+- Both resolved 18, neither 4, only Qwen4 5, only NemoChonk 3.
+- One Qwen4 miss was a truncated submission: it piped its own patch through `head -20`.
+- Verdict: Qwen4. The solve counts are too close for 30 instances to separate, and Qwen4 finished in about 60% of the
+  time with less memory.
+- Limits: one attempt each, one harness. Terminal-Bench and a 100-instance extension were not run.
