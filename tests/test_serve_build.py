@@ -578,7 +578,8 @@ class TestPlatformSelection:
         assert build_release._release_asset_globs() == [
             "llama-*-bin-win-vulkan-x64.zip", "llama-*-bin-win-cpu-x64.zip"]
 
-        monkeypatch.setattr(safelaunch, "which", lambda name: "nvcc.exe" if name == "nvcc" else None)
+        # The driver's own tool is enough: a prebuilt CUDA release needs no compiler on the machine.
+        monkeypatch.setattr(safelaunch, "which", lambda name: "nvidia-smi.exe" if name == "nvidia-smi" else None)
         assert build_release._release_asset_globs()[0] == "llama-*-bin-win-cuda-12.4-x64.zip"
 
     def test_macos_and_linux_asset_globs_are_tar_gz_not_zip(self, monkeypatch):
