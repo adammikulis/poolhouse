@@ -3,7 +3,9 @@ line, never a traceback."""
 
 from __future__ import annotations
 
+import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -191,3 +193,23 @@ def test_the_join_check_builds_what_device_setup_leaves_to_it(tmp_path, bare):
     state, built, made = bare
     step = node_join_check.step_binary(node_join_check.Check(state=state, port=1, beacon_port=2, wait_s=0, binary=None))
     assert step.ok and len(made) == 1 and node_supervise.pointer(state)["binary"] == str(built)
+
+
+def test_a_bundle_starts_the_node_it_carries_and_takes_the_next_ones_after_an_upgrade(bare, tmp_path, monkeypatch):
+    state, _, made = bare
+    carried = tmp_path / "unpacked" / "node" / node_binary.name()
+    carried.parent.mkdir(parents=True)
+    carried.write_bytes(b"the node of this bundle")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "unpacked"), raising=False)
+    node_launch.provide(state)
+    kept = state / "shipped" / node_binary.name()
+    assert node_supervise.resolve(state) == (kept, node_binary.sha256(carried)) and os.access(kept, os.X_OK)
+    carried.write_bytes(b"the node of the next bundle")
+    node_launch.provide(state)
+    assert node_supervise.resolve(state) == (kept, node_binary.sha256(carried)) and kept.read_bytes() == b"the node of the next bundle"
+    chosen = tmp_path / "chosen-node"
+    chosen.write_bytes(b"a node somebody chose")
+    node_supervise.point(state, chosen, node_binary.sha256(chosen))
+    node_launch.provide(state)
+    assert node_supervise.resolve(state) == (chosen, node_binary.sha256(chosen)) and made == []
