@@ -152,7 +152,7 @@ install_app() {
     say "Open it to name this device."
     say "Setup downloads continue in the background while you finish onboarding."
     OWN="$DEST/Poolhouse.app/Contents/MacOS/poolhouse-headless"
-    [ ! -x "$OWN" ] || replace_ml_stack "$OWN" --start-at-login
+    [ ! -x "$OWN" ] || replace_ml_stack "$OWN" --start-at-login --next-login
     open "$DEST/Poolhouse.app" 2>/dev/null || true
   else
     DEST="${POOLHOUSE_DEST:-$HOME/.local/bin}"

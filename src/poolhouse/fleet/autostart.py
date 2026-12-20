@@ -278,9 +278,10 @@ def plan(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),
     return _executable() + _args(slots, labels, report)
 
 
-def install(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),
-            report: str = "", log_dir: Path | str | None = None) -> Autostart:
-    """Arrange for the daemon to start, or explain what a human must run."""
+def install(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),  # noqa: PLR0913 - the choices of one install
+            report: str = "", log_dir: Path | str | None = None, start_now: bool = True) -> Autostart:
+    """Arrange for the daemon to start, or explain what a human must run. ``start_now=False`` leaves it for the next login where the
+    system lets that be chosen (Windows)."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
     if wsl_startup.guest():
@@ -310,7 +311,7 @@ def install(mode: str, *, slots: int = 1, labels: tuple[str, ...] = (),
             return Autostart(mode, installed=False, command=" ".join(argv), note=problem)
         return _mac_install(mode, argv, logs)
     if sys.platform == "win32":
-        return _windows_install(mode, argv, logs)
+        return _windows_install(mode, argv, logs, start_now=start_now)
     return _systemd_install(mode, argv, logs)
 
 
@@ -580,7 +581,7 @@ def _install_system(user: str, home_dir: str, *, only_print: bool = False) -> in
 
 
 
-def _replace_ml_stack(account: str, *, start_at_login: bool) -> int:
+def _replace_ml_stack(account: str, *, start_at_login: bool, start_now: bool = True) -> int:
     """Remove ml-stack for the installer, and start this install at login when ml-stack was. On Windows the old install goes only
     once the runtime that replaces it is ready in WSL."""
     places = remove_ml_stack.here(Path(account) if account else None)
@@ -594,7 +595,7 @@ def _replace_ml_stack(account: str, *, start_at_login: bool) -> int:
             return 0
     gone = remove_ml_stack.remove(places)
     if start_at_login and gone.started_at_login and not gone.waiting:
-        done = install("login")
+        done = install("login", start_now=start_now)
         say("starts at login, as ml-stack did" if done.installed else f"not set to start at login: {done.note}")
     return 0
 
@@ -654,6 +655,8 @@ def main(argv: list[str] | None = None) -> int:
     oldp = sub.add_parser("replace-ml-stack", help="remove an installed ml-stack, the earlier name of this program")
     oldp.add_argument("--home", default="", help="the home of the account it is installed for, when run as root")
     oldp.add_argument("--start-at-login", action="store_true", help="start at login if ml-stack did")
+    oldp.add_argument("--next-login", action="store_true",
+                      help="with --start-at-login, wait for the next login on Windows, where the window about to open starts the daemon")
 
     autostart_cli.add_commands(sub)
     a = ap.parse_args(argv)
@@ -665,7 +668,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if a.cmd == "replace-ml-stack":
-        return _replace_ml_stack(a.home, start_at_login=a.start_at_login)
+        return _replace_ml_stack(a.home, start_at_login=a.start_at_login, start_now=not a.next_login)
 
     if a.cmd == "system":
         return _install_system(a.user, a.home, only_print=a.only_print)

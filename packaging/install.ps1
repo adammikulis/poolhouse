@@ -162,7 +162,7 @@ function Install-App {
         Open-Firewall
         # The window gives its daemon a minute, and on Windows an earlier ml-stack goes only once WSL is ready: do both here.
         $own = Join-Path $dest "poolhouse-headless.exe"
-        if (Test-Path $own) { Replace-MlStack $own "--start-at-login" }
+        if (Test-Path $own) { Replace-MlStack $own "--start-at-login", "--next-login" }
         Write-Host ""
         Write-Host "Installed to $dest"
         Write-Host "Open poolhouse to name this device."

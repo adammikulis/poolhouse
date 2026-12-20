@@ -230,9 +230,9 @@ def test_the_launcher_removes_ml_stack_before_it_starts(tmp_path, monkeypatch):
     assert started == [False]
 
 
-@pytest.mark.parametrize("had_login", [True, False])
+@pytest.mark.parametrize(("had_login", "flags", "starts_now"), [(True, [], True), (False, [], True), (True, ["--next-login"], False)])
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in install uses links and POSIX paths")
-def test_the_installer_command_starts_at_login_only_where_ml_stack_did(tmp_path, monkeypatch, had_login):
+def test_the_installer_command_starts_at_login_only_where_ml_stack_did(tmp_path, monkeypatch, had_login, flags, starts_now):
     at = places(tmp_path, "darwin", system=False)
     write(at.state / "venv" / "bin" / "python")
     if had_login:
@@ -241,11 +241,12 @@ def test_the_installer_command_starts_at_login_only_where_ml_stack_did(tmp_path,
     recorded = Recorded().tools()
     monkeypatch.setattr(old, "here", lambda account=None: at)
     monkeypatch.setattr(old, "Tools", lambda: recorded)
-    monkeypatch.setattr(autostart, "install", lambda mode: asked.append(mode) or autostart.Autostart(mode, installed=True))
+    monkeypatch.setattr(autostart, "install",
+                        lambda mode, start_now: asked.append((mode, start_now)) or autostart.Autostart(mode, installed=True))
 
-    assert autostart.main(["replace-ml-stack", "--start-at-login"]) == 0
+    assert autostart.main(["replace-ml-stack", "--start-at-login", *flags]) == 0
 
-    assert asked == (["login"] if had_login else [])
+    assert asked == ([("login", starts_now)] if had_login else [])
     assert not (at.state / "venv").exists()
 
 
