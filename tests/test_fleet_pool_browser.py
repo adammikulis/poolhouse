@@ -112,3 +112,18 @@ def test_the_release_walk_settles_beside_a_long_poll_and_not_beside_a_question_w
     page.evaluate("fetch('/unanswered/ui/models'); null")
     with pytest.raises(AssertionError, match=r"never settled.*unanswered/ui/models"):
         smoke["settle"](page, asked, polls=10)
+
+
+def test_the_release_walk_counts_a_refusal_and_not_a_state_the_page_draws(pool_page):
+    smoke = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/smoke.py"))
+    page, _ = pool_page({"/ui/fleet": fleet_answer({"name": "cedar", "device": {}, "models": []}),
+                         "/ui/unjoined": lambda request: canned(request, {"error": "join", "person_setup_required": True}, 403),
+                         "/ui/forbidden": lambda request: canned(request, {"error": "no"}, 403),
+                         "/ui/absent": lambda request: canned(request, {"error": "not in this build"}, 501),
+                         "/ui/broken": lambda request: canned(request, {"error": "no"}, 400)})
+    counted = []
+    for path in ("/ui/unjoined", "/ui/forbidden", "/ui/absent", "/ui/broken"):
+        with page.expect_response("**" + path) as answered:
+            page.evaluate("path => { fetch(path); }", path)
+        counted.append(smoke["refused"](answered.value))
+    assert counted == [False, True, False, True]
