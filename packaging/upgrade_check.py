@@ -233,15 +233,15 @@ def verify(args: argparse.Namespace) -> None:
     if missing:
         raise SystemExit(f"FAIL: the upgrade removed what the person made: {missing}")
     say("ok: what the person made is still there")
+    if not starts_at_login("poolhouse"):
+        raise SystemExit("FAIL: ml-stack started at login and the upgraded install does not")
+    say("ok: it starts at login, as ml-stack did")
     if args.mode == "app":
         if WINDOWS:
             said = run([str(LOCAL / "Programs" / "poolhouse" / "poolhouse-headless.exe"), "--no-browser"], seconds=600)
             if "already running" not in said:
                 raise SystemExit("FAIL: the app's launcher does not recognise the daemon as its own")
         return
-    if not starts_at_login("poolhouse"):
-        raise SystemExit("FAIL: ml-stack started at login and the upgraded install does not")
-    say("ok: it starts at login, as ml-stack did")
     python = str(new_python(args.mode))
     said = run([python, "-m", "poolhouse.fleet.launch", "--no-browser"], seconds=600)
     if "already running" not in said:

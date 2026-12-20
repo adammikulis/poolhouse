@@ -99,6 +99,9 @@ def test_offline_app_install_preserves_quarantine_and_opens_poolhouse(tmp_path):
     archive = tmp_path / "demo.zip"
     with zipfile.ZipFile(archive, "w") as zipped:
         zipped.writestr("Poolhouse.app/Contents/MacOS/app", "native")
+        own = zipfile.ZipInfo("Poolhouse.app/Contents/MacOS/poolhouse-headless")
+        own.external_attr = 0o100755 << 16
+        zipped.writestr(own, '#!/bin/sh\nprintf "%s " "$@" >> "$OPEN_LOG.ran"\n')
     tools = tmp_path / "tools"
     tools.mkdir()
     log = tmp_path / "opened"
@@ -120,6 +123,8 @@ def test_offline_app_install_preserves_quarantine_and_opens_poolhouse(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     assert (destination / "Poolhouse.app/Contents/MacOS/app").read_text() == "native"
     assert log.read_text() == str(destination / "Poolhouse.app")
+    # an earlier ml-stack is replaced by the app's own program before the window opens
+    assert Path(f"{log}.ran").read_text() == "-m poolhouse.fleet.autostart replace-ml-stack --start-at-login "
     assert "xattr" not in (ROOT / "packaging/install.sh").read_text()
 
 
