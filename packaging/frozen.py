@@ -14,7 +14,8 @@ def collect_project():
     for file in installed.files or ():
         if file.parts[0] != "poolhouse" or file.suffix == ".pyc" or "__pycache__" in file.parts:
             continue
-        if file.suffix != ".py":   # a module reads its data files when it is imported, so each one ships
+        if file.suffix != ".py":
+            # every other file of the wheel: a module reads its data beside itself, and a bundle without one dies at import
             if file.name not in ("built-from", "source-checkout"):   # the spec writes the first; the second names this machine
                 datas.append((str(installed.locate_file(file)), str(Path(*file.parts[:-1]))))
             continue

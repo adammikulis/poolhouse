@@ -1,21 +1,11 @@
 # Headless bundle: the daemon, and your browser for the interface.
-import importlib.util
 import runpy
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 
-
-def package_dir(name):
-    return Path(importlib.util.find_spec(name).origin).parent
-
+# poolhouse's own modules and data files are what frozen.py collects from the installed wheel
 datas = [
-    (str(package_dir("poolhouse.fleet") / "web"), "poolhouse/fleet/web"),
-    (str(package_dir("poolhouse.ui") / "assets"), "poolhouse/ui/assets"),
-    (str(package_dir("poolhouse.contracts") / "_data"), "poolhouse/contracts/_data"),
-    # what a download is held to: the verified llama.cpp release and the hashed lock
-    (str(package_dir("poolhouse.serve") / "_patches"), "poolhouse/serve/_patches"),
-    (str(package_dir("poolhouse") / "requirements.lock"), "poolhouse"),
     *copy_metadata("poolhouse"),
     *copy_metadata("openai-agents", recursive=True),
     *collect_data_files("agents"),
