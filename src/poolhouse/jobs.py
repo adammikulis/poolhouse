@@ -588,11 +588,17 @@ def start(command: Sequence[str], *, out: Any, disclaimed: bool = False) -> Deta
     return Detached(pid=pid, log=Path(), command=tuple(str(a) for a in command), started=time.strftime("%FT%T"), process=child)
 
 
+BUNDLE_RUNS = "poolhouse.node_launch"
+"""The module a bundle with no prepared runtime runs itself (`fleet.frozen_dispatch`): its own node's supervisor, which computes nothing."""
+
+
 def module_command(module: str, argv: Sequence[str], *, same_interpreter: bool = False, chosen: Any = None) -> list[str]:
     """The words of ``python -m module argv``: this process's own interpreter with ``same_interpreter`` (a source checkout's code
     on its path, any other isolated), else the selected runtime's."""
     if same_interpreter and getattr(sys, 'frozen', False):
         raise ValueError('This detached task needs a Python compute interpreter')
+    if chosen is None and getattr(sys, 'frozen', False) and module == BUNDLE_RUNS and runtime.available() is None:
+        return [sys.executable, "-m", module, *[str(a) for a in argv]]
     if same_interpreter:
         python, options = sys.executable, ['-B', '-u', *([] if source_checkout() else ['-I'])]
     else:
