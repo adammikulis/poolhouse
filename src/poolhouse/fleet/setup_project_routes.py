@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+import sys
+import traceback
 
 from poolhouse.studio.store import digest
 
@@ -14,6 +16,12 @@ from .setup_projects import Projects
 PREFIX = '/ui/setup/projects'
 NATIVE = PREFIX + '/native-picks/'
 ERROR = 'This folder selection ended. Choose the folder again.'
+
+
+def cause(error: BaseException) -> str:
+    """What failed, as a person reads it, and the traceback in the host's log: a failure is never reduced to a sentence that hides it."""
+    traceback.print_exception(error, file=sys.stderr)
+    return f'{type(error).__name__}: {error}'[:300]
 
 
 class Service:
@@ -93,10 +101,10 @@ def public(route):
             raise PermissionError(ERROR)
         response = getattr(instance.picker, action)(ident, **body)
         route.send(200, response, {'Cache-Control': 'no-store'})
-    except PermissionError:
-        route.send(403, {'error': ERROR})
-    except (ValueError, OSError, KeyError, RuntimeError):
-        route.send(409, {'error': ERROR})
+    except PermissionError as error:
+        route.send(403, {'error': f'{ERROR} ({cause(error)})'})
+    except (ValueError, OSError, KeyError, RuntimeError) as error:
+        route.send(409, {'error': f'{ERROR} ({cause(error)})'})
     return True
 
 
@@ -126,8 +134,8 @@ def route(context):
         context.send(200, {'ok': True, **response}, {'Cache-Control': 'no-store'})
     except setup_context.SessionLost as error:
         context.send(401, {'error': str(error)})
-    except PermissionError:
-        context.send(403, {'error': ERROR})
-    except (ValueError, OSError, KeyError, RuntimeError):
-        context.send(409, {'error': 'The coding folder could not be prepared. Choose a folder again.'})
+    except PermissionError as error:
+        context.send(403, {'error': f'{ERROR} ({cause(error)})'})
+    except (ValueError, OSError, KeyError, RuntimeError) as error:
+        context.send(409, {'error': f'The coding folder could not be prepared: {cause(error)}'})
     return True
