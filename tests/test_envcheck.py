@@ -111,6 +111,17 @@ def test_an_import_nothing_installs_is_reported_with_the_install_command(tmp_pat
     assert "yyy_optional" not in text and "xxx_inside_a_function" not in text
 
 
+def test_a_package_at_the_checkout_root_is_the_checkouts_own(tmp_path: Path) -> None:
+    root = small_checkout(tmp_path, "from tests.kit import thing\n")
+    (root / "tests" / "__init__.py").write_text("")
+    (root / "tests" / "kit").mkdir()
+    (root / "tests" / "kit" / "__init__.py").write_text("import beside_the_tests\nthing = 1\n")
+    (root / "tests" / "beside_the_tests.py").write_text("import zzz_not_a_module\n")   # conftest puts tests/ on the path too
+    found, _seen = envcheck.walk(("tests/conftest.py",), root)
+    assert set(found) == {"zzz_not_a_module"}, "tests/ and what lies in it are this checkout's own, never packages to install"
+    assert found["zzz_not_a_module"] == "tests/beside_the_tests.py", "what the local modules import is still read"
+
+
 def test_a_checkout_whose_imports_are_installed_is_ready(tmp_path: Path) -> None:
     status, text = envcheck.report(["dev"], small_checkout(tmp_path, "import json\nimport psutil\n"))
     assert status == 0 and text.startswith("preflight: dev ready")
