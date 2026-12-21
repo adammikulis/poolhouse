@@ -1026,7 +1026,7 @@ An error a person or an agent reads says which thing failed and why, in the word
 account, the setting. A handler never turns an exception into one fixed sentence ("could not be prepared, choose again"): it
 sends the cause with the sentence and writes the traceback to the host's log. A `except (ValueError, OSError, ...)` that answers
 with a constant string is a bug, fixed when it is found. A check that refuses names what it saw and what to change
-(`source_snapshot.validate_storage` names the folder and the account that can write it).
+(`source_snapshot.validate_storage` names the folder and why it is refused).
 
 ### Vocabulary
 

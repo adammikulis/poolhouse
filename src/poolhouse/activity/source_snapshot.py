@@ -96,12 +96,14 @@ def validate_storage(base: Path, protected: tuple[Path, ...]) -> Path:
             why = windows_private.storage_problem(parent, base=parent == base)
             unsafe = (info.st_dev, info.st_ino) in identities or why
         else:
-            why = "another account owns it or can write it"
             sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
             unsafe = ((info.st_dev, info.st_ino) in identities or info.st_uid not in (0, os.getuid())
                       or (info.st_mode & 0o022 and not sticky))
+            why = "" if (info.st_dev, info.st_ino) in identities else "another account owns it or can write it"
         if unsafe:
-            raise RuntimeError(f"source snapshot: {parent} is not private to this account ({why or 'it is a protected root'}); "
+            if not why:
+                raise RuntimeError(f"source snapshot: {parent} holds Poolhouse's own state; choose another folder")
+            raise RuntimeError(f"source snapshot: {parent} is not private to this account ({why}); "
                                "remove the other account's write access to it, or choose another folder")
     return base
 

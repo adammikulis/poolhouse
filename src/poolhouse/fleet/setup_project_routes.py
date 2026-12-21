@@ -21,7 +21,7 @@ ERROR = 'This folder selection ended. Choose the folder again.'
 def cause(error: BaseException) -> str:
     """What failed, as a person reads it, and the traceback in the host's log: a failure is never reduced to a sentence that hides it."""
     traceback.print_exception(error, file=sys.stderr)
-    return f'{type(error).__name__}: {error}'[:300]
+    return f'{type(error).__name__}: {error}'[:1000]
 
 
 class Service:
