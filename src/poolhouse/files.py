@@ -287,3 +287,5 @@ def sha256_file(path: Path | str, *, chunk: int = 1 << 20) -> str:
         for block in iter(lambda: handle.read(chunk), b""):
             digest.update(block)
     return digest.hexdigest()
+
+# probe: selects what pull request 474 selected; reverted before review

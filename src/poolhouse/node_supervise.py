@@ -534,3 +534,5 @@ def end(child: subprocess.Popen, state: Path) -> None:
     except subprocess.TimeoutExpired:
         child.kill()
         child.wait()
+
+# probe: selects what pull request 474 selected; reverted before review

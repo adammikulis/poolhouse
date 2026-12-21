@@ -55,3 +55,5 @@ def serve_leases(monkeypatch, lease_node):
         table.release(lease["id"])
     (lease_node / leasetable.CONFIG).unlink(missing_ok=True)
     shutil.rmtree(home, ignore_errors=True)
+
+# probe: selects what pull request 474 selected; reverted before review

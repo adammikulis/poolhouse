@@ -117,3 +117,5 @@ def verified(prefix: Path, *, expect: str = "") -> Path:
     if found != row["sha256"] or found != marked or (expect and found != expect):
         raise NodeBinaryError(f"{binary} does not match its recorded checksum; refusing to start it")
     return binary
+
+# probe: selects what pull request 474 selected; reverted before review

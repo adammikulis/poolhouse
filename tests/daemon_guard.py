@@ -133,3 +133,5 @@ def daemons_stop_with_the_test():
         left = remaining_supervisors(started)
     if left:
         pytest.fail('node supervisors left running by tests: ' + ', '.join(str(pid) for pid in left), pytrace=False)
+
+# probe: selects what pull request 474 selected; reverted before review

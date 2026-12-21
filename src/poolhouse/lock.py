@@ -307,3 +307,5 @@ def _exited(pid: int) -> bool:
         return True
     except psutil.Error:
         return False
+
+# probe: selects what pull request 474 selected; reverted before review
