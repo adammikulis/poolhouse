@@ -27,7 +27,7 @@ def test_started_daemon_wait_and_windows_installed_daemon(tmp_path, app_tests_bi
                           stderr=subprocess.PIPE, text=True)
     stdout, stderr = communicate(child, time.monotonic() + testnode.BUILD_TIMEOUT_S)
     assert child.returncode == 0, stdout + stderr
-    assert 'daemon::tests::our_daemon_is_recognised_when_its_health_answer_is_slow ... ok' in stdout
+    assert 'daemon::tests::a_daemon_slow_to_answer_its_first_health_request_is_still_ours ... ok' in stdout
     assert 'daemon::tests::a_started_daemon_that_ends_is_not_waited_for ... ok' in stdout
     assert 'daemon::tests::a_living_daemon_is_waited_for_past_the_sidecar_wait_until_it_answers ... ok' in stdout
     if sys.platform == 'win32':
