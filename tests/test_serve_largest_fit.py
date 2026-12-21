@@ -17,8 +17,9 @@ from conftest import write_gguf
 
 from poolhouse.hub.probe import GIB, Gpu, MachineMemory
 from poolhouse.serve import estimate as est, largest, lifecycle_cli, suggest
+from poolhouse.serve.admission import pending_serves
 from poolhouse.serve.backend import ServerSpec
-from poolhouse.serve.fitted import fitted
+from poolhouse.serve.fitted import BASELINE, SESSION_MOST, SHARED_SLOTS, fitted
 
 TRAINED = 131072
 
@@ -156,10 +157,10 @@ def test_a_server_spec_asks_for_no_context_of_its_own():
 def test_a_spec_with_no_context_is_fitted_and_one_with_a_context_is_left(tmp_path):
     path = model_file(tmp_path, 4)
     machine = mac(32)
-    spec, said = fitted(ServerSpec(model=str(path)), machine)
+    spec, said = fitted(ServerSpec(model=str(path), embedding=True), machine)
     assert spec.context == suggest.largest_fit(path, machine).context and "tokens a slot" in said
     spec, said = fitted(ServerSpec(model=str(path), parallel=2), machine)
-    assert spec.context == 2 * suggest.largest_fit(path, machine, slots=2).context
+    assert (spec.asked_slots, spec.parallel) == (2, SHARED_SLOTS) and spec.per_slot <= spec.context
     kept, said = fitted(ServerSpec(model=str(path), context=1234), machine)
     assert kept.context == 1234 and said == ""
 
@@ -188,7 +189,7 @@ def test_up_with_no_context_serves_the_fit_and_one_given_wins(tmp_path, monkeypa
     for more in ([], ["--context", "32768"]):
         args = COMMANDS.parser().parse_args(["up", str(path), "--no-profile", *more])
         assert lifecycle_cli.cmd_up(args) == 0
-    assert leased[0].context == suggest.largest_fit(path, machine).context > 32768
+    assert leased[0].per_slot == suggest.largest_fit(path, machine).context > 32768
     assert leased[1].context == 32768
 
 
@@ -202,7 +203,7 @@ def test_the_manager_answers_a_context_of_zero_before_anything_reads_it(tmp_path
         lease="", port=1))
     manager = manager_mod.ServerManager(broker=broker)
     manager.lease(ServerSpec(model=str(path)))
-    assert seen[0].context == suggest.largest_fit(path, mac(48)).context > 0
+    assert seen[0].per_slot == suggest.largest_fit(path, mac(48)).context > 0
 
 
 def test_a_spec_never_fitted_tells_the_server_nothing_about_its_context(tmp_path):
@@ -212,3 +213,20 @@ def test_a_spec_never_fitted_tells_the_server_nothing_about_its_context(tmp_path
     assert "-c" not in LlamaServerBackend._model_source_argv(ServerSpec(model=str(path)))
     argv = LlamaServerBackend._model_source_argv(ServerSpec(model=str(path), context=8192))
     assert argv[argv.index("-c") + 1] == "8192"
+
+
+def test_a_machine_with_the_room_shares_the_baseline_among_the_slots(tmp_path):
+    for train, each in ((4 * BASELINE, SESSION_MOST), (TRAINED, TRAINED)):
+        path = model_file(tmp_path, 4, name=f"m{train}-Q4_K_M.gguf", train=train)
+        spec, said = fitted(ServerSpec(model=str(path)), mac(512))
+        assert (spec.context, spec.per_slot, spec.parallel, spec.asked_slots) == (BASELINE, each, SHARED_SLOTS, 1), said
+        assert spec.kv_unified
+        assert pending_serves(spec, {"context": each, "parallel": 1, "mmproj": spec.mmproj, "vision": spec.vision})
+
+
+def test_a_small_machine_shares_what_it_holds_and_a_session_may_use_it_all(tmp_path):
+    path = model_file(tmp_path, 4)
+    small = mac(16)
+    alone = suggest.largest_fit(path, small).context
+    spec, said = fitted(ServerSpec(model=str(path)), small)
+    assert spec.context >= alone and spec.per_slot == min(alone, SESSION_MOST), said

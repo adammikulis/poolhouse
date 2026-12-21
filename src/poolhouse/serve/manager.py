@@ -277,8 +277,7 @@ class ServerManager(Admitting, Projecting):
                 if escalate:
                     running = self._slots_shortfall(spec)
                     if running is not None:
-                        more = (max(1, int(spec.parallel or 1))
-                                - max(1, int(running.parallel or 1)))
+                        more = spec.asked_slots - max(1, int(running.parallel or 1))
                         return self._escalate(
                             running, Growth(add_slots=more, timeout=resolved_timeout,
                                             anyway=anyway),
@@ -460,8 +459,7 @@ class ServerManager(Admitting, Projecting):
         wanted_slots = max(int(spec.parallel or 1), 1)
         if params.total_slots >= wanted_slots:
             return None
-        per_slot = int(spec.context) // wanted_slots
-        if params.n_ctx < per_slot:
+        if params.n_ctx < spec.per_slot:
             return None
         return replace(spec, parallel=params.total_slots,
                        context=params.n_ctx * params.total_slots)
@@ -580,7 +578,7 @@ class ServerManager(Admitting, Projecting):
         told = say or self.say or logger.info
         current_slots = max(1, int(spec.parallel or 1))
         new_slots = current_slots + max(1, int(add_slots))
-        per_slot = max(1, int(spec.context) // current_slots)
+        per_slot = max(1, spec.per_slot)
         run = Escalating(f"http://{DEFAULT_HOST}:{spec.port}", spec.port,
                          timeout=timeout, on_event=on_event)
 

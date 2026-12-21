@@ -68,7 +68,7 @@ class TestTheProtocol:
         assert tools["serve_status"]["inputSchema"]["properties"]["port"] == {
             "type": "integer", "default": 8080}
         assert set(tools["serve_up"]["inputSchema"]["properties"]) == {
-            "model", "context", "draft", "mmproj", "extra"}
+            "model", "draft", "mmproj", "extra"}
 
     def test_optional_array_options_keep_their_item_schema(self):
         for fn, name in ((server.serve_up, "extra"), (server.doctor, "repos")):
@@ -104,9 +104,9 @@ class TestTheTools:
         captured = []
         monkeypatch.setattr(server.quant_guard, "blocked_message", lambda _: "")
         monkeypatch.setattr(server, "detached", lambda module, argv, **kw: captured.append(argv) or {})
-        server.serve_up("model.gguf", context=4096, extra=["--threads", "2"])
+        server.serve_up("model.gguf", extra=["--threads", "2"])
         server.serve_up("model.gguf")
-        assert captured[0][-4:] == ["--context", "4096", "--threads", "2"]
+        assert captured[0][-2:] == ["--threads", "2"] and "--context" not in captured[0]
         assert "--threads" not in captured[1] and "--context" not in captured[1]
 
     def test_serve_status_calls_the_look_the_command_calls(self, monkeypatch):

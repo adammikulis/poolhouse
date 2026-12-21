@@ -208,6 +208,8 @@ class ServerSpec:
     # Conversations at once. One is llama.cpp's own default (common_params.n_parallel) and
     # what a single caller needs; `poolhouse-serve escalate` grows a running server.
     parallel: int = 1
+    # Slots of ``parallel`` the fit added beyond what was asked for (`serve.fitted`): a server already up without them serves.
+    spare_slots: int = 0
     embedding: bool = False
     # A reranker (llama-server --reranking, serving /v1/rerank): it scores a query against
     # documents, so it never shares a server with chat or embedding.
@@ -352,6 +354,16 @@ class ServerSpec:
     # serves Hugging Face weights with that engine.
     engine: str = ""
     private: str = ""   # who alone it is for, "" for an ordinary one: `poolhouse.serve.private`
+
+    @property
+    def asked_slots(self) -> int:
+        """The slots the caller needs, without the spare ones."""
+        return max(1, int(self.parallel or 1) - self.spare_slots)
+
+    @property
+    def per_slot(self) -> int:
+        """The tokens one slot may hold: the cap of a shared cache, else its share of the context."""
+        return int(self.context_per_slot or int(self.context) // max(1, int(self.parallel or 1)))
 
     @property
     def is_hf_ref(self) -> bool:

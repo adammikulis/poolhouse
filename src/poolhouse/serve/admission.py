@@ -123,12 +123,17 @@ def live(entry: Mapping[str, Any]) -> bool:
     return bool(entry.get("pending")) and isinstance(owner, int) and pid_exists(owner)
 
 
+def per_slot_of(entry: Mapping[str, Any]) -> int:
+    """The tokens one slot of the server on ``entry`` may hold: its cap, else its share of the context."""
+    return int(entry.get("context_per_slot") or int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1)))
+
+
 def pending_serves(spec: ServerSpec, entry: Mapping[str, Any]) -> bool:
     """Whether the server being started on ``entry`` will serve ``spec`` when it is up."""
     held = max(1, int(entry.get("parallel") or 1))
     return (not engine_difference(spec.engine, entry)
-            and int(entry.get("context") or 0) // held >= int(spec.context) // max(1, int(spec.parallel or 1))
-            and held >= max(1, int(spec.parallel or 1))
+            and per_slot_of(entry) >= spec.per_slot
+            and held >= spec.asked_slots
             and bool(entry.get("embedding")) == bool(spec.embedding)
             and bool(entry.get("reranking")) == bool(spec.reranking)
             and not projector.unlike(spec, entry))

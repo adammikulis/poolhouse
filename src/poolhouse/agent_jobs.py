@@ -82,7 +82,7 @@ def standing_model(requested: str = "") -> str:
         return requested
     best, window = "", 0
     for entry in recorded_servers().values():
-        each = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
+        each = admission.per_slot_of(entry)
         if entry.get("embedding") or not admission.live(entry) or each < max(window + 1, harnessing.MIN_WINDOW):
             continue
         best, window = str(entry.get("model") or best), each

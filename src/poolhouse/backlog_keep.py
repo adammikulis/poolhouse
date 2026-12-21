@@ -64,7 +64,7 @@ NOTICE_KIND = "task"
 def window() -> int:
     """The tokens one slot of the job model holds: the real window of the server of it that is up (the largest slot, which the runner takes), else
     the window the runner asks the broker for (`JOB_SERVE`). A job is sized, and a run judged, by this and never by a number of its own."""
-    held = [int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1)) for entry in recorded_servers().values()
+    held = [admission.per_slot_of(entry) for entry in recorded_servers().values()
             if not entry.get("embedding") and model_matches(str(entry.get("model") or ""), JOB_MODEL) and admission.live(entry)]
     return max(held, default=0) or int(JOB_SERVE["context"]) // max(1, int(JOB_SERVE["parallel"]))
 

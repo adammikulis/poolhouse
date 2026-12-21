@@ -74,6 +74,7 @@ def entry(spec: ServerSpec, *, backend: str, lease: str, est_mb: int,  # noqa: P
         "embedding": bool(spec.embedding), "mmproj": bool(seeing), "projector": seeing, "engine": spec.engine,
         **({"private": spec.private} if spec.private else {}),
         "context": int(spec.context), "parallel": int(spec.parallel or 1),
+        **({"context_per_slot": int(spec.context_per_slot)} if spec.context_per_slot else {}),
     }
     if info is not None:
         base.update(pid=info.pid, port=info.port, backend=info.backend or backend, base_url=info.base_url,

@@ -351,6 +351,10 @@ def cmd_up(args: argparse.Namespace) -> int:
     model = str(hub.located(args.model) or args.model)
     if model != str(args.model):
         warn(f"resolved {args.model} -> {model}")
+    # A server's context is every later client's: an agent's own number does not set it.
+    if args.context and caller.marked():
+        warn(f"--context {args.context} is not taken from an agent: Poolhouse sizes it for this machine and the model")
+        args.context = DEFAULT_CONTEXT
 
     if getattr(args, "engine", ""):
         return _up_engine(args, model)

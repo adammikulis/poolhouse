@@ -207,7 +207,7 @@ _NOT_A_TOOL_ARGUMENT = ("--iq", "--port", "--escalate", "--binary", "--build", "
 picks the port, and growing a server, the binary and the fleet root are not a tool's to choose."""
 
 
-def serve_up(model: str, *, context: int = 0, draft: str = "",
+def serve_up(model: str, *, draft: str = "",
              mmproj: str = "", extra: list[str] | None = None) -> dict[str, Any]:
     """Ask for a lease on a server for ``model`` (a path or ``hf:owner/repo/file.gguf``) with
     ``poolhouse-serve up --no-wait``, detached; returns the log and pid, and ``serve_status``
@@ -220,8 +220,6 @@ def serve_up(model: str, *, context: int = 0, draft: str = "",
         if flag in _NOT_A_TOOL_ARGUMENT or flag.startswith(("--iq-", "--iq_")):
             raise ValueError(f"{flag} is not a tool argument: set it on the command line")
     argv = ["up", _not_an_option(model, "model"), "--no-wait", "--parallel", "1", "--no-repin"]
-    if context:
-        argv += ["--context", str(context)]
     if draft:
         argv += ["--draft", _not_an_option(draft, "draft")]
     if mmproj:
