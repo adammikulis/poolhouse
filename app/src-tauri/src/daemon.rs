@@ -12,6 +12,10 @@ use tauri_plugin_shell::ShellExt;
 
 const SIDECAR: &str = "poolhouse-headless";
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long a listener that took the connection is given to answer `/health`: the daemon reads the
+/// device's telemetry first, which takes seconds on a loaded device. Nothing listening is told apart
+/// at once, by the connection.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 const HEALTH_SECONDS: u64 = 60;
 const HEALTH_BYTES: u64 = 1024 * 1024;
 const STOP_GRACE: Duration = Duration::from_secs(30);
@@ -31,7 +35,7 @@ pub fn healthy(port: u16, root: &Path) -> bool {
     let Ok(mut sock) = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) else {
         return false;
     };
-    let _ = sock.set_read_timeout(Some(CONNECT_TIMEOUT));
+    let _ = sock.set_read_timeout(Some(ANSWER_TIMEOUT));
     let request = format!(
         "GET /health HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n{}: {challenge}\r\n\r\n",
         identity::HEADER

@@ -82,6 +82,20 @@ fn our_daemon_is_recognised_by_its_proof() {
 }
 
 #[test]
+fn our_daemon_is_recognised_when_its_health_answer_is_slow() {
+    let root = scratch("slow");
+    write_secret(&root, &SECRET);
+    let prove = proving(SECRET);
+    // a loaded device's daemon reads its telemetry before it answers: seconds, not milliseconds
+    let port = listening(move |challenge| {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        prove(challenge)
+    });
+    assert!(healthy(port, &root));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_process_with_the_right_json_but_not_the_secret_is_not_our_daemon() {
     let root = scratch("impostor");
     write_secret(&root, &SECRET);
