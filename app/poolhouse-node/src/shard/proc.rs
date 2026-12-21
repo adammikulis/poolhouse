@@ -88,10 +88,10 @@ impl OwnedExecutor {
             // SAFETY: `info` is a zeroed structure of the type `waitid` fills; the pid is this handle's own child.
             let rc = unsafe { libc::waitid(libc::P_PID, self.child.id() as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) };
             if rc != 0 { return Err(io::Error::last_os_error()); }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "android"))]
             // SAFETY: the structure was filled by `waitid`.
             let seen = unsafe { info.si_pid() };
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
             let seen = info.si_pid;
             Ok(seen != 0)
         }
@@ -265,7 +265,7 @@ fn facts(pid: i32) -> Option<Facts> {
     (got == size).then(|| Facts { ppid: info.pbi_ppid as i32, uid: info.pbi_uid, started: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn facts(pid: i32) -> Option<Facts> {
     use std::os::unix::fs::MetadataExt;
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -274,7 +274,7 @@ fn facts(pid: i32) -> Option<Facts> {
     Some(Facts { ppid: fields.get(1)?.parse().ok()?, uid: std::fs::metadata(format!("/proc/{pid}")).ok()?.uid(), started: fields.get(19)?.parse().ok()? })
 }
 
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux", target_os = "android"))))]
 fn facts(_pid: i32) -> Option<Facts> { None }
 
 /// The processes of group ``group`` and whether each is a zombie, from the system's process list; None when it cannot be read.

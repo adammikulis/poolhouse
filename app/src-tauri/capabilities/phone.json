@@ -5,5 +5,5 @@
   "platforms": ["android"],
   "windows": ["main"],
   "local": true,
-  "permissions": ["core:default", "poolhouse-phone:default", "poolhouse-phone:computer-page"]
+  "permissions": ["core:default", "poolhouse-phone:default", "poolhouse-phone:computer-page", "allow-node-status"]
 }
