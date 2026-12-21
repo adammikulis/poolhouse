@@ -34,6 +34,11 @@ JDK_MIN = 25
 tests load it on the JVM that runs them. The app itself is built for Java 17 and runs on Android's own runtime."""
 JDK_NAME = "temurin-25.0.5_8"
 GOOGLE = "https://dl.google.com/android/repository/"
+NDK = "29.0.14206865"
+"""NDK r29: Google's archives list SHA-1 sums; the SHA-256 pins were taken from archives that matched them."""
+RUST = "1.99.0"
+"""The Rust the phone's build compiles with, kept with its Android target in the build's own folder (`rustup` with its own home)."""
+RUST_TARGET = "aarch64-linux-android"
 TEMURIN = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_"
 
 
@@ -89,8 +94,23 @@ PACKAGES: dict[str, Package] = {
                                "macos": Archive(GOOGLE + "platform-tools_r37.0.4-darwin.zip", "afc79bd65189cd57bbd55ee86cecbf5ceac7df986eb44c089fe20b2797112045")},
                               "platform-tools", GENERIC, "", (37, 0, 4), "Android SDK Platform-Tools"),
 }
-BUILD = ("platform", "build-tools", "platform-tools")
-"""The packages a build needs; the phone check needs `build-tools` and `platform-tools`."""
+PACKAGES["ndk"] = Package((f"ndk/{NDK}",),
+                          {"windows": Archive(GOOGLE + "android-ndk-r29-windows.zip", "4f83a1a87ea0d33ae2b43812ce27b768be949bc78acf90b955134d19e3068f1c"),
+                           "linux": Archive(GOOGLE + "android-ndk-r29-linux.zip", "4abbbcdc842f3d4879206e9695d52709603e52dd68d3c1fff04b3b5e7a308ecf"),
+                           "macos": Archive(GOOGLE + "android-ndk-r29-darwin.zip", "4c3d649818e575c22c5c4e652fc1f76469889e22fc5a5cd690a76df6652806e7")},
+                          f"ndk;{NDK}", GENERIC, "", tuple(int(n) for n in NDK.split(".")), f"NDK (Side by side) {NDK}")
+BUILD = ("platform", "build-tools", "platform-tools", "ndk")
+"""The packages a build needs (the NDK compiles the app's Rust for the phone); the phone check needs `build-tools` and `platform-tools`."""
+
+TAURI_RELEASE = "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-"
+TAURI_CLIS = {("windows", "x64"): Archive(TAURI_RELEASE + "x86_64-pc-windows-msvc.zip", "b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c"),
+              ("windows", "aarch64"): Archive(TAURI_RELEASE + "aarch64-pc-windows-msvc.zip", "95933c3b7efdba394e3033bf2af12e31ad00f3757dea190cb01ecf9a16c49d27"),
+              ("linux", "x64"): Archive(TAURI_RELEASE + "x86_64-unknown-linux-gnu.tgz", "a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245"),
+              ("linux", "aarch64"): Archive(TAURI_RELEASE + "aarch64-unknown-linux-gnu.tgz", "2b90893a29fee1ea98a45220aac18fea5cd3ad3e01250269292942cf86a4e115"),
+              ("macos", "x64"): Archive(TAURI_RELEASE + "x86_64-apple-darwin.zip", "e6e9fbb485e76150007e0977da7739195d1ff001b1eb9d0c59449871db4f9bc7"),
+              ("macos", "aarch64"): Archive(TAURI_RELEASE + "aarch64-apple-darwin.zip", "226c0e0983c7f94df459997f673a8a118c63771b0175f6acf5a21b9307f2f468")}
+"""The Tauri command line that builds the app for the phone, one program in each archive. 2.13.1 is the first whose Android build
+copies the app's library where Windows refuses a symbolic link (without Developer Mode, a machine-wide setting)."""
 
 JDKS = {("windows", "x64"): Archive(TEMURIN + "x64_windows_hotspot_25.0.5_8.zip", "636bdc13dc649ddc7d5921c5c7d23cca6e44fd19d662b45cc9c02135a6c96c42"),
         ("linux", "x64"): Archive(TEMURIN + "x64_linux_hotspot_25.0.5_8.tar.gz", "68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb"),
@@ -241,3 +261,61 @@ def provide_java(root: Path, refused: Refused) -> Path:
         return home
     install(fetch(archive, root / ".downloads", refused), root / JDK_NAME)
     return home
+
+
+def provide_tauri_cli(root: Path, refused: Refused) -> Path:
+    """The pinned `cargo-tauri` in `root`, fetched the first time. Its archive holds the program and its licences, no folder."""
+    archive = TAURI_CLIS.get((system(), machine()))
+    if archive is None:
+        raise Missing(f"No Tauri command line is pinned for {system()} on {machine()}.")
+    name = "cargo-tauri.exe" if system() == "windows" else "cargo-tauri"
+    version = archive.url.split("tauri-cli-v", 1)[1].split("/", 1)[0]
+    program = root / version / name
+    if program.is_file():
+        return program
+    packed = fetch(archive, root / ".downloads", refused)
+    program.parent.mkdir(parents=True, exist_ok=True)
+    partial = program.with_name(name + f".part-{os.getpid()}")
+    if packed.name.endswith(".zip"):
+        with zipfile.ZipFile(packed) as opened, opened.open(name) as source, partial.open("wb") as target:
+            shutil.copyfileobj(source, target)
+    else:
+        with tarfile.open(packed) as opened:
+            member = opened.extractfile(name)
+            if member is None:
+                raise Missing(f"{packed.name} does not hold {name}.")
+            with member, partial.open("wb") as target:
+                shutil.copyfileobj(member, target)
+    partial.chmod(0o755)
+    partial.replace(program)
+    packed.unlink(missing_ok=True)
+    return program
+
+
+def rust_environment(root: Path) -> dict[str, str]:
+    """The variables that make `rustup` and `cargo` use the build's own Rust in `root`, never the account's own toolchains."""
+    return {"RUSTUP_HOME": str(root / "rustup"), "CARGO_HOME": str(root / "cargo"), "RUSTUP_TOOLCHAIN": RUST}
+
+
+def provide_rust(root: Path, env: dict[str, str], refused: Refused) -> dict[str, str]:
+    """`RUST` with its Android target in `root`, installed by the `rustup` on PATH (which checks what it downloads) the first time.
+
+    The account's own `RUSTUP_HOME` and `CARGO_HOME` are never written: this Rust has homes of its own."""
+    own = rust_environment(root)
+    rustup = shutil.which("rustup", path=env.get("PATH"))
+    if rustup is None:
+        raise Missing("The phone's build needs rustup, the Rust installer, on PATH; it is not there.")
+    stdlib = Path(own["RUSTUP_HOME"]) / "toolchains"
+    held = any((folder / "lib" / "rustlib" / RUST_TARGET).is_dir() for folder in stdlib.glob(f"{RUST}-*")) if stdlib.is_dir() else False
+    if not held:
+        if why := refused():
+            raise Missing(f"Rust {RUST} for {RUST_TARGET} is not on this computer and is not downloaded: {why}.")
+        for name in ("RUSTUP_HOME", "CARGO_HOME"):
+            Path(own[name]).mkdir(parents=True, exist_ok=True)
+        import subprocess  # noqa: PLC0415 - only a first build installs Rust
+
+        done = subprocess.run([rustup, "toolchain", "install", RUST, "--profile", "minimal", "--target", RUST_TARGET, "--no-self-update"],
+                              env={**env, **own}, check=False)
+        if done.returncode != 0:
+            raise Missing(f"rustup could not install Rust {RUST} for {RUST_TARGET}.")
+    return own

@@ -1,0 +1,10 @@
+--- a/psutil/_common.py
++++ b/psutil/_common.py
+@@ -72,6 +72,6 @@
+ POSIX = os.name == "posix"
+ WINDOWS = os.name == "nt"
+-LINUX = sys.platform.startswith("linux")
++LINUX = sys.platform.startswith(("linux", "android"))  # CPython 3.13+ on Android says "android"; its kernel is Linux
+ MACOS = sys.platform.startswith("darwin")
+ OSX = MACOS  # deprecated alias
+ FREEBSD = sys.platform.startswith(("freebsd", "midnightbsd"))

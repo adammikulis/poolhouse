@@ -34,11 +34,8 @@ from poolhouse.activity.source_files import (
     private,
     private_directory,
 )
-from poolhouse.private_path import redirected
-
-if os.name == "posix":
-    import grp
 from poolhouse.platform import start_process, terminate_process_group
+from poolhouse.private_path import redirected
 
 OUTPUT_LIMIT = 8 * 1024 * 1024
 INDEX_LIMIT = 32 * 1024 * 1024
@@ -236,6 +233,8 @@ def _git_package(alias: Path, root: Path) -> Path:
 
 
 def _git_image(alias: Path, root: Path) -> Path:
+    import grp  # only macOS reaches this; Android's Python has no grp module
+
     resolved = _git_package(alias, root)
     admin = grp.getgrnam("admin").gr_gid
     for parent in {*resolved.parents, *alias.parents}:

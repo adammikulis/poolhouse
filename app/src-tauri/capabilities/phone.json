@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "phone",
+  "description": "What the phone's pages may ask. Tauri counts the phone's own page and the linked computer's (served by the app's computer scheme) both as local, so the plugin itself answers each command only from its page: linking, unlinking and the model on the phone from the phone's own, signed requests to the computer from the computer's.",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "local": true,
+  "permissions": ["core:default", "poolhouse-phone:default", "poolhouse-phone:computer-page", "allow-node-status"]
+}
