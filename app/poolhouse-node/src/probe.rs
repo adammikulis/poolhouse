@@ -3,8 +3,11 @@
 //! macOS asks the person once for Local Network permission, per app identity, the first time a process joins a multicast
 //! group or sends to one. The probe does exactly that with a datagram of its own on a port the node never uses: it
 //! joins the beacon group, sends the datagram out of each real interface, and listens for it coming back. It stops a few seconds after
-//! it first hears itself, or after N seconds, and prints one JSON line: what was sent, what failed, whether it heard itself.
+//! it first hears itself, or after N seconds, and prints one JSON line: what was sent, what failed, whether it heard itself, and how
+//! many `--member` addresses macOS refused (the multicast loops back on this machine whether or not the network is allowed).
 
+use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
@@ -34,13 +37,18 @@ pub fn is_mine(datagram: &[u8], nonce: &str) -> bool {
 }
 
 /// The JSON line the probe prints.
-pub fn report(sent: u64, send_errors: u64, heard_self: bool, last_error: &str) -> Value {
-    json!({"sent": sent, "send_errors": send_errors, "heard_self": heard_self, "last_error": last_error})
+pub fn report(sent: u64, send_errors: u64, heard_self: bool, last_error: &str, refused: usize) -> Value {
+    json!({"sent": sent, "send_errors": send_errors, "heard_self": heard_self, "last_error": last_error, "refused": refused})
 }
 
-/// Run the probe for at most ``seconds``, also sending to each of ``peers`` (a router, say: a unicast to the local network is what
+/// The addresses of each `--member` of ``args`` (what `poolhouse local-network permission` passes).
+pub fn members(args: &[String]) -> std::result::Result<Vec<Ipv4Addr>, String> {
+    args.windows(2).filter(|w| w[0] == "--member").map(|w| w[1].parse().map_err(|e| format!("--member {}: {e}", w[1]))).collect()
+}
+
+/// Run the probe for at most ``seconds``, also sending to each of ``members`` (a router, say: a unicast to the local network is what
 /// macOS refuses outright when permission is denied, where a multicast it may only drop); the report, or the error that stopped it joining the group.
-pub fn run(seconds: u64, peers: &[Ipv4Addr]) -> Result<Value> {
+pub fn run(seconds: u64, members: &[Ipv4Addr]) -> Result<Value> {
     let mut raw = [0u8; 8];
     getrandom::fill(&mut raw).map_err(|e| std::io::Error::other(e.to_string()))?;
     let nonce = crate::fsutil::hex(&raw);
@@ -51,6 +59,8 @@ pub fn run(seconds: u64, peers: &[Ipv4Addr]) -> Result<Value> {
     out.set_broadcast(true)?;
     let datagram = payload(&nonce);
     let (mut sent, mut errors, mut last) = (0u64, 0u64, String::new());
+    // the members whose latest datagram had no route: the first one can fail while macOS looks the permission up
+    let mut refused = BTreeSet::new();
     let end = Instant::now() + Duration::from_secs(seconds);
     let mut buf = [0u8; 256];
     let mut next = Instant::now();
@@ -64,11 +74,17 @@ pub fn run(seconds: u64, peers: &[Ipv4Addr]) -> Result<Value> {
                 }
                 let mut to = vec![SocketAddr::from((GROUP, PORT))];
                 to.extend(way.map(|i| SocketAddr::from((i.broadcast(), PORT))));
-                to.extend(peers.iter().map(|p| SocketAddr::from((*p, PORT))));
+                to.extend(members.iter().map(|m| SocketAddr::from((*m, PORT))));
                 for target in to {
                     match out.send_to(&datagram, target) {
-                        Ok(_) => sent += 1,
+                        Ok(_) => {
+                            sent += 1;
+                            refused.remove(&target);
+                        }
                         Err(e) => {
+                            if e.kind() == ErrorKind::HostUnreachable && members.iter().any(|m| target.ip() == *m) {
+                                refused.insert(target);
+                            }
                             errors += 1;
                             last = format!("{target}: {e}");
                         }
@@ -84,7 +100,7 @@ pub fn run(seconds: u64, peers: &[Ipv4Addr]) -> Result<Value> {
             break;
         }
     }
-    Ok(report(sent, errors, heard, &last))
+    Ok(report(sent, errors, heard, &last, refused.len()))
 }
 
 #[cfg(test)]
@@ -99,8 +115,15 @@ mod tests {
     }
 
     #[test]
+    fn the_member_addresses_the_permission_check_passes_are_read() {
+        let args: Vec<String> = ["probe", "--member", "192.168.2.1"].map(String::from).to_vec();
+        assert_eq!(members(&args), Ok(vec![Ipv4Addr::new(192, 168, 2, 1)]));
+    }
+
+    #[test]
     fn the_report_names_what_happened() {
-        let r = report(4, 1, false, "No route to host");
+        let r = report(4, 1, false, "No route to host", 1);
+        assert_eq!(r["refused"].as_u64(), Some(1));
         assert_eq!((r["sent"].as_u64(), r["heard_self"].as_bool(), r["last_error"].as_str()), (Some(4), Some(false), Some("No route to host")));
     }
 }

@@ -13,6 +13,7 @@ parse results and build command lines, and open no sockets.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import re
 import subprocess
@@ -20,9 +21,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+import psutil
+
 from poolhouse import node_app, node_key, node_launch
 from poolhouse.command import Group, flag
 from poolhouse.log import say, warn
+from poolhouse.node_health import node_health
 
 GRANTED, DENIED, NOT_ASKED = "GRANTED", "DENIED", "NOT ASKED"
 SECONDS = 30
@@ -40,10 +44,11 @@ def parse_result(text: str) -> dict | None:
 
 def verdict(result: dict | None) -> str:
     """GRANTED when the probe heard its own datagram after a send went through (sends macOS refuses while it waits for the
-    person's answer do not count), DENIED when it ran and did not, NOT ASKED when it never ran."""
+    person's answer do not count) and no send to the router was still refused, DENIED when it ran otherwise, NOT ASKED when it
+    never ran. Hearing itself is not enough alone: multicast loops back on this machine without the permission."""
     if result is None:
         return NOT_ASKED
-    return GRANTED if result.get("heard_self") is True and bool(result.get("sent")) else DENIED
+    return GRANTED if result.get("heard_self") is True and bool(result.get("sent")) and not result.get("refused") else DENIED
 
 
 def gateway(route_output: str) -> str:
@@ -78,6 +83,40 @@ def explanation(verdict_: str, result: dict | None) -> str:
             "System Settings > Privacy & Security > Local Network, then run this again.")
 
 
+def program_name(path: str) -> str:
+    """The name System Settings lists for the program at ``path``: the outermost `.app` it is inside, else its file name."""
+    parts = [part for part in path.split("/") if part]
+    return next((part.removesuffix(".app") for part in parts if part.endswith(".app")), parts[-1] if parts else "")
+
+
+def responsible_path(pid: int) -> str:
+    """The executable of the program whose permissions macOS applies to ``pid``, or '' (not macOS, or it cannot be told)."""
+    if sys.platform != "darwin":
+        return ""
+    try:
+        ask = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+        ask.argtypes, ask.restype = [ctypes.c_int], ctypes.c_int
+        return psutil.Process(ask(pid)).exe()
+    except (AttributeError, OSError, ValueError, psutil.Error):
+        return ""
+
+
+def running_note(responsible: str, bundle: Path) -> str:
+    """What to say when the running node is judged as another program than Poolhouse.app (``responsible``), else ''."""
+    if not responsible or Path(responsible).is_relative_to(bundle):
+        return ""
+    name = program_name(responsible)
+    return (f"The node running now was not started by Poolhouse.app: macOS judges its connections as \"{name}\" ({responsible}). "
+            f"If it cannot reach other devices, turn \"{name}\" on in System Settings > Privacy & Security > Local Network.")
+
+
+def running_node_note(bundle: Path) -> str:
+    """`running_note` for this device's node, or '' when none answers."""
+    said = node_health(node_launch.default_state())
+    pid = said.get("pid") if said else None
+    return running_note(responsible_path(pid), bundle) if type(pid) is int else ""
+
+
 def permission(seconds: int = SECONDS) -> str:
     """Run the probe through Poolhouse.app once and return the verdict; the bundle must have been built."""
     bundle = node_app.bundle_path()
@@ -94,6 +133,8 @@ def permission(seconds: int = SECONDS) -> str:
         result = parse_result(out.read_text(encoding="utf-8")) if out.is_file() else None
     said = verdict(result)
     say(f"{said}: {explanation(said, result)}")
+    if note := running_node_note(bundle):
+        warn(note)
     return said
 
 
