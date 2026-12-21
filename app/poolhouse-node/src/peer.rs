@@ -350,12 +350,17 @@ pub struct PeerClient {
     _place: Option<Permit>,
 }
 
+/// The socket to ``addr``; a failure macOS may have caused says which program's permission is wanting (`localnet`).
+fn dial(addr: SocketAddr) -> std::io::Result<TcpStream> {
+    TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| crate::localnet::explain(e, addr.ip()))
+}
+
 impl PeerClient {
     /// Connect to ``addr`` showing ``me``; with ``expect`` the peer must show exactly that
     /// certificate (its fingerprint), without it any certificate is taken and the caller must
     /// authenticate it (a join code).
     pub fn connect(me: &Identity, addr: SocketAddr, expect: Option<&str>) -> Result<PeerClient> {
-        let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
+        let tcp = dial(addr)?;
         tcp.set_nodelay(true)?;
         let secured = tls::connect(tls::client_config(me, expect)?, tcp)?;
         PeerClient::over(secured, Some(IO_TIMEOUT), None, None)
@@ -377,7 +382,7 @@ impl PeerClient {
     /// Like `connect`, for a connection that stays open for hours: no read timeout (the other end speaks when it has something) and TCP
     /// keepalives, so a path that died is noticed.
     pub fn connect_long(me: &Identity, addr: SocketAddr, expect: Option<&str>) -> Result<PeerClient> {
-        let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
+        let tcp = dial(addr)?;
         tcp.set_nodelay(true)?;
         socket2::SockRef::from(&tcp).set_tcp_keepalive(&socket2::TcpKeepalive::new().with_time(Duration::from_secs(30)).with_interval(Duration::from_secs(10)))?;
         let closer = tcp.try_clone().ok();

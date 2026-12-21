@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import plistlib
+import sys
 from pathlib import Path
 
 from poolhouse import node_app, node_permission, node_signing
@@ -76,6 +78,22 @@ def test_verdicts():
     assert node_permission.verdict({"heard_self": False, "sent": 4}) == node_permission.DENIED
     assert node_permission.verdict({"heard_self": True, "sent": 0}) == node_permission.DENIED
     assert node_permission.verdict({"error": "boom"}) == node_permission.DENIED
+
+
+def test_a_refused_router_is_denied_though_the_multicast_looped_back():
+    assert node_permission.verdict({"heard_self": True, "sent": 4, "refused": 1}) == node_permission.DENIED
+
+
+def test_a_node_started_by_another_program_names_it_and_the_setting():
+    bundle = Path("/u/.poolhouse/apps/Poolhouse.app")
+    note = node_permission.running_note("/Applications/Example Editor.app/Contents/MacOS/editor", bundle)
+    assert 'turn "Example Editor" on in System Settings > Privacy & Security > Local Network' in note
+    assert node_permission.running_note(f"{bundle}/Contents/MacOS/poolhouse-node", bundle) == ""
+    assert node_permission.running_note("", bundle) == ""
+
+
+def test_the_responsible_program_is_told_on_macos_only():
+    assert bool(node_permission.responsible_path(os.getpid())) == (sys.platform == "darwin")
 
 
 def test_parse_result_refuses_what_is_not_an_object():
