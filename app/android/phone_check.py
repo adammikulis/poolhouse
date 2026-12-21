@@ -155,7 +155,10 @@ class Phone:
         if start < 0 or end < 0:
             return []
         found = []
-        for element in ElementTree.fromstring(said[start:end + len("</hierarchy>")]).iter("node"):
+        text = said[start:end + len("</hierarchy>")]
+        if "<!" in text:  # a screen dump has no document type or entity; one that does is not read
+            return []
+        for element in ElementTree.fromstring(text).iter("node"):  # noqa: S314 - no entity can be in it, checked above
             if element.get("package") != PACKAGE:
                 continue
             left, top, right, bottom = map(int, re.findall(r"-?\d+", element.get("bounds", "[0,0][0,0]")))
@@ -213,8 +216,8 @@ def printed(line: str) -> None:
 
 
 class Check:
-    def __init__(self, phone: Phone, apk: Path, out: Path, patience: float = 900, pause: Callable[[float], None] = time.sleep,
-                 clock: Callable[[], float] = time.monotonic, say: Callable[[str], None] | None = None):
+    def __init__(self, phone: Phone, apk: Path, out: Path, patience: float = 900, pause: Callable[[float], None] = time.sleep,  # noqa: PLR0913
+                 clock: Callable[[], float] = time.monotonic, say: Callable[[str], None] | None = None):  # the clock and the voice are injected
         self.phone, self.apk, self.out, self.patience = phone, apk, out, patience
         self.pause, self.clock, self.say = pause, clock, say or printed
         self.pids: set[str] = set()
@@ -423,6 +426,7 @@ def find_sdk(asked: Path | None) -> Path:
     sys.path[:0] = [str(here), str(here.parents[1] / "src")]
     import android_tools as tools
     import build
+
     from poolhouse import provision
 
     names = ("build-tools", "platform-tools")

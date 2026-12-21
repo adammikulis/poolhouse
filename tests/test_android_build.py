@@ -112,7 +112,7 @@ def test_a_folder_inside_the_state_folder_is_refused_however_it_is_named(tmp_pat
             build.build_home(asked, env, tmp_path, [state])
 
 
-def package(tmp_path: Path, name: str, top: str, files: dict[str, bytes], modes: dict[str, int] | None = None) -> "tools.Archive":
+def package(tmp_path: Path, name: str, top: str, files: dict[str, bytes], modes: dict[str, int] | None = None) -> tools.Archive:
     """A zip with `files` under `top`, reachable by a file address, with the SHA-256 a pin would hold."""
     archive = tmp_path / "served" / name
     archive.parent.mkdir(exist_ok=True)
@@ -124,7 +124,7 @@ def package(tmp_path: Path, name: str, top: str, files: dict[str, bytes], modes:
     return tools.Archive(archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest())
 
 
-def pin_packages(monkeypatch, tmp_path: Path) -> dict[str, "tools.Archive"]:
+def pin_packages(monkeypatch, tmp_path: Path) -> dict[str, tools.Archive]:
     served = {"platform": package(tmp_path, "platform.zip", "android-x", {"source.properties": b"Pkg.Revision=2\n", "android.jar": b"jar"}),
               "build-tools": package(tmp_path, "build-tools.zip", "android-16", {"source.properties": b"Pkg.Revision=36\n", "aapt2": b"aapt"},
                                      {"aapt2": 0o755})}

@@ -111,6 +111,18 @@ def test_only_the_apps_own_text_is_read_from_the_screen():
     assert [node.words for node in phone(CannedPhone(screen=("Chats|Pool",))).nodes()] == ["Chats", "Pool"]
 
 
+def test_a_screen_dump_that_declares_an_entity_is_not_read():
+    canned = CannedPhone()
+
+    def hostile(command, **more):
+        if " ".join(command[3:]).startswith("exec-out uiautomator"):
+            dump = b'<?xml version="1.0"?><!DOCTYPE hierarchy [<!ENTITY a "b">]><hierarchy><node text="&a;" package="app.poolhouse.phone" bounds="[0,0][1,1]"/></hierarchy>'
+            return subprocess.CompletedProcess(command, 0, dump, b"")
+        return canned(command, **more)
+
+    assert check.Phone("canned-serial", Path("adb"), run=hostile).nodes() == []
+
+
 def test_a_picture_is_dropped_when_something_appears_while_it_is_taken(tmp_path):
     canned = CannedPhone(CLEAN, NOT_ALONE["a notification over the app"], raw=raw(4, 100))
     assert not phone(canned).screenshot(tmp_path / "picture.png")
