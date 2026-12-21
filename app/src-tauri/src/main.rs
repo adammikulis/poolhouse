@@ -172,7 +172,7 @@ fn main() {
             let started = if daemon::healthy(port, &root) {
                 None
             } else {
-                Some(daemon::start(&handle, port, &root.to_string_lossy())?)
+                daemon::start(&handle, port, &root.to_string_lossy())?
             };
             app.manage(Shell {
                 settings: settings::path(&root),
