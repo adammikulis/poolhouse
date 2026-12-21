@@ -1,0 +1,173 @@
+"""Memory for test admission: what the machine has left, what each kind of work has been measured to use, what the
+running work uses now, and ending the processes a dead lease holder left behind.
+
+A figure is per worker (a test permit, or one compiler job of a build). The history is one file beside the leases, so every
+checkout on the machine learns from every other's runs. A process is ended only when it was seen in the tree of the lease
+holder and still has the start time it had then, never for its name."""
+from __future__ import annotations
+
+import contextlib
+import json
+import math
+import os
+from pathlib import Path
+
+import psutil
+
+from poolhouse import files
+from poolhouse.hub import memory
+
+MIB, GIB = 1024**2, 1024**3
+HISTORY = "memory.json"
+KEPT = 8
+"""The measured peaks kept for one kind of work; the expected use is the largest of them."""
+COORDINATOR, WORK, BUILD = "coordinator", "work", "build"
+COORDINATOR_KEY, COLLECTION_KEY = "coordinator", "collection"
+UNMEASURED = {COORDINATOR: 256 * MIB, WORK: 600 * MIB, BUILD: 2 * GIB}
+"""Per worker, used only until the first measurement of that kind of work."""
+AVAILABLE_ENV = "DEV_TEST_MEMORY_AVAILABLE_MB"
+RESERVE_ENV = "DEV_TEST_MEMORY_RESERVE_MB"
+
+
+def _megabytes(name: str) -> int | None:
+    raw = os.environ.get(name, "")
+    return int(raw) * MIB if raw.isdigit() else None
+
+
+def reserve() -> int:
+    """Bytes left to the rest of the machine: ``DEV_TEST_MEMORY_RESERVE_MB``, default 2 GiB or a thirty-second of what is installed."""
+    named = _megabytes(RESERVE_ENV)
+    return max(2 * GIB, memory.total_memory() // 32) if named is None else named
+
+
+def headroom() -> tuple[int, str] | None:
+    """`poolhouse.hub.memory.headroom`; ``DEV_TEST_MEMORY_AVAILABLE_MB`` stands in for it."""
+    named = _megabytes(AVAILABLE_ENV)
+    return (named, AVAILABLE_ENV) if named is not None else memory.headroom()
+
+
+def shown(value: int) -> str:
+    return f"{value / GIB:.1f} GiB" if value >= GIB else f"{value // MIB} MiB"
+
+
+def kind_of(label: str) -> tuple[str, str]:
+    """The role and history key of a lease label: a run's coordinator, a test file's permit, a collection or a build."""
+    if label.endswith(": coordinator"):
+        return COORDINATOR, COORDINATOR_KEY
+    if label.startswith("pytest ") and label.endswith(("bootstrap", "collection")):
+        return WORK, COLLECTION_KEY
+    if "::" in label:
+        return WORK, label.split("::", 1)[0]
+    if label.endswith(" build"):
+        return BUILD, label
+    return WORK, label
+
+
+def load(directory: Path) -> dict[str, list[int]]:
+    """The measured peaks per key; empty when there is no history or it cannot be read."""
+    try:
+        with files.reading(directory / HISTORY) as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    return {key: [int(v) for v in values if isinstance(v, int) and v > 0]
+            for key, values in found.items() if isinstance(values, list)}
+
+
+def learn(directory: Path, key: str, peak: int) -> None:
+    """Add one measured peak per worker; the caller holds the directory mutex."""
+    if peak <= 0:
+        return
+    history = load(directory)
+    history[key] = [*history.get(key, []), peak][-KEPT:]
+    temporary = directory / f".{HISTORY}.{os.getpid()}.tmp"
+    temporary.write_text(json.dumps(history))
+    files.promote(temporary, directory / HISTORY)
+
+
+def expected(history: dict[str, list[int]], role: str, key: str) -> tuple[int, bool]:
+    """Bytes one worker of this work is expected to use, and whether that was measured for it. A test file with no record
+    takes the nine-in-ten figure of the measured test files, when there are five or more of them."""
+    if history.get(key):
+        return max(history[key]), True
+    if role == WORK:
+        others = sorted(max(v) for k, v in history.items() if k.startswith("tests/") and v)
+        if len(others) >= 5:
+            return others[math.ceil(len(others) * 0.9) - 1], False
+    return UNMEASURED[role], False
+
+
+def pool_cap(directory: Path, ceiling: int) -> int:
+    """The most test workers worth starting now: each idle one holds memory, so no more than the headroom holds, never under one."""
+    found = headroom()
+    if found is None:
+        return ceiling
+    each = expected(load(directory), WORK, "")[0]
+    return max(1, min(ceiling, (found[0] - reserve()) // each))
+
+
+def _bytes_of(process: psutil.Process) -> int:
+    info = process.memory_info()
+    return max(int(info.rss), int(getattr(info, "private", 0)))
+
+
+def parents() -> dict[int, list[int]]:
+    """Each live process's children, from one pass over the process table."""
+    found: dict[int, list[int]] = {}
+    for pid, parent in psutil._ppid_map().items():  # noqa: SLF001 - `children()` builds this same map once per root
+        if pid != parent:
+            found.setdefault(parent, []).append(pid)
+    return found
+
+
+def measure(holder: int, others: set[int], children: dict[int, list[int]]) -> tuple[int, list[list[float]]]:
+    """The bytes the tree of ``holder`` uses, leaving out the trees of the ``others`` leases' holders, and every process of
+    the whole tree below it as ``[pid, start time]``."""
+    used, tree = 0, []
+    seen: set[int] = set()
+    pending = [(holder, False)]
+    while pending:
+        pid, excluded = pending.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        excluded = excluded or (pid != holder and pid in others)
+        try:
+            process = psutil.Process(pid)
+            if pid != os.getpid():
+                tree.append([pid, process.create_time()])
+            if not excluded:
+                used += _bytes_of(process)
+        except (psutil.Error, OSError):
+            continue
+        pending.extend((child, excluded) for child in children.get(pid, ()))
+    return used, tree
+
+
+def descends(holder: int) -> bool:
+    """Whether ``holder`` is this process or one below it: a number from another process namespace is measured as nothing."""
+    if holder == os.getpid():
+        return True
+    try:
+        return any(parent.pid == os.getpid() for parent in psutil.Process(holder).parents())
+    except (psutil.Error, OSError):
+        return False
+
+
+def reap(tree: object, say=lambda text: None) -> list[int]:
+    """End each process of ``tree`` (``[pid, start time]`` rows) that still is the process that was seen; the pids ended."""
+    ended = []
+    for row in tree if isinstance(tree, list) else []:
+        with contextlib.suppress(psutil.Error, OSError, ValueError, TypeError, IndexError):
+            pid, started = int(row[0]), float(row[1])
+            if pid == os.getpid():
+                continue
+            process = psutil.Process(pid)
+            if abs(process.create_time() - started) < 1.0:
+                process.kill()
+                ended.append(pid)
+    if ended:
+        say(f"testslots: ended {len(ended)} process(es) a dead test run left behind: {', '.join(map(str, ended))}")
+    return ended

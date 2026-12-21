@@ -995,6 +995,7 @@ def _real_home(tmp_path_factory):
         mp.setenv("POOLHOUSE_HOME", str(away / ".poolhouse"))
         mp.setenv("POOLHOUSE_CACHE", str(away / ".cache" / "poolhouse"))
         mp.setenv("DEV_TEST_REUSE_DIR", str(away / ".cache" / "test-reuse"))
+        mp.setenv("DEV_TEST_MEMORY_AVAILABLE_MB", "65536")   # the tests that lease permits in their own folders do not wait on this machine's memory
         if os.environ.get(live.LAN_TESTS) != "1":
             mp.setenv("POOLHOUSE_NODE_LAN", "off")  # belt only: `poolhouse.lan` already keeps a node off the network under a moved home or pytest
         yield real

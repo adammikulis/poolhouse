@@ -19,6 +19,8 @@ def test_a_failure_after_the_record_was_published_again_closes_each_lock_descrip
     publish, close, attempt = broker._publish, os.close, broker._attempt
 
     def published(path, record):
+        if not opened:
+            closed.clear()          # a number closed before the first record was published (the request reads the memory history) is another file's
         opened.append(publish(path, record))
         return opened[-1]
 
@@ -57,23 +59,23 @@ def queue(tmp_path, broker, head_age, backfills=0):
 
 def test_two_later_requests_may_take_idle_capacity_ahead_of_a_young_head_and_a_third_may_not(broker, tmp_path):
     head, small = queue(tmp_path, broker, head_age=1)
-    grants = [broker._grant(small, [head, small], (4, 2)) for _ in range(3)]
+    grants = [broker._grant(small, [head, small], broker.Plan([head, small], 2, 4)) for _ in range(3)]
     assert grants == [1, 1, 0] and head.data["backfills"] == 2
     assert json.loads(head.path.read_text())["backfills"] == 2
 
 
 def test_a_head_that_has_waited_thirty_seconds_holds_idle_capacity_back_with_no_request_having_passed_it(broker, tmp_path):
     head, small = queue(tmp_path, broker, head_age=31)
-    assert broker._grant(small, [head, small], (4, 2)) == 0
+    assert broker._grant(small, [head, small], broker.Plan([head, small], 2, 4)) == 0
     assert head.data.get("backfills", 0) == 0
 
 
 def test_the_wait_before_a_head_holds_capacity_back_is_set_by_the_environment(broker, tmp_path, monkeypatch):
     monkeypatch.setenv("DEV_TEST_BACKFILL_WAIT_S", "100")
     head, small = queue(tmp_path, broker, head_age=31)
-    assert broker._grant(small, [head, small], (4, 2)) == 1
+    assert broker._grant(small, [head, small], broker.Plan([head, small], 2, 4)) == 1
     monkeypatch.setenv("DEV_TEST_BACKFILL_WAIT_S", "5")
-    assert broker._grant(small, [head, small], (4, 2)) == 0
+    assert broker._grant(small, [head, small], broker.Plan([head, small], 2, 4)) == 0
 
 
 def test_a_request_whose_holder_is_gone_is_removed_at_grant_time_and_one_whose_holder_is_alive_is_granted(broker, tmp_path):

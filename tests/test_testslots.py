@@ -402,7 +402,7 @@ def _rpc_socket(server, token):
     connection = socket.create_connection(server.server_address, timeout=5)
     stream = connection.makefile("rwb")
     stream.write(json.dumps({"token": token, "operation": "acquire", "label": "rpc proof", "parent": None,
-                                  "phase": "test", "heavy": False}).encode() + b"\n")
+                                  "phase": "test", "heavy": False, "pid": os.getpid()}).encode() + b"\n")
     stream.flush()
     return connection, stream
 

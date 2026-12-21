@@ -71,13 +71,15 @@ def validate_request(value: dict) -> None:
         if not identifier(value.get("parent")):
             raise ValueError("testslots: terminal caller requires admission")
     else:
-        fields = {"operation", "token", "parent", "label", "phase", "heavy"}
+        fields = {"operation", "token", "parent", "label", "phase", "heavy", "pid"}
         if operation not in {"ready", "collected", "acquire", "ping"}:
             raise ValueError("testslots: invalid admission operation")
         if value.get("parent") is not None and not identifier(value.get("parent")):
             raise ValueError("testslots: invalid parent identifier")
         if not isinstance(value.get("label"), str) or len(value["label"]) > 256:
             raise ValueError("testslots: invalid bounded label")
+        if type(value.get("pid")) is not int or value["pid"] <= 0:
+            raise ValueError("testslots: invalid caller process")
         if value.get("phase") not in ("collection", "test") or type(value.get("heavy")) is not bool:
             raise ValueError("testslots: invalid admission settings")
     if set(value) != fields:
@@ -246,7 +248,8 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             lane = testslots.heavy_lane(str(request.get("label"))) if request.get("heavy") else contextlib.nullcontext()
             with lane, testslots.aging(server.age), testslots.lease(1, 1, label=str(request.get("label", "pytest")),
-                                                                    say=lambda message: None, run_class=server.run_class):
+                                                                    say=lambda message: None, run_class=server.run_class,
+                                                                    holder=request["pid"]):
                 identifier = secrets.token_hex(24)
                 with server.guard:
                     granted = server.fixture_resources(request["label"], request["phase"]) if server.fixture_resources is not None else frozenset()
@@ -317,7 +320,8 @@ def request(operation: str, *, label: str = "pytest", phase: str = "test", heavy
         channel.settimeout(testslots.wait_limit())
         with channel.makefile("rwb") as stream:
             _write(stream, {"operation": operation, "token": os.environ["DEV_TEST_PYTEST_TOKEN"],
-                            "parent": os.environ.get("DEV_TEST_REMOTE_LEASE"), "label": label, "phase": phase, "heavy": heavy})
+                            "parent": os.environ.get("DEV_TEST_REMOTE_LEASE"), "label": label, "phase": phase, "heavy": heavy,
+                            "pid": os.getpid()})
             response = _read(stream)
             if response.get("expired"):
                 raise AdmissionWaitExpired(response["error"])

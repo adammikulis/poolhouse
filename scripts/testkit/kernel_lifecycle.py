@@ -39,7 +39,7 @@ def held_shutdown() -> None:
         channels[1].settimeout(10)
         with channels[1].makefile("rwb") as stream:
             testslots_rpc._write(stream, {"operation": "acquire", "token": server.token, "parent": None,
-                                         "label": "kernel lifecycle probe", "phase": "test", "heavy": False})
+                                         "label": "kernel lifecycle probe", "phase": "test", "heavy": False, "pid": os.getpid()})
             result = testslots_rpc._read(stream)
             if set(result) != {"lease"} or result["lease"] not in server.active:
                 raise RuntimeError("test confinement: lifecycle probe did not hold an owned CPU lease")
