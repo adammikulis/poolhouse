@@ -365,6 +365,9 @@ def _move_hit(args: list[str], shell: Shell) -> str:
     return shell.guarded(sources, deep=True) or _copy_hit("mv", args, shell)
 
 
+SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".metal", ".py", ".rs")
+
+
 def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
     """Whether the command reads what is under the folders it is given: a search or an archive of a tree, a recursive copy, or a
     find that runs a command on what it finds (``fed``: whose names go to another command, through `xargs` or a substitution)."""
@@ -374,7 +377,14 @@ def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
         return _recursive(args)
     if verb in ("cp", "scp"):
         return _recursive(args) or any(re.fullmatch(r"-[a-zA-Z]*a[a-zA-Z]*", a) for a in args)
-    return verb == "find" and (fed or bool(FIND_EXEC.intersection(args)))
+    return verb == "find" and (bool(FIND_EXEC.intersection(args)) or (fed and not _only_source(args)))
+
+
+def _only_source(args: list[str]) -> bool:
+    """Whether a find can print nothing but source files: it asks for names that all end in a source suffix, which no key,
+    token or record of the person folder has, and no `-o`, `,` or negation widens what it prints."""
+    named = [args[i + 1] for i, word in enumerate(args[:-1]) if word in ("-name", "-iname")]
+    return bool(named) and all(name.lower().endswith(SOURCE_SUFFIXES) for name in named) and not {"-o", "-or", ",", "!", "-not"}.intersection(args)
 
 
 def _folders(verb: str, args: list[str], shell: Shell) -> list[str]:
