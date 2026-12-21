@@ -197,23 +197,51 @@ def test_the_pins_cover_every_system_the_build_runs_on_and_name_one_sha_256_each
     assert len({a.sha256 for a in every}) == len(every)
 
 
+def plain_python(script: str, tmp_path: Path, **env: str) -> subprocess.CompletedProcess:
+    """`script` on a Python with the standard library and this checkout only (`-I -S`: no site-packages, so no pywin32). Only
+    Windows imports pywin32, through `poolhouse.windows_private`, so that module is refused too, and an import chain that reaches
+    it fails on every platform, not only on a Windows computer without pywin32."""
+    refuse = ("import sys\n"
+              "class NoPywin32:\n"
+              "    def find_spec(self, name, path=None, target=None):\n"
+              "        if name == 'poolhouse.windows_private':\n"
+              "            raise ModuleNotFoundError(\"No module named 'ntsecuritycon'\", name='ntsecuritycon')\n"
+              "sys.meta_path.insert(0, NoPywin32())\n"
+              f"sys.path.insert(0, {str(ROOT / 'src')!r})\n")
+    kept = {name: value for name, value in os.environ.items() if not name.startswith("DEV_TEST_")}
+    kept.pop("POOLHOUSE_INSTALL_AT_NEED", None)
+    return subprocess.run([sys.executable, "-I", "-S", "-c", refuse + script], env={**kept, **env}, cwd=tmp_path,
+                          capture_output=True, text=True, timeout=60, check=False)
+
+
 def test_asking_whether_a_download_is_allowed_needs_no_third_party_package(tmp_path):
     """The build runs on a plain Python (the `android` workflow installs nothing), and asks `poolhouse.provision` before each
-    download, which reads this device's saved download source. Only Windows needs pywin32, which Poolhouse's locks use there."""
+    download, which reads this device's saved download source."""
     (tmp_path / "settings.json").write_text('{"download_sources": "lan"}', encoding="utf-8")
-    plain = ("import sys\n"
-             "class Plain:\n"
-             "    def find_spec(self, name, path=None, target=None):\n"
-             "        top = name.partition('.')[0]\n"
-             "        ours = top in ('poolhouse', 'ntsecuritycon', 'pywintypes', 'winerror', 'pythoncom') or top.startswith(('win32', '_win32', 'pywin32'))\n"
-             "        if not ours and top not in sys.stdlib_module_names:\n"
-             "            raise ModuleNotFoundError(f'not on a plain Python: {name}', name=name)\n"
-             "sys.meta_path.insert(0, Plain())\n"
-             f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
-             "from poolhouse import provision\n"
-             "print(repr(provision.download_refusal()))\n")
-    env = {**os.environ, "POOLHOUSE_DAEMON_ROOT": str(tmp_path)}
-    env.pop("POOLHOUSE_INSTALL_AT_NEED", None)
-    said = subprocess.run([sys.executable, "-c", plain], env=env, capture_output=True, text=True, timeout=60, check=False)
+    said = plain_python("from poolhouse import provision\nprint(repr(provision.download_refusal()))\n", tmp_path,
+                        POOLHOUSE_DAEMON_ROOT=str(tmp_path))
     assert said.returncode == 0, said.stderr
     assert "LAN only" in said.stdout
+
+
+def test_the_build_reaches_gradle_on_a_plain_python_without_pywin32(tmp_path):
+    """The run of `main`: the download check, the folder check and the CPU lease, with the SDK, JDK and Gradle already there."""
+    script = ("import subprocess\n"
+              "from pathlib import Path\n"
+              f"sys.path.insert(0, {str(ROOT / 'app' / 'android')!r})\n"
+              "import build\n"
+              "build.tools.find_sdk = lambda *a, **k: Path('sdk')\n"
+              "build.find_java = lambda env: Path('jdk')\n"
+              "build.find_gradle = lambda env, store, refused: Path('stub-gradle')\n"
+              "real = subprocess.run\n"
+              "def run(command, *a, **k):\n"
+              "    if command[0] == 'stub-gradle':\n"
+              "        print('gradle', command[-1])\n"
+              "        return subprocess.CompletedProcess(command, 0)\n"
+              "    return real(command, *a, **k)\n"
+              "subprocess.run = run\n"
+              "raise SystemExit(build.main(['test', '--home', 'build-home']))\n")
+    said = plain_python(script, tmp_path, HOME=str(tmp_path), USERPROFILE=str(tmp_path), POOLHOUSE_HOME=str(tmp_path / "state"),
+                        DEV_TEST_SLOTS_DIR=str(tmp_path / "slots"))
+    assert said.returncode == 0, said.stderr
+    assert f"gradle {build.TASKS['test'][-1]}" in said.stdout
