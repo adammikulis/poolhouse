@@ -28,7 +28,7 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   the model wrote, so in the auto permission mode it can deny a call a hook changed and ask for the changed text to be sent
   instead ("PreToolUse `updatedInput` in auto mode" in its hook reference).
 - A subagent's Bash and Monitor commands run as the subagent. The Bash hook records who issued each call, and one line that the
-  `SessionStart` hook appends to `CLAUDE_ENV_FILE` runs `scripts/hooks/shell_identity.py` in the shell before the command: it sets
+  `SessionStart` hook writes into `CLAUDE_ENV_FILE` runs `scripts/hooks/shell_identity.py` in the shell before the command: it sets
   the subagent's board name and native id there and removes the names by which the harness names the session that started it
   (`CLAUDE_CODE_SESSION_ID`, `POOLHOUSE_SESSION_ID`, `POOLHOUSE_SESSION_HARNESS`, `CODEX_THREAD_ID`), so a program that drops the
   subagent's own marker has no identity instead of the lead's. A shell whose caller cannot be told (two callers issued the same
@@ -37,6 +37,14 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   afresh. A record holds a digest of the command, not its text. A call refused after the hook ran leaves a record no shell
   takes: where such a record would leave a caller in doubt, the result Claude Code wrote in the caller's transcript shows the
   call is over (an error at once, any other result after a minute) and the record is dropped. Shells take records one at a time.
+- Each session start replaces that line and the session's exports, in every environment file of the session that holds them,
+  so each holds one block. The line picks its interpreter
+  when the shell runs from whole paths settled when it was written (the writer, the interpreter it was made from, else
+  `/usr/bin/python3`; never the PATH), so an upgrade that removes the writer leaves every shell named. Only a run that
+  succeeded and printed answers, and the program prints before it can take a record; where none answers, the shell names
+  nobody and says so. A file an earlier version left
+  with several blocks is rewritten by the session's next start; Claude Code reads it then, or, after a compaction, once a
+  command of the session ends in another directory.
 - A command of a subagent that sets one of those names to a value, another session's name or a token is refused (an empty value,
   and the name inside an argument such as a `grep` pattern, are not an assignment).
 - **A session whose shells hold no such line** (it began before the line was added, or the harness offered no environment file)
