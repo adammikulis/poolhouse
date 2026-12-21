@@ -51,7 +51,7 @@ SEED_ENV = "DEV_TEST_CARGO_SEED"
 FIXTURES = ("tests/fixtures/phone-approval-vectors.json", "contracts/node/vectors.json",
             "contracts/node/native_boundaries/transcript-vectors.json", "src/poolhouse/data/credential-home-dirs.json")
 """Files of the repository, outside the Rust workspace, that the node or a Rust test includes at compile time."""
-MEMBERS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "phone-governance-jni", "src-tauri", "poolhouse-authority", "poolhouse-manifest",
+MEMBERS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "src-tauri", "poolhouse-authority", "poolhouse-manifest",
            "native-host/NativeIdentity.c", "native-host/NativeIdentity.h", "native-host/NativeStaticImage.c", "native-host/NativeStaticImage.h", "native-host/NativeCaller.c", "native-host/NativeCaller.h",
            "native-host/MachCode.c", "native-host/MachCode.h", "native-host/MachSender.c", "native-host/MachSender.h", "native-host/NativeRequest.h",
            "native-host/AuthorityChannel.c", "native-host/AuthorityChannel.h",
@@ -265,7 +265,8 @@ def node_folder(cache: Path | None = None) -> Path:
     return (cache or cargo_root()) / FOLDER
 
 
-SCRIPT_WRAPPER = '#!/bin/sh\nexec "$@"\n'
+SCRIPT_WRAPPER = '#!/bin/bash\nexec "$@"\n'
+"""Bash, not ``/bin/sh``: ``dash`` (the ``sh`` of Ubuntu) drops the hyphenated ``CARGO_BIN_EXE_poolhouse-node`` that cargo sets for a test."""
 PROGRAM_WRAPPER = """fn main() {
     let mut arguments = std::env::args_os().skip(1);
     let compiler = arguments.next().expect("cargo names the compiler first");

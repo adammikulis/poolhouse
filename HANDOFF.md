@@ -31,7 +31,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | Release step, after the flows | Next | Where |
 |---|---|---|
 | Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: land #318, run them on the development branch and fix what is red | `.github/workflows` |
-| Upgrade over v0.2.1 | Write the check and run it on Mac and Windows | `packaging/install.sh`, `packaging/install.ps1` |
+| Windows app window | `release-dry-run.yml` job `upgrade-app` (windows) fails: the window starts `poolhouse-headless.exe --root C:\Users\...\.poolhouse\traind`, WSL's daemon refuses a launch secret on a Windows mount, and the window reads its identity secret from the Windows side. Fresh installs fail too. Then drop `continue-on-error` there | `app/src-tauri/src/main.rs`, `src/poolhouse/fleet/launch_secret.py`, `src/poolhouse/fleet/wsl.py` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | `scripts/github-protection --check` reports 12 findings. `scripts/github-protection-apply --apply` needs the owner's approval: the release environment first, the rest once the agent identity and signing key exist | `docs/github-protection.md` |
 | Promote to `main` | Owner approval | `docs/release.md` |
@@ -72,8 +72,8 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Live proof of member compute between two real devices of the owner's pool | Bind, run a job, chat, and read files across the owner's Mac and PC | `docs/pools-and-serving.md` |
 | Windows runs natively, without WSL (the branch also holds the macOS telemetry fix, #112) | Pull request, green Windows installer check, install over an older release, then confinement of the model server and agents | branch `worktree-agent-adc2b4ba43534d41d` |
 | Phone linking to a computer, including native Windows | Attack pass of the Windows permission changes; take its Windows fixes into the native branch | #111 |
-| Android app | Join or found a pool from the app, guest and device-uses screens, then a test on a phone | #114, branch `feat/android-node-mode` |
-| Approvals in the app for the actions a person chooses (the rule is in `AGENTS.md`) | Build it in the new app: choices all start off, a request shows exactly what will happen, no answer means no action. Keep the node's approval protocol; #114 removes the old approval app and its native library | `docs/phone-approval.md`, `app/poolhouse-node/src/gov/`, #114 |
+| Android app (landed in `app/android`: opens unlinked, directs a linked computer, chats with a model on the phone) | Join or found a pool from the app, guest and device-uses screens; run it against a real computer once #111 lands, and on a physical phone (none has run it) | `app/android/README.md`, #111, branch `feat/android-node-mode` |
+| Approvals in the app for the actions a person chooses (the rule is in `AGENTS.md`) | Build it in the new app: choices all start off, a request shows exactly what will happen, no answer means no action. Keep the node's approval protocol; the old Java approval app and its native library are gone from `app/android` | `docs/phone-approval.md`, `app/poolhouse-node/src/gov/`, `app/android/` |
 | Phone node runs no code from other devices | Wire the node module into the app | branch `backup/phone-node` |
 | VM prototype for the phone, not wired in | Review and land as a prototype | #119 |
 

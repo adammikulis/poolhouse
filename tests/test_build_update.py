@@ -26,14 +26,15 @@ def pool(mine=5, *, theirs=9, wire_fix="", **leases):
 class Calls:
     """Stub steps over a selection that the stubbed ensure moves, like the real one does."""
 
-    def __init__(self, *, ensure_code=0, switches=True, clock=1000.0):
+    def __init__(self, *, ensure_code=0, switches=True, clock=1000.0, origin=OLD, fetch_code=0):
         self.selected, self.log, self.clock = OLD, [], clock
+        self.origin, self.fetch_code = origin, fetch_code
         self.ensure_code, self.switches = ensure_code, switches
 
     def steps(self):
         def fetch(checkout):
             self.log.append("fetch")
-            return 0, "Fast-forward"
+            return self.fetch_code, "Fast-forward" if not self.fetch_code else "could not fetch 0.3dev: offline"
 
         def ensure(checkout):
             self.log.append("ensure")
@@ -46,7 +47,7 @@ class Calls:
             self.selected = commit
             return 0, ""
 
-        return Steps(fetch=fetch, ensure=ensure, rollback=rollback, release=lambda: self.log.append("release") or {"ok": True, "version": "1.2"},
+        return Steps(fetch=fetch, head=lambda checkout: self.origin, published=lambda checkout: self.origin, contains=lambda *a: True, ensure=ensure, rollback=rollback, release=lambda: self.log.append("release") or {"ok": True, "version": "1.2"},
                      selected=lambda: self.selected, now=lambda: self.clock)
 
 
@@ -140,7 +141,7 @@ def test_a_device_that_is_current_or_has_no_node_does_nothing():
     calls = Calls()
     assert build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps()).action == "current"
     assert build_update.update_once(pool=pool(9, theirs=3), steps=calls.steps()).action == "current"
-    assert calls.log == []
+    assert calls.log == ["fetch", "fetch"]  # nothing is built: origin holds no newer commit than the selected runtime
     gone = build_update.update_once(Path("/no/such/state"), steps=calls.steps())
     assert gone.action == "no-node"
     assert gone.detail.startswith("no node answers (") and not gone.detail.startswith("no node answers ()"), f"the reason is not said: {gone.detail}"
@@ -322,3 +323,88 @@ def test_a_hostile_build_id_is_never_passed_to_the_node_or_to_git(tmp_path, monk
     assert build_update.node_args() == ["--build-id", "c" * 40, "--build-seq", "7"]
     monkeypatch.setenv(build_update.PIN_ENV, "yes")
     assert build_update.node_args()[-1] == "--pinned"
+
+
+def test_a_device_follows_origin_with_no_member_ahead_of_it(monkeypatch):
+    monkeypatch.setattr(build_update, "count", lambda commit, checkout: 9 if commit == NEW else 5)
+    calls = Calls(origin=NEW)
+    result = build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps())
+    assert result.action == "updated" and calls.log == ["fetch", "fetch", "ensure"] and calls.selected == NEW
+
+
+def test_a_failed_look_at_origin_is_a_failed_update_that_waits_before_it_is_tried_again():
+    calls = Calls(fetch_code=1)
+    assert build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps()).action == "failed"
+    assert build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps()).action == "waiting" and calls.log == ["fetch"]
+    assert runtime_store.read_state()["update"]["fails"] == 1
+
+
+def _git(path, *words):
+    return subprocess.run(["git", "-C", str(path), *words], capture_output=True, text=True, check=True).stdout.strip()
+
+
+@pytest.fixture
+def clone(tmp_path, monkeypatch):
+    """A checkout on a branch origin has since deleted, beside origin's development branch that moved on."""
+    monkeypatch.delenv("POOLHOUSE_DEV_BRANCH", raising=False)
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "--bare", "-b", "0.3dev", str(origin)], check=True, capture_output=True)
+    checkout = tmp_path / "work"
+    subprocess.run(["git", "clone", str(origin), str(checkout)], check=True, capture_output=True)
+    for key, value in (("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")):
+        _git(checkout, "config", key, value)
+    (checkout / "a").write_text("1")
+    _git(checkout, "add", "a")
+    _git(checkout, "commit", "-m", "one")
+    _git(checkout, "push", "origin", "0.3dev")
+    _git(checkout, "switch", "-c", "fix/gone")
+    (checkout / "a").write_text("2")
+    _git(checkout, "commit", "-am", "two")
+    _git(checkout, "push", "-u", "origin", "fix/gone")
+    _git(checkout, "push", "origin", "fix/gone:0.3dev")  # merged into development
+    _git(checkout, "push", "origin", "--delete", "fix/gone")
+    return checkout
+
+
+def test_a_checkout_on_a_merged_and_deleted_branch_returns_to_development_and_follows_it(clone):
+    code, text = build_update.fast_forward(clone)
+    assert code == 0, text
+    assert _git(clone, "branch", "--show-current") == "0.3dev" and (clone / "a").read_text() == "2"
+
+
+def test_a_checkout_with_unmerged_work_on_a_deleted_branch_stays_put_and_says_why(clone):
+    (clone / "a").write_text("3")
+    code, text = build_update.fast_forward(clone)
+    assert code != 0 and "holds changes" in text and _git(clone, "branch", "--show-current") == "fix/gone"
+    _git(clone, "commit", "-am", "three")
+    code, text = build_update.fast_forward(clone)
+    assert code != 0 and "lacks" in text and _git(clone, "branch", "--show-current") == "fix/gone"
+
+
+def test_a_new_branch_that_was_never_pushed_stays_checked_out(clone):
+    _git(clone, "switch", "-c", "feature/new-work", "origin/0.3dev", "--no-track")
+    code, text = build_update.fast_forward(clone)
+    assert code != 0 and _git(clone, "branch", "--show-current") == "feature/new-work", text
+
+
+def test_returning_to_development_never_overwrites_an_ignored_file(clone, tmp_path):
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", str(tmp_path / "origin.git"), str(other)], check=True, capture_output=True)
+    for key, value in (("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")):
+        _git(other, "config", key, value)
+    (other / "local").write_text("tracked")
+    _git(other, "add", "local")
+    _git(other, "commit", "-m", "tracks it")
+    _git(other, "push", "origin", "0.3dev")
+    (clone / ".git" / "info" / "exclude").write_text("local\n")
+    (clone / "local").write_text("mine")
+    code, _ = build_update.fast_forward(clone)
+    assert code != 0 and (clone / "local").read_text() == "mine"
+
+
+def test_a_feature_branch_is_not_built_with_no_member_ahead_of_it(monkeypatch):
+    monkeypatch.setattr(build_update, "count", lambda commit, checkout: 9 if commit == NEW else 5)
+    monkeypatch.setattr(build_update.devbranch, "development_branch", lambda checkout=None: "feat/unreviewed")
+    calls = Calls(origin=NEW)
+    build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps())
+    assert "ensure" not in calls.log

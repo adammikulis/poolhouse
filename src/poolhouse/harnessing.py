@@ -38,7 +38,7 @@ from poolhouse import (
     safetext,
     serverkeys,
 )
-from poolhouse.activity.source_snapshot import protected_roots, validate_storage
+from poolhouse.activity.source_snapshot import protected_roots, validate_project
 from poolhouse.board.client import NodeError
 from poolhouse.briefing import REQUIRED_BRIEFING
 from poolhouse.client import is_healthy, refuses_key
@@ -523,7 +523,7 @@ def check_project(project: str, *, sandbox: bool = True) -> Path:
         return root
     if key := places.project_refusal(str(root)):
         raise isolation.IsolationRefused(sentence(key))
-    root = validate_storage(root, protected_roots(dict(os.environ)))
+    root = validate_project(root, protected_roots(dict(os.environ)))
     runtime.module_argv("poolhouse.harnesshook", root)
     return root
 

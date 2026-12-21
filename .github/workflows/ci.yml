@@ -77,7 +77,11 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y bubblewrap rustc cargo
+          # the last four are what the desktop app's own crate builds against (the same as release-build.yml installs), for its folder-picker tests
+          sudo apt-get install -y bubblewrap rustc cargo libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          # the runner's Python is writable by every account, which the managed dependency check refuses; a person's is not (as
+          # scripts/ci_macos_python.sh says for macOS)
+          sudo chmod -R go-w /opt/hostedtoolcache/Python
           # Ubuntu restricts unprivileged user namespaces by AppArmor profile, which refuses bubblewrap its box; the
           # runner is given what Poolhouse's installation adds on a person's computer, so the sandbox tests run
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -211,7 +215,7 @@ jobs:
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ~/.cache/test-cargo
-          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/phone-governance-jni/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
+          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
           restore-keys: |
             test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
 
@@ -295,6 +299,8 @@ jobs:
 
       - name: what an agent's computer already holds
         run: |
+          # the runner's JDK is under its home folder, where no fenced run reads; a person's is where macOS looks for one
+          sudo cp -R "${JAVA_HOME_17_arm64%/Contents/Home}" /Library/Java/JavaVirtualMachines/ci-jdk-17.jdk
           python packaging/build.py
           python scripts/testnode.py build
           cargo fetch --locked --manifest-path app/Cargo.toml
@@ -670,7 +676,7 @@ jobs:
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ~/.cache/test-cargo
-          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/phone-governance-jni/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
+          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
           restore-keys: |
             test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
       - name: build the node the tests start

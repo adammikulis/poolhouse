@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from poolhouse import caller, home
+from poolhouse import home, lazy
 from poolhouse.log import say
 
 DAEMON_ENV = "POOLHOUSE_DAEMON_ROOT"
@@ -37,5 +37,5 @@ def configure(root: Path) -> None:
 
 def announce_token(token: str) -> None:
     """Display the daemon token unless an agent runs this: its output is read by the agent's model."""
-    if not caller.marked():
+    if not lazy.load("poolhouse.caller", "marked")():
         say(f"  token {token}")

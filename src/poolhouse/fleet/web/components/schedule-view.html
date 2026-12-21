@@ -4,8 +4,10 @@ schedule-view .schedule-heading { margin-bottom:18px; }
 schedule-view .schedule-heading h1 { margin:0 0 8px; } schedule-view .schedule-heading p { margin:0; }
 schedule-view .schedule-list { display:grid; gap:12px; min-width:0; }
 schedule-view .schedule-job { min-width:0; }
-schedule-view .schedule-checks { margin:0 0 18px; } schedule-view .schedule-checks h2 { margin:0 0 8px; font-size:1.143rem; }
-schedule-view .schedule-checks ul { margin:0; padding-left:20px; } schedule-view .schedule-checks li { overflow-wrap:anywhere; }
+schedule-view .schedule-checks, schedule-view .schedule-reaped { margin:0 0 18px; }
+schedule-view .schedule-checks h2, schedule-view .schedule-reaped h2 { margin:0 0 8px; font-size:1.143rem; }
+schedule-view .schedule-checks ul, schedule-view .schedule-reaped ul { margin:0; padding-left:20px; }
+schedule-view .schedule-checks li, schedule-view .schedule-reaped li { overflow-wrap:anywhere; }
 schedule-view .schedule-checks li[data-state=fail] { color:var(--bad); }
 schedule-view .schedule-top { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 schedule-view .schedule-top h2 { margin:0; font-size:1.143rem; overflow-wrap:anywhere; }
@@ -25,6 +27,7 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
   <header class="schedule-heading page-heading"><div><h1>Jobs with a schedule</h1><p class="intro">Poolhouse's own commands set to run later on this computer, once it is free: when each starts, why it waits and what came of it.</p></div></header>
   <p class="status" id="schedule-status" role="status">Loading jobs with a schedule…</p>
   <section class="schedule-checks workspace-card" aria-label="Daily checks"><h2>Daily checks of the core flows</h2><ul id="schedule-checks"></ul></section>
+  <section class="schedule-reaped workspace-card" aria-label="Stopped leftover processes" hidden><h2>Leftover processes this computer stopped</h2><ul id="schedule-reaped"></ul></section>
   <div class="schedule-list" id="schedule-list" aria-label="Jobs with a schedule"></div>
 </section>
 </template>
@@ -35,7 +38,7 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
  class ScheduleView extends HTMLElement {
   connectedCallback(){
    if(this.wired)return;this.wired=true;
-   this.host=this.querySelector('section');this.note=this.querySelector('#schedule-status');this.list=this.querySelector('#schedule-list');this.checks=this.querySelector('#schedule-checks');this.cards=new Map();
+   this.host=this.querySelector('section');this.note=this.querySelector('#schedule-status');this.list=this.querySelector('#schedule-list');this.checks=this.querySelector('#schedule-checks');this.reaped=this.querySelector('#schedule-reaped');this.cards=new Map();
    W.route(this.host,'schedule',()=>this.load());
    this.timer=setInterval(()=>{if(!this.host.hidden&&!document.hidden)this.load();},5000);
   }
@@ -44,7 +47,7 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
    if(this.loading)return;this.loading=true;
    try{
     const said=await W.api('/ui/schedule'),found=said.jobs||[];
-    this.paint(found);this.paintChecks(said.checks||[]);
+    this.paint(found);this.paintChecks(said.checks||[]);this.paintReaped(said.reaped||[]);
     for(const [id,card] of this.cards)if(card.about.open)await this.output(id,card);
     if(this.refused)W.status(this.note,this.refused);else this.note.textContent=found.length?'':'No job is scheduled. Add one with: poolhouse schedule add FILE --at TIME';
    }catch(error){W.status(this.note,error);}
@@ -68,6 +71,10 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
   }
   paintChecks(rows){
    this.checks.replaceChildren(...rows.map(row=>E('li',{'data-state':row.state},`${row.flow}: ${row.state}${row.why?' · '+row.why:''}${row.at?' · '+row.at:''}`)));
+  }
+  paintReaped(rows){
+   this.reaped.replaceChildren(...rows.map(row=>E('li',{},`${row.at} · ${row.program} (pid ${row.pid}): ${row.why}`)));
+   this.reaped.parentElement.hidden=!rows.length;
   }
   card(id){
    const name=E('h2'),state=E('span',{class:'schedule-state'}),when=E('p',{class:'schedule-when'}),why=E('p',{class:'schedule-why'}),steps=E('ol'),text=E('pre');

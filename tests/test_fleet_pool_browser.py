@@ -1,5 +1,8 @@
 """Pool overview and benchmark controls driven in Chromium, on a daemon simulated in the browser (tests/web_assets.py)."""
 
+import runpy
+from pathlib import Path
+
 import pytest
 from web_assets import SimulatedDaemon, canned, fleet_answer, pool_answer
 
@@ -85,3 +88,42 @@ def test_pool_fingerprint_can_be_copied_without_using_device_name(pool_page):
     expect(page.locator('.device-fingerprint [role=status]')).to_have_text('Select the fingerprint to copy it.')
     expect(page.locator('.device-fingerprint code')).to_have_text('a' * 64)
     assert not errors
+
+
+def test_the_pool_page_of_a_build_with_no_benchmark_panel_draws_with_no_error(pool_page, monkeypatch):
+    from playwright.sync_api import expect
+
+    from poolhouse.fleet import page as fleet_page
+
+    monkeypatch.setattr(fleet_page, "_absent", lambda part: part == "fleet-benchmark")
+    page, errors = pool_page({"/ui/fleet": fleet_answer({"name": "cedar", "slots": 3, "device": {}, "models": []})})
+    expect(page.locator("#pool-stat")).to_contain_text("0/3")
+    expect(page.locator("fleet-benchmark")).to_have_count(0)
+    assert not errors
+
+
+def test_the_release_walk_settles_beside_a_long_poll_and_not_beside_a_question_with_no_answer(pool_page):
+    smoke = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/smoke.py"))
+    page, _ = pool_page({"/ui/fleet": fleet_answer({"name": "cedar", "device": {}, "models": []})})
+    page.route("**/unanswered**", lambda route: None)
+    asked = smoke["watch"](page)
+    page.evaluate("fetch('/unanswered/wait?after=1&timeout=20'); null")
+    smoke["settle"](page, asked)
+    page.evaluate("fetch('/unanswered/ui/models'); null")
+    with pytest.raises(AssertionError, match=r"never settled.*unanswered/ui/models"):
+        smoke["settle"](page, asked, polls=10)
+
+
+def test_the_release_walk_counts_a_refusal_and_not_a_state_the_page_draws(pool_page):
+    smoke = runpy.run_path(str(Path(__file__).resolve().parents[1] / "packaging/smoke.py"))
+    page, _ = pool_page({"/ui/fleet": fleet_answer({"name": "cedar", "device": {}, "models": []}),
+                         "/ui/unjoined": lambda request: canned(request, {"error": "join", "person_setup_required": True}, 403),
+                         "/ui/forbidden": lambda request: canned(request, {"error": "no"}, 403),
+                         "/ui/absent": lambda request: canned(request, {"error": "not in this build"}, 501),
+                         "/ui/broken": lambda request: canned(request, {"error": "no"}, 400)})
+    counted = []
+    for path in ("/ui/unjoined", "/ui/forbidden", "/ui/absent", "/ui/broken"):
+        with page.expect_response("**" + path) as answered:
+            page.evaluate("path => { fetch(path); }", path)
+        counted.append(smoke["refused"](answered.value))
+    assert counted == [False, True, False, True]

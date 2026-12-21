@@ -1084,7 +1084,7 @@ tests = ["tests/test_redteam_devbranch.py"]
 note = "the argv is fixed and the checkout path is one argument; the environment value is returned as text, never run, and a protected branch name is refused"
 
 [[group]]
-match = ["spawn:build_update.py:count", "spawn:build_update.py:fast_forward", "spawn:build_update.py:rebuild", "spawn:build_update.py:reselect"]
+match = ["spawn:build_update.py:_fetch", "spawn:build_update.py:count", "spawn:build_update.py:fast_forward", "spawn:build_update.py:rebuild", "spawn:build_update.py:reselect"]
 status = "covered"
 tests = ["tests/test_build_update.py::test_a_hostile_origin_address_or_branch_name_never_reaches_git",
          "tests/test_build_update.py::test_a_hostile_build_id_is_never_passed_to_the_node_or_to_git"]
@@ -1372,6 +1372,12 @@ tests = [
   "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
   "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"]
 note = "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
+
+[[group]]
+match = ["spawn:fleet/remove_ml_stack.py:_run"]
+status = "covered"
+tests = ["tests/test_remove_ml_stack.py::test_a_command_reaches_its_program_as_one_argument_each_and_a_missing_program_is_a_failure"]
+note = "the removal's commands are argument lists with no shell, built from fixed words and paths of the earlier install; hostile characters in an argument reach the program as one literal element, and a program that cannot start is a failure"
 
 [[group]]
 match = ["spawn:fleet/autostart.py:_windows_owner"]

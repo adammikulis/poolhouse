@@ -52,12 +52,25 @@ def _wait(mine: list[dict[str, Any]]) -> float:
     return float(mine[-1].get("ended") or 0.0) + min(BACKOFF_MAX_S, BACKOFF_S * 2 ** (failed - 1))
 
 
+def _a_persons(job: dict[str, Any]) -> bool:
+    """Whether ``job`` was cancelled by someone other than Poolhouse: the setting going off, or a newer daily job replacing it."""
+    by = str((job.get("cancel") or {}).get("by") or "")
+    return job["state"] == "cancelled" and by != daily_checks.OFF and not by.startswith(daily_checks.WHO)
+
+
+def _only(kept: str, mine: list[dict[str, Any]]) -> None:
+    """Cancel every job of ``mine`` that waits except ``kept``: each runtime ships the job files in a folder of its own, so an update leaves
+    the job an earlier one installed."""
+    for one in mine:
+        if one["state"] == "waiting" and one["id"] != kept:
+            record.cancel(one["id"], f"{daily_checks.WHO}, replaced by {kept or 'the one a person cancelled'}")
+
+
 def install(*, begin: Callable[[str], None] | None = None, folder: Path | None = None, now: Callable[[], float] = time.time,
             ) -> list[dict[str, Any]]:
-    """Make the daily jobs what the feature `daily-checks` says, as the device itself (nobody is asked, no session is needed, nothing
-    from a sandbox). On: each shipped job that has none that waits (or whose checks the shipped file has changed) is scheduled to
-    repeat every day from now, except one a person cancelled and one that no process could take a moment ago. Off: each is cancelled and
-    its record removed once it has ended. Returns the jobs made."""
+    """Make the daily jobs what the feature `daily-checks` says, as the device itself, never from a sandbox. On: each shipped job has one
+    that repeats daily, whichever runtime installed it, except one a person cancelled and one no process could take a moment ago. Off:
+    each is cancelled and its record removed once it has ended. Returns the jobs made."""
     where = (folder or checks.DAILY).resolve()
     wanted = _shipped(where)
     if why := who.refused_here():
@@ -67,7 +80,7 @@ def install(*, begin: Callable[[str], None] | None = None, folder: Path | None =
     jobs = record.jobs()
     made = []
     for file, name, names in wanted:
-        mine = [one for one in jobs if one.get("name") == name and one.get("every") and (one.get("by") or {}).get("cwd") == str(where)
+        mine = [one for one in jobs if one.get("name") == name and one.get("every")
                 and (one.get("by") or {}).get("who") == checks.BY["who"]]   # a job somebody else made under its name is not it
         if not on:
             for one in mine:
@@ -78,9 +91,11 @@ def install(*, begin: Callable[[str], None] | None = None, folder: Path | None =
             continue
         newest = mine[-1] if mine else None
         if newest and newest["state"] not in record.ENDED and [step.get("check") for step in newest["steps"]] == names:
+            _only(newest["id"], mine)
             continue
-        if newest and newest["state"] == "cancelled" and (newest.get("cancel") or {}).get("by") != daily_checks.OFF:
-            continue   # a person cancelled it: it stays cancelled while the setting is on
+        if newest and _a_persons(newest):   # it stays cancelled while the setting is on
+            _only("", mine)
+            continue
         if now() < _wait(mine):
             continue
         at = now()
@@ -89,6 +104,8 @@ def install(*, begin: Callable[[str], None] | None = None, folder: Path | None =
                                     cwd=where, begin=begin or spawn.begin))
         except ValueError as why:
             say(f"the daily checks {name} could not be scheduled: {why}")
+        else:
+            _only(made[-1]["id"], mine)
     return made
 
 
