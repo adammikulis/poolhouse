@@ -10,7 +10,6 @@ import time
 
 import pytest
 from browser_expect import expect
-from test_fleet_ui import Serving
 
 from poolhouse import caller, schedule_record as record
 
@@ -34,11 +33,10 @@ def waiting() -> str:
 
 
 @pytest.fixture
-def serving(tmp_path):
-    server = Serving(tmp_path)
+def serving(tmp_path, serving_factory):
+    server = serving_factory()
     server.ui.settings.setup_done = True
-    yield server
-    server.close()
+    return server
 
 
 def test_the_routes_list_show_and_cancel_and_nothing_makes_or_changes_a_job(serving):

@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from poolhouse.client import Client, Reply, Request
+from poolhouse.client import Client, Reply, Request, Transport
 from poolhouse.extraction import Checking
 from poolhouse.serve import ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.preflight import Report
@@ -34,6 +34,7 @@ from poolhouse.testing import (
     fake_serve,
     mirrors,
 )
+from poolhouse.testing.fakes import FakeDetector, FakePopen
 from tests.model_pins import pinned
 
 pytest_plugins = ["serve_node"]
@@ -49,9 +50,10 @@ def test_every_fake_mirrors_the_real_signature(label, fake, real):
 
 #: Fakes with nothing to diff. `FakeReport` is a `Report`, checked by ``isinstance``;
 #: `Served` is a value object; the rest stand in for a program rather than a callable, and
-#: are checked by driving the real clients at them below.
+#: are checked by driving the real clients at them below. `FakePopen` and `FakeDetector` stand in for
+#: a standard-library class and a third party's detector, and are driven by the tests that follow.
 NO_SIGNATURE = {"FakeReport", "Served", "Yielding", "FakeLlamaServer", "fake_binary",
-                "fake_llama_binary", "fake_llama_server"}
+                "fake_llama_binary", "fake_llama_server", "FakePopen", "FakeDetector"}
 
 
 def test_every_fake_in_the_module_is_in_the_table():
@@ -234,6 +236,52 @@ def test_the_scripted_model_takes_what_the_tool_loop_passes():
     """The loop passes ``think=``; a fake whose ``chat`` lacked ``**extra`` would refuse it."""
     m = ScriptedModel()
     assert m.chat([], think=False, tools=_offer("look_up")).content == ScriptedModel.ANSWER
+
+
+def test_the_scripted_model_keeps_the_tools_the_system_prompt_and_the_extras_of_every_turn():
+    m = ScriptedModel()
+    m.chat([{"role": "system", "content": "be brief"}, {"role": "user", "content": "who?"}],
+           tools=_offer("look_up"), tool_choice="required", timeout=3.0, think=False)
+    m.chat([{"role": "user", "content": "and?"}])
+    assert [[t["function"]["name"] for t in turn] for turn in m.tools] == [["look_up"], []]
+    assert m.systems == ["be brief", ""]
+    assert m.extras == [{"tool_choice": "required", "timeout": 3.0, "think": False},
+                        {"tool_choice": "auto", "timeout": None}]
+
+
+def test_a_scripted_model_of_each_conversation_makes_its_call_again_until_the_tools_have_answered():
+    m = ScriptedModel([("look_up", {"texts": ["compilers"]})], answer="done", each_conversation=True)
+    ask = [{"role": "user", "content": "who?"}]
+    assert m.chat(ask, tools=_offer("look_up")).tool_calls[0]["function"]["name"] == "look_up"
+    assert m.chat(ask, tools=_offer("look_up")).tool_calls, "a second conversation is a fresh script"
+    assert m.chat([*ask, {"role": "tool", "content": "person:ada"}], tools=_offer("look_up")).content == "done"
+    assert m.chat(ask, tools=_offer("show")).content == "done", "the call waits for its tool"
+    assert len(m.script) == 1, "nothing is spent"
+
+
+def test_a_scripted_model_takes_what_the_real_client_takes_and_refuses_the_rest_by_name():
+    m = ScriptedModel().takes_what_client_takes("http://127.0.0.1:1", request=Request(n_predict=4, temperature=0.0),
+                                                transport=Transport(timeout=1.0))
+    assert (m.base_url, m.transport.timeout) == ("http://127.0.0.1:1", 1.0)
+    assert m.sampling == m.request.sampling()
+    with pytest.raises(TypeError, match="nonsense"):
+        ScriptedModel().takes_what_client_takes("http://127.0.0.1:1", nonsense=True)
+
+
+def test_a_fake_popen_runs_until_it_is_signalled_and_keeps_what_it_was_sent():
+    child = FakePopen()
+    assert child.poll() is None
+    child.send_signal(15)
+    assert (child.poll(), child.wait(), child.signals) == (0, 0, [15])
+    other = FakePopen()
+    other.terminate()
+    assert other.signals == [-1] and other.poll() == 0
+
+
+def test_a_fake_detector_reads_the_one_name_it_was_given_as_a_person():
+    hits = FakeDetector("Grace Hopper").analyze("a note by Grace Hopper", "en")
+    assert [(h.entity_type, h.start, h.end) for h in hits] == [("PERSON", 10, 22)]
+    assert FakeDetector("Grace Hopper").analyze("nobody", "en") == []
 
 
 # ---------------------------------------------------------------- serving

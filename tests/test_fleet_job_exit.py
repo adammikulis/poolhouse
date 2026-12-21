@@ -2,7 +2,6 @@
 
 import json
 import sys
-import time
 
 import pytest
 
@@ -10,15 +9,7 @@ from poolhouse import jobs
 from poolhouse.fleet import job_exit
 from poolhouse.fleet.job_records import process_started
 from poolhouse.fleet.jobs import JobRunner, Live
-
-
-def wait_for(check, timeout=10):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if check():
-            return
-        time.sleep(0.02)
-    pytest.fail('Fleet job did not reach the expected state')
+from tests.kit.waiting import wait_until
 
 
 def waiting(release, code):
@@ -32,12 +23,12 @@ def test_job_finishing_during_a_restart_keeps_its_exit_code(tmp_path, code):
     release = tmp_path / 'release'
     runner = JobRunner(tmp_path / 'runner')
     job = runner.submit('finishing', waiting(release, code), str(tmp_path))
-    wait_for(lambda: job.state == 'running' and job.pid)
+    wait_until(lambda: job.state == 'running' and job.pid)
     pid = job.pid
     assert runner.checkpoint_restart() == {'queued': 0, 'running': 1}
     runner.shutdown()
     release.touch()
-    wait_for(lambda: process_started(pid) is None)
+    wait_until(lambda: process_started(pid) is None)
     restored = JobRunner(tmp_path / 'runner')
     try:
         row = restored.jobs[job.id]
@@ -51,14 +42,14 @@ def test_job_finishing_after_a_restart_is_settled_with_its_exit_code(tmp_path):
     release = tmp_path / 'release'
     runner = JobRunner(tmp_path / 'runner')
     job = runner.submit('finishing', waiting(release, 7), str(tmp_path))
-    wait_for(lambda: job.state == 'running' and job.pid)
+    wait_until(lambda: job.state == 'running' and job.pid)
     runner.checkpoint_restart()
     runner.shutdown()
     restored = JobRunner(tmp_path / 'runner')
     try:
         assert restored.jobs[job.id].state == 'running'
         release.touch()
-        wait_for(lambda: restored.snapshot() and restored.jobs[job.id].state == 'failed')
+        wait_until(lambda: restored.snapshot() and restored.jobs[job.id].state == 'failed')
         assert restored.jobs[job.id].returncode == 7
     finally:
         restored.shutdown()
@@ -68,10 +59,10 @@ def test_stopping_a_job_reaches_its_command_through_the_exit_recorder(tmp_path):
     runner = JobRunner(tmp_path / 'runner')
     job = runner.submit('long', [sys.executable, '-c', 'import time; time.sleep(60)'], str(tmp_path))
     try:
-        wait_for(lambda: job.state == 'running' and job.pid)
+        wait_until(lambda: job.state == 'running' and job.pid)
         pid = job.pid
         runner.stop(job.id, grace_s=5)
-        wait_for(lambda: process_started(pid) is None)
+        wait_until(lambda: process_started(pid) is None)
         assert runner.jobs[job.id].state == 'stopped'
     finally:
         runner.shutdown()

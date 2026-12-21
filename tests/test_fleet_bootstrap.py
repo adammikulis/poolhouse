@@ -3,25 +3,23 @@ from __future__ import annotations
 
 import pytest
 from test_fleet_initial_setup import initial
-from test_fleet_ui import Serving, no_release_lookup
 from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real node in a founded pool)
     founded_node,
     governed,
 )
 from test_workspace_board_ui import browser
 
+from tests.kit.daemon import no_release_lookup
+
 pytest_plugins = ("testfarm_kit",)  # the `node_binary` fixture
 __all__ = ["browser", "no_release_lookup"]
 
 
 @pytest.fixture
-def device(tmp_path, governed):  # noqa: F811
-    served = Serving(tmp_path, secure=False)
+def device(tmp_path, governed, serving_factory):  # noqa: F811
+    served = serving_factory(secure=False)
     served.ui.gated = True  # a founded pool asks for a session, so an expired one is refused
-    try:
-        yield served
-    finally:
-        served.close()
+    return served
 
 
 DELAY_SESSION = """

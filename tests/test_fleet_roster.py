@@ -7,7 +7,6 @@ PLUMBING ONLY: the node's answers about the pool are canned at its wire (`servic
 from __future__ import annotations
 
 import json
-import socket
 import threading
 
 import pytest
@@ -22,6 +21,7 @@ from poolhouse.fleet.framing import LimitedServer
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member
 from poolhouse.fleet.service_pool import Pool
+from tests.kit.ports import free_port
 
 pytest_plugins = ["test_fleet_tls"]
 
@@ -42,12 +42,6 @@ def serve(tmp_path, ident, authority, *, name):
     nodes[str(pool.state)] = device
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd, runner
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def test_the_listed_devices_are_the_ones_the_node_vouches_for_that_answer(tmp_path, service_authority):

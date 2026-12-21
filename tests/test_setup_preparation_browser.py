@@ -6,7 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 from test_fleet_bootstrap import browser, no_release_lookup
-from test_fleet_ui import Serving
 
 from poolhouse import home, node_launch
 from poolhouse.fleet import setup_preparation, startup_models
@@ -17,6 +16,7 @@ from poolhouse.fleet.serving import Served
 from poolhouse.fleet.themes import default_appearance
 from poolhouse.home import machine_id
 from poolhouse.hub.probe import GIB, MachineMemory
+from tests.kit.daemon import Serving
 
 __all__ = ['browser', 'no_release_lookup']
 pytest_plugins = ['serve_node', 'native_server_kit', 'test_fleet_setup_probe']

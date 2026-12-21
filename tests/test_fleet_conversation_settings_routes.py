@@ -5,7 +5,6 @@ from contextlib import contextmanager
 
 import pytest
 from launch_support import browser, sign_in, signed
-from test_fleet_ui import Serving
 from test_fleet_ui_founded import (  # noqa: F401  (fixtures: this test's own node)
     alone,
     founded_node,
@@ -14,6 +13,7 @@ from test_fleet_ui_founded import (  # noqa: F401  (fixtures: this test's own no
 )
 
 from poolhouse.fleet.conversations import Conversations
+from tests.kit.daemon import Serving
 
 pytest_plugins = ("testfarm_kit",)  # the `node_binary` fixture
 

@@ -32,12 +32,8 @@ from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.settings import Settings
 from poolhouse.http import Options, Server, ServerError, request_bytes
 from tests.command_support import any_command
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+from tests.kit.ports import free_port
+from tests.kit.waiting import wait_until
 
 
 @pytest.fixture
@@ -47,7 +43,7 @@ def daemon(tmp_path):
     files.mkdir(parents=True)
     token = load_or_create_token(root)
     runner = JobRunner(root)
-    port = _free_port()
+    port = free_port()
     httpd = Server(("127.0.0.1", port),
                                 make_handler(Daemon(runner, files, token, command=any_command)))
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -478,7 +474,7 @@ def multi_daemon(tmp_path):
     files.mkdir(parents=True)
     token = load_or_create_token(root)
     runner = JobRunner(root, slots=3)
-    port = _free_port()
+    port = free_port()
     httpd = Server(("127.0.0.1", port),
                                 make_handler(Daemon(runner, files, token, command=any_command)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -491,15 +487,6 @@ def multi_daemon(tmp_path):
         httpd.server_close()
 
 
-def _await(predicate, timeout=10.0, interval=0.05):
-    end = time.time() + timeout
-    while time.time() < end:
-        if predicate():
-            return True
-        time.sleep(interval)
-    return False
-
-
 def test_slots_let_several_jobs_run_at_once(multi_daemon):
     """The one-job rule exists for GPU contention. A box tokenizing text has none, and
     serialising four shards onto it wastes three quarters of the machine."""
@@ -507,7 +494,7 @@ def test_slots_let_several_jobs_run_at_once(multi_daemon):
     for i in range(3):
         client.submit([sys.executable, "-c", "import time; time.sleep(3)"], name=f"j{i}")
 
-    assert _await(lambda: runner.status()["free"] == 0), runner.status()
+    wait_until(lambda: runner.status()["free"] == 0, what=runner.status)
     status = runner.status()
     assert len(status["running"]) == 3
     assert status["slots"] == 3
@@ -528,14 +515,14 @@ def test_stopping_one_job_does_not_kill_its_neighbour(multi_daemon, tmp_path):
     keep = client.submit([sys.executable, "-c", script, str(keep_ready), str(keep_release)], name="keep")
     doomed = client.submit([sys.executable, "-c", script, str(doomed_ready), str(doomed_release)], name="doomed")
     try:
-        assert _await(lambda: keep_ready.exists() and doomed_ready.exists()), runner.status()
+        wait_until(lambda: keep_ready.exists() and doomed_ready.exists(), what=runner.status)
         assert len(runner.status()["running"]) == 2
         client.stop(doomed["id"])
 
-        assert _await(lambda: client.job(doomed["id"])["state"] == "stopped"), client.jobs()
+        wait_until(lambda: client.job(doomed["id"])["state"] == "stopped", what=client.jobs)
         assert client.job(keep["id"])["state"] == "running"
         keep_release.touch()
-        assert _await(lambda: client.job(keep["id"])["state"] == "done", timeout=15)
+        wait_until(lambda: client.job(keep["id"])["state"] == "done", timeout=15)
     finally:
         keep_release.touch()
         doomed_release.touch()
@@ -717,7 +704,7 @@ def test_the_daemon_advertises_what_the_probe_reports(tmp_path):
     (root / "files").mkdir(parents=True)
     token = load_or_create_token(root)
     runner = JobRunner(root)
-    port = _free_port()
+    port = free_port()
     httpd = Server(
         ("127.0.0.1", port),
         make_handler(Daemon(runner, root / "files", token, "rtx",
@@ -752,7 +739,7 @@ def test_health_answers_with_the_name_the_machine_has_now(tmp_path):
     (root / "files").mkdir(parents=True)
     token = load_or_create_token(root)
     runner = JobRunner(root)
-    port = _free_port()
+    port = free_port()
     called = ["hollowbrook"]
     httpd = Server(
         ("127.0.0.1", port),
@@ -780,7 +767,7 @@ def test_serve_forever_prefers_the_settings_name_over_the_hostname(tmp_path):
     root = tmp_path / "traind"
     (root / "files").mkdir(parents=True)
     Settings(name="briarcombe-loop").save(root / "settings.json")
-    port = _free_port()
+    port = free_port()
     repo = Path(__file__).resolve().parent.parent
     env = {**os.environ, "PYTHONPATH": str(repo / "src"), "PYTHONUNBUFFERED": "1"}
     log = tmp_path / "traind.out"

@@ -1,6 +1,6 @@
 """``poolhouse-walk``: which screens it walks, what it prints, and a real walk of a daemon.
 
-The browser tests drive headless Chromium against `test_fleet_ui.Serving` -- the daemon on
+The browser tests drive headless Chromium against `tests.kit.daemon.Serving` -- the daemon on
 a real socket with the real routes behind it -- through `poolhouse.walk.ops`, which is the
 same path the command takes.
 """
@@ -85,7 +85,7 @@ PLAYWRIGHT = pytest.mark.needs("playwright.sync_api", reason="poolhouse[scrape]"
 @pytest.fixture
 def daemon(tmp_path, monkeypatch):
     """A daemon on a real socket that has not been set up, and a cache to walk it from."""
-    from test_fleet_ui import Serving
+    from tests.kit.daemon import Serving
 
     monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
     served = Serving(tmp_path)
@@ -213,10 +213,9 @@ def test_saying_something_in_the_fleet_chat_waits_for_the_whole_reply(slow_model
                                                                       playwright, studio_node):  # noqa: F811
     import time
 
-    from test_fleet_ui import Serving
-
     from poolhouse.fleet.conversations import Conversations
     from poolhouse.fleet.serving import Serving as Models
+    from tests.kit.daemon import Serving
 
     monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
     served = Serving(tmp_path, name="laptop")

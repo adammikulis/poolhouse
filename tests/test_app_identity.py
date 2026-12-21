@@ -6,7 +6,6 @@ import hmac
 import stat
 
 import pytest
-from test_fleet_ui import Serving
 
 from poolhouse.fleet import app_identity
 
@@ -14,13 +13,10 @@ CHALLENGE = "ab" * 16
 
 
 @pytest.fixture
-def daemon(tmp_path):
-    server = Serving(tmp_path, secure=False)
+def daemon(tmp_path, serving_factory):
+    server = serving_factory(secure=False)
     server.ui.root = tmp_path / "traind"
-    try:
-        yield server
-    finally:
-        server.close()
+    return server
 
 
 def health(server, challenge=None, **options):

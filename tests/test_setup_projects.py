@@ -158,16 +158,12 @@ def test_cancelled_native_selection_cannot_create_and_replay_does_not_reopen(pre
 
 
 @pytest.fixture
-def project_app(tmp_path, monkeypatch):
+def project_app(tmp_path, monkeypatch, serving_factory):
     monkeypatch.setattr(home, 'user_home', lambda: tmp_path.resolve())
-    from test_fleet_ui import Serving
-    app = Serving(tmp_path)
+    app = serving_factory()
     app.ui.root = app.files.parent
     app.ui.projects = ProjectRegistry(app.ui.root, 'fixture-device')
-    try:
-        yield app
-    finally:
-        app.close()
+    return app
 
 
 def test_real_native_routes_bind_original_session_and_keep_path_private(project_app, tmp_path):
