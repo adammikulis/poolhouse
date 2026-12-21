@@ -5,12 +5,8 @@ build of it asks the person again. The bundle built here holds a copy of the ver
 fixed bundle id and a signature whose designated requirement names that id and the signing certificate (`node_signing`), never
 the binary's hash, so rebuilding the binary keeps the permission the person gave.
 
-A rebuilt executable is also a new executable to macOS: until it is launched once through Launch Services (`open`, as a person's
-double-click does) every connection to the local network is refused with "No route to host", for minutes at least (measured 100 s and
-more), whatever the permission says. `bundled` therefore launches each new build once (`register`) before the node runs from it.
-
 The bundle lives under `~/.poolhouse/apps/`, outside the repository. `BUNDLE_ID` is never changed: a new id is a new app to macOS
-and loses every grant.
+and loses every grant. A new build is launched once through Launch Services (`register`) before the node runs from it, or macOS refuses it.
 
     poolhouse local-network build [--binary PATH] [--icon SVG]     (poolhouse.node_permission)
 """
@@ -119,7 +115,8 @@ def open_command(bundle: Path, args: list[str]) -> list[str]:
 def register(bundle: Path | None = None, seconds: int = REGISTER_S) -> bool:
     """Launch the bundle once through Launch Services, running `poolhouse-node probe`, so macOS knows this executable and applies the
     permission the person gave Poolhouse to it; whether the probe then heard itself. A new build that was only ever started by a
-    process of ours is refused the local network until this has happened (module docstring). Says why it could not, and goes on."""
+    process of ours is refused every connection to the local network ("No route to host") until this has happened: measured, for 100
+    seconds and more (docs/node.md, "A new build is launched once through Launch Services"). Says why it could not, and goes on."""
     bundle = bundle or bundle_path()
     with tempfile.TemporaryDirectory(prefix="poolhouse-register") as scratch:
         out = Path(scratch) / "probe.json"

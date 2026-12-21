@@ -11,7 +11,7 @@ import pytest
 from poolhouse import node_app, node_permission
 
 
-def fake_open(monkeypatch, result: dict | None = None, *, fail: bool = False) -> list[list[str]]:
+def record_open(monkeypatch, result: dict | None = None, *, fail: bool = False) -> list[list[str]]:
     """Replace `subprocess.run` in `node_app`: record each command, and write ``result`` where its `--out` says, as the probe would."""
     ran: list[list[str]] = []
 
@@ -28,7 +28,7 @@ def fake_open(monkeypatch, result: dict | None = None, *, fail: bool = False) ->
 
 
 def test_a_new_build_is_launched_through_launch_services_with_the_probe(monkeypatch, tmp_path):
-    ran = fake_open(monkeypatch, {"heard_self": True, "sent": 6})
+    ran = record_open(monkeypatch, {"heard_self": True, "sent": 6})
     assert node_app.register(tmp_path / "Poolhouse.app", 9) is True
     (argv,) = ran
     assert argv[:6] == ["open", "-W", "-n", "-a", str(tmp_path / "Poolhouse.app"), "--args"]
@@ -37,12 +37,12 @@ def test_a_new_build_is_launched_through_launch_services_with_the_probe(monkeypa
 
 @pytest.mark.parametrize("result", [None, {}, {"heard_self": False, "sent": 6}, {"heard_self": True, "sent": 0}])
 def test_a_probe_that_did_not_hear_itself_is_not_registered_but_does_not_stop_the_node(monkeypatch, tmp_path, result):
-    fake_open(monkeypatch, result)
+    record_open(monkeypatch, result)
     assert node_app.register(tmp_path / "Poolhouse.app") is False
 
 
 def test_a_launch_that_cannot_run_is_said_and_does_not_raise(monkeypatch, tmp_path):
-    fake_open(monkeypatch, fail=True)
+    record_open(monkeypatch, fail=True)
     assert node_app.register(tmp_path / "Poolhouse.app") is False
 
 
@@ -68,3 +68,9 @@ def test_a_rebuilt_bundle_is_launched_before_the_node_runs_from_it_and_a_current
     monkeypatch.setattr(node_app, "current_source", lambda bundle=None: "new" * 20)
     node_app.bundled(Path("/r/poolhouse-node"), "new" * 20)
     assert steps == []
+
+
+def test_a_hostile_path_is_one_argument_of_the_open_command():
+    hostile = "/x/$(touch pwned); `id` | rm -rf y/Poolhouse.app"
+    argv = node_app.open_command(Path(hostile), ["probe", "--out", hostile + ".json"])
+    assert argv[4] == hostile and argv[-1] == hostile + ".json" and len(argv) == 9
