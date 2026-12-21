@@ -2,8 +2,9 @@
 
 The phone runs the same app as the computer: the Tauri app of `app/src-tauri`, built for Android. Once a computer is linked, the
 app shows that computer's own Poolhouse pages, every screen of the desktop app, reached over the phone's pinned, signed connection;
-the pages lay themselves out for a phone (the navigation moves to a bar at the bottom). Without a computer the app shows its own
-page (`app/phone`): linking a computer, and the model on the phone, with no computer at all.
+the pages lay themselves out for a phone (the navigation moves to a bar at the bottom). Without a computer it shows the same shell: the desktop's own components are rendered into the app when it is built (`build.py`),
+and `phone-device` puts this phone's linking, its models and a chat with its model into Pool, Models and Chat. Calls the phone
+cannot serve yet are refused in words the screens show.
 
 How a page reaches the computer: the webview loads `http://computer.localhost/ui/`, which the app's Rust half (`app/poolhouse-phone`)
 serves by asking the phone's plugin (`phone`, Kotlin) to fetch it from the computer; the page's own `fetch()` calls go through the
@@ -77,7 +78,7 @@ person to open the models folder to the new install.
 | `phone` | the Kotlin half: the link (Keystore key, pinned certificate), the signed requests, and the model on the phone |
 | `core` | plain Kotlin, no Android class: the phone API's shapes (`api/`), linking and signing (`link/`), pinned TLS (`net/`), the app's state (`store/`) |
 | `llm` | a model on the phone: its download, chat and pool use |
-| `app/phone` | the phone's own page, shown without a computer |
+| `app/phone/dist` | the desktop's shell and components, rendered at build time (`build.py`, with `web/components/phone-device.html` first); not committed |
 
 ## Where a node goes
 
