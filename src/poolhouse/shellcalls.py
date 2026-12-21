@@ -82,6 +82,12 @@ def folder(root: Path, session: str) -> Path:
     return root / "shell" / hashlib.sha256(session.encode()).hexdigest()[:24]
 
 
+EVAL = r"&&\s*(?:\{\s*)?eval\s"
+"""Where a harness shell's text hands over to the command: `&& eval`, or `&& { eval` as Claude Code writes it on Windows."""
+AFTER = r"(?:;\}&&\{case\$\{PWD-\}in.*-cwd;\}|&&pwd-P>\|[^&;|]*-cwd)$"
+"""The harness's line that records the working directory afterwards, in either form, with blanks, quotes and backslashes taken out."""
+
+
 def digest(command: str) -> str:
     """A digest of a command with what a shell's quoting and the harness's wrapping add taken out: quotes, backslashes, blanks and the
     redirect from the empty input."""
@@ -93,8 +99,8 @@ def asked_for(shell_text: str) -> set[str]:
     """The digest of each command the text of a harness shell may be about to run: what follows `&& eval`, without the line that records
     the working directory afterwards."""
     plain = (re.sub(r"[\s'\"\\]", "", shell_text[found.end():]).replace("</dev/null", "")
-             for found in re.finditer(r"&&\s*eval\s", shell_text))
-    return {hashlib.sha256(re.sub(r"&&pwd-P>\|[^&;|]*-cwd$", "", one).encode("utf-8", "surrogatepass")).hexdigest() for one in plain}
+             for found in re.finditer(EVAL, shell_text))
+    return {hashlib.sha256(re.sub(AFTER, "", one).encode("utf-8", "surrogatepass")).hexdigest() for one in plain}
 
 
 def untaken(where: Path) -> list[tuple[Path, dict]]:
@@ -201,7 +207,7 @@ def shells_above() -> list[tuple[float, str]]:
     found = []
     for process in above:
         try:
-            found += [(process.create_time(), word) for word in process.cmdline() if re.search(r"&&\s*eval\s", word)]
+            found += [(process.create_time(), word) for word in process.cmdline() if re.search(EVAL, word)]
         except (psutil.Error, OSError):
             continue
     return found
