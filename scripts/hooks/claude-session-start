@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import os
 
-import hook_python
+import find_python
 import tree_watch
 import workspace_hook
 
@@ -19,7 +19,7 @@ def line_only() -> None:
 
 
 def main() -> int:
-    hook_python.ensure("SessionStart", line_only)
+    find_python.ensure("SessionStart", line_only)
     event = workspace_hook.event("SessionStart")
     if event is None:
         return 0

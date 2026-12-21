@@ -23,6 +23,10 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / "hooks"), str(SCRIPTS.parent / "src")]
 
+import find_python  # noqa: E402
+
+find_python.rerun()
+
 import stop_jobs  # noqa: E402
 import workspace_hook  # noqa: E402
 

@@ -19,7 +19,12 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-import yaml
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python
+
+find_python.rerun(("yaml",))
+
+import yaml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
