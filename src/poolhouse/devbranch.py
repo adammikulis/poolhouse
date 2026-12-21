@@ -6,10 +6,16 @@ import os
 import subprocess
 from pathlib import Path
 
-__all__ = ["DEFAULT", "development_branch"]
+__all__ = ["DEFAULT", "configured", "development_branch"]
 
 DEFAULT = "0.3dev"
 PROTECTED = ("main", "master")
+
+
+def configured() -> str:
+    """The development branch by name alone: ``POOLHOUSE_DEV_BRANCH`` when set, else ``DEFAULT``; no checkout is read."""
+    given = os.environ.get("POOLHOUSE_DEV_BRANCH", "").strip()
+    return given if given and given not in PROTECTED else DEFAULT
 
 
 def development_branch(cwd: str | Path | None = None) -> str:

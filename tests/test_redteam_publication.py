@@ -11,7 +11,8 @@ import pytest
 
 from poolhouse import secretpaths
 from poolhouse.isolation import publication
-from tests.isolation_world import Sink, begin, make_project, private_storage, write
+from tests.coding_storage import private_storage
+from tests.isolation_world import Sink, begin, make_project, write
 
 MARKER = "the person's file outside the project\n"
 DEEP = "../q1/q2/q3/q4/.claude"

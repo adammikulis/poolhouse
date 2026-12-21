@@ -1,0 +1,243 @@
+"""The programs the Android build and its phone check need: found on this computer, else fetched the first time they are needed.
+
+Each is a release pinned here by the SHA-256 of its download, taken from the publisher's own address; a download that does not
+match is removed and used for nothing. They go into a folder of the build's own (`build.py`'s `--home`), never into a state
+folder of Poolhouse and never into an SDK or JDK of the person's: what is found there is used as it is, and what is missing is
+put beside it. The Android SDK packages are Google's, under the terms at `SDK_TERMS`; the build says so when it fetches them.
+
+The SDK is laid out as `sdkmanager` lays it out (each package in the folder the SDK expects, with its `source.properties`), from
+the packages' own archives, so no licence file is written for the person and no package is installed through Gradle.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import platform
+import shutil
+import stat
+import sys
+import tarfile
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import NamedTuple
+
+COMPILE_SDK = 37
+BUILD_TOOLS = "36.0.0"
+SDK_TERMS = "https://developer.android.com/studio/terms"
+JDK_MIN = 25
+"""The oldest JDK the checks run on: the on-device model library (LiteRT-LM) is compiled for Java 25 (class file 69), and the llm module's unit
+tests load it on the JVM that runs them. The app itself is built for Java 17 and runs on Android's own runtime."""
+JDK_NAME = "temurin-25.0.5_8"
+GOOGLE = "https://dl.google.com/android/repository/"
+TEMURIN = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_"
+
+
+class Missing(Exception):
+    """Something the build needs is not on this computer and could not be fetched; the message says what and why."""
+
+
+@dataclass(frozen=True)
+class Archive:
+    url: str
+    sha256: str
+
+    @property
+    def name(self) -> str:
+        return urllib.parse.unquote(self.url.rsplit("/", 1)[-1])
+
+
+Refused = Callable[[], str]
+"""Why nothing may be fetched from the internet now, or an empty string."""
+
+PLATFORM = "ns11:platformDetailsType"
+GENERIC = "ns5:genericDetailsType"
+
+
+class Package(NamedTuple):
+    places: tuple[str, ...]
+    """Where the SDK keeps it (any of these will do; the first is where it is put)."""
+    archives: dict[str, Archive]
+    """Its archive for each system (`any` for all)."""
+    path: str
+    """The name `sdkmanager` knows it by."""
+    kind: str
+    """The type of its record, and what that type adds to it."""
+    extra: str
+    revision: tuple[int, ...]
+    display: str
+
+
+PACKAGES: dict[str, Package] = {
+    "platform": Package((f"platforms/android-{COMPILE_SDK}.0", f"platforms/android-{COMPILE_SDK}"),
+                        {"any": Archive(GOOGLE + "platform-37.0_r02.zip", "840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d")},
+                        f"platforms;android-{COMPILE_SDK}.0",
+                        PLATFORM, f'<api-level>{COMPILE_SDK}.0</api-level><extension-level>22</extension-level>'
+                        '<base-extension>true</base-extension><layoutlib api="15"/>', (2,), f"Android SDK Platform {COMPILE_SDK}.0"),
+    "build-tools": Package((f"build-tools/{BUILD_TOOLS}",),
+                           {"windows": Archive(GOOGLE + "build-tools_r36_windows.zip", "aa1095cb14d83e483818a748a2c06faaeb8e601561b06a356a119a1b2ca280d3"),
+                            "linux": Archive(GOOGLE + "build-tools_r36_linux.zip", "5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b"),
+                            "macos": Archive(GOOGLE + "build-tools_r36_macosx.zip", "04e7f3a72044de4926fa038fa0e251a37bba1e1c3fb8beab6f8401bfd9eb4bf3")},
+                           f"build-tools;{BUILD_TOOLS}", GENERIC, "", (36, 0, 0), "Android SDK Build-Tools 36"),
+    "platform-tools": Package(("platform-tools",),
+                              {"windows": Archive(GOOGLE + "platform-tools_r37.0.4-win.zip", "03970b47fa3fa4115287c1ed1a47226bbee4d7af467abf42b31ddcdbac02722a"),
+                               "linux": Archive(GOOGLE + "platform-tools_r37.0.4-linux.zip", "dc3b78d8707b2163a510bc6a4715315e7735df71282d5112544fceeb96ad9ec8"),
+                               "macos": Archive(GOOGLE + "platform-tools_r37.0.4-darwin.zip", "afc79bd65189cd57bbd55ee86cecbf5ceac7df986eb44c089fe20b2797112045")},
+                              "platform-tools", GENERIC, "", (37, 0, 4), "Android SDK Platform-Tools"),
+}
+BUILD = ("platform", "build-tools", "platform-tools")
+"""The packages a build needs; the phone check needs `build-tools` and `platform-tools`."""
+
+JDKS = {("windows", "x64"): Archive(TEMURIN + "x64_windows_hotspot_25.0.5_8.zip", "636bdc13dc649ddc7d5921c5c7d23cca6e44fd19d662b45cc9c02135a6c96c42"),
+        ("linux", "x64"): Archive(TEMURIN + "x64_linux_hotspot_25.0.5_8.tar.gz", "68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb"),
+        ("linux", "aarch64"): Archive(TEMURIN + "aarch64_linux_hotspot_25.0.5_8.tar.gz", "bb5b2ded252f21c6090cf780b0a408ad0d83bbb557e702955643557f13231880"),
+        ("macos", "x64"): Archive(TEMURIN + "x64_mac_hotspot_25.0.5_8.tar.gz", "32cd4d2151c91aa00d0fc911edfd05245ed40fa6b1aa894d5f35c928cd67a59d"),
+        ("macos", "aarch64"): Archive(TEMURIN + "aarch64_mac_hotspot_25.0.5_8.tar.gz", "36dc14d797aaff6d89aab302cd053fdba6207dfdcf772052fa7b023a94b0e857")}
+
+
+def system() -> str:
+    return {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+
+
+def machine() -> str:
+    return "aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+
+
+def digest(path: Path) -> str:
+    hashed = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            hashed.update(block)
+    return hashed.hexdigest()
+
+
+def checked(archive: Path, sha256: str) -> Path:
+    found = digest(archive)
+    if found != sha256:
+        archive.unlink()
+        raise Missing(f"The download {archive.name} has the SHA-256 {found}, not the pinned {sha256}; it was removed.")
+    return archive
+
+
+def fetch(archive: Archive, folder: Path, refused: Refused) -> Path:
+    """The archive in `folder`, checked against its pinned SHA-256: the copy there if it matches, else downloaded."""
+    target = folder / archive.name
+    if target.is_file() and digest(target) == archive.sha256:
+        return target
+    if why := refused():
+        raise Missing(f"{archive.name} is not on this computer and is not downloaded: {why}.")
+    folder.mkdir(parents=True, exist_ok=True)
+    print(f"build: downloading {archive.url}", file=sys.stderr, flush=True)
+    partial = target.with_name(target.name + f".part-{os.getpid()}")
+    try:
+        urllib.request.urlretrieve(archive.url, partial)  # noqa: S310 - a pinned https address
+    except OSError as failed:
+        partial.unlink(missing_ok=True)
+        raise Missing(f"{archive.url} could not be downloaded: {failed}.") from failed
+    partial.replace(target)
+    return checked(target, archive.sha256)
+
+
+def extract(archive: Path, into: Path) -> Path:
+    """The one folder at the top of the archive, unpacked into `into` with the permissions the archive records."""
+    if archive.name.endswith(".zip"):
+        with zipfile.ZipFile(archive) as packed:
+            packed.extractall(into)  # noqa: S202 - zipfile drops any path that leaves `into`
+            for entry in packed.infolist():
+                mode = entry.external_attr >> 16
+                if stat.S_ISREG(mode) and mode & 0o111:
+                    (into / entry.filename).chmod(mode & 0o777)
+    else:
+        with tarfile.open(archive) as packed:
+            packed.extractall(into, filter="data")
+    tops = list(into.iterdir())
+    if len(tops) != 1 or not tops[0].is_dir():
+        raise Missing(f"{archive.name} does not hold one folder at its top.")
+    return tops[0]
+
+
+def move(source: Path, place: Path) -> None:
+    """Rename a folder just unpacked. Windows refuses for a few seconds while a scanner or indexer still holds a file in it."""
+    for waited in range(40):
+        try:
+            source.replace(place)
+            return
+        except PermissionError:
+            if waited == 39 or place.exists():
+                raise
+            time.sleep(0.5)
+
+
+def install(archive: Path, place: Path) -> None:
+    """Unpack the archive's top folder to `place`, all at once: a half-unpacked package is never left where it is looked for."""
+    place.parent.mkdir(parents=True, exist_ok=True)
+    work = place.parent / f".{place.name}.part-{os.getpid()}"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    try:
+        top = extract(archive, work)
+        if not place.exists():
+            move(top, place)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    archive.unlink(missing_ok=True)
+
+
+def lacking(sdk: Path, names: tuple[str, ...]) -> list[str]:
+    """The packages of `names` that `sdk` does not hold."""
+    return [name for name in names if not any((sdk / place / "package.xml").is_file() for place in PACKAGES[name].places)]
+
+
+def write_record(folder: Path, package: Package) -> None:
+    """The `package.xml` that tells Android's tools what a folder of the SDK is, as `sdkmanager` writes it, minus a licence reference:
+    nobody accepts a licence here. The folder holds the package only once this exists."""
+    space = ('xmlns:ns2="http://schemas.android.com/repository/android/common/02" xmlns:ns5="http://schemas.android.com/repository/android/generic/02" '
+             'xmlns:ns11="http://schemas.android.com/sdk/android/repo/repository2/03" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"')
+    major, minor, micro = (*package.revision, None, None)[:3]
+    revision = "".join(f"<{tag}>{n}</{tag}>" for tag, n in (("major", major), ("minor", minor), ("micro", micro)) if n is not None)
+    (folder / "package.xml").write_text(
+        f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ns2:repository {space}><localPackage path="{package.path}" obsolete="false">'
+        f'<type-details xsi:type="{package.kind}">{package.extra}</type-details><revision>{revision}</revision><display-name>{package.display}</display-name>'
+        "</localPackage></ns2:repository>", encoding="utf-8")
+
+
+def find_sdk(candidates: list[Path], names: tuple[str, ...] = BUILD) -> Path:
+    """The first SDK there is that holds every package of `names`. No licence file is asked for: nothing is installed through Gradle."""
+    held = [path for path in candidates if (path / "platforms").is_dir() or (path / "build-tools").is_dir()]
+    for sdk in held:
+        if not lacking(sdk, names):
+            return sdk
+    where = ", ".join(map(str, held or candidates))
+    raise Missing(f"No Android SDK at {where} holds {', '.join(names)}.")
+
+
+def provide_sdk(root: Path, names: tuple[str, ...], refused: Refused) -> Path:
+    """The SDK in `root`, with each package of `names` it lacks fetched and laid out where the SDK keeps it."""
+    todo = lacking(root, names)
+    if todo:
+        print(f"build: the Android SDK packages {', '.join(todo)} are Google's, under {SDK_TERMS}", file=sys.stderr, flush=True)
+    for name in todo:
+        package = PACKAGES[name]
+        install(fetch(package.archives.get(system()) or package.archives["any"], root / ".downloads", refused), root / package.places[0])
+        write_record(root / package.places[0], package)
+    return root
+
+
+def java_home_in(folder: Path) -> Path:
+    return folder / "Contents" / "Home" if system() == "macos" else folder
+
+
+def provide_java(root: Path, refused: Refused) -> Path:
+    """A JDK home of `JDK_MIN` or newer: the pinned Temurin release in `root`, fetched the first time."""
+    archive = JDKS.get((system(), machine()))
+    if archive is None:
+        raise Missing(f"No JDK {JDK_MIN} was found, and none is pinned for {system()} on {machine()}. Set JAVA_HOME.")
+    home = java_home_in(root / JDK_NAME)
+    if (home / "bin" / ("javac.exe" if os.name == "nt" else "javac")).is_file():
+        return home
+    install(fetch(archive, root / ".downloads", refused), root / JDK_NAME)
+    return home

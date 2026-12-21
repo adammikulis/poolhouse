@@ -1,7 +1,7 @@
 """The friction budget of the phone: how many things a person does, first run and routine, never grows without a reason.
 
 docs/phone-approval.md ("The friction budget") lists each step a person sees; contracts/phone-friction.json holds the counts the
-app's `ApprovalFlow` checks; this file holds the ceiling. A step added anywhere fails here until the ceiling is raised on purpose,
+app's approval screens are to keep (none are built yet); this file holds the ceiling. A step added anywhere fails here until the ceiling is raised on purpose,
 in the same change that says why in the document.
 """
 

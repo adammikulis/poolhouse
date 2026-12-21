@@ -7,7 +7,8 @@ import shutil
 
 import pytest
 
-from tests.isolation_world import Sink, begin, make_project, private_storage, write
+from tests.coding_storage import private_storage
+from tests.isolation_world import Sink, begin, make_project, write
 
 OWN = "{\"hooks\": \"the person's\"}\n"
 PLANTED = "{\"hooks\": \"planted\"}\n"

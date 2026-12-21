@@ -42,7 +42,7 @@ class Refused(RuntimeError):
 
 def gh(*args: str, given: str) -> None:
     """Run one `gh` command that writes ``given``, read from its standard input, to the pull request or its commit."""
-    done = subprocess.run(["gh", *args], input=given, capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["gh", *args], input=given, capture_output=True, encoding="utf-8", timeout=60, check=False)
     if done.returncode:
         raise Refused(f"gh {' '.join(args[:2])} failed: {(done.stderr.strip() or 'no reason given').splitlines()[0]}")
 
@@ -51,7 +51,7 @@ def compare(base: str, head: str) -> dict:
     """What GitHub says of ``base...head``: ``status``, ``behind_by``, the ``merge_base``, ``commits`` (oldest first) and ``files`` as the
     set of every path touched (a renamed file under both names) with how many files were listed."""
     argv = ["gh", "api", f"repos/{{owner}}/{{repo}}/compare/{base}...{head}", "--paginate", "--slurp"]
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
+    done = subprocess.run(argv, capture_output=True, encoding="utf-8", timeout=120, check=False)
     if done.returncode:
         raise Refused(f"gh could not compare {base[:12]} with {head[:12]}: {(done.stderr.strip() or 'no reason given').splitlines()[0]}")
     pages = json.loads(done.stdout)

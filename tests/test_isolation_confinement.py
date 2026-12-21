@@ -32,8 +32,9 @@ from poolhouse.isolation.proof import run as run_proof
 from poolhouse.isolation.refusals import SENTENCES, IsolationFailed, IsolationRefused
 from poolhouse.isolation.reports import Reporter
 from poolhouse.sandbox.seatbelt import Seatbelt
+from tests.coding_storage import private_storage
 from tests.isolation_kit import MODEL, Canned, without_a_sandbox
-from tests.isolation_world import Sink, make_project, private_storage
+from tests.isolation_world import Sink, make_project
 from tests.sandbox_kit import AbsentBackend
 
 pytest_plugins = ["tests.sandbox_kit"]

@@ -17,7 +17,7 @@ from poolhouse import provision, safelaunch
 from poolhouse.serve.binary import child_env, is_windows
 
 __all__ = ["arches_from_source", "arches_in", "can_build_from_source", "cmake_flags", "cmake_program", "copy_flat",
-           "now_iso", "recorded_arches", "server_name","verify_libraries", "version_of", "vulkan_available"]
+           "now_iso", "nvidia_available", "recorded_arches", "server_name", "verify_libraries", "version_of", "vulkan_available"]
 
 # `LLM_ARCH_QWEN4EXP, "qwen4exp"` -- every architecture name llama.cpp's own source reads,
 # read straight out of the enum-to-string table rather than kept as a separate list.
@@ -44,6 +44,12 @@ def cmake_program(found: str | None = None) -> str:
         return here
     package = provision.module("cmake", "llama-build")
     return str(Path(package.CMAKE_BIN_DIR) / ("cmake.exe" if is_windows() else "cmake"))
+
+
+def nvidia_available() -> bool:
+    """Whether an NVIDIA driver is installed: a prebuilt CUDA release needs the driver and its own runtime DLLs, never the CUDA
+    compiler (`nvcc`), which only a source build needs."""
+    return safelaunch.which("nvidia-smi") is not None
 
 
 def vulkan_available() -> bool:

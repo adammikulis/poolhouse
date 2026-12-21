@@ -7,7 +7,7 @@ import stat
 import sys
 from pathlib import Path
 
-from poolhouse.windows_private import problem as windows_problem
+from poolhouse import lazy
 
 __all__ = ["problem", "redirected", "windows_mount"]
 
@@ -32,7 +32,8 @@ def problem(path: Path) -> str:
         return ("is on a Windows-mounted filesystem; keep workspace tokens under the WSL "
                 "home directory")
     if os.name == "nt":
-        return windows_problem(path)
+        # Loaded here: it needs pywin32, and `lock` imports this module on pythons that have none (app/android/build.py).
+        return lazy.load("poolhouse.windows_private", "problem")(path)
     if info.st_uid != os.getuid():
         return "belongs to another user"
     if info.st_mode & 0o077:
