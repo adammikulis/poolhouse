@@ -347,7 +347,7 @@ order; the shortlist, if any; the question. The window is chosen by recency and 
 else — a follow-up ("and where is she based?") resolves from it alone — and neither the
 summary nor the recall ever takes a turn out of it. With no summary and nothing recalled the
 messages are byte for byte what they were, which the ranking runs and the answer cache rest
-on; pinned in `tests/test_graph_ask_turns.py`.
+on; pinned in `tests/test_graph_ask.py`.
 
 `recall` is the word index over what was said, fused with the turn vectors when the same
 `embedder` the turns were remembered with is given (`remember_turn(..., embedder=)`, kept

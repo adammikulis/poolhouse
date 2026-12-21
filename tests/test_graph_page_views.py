@@ -1,14 +1,4 @@
-"""The graph the page draws, driven in headless Chromium: the 2D and 3D views, routes, the map, the layout and the labels.
-
-Each test drives the page the way a person does -- load it, click the buttons, select a
-node, ask a question -- and each one is matched with a one-line edit to graph.html that
-makes it fail. The match is named in the test's docstring.
-
-Everything skips when Playwright, Chromium, or the vendored libraries are unavailable.
-The graph under test is invented; no test reads any data file.
-"""
-
-from __future__ import annotations
+"""The graph the page draws in Chromium; each test names the graph.html edit that fails it."""
 
 import time
 
@@ -19,8 +9,7 @@ from tests.kit.page import at_rest, box_at_rest, needs_webgl, sample_graph, sett
 
 pw = optional("playwright.sync_api")
 
-#: Every test here launches headless Chromium and drives a real page. Nothing in
-#: the module is under a second, so the whole of it is what `-m "not slow"` drops.
+#: Every test here launches headless Chromium and drives a real page.
 pytest_plugins = ["extras"]
 pytestmark = [pytest.mark.slow, pytest.mark.needs("playwright.sync_api", reason="poolhouse[scrape]")]
 
@@ -71,10 +60,8 @@ def test_a_modifier_click_in_3d_does_not_throw(open_page):
     page.keyboard.down("Shift")
     # a label sits just off its node, so clicks around each label cross the node itself
     while not errors and picked.count() == 0 and time.monotonic() < deadline:
-        labels = page.eval_on_selector_all(
-            "#labels3d span:not([hidden])",
-            "els => els.map(e => ({x: parseFloat(e.style.left),"
-            " y: parseFloat(e.style.top)}))")
+        labels = page.eval_on_selector_all("#labels3d span:not([hidden])",
+            "els => els.map(e => ({x: parseFloat(e.style.left)," " y: parseFloat(e.style.top)}))")
         for lab in labels:
             for dy in range(-26, 27, 6):
                 page.mouse.click(box["x"] + lab["x"], box["y"] + lab["y"] + dy)
@@ -89,11 +76,7 @@ def test_a_modifier_click_in_3d_does_not_throw(open_page):
 
 
 def test_gathering_a_node_looks_like_something_in_3d(open_page):
-    """Fails when picked nodes are not accent-coloured in the three-dimensional view.
-
-    The 2D view outlines a gathered node; before this the same click in 3D changed
-    nothing anyone could see, and the feature read as broken.
-    """
+    """Fails when picked nodes are not accent-coloured in the three-dimensional view."""
     page, errors = in_3d(open_page)
     label = page.locator("#labels3d span:not([hidden])").first
     box = label.bounding_box()
@@ -101,20 +84,16 @@ def test_gathering_a_node_looks_like_something_in_3d(open_page):
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] - 8)
     page.keyboard.up("Shift")
     # the colour on screen, not a class name: a class proves nothing a person can see.
-    # A probe painted with the token gives the same rgb() string the browser computes
     accent = page.evaluate(
         "() => { const p = document.createElement('i'); p.style.color = 'var(--accent)';"
         " document.body.appendChild(p); const c = getComputedStyle(p).color;"
         " p.remove(); return c; }")
-    page.wait_for_function(
-        "a => [...document.querySelectorAll('#labels3d span')]"
+    page.wait_for_function("a => [...document.querySelectorAll('#labels3d span')]"
         ".some(e => getComputedStyle(e).color === a)", arg=accent)
-    lit = page.evaluate(
-        "a => [...document.querySelectorAll('#labels3d span')]"
+    lit = page.evaluate("a => [...document.querySelectorAll('#labels3d span')]"
         ".filter(e => getComputedStyle(e).color === a).length", arg=accent)
     assert lit == 1
-    # and the count is readable without opening anything: the panel is an overlay and
-    # opening it would take the clicks meant for the graph, so the graph's hint line says it
+    # the hint line says the count, since opening the panel would take graph clicks
     assert "1 gathered" in page.text_content(".tools .hint")
     assert errors == []
 
@@ -135,12 +114,7 @@ def test_a_plain_click_drops_what_was_gathered(open_page):
 
 
 def test_gathering_a_second_node_in_3d_keeps_the_labels_moving(open_page):
-    """Fails when a label freezes on screen while the graph turns under it.
-
-    Gathering two nodes and turning the view left one name pinned to a screen position, and
-    find paths did nothing — both of which are what a dead label loop looks like: the render
-    loop keeps drawing spheres, and the names, which are DOM, stop where they were.
-    """
+    """Fails when a label freezes on screen while the graph turns under it."""
     page, errors = in_3d(open_page)
     for i in range(2):
         label = page.locator("#labels3d span:not([hidden])").nth(i)
@@ -156,8 +130,7 @@ def test_gathering_a_second_node_in_3d_keeps_the_labels_moving(open_page):
     box = page.locator("#graph3d").bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
-    page.mouse.move(box["x"] + box["width"] / 2 + 220, box["y"] + box["height"] / 2 + 60,
-                    steps=12)
+    page.mouse.move(box["x"] + box["width"] / 2 + 220, box["y"] + box["height"] / 2 + 60, steps=12)
     page.mouse.up()
     page.wait_for_timeout(600)
     after = page.evaluate("() => [...document.querySelectorAll('#labels3d span')]"
@@ -169,8 +142,7 @@ def test_gathering_a_second_node_in_3d_keeps_the_labels_moving(open_page):
 def test_find_paths_joins_what_was_gathered_in_3d(open_page):
     """Fails when find paths lights its nodes and draws no route between them."""
     page, errors = in_3d(open_page)
-    # two named nodes, gathered by their own names: the list re-sorts after every pick, so
-    # clicking "the first" twice clicks one node twice and toggles it straight back off
+    # gather by name: the list re-sorts, so "the first" twice would toggle one node
     names = page.evaluate("() => [...document.querySelectorAll('#labels3d span')]"
                           ".filter(e => !e.hidden && !e.className.includes('edge'))"
                           ".slice(0, 2).map(e => e.textContent)")
@@ -180,8 +152,7 @@ def test_find_paths_joins_what_was_gathered_in_3d(open_page):
         want = picked.count() + 1
         label = page.locator("#labels3d span", has_text=name).first
         box = label.bounding_box()
-        # a name sits above its node, below it, or on it, and only the page knows which, so
-        # the sphere is hunted for around the name rather than assumed to be one way up
+        # the sphere is hunted around its name, which may sit above, below or on it
         for dy in (-8, 14, 6, -20, 22, -30):
             page.keyboard.down("Shift")
             page.mouse.click(box["x"] + box["width"] / 2, box["y"] + dy)
@@ -197,34 +168,17 @@ def test_find_paths_joins_what_was_gathered_in_3d(open_page):
 
 
 def joined_only_through_a_topic():
-    """Two members whose only connection is a subject they share, and one direct pair.
-
-    The shared fixture's two people are in different components, so no route exists either
-    way and a test over it cannot tell the two modes apart.
-    """
-    return {
-        "nodes": [
-            {"id": "person:ada", "label": "Ada Lovelace", "kind": "person", "mentions": 3,
-             "attrs": {"member": True}, "messages": []},
-            {"id": "person:grace", "label": "Grace Hopper", "kind": "person", "mentions": 2,
-             "attrs": {"member": True}, "messages": []},
-            {"id": "person:alan", "label": "Alan Turing", "kind": "person", "mentions": 2,
-             "attrs": {"member": True}, "messages": []},
-            {"id": "topic:iron", "label": "iron", "kind": "topic", "mentions": 2,
-             "attrs": {}, "messages": []},
-        ],
-        "edges": [
-            {"source": "person:ada", "target": "topic:iron", "rel": "works_on", "weight": 2,
-             "messages": []},
-            {"source": "person:grace", "target": "topic:iron", "rel": "works_on", "weight": 2,
-             "messages": []},
-            {"source": "person:ada", "target": "person:alan", "rel": "works_with", "weight": 1,
-             "messages": []},
-        ],
-        "messages": {},
-        "stats": {"messages": 0},
-        "meta": {},
-    }
+    """Two members whose only connection is a subject they share, and one direct pair."""
+    return {"nodes": [{"id": "person:ada", "label": "Ada Lovelace", "kind": "person", "mentions": 3,
+        "attrs": {"member": True}, "messages": []}, {"id": "person:grace", "label": "Grace Hopper",
+        "kind": "person", "mentions": 2, "attrs": {"member": True}, "messages": []}, {
+        "id": "person:alan", "label": "Alan Turing", "kind": "person", "mentions": 2, "attrs": {
+        "member": True}, "messages": []}, {"id": "topic:iron", "label": "iron", "kind": "topic",
+        "mentions": 2, "attrs": {}, "messages": []}], "edges": [{"source": "person:ada",
+        "target": "topic:iron", "rel": "works_on", "weight": 2, "messages": []}, {
+        "source": "person:grace", "target": "topic:iron", "rel": "works_on", "weight": 2,
+        "messages": []}, {"source": "person:ada", "target": "person:alan", "rel": "works_with",
+        "weight": 1, "messages": []}], "messages": {}, "stats": {"messages": 0}, "meta": {}}
 
 
 def gather(page, *ids):
@@ -239,22 +193,15 @@ def gather(page, *ids):
 
 
 def lit_kinds(page):
-    return page.evaluate(
-        "() => [...document.querySelectorAll('#graph g.node.answer')]"
+    return page.evaluate("() => [...document.querySelectorAll('#graph g.node.answer')]"
         ".map(g => g.className.baseVal.match(/k-(\\w+)/)[1]).sort()")
 
 
 def test_join_like_with_like_narrows_what_a_route_passes_through(open_page):
-    """Fails when the chip does not actually change what a route may pass through.
-
-    Two members joined only by a subject they share is a true connection and often the
-    useful one; it is also how a small answer ends up lighting half the graph. The chip is
-    the choice between the two, and it has to make a difference a reader can see.
-    """
+    """Fails when the chip does not actually change what a route may pass through."""
     page, errors = open_page(joined_only_through_a_topic())
     settle(page)
     assert page.get_attribute("#likewise", "aria-pressed") == "false"
-
     gather(page, "person:ada", "person:grace")
     assert page.locator("#picked button").count() == 2
     # gathering closes the panel again -- a click outside it, same as any other
@@ -263,14 +210,12 @@ def test_join_like_with_like_narrows_what_a_route_passes_through(open_page):
     page.wait_for_timeout(400)
     # through anything: the subject they share is what joins them, and it lights
     assert lit_kinds(page) == ["person", "person", "topic"]
-
     page.click("#likewise")
     page.wait_for_timeout(500)
     assert page.get_attribute("#likewise", "aria-pressed") == "true"
     # like with like: there is no way from one to the other through people alone
     assert "topic" not in lit_kinds(page)
     assert "unreachable" in page.text_content("#qcount")
-
     # and a pair that really is joined person-to-person still joins
     page.click("#qclear")
     gather(page, "person:grace")           # drop Grace, keep Ada
@@ -283,12 +228,7 @@ def test_join_like_with_like_narrows_what_a_route_passes_through(open_page):
 
 
 def test_the_details_panel_can_go_back_wherever_you_came_from(open_page):
-    """Fails when back only exists after an answer, or does not step back one at a time.
-
-    Clicking a member, then one of their connections, then one of theirs, is how anyone
-    reads a graph. Until this there was no way back but finding the first one again by eye,
-    and the button only existed if an answer had put you there.
-    """
+    """Fails when back only exists after an answer, or does not step back one at a time."""
     # a graph where a subject really does join two members, so there is a third hop to take
     page, errors = open_page(joined_only_through_a_topic())
     settle(page)
@@ -296,8 +236,7 @@ def test_the_details_panel_can_go_back_wherever_you_came_from(open_page):
     page.locator("#graph g.node", has_text="Ada Lovelace").first.press("Enter")
     page.wait_for_selector("#detail h2")
     assert page.text_content("#detail h2") == "Ada Lovelace"
-    # The panel with nothing chosen is a view too — it is the only place the shared ground is
-    # listed, so opening one of those pairs has to be undoable like any other step.
+    # the empty panel alone lists shared ground, so opening a row there is undoable
     home = page.locator("#detail #panel-back")
     assert home.count() == 1 and "What is here" in home.inner_text(), home.inner_text()
     home.click()
@@ -305,7 +244,6 @@ def test_the_details_panel_can_go_back_wherever_you_came_from(open_page):
     assert page.locator("#detail #panel-back").count() == 0, "home has nothing behind it"
     page.locator("#graph g.node", has_text="Ada Lovelace").first.press("Enter")
     page.wait_for_selector("#detail h2")
-
     # follow a connection, and back names where it came from
     page.click("#detail details.fold summary")
     page.locator('#detail .links button[data-id="topic:iron"]').click()
@@ -316,7 +254,6 @@ def test_the_details_panel_can_go_back_wherever_you_came_from(open_page):
     # it is at the top of the panel, above everything else in it
     box, panel = back.bounding_box(), page.locator("#detail").bounding_box()
     assert box["y"] - panel["y"] < 40 and box["x"] - panel["x"] < 40
-
     # one more hop, then back twice returns the way it came rather than jumping to the start
     page.click("#detail details.fold summary")
     page.locator('#detail .links button[data-id="person:grace"]').first.click()
@@ -330,8 +267,7 @@ def test_the_details_panel_can_go_back_wherever_you_came_from(open_page):
 
 
 def test_a_kind_the_template_never_named_loads_clean_in_its_own_colour(open_page):
-    """graph.html: `SIZE[n.kind] || SIZE.org` back to `SIZE[n.kind]` -- a group node then
-    throws in `radius` before the first frame, and the page is blank."""
+    """Fails when `SIZE[n.kind] || SIZE.org` is `SIZE[n.kind]`: the page is blank."""
     graph = sample_graph()
     graph["nodes"].append({"id": "group:owls", "label": "night owl", "kind": "group",
                            "mentions": 1, "attrs": {}, "messages": []})
@@ -350,9 +286,7 @@ def test_a_kind_the_template_never_named_loads_clean_in_its_own_colour(open_page
 
 
 def test_the_controls_row_sits_at_the_bottom_right_of_the_graph_and_nothing_scrolls(open_page):
-    """Driven 2026-09-05: the split left the footbar's rule behind, and the legend, the
-    counts, the view switch and the refresh button stacked down the left and pushed the
-    page into scrolling. Fails when `.footbar` loses its position or its flex row."""
+    """Fails when `.footbar` loses its position or its flex row."""
     page, errors = open_page()
     settle(page)
     box = page.evaluate("""() => {
@@ -371,8 +305,7 @@ def test_the_controls_row_sits_at_the_bottom_right_of_the_graph_and_nothing_scro
 
 
 def a_graph_of(n):
-    """``n`` people on a ring of topics, enough that the layout spreads well past the spiral
-    d3 starts from."""
+    """``n`` people on a ring of topics, spreading well past d3's starting spiral."""
     nodes, edges = [], []
     for i in range(n):
         nodes.append({"id": f"person:p{i}", "label": f"Person {i}", "kind": "person",
@@ -387,11 +320,7 @@ def a_graph_of(n):
 
 
 def test_the_view_follows_the_layout_while_it_spreads_and_stops_when_the_reader_moves(open_page):
-    """Driven 2026-09-05 on a 321-node graph: the frame taken 1.5 s in held a knot, the
-    layout then spread for a minute, and 315 of 321 marks sat outside the view the whole
-    time. The layout here is held in motion (``alphaTarget``) so the end-of-simulation
-    frame cannot stand in for following. Fails when the tick no longer re-frames, and when
-    a drag no longer stops it."""
+    """Fails when the tick no longer re-frames, or a drag no longer stops it."""
     page, errors = open_page(a_graph_of(160))
     settle(page)
     # a knot, framed -- then the same nodes thrown wide, with the layout still running
@@ -410,7 +339,6 @@ def test_the_view_follows_the_layout_while_it_spreads_and_stops_when_the_reader_
     page.wait_for_function(f"() => ({OUTSIDE})() === 0", timeout=60_000)
     assert page.evaluate("() => window.graphModel.view2d.sim.alpha()") > 0.05, \
         "the layout is still moving, which is the case under test"
-
     # a drag is the reader's own; the view stays where they put it
     spot = an_empty_spot(page)
     assert spot, "no canvas to drag from"
@@ -425,9 +353,7 @@ def test_the_view_follows_the_layout_while_it_spreads_and_stops_when_the_reader_
 
 
 def an_empty_spot(page):
-    """A point over the canvas and nothing else, in the quarter of the graph a drag of 400
-    by 200 leaves on screen. A drag that starts on a mark moves that mark, and one that
-    starts on a link's hit line is that link's; neither pans the view."""
+    """A canvas point over no mark or link, so a drag from it pans the view."""
     return page.evaluate("""() => {
         const wrap = document.querySelector('.graph-wrap').getBoundingClientRect();
         const svg = document.querySelector('#graph');
@@ -456,13 +382,9 @@ def outside_the_view(page):
 
 @pytest.mark.timeout(270)
 def test_the_2d_view_frames_every_node_once_the_layout_has_settled(open_page):
-    """Driven 2026-09-05: the frame taken at 1.5 s, while d3's starting spiral is still a
-    knot, was kept as final and the settled graph ran off the corner of the view. Fails
-    when the end of the simulation no longer re-frames."""
+    """Fails when the end of the simulation no longer re-frames."""
     page, errors = open_page(a_graph_of(160))
-    # the first frame, taken while d3's starting spiral is still a knot -- what a slow
-    # machine's 1.5 s fallback does on a graph this size; headless has spread the layout
-    # long before the page has loaded, so the knot is put back and framed by hand
+    # headless settles before load, so the knot is put back and framed by hand
     page.evaluate("""() => {
         const M = window.graphModel, sim = M.view2d.sim;
         sim.stop();
@@ -482,24 +404,17 @@ def test_the_2d_view_frames_every_node_once_the_layout_has_settled(open_page):
 
 
 def test_the_map_draws_one_marker_for_every_geocoded_entry(open_page, tmp_path):
-    """The two who said where they are become two dots; the other two do not.
-
-    Fails when `render` stops reading `lat`/`lon` off the nodes for the map's points.
-    """
+    """The two who said where they are become two dots; the other two do not."""
     from poolhouse.graph.places import geocode
-
     where = {"Turin": (45.07, 7.69), "Lyon": (45.76, 4.84)}
-
     def lookup(place, **_kwargs):
         found = where.get(place)
         return None if found is None else {"lat": found[0], "lon": found[1],
                                            "display": place, "type": "city"}
-
     graph = sample_graph()
     graph["nodes"][0]["attrs"]["place"] = "Turin"
     graph["nodes"][1]["attrs"]["place"] = "Lyon"
     placed = geocode(graph, tmp_path / "cache.json", lookup=lookup, log=lambda _line: None)
-
     page, errors = open_page(placed)
     page.wait_for_selector("#map circle.dot")
     assert page.locator("#map circle.dot").count() == 2
@@ -524,42 +439,26 @@ def test_the_panes_fill_the_column_without_the_map(open_page):
 
 
 def test_the_two_d_view_opens_in_the_states_the_kinds_asked_for(open_page):
-    """A kind that opens `hide` is carried but not drawn, one that opens `remove` is not in
-    the layout at all, and searching a hidden node's name draws it.
-
-    Fails when graph-view builds the simulation from every node the page carries, or when the
-    marks are created without the state page-model resolved for them.
-    """
-    graph = {
-        "nodes": [
-            {"id": "person:ada", "label": "Ada Lovelace", "kind": "person", "mentions": 2,
-             "attrs": {}, "messages": []},
-            {"id": "person:grace", "label": "Grace Hopper", "kind": "person", "mentions": 1,
-             "attrs": {}, "messages": []},
-            {"id": "topic:iron", "label": "iron", "kind": "topic", "mentions": 1,
-             "attrs": {}, "messages": []},
-            {"id": "org:quenlow", "label": "Quenlow Robotics", "kind": "org", "mentions": 1,
-             "attrs": {}, "messages": []},
-        ],
-        "edges": [{"source": "person:ada", "target": "topic:iron", "rel": "works_on",
-                   "weight": 1, "messages": []}],
-        "messages": {}, "stats": {}, "meta": {},
-    }
+    """Fails when graph-view simulates every node or ignores page-model's kind states."""
+    graph = {"nodes": [{"id": "person:ada", "label": "Ada Lovelace", "kind": "person",
+        "mentions": 2, "attrs": {}, "messages": []}, {"id": "person:grace", "label": "Grace Hopper",
+        "kind": "person", "mentions": 1, "attrs": {}, "messages": []}, {"id": "topic:iron",
+        "label": "iron", "kind": "topic", "mentions": 1, "attrs": {}, "messages": []}, {
+        "id": "org:quenlow", "label": "Quenlow Robotics", "kind": "org", "mentions": 1, "attrs": {},
+        "messages": []}], "edges": [{"source": "person:ada", "target": "topic:iron",
+        "rel": "works_on", "weight": 1, "messages": []}], "messages": {}, "stats": {}, "meta": {}}
     kinds = [{"k": "person", "label": "People", "shape": "circle"},
              {"k": "topic", "label": "Topics", "shape": "triangle", "start": "hide"},
              {"k": "org", "label": "Orgs", "shape": "square", "start": "remove"}]
     page, errors = open_page(graph, kinds=kinds)
     settle(page)
-
     drawn = "document.querySelectorAll('#graph g.node:not(.gone)').length"
     simulated = "window.graphModel.view2d.sim.nodes().map(n => n.id)"
     assert page.evaluate(drawn) == 2
     assert sorted(page.evaluate(simulated)) == ["person:ada", "person:grace", "topic:iron"]
-
     page.fill("#gq", "iron")
     page.wait_for_function(f"() => {drawn} === 3")
     assert sorted(page.evaluate(simulated)) == ["person:ada", "person:grace", "topic:iron"]
-
     page.fill("#gq", "")
     page.wait_for_function(f"() => {drawn} === 2")
     assert errors == []
@@ -570,28 +469,20 @@ WORDS = ["clause", "annex", "schedule", "limit", "channel", "vessel", "feeder", 
 
 
 def a_crowd_of(n, per_node=2.7):
-    """``n`` nodes at the edge density and label length a read corpus reaches.
-
-    The ends of each edge are two coprime strides over the ids, which mixes them across the
-    whole graph without a generator.
-    """
+    """``n`` nodes at the edge density and label length a read corpus reaches."""
     nodes = [{"id": f"n{i}", "kind": ["person", "org", "topic"][i % 3], "mentions": 1 + i % 4,
-              "label": " ".join(WORDS[(i * 5 + w * 7) % len(WORDS)] for w in range(4))[:56]
-                       + f" {i}",
-              "attrs": {}, "messages": []} for i in range(n)]
+        "label": " ".join(WORDS[(i * 5 + w * 7) % len(WORDS)] for w in range(4))[:56] + f" {i}",
+        "attrs": {}, "messages": []} for i in range(n)]
     edges = []
     for i in range(int(n * per_node)):
         a, b = (i * 7 + 3) % n, (i * 13 + 11) % n
         if a != b:
-            edges.append({"source": f"n{a}", "target": f"n{b}", "weight": 1 + i % 3,
-                          "rel": ["works_on", "interested_in", "works_at"][i % 3],
-                          "messages": []})
-    return {"nodes": nodes, "edges": edges, "messages": {}, "stats": {"messages": 0},
-            "meta": {}}
+            edges.append({"source": f"n{a}", "target": f"n{b}", "weight": 1 + i % 3, "rel": [
+                "works_on", "interested_in", "works_at"][i % 3], "messages": []})
+    return {"nodes": nodes, "edges": edges, "messages": {}, "stats": {"messages": 0}, "meta": {}}
 
 
-#: what the marks left on screen once the layout has settled: how far each one sits from its
-#: nearest neighbour, and how much of the view any mark falls in
+#: each mark's nearest-neighbour distance and how much of the view marks cover
 SPREAD = """() => {
     const wrap = document.querySelector('.graph-wrap').getBoundingClientRect();
     const pts = [...document.querySelectorAll('#graph g.node:not(.gone) path.mark')]
@@ -619,8 +510,7 @@ SPREAD = """() => {
 }"""
 
 
-#: The same forces the page runs on rAF, run straight through and drawn once. A settled
-#: 3,000-node layout is four minutes of animated ticks and five seconds of these.
+#: The same forces the page runs on rAF, run straight through and drawn once.
 SETTLE = """(ticks) => {
     const M = window.graphModel, sim = M.view2d.sim;
     const drawn = sim.on('tick');
@@ -644,10 +534,7 @@ def settled(page, ticks=400, ms=180_000):
 
 @pytest.mark.timeout(270)
 def test_the_links_give_way_to_the_marks_at_thousands_of_nodes(open_page):
-    """Measured 2026-09-10 on 3,000 nodes at 2.7 edges each: 8,095 lines and their arrowheads
-    inked 44% of the pane against 8% for the marks, and the graph read as one grey mass. The
-    layer's ink falls with the number of links drawn in it. Fails when it is drawn full
-    strength whatever the count."""
+    """Fails when links are drawn at full strength whatever their count."""
     page, errors = open_page(a_crowd_of(3000))
     got = settled(page)
     assert got["drawn"] == 3000
@@ -660,8 +547,7 @@ def test_the_links_give_way_to_the_marks_at_thousands_of_nodes(open_page):
 
 @pytest.mark.timeout(270)
 def test_a_forty_node_graph_draws_the_way_it_did(open_page):
-    """A graph small enough to read whole keeps every link at full strength. Fails when the
-    ink scaling reaches below the count it starts at."""
+    """A graph small enough to read whole keeps every link at full strength."""
     page, errors = open_page(a_crowd_of(40))
     got = settled(page)
     assert got["drawn"] == 40
@@ -684,9 +570,7 @@ FRAMES = """(ms) => new Promise(done => {
 
 @pytest.mark.timeout(450)
 def test_the_3d_labels_are_left_alone_on_a_frame_that_changed_nothing(open_page):
-    """Measured 2026-09-10 on 3,000 nodes: a still 3D view spent 435 ms of every three
-    seconds reprojecting labels that had not moved, 62 ms on each of the seven frames it
-    raised. Fails when the pass runs on frames that changed nothing."""
+    """Fails when the label pass runs on frames that changed nothing."""
     page, errors = open_page(a_crowd_of(3000), view="3d")
     page.wait_for_function("() => window.graphModel.g3", timeout=180_000)
     page.wait_for_function("() => window.graphModel.label3dRuns > 0", timeout=180_000)
@@ -703,7 +587,6 @@ def test_the_3d_labels_are_left_alone_on_a_frame_that_changed_nothing(open_page)
             break
     assert still["frames"] >= 3, still
     assert still["passes"] == 0, still
-
     was = page.evaluate("() => window.graphModel.label3dRuns")
     page.evaluate("() => window.graphModel.g3.cameraPosition({ x: 300, y: 200, z: 1400 })")
     page.wait_for_timeout(2000)
@@ -737,12 +620,7 @@ def overlapping(boxes):
 
 @pytest.mark.timeout(270)
 def test_a_mark_is_named_and_no_name_is_drawn_over_another(open_page):
-    """`graph-labels` places the names in screen pixels: the node that matters most claims
-    its box, and one that would land on a neighbour is left off rather than drawn over it.
-
-    Fails when the labels are never created, and when the collision pass is dropped so that
-    every name is drawn.
-    """
+    """Fails when labels are never created or the collision pass is dropped."""
     page, errors = open_page(a_graph_of(120))
     settle(page)
     # the pass runs on the tick, so the names are read against the marks it last placed them by
@@ -757,15 +635,12 @@ def test_a_mark_is_named_and_no_name_is_drawn_over_another(open_page):
 
 
 def test_the_words_on_the_arrows_are_drawn_and_the_panel_takes_them_away(open_page):
-    """The relation is written along its own arrow, and `Labels · Edge names · hide` in the
-    display panel takes every one of them off. Fails when the edge pass never runs, and when
-    it ignores what the panel says."""
+    """Fails when the edge pass never runs or ignores what the panel says."""
     page, errors = open_page()
     settle(page)
     said = "() => [...document.querySelectorAll('#graph text.elabel:not(.hushed)')].map(t => t.textContent)"
     page.wait_for_function(f"() => ({said})().length > 0")
     assert "works on" in page.evaluate(said)
-
     page.click("#display-btn")
     page.locator("#panel .row", has_text="Edge names").get_by_role(
         "button", name="hide", exact=True).click()
@@ -774,12 +649,7 @@ def test_the_words_on_the_arrows_are_drawn_and_the_panel_takes_them_away(open_pa
 
 
 def test_the_name_of_what_you_clicked_is_never_left_off(open_page):
-    """A name you asked to see is placed whatever it overlaps. With every mark moved onto one
-    spot, where no label can be placed clear of another, the entry that was clicked and the
-    ones joined to it are named and nothing else is.
-
-    Fails when the selection is not exempt from the collision pass.
-    """
+    """A name you asked to see is placed whatever it overlaps."""
     page, errors = open_page(a_crowd_of(120))
     settle(page)
     hub = page.evaluate("""() => { const M = window.graphModel; let best = null, most = -1;
@@ -791,7 +661,6 @@ def test_the_name_of_what_you_clicked_is_never_left_off(open_page):
     page.mouse.click((box["left"] + box["right"]) / 2, (box["top"] + box["bottom"]) / 2)
     page.wait_for_function("(id) => window.graphModel.selected === id", arg=hub)
     page.wait_for_timeout(700)
-
     page.evaluate("""() => {
         const M = window.graphModel;
         M.view2d.sim.stop();

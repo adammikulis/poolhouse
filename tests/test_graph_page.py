@@ -1,14 +1,4 @@
-"""The rendered graph page, driven in headless Chromium: loading, answers, review and history.
-
-Each test drives the page the way a person does -- load it, click the buttons, select a
-node, ask a question -- and each one is matched with a one-line edit to graph.html that
-makes it fail. The match is named in the test's docstring.
-
-Everything skips when Playwright, Chromium, or the vendored libraries are unavailable.
-The graph under test is invented; no test reads any data file.
-"""
-
-from __future__ import annotations
+"""The rendered graph page, driven in headless Chromium: loading, answers, review and history."""
 
 import json
 
@@ -19,8 +9,7 @@ from tests.kit.page import PacedStream, ask, at_rest, sample_graph, settle
 
 pw = optional("playwright.sync_api")
 
-#: Every test here launches headless Chromium and drives a real page. Nothing in
-#: the module is under a second, so the whole of it is what `-m "not slow"` drops.
+#: Every test here launches headless Chromium and drives a real page.
 pytest_plugins = ["extras"]
 pytestmark = [pytest.mark.slow, pytest.mark.needs("playwright.sync_api", reason="poolhouse[scrape]")]
 
@@ -51,34 +40,30 @@ def test_quote_links_respect_word_boundaries(open_page):
     assert errors == []
 
 
-def test_an_answer_lights_only_what_it_names(open_page):
-    """Fails when the u flag is dropped from the word-splitting regex in words().
-
-    A model that does not call ``show`` leaves the prose as the only witness to what its
-    answer was about. Lighting everything the tools touched instead lit the topic a question
-    about people was found through, and left the people dark.
-    """
-    reply = {"content": "Ada Lovelace kept coming back to it.",
-             "ids": ["person:ada", "topic:iron", "org:quenlow"], "why": ""}
-    page, errors = open_page(served=True, ask_reply=reply)
+@pytest.mark.parametrize(("question", "reply", "heading", "links"), [
+    # fails when the u flag is dropped from the word-splitting regex in words()
+    pytest.param("who kept coming back to iron?",
+                 {"content": "Ada Lovelace kept coming back to it.",
+                  "ids": ["person:ada", "topic:iron", "org:quenlow"]},
+                 "In this answer · 1", {"person:ada": 1, "org:quenlow": 0}, id="only-what-it-names"),
+    # what lights up is what the model says its answer is about, not its working
+    pytest.param("who keeps at iron?",
+                 {"content": "They both keep at it.", "ids": ["topic:iron"], "read": ["topic:iron"],
+                  "show": ["person:ada", "org:quenlow"]},
+                 "In this answer · 2", {"person:ada": 1}, id="show-beats-what-the-tools-touched"),
+    # a broad search must not flood the graph: read+path light, found alone is a fallback
+    pytest.param("who works on iron?",
+                 {"content": "Ada works on iron.", "ids": ["person:ada", "topic:iron", "org:quenlow"],
+                  "read": ["person:ada"], "path": [], "found": ["topic:iron", "org:quenlow"]},
+                 "In this answer · 1", {}, id="what-was-read-not-everything-found")])
+def test_an_answer_lights_what_it_is_about(open_page, question, reply, heading, links):
+    page, errors = open_page(served=True, ask_reply={**reply, "why": ""})
     page.wait_for_selector("#stats b")
-    ask(page, "who kept coming back to iron?")
-    pw.expect(page.locator("#detail h3")).to_have_text("In this answer · 1")
-    assert page.locator('#detail .links button[data-id="person:ada"]').count() == 1
-    assert page.locator('#detail .links button[data-id="org:quenlow"]').count() == 0
-    assert errors == []
-
-
-def test_show_beats_everything_else_the_tools_touched(open_page):
-    """What lights up is what the model says its answer is about, not its working."""
-    reply = {"content": "They both keep at it.",
-             "ids": ["topic:iron"], "read": ["topic:iron"],
-             "show": ["person:ada", "org:quenlow"], "why": ""}
-    page, errors = open_page(served=True, ask_reply=reply)
-    page.wait_for_selector("#stats b")
-    ask(page, "who keeps at iron?")
-    pw.expect(page.locator("#detail h3")).to_have_text("In this answer · 2")
-    assert page.locator('#detail .links button[data-id="person:ada"]').count() == 1
+    ask(page, question)
+    pw.expect(page.locator("#detail h3")).to_have_text(heading)
+    for node, count in links.items():
+        assert page.locator(f'#detail .links button[data-id="{node}"]').count() == count
+    assert page.input_value("#q") == ""
     assert errors == []
 
 
@@ -86,8 +71,7 @@ def test_hidden_beats_any_display_rule(open_page):
     """Fails when .detail gains a display rule and .detail[hidden] loses its own."""
     page, errors = open_page()
     page.wait_for_selector("#detail")
-    shown = page.eval_on_selector(
-        "#detail",
+    shown = page.eval_on_selector("#detail",
         "el => { el.hidden = true; const d = getComputedStyle(el).display;"
         " el.hidden = false; return d; }")
     assert shown == "none"
@@ -95,11 +79,7 @@ def test_hidden_beats_any_display_rule(open_page):
 
 
 def test_a_second_ask_carries_only_what_was_gathered(open_page):
-    """Fails when the highlighted array is dropped, or when it is filled from the last answer.
-
-    An answer's own nodes are not a standing selection: carrying them into the next
-    question drags its strangers along. Only a deliberate pick or selection travels.
-    """
+    """Fails when the highlighted array is dropped, or when it is filled from the last answer."""
     reply = {"content": "Ada Lovelace works on iron.",
              "ids": ["person:ada", "topic:iron"], "why": ""}
     page, errors = open_page(served=True, ask_reply=reply)
@@ -139,12 +119,10 @@ def test_history_replays_the_messages_in_order(open_page):
     first = page.wait_for_function(
         "() => { const lit = [...document.querySelectorAll('#graph .link')]"
         ".flatMap((l, i) => (l.classList.contains('lit') ? [i] : []));"
-        " return lit.length === 1 ? lit[0] + 1 : false; }"
-    ).json_value() - 1
+        " return lit.length === 1 ? lit[0] + 1 : false; }").json_value() - 1
     assert first == 0
     page.wait_for_selector("#graph circle.orb-core", state="attached")
-    page.wait_for_function(
-        "() => document.querySelectorAll('#graph .node.lit').length === 2")
+    page.wait_for_function("() => document.querySelectorAll('#graph .node.lit').length === 2")
     caption = page.text_content("#history-when")
     assert caption and "Ada" not in caption and "iron" not in caption
     page.click("#history")
@@ -174,22 +152,16 @@ def test_a_finished_history_run_leaves_nothing_behind(open_page):
     assert errors == []
 
 
-REVIEW = [
-    {"id": "r1", "index": 1, "at": "2026-01-02T09:00:00Z", "kind": "Fix my information",
-     "attested": True, "claimed": "person:ada", "claimedLabel": "Ada Lovelace",
-     "concerns": [], "text": "I do not work on iron any more",
-     "targets": [{"key": "node:topic:iron", "label": "iron"}],
-     "edits": [{"op": "remove_edge", "target": "person:ada", "other": "topic:iron",
-                "name": "works_on", "reason": "asked to", "problems": []}],
-     "status": "proposed"},
-    {"id": "r2", "index": 2, "at": "2026-01-03T09:00:00Z", "kind": "Remove something",
-     "attested": False, "claimed": "", "claimedLabel": "Grace Hopper",
-     "concerns": ["not attested as their own information"],
-     "text": "take that org out", "targets": [],
-     "edits": [{"op": "remove_node", "target": "org:quenlow", "reason": "asked",
-                "problems": ["the entry 'org:quenlow' is not in the graph"]}],
-     "status": "accepted"},
-]
+REVIEW = [{"id": "r1", "index": 1, "at": "2026-01-02T09:00:00Z", "kind": "Fix my information",
+    "attested": True, "claimed": "person:ada", "claimedLabel": "Ada Lovelace", "concerns": [],
+    "text": "I do not work on iron any more", "targets": [{"key": "node:topic:iron",
+    "label": "iron"}], "edits": [{"op": "remove_edge", "target": "person:ada",
+    "other": "topic:iron", "name": "works_on", "reason": "asked to", "problems": []}],
+    "status": "proposed"}, {"id": "r2", "index": 2, "at": "2026-01-03T09:00:00Z",
+    "kind": "Remove something", "attested": False, "claimed": "", "claimedLabel": "Grace Hopper",
+    "concerns": ["not attested as their own information"], "text": "take that org out",
+    "targets": [], "edits": [{"op": "remove_node", "target": "org:quenlow", "reason": "asked",
+    "problems": ["the entry 'org:quenlow' is not in the graph"]}], "status": "accepted"}]
 
 
 def test_the_review_panel_lists_what_the_server_sent(open_page):
@@ -251,36 +223,19 @@ def test_a_page_not_on_loopback_never_shows_review(open_page):
     assert errors == []
 
 
-def test_what_was_read_lights_up_not_everything_found(open_page):
-    """A broad search must not flood the graph: read+path light, found alone is a fallback."""
-    reply = {"content": "Ada works on iron.", "ids": ["person:ada", "topic:iron", "org:quenlow"],
-             "read": ["person:ada"], "path": [], "found": ["topic:iron", "org:quenlow"], "why": ""}
-    page, errors = open_page(served=True, ask_reply=reply)
-    page.wait_for_selector("#stats b")
-    ask(page, "who works on iron?")
-    pw.expect(page.locator("#detail h3")).to_have_text("In this answer · 1")
-    assert page.input_value("#q") == ""
-    assert errors == []
-
-
 def test_a_streamed_answer_fills_the_thinking_then_the_bubble(open_page):
     """Fails when the SSE loop in askStream stops feeding events into the bubble."""
-    events = [
-        {"event": "thinking", "text": "find who works iron. "},
-        {"event": "tool", "name": "look_up", "detail": "'iron'"},
-        {"event": "tool_result", "name": "look_up", "count": 2},
-        {"event": "answer", "text": "Ada Lovelace "},
-        {"event": "answer", "text": "works on iron."},
-        {"event": "done", "content": "Ada Lovelace works on iron.",
-         "ids": ["person:ada", "topic:iron"], "read": ["person:ada"], "path": [],
-         "found": ["topic:iron"], "why": "looked up 'iron'"},
-    ]
+    events = [{"event": "thinking", "text": "find who works iron. "}, {"event": "tool",
+        "name": "look_up", "detail": "'iron'"}, {"event": "tool_result", "name": "look_up",
+        "count": 2}, {"event": "answer", "text": "Ada Lovelace "}, {"event": "answer",
+        "text": "works on iron."}, {"event": "done", "content": "Ada Lovelace works on iron.",
+        "ids": ["person:ada", "topic:iron"], "read": ["person:ada"], "path": [], "found": [
+        "topic:iron"], "why": "looked up 'iron'"}]
     body = "".join(f"data: {json.dumps(e)}\n\n" for e in events)
     page, errors = open_page(served=True, ask_stream=body)
     page.wait_for_selector("#stats b")
     ask(page, "who works on iron?")
-    # the answer names Ada and iron, and both are what it is about; before this it lit
-    # whatever look_at had been given, which is the working rather than the answer
+    # lit is what the answer is about, not what look_at was given
     pw.expect(page.locator("#detail h3")).to_have_text("In this answer · 2")
     trace = page.locator("#qturns .t .think .trace").text_content()
     assert "find who works iron." in trace
@@ -293,13 +248,10 @@ def test_a_streamed_answer_fills_the_thinking_then_the_bubble(open_page):
 
 
 def test_a_show_call_streamed_into_the_answer_is_never_printed(open_page):
-    events = [
-        {"event": "answer", "text": "Ada Lovelace works on iron. "},
-        {"event": "answer", "text": 'show {"ids": ["person'},
-        {"event": "answer", "text": ':ada"]}'},
-        {"event": "done", "content": "Ada Lovelace works on iron.", "show": ["person:ada"],
-         "ids": ["person:ada"], "read": [], "path": [], "found": [], "why": ""},
-    ]
+    events = [{"event": "answer", "text": "Ada Lovelace works on iron. "}, {"event": "answer",
+        "text": 'show {"ids": ["person'}, {"event": "answer", "text": ':ada"]}'}, {"event": "done",
+        "content": "Ada Lovelace works on iron.", "show": ["person:ada"], "ids": ["person:ada"],
+        "read": [], "path": [], "found": [], "why": ""}]
     paced = PacedStream(events)
     try:
         page, errors = open_page(served=True, stream_from=paced.url, origin=paced.origin)
@@ -322,26 +274,20 @@ def test_a_show_call_streamed_into_the_answer_is_never_printed(open_page):
 
 def test_the_line_above_the_trace_says_what_is_happening_now(open_page):
     """Fails when feed() in askStream stops writing the summary.now line on each event."""
-    events = [
-        {"event": "tool", "name": "look_up", "detail": "'robotics'"},
-        {"event": "tool_result", "name": "look_up", "count": 4},
-        {"event": "tool", "name": "look_at", "detail": "2 ids"},
-        {"event": "tool_result", "name": "look_at", "count": 2},
-        {"event": "answer", "text": "Grace Hopper "},
-        {"event": "answer", "text": "is at Quenlow Robotics."},
-        {"event": "done", "content": "Grace Hopper is at Quenlow Robotics.",
-         "ids": ["person:grace", "org:quenlow"], "read": ["person:grace", "org:quenlow"],
-         "show": ["person:grace", "org:quenlow"], "path": [], "found": [],
-         "why": "looked up 'robotics'; read 2 entries"},
-    ]
+    events = [{"event": "tool", "name": "look_up", "detail": "'robotics'"}, {"event": "tool_result",
+        "name": "look_up", "count": 4}, {"event": "tool", "name": "look_at", "detail": "2 ids"}, {
+        "event": "tool_result", "name": "look_at", "count": 2}, {"event": "answer",
+        "text": "Grace Hopper "}, {"event": "answer", "text": "is at Quenlow Robotics."}, {
+        "event": "done", "content": "Grace Hopper is at Quenlow Robotics.", "ids": ["person:grace",
+        "org:quenlow"], "read": ["person:grace", "org:quenlow"], "show": ["person:grace",
+        "org:quenlow"], "path": [], "found": [], "why": "looked up 'robotics'; read 2 entries"}]
     paced = PacedStream(events)
     try:
         page, errors = open_page(served=True, stream_from=paced.url, origin=paced.origin)
         page.wait_for_selector("#stats b")
         ask(page, "who is at the robotics company?")
         now = page.locator("#qturns .t .think summary.now")
-        # nothing has arrived: the line says so, and it is the fold's own summary, so it
-        # reads the same whether the trace is open or folded away
+        # nothing has arrived: the fold's own summary line says so
         pw.expect(now).to_have_text("thinking")
         paced.release()
         pw.expect(now).to_have_text("looking up 'robotics'")
@@ -369,11 +315,9 @@ def test_the_line_above_the_trace_says_what_is_happening_now(open_page):
 
 def test_a_reopened_answer_gets_its_tally_back(open_page):
     """Fails when reopen() stops handing a remembered turn's steps to thoughtOver()."""
-    kept = {"thread": "c1", "turns": [
-        {"role": "user", "text": "who is at the robotics company?"},
-        {"role": "assistant", "text": "Grace Hopper is at Quenlow Robotics.",
-         "steps": ["looked up 'robotics'", "read 1 entry"]},
-    ]}
+    kept = {"thread": "c1", "turns": [{"role": "user", "text": "who is at the robotics company?"}, {
+        "role": "assistant", "text": "Grace Hopper is at Quenlow Robotics.", "steps": [
+        "looked up 'robotics'", "read 1 entry"]}]}
     page, errors = open_page(served=True, thread=kept)
     page.wait_for_selector("#stats b")
     pw.expect(page.locator("#qturns .t .think summary.now")).to_have_text(
@@ -389,14 +333,11 @@ def test_a_reopened_answer_gets_its_tally_back(open_page):
 
 
 def test_the_history_chip_is_there_only_when_a_link_carries_a_message(open_page):
-    """A graph read from messages can be played through; one whose links carry none has no
-    run to start, and the chip that would start it is not on the toolbar. Fails when the
-    chip is drawn whatever the links carry."""
+    """Fails when the chip is drawn whatever the links carry."""
     page, errors = open_page()
     settle(page)
     assert page.is_visible(".tools #history")
     assert errors == []
-
     quiet = sample_graph()
     quiet["messages"] = {}
     for edge in quiet["edges"]:
@@ -410,31 +351,21 @@ def test_the_history_chip_is_there_only_when_a_link_carries_a_message(open_page)
 
 
 def test_the_pane_says_which_model_answers_and_what_it_spent(open_page):
-    """`ask-trace` reads `/ask/model` for the name over the box, folds the answer's own
-    `spent` into the line above the trace, and writes the conversation's `session` under the
-    heading.
-
-    Fails when the cost readout is left off the tally, and when the session total never
-    reaches the line under the heading.
-    """
+    """Fails when the cost tally or the session total under the heading is left out."""
     spent = {"seconds": 2.5, "calls": 3, "read_tokens": 900, "cached_tokens": 100,
              "completion_tokens": 40, "context_peak": 12000}
     session = {"answers": 2, "seconds": 5, "calls": 4, "read_tokens": 1800,
                "cached_tokens": 200, "completion_tokens": 70}
-    events = [
-        {"event": "tool", "name": "look_up", "detail": "'iron'"},
-        {"event": "answer", "text": "Ada Lovelace works on iron."},
-        {"event": "done", "content": "Ada Lovelace works on iron.",
-         "ids": ["person:ada"], "show": ["person:ada"], "why": "looked up 'iron'",
-         "model": "atlas-4-mini-UD-IQ4_XS.gguf", "spent": spent, "session": session},
-    ]
+    events = [{"event": "tool", "name": "look_up", "detail": "'iron'"}, {"event": "answer",
+        "text": "Ada Lovelace works on iron."}, {"event": "done",
+        "content": "Ada Lovelace works on iron.", "ids": ["person:ada"], "show": ["person:ada"],
+        "why": "looked up 'iron'", "model": "atlas-4-mini-UD-IQ4_XS.gguf", "spent": spent,
+        "session": session}]
     body = "".join(f"data: {json.dumps(e)}\n\n" for e in events)
-    page, errors = open_page(served=True, ask_stream=body,
-                             ask_model={"model": "atlas-4-mini-UD-IQ4_XS.gguf",
-                                        "slot_context": 32000})
+    page, errors = open_page(served=True, ask_stream=body, ask_model={
+        "model": "atlas-4-mini-UD-IQ4_XS.gguf", "slot_context": 32000})
     page.wait_for_selector("#stats b")
     pw.expect(page.locator("#askpane-title")).to_have_text("Ask atlas-4-mini (IQ4_XS)")
-
     ask(page, "who works on iron?")
     now = page.locator("#qturns .t .think summary.now")
     pw.expect(now).to_contain_text("looked up 1")
@@ -442,7 +373,6 @@ def test_the_pane_says_which_model_answers_and_what_it_spent(open_page):
     pw.expect(now).to_contain_text("3 calls")
     pw.expect(now).to_contain_text("read 900, cached 100")
     pw.expect(now).to_contain_text("context 12k of 32k")
-
     said = page.locator("#askpane-session")
     pw.expect(said).to_contain_text("this session: 2 answers")
     pw.expect(said).to_contain_text("read 1800, cached 200, wrote 70")
