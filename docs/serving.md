@@ -93,7 +93,7 @@ whose process has ended never counts as one. The app's request waits at most 10 
 for each server, one after another. `public.down`, which `backlog_keep` uses, stays the library's release of one's own lease (the server
 stops when no other lease uses it), not this one.
 
-**A context nobody names is the largest this machine holds.** `up`, `serve()`, `public.up`, the Fleet app, the local agent, the
+**A context nobody names is 1,048,576 tokens split over the slots, no slot over 524,288, or less where the machine or the model holds less.** One slot asked of a server that holds it all becomes two. An agent's own `up --context` is not taken. The fit under it: `up`, `serve()`, `public.up`, the Fleet app, the local agent, the
 coding harnesses and `plan` ask one function, `serve.suggest.largest_fit(model, machine=None, *, slots=1, kv, draft)`, and it
 answers per slot: the model's trained window (read off the GGUF header) as the ceiling, and as the floor the memory the
 machine can give a model, which is the unified-memory GPU limit on Apple silicon and a card plus RAM elsewhere (less the

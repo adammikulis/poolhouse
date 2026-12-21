@@ -18,7 +18,7 @@ from conftest import write_gguf
 from poolhouse.hub.probe import GIB, Gpu, MachineMemory
 from poolhouse.serve import estimate as est, largest, lifecycle_cli, suggest
 from poolhouse.serve.backend import ServerSpec
-from poolhouse.serve.fitted import fitted
+from poolhouse.serve.fitted import BASELINE, SESSION_MOST, fitted
 
 TRAINED = 131072
 
@@ -212,3 +212,12 @@ def test_a_spec_never_fitted_tells_the_server_nothing_about_its_context(tmp_path
     assert "-c" not in LlamaServerBackend._model_source_argv(ServerSpec(model=str(path)))
     argv = LlamaServerBackend._model_source_argv(ServerSpec(model=str(path), context=8192))
     assert argv[argv.index("-c") + 1] == "8192"
+
+
+def test_a_machine_with_the_room_holds_the_baseline_split_across_the_slots(tmp_path):
+    path = model_file(tmp_path, 4, train=4 * BASELINE)
+    for asked, slots in ((1, 2), (4, 4)):
+        spec, said = fitted(ServerSpec(model=str(path), parallel=asked), mac(512))
+        assert (spec.context, spec.parallel) == (BASELINE, slots), said
+        assert f"{BASELINE // slots:,} each" in said
+        assert BASELINE // slots <= SESSION_MOST

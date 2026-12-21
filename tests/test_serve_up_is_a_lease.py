@@ -254,3 +254,9 @@ def test_status_shows_each_leases_context(tmp_path, machine, capsys):
                          "--json")[1])["port"]
     cli.main(["status", "--port", str(port)])
     assert "context 8,192" in capsys.readouterr().out
+
+
+def test_an_agents_context_is_not_taken(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    code, _, err = up(capsys, gguf(tmp_path, "sized.gguf"), "--context", "4096", "--preflight-only")
+    assert "--context 4096 is not taken from an agent" in err, (code, err)
