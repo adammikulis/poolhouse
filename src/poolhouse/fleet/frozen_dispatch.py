@@ -50,7 +50,7 @@ def _runnable(module):
     return code is not None and "__main__" in code.co_consts
 
 
-def main(argv=None):
+def main(argv=None, *, start_node=None):
     """Dispatch owned module/script arguments or launch the device interface."""
     args = list(sys.argv[1:] if argv is None else argv)
     if args == ["--check-agent-runtime"]:
@@ -64,7 +64,7 @@ def main(argv=None):
         sys.stderr.write("Unsupported frozen Python invocation\n")
         return 2
     else:
-        return launch.main(args)
+        return launch.main(args) if start_node is None else launch.main(args, start_node=start_node)
     if not _owned(module):
         sys.stderr.write("Unsupported frozen module or script\n")
         return 2

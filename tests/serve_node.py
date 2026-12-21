@@ -15,7 +15,13 @@ from pathlib import Path
 import node_orphans
 import pytest
 
-from poolhouse import leasetable, node_binary as node_binary_module, node_launch, node_supervise
+from poolhouse import (
+    leasetable,
+    node_binary as node_binary_module,
+    node_launch,
+    node_supervise,
+    state_reset,
+)
 
 pytest_plugins = ["node_kit"]
 
@@ -40,6 +46,8 @@ def serve_leases(monkeypatch, lease_node):
     A model file the test places is pinned as it is on its first serve."""
     home = Path(tempfile.mkdtemp(prefix="ml")).resolve()
     (home / "node").symlink_to(lease_node)
+    # this build's state root: a daemon a test starts here clears a root without the mark, the link to the session's node with it
+    (home / state_reset.MARK).write_text(state_reset.GENERATION + "\n")
     monkeypatch.setenv("POOLHOUSE_HOME", str(home))
     table = leasetable.default()
     yield table

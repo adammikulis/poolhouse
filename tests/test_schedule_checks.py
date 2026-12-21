@@ -103,7 +103,14 @@ def test_the_app_check_is_skipped_with_its_reason_when_the_log_cannot_be_read(tm
 
 def sentinels() -> list[psutil.Process]:
     """The processes this test process's check started: children of it, so another test worker's are not found."""
-    return [one for one in psutil.Process().children() if checks.SENTINEL in " ".join(one.cmdline())]
+    found = []
+    for one in psutil.Process().children():
+        try:
+            if checks.SENTINEL in " ".join(one.cmdline()):
+                found.append(one)
+        except (psutil.ZombieProcess, psutil.NoSuchProcess):   # ended and not yet waited for, or gone since the listing: it runs nothing
+            continue
+    return found
 
 
 def test_a_run_that_signals_a_process_outside_the_run_fails_the_check_and_one_that_does_not_passes(tmp_path):

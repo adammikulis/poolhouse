@@ -354,7 +354,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
     }
 
     drawSweep(fleet) {
-      this.querySelector("fleet-benchmark").update?.(fleet);
+      this.querySelector("fleet-benchmark")?.update?.(fleet);   // a base build has no benchmark panel
     }
 
   }
