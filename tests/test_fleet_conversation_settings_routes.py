@@ -1,7 +1,9 @@
 """Saved conversation settings through the guarded daemon API."""
 from __future__ import annotations
 
+import sys
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from launch_support import browser, sign_in, signed
@@ -84,7 +86,9 @@ def test_settings_update_preserves_title_and_messages(conversation_api):
 
 def test_the_settings_a_daemon_returns_are_exactly_the_node_contracts_fields(conversation_api):
     """The node contract's settings record rejects an unknown field and needs every declared one: what the daemon sends and takes is that set."""
-    from poolhouse.api import node_contract as contract
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root / "scripts"))
+    from node_contract.load import load
 
     served = conversation_api
     status, made, _ = served.call("/ui/conversations", method="POST", body={"operation_id": "c" * 32, "title": "Contract", "model": "small"})
@@ -95,8 +99,10 @@ def test_the_settings_a_daemon_returns_are_exactly_the_node_contracts_fields(con
     assert status == 200 and [row["id"] for row in listed["conversations"]] == [made["id"]]
     status, defaults, _ = served.call("/ui/conversations/defaults")
     assert status == 200
-    declared = set(contract.ConversationSettings._fields)
-    assert declared == set(contract.ConversationSettingsPatch._fields)
+    _, rows, _ = load(root / "contracts/node")
+    fields = {row["name"]: {field["name"] for field in row["fields"]} for row in rows if row["kind"] == "record"}
+    declared = fields["ConversationSettings"]
+    assert declared == fields["ConversationSettingsPatch"]
     for seen in (made["settings"], saved["settings"], listed["conversations"][0]["settings"], defaults["settings"]):
         assert set(seen) == declared
     status, refused, _ = served.call(f"/ui/conversations/{made['id']}", method="POST", body={"settings": {"project": "/tmp/example"}})

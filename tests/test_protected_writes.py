@@ -370,6 +370,24 @@ READS_THE_RECORD = [
     "cd -- ~/.poolhouse && cat person/key",
     "cd -P ~/.poolhouse && rg KEY",
     "tar czf x.tgz -C ~ .poolhouse",
+    "find ~ -name '*.py' -o -name key | xargs cat",
+    "find ~ ! -name '*.py' | xargs cat",
+    "find ~ -name '*.py' , -name key | xargs cat",
+    "find ~/.poolhouse -name '*.py' -exec cat {} +",
+    "find ~/.poolhouse -print -name x.py | xargs cat",
+    "find ~/.poolhouse -print0 -name x.py | xargs -0 cat",
+    "find ~/.poolhouse -ls -name x.py | xargs cat",
+    "find ~/.poolhouse -fprint /dev/stdout -name x.py | xargs cat",
+    "cat $(find ~/.poolhouse -print -name x.py)",
+    "find ~/.poolhouse -name '*.py' $(echo -o -print) | xargs cat",
+    "find ~/.poolhouse -name '*.py' $X | xargs cat",
+    "find ~/.poolhouse -name '*.py' {-o,-print} | xargs cat",
+    "find ~/.poolhouse -name $X.py | xargs cat",
+    "find ~/.poolhouse -name $(echo key -o -name x).py | xargs cat",
+    "find ~/.poolhouse $S -name x.py | xargs cat",
+    "echo -o -print | xargs find ~/.poolhouse -name x.py | xargs cat",
+    "cd ~/.poolhouse && echo -n | xargs grep -r KEY", "cd ~/.poolhouse && echo -n | xargs rg KEY",
+    "cd ~/.poolhouse && echo | xargs find | xargs cat", "echo -exec cat {} + | xargs find ~/.poolhouse -name x.py",
 ]
 
 
@@ -401,6 +419,9 @@ def test_a_command_that_reads_the_person_folder_or_the_tokens_through_a_redirect
     "cat < src/poolhouse/x.py",
     "cd src && grep -r VALUE .",
     "git status",
+    "f=$(find ~/.poolhouse -name server-context.cpp | head -1); grep -n n_ctx \"$f\"",
+    "find ~ -name '*.py' | xargs wc -l",
+    "f=$(find ~/.poolhouse -name server-context.cpp 2>/dev/null | head -1)",
 ])
 def test_reading_what_is_not_the_person_folder_stays_allowed(tree, command):
     (home_of(tree) / ".poolhouse" / "person").mkdir(parents=True, exist_ok=True)
