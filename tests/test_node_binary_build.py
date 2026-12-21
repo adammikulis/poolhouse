@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 import stat
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -89,3 +91,17 @@ def test_a_commit_that_changes_nothing_the_node_is_compiled_from_shares_the_buil
     third = add(source, "third")
     assert len(compiled) == 2 and third.read_bytes() == b"node 2" and first.read_bytes() == b"node 1"
     assert compiled[0] == compiled[1], "cargo names its output by the source path, so every build compiles from one path"
+
+
+def test_every_file_a_crate_includes_from_outside_itself_is_a_node_input():
+    """The node is built from a copy holding `node_binary.INPUTS` alone, and rebuilt only when they change."""
+    root = Path(__file__).resolve().parents[1]
+    held = set(node_binary.input_files(root))
+    assert held
+    outside = []
+    for source in sorted(path for path in held if path.suffix == ".rs" and not path.name.endswith("_tests.rs")):
+        for named in re.findall(r'include(?:_str|_bytes)?!\(\s*"([^"]+)"', source.read_text(encoding="utf-8")):
+            included = (source.parent / named).resolve()
+            if included not in held:
+                outside.append(f"{source.relative_to(root)}: {named}")
+    assert not outside

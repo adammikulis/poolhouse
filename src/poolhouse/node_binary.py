@@ -78,19 +78,27 @@ def build(source: Path, *, cache: Path | None = None, timeout: float = BUILD_TIM
     return made
 
 
-INPUTS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "poolhouse-authority", "poolhouse-manifest")
-"""What of `app/` the node is compiled from."""
+INPUTS = ("app/Cargo.toml", "app/Cargo.lock", "app/poolhouse-node", "app/poolhouse-authority", "app/poolhouse-manifest", "app/native-host",
+          "contracts/node", "src/poolhouse/data/credential-home-dirs.json")
+"""What of a source tree the node is compiled from, by path: its crates and the files they include from outside them."""
+
+
+def input_files(source: Path) -> list[Path]:
+    """Every file of `INPUTS` in a source tree, tests and build output left out, in a stable order."""
+    found = []
+    for name_ in INPUTS:
+        top = source / name_
+        for path in sorted(top.rglob("*")) if top.is_dir() else [top]:
+            if path.is_file() and not {"tests", "target"} & set(path.relative_to(source).parts):
+                found.append(path)
+    return found
 
 
 def inputs(source: Path) -> str:
-    """One hash of everything in a source tree the node is compiled from (its tests are not)."""
-    workspace, digest = source / "app", hashlib.sha256()
-    for name_ in INPUTS:
-        top = workspace / name_
-        for path in sorted(top.rglob("*")) if top.is_dir() else [top]:
-            relative = path.relative_to(workspace)
-            if path.is_file() and not {"tests", "target"} & set(relative.parts):
-                digest.update(f"{relative.as_posix()}\0{sha256(path)}\0".encode())
+    """One hash of everything in a source tree the node is compiled from."""
+    digest = hashlib.sha256()
+    for path in input_files(source):
+        digest.update(f"{path.relative_to(source).as_posix()}\0{sha256(path)}\0".encode())
     return digest.hexdigest()
 
 
