@@ -61,14 +61,6 @@ def render_rust(rows: list[dict], digest: str) -> str:
     return "\n".join(output)
 
 
-def render_python(rows: list[dict], digest: str) -> str:
-    output = [f'# Generated proposal. No dispatch or authority is implemented. Schema {digest}\nfrom . import node_contract as data\n\nOPERATION_TYPES = {{']
-    for row in rows:
-        output.append(f'    "{row["name"]}": (data.{row["request"]}, data.{row["response"]}, data.{row["error"]}),')
-    output.append('}\n')
-    return "\n".join(output)
-
-
 def render_typescript(rows: list[dict], digest: str) -> str:
     names = sorted({row[field] for row in rows for field in ("request", "response", "error")})
     output = [f'// Generated proposal. No dispatch or authority is implemented. Schema {digest}\nimport type {{ ' + ", ".join(names) + ' } from "./node";\nexport interface NodeOperations {']
