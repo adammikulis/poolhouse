@@ -46,7 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.gates import deep_components, deep_files, duplicates  # noqa: E402
+from scripts.gates import deep_components, deep_files, duplicates
 
 ROOTS = ("src/poolhouse", "scripts", "tests", "app")
 CODE = {".py": deep_files.LIMIT, ".rs": deep_files.LIMIT,
@@ -175,18 +175,18 @@ def similar(trees: dict[str, ast.Module]) -> list[dict]:
         signature = _minhash(entry[3])
         for band in range(BANDS):
             buckets[band, tuple(signature[band * ROWS:(band + 1) * ROWS])].append(number)
-    pairs: dict[tuple[int, int], float] = {}
+    matches: dict[tuple[int, int], float] = {}
     for members in buckets.values():
         if len(members) > 50:
             continue
         for i, a in enumerate(members):
             for b in members[i + 1:]:
-                if (a, b) in pairs or entries[a][0] == entries[b][0] and entries[a][1] == entries[b][1]:
+                if (a, b) in matches or (entries[a][0] == entries[b][0] and entries[a][1] == entries[b][1]):
                     continue
                 left, right = entries[a][3], entries[b][3]
                 score = len(left & right) / len(left | right)
                 if SIMILAR <= score < 1.0:
-                    pairs[a, b] = score
+                    matches[a, b] = score
     parent = list(range(len(entries)))
 
     def root(i: int) -> int:
@@ -195,12 +195,12 @@ def similar(trees: dict[str, ast.Module]) -> list[dict]:
             i = parent[i]
         return i
 
-    for a, b in pairs:
+    for a, b in matches:
         parent[root(a)] = root(b)
     groups: dict[int, set[int]] = defaultdict(set)
-    for a, b in pairs:
+    for a, b in matches:
         groups[root(a)].update((a, b))
-    rows = [{"count": len(members), "score": round(min(s for (a, b), s in pairs.items() if a in members), 2),
+    rows = [{"count": len(members), "score": round(min(s for (a, b), s in matches.items() if a in members), 2),
              "where": [f"{entries[i][0]}:{entries[i][1]} {entries[i][2]}" for i in sorted(members)]}
             for members in groups.values()]
     return sorted(rows, key=lambda r: (-r["count"], -r["score"], r["where"][0]))
@@ -305,9 +305,10 @@ def index(trees: dict[str, ast.Module]) -> dict[str, list[Setting]]:
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 args = node.args
                 positional = [*args.posonlyargs, *args.args]
-                for arg, default in zip(positional[len(positional) - len(args.defaults):], args.defaults):
+                defaulted = positional[len(positional) - len(args.defaults):]
+                for arg, default in zip(defaulted, args.defaults, strict=True):
                     add(arg.arg, default, node.lineno, "default")
-                for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+                for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True):
                     if default is not None:
                         add(arg.arg, default, node.lineno, "default")
     return out
@@ -346,7 +347,7 @@ def constants(names: dict[str, list[Setting]]) -> list[dict]:
         copied = [places for places in by.values() if len(places) > 1]
         if copied:
             rows.append({"name": name, "kind": "copied", "where": [w for places in copied for w in places]})
-        if len(by) > 1 and (_overlap(values) or name.endswith(UNITS) and len(by) <= 4):
+        if len(by) > 1 and (_overlap(values) or (name.endswith(UNITS) and len(by) <= 4)):
             rows.append({"name": name, "kind": "drifted", "where": [w for ws in by.values() for w in ws]})
     return sorted(rows, key=lambda r: (r["kind"], -len(r["where"]), r["name"]))
 
