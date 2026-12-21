@@ -169,10 +169,10 @@ class Api:
             out["cpu_load"] = round(psutil.cpu_percent(interval=None) / 100, 3)
         total, free = report.get("vram_total_gb"), report.get("vram_free_gb")
         if isinstance(total, (int, float)) and total:
-            card = {"name": str(report.get("gpu") or "GPU"), "memory_total_bytes": int(total * 1024 ** 3)}
+            gpu = {"name": str(report.get("gpu") or "GPU"), "memory_total_bytes": int(total * 1024 ** 3)}
             if isinstance(free, (int, float)):
-                card["memory_used_bytes"] = int(max(total - free, 0) * 1024 ** 3)
-            out["gpus"] = [card]
+                gpu["memory_used_bytes"] = int(max(total - free, 0) * 1024 ** 3)
+            out["gpus"] = [gpu]
         return out
 
     def _phones(self) -> list[dict[str, Any]]:

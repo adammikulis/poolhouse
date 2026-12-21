@@ -346,6 +346,13 @@ names = ["delegate"]
 reason = "the retired `poolhouse-delegate` launcher and its module `poolhouse.delegate`, which the runtime removes at an upgrade: the test names what it removes"
 
 [[retired_allow]]
+path = ["docs/phone-api.md", "src/poolhouse/fleet/phone/api.py", "src/poolhouse/fleet/phone/server.py", "src/poolhouse/fleet/phone/sessions.py",
+        "src/poolhouse/fleet/phone/stream.py", "src/poolhouse/fleet/phone/transcripts.py", "src/poolhouse/phone_mailbox.py",
+        "tests/test_phone_service.py", "tests/test_phone_sessions.py"]
+names = ["delegate"]
+reason = "the phone API's wire names, `/phone/v1/delegates` and the session kind `delegate` (docs/phone-api.md, api 1): the phone app speaks them, and they name jobs of kind `agent`; renaming them is a change of both ends at once"
+
+[[retired_allow]]
 path = ["tests/test_taint.py"]
 names = ["delegate"]
 reason = "a tool named delegate in a fake agent loop of the taint test: a name the test gives a tool, no agent job is meant"

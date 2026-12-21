@@ -368,7 +368,7 @@ def test_a_link_body_that_is_not_a_link_adds_no_phone(service, body):
 
 
 def test_a_model_chunk_nothing_asked_for_is_refused(service, phone):
-    status, got = phone.call("POST", "/phone/v1/model/requests/r-0123456789abcdef", {"seq": 0, "delta": "x"})
+    status, got = phone.call("POST", "/phone/v1/model/requests/r-0123456789abcdef", {"seq": 0})
     assert status >= 400 and got["ok"] is False
     status, got = phone.call("POST", "/phone/v1/model/requests/r-0123456789abcdef", {"pad": "x" * 200_000})
     assert (status, got["error"]["code"]) == (413, "too_large")
