@@ -1,6 +1,6 @@
 # Models on the phone
 
-The Android app runs a language model on the phone, with no computer linked and no network after the download
+The Android app runs a language model on the phone, with no other device and no network after the download
 (`app/android/llm`). Chat takes text and pictures, streams the reply, can be stopped, and shows the context used and the
 speed. Measurements are in [phone-models-measurements-2026-11-27.md](phone-models-measurements-2026-11-27.md).
 

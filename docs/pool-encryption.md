@@ -331,7 +331,7 @@ takes off.** The owner has no such account and will not get one before then. Eve
 marked "blocked until the product takes off" in this note, `docs/pool.md`, `docs/service.md`,
 `docs/darkbloom-comparison.md` and `HANDOFF.md`, with the unblocked alternative: Level 1 guest tenancy only,
 keystore-wrapped or passphrase-wrapped keys on macOS instead of a Secure Enclave app, unsigned local Mac
-builds on the owner's own devices, the phone as a PWA over HTTPS over Tailscale, the Android app sideloaded.
+builds on the owner's own devices, the Android app sideloaded.
 
 ## 9. Verification this audit did not do
 

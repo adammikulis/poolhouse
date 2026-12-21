@@ -1,4 +1,4 @@
-# A pool of your own devices: every device a runner, a model host and a thing you command from a phone
+# A pool of your own devices: every device a runner, a model host and a place to command the pool from
 
 Design and gap analysis, written against `0.2dev` at `c1007d3b`. Nothing here is built unless a line says so.
 
@@ -13,12 +13,12 @@ performance are not claimed anywhere.
 
 ## 0. The five findings that shape the order
 
-1. A phone app exists, and it is native Android, not a web page. It directs the computer it is linked to through
-   the phone API (`app/android/README.md` [D]).
-2. No person action can come from a phone today. Every person-session browser route requires the client
+1. A phone is a node like any other ([glossary.md](glossary.md)): it commands the pool from its own node, with the same app as
+   a computer. Not built: the Android app runs no node and depends on one linked computer (`app/android/README.md` [D]).
+2. A person action is taken on the node of the device the person holds. Every person-session browser route requires the client
    address to be loopback and a Host header that is not a DNS name (`workspace/person_session.py:_validate`
-   [V], `fleet/ui.py:host_ok` [V]). That is a deliberate floor, so the
-   phone needs a new person credential kind, not a looser check (section 2.3).
+   [V], `fleet/ui.py:host_ok` [V]). That is a deliberate floor, and it stays: the phone's app is a session on the phone's own
+   node, not a remote session on a computer (section 2.3).
 3. Tailscale is already half-built as a route: read-only detection, a learned tailnet address after the
    certificate matched, and no install or config (`fleet/tailnet.py`, `fleet/onboard/routes.py` [V]).
 4. Fleet jobs cannot run tests. The daemon refuses every argv except `python -m poolhouse.bench` and
@@ -166,37 +166,21 @@ Rank is by how much of the goal a missing item blocks, first item first.
 5. **Model files.** A device without the model fetches it from the Hub (`poolhouse-models pull`,
    `docs/model-discovery.md` [D]).
 
-### 2.3 Commanding from a phone
+### 2.3 The phone
 
-What exists [V]: a native Android app that approves for the node's pool. Physical-device
-checks of QR, biometric and pinning are still outstanding (README [D]). iPhone: nothing exists.
+The phone is a member like any computer: the same app, the same node, the same person session on its own loopback, the same
+pool membership and the same actions. The only difference is the app's navigation, a bottom panel instead of a left panel.
+[design-pool-only-link.md](design-pool-only-link.md) has the join and the approval keys.
 
-Missing, ranked:
+What exists [V]: a native Android app that runs a model on the phone and links to one computer. Not built, ranked:
 
-1. **A phone person credential.** The person session is loopback only [V]. A phone must be a
-   person-credentialed *device*: a device key enrolled by a person-approved QR on the host's
-   own owner page, with scoped capabilities and expiry, revocable, and recorded as a device row. It must never be an agent token and must never let a model hold or relay it:
-   the host checks `person.require_person`-style provenance on the minting side only, and the phone's use of
-   it is bounded to a named capability list. It must not widen the loopback floor for the browser session of
-   the host itself. (`docs/person-delegation.md` invariants 1, 2, 4 [D].)
-2. **Capabilities beyond status and chat.** Needed in order: read the board and pool status; approve or deny
-   a pending approval (the structured approval question channel, `docs/person-delegation.md` sections 7 and 12
-   [D]); start or stop a model lease; submit a job of kind test; read results. Each a named capability on the
-   credential. Machine settings, daemon install and guards stay terminal-only.
-3. **A phone client surface.** Two ways, section 4 decides:
-   - PWA served by the pool daemon. Needs HTTPS the phone trusts (section 3.2), a web app manifest and a
-     service worker (neither exists: no `webmanifest` or `serviceWorker` in `src` [V]), and the UI components
-     are written for the desktop owner page (`fleet/web/components/*.html` [V]); only a narrow phone view
-     is needed.
-   - Native app: the Android code exists; extending the protocol is the work. iOS is a new app, **blocked until the product takes off** (app store or TestFlight distribution and signing need a paid Apple developer account, section 5.1); the unblocked alternative is the PWA over HTTPS over Tailscale, with the Android app sideloaded.
-4. **Push notifications.** Neither route has push. A PWA gets Web Push only over HTTPS with a service worker,
-   and on iOS only when installed to the home screen (no APNs and no native iPhone app: **blocked until the product takes off**, section 5.1). A native Android app needs FCM or a local poll; this
-   introduces a third-party service and is an owner question (section 5).
-5. **QR joining UI for a web client.** The scanning end in a browser needs the camera, which needs a secure context
-   (section 3.1). Pasting the join code works without the camera.
+1. **The node in the Android app**, so the phone founds and joins pools and holds its boards.
+2. **The computer's app screens in the Android app**, served by the phone's own node.
+3. **Push notifications** to an app that is not open: FCM or a local poll; FCM is a third-party service and is an owner question
+   (section 5, question 3).
 
-Remote access off the home network: out of scope except that section 3 shows the existing Tailscale route
-covers it for native clients and for the daemon, with no new public port.
+iPhone: nothing exists. A native iPhone app is **blocked until the product takes off** (app store or TestFlight distribution and
+signing need a paid Apple developer account, section 5.1).
 
 ### 2.4 Commanding from a harness
 
@@ -211,7 +195,7 @@ Mostly present: workspace CLI and MCP exist (section 1.7). Gaps, ranked:
    one board needs a live proof on the owner's devices and is not asserted.
 3. **Rule for every new remote action.** The action is allowed to an agent only through a capability the
    agent's own token carries, minted by a person; a job that executes code on a device (2.1(1), 2.2(2))
-   requires a person-recorded grant for that device and project. No path takes a phone credential and gives it
+   requires a person-recorded grant for that device and project. No path takes a person's session and gives it
    to a harness, or the other way. This is `docs/person-delegation.md` invariants 1 and 2 [D] applied.
 
 ### 2.5 Reachability, secure context and Tailscale
@@ -220,22 +204,18 @@ This section answers the coordinator's added request. Web-platform requirements 
 not repository facts; the repository facts are tagged.
 
 **(a) Secure context.** A page loaded over plain `http://` from a LAN address is not a secure context in a
-phone browser. There, service workers, install to home screen as a PWA, the camera (`getUserMedia`, needed to
-scan a join QR in a page), WebAuthn and the async clipboard API are unavailable or degraded. What the UI
-actually uses today [V, `grep` over `src/poolhouse/fleet`]: `fetch`, `localStorage`, `sessionStorage` and
-`navigator.clipboard` (copy buttons in `chat-view.html`, `projects-view.html`, `pool-actions.html`). It uses
-no service worker, manifest, camera, WebAuthn or `crypto.subtle`. So the UI itself loads over plain LAN HTTP,
-except the copy buttons; what breaks is everything a phone app would add. The daemon on the LAN is already
-HTTPS, but with its own self-signed certificate that browsers do not trust [V `tls.py`]; a phone page there
-shows a certificate warning and, even once accepted, browsers refuse to register a service worker on an
-untrusted certificate. The session cookie sets `Secure` only if asked, and sign-in uses a launch ticket
-(`fleet/session.py:cookie_header`, `routes.py:_sign_in` [V]).
+browser on another device. There the async clipboard API is unavailable. What the UI actually uses today [V, `grep` over
+`src/poolhouse/fleet`]: `fetch`, `localStorage`, `sessionStorage` and `navigator.clipboard` (copy buttons in `chat-view.html`,
+`projects-view.html`, `pool-actions.html`). So the UI itself loads over plain LAN HTTP, except the copy buttons. The daemon on
+the LAN is already HTTPS, but with its own self-signed certificate that browsers do not trust [V `tls.py`]. The session cookie
+sets `Secure` only if asked, and sign-in uses a launch ticket (`fleet/session.py:cookie_header`, `routes.py:_sign_in` [V]).
+The apps pin certificates and need none of this.
 
-| option | HTTPS name | Phone sees | Breaks or limits |
+| option | HTTPS name | Browser sees | Breaks or limits |
 |---|---|---|---|
-| option A: the tailnet (`tailscale serve`, a certificate for the tailnet DNS name) | `host.tailnet-name.ts.net`, stable | Valid public-CA certificate, secure context | Needs the Tailscale app on the phone and every device and a Tailscale account; certificate issuance is transparent-log public (the machine name appears in CT logs); the daemon's `host_ok` refuses a Host that is a DNS name and a `serve` proxy arrives as loopback with that Host, so person routes stay refused until section 3 slice 4 changes the credential model [V `ui.py`, `person_session.py`] |
-| option B: a local certificate authority the phone trusts | a name the owner picks, needs local DNS or mDNS | Secure context once the CA is installed | iOS needs the profile installed and enabled as full trust, Android 11+ cannot trust a user CA for apps that do not opt in (the native app pins its own certificate and is unaffected); we would own a CA private key, an attack target and a security surface; the CA install is a person-only device setting; renewals and DNS are ours to run |
-| option C: plain LAN, no HTTPS trust | IP or `.local` | Not secure, or a warning page | No PWA install, no service worker, no web push, no camera in page, no WebAuthn, copy buttons fail; native Android app unaffected because it pins the certificate itself (`app/android` `PinnedTls.kt` [V]); the launch ticket travels over the self-signed TLS only |
+| option A: the tailnet (`tailscale serve`, a certificate for the tailnet DNS name) | `host.tailnet-name.ts.net`, stable | Valid public-CA certificate, secure context | Requires the Tailscale client on every device and an account; certificate issuance is transparent-log public (the machine name appears in CT logs); the daemon's `host_ok` refuses a Host that is a DNS name and a `serve` proxy arrives as loopback with that Host, so person routes stay refused [V `ui.py`, `person_session.py`] |
+| option B: a local certificate authority the browser trusts | a name the owner picks, needs local DNS or mDNS | Secure context once the CA is installed | we would own a CA private key, an attack target and a security surface; the CA install is a person-only device setting; renewals and DNS are ours to run |
+| option C: plain LAN, no HTTPS trust | IP or `.local` | Not secure, or a warning page | copy buttons fail; the launch ticket travels over the self-signed TLS only |
 
 **(b) Tailscale as transport only.** Already the design for detection and routing
 (`docs/onboarding.md` "Devices on other networks", `docs/security.md` [D]; `fleet/tailnet.py`,
@@ -261,8 +241,7 @@ the detector to [V]; the person runs the commands in a terminal. Funnel is never
 
 **(d) Detection without a dependency.** Done [V]: `detect()` finds the CLI on `PATH` or in the macOS app,
 runs only `status --json`, and returns not installed, down, or up; nothing runs when no command needs the
-tailnet (`docs/onboarding.md` the section on running without it [D]). LAN works unchanged without it. A phone page can
-learn whether it is secure from `window.isSecureContext` and show the join instructions accordingly.
+tailnet (`docs/onboarding.md` the section on running without it [D]). LAN works unchanged without it.
 
 ## 3. Recommended slice order
 
@@ -274,14 +253,14 @@ branch landed before the next starts. Dependencies name slice numbers.
 | 1 | `poolhouse-pool devices` shows the route per device | S | none | `fleet/onboard/lan.py:in_tailnet`; `tests/test_onboard_tailnet.py` |
 | 2 | Device capability block in `Daemon.report()` (test capacity, platform key, checkouts, awake/asleep) and a `Requires` filter on it | S-M | none | `fleet/pool.py`, `fleet/daemon.py:report`, `scripts/testslots.py status` |
 | 3 | Board-fed landing reviews (built: `land-review`, the push hook) | done | none (single device) | `docs/landing.md`; `docs/node.md`; `workspace/job_integration.py` |
-| 4 | Phone person credential: device-key enrollment from the owner page, named capabilities, expiry, revoke, read-only status and board | M-L | 1 | `docs/person-delegation.md` |
+| 4 | The node in the Android app: the phone founds and joins pools and holds its boards | L | 1 | `docs/design-pool-only-link.md` |
 | 5 | Remote test runner: a person-granted job kind for `scripts/test` on a named commit, result posted as evidence by the runner's own agent | L | 2, 3 | `fleet/commands.py`, `docs/test-execution.md`, `docs/test-reuse.md`, `workspace/testruns.py`; branches `docs/linux-wsl-current`, `fix/linux-admission-stdio-current`, `fix/linux-immutable-runner` to be reviewed first |
 | 6 | Replica board: logs between devices, outbox, no agent-settable host (built by the node) | done | none, but ahead of any N>2 claim | `docs/node.md`; `docs/board-replication.md` (the design record) |
 | 7 | Lease through a remote broker under the asker's identity; `plan --apply` becomes a lease with reason | M | 2, 4 | `serve/broker_wire.py`, `serve/leases.py`, `fleet/api.py` `/serve` |
-| 8 | Phone capabilities: approve/deny, start/stop lease, submit test, read results | M | 4, 5, 7 | `docs/person-delegation.md` sections 7 and 12 |
+| 8 | Approvals and pool actions from any member: approve/deny, start/stop lease, submit test, read results | M | 4, 5, 7 | `docs/person-delegation.md` sections 7 and 12 |
 | 9 | Pool MCP tools: devices, lease request, test submit/read, each with the agent's own token | M | 3, 5, 7 | `mcp.py`, `workspace/tools.py` |
 | 10 | Tailscale prepare/verify slice in the autostart pattern (commands staged, person installs) | S-M | 1 | `fleet/autostart_cli.py`, `fleet/tailnet.py`, `docs/onboarding.md` |
-| 11 | PWA client for phone: manifest, service worker, phone views, QR scan | M-L | 4, 10 (HTTPS) or the owner picks native only | `fleet/web/components` |
+| 11 | The computer's app screens in the Android app, with a bottom panel | M-L | 4 | `fleet/web/components`, `app/android` |
 | 12 | Wake and idle unload | M | 2, 7 | none exists; Wake-on-LAN needs the sleeping device's NIC settings, a person setting |
 
 Optional, never authority: the parked NATS bundle (`docs/nats-coordination-quickstart` and the
@@ -289,7 +268,7 @@ Optional, never authority: the parked NATS bundle (`docs/nats-coordination-quick
 node's own transport between members now covers; a use for it would depend on a review of those branches that this note did
 not make.
 
-Slices 1, 2, 3 and 10 have no dependency on each other and can run in parallel. The phone path is 1 then 4 then 8
+Slices 1, 2, 3 and 10 have no dependency on each other and can run in parallel. The phone path is 1 then 4 then 11
 (with 5 and 7 supplying the things it would command). Harness commanding is already usable for the board;
 slice 9 completes it.
 
@@ -297,9 +276,8 @@ slice 9 completes it.
 
 - The pool is a set of members that each hold the boards they take part in; no device is the board's host, and no new
   always-on device is required for slices 1 to 5, 8 and 9.
-- A phone credential is never an agent identity, never relayed by a model, and its minting needs the
-  person at the host's own owner page. Nothing in this note adds an environment variable, flag or trusted
-  agent role that skips that.
+- A person's session is never an agent identity and never relayed by a model. Nothing in this note adds an environment
+  variable, flag or trusted agent role that skips that.
 - Anything that executes code on another device needs a person-recorded grant for that device and project.
 - Tailscale, a local CA and plain LAN all remain supported transports; none adds authority.
 
@@ -307,49 +285,32 @@ slice 9 completes it.
 
 Each open question is one question, options with costs. Decisions already taken are in section 5.1; the questions below are numbered again from 1 and none of them has been decided.
 
-1. **Phone client: PWA first, native Android first, or both?**
-   - PWA: one code base for every phone including iPhone, no store; needs HTTPS trust (the Tailscale decision, section 5.1), a manifest,
-     a service worker, and a phone view. Cost M-L plus the HTTPS setup.
-   - Native Android first: the code exists with QR, pinning and biometric; the work is protocol capabilities
-     (slices 4 and 8). No iPhone: a native iPhone app is blocked until the product takes off (section 5.1); iPhones use the PWA. Physical-device checks outstanding.
-   - Both: the capability protocol (slice 4) is shared, the clients are separate. Cost is the sum.
-   Prior question to you: which phone does the household use, Android, iPhone or both?
-2. **Remote access off the home network at all?** No: the pool stays at home, tailnet slices are optional.
-   Yes via Tailscale (the transport decided in section 5.1): the ACL is yours to write, and the phone credential's expiry becomes
-   more important. Not via any public port or Funnel in any option.
-3. **Which devices are always-on?** No device has to be: each member holds the board and syncs it when it is
+1. **Remote access off the home network at all?** No: the pool stays at home, tailnet slices are optional.
+   Yes via Tailscale (the transport decided in section 5.1): the ACL is yours to write. Not via any public port or Funnel
+   in any option.
+2. **Which devices are always-on?** No device has to be: each member holds the board and syncs it when it is
    reachable. A device that takes tasks, serves a model or runs tests while others sleep needs the autostart install
    (a person action) and a decision on sleep. Cost of a desk machine: its power draw.
-4. **May a phone approve things, or only watch and chat?** Approve/deny (slice 8) lets a phone answer the
-   structured approval question for `release-main`; the cost is that a lost, unlocked phone holds that power
-   until revoked. Options: watch and chat only; approve with a biometric prompt per approval; approve for a
-   short window after unlock.
-5. **Push notifications through a third-party service (FCM or Web Push relays), or poll while the app is open?**
+3. **Push notifications through a third-party service (FCM or Web Push relays), or poll while the app is open?**
    Push costs a third party learning that events occur (not their content if we send only a tick); polling costs
    freshness.
-6. **Which device may run tests for which project, and may a runner be reached by an agent without a fresh
+4. **Which device may run tests for which project, and may a runner be reached by an agent without a fresh
    person grant each time?** Per-job grant is safest and slowest; a standing grant per device and project
    (expiring) is the middle; none is not acceptable for slice 5.
-7. **Does the NATS bundle get reviewed as a transport, or is the node's own transport between members the only path?**
+5. **Does the NATS bundle get reviewed as a transport, or is the node's own transport between members the only path?**
    Review costs a read of the parked branches; skipping costs nothing now and leaves the choice open.
 
 ### 5.1 Decisions (2026-10-08)
 
-**Phone and browser HTTPS, and stable names: Tailscale first.** Decided: Tailscale is the first transport for
-the phone (valid HTTPS through `tailscale serve`, a stable tailnet name, reach from outside the home with no
-open port). It is transport only and never authority: a device being on the tailnet grants nothing, the pinned
-certificate and the person credential still decide, and Funnel is never used. Installing Tailscale and running
-`tailscale serve` are person-only steps; the code prepares and verifies (slice 10) and never installs.
-Rejected: a local CA first, because it costs a CA key to protect, a per-phone profile install and our own
-naming and renewal for a benefit (no third party) the household does not need first; LAN-only first, because
-it leaves no PWA install, push or camera and makes the native Android app the only polished client. Both stay
-supported transports (section 4). Consequence for the order: slices 1 (tailnet IPv4 admitted) and 10 come
-before the PWA (slice 11), whose HTTPS is the tailnet certificate.
+**Browser HTTPS, stable names and other networks: Tailscale first.** Decided: Tailscale is the first transport for
+reach from outside the home (a stable tailnet name, no open port, valid HTTPS through `tailscale serve` for a browser). It is
+transport only and never authority: a device being on the tailnet grants nothing, the pinned certificate and membership still
+decide, and Funnel is never used. Installing Tailscale and running `tailscale serve` are person-only steps; the code prepares
+and verifies (slice 10) and never installs. Rejected: a local CA first, because it costs a CA key to protect and our own naming
+and renewal for a benefit (no third party) the household does not need first.
 
 **Constraint (2026-10-08): nothing on this plan depends on a paid Apple developer account until the product
 takes off.** The owner has none. Blocked until the product takes off: a native iPhone app, TestFlight,
 APNs push, notarized or signed macOS and iOS builds distributed to others, app attest or a signed helper.
-Unblocked alternatives: the phone is a PWA over HTTPS over Tailscale (iPhones included, installed to the home
-screen), the Android app is sideloaded, Mac builds are unsigned local builds on the owner's own devices, and
-guest tenancy is Level 1 only (`docs/pool-encryption.md`, section 8.1). slice 11 (PWA) is therefore the
-iPhone path, not a stopgap.
+Unblocked alternatives: the Android app is sideloaded, Mac builds are unsigned local builds on the owner's own devices, and
+guest tenancy is Level 1 only (`docs/pool-encryption.md`, section 8.1).

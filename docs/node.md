@@ -545,7 +545,8 @@ a program that can stop the node and write its state directory can plant a key, 
 pool's charter then lists with that claim (it counts as a computer, and the pool holds every governance act seven days); the operating-system sandbox of agents (slice S0 of
 `docs/compromised-agents.md`) is what closes it, not the node.
 
-**A phone is a person key too.** An ECDSA P-256 key made in a phone's Keystore is enrolled in `persons.json` with `alg: p256` and `phone: true` (its fingerprint is the SHA-256 of its 65-byte
+**A phone is a person key too.** The approval endpoint below holds a phone outside the member list; a phone as a pool member, like any other device
+([glossary.md](glossary.md)), is not built (design-pool-only-link.md). An ECDSA P-256 key made in a phone's Keystore is enrolled in `persons.json` with `alg: p256` and `phone: true` (its fingerprint is the SHA-256 of its 65-byte
 public point) and signs only approvals (docs/phone-approval.md): an agent asks (`approval_request`), the node writes the question in plain words, the phone's key
 signs a challenge that binds the text, the node and the request, and an approved request writes ordinary `grant` entries whose body carries that approval instead
 of a signature over the grant, so they count wherever a grant a person typed `yes` for counts. The phone endpoint (`--phone ADDR`, or the address in

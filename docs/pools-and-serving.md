@@ -698,6 +698,10 @@ Refusal examples the node must be able to say, each one sentence:
 
 ## 3. The first ten minutes
 
+A phone is a device like any other ([glossary.md](glossary.md)): it joins the pool as a member, and a computer is not needed
+first. Where the journeys below say the phone is linked, its person key is enrolled, which is the approval part only; the phone
+as a member is not built (`design-pool-only-link.md`).
+
 Onboarding is a first-order property: it is measured, budgeted and gated. A **human step** is one of: `install`, `os-prompt` (the
 operating system's own one-time prompt), `link-phone` (scan once so the person key exists, then confirm the same three check words on both screens: two steps, each counted),
 `scan` (scan or type a code into an app), `say` (a plain sentence to the agent), `tap` (an approval), `tailscale` (install Tailscale, sign in to it: two steps, each counted; the system's one-time VPN prompt is an
@@ -711,7 +715,7 @@ same budget: in the normal case there is no other, so security adds no step the 
 |---|---|---|---|
 | 1 | Installs Poolhouse on the computer; allows network discovery once (`install`, `os-prompt`) | Nothing yet | "Poolhouse needs to find your other devices. Please allow it." |
 | 2 | Installs the Poolhouse app on the phone; allows the camera and notifications once (`install`, `os-prompt` twice) | Nothing yet | "Poolhouse needs your camera once, to read the code." / "Allow notifications so I can ask you in seconds." |
-| 3 | The computer's app shows "Link your phone" with a code; scans it with the phone and confirms both screens show the same three words (`link-phone` twice) | Enrols the person's strong key | "The words don't match, so I stopped. Start again." |
+| 3 | The computer's app shows "Add your phone" with a code; scans it with the phone and confirms both screens show the same three words (`link-phone` twice) | Enrols the person's strong key | "The words don't match, so I stopped. Start again." |
 | 4 | Says "Make a pool called home" (`say`) | `pool_create`; an approval reaches the phone | "I need your OK to make the pool; check your phone." |
 | 5 | Taps once on the phone: "Create pool 'home' (secure) on this computer. Bring in your boards: proj, notes. Your agents can add devices and use its models for 30 days. [Approve]" (`tap`; the same approval carries the default bundle, listed in plain words, and the list of boards to bind) | Signs the charter, the delegate and the grants; binds the boards the person left checked; the pool exists | "That approval ran out; tell me again." |
 | 6 | Says "Serve a small model for my pool" (`say`) | The broker takes the lease (`poolhouse-serve up`), then `serve_offer` to `home` under the bundle | "There isn't room for that model; I'll pick a smaller one." |

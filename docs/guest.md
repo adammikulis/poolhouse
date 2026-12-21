@@ -69,7 +69,7 @@ connection above, which it cannot read. A host on Windows currently has to name 
 
 ## Not built yet
 
-The app's panel and phone screens; supervision of `share` by the daemon; the embedded Tailscale node's forwarder; a harness
+The app's guest screens; supervision of `share` by the daemon; the embedded Tailscale node's forwarder; a harness
 launcher that uses the guest connection's key; the shared-server llama.cpp change.
 
 ## Attack pass
