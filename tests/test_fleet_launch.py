@@ -12,6 +12,7 @@ from testfarm_kit import devices, found, skip_unless_possible
 
 from poolhouse.fleet import autostart, launch
 from poolhouse.http import Server
+from tests.kit.ports import free_port
 
 pytest_plugins = ("testfarm_kit",)  # the `node_binary` fixture
 
@@ -38,14 +39,8 @@ def daemon():
     server.server_close()
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def test_with_nothing_answering_it_says_how_to_start_the_page():
-    port = _free_port()
+    port = free_port()
     lines = launch.last_screen("box", port=port)
     text = "\n".join(lines)
     assert "  machine     box" in lines
@@ -71,7 +66,7 @@ def test_with_a_daemon_answering_it_names_the_page_and_the_pool_the_node_is_in(d
 
 
 def test_the_version_is_not_said_twice():
-    running = next(line for line in launch.last_screen("box", port=_free_port())
+    running = next(line for line in launch.last_screen("box", port=free_port())
                    if line.startswith("  running"))
     words = running.split()
     assert len(words) == len(set(words)), running
@@ -79,7 +74,7 @@ def test_the_version_is_not_said_twice():
 
 def test_the_installer_prints_it(capsys, monkeypatch):
     # the command takes the default port, the installed daemon's, which no test asks: nothing answers on this one
-    monkeypatch.setattr(launch.last_screen, "__kwdefaults__", {**launch.last_screen.__kwdefaults__, "port": _free_port()})
+    monkeypatch.setattr(launch.last_screen, "__kwdefaults__", {**launch.last_screen.__kwdefaults__, "port": free_port()})
     assert autostart.main(["done", "--name", "box"]) == 0
     assert "  machine     box" in capsys.readouterr().out
 
@@ -133,7 +128,7 @@ def test_a_vcs_install_names_its_commit_on_the_done_screen(monkeypatch):
     monkeypatch.setattr(updates, "_COMMIT", [])
     monkeypatch.setattr(updates, "LAST", {})
     monkeypatch.setattr(updates, "commit_age_s", lambda commit: 0.0)
-    running = next(line for line in launch.last_screen("box", port=_free_port())
+    running = next(line for line in launch.last_screen("box", port=free_port())
                    if line.startswith("  running"))
     assert running.endswith("  0ce5bc5"), running
 
@@ -259,7 +254,7 @@ def test_a_port_nothing_listens_on_starts_the_daemon(monkeypatch):
     calls = []
     monkeypatch.setattr(launch, "already_running", lambda _port: None)
     monkeypatch.setattr(launch, "_open_when_ready", lambda *_args: None)
-    assert launch.main(["--no-browser", "--port", str(_free_port())],
+    assert launch.main(["--no-browser", "--port", str(free_port())],
                        daemon_main=lambda argv: calls.append(argv) or 0) == 0
     assert calls
 
@@ -310,9 +305,7 @@ def _timing_out(monkeypatch):
 
 def test_a_free_port_that_times_out_is_not_held(monkeypatch):
     """Windows retransmits to a closed loopback port for about two seconds before refusing."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     _timing_out(monkeypatch)
     assert launch.port_held(port) is False
 

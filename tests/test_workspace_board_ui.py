@@ -66,18 +66,6 @@ def test_the_element_is_loaded_by_poolhouse_ui_and_builds_nothing_from_markup():
     assert "PUT" not in source and "DELETE" not in source
 
 
-@pytest.fixture(scope="module")
-def browser():
-    sync = pytest.importorskip("playwright.sync_api", reason="poolhouse[scrape]")
-    with sync.sync_playwright() as p:
-        try:
-            b = p.chromium.launch(headless=True)
-        except Exception as exc:                       # noqa: BLE001
-            pytest.skip(f"chromium did not launch: {exc}")
-        yield b
-        b.close()
-
-
 @pytest.mark.slow
 def test_hostile_text_is_shown_as_text_and_the_page_runs_nothing_and_holds_no_token(team, served, browser):
     alice = team.sessions["alice"]

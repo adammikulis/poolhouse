@@ -269,10 +269,20 @@ Import them like the tests already do: `from conftest import write_gguf`.
 | `threaded_server` | a context manager for a handler *class* on a free port — the eight lines fourteen modules had each written |
 | `write_gguf` | a real, minimal GGUF v3 header in `tmp_path`; refuses a metadata type it cannot write rather than stringifying it |
 | `LLAMA_SERVER_HELP`, `fake_binary` | llama-server's `--help`, and an executable that answers it |
-| `fake_process`, `fake_memory` | one row of `psutil.process_iter`, and what `virtual_memory()` answers |
+| `fake_process`, `fake_memory` | one row of `psutil.process_iter` (its resident set may be a series), and what `virtual_memory()` answers (`poolhouse.testing.stand_ins.fake_psutil` is the module around a series of them) |
+| `serving`, `serving_factory` (fixtures) | a real daemon (`tests/kit/daemon.py`, `Serving`) closed with its test; the factory takes a path and `Serving`'s options |
+| `canned_servers` (fixture) | `start(model, recorded=lease_file, **held)`: a canned llama-server on a real socket, closed with its test |
+| `browser` (fixture) | headless Chromium for the module, skipped where it will not start |
 | `a_row`, `scored_rows` | one measured bench question, and *n* of them with *h* hits over *s* seconds — so a run's F1 is `hits / questions` exactly |
 | `fit_files` (fixture) | points both halves of the fit source of truth (`package_file` and `$POOLHOUSE_FIT_FILE`) at `tmp_path`, fills them, and optionally fixes `hub.room` |
 | `on_a_fresh_loop` | awaits a coroutine on an event loop in a thread of its own, so `asyncio.run` cannot trip over a loop a neighbouring test left running |
+
+## The kit, in `tests/kit/`
+
+One copy of what tests used to write again: `ports.free_port` (TCP, or `socket.SOCK_DGRAM`), `waiting.wait_until(predicate, timeout, interval, what=)`
+(the first truthy answer, or an AssertionError naming `what`), `daemon.Serving` and `attribution` (which writes under the real state folders were
+a test's). A test imports them (`from tests.kit.ports import free_port`) and defines none of its own; a model that answers a script is
+`poolhouse.testing.ScriptedModel`.
 
 ## The rules
 

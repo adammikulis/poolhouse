@@ -4,7 +4,6 @@ import json
 import pytest
 from launch_support import browser, signed
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 
 from poolhouse import home
 from poolhouse.fleet.conversations import Conversations
@@ -12,6 +11,7 @@ from poolhouse.fleet.projects import ProjectRegistry
 from poolhouse.fleet.setup_projects import Projects
 from poolhouse.workspace import coding_routes
 from tests.isolation_kit import without_a_sandbox
+from tests.kit.daemon import Serving
 from tests.sandbox_kit import AbsentBackend
 
 
