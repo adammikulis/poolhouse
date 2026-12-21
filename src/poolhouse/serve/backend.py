@@ -361,6 +361,11 @@ class ServerSpec:
         return max(1, int(self.parallel or 1) - self.spare_slots)
 
     @property
+    def per_slot(self) -> int:
+        """The tokens one slot may hold: the cap of a shared cache, else its share of the context."""
+        return int(self.context_per_slot or int(self.context) // max(1, int(self.parallel or 1)))
+
+    @property
     def is_hf_ref(self) -> bool:
         """``hf:owner/repo/file.gguf`` -- fetched through `poolhouse.hub` before the server starts."""
         return isinstance(self.model, str) and self.model.startswith("hf:")

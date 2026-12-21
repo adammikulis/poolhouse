@@ -1,4 +1,4 @@
-"""A server spec that names no context gets `BASELINE` tokens across its slots, or as many as this machine holds safely.
+"""A server spec that names no context gets `BASELINE` tokens shared by its slots, or as many as this machine holds safely.
 
 `ServerSpec.context` of 0 means "fit": every entry that leases a server (`poolhouse-serve up`,
 `serve()`, `public.up`, the broker's `lease`) answers it here, before anything reads the
@@ -7,6 +7,7 @@ number, so no caller carries a context of its own. A context given is never touc
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,14 +19,14 @@ from poolhouse.serve.mlxref import is_mlx
 from poolhouse.serve.suggest import Suggestion, largest_fit, largest_text_fit
 from poolhouse.units import human_bytes
 
-__all__ = ["BASELINE", "SESSION_MOST", "SLOTS_MOST", "fit_note", "fitted", "reusing_installed"]
+__all__ = ["BASELINE", "SESSION_MOST", "SHARED_SLOTS", "fit_note", "fitted", "reusing_installed"]
 
 BASELINE = 1 << 20
 """Tokens a server holds across all its slots when the machine and the model allow it."""
 SESSION_MOST = BASELINE // 2
-"""The most one slot is given: a session past this loses speed. A server whose slot would hold more, or less than `BASELINE`, gets spare slots."""
-SLOTS_MOST = 8
-"""The most slots a fit opens to reach `BASELINE` with a model whose window is small."""
+"""The most one slot is given: a session past this loses speed."""
+SHARED_SLOTS = 8
+"""The slots that draw on one server's shared cache."""
 
 
 def reusing_installed(spec: ServerSpec) -> ServerSpec:
@@ -44,9 +45,8 @@ def reusing_installed(spec: ServerSpec) -> ServerSpec:
 def fitted(spec: ServerSpec, machine: MachineMemory | None = None) -> tuple[ServerSpec, str]:
     """``spec`` with its context answered, and one line saying how (empty when it was given).
 
-    The context is `BASELINE` split over the slots asked for (`ServerSpec.parallel`, one unless
-    the caller said more, plus `spare_slots`), less where a slot's share is more than the machine holds or the model
-    trained at, at the KV cache type the spec names. No number stands in for one that
+    llama-server gets one shared cache of `BASELINE` tokens, less where the machine holds less, that `SHARED_SLOTS`
+    slots draw on, no slot past `SESSION_MOST` or the model's window, at the KV cache type the spec names. No number stands in for one that
     cannot be fitted: a model with no readable window (a GGUF header with no
     ``context_length``, an MLX config with no ``max_position_embeddings``, a model not yet
     fetched whose Hub config cannot be read) raises ValueError naming what is missing, and the
@@ -70,21 +70,25 @@ def fitted(spec: ServerSpec, machine: MachineMemory | None = None) -> tuple[Serv
     fit = largest_fit if projector.counted(spec) else largest_text_fit
     draft = head if Path(head).is_file() else ""
     got = fit(path, machine, slots=slots, kv=kv, draft=draft)
-    each = min(got.context, SESSION_MOST)
-    # Spare slots up to the baseline, only while none costs a session any context. A tree is guessed one
-    # conversation at a time, and an embedding or reranking server holds no conversations.
-    if not (spec.spec_tree or spec.embedding or spec.reranking):
-        for more in range(min(SLOTS_MOST, -(-BASELINE // each)), slots, -1):
-            wider = fit(path, machine, slots=more, kv=kv, draft=draft)
-            if wider.context >= each:
-                spec = replace(spec, parallel=more, spare_slots=more - slots)
-                got, slots = wider, more
-                break
-    total = min(got.context * slots, BASELINE, SESSION_MOST * slots)
-    if total == got.context * slots:
+    # A tree is guessed one conversation at a time, an embedding or reranking server holds no conversations, and a
+    # spec that shapes its own slots is left to it.
+    if spec.spec_tree or spec.embedding or spec.reranking or spec.kv_unified is False or spec.context_per_slot:
+        total = min(got.context * slots, BASELINE, SESSION_MOST * slots)
         return replace(spec, context=total), fit_note(got, slots)
-    return replace(spec, context=total), (f"context {total:,} tokens across {slots} slot(s), "
-                                          f"{total // slots:,} each: this machine holds it")
+    return _shared(spec, got.context, slots, lambda n: fit(path, machine, slots=n, kv=kv, draft=draft).context)
+
+
+def _shared(spec: ServerSpec, alone: int, asked: int, fits: Callable[[int], int]) -> tuple[ServerSpec, str]:
+    """``spec`` with one KV cache of up to `BASELINE` tokens that `SHARED_SLOTS` slots draw on, no slot over
+    `SESSION_MOST`. ``alone`` is what one slot holds, and ``fits(n)`` what each of ``n`` slots holds together."""
+    opened = max(asked, SHARED_SLOTS)
+    needed = min(opened, -(-BASELINE // alone))
+    pool = min(BASELINE, alone if needed <= 1 else fits(needed) * needed)
+    each = min(alone, SESSION_MOST, pool)
+    shaped = replace(spec, context=pool, context_per_slot=each, kv_unified=True, parallel=opened,
+                     spare_slots=opened - asked)
+    return shaped, (f"context {pool:,} tokens shared by {opened} slots, up to {each:,} a session: "
+                    "this machine holds it")
 
 
 def fit_note(got: Suggestion, slots: int = 1) -> str:

@@ -842,8 +842,11 @@ def escalate(port: int, *, add: int = 1, room: str = "", timeout: float | None =
     if params is None or not params.model or params.n_ctx is None or params.total_slots is None:
         raise Refused(f"port {port} does not say enough about its own settings to escalate "
                       "-- is /props answering, with --slots enabled?")
+    held = recorded_servers(lease_file()).get(port) or {}
+    cap = int(held.get("context_per_slot") or 0)   # a shared cache: its total is not the slots' sum
     current = ServerSpec(model=params.model, port=port,
-                         context=int(params.n_ctx) * int(params.total_slots),
+                         context=int(held["context"]) if cap else int(params.n_ctx) * int(params.total_slots),
+                         context_per_slot=cap or None, kv_unified=True if cap else None,
                          parallel=int(params.total_slots),
                          slot_save_path=slot_save_path or str(default_slot_save_path()))
     return manager.escalate(current, add_slots=max(1, int(add)),

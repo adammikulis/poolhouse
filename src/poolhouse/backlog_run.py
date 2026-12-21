@@ -343,7 +343,7 @@ def outcome(root: Path, host: Host, spec: backlog.Spec, name: str) -> dict[str, 
 def _serving(host: Host, need: int = 0) -> tuple[str, str]:
     """``(model, base URL)`` of a live server of the job model whose slot holds ``need`` tokens (`backlog.room`); empty when there is none."""
     for port, entry in host.servers().items():
-        window = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
+        window = admission.per_slot_of(entry)
         if not entry.get("embedding") and window >= need and model_matches(str(entry.get("model") or ""), host.model) and host.live(entry):
             return str(entry["model"]), f"http://127.0.0.1:{port}"
     return "", ""

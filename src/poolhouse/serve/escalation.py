@@ -107,7 +107,7 @@ def plan_for(spec: ServerSpec, *, new_slots: int, per_slot: int,
                 per_slot * new_slots, [])
 
     new_context = int(spec.context)
-    split_per_slot = max(1, new_context // new_slots)
+    split_per_slot = max(1, int(spec.context_per_slot or new_context // new_slots))
     too_long = [(sid, tok) for sid, tok in live if tok > split_per_slot]
     if too_long:
         return Plan(

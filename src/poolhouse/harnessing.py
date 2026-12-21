@@ -191,11 +191,11 @@ def agent_name_for(name: str, alias: str) -> str:
 
 
 def window_of(base_url: str) -> int:
-    """The tokens one conversation gets on the server at ``base_url``; 0 when it will not say."""
+    """The tokens one conversation gets on the server at ``base_url``, which reports one slot's; 0 when it will not say."""
     params = serving_params(base_url, timeout=5.0)
     if params is None or not params.n_ctx:
         return 0
-    return int(params.n_ctx) // max(1, int(params.total_slots or 1))
+    return int(params.n_ctx)
 
 
 
