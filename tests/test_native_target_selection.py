@@ -27,7 +27,7 @@ class Record:
         native_cargo.native_targets_built.__wrapped__(units,request)
         selected=[{'name':item.originalname,'target':getattr(getattr(item,'callspec',None),'params',{}).get('target')} for item in items]
         print('TARGET_PLAN:'+json.dumps({'prepared':prepared,'selected':selected}))
-raise SystemExit(pytest.main(['--collect-only','--noconftest','-q','-p','no:cacheprovider',*sys.argv[2:]],plugins=[Record()]))
+raise SystemExit(pytest.main(['--collect-only','--noconftest','-q','-p','no:cacheprovider','-p','pytest_timeout',*sys.argv[2:]],plugins=[Record()]))
 '''
 
 

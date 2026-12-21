@@ -552,11 +552,19 @@ def test_no_workflow_but_ci_and_codeql_starts_on_a_push_and_those_only_for_main_
 
 
 def test_the_dry_run_calls_release_without_publishing():
-    jobs = list(DRY_RUN["jobs"].values())
+    jobs = [job for job in DRY_RUN["jobs"].values() if "uses" in job]
     assert len(jobs) == 1
     job = jobs[0]
     assert job["uses"] == f"./.github/workflows/{BUILD_FILE}"
     assert "with" not in job or "tag" not in job["with"]
+
+
+@pytest.mark.parametrize("job", ["upgrade-headless", "upgrade-app"])
+def test_the_dry_run_upgrades_the_released_install_on_both_systems(job):
+    found = DRY_RUN["jobs"][job]
+    assert found["strategy"]["matrix"]["os"] == ["macos-15", "windows-latest"]
+    runs = "\n".join(str(step.get("run", "")) for step in found["steps"])
+    assert "packaging/upgrade_check.py " + job.removeprefix("upgrade-") in runs
 
 
 def test_the_smoke_screenshots_are_not_published():

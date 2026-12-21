@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import hook_python
 import workspace_hook
 
 
 def main() -> int:
+    hook_python.ensure("UserPrompt")
     event = workspace_hook.event("UserPrompt")
     return 0 if event is None else workspace_hook.bind_harness(event, "UserPrompt")
 

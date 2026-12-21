@@ -16,6 +16,7 @@ from poolhouse import runtime_cli
 REPO = Path(__file__).resolve().parent.parent
 SOURCE = REPO / "src"
 INSTALLERS = {"install.sh": REPO / "packaging" / "install.sh", "install.ps1": REPO / "packaging" / "install.ps1"}
+APP_PROGRAMS = {"poolhouse-headless"}   # the app's own program: frozen into the bundle, not a console script of the project
 DECLARED = set(tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"])
 
 
@@ -73,7 +74,7 @@ def test_every_console_script_an_installer_runs_is_declared_by_the_project(insta
     text = INSTALLERS[installer].read_text(encoding="utf-8")
     named = set(re.findall(r"\$BIN/(poolhouse[\w-]*)", text)) | set(re.findall(r'"(poolhouse[\w-]*)\.exe"', text))
     assert named
-    assert named - DECLARED == set()
+    assert named - DECLARED - APP_PROGRAMS == set()
 
 
 @pytest.mark.parametrize("installer", sorted(INSTALLERS))

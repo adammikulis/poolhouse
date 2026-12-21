@@ -4,10 +4,14 @@ ancestry that another account could remove, rename away, write or take over is r
 The grants are built in memory where a folder owned by the system cannot be made by an ordinary account, and on real folders where it can.
 What an elevated account makes belongs to the Administrators group (the CI runner's account is one), and that is still its own."""
 
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from poolhouse.board import credentials
+from poolhouse.private_path import problem
 
 EVERYONE, SYSTEM, ADMINISTRATORS, CREATOR_OWNER = "S-1-1-0", "S-1-5-18", "S-1-5-32-544", "S-1-3-0"
 
@@ -337,3 +341,21 @@ def test_snapshot_finds_system_git_without_searching_path(monkeypatch):
     monkeypatch.setattr(source_snapshot.shutil, "which", lambda *a, **kw: pytest.fail("searched PATH"))
     git = source_snapshot.actual_git()
     assert git.is_file() and git.name.lower() == "git.exe"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
+def test_a_session_folder_made_with_the_unix_mode_is_narrowed_to_this_account(tmp_path):
+    folder = tmp_path / "client"
+    folder.mkdir(mode=0o700)
+    assert problem(folder)  # the system and administrator grants, none by name
+    assert credentials._directory(folder) == folder
+    assert problem(folder) == ""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows file permissions")
+def test_a_session_folder_another_account_can_write_is_still_refused(tmp_path):
+    folder = tmp_path / "client"
+    folder.mkdir()
+    subprocess.run(["icacls", str(folder), "/grant", "*S-1-1-0:(OI)(CI)M"], check=True, capture_output=True)
+    with pytest.raises(ValueError, match="private session directory"):
+        credentials._directory(folder)

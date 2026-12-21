@@ -96,7 +96,6 @@ def test_suspended_inert_fixture_is_cancelled_and_reaped(tmp_path):
                    "TMPDIR": str(tmp_path), "POOLHOUSE_HOME": str(tmp_path / "state")}
     # The libc the node is built with, in the folder every Rust test of this Cargo.lock and compiler shares: built there when no test has yet.
     build = testnode.shared_build(ROOT / "app")
-    dependencies = build.target / "debug/deps"
     # The folder holds one libc for each way a build has compiled it (a cache restored from another run holds several): the one this crate links is
     # the one cargo reports for it.
     cargo, native = testnode.tool("cargo"), {**testnode.account_environment(), "CARGO_TARGET_DIR": str(build.target), "CARGO_BUILD_JOBS": "1"}
@@ -107,7 +106,8 @@ def test_suspended_inert_fixture_is_cancelled_and_reaped(tmp_path):
     reported = [json.loads(line) for line in built.stdout.splitlines() if line.startswith("{")]
     candidates = [Path(name) for row in reported if row.get("reason") == "compiler-artifact" and (row.get("target") or {}).get("name") == "libc"
                   for name in row.get("filenames", ()) if name.endswith(".rlib")]
-    assert len(candidates) == 1 and candidates[0].is_file() and candidates[0].parent == dependencies, "one exact maintained libc artifact required"
+    # cargo 1.100 builds each crate in a folder of its own, older ones put every rlib in debug/deps: the folder is the one cargo reports
+    assert len(candidates) == 1 and candidates[0].is_file() and candidates[0].is_relative_to(build.target), "one exact maintained libc artifact required"
     image = tmp_path / "inert-child"
     _execute([str(clang), "-isysroot", str(sdk), "-fno-modules", "-fno-implicit-modules", "-std=c11",
               "-Wall", "-Wextra", "-Werror", str(ROOT / "tests/fixtures/native_inert_child.c"), "-o", str(image)], tmp_path, environment)
@@ -118,7 +118,7 @@ def test_suspended_inert_fixture_is_cancelled_and_reaped(tmp_path):
                        'fn main() { child::run_fixture(std::path::Path::new(&std::env::args_os().nth(1).unwrap())); }\n')
     supervisor = tmp_path / "supervisor"
     _execute([str(rustc), "--edition=2021", "--cfg", "test", str(wrapper), "--extern", f"libc={candidates[0]}",
-              "-L", f"dependency={dependencies}", "-o", str(supervisor)], tmp_path, environment)
+              "-L", f"dependency={candidates[0].parent}", "-o", str(supervisor)], tmp_path, environment)
     result = _execute([str(supervisor), str(image)], tmp_path, environment)
     assert result.strip() == b"suspended fixture cancelled and exact child reaped"
     assert hashlib.sha256(image.read_bytes()).hexdigest() == digest
