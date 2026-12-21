@@ -6,6 +6,7 @@ from pathlib import Path
 
 from poolhouse import runtime_git
 
+
 def _documentation(path: str, mode: str) -> bool:
     """Whether a runtime built without this file would be the same: tests, and unexecutable documentation."""
     parts = path.split("/")
