@@ -13,6 +13,7 @@ from pathlib import Path
 
 from poolhouse import errors
 from poolhouse.files import read_json, write_json, writing
+from poolhouse.home import user_home
 from poolhouse.platform import is_windows
 from poolhouse.runtime_store import MARK
 
@@ -32,10 +33,10 @@ def name() -> str:
 
 
 def cargo() -> str | None:
-    """Rust's ``cargo``, or None where Rust is not installed. A login service or a scheduled job starts with a ``PATH`` that
+    """Rust's ``cargo``, or None where Rust is not installed. A login service or an hourly task starts with a ``PATH`` that
     lacks the folder rustup installs into (launchd's is ``/usr/bin:/bin``), so ``$CARGO_HOME/bin`` is looked in too: a
     device that updates itself has to find the Rust a terminal finds."""
-    home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    home = Path(os.environ.get("CARGO_HOME") or user_home() / ".cargo")
     return shutil.which("cargo") or shutil.which("cargo", path=str(home / "bin"))
 
 
