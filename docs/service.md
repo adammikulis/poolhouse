@@ -7,7 +7,7 @@ legal, tax or financial advice.
 
 Every claim carries a tag:
 
-- **[code]** verified in this tree (`0.3.0-dev.1` at `3e6fdb4fb`, read 2026-12-20), file named.
+- **[code]** verified in this tree (`0.2dev` at `c1007d3b`, read 2026-10-08), file named; file paths were checked again at `3e6fdb4fb`.
 - **[docs]** stated in a repo document, not re-checked against code.
 - **[ext]** external fact, with source and date. Web figures come from aggregator and blog pages,
   not vendor pages, and move weekly; none is a benchmark or a forecast.
@@ -310,8 +310,7 @@ training jobs, arbitrary container workloads (inference of named models only to 
 
 ## 7. What changes in this repo's rules
 
-`AGENTS.md` today says "Nothing in Poolhouse waits for a person, with one exception" and emphasizes
-that protections are decided automatically, never by a phone tap or typed yes. Under the owner's decision the rule changes by phase, not at once. Proposed wording for
+The `AGENTS.md` this note first read said there are no users but the owner; that line is gone. Under the owner's decision the rule changes by phase, not at once. Proposed wording for
 the lead to add (this note does not edit `AGENTS.md` or `CLAUDE.md`). **[plan]**
 
 ```
