@@ -15,7 +15,6 @@ import time
 
 import pytest
 from launch_support import browser, hand_typed, redeem, sign_in, ticket
-from test_fleet_ui import Serving
 from test_redteam_automatic_floor import run_command
 
 from poolhouse import home, node_launch
@@ -32,7 +31,7 @@ pytest_plugins = ["node_kit"]
 
 
 @pytest.fixture
-def window(tmp_path, monkeypatch, workspace_node):
+def window(tmp_path, monkeypatch, workspace_node, serving_factory):
     monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
     monkeypatch.delenv("POOLHOUSE_BOARD")
     checkout = tmp_path / "experiment"
@@ -40,16 +39,13 @@ def window(tmp_path, monkeypatch, workspace_node):
     git.run(["init"], cwd=checkout)
     git.run(["remote", "add", "origin", "https://code.example.invalid/team/person.git"], cwd=checkout)
     registry = ProjectRegistry(tmp_path / "registry", "fixture-device", (checkout,))
-    server = Serving(tmp_path / "ui", secure=False)
+    server = serving_factory(tmp_path / 'ui', secure=False)
     server.ui.settings.setup_done = True
     server.ui.projects = registry
     server.project = identity(checkout)
     server.node = workspace_node
     server.checkout = checkout
-    try:
-        yield server
-    finally:
-        server.close()
+    return server
 
 
 def people(window) -> list[str]:

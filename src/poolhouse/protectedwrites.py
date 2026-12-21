@@ -365,7 +365,7 @@ def _move_hit(args: list[str], shell: Shell) -> str:
     return shell.guarded(sources, deep=True) or _copy_hit("mv", args, shell)
 
 
-def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
+def _walks(verb: str, args: list[str], fed: bool = False, appended: bool = False) -> bool:
     """Whether the command reads what is under the folders it is given: a search or an archive of a tree, a recursive copy, or a
     find that runs a command on what it finds (``fed``: whose names go to another command, through `xargs` or a substitution)."""
     if verb in WALKERS:
@@ -374,7 +374,30 @@ def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
         return _recursive(args)
     if verb in ("cp", "scp"):
         return _recursive(args) or any(re.fullmatch(r"-[a-zA-Z]*a[a-zA-Z]*", a) for a in args)
-    return verb == "find" and (fed or bool(FIND_EXEC.intersection(args)))
+    return verb == "find" and (bool(FIND_EXEC.intersection(args)) or (fed and (appended or not _only_source(args))))
+
+
+def _only_source(args: list[str]) -> bool:
+    """Whether a find can print nothing but source files. A closed form, since find acts on its words in order and the shell
+    can add more: plain start paths, then only `-name`, `-iname`, `-type`, `-maxdepth` and `-mindepth`, each with a literal
+    value, every name ending in a source suffix, and `-print` or `-print0` only at the very end."""
+    if len(args) > 1 and args[-1] in ("1", "2") and args[-2] not in FIND_TESTS:
+        args = args[:-1]   # the descriptor left of `2>/dev/null`; find itself takes no such word there
+    words = args[:-1] if args and args[-1] in ("-print", "-print0") else args
+    first = next((i for i, word in enumerate(words) if word.startswith("-")), len(words))
+    starts, tests = words[:first], words[first:]
+    if len(tests) % 2 or not all(FIND_START.fullmatch(one) for one in starts):
+        return False
+    tested = list(zip(tests[::2], tests[1::2], strict=True))
+    return any(test in FIND_NAMES for test, _ in tested) and all(
+        (SOURCE_NAME if test in FIND_NAMES else FIND_PLAIN).fullmatch(value) and (test in FIND_NAMES or test in FIND_TESTS)
+        for test, value in tested)
+
+
+FIND_NAMES, FIND_TESTS = ("-name", "-iname"), ("-type", "-maxdepth", "-mindepth")
+FIND_START = re.compile(r"(?!.*SUB)(\$HOME|\$\{HOME\}|~)?[\w./-]*")
+FIND_PLAIN = re.compile(r"[fdl]|\d+")
+SOURCE_NAME = re.compile(r"(?!.*SUB)[\w.*?-]+\.(c|cpp|h|metal|py|rs)")
 
 
 def _folders(verb: str, args: list[str], shell: Shell) -> list[str]:
@@ -658,18 +681,20 @@ class Reader:
         opened = mentions.operands(rest, not self.sent, shells)
         if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
             return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
-        if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:]):
+        # `xargs` adds words to the command it runs, which no closed form of that command has seen
+        appended = any(word.rsplit("/", 1)[-1] == "xargs" for word in words[:len(words) - len(rest)])
+        if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:], appended):
             return (f"{reached} holds the person folder and the session tokens, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
                     f"under it: {NOT_READ}.")
         return self.verb(rest[0].rsplit("/", 1)[-1], rest, bodies, depth)
 
-    def _reaches(self, verb: str, args: list[str]) -> str:
+    def _reaches(self, verb: str, args: list[str], appended: bool = False) -> str:
         """The folder a command reads under when that folder holds the person folder and the session tokens: the state folder, the
         home folder or one above it. Only a command that reads what is under a folder is asked (see `_walks`); naming, measuring,
         making, removing or handing a state folder to a program reads none of it. The working folder counts when a search is
         given no folder."""
         shell = self.shell
-        if not _walks(verb, args, self.fed):
+        if not _walks(verb, args, self.fed, appended):
             return ""
         here = shell.here
         try:

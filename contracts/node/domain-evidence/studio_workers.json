@@ -2400,23 +2400,6 @@
       ]
     },
     {
-      "path": "scripts/node_contract/python.py",
-      "sha256": "10be6767bddf778e97fe9904ea09a615c56eb86f9ebfd727a513a2da726d3731",
-      "git_blob": "e9c5f706a5b6e189869b31f22d9c2d8cba2ae96a",
-      "symbols": [
-        {
-          "name": "render",
-          "line": 205,
-          "end_line": 211
-        },
-        {
-          "name": "render_type",
-          "line": 214,
-          "end_line": 246
-        }
-      ]
-    },
-    {
       "path": "scripts/node_contract/typescript.py",
       "sha256": "bf2eb666177d03f1fcfb8b9329a7fbcae733c0ffa10384c7ac4517785b5b1d88",
       "git_blob": "6149145f08823bf01133a8486717335f0847c408",

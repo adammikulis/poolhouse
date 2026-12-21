@@ -15,7 +15,6 @@ Rerunning changes nothing that is already right. No secret is printed.
 from __future__ import annotations
 
 import contextlib
-import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -108,7 +107,7 @@ def survey(repo: Path) -> Needs:
     mode = node_join_check.wsl_mode(node_join_check.route_address()) if kind == "wsl" else "mirrored"
     config = device_host.wslconfig_path(kind) if kind == "wsl" else None
     mirrored = config is not None and config.is_file() and is_mirrored(config.read_text(encoding="utf-8"))
-    return Needs(kind, mode, mirrored, windows and device_host.firewall_missing(), node_source(repo, selected=runtime.selection_prefix(), cargo=shutil.which("cargo")))
+    return Needs(kind, mode, mirrored, windows and device_host.firewall_missing(), node_source(repo, selected=runtime.selection_prefix(), cargo=node_binary.cargo()))
 
 
 def announce(steps: list[str]) -> None:

@@ -193,7 +193,8 @@ class TestTheSplitBetweenTheFitComponents:
     @pytest.mark.slow
     def test_capacity_navigation_opens_capacity_and_returns_to_devices(self, tmp_path, playwright):
         from playwright.sync_api import expect
-        from test_fleet_ui import Serving
+
+        from tests.kit.daemon import Serving
 
         served = Serving(tmp_path)
         served.ui.settings.setup_done = True

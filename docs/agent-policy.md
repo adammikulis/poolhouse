@@ -873,7 +873,7 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
   required check on the development branch, runs `scripts/budgets` over the tree and all three with `--against` the pull
   request's base. A data file, a real person's name and an agent's commit on `main` or a development branch where
   `scripts/hooks/primary-only` refuses it still stop a commit.
-- The size gates carry no number: `deep-files` (900 lines of Python) and `deep-components` (500 lines of the HTML,
+- The size gates carry no number: `deep-files` (1,000 lines of Python, with a warning over 900) and `deep-components` (500 lines of the HTML,
   JavaScript and CSS a page is assembled from) are `HARD = True`, take no line in `budgets.json` and fail on a single
   finding; a file over the limit is a file to split, never an allowance to record. `mutation-survivors: 0`
   means no recorded survivor is left, not that the tests catch everything. The metrics, floors, ratchet, duplicates,

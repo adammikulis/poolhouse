@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import socket
 import sys
 from pathlib import Path
 
@@ -26,6 +25,7 @@ from poolhouse import (
 )
 from poolhouse.board import client as board_client
 from poolhouse.fleet import daemon, frozen_dispatch, launch
+from tests.kit.ports import free_port
 
 
 @pytest.fixture
@@ -36,7 +36,7 @@ def bare(tmp_path, monkeypatch):
     state.mkdir()
     monkeypatch.setenv(provision.SWITCH, "on")
     monkeypatch.setattr(runtime, "selection_prefix", lambda: None)
-    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(shutil, "which", lambda name, **_: f"/bin/{name}")
     built = tmp_path / "target" / "poolhouse-node"
     built.parent.mkdir()
     made: list[Path] = []
@@ -139,7 +139,7 @@ def test_a_node_that_cannot_be_built_is_one_plain_line_that_never_teaches_cargo(
     if held == "switch":
         monkeypatch.setenv(provision.SWITCH, "off")
     elif held == "cargo":
-        monkeypatch.setattr(shutil, "which", lambda name: None)
+        monkeypatch.setattr(shutil, "which", lambda name, **_: None)
     else:
         monkeypatch.setattr(node_launch, "SOURCE", tmp_path / "no-source")
     with pytest.raises(node_binary.NodeBinaryError, match="no node binary") as refused:
@@ -147,6 +147,23 @@ def test_a_node_that_cannot_be_built_is_one_plain_line_that_never_teaches_cargo(
     said = str(refused.value)
     assert says in said and "\n" not in said and "cargo build" not in said
     assert made == [] and node_supervise.pointer(state) == {}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX stand-in program; the Windows service keeps the account's PATH")
+def test_a_service_with_a_bare_path_still_builds_with_the_rust_the_account_has(tmp_path, monkeypatch):
+    """launchd starts a login service with no `~/.cargo/bin` on PATH: the self-update's build failed with no such file, for days."""
+    home = tmp_path / "cargo-home"
+    (home / "bin").mkdir(parents=True)
+    program = home / "bin" / "cargo"
+    program.write_text('#!/bin/sh\nmkdir -p "$CARGO_TARGET_DIR/release"\necho "$PATH" > "$CARGO_TARGET_DIR/release/poolhouse-node"\n', encoding="utf-8")
+    program.chmod(0o700)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("CARGO_HOME", str(home))
+    source = tmp_path / "source"
+    (source / "app" / "poolhouse-node").mkdir(parents=True)
+    (source / "app" / "poolhouse-node" / "Cargo.toml").write_text("", encoding="utf-8")
+    made = node_binary.build(source, cache=tmp_path / "cache")
+    assert made.read_text(encoding="utf-8").startswith(f"{home / 'bin'}:"), "cargo finds rustc beside it"
 
 
 class Stop(Exception):
@@ -281,8 +298,6 @@ def test_the_bundles_entry_point_hands_its_daemon_the_node_start(monkeypatch):
     monkeypatch.setattr(launch, "already_running", lambda _port: None)
     monkeypatch.setattr(launch, "_open_when_ready", lambda *_args: None)
     monkeypatch.setattr(daemon, "run", run)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     assert frozen_dispatch.main(["--no-browser", "--port", str(port)], start_node=start) == 0
     assert got == [start]

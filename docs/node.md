@@ -1064,6 +1064,14 @@ when the verified binary's checksum differs from the one inside, so the supervis
   itself, up to 30 seconds. It prints GRANTED, DENIED (the sends were refused or never heard) or NOT ASKED (the bundle did not
   run). This is the only place that touches multicast on a Mac outside a node the person turned the network on for.
   `poolhouse local-network build [--binary PATH]` builds and signs the bundle by hand.
+- **A new build is launched once through Launch Services.** The permission is kept across rebuilds (it is stored per user under the bundle
+  id alone, `/Library/Preferences/com.apple.networkextension.plist`), but macOS does not apply it to a new executable (a new `LC_UUID`) that
+  has only been started by another process. Measured on macOS 26.6, with the node's bundle id and certificate, the executable its own
+  responsible program (`disclaim`), and a TCP dial to a device on the network: refused with `No route to host` (os error 65) for as long as
+  it was tried, 100 seconds each in two runs (one with `lsregister -f` on a bundle in a temporary folder); launched once with `open -n -a
+  Poolhouse.app` it connected 0.8 seconds after that launch ended, in two runs. `poolhouse local-network permission` is such a launch, which
+  is why it said GRANTED from a shell while the node, started directly by the supervisor, was refused. `node_app.bundled` and
+  `local-network build` therefore run `register` after each build: `open -W -n -a` with `probe`, before the node runs from the bundle.
 - **What the probe cannot see.** Hearing its own datagram is delivered inside the machine, so a refused send (`No route to host`
   on the multicast group) is the signal of a denied permission, and a run launched from a terminal borrows that terminal's
   permission; only the `open` launch the command uses measures the bundle's own.

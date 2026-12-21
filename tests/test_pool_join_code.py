@@ -8,7 +8,6 @@ import json
 
 import pytest
 from computers_kit import BOARD, computers
-from test_fleet_ui import Serving
 from testfarm_kit import until
 
 import poolhouse as ph
@@ -18,6 +17,7 @@ from poolhouse.board import approval
 from poolhouse.board.client import Client
 from poolhouse.fleet.service_pool import Pool
 from poolhouse.fleet.ui import UI
+from tests.kit.daemon import Serving
 
 pytest_plugins = ["node_kit"]  # the `node_binary` fixture
 pytestmark = pytest.mark.slow
