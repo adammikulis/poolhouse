@@ -763,7 +763,7 @@ The network is off unless the node is started with `--listen ADDR` (`net::Net`, 
 listener is the one network port.
 
 - **Device identity.** Each device has one self-signed Ed25519 certificate made from its device key
-  (`cert.rs`, `device.cert`, valid ten years). Its fingerprint is the SHA-256 of the DER and is the
+  (`cert.rs`, `device.cert`, with fixed dates (2026 to 2126), so the same key always makes the same certificate). Its fingerprint is the SHA-256 of the DER and is the
   device's identity in the pool; the board fingerprint (hash of the public key, used for acks and
   origin binding) is read back out of the certificate a peer showed.
 - **Where the device key is kept** (`device.rs`, `poolhouse.node_key`). Its custody is `keystore`, `passphrase` or `file`, and

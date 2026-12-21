@@ -330,46 +330,6 @@
         "sha256": "af6abddfa7e83d3b95b7b9846a434f2129b318f2a31114aebc9d6f1e47fffb35"
       },
       {
-        "path": "app/android/src/main/java/app/poolhouse/phone/P256Signature.java",
-        "sha256": "836bef15d8099a52b4fd598a7f19beb47a1c7fa04492cae2beaec9d929028793"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/ApprovalKey.java",
-        "sha256": "17058576035b40a709abcccf0bd8af0f5977d39ed4383afbfdf4f47d1f228bf6"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/PoolKey.java",
-        "sha256": "d6f9bef25c3338c095c0cbb5fa79c482179ec2a26726a766198a740c2971345d"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/Canonical.java",
-        "sha256": "be45a6b0b467a7a35dc08a54b1a0e3ec586c6294d6c88c1a0ef2df741481e855"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/Challenge.java",
-        "sha256": "8765b023cc9b9ed403739bc97cdbe9a0ad84a97ac02eeed6342dfdde8cf81fce"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/GovernanceAct.java",
-        "sha256": "70fdbbd05015820e02036a6201805cf1125431ded354a4bd457fc659094e1382"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/FoundingCharter.java",
-        "sha256": "c12816e928cb11fb23812f9685e3f40017f3308a58ef2865ce54a6abb833a54b"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/Decider.java",
-        "sha256": "01389adb6620488338978088c4d82901f6e9f76069c058151bd450c1a5089261"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/AdminAddAct.java",
-        "sha256": "57d32d94d552062d3d1ad0949ff74e954058e16180fc9af4ae8732d9a7e5ea85"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/AddRequest.java",
-        "sha256": "3a58869e4f748a6f87b1e9fa26d3cfa9f8ffc0e7a011903d44a457a29c2ec5c1"
-      },
-      {
         "path": "src/poolhouse/board/grants.py",
         "sha256": "252e2cc527191ce0f05ee2c80a1716591ed4c5712722a0228a3c825c5f8667a8"
       },
@@ -494,48 +454,6 @@
         "line": 194,
         "match": "if !node.persons.signed",
         "meaning": "generic legacy approval verifier does not call governance Alg low-S gate"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/P256Signature.java",
-        "line": 12,
-        "match": "static byte[] normalize",
-        "meaning": "new provider output strict DER/range low-S conversion"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/PoolKey.java",
-        "line": 349,
-        "match": "signed = P256Signature.normalize",
-        "meaning": "per-pool protected provider output normalized before publication"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/ApprovalKey.java",
-        "line": 78,
-        "match": "Signature.getInstance(\"SHA256withECDSA\")",
-        "meaning": "retained generic Android approval signing algorithm"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/Decider.java",
-        "line": 126,
-        "match": "this.approval = approval",
-        "meaning": "generic approval bytes retained; distinct normalized admin-listing bytes"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/Canonical.java",
-        "line": 16,
-        "match": "static String of",
-        "meaning": "Android supported ASCII/integer signing subset; not universal Unicode codec"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/GovernanceAct.java",
-        "line": 45,
-        "match": "signing = (\"poolhouse/pool-act/v2",
-        "meaning": "Android reconstructs exact governance domain transcript"
-      },
-      {
-        "path": "app/android/src/main/java/app/poolhouse/phone/FoundingCharter.java",
-        "line": 46,
-        "match": "signing = (\"poolhouse/pool-accept/v2",
-        "meaning": "Android exact acceptance transcript and original milliseconds"
       },
       {
         "path": "src/poolhouse/board/grants.py",

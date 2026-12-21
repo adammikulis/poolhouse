@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from poolhouse import net, safelaunch
+from poolhouse import net
 from poolhouse.files import promote
 from poolhouse.fleet import updates as gh_updates
 from poolhouse.http import ServerError
@@ -23,6 +23,7 @@ from poolhouse.serve.build_paths import BuildFailed, builds_dir, named_dest, slu
 from poolhouse.serve.build_platform import (
     arches_in,
     now_iso,
+    nvidia_available,
     server_name,
     version_of,
     vulkan_available,
@@ -79,7 +80,7 @@ def _release_asset_globs(*, fork: bool = False) -> list[str]:
     system = platform.system()
     if system == "Windows":
         globs = []
-        if arch == "x64" and safelaunch.which("nvcc"):
+        if arch == "x64" and nvidia_available():
             globs.append("app-*-windows-x64-cuda12-newer.zip" if fork
                          else "llama-*-bin-win-cuda-12.4-x64.zip")
         if vulkan_available():

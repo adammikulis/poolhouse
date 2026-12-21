@@ -72,8 +72,8 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Live proof of member compute between two real devices of the owner's pool | Bind, run a job, chat, and read files across the owner's Mac and PC | `docs/pools-and-serving.md` |
 | Windows runs natively, without WSL (the branch also holds the macOS telemetry fix, #112) | Pull request, green Windows installer check, install over an older release, then confinement of the model server and agents | branch `worktree-agent-adc2b4ba43534d41d` |
 | Phone linking to a computer, including native Windows | Attack pass of the Windows permission changes; take its Windows fixes into the native branch | #111 |
-| Android app | Join or found a pool from the app, guest and device-uses screens, then a test on a phone | #114, branch `feat/android-node-mode` |
-| Approvals in the app for the actions a person chooses (the rule is in `AGENTS.md`) | Build it in the new app: choices all start off, a request shows exactly what will happen, no answer means no action. Keep the node's approval protocol; #114 removes the old approval app and its native library | `docs/phone-approval.md`, `app/poolhouse-node/src/gov/`, #114 |
+| Android app (landed in `app/android`: opens unlinked, directs a linked computer, chats with a model on the phone) | Join or found a pool from the app, guest and device-uses screens; run it against a real computer once #111 lands, and on a physical phone (none has run it) | `app/android/README.md`, #111, branch `feat/android-node-mode` |
+| Approvals in the app for the actions a person chooses (the rule is in `AGENTS.md`) | Build it in the new app: choices all start off, a request shows exactly what will happen, no answer means no action. Keep the node's approval protocol; the old Java approval app and its native library are gone from `app/android` | `docs/phone-approval.md`, `app/poolhouse-node/src/gov/`, `app/android/` |
 | Phone node runs no code from other devices | Wire the node module into the app | branch `backup/phone-node` |
 | VM prototype for the phone, not wired in | Review and land as a prototype | #119 |
 

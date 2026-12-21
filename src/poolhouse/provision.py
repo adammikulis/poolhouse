@@ -29,13 +29,14 @@ from functools import partial
 from importlib.metadata import PackageNotFoundError, packages_distributions, requires, version
 from pathlib import Path
 from types import ModuleType
-
-from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
+from typing import TYPE_CHECKING
 
 from poolhouse import lazy, lock, native_libs, safelaunch
 from poolhouse.log import warn
 from poolhouse.scopedflag import ScopedFlag
+
+if TYPE_CHECKING:
+    from packaging.requirements import Requirement
 
 __all__ = ["SWITCH", "Unavailable", "download_refusal", "ensure", "module", "nothing_installed", "refusal", "requirements",
            "target"]
@@ -59,6 +60,16 @@ _LOOKING = ScopedFlag("poolhouse.provision.looking")
 nothing_installed = _LOOKING.held
 """``with nothing_installed():`` inside, nothing is installed or downloaded and what is missing is reported as missing:
 for a status check, and for what the product tries on its own that nobody asked for."""
+
+
+def _requirement(text: str) -> Requirement:
+    """A requirement read with `packaging`, imported only here and in `canonicalize_name`: asking whether anything may be
+    downloaded (`download_refusal`) works on a Python that has no third-party package, as `app/android/build.py` runs."""
+    return lazy.load("packaging.requirements", "Requirement")(text)
+
+
+def canonicalize_name(name: str) -> str:
+    return lazy.load("packaging.utils", "canonicalize_name")(name)
 
 
 class Unavailable(ModuleNotFoundError):
@@ -134,7 +145,7 @@ def requirements(extra: str, table: dict[str, list[str]] | None = None) -> list[
         if name not in table:
             raise Unavailable(f"this Poolhouse declares no {name!r} extra")
         for text in table[name]:
-            want = Requirement(text)
+            want = _requirement(text)
             if want.marker is not None and not want.marker.evaluate({"extra": name}):
                 continue
             if canonicalize_name(want.name) == "poolhouse":
@@ -163,7 +174,7 @@ def _unmet(names: list[str]) -> list[Requirement]:
             declared = requires(name) or []
         except PackageNotFoundError:
             continue
-        for want in map(Requirement, declared):
+        for want in map(_requirement, declared):
             if (want.marker is None or want.marker.evaluate({"extra": ""})) and not _holds(want):
                 out.append(want)
     return out
@@ -264,8 +275,8 @@ def _install_missing(extra: str, wanted: tuple[str, ...], python: Path,
         raise Unavailable(f"the {extra!r} libraries have no release for this Python and system")
     pinned = lazy.load("poolhouse.pinned", "select")
     chosen = [one for one in pinned(asked) if one.applies()]
-    ranges = {canonicalize_name(want.name): want for want in map(Requirement, asked)}
-    needed = [one for one in chosen if not _holds(ranges.get(one.name) or Requirement(one.name))]
+    ranges = {canonicalize_name(want.name): want for want in map(_requirement, asked)}
+    needed = [one for one in chosen if not _holds(ranges.get(one.name) or _requirement(one.name))]
     warn(f"installing the {extra} libraries, needed for the first time: {', '.join(asked)}")
     for _ in range(ROUNDS):
         if not needed:

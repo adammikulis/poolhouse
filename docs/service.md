@@ -7,16 +7,15 @@ legal, tax or financial advice.
 
 Every claim carries a tag:
 
-- **[code]** verified in this tree (`0.2dev` at `c1007d3b`, read 2026-10-08), file named.
+- **[code]** verified in this tree (`0.2dev` at `c1007d3b`, read 2026-10-08), file named; file paths were checked again at `3e6fdb4fb`.
 - **[docs]** stated in a repo document, not re-checked against code.
 - **[ext]** external fact, with source and date. Web figures come from aggregator and blog pages,
   not vendor pages, and move weekly; none is a benchmark or a forecast.
 - **[plan]** a proposal, not a fact.
 
 `docs/pool-encryption.md` and `docs/pool.md` now sit beside this note and carry the pool's key
-model and device plan; the decisions of 2026-10-08 are in section 9.1. `model_work_attribution` and
-`work_dimensions` exist only on unlanded branches (commits `133dd374`, `03d09c55`;
-`feat/board-history-pages` and three more) and are marked below. **[code]**
+model and device plan; the decisions of 2026-10-08 are in section 9.1. `work_dimensions` is now
+landed in `src/poolhouse/workspace/work_dimensions.py` (commit `03d09c55`). **[code]**
 
 ## 1. Product definition
 
@@ -25,8 +24,8 @@ Two modes, one system.
 | | Private pool | Open market |
 |---|---|---|
 | Who | Devices of one person, family or team who already trust each other | Providers and consumers who have never met |
-| Trust | Membership by device certificate and pinned TLS today [code] `fleet/tls.py`, [docs] `docs/node.md`; per-device keys and revocation [plan] `docs/pool-encryption.md` | None assumed; every party untrusted |
-| Money | None; runs are free, credits are a record [code] `reputation/economy.py` | Priced, settled, paid out |
+| Trust | Membership by device certificate and pinned TLS today [code] `src/poolhouse/fleet/tls.py`, [docs] `docs/node.md`; per-device keys and revocation [plan] `docs/pool-encryption.md` | None assumed; every party untrusted |
+| Money | None; runs are free, credits are a record [code] `src/poolhouse/reputation/economy.py` | Priced, settled, paid out |
 | Operator | Nobody; no host [docs] `docs/board-replication.md` (design note, "nothing is implemented") | An operator for accounts, payments, abuse |
 | Workloads | Anything the owner runs | Only what survives an untrusted provider (section 4) |
 
@@ -37,7 +36,7 @@ payment, abuse handling, optional matching). One person can hold all three. **[p
 
 The product that already works is not a marketplace; it is a pool that serves local models on
 the devices of people who trust each other, with work that is independently reviewed before it is
-credited. **[code]** `workspace/job_credit.py` The honest wedge, in order of strength:
+credited. **[code]** `src/poolhouse/workspace/job_credit.py` The honest wedge, in order of strength:
 
 1. **Managed private pools for small teams** (phase 2): a team's own laptops and office machines
    serving a local model to its own members, with no data leaving, plus the invite, metering and
@@ -103,7 +102,7 @@ conflict on Together's dedicated rate.
 Differences this system actually has: local-model serving with admission control [docs]
 `docs/serve-admission.md`; work credited only after an independent review that cannot be the worker
 [code]; a replica with no host [docs, design only]; sandboxing with deny-by-default egress [code]
-`sandbox/policy.py`. What it lacks relative to every row above: tenants, prices, settlement, uptime
+`src/poolhouse/sandbox/policy.py`. What it lacks relative to every row above: tenants, prices, settlement, uptime
 SLAs, any redundant execution or hardware attestation (a grep for `attestation`, `redundan`,
 `spot.check` over `src/` finds nothing relevant [code]).
 
@@ -130,16 +129,16 @@ system, not a second one. State per piece:
 
 | Piece | Where | Implemented and tested | What it measures; who attests |
 |---|---|---|---|
-| Verified completion credit | `workspace/job_credit.py` (71 lines); `tests/test_posted_job_credit.py` | Yes. One immutable award per workspace, worker and task (the credit key is moving from the worker identity to its model-and-version account: `docs/continuity.md` section 13); refused if the reviewer is the worker, or if proposal or review hashes mismatch | 10 base credits for an accepted task [code `reputation/economy.py` `BASE_CREDITS`]; attested by an independent reviewer: the person, the worker's task-creator parent, or a device with a person-set grant [docs `docs/reputation.md`] |
-| Quality bonuses | `reputation/economy.py` `assessment` | Yes. Up to three 5-credit tiers (`validated`, `regression`, `impact`), each linked to passed checks and hashed artifacts | Reviewer reasons; no test-count credit [code] |
-| Work reputation | `reputation/economy.py` `summary`; `workspace/work_reputation.py`; `tests/test_work_reputation.py` | Yes. Quality: reviewer 0-100 ratings with a prior of weight two. Reliability: Beta(1,1) over accepted versus rejected outcomes; infrastructure blocks add no negative sample | Independent review outcomes; sample counts and confidence returned with every score [code] |
+| Verified completion credit | `src/poolhouse/workspace/job_credit.py` (71 lines); `tests/test_board_job_credit.py` | Yes. One immutable award per workspace, worker and task (the credit key is moving from the worker identity to its model-and-version account: `docs/continuity.md` section 13); refused if the reviewer is the worker, or if proposal or review hashes mismatch | 10 base credits for an accepted task [code `src/poolhouse/reputation/economy.py` `BASE_CREDITS`]; attested by an independent reviewer: the person, the worker's task-creator parent, or a device with a person-set grant [docs `docs/reputation.md`] |
+| Quality bonuses | `src/poolhouse/reputation/economy.py` `assessment` | Yes. Up to three 5-credit tiers (`validated`, `regression`, `impact`), each linked to passed checks and hashed artifacts | Reviewer reasons; no test-count credit [code] |
+| Work reputation | `src/poolhouse/reputation/economy.py` `summary`; `src/poolhouse/workspace/work_reputation.py`; `tests/test_work_reputation.py` | Yes. Quality: reviewer 0-100 ratings with a prior of weight two. Reliability: Beta(1,1) over accepted versus rejected outcomes; infrastructure blocks add no negative sample | Independent review outcomes; sample counts and confidence returned with every score [code] |
 | Advisory price modifier | `economy.summary` `pricing` | Computed only. Bounded 0.8-1.2, neutral at start, `price` 0, `active_charging` False, baseline access guaranteed | Derived from reliability and confidence [code] |
-| Ledger storage | `reputation/work.py` `WorkLedger`, `reputation/sealed.py` | Yes. Encrypted graph under a keystore key; capped at 5000 evidence and contribution nodes; a retry returns the original award, no duplicate | Balances are derived from evidence, no separate balance file [docs] |
-| Device and family accounts | the device's certificate in the pool's membership (`app/poolhouse-node/src/membership.rs`), `workspace/family_accounts.py` | Yes. One member per physical device, joined by the person; evidence rolls up by model family across devices; workers cannot choose an account | Joining is by the person; family derived from the model id [code] |
-| Resource attribution | `job_assign` and the lease table (`app/poolhouse-node/src/jobs/calls.rs`, `lease/`); `workspace/job_scheduler.py`; `tests/test_resource_allocations.py` | Yes. An assignment binds worker, task and a live lease of the worker's model on this device, and a claim is refused when that lease is no longer a live grant | The lease table observes the holder process, the lease id and the model; the assignment is an entry of the task [code] |
+| Ledger storage | `src/poolhouse/reputation/work.py` `WorkLedger`, `src/poolhouse/reputation/sealed.py` | Yes. Encrypted graph under a keystore key; capped at 5000 evidence and contribution nodes; a retry returns the original award, no duplicate | Balances are derived from evidence, no separate balance file [docs] |
+| Device and family accounts | the device's certificate in the pool's membership (`app/poolhouse-node/src/membership.rs`), `src/poolhouse/workspace/family_accounts.py` | Yes. One member per physical device, joined by the person; evidence rolls up by model family across devices; workers cannot choose an account | Joining is by the person; family derived from the model id [code] |
+| Resource attribution | `job_assign` and the lease table (`app/poolhouse-node/src/jobs/calls.rs`, `app/poolhouse-node/src/lease/`); `src/poolhouse/workspace/job_scheduler.py`; `tests/test_resource_allocations.py` | Yes. An assignment binds worker, task and a live lease of the worker's model on this device, and a claim is refused when that lease is no longer a live grant | The lease table observes the holder process, the lease id and the model; the assignment is an entry of the task [code] |
 | Measured usage | `economy.assessment` `usage` | Yes, thin. `tokens_in`, `tokens_out`, `wall_seconds`, each bounded or null | Counted only when a reviewer supplies it; worker-reported usage is not a measurement; unknown stays null [code, docs] |
-| Actor and model-runtime views | `workspace/work_dimensions.py`, `tests/test_model_work_attribution.py` | **Unlanded.** On `133dd374` and `03d09c55`, not on `0.2dev` or this branch | Overlapping views over the same reviews: per actor, per exact model plus runtime plus artifact; derives, never awards twice [code on those commits] |
-| Source-risk reputation | `reputation/store.py`, `docs/reputation.md` | Yes, separate from work reputation. Events, a 30-day half-life, watch/bad states | Only the system's own observations move a score [docs] |
+| Actor and model-runtime views | `src/poolhouse/workspace/work_dimensions.py`, `tests/test_board_model_attribution.py` | Yes. Landed in commit `03d09c55` | Overlapping views over the same reviews: per actor, per exact model plus runtime plus artifact; derives, never awards twice [code] |
+| Source-risk reputation | `src/poolhouse/reputation/store.py`, `docs/reputation.md` | Yes, separate from work reputation. Events, a 30-day half-life, watch/bad states | Only the system's own observations move a score [docs] |
 
 ### 3.2 What is missing for commercial use
 
@@ -186,10 +185,10 @@ binds proposal and review hashes, not the worker's claims. **[code]**
 
 Exists: encrypted-at-rest reputation graph under a keystore key [code]; a TLS certificate per daemon
 pinned by devices [docs/code
-`docs/fleet.md`, `fleet/tls.py`]; an OS sandbox with deny-by-default files, network, programs and
+`docs/fleet.md`, `src/poolhouse/fleet/tls.py`]; an OS sandbox with deny-by-default files, network, programs and
 environment [docs `docs/sandbox.md`]. Gaps: every member is fully trusted, so it is a *private-pool* primitive only [docs `docs/security.md`]; there
-are no per-tenant keys, caches or model-cache separation. The per-tenant key plan from
-`docs/pool-encryption.md` cannot be summarised because that file is absent. **[plan]** per-tenant
+are no per-tenant keys, caches or model-cache separation. The per-tenant key plan in
+`docs/pool-encryption.md` is documented. **[plan]** per-tenant
 data keys, a per-tenant KV and prompt cache that is never shared across tenants, and a job
 envelope encrypted to the provider's key.
 
@@ -213,7 +212,7 @@ working. A consumer's job body is never readable by the operator.
 
 ### 3.7 Scheduling, pricing and holdback
 
-Scheduling exists: `fleet/pool.py` chooses a device from capability and measured rates (`Rates`,
+Scheduling exists: `src/poolhouse/fleet/pool.py` chooses a device from capability and measured rates (`Rates`,
 keyed on machine id); the broker leases models and admission [code, docs]. Pricing is a 0.8-1.2
 advisory modifier from reliability (3.1). **[plan]** For provider reputation: a new provider holds
 back a fraction of earnings until it has N verified outcomes; a failed canary or mismatched
@@ -237,16 +236,15 @@ weights and outputs, and can return wrong answers. So, **[plan]**:
 ### 4.2 Untrusted consumer
 
 - **Sandbox escape.** All foreign work runs in `poolhouse.sandbox`, which is deny-by-default
-  [docs `docs/sandbox.md`]. Backends: macOS seatbelt, bubblewrap, a Linux container runner
-  [code `sandbox/`; the container runner is on `b1a12013`, check it has landed before relying on it].
+  [docs `docs/sandbox.md`]. Backends: macOS seatbelt, bubblewrap [code `src/poolhouse/sandbox/`].
 - **Network egress.** Default `Net.deny()`; no consumer job gets the network unless the policy
-  names ports [code `sandbox/policy.py`].
+  names ports [code `src/poolhouse/sandbox/policy.py`].
 - **Crypto-mining and abuse of compute.** Wall-clock and CPU limits exist [code `Limits`]; a job
   type allowlist (inference of named models only in the open market) is the stronger control.
 - **Illegal content.** Cannot be detected by the provider side if jobs are encrypted; this is an
   operator and terms-of-service problem (section 5) and a reason for narrow job types.
 - **Denial of service.** Per-tenant rate limits; the node's sliding windows for approvals, joins and phones (`app/poolhouse-node/src/limits.rs`) and its counts of
-  unread messages and notes (`writes.rs`) are a starting point [code].
+  unread messages and notes (`app/poolhouse-node/src/writes.rs`) are a starting point [code].
 
 ### 4.3 Dispute handling
 
@@ -312,9 +310,7 @@ training jobs, arbitrary container workloads (inference of named models only to 
 
 ## 7. What changes in this repo's rules
 
-`AGENTS.md` today says "There are no users but the owner ... unless he says otherwise" and bans
-migrations for state nobody holds and branches for callers nobody has. **[code]** `AGENTS.md`
-line 779. Under the owner's decision the rule changes by phase, not at once. Proposed wording for
+The `AGENTS.md` this note first read said there are no users but the owner; that line is gone. Under the owner's decision the rule changes by phase, not at once. Proposed wording for
 the lead to add (this note does not edit `AGENTS.md` or `CLAUDE.md`). **[plan]**
 
 ```
@@ -343,14 +339,14 @@ touched, without its own task.
 
 | # | Check | Existing code (verified) | Cost | Opportunistic |
 |---|---|---|---|---|
-| 1 | Providers and consumers are untrusted | Complies: sandbox deny-by-default; reviewer cannot be the worker (`job_credit.py`). Violates: a pool member is fully trusted (`docs/security.md`) | L for member trust; S elsewhere | Yes for new code |
+| 1 | Providers and consumers are untrusted | Complies: sandbox deny-by-default; reviewer cannot be the worker (`src/poolhouse/workspace/job_credit.py`). Violates: a pool member is fully trusted (`docs/security.md`) | L for member trust; S elsewhere | Yes for new code |
 | 2 | No single-owner or single-user assumption in ids, paths, stores or UI | Violates: reputation store is `reputation/u-<id>/graph.enc`; a device has one person-enrolled account; one `owner` token file (`work_reputation.fleet_route`) | M | Yes, when a store path is edited |
-| 3 | Every job and request carries a tenant id | Violates: no `tenant` in `src/` (grep, zero hits); allocations carry worker, task, device only (`resource_allocations.assign`) | M | Yes, add the field as optional on new records |
+| 3 | Every job and request carries a tenant id | Violates: no `tenant` in `src/` (grep, zero hits); allocations carry worker, task, device only (lease table) | M | Yes, add the field as optional on new records |
 | 4 | Every job's resource use flows through the existing credit and attribution path; do not add a parallel ledger | Complies: allocation, `verified_usage`, `economy.summary` (3.1). Violates: usage has only tokens and wall seconds | M | Yes: extend `economy.assessment` usage fields, never a second store |
 | 5 | Keys and caches are per tenant | Violates: one keystore profile `reputation`; one trust level for every member; no per-tenant KV or prompt cache separation | L | No, design first |
 | 6 | No host or central authority in the data path; an operator is optional and replaceable | Complies for the board: every device holds a signed replica and syncs with whichever devices it reaches (`docs/node.md`, "Sync"). Violates: the coordination of paid work has no design yet | L | No |
-| 7 | Verified-work accounting is independent of who ran it | Complies: awards bind proposal and review hashes and refuse a self-review (`job_credit.py`); `work_dimensions` (unlanded) keeps views derived | S | Yes |
-| 8 | Egress and sandbox policy default-deny for foreign work | Complies: `Net.deny()` is the policy default (`sandbox/policy.py`, `docs/sandbox.md`). Not checked: whether every launcher routes through it | S to M | Yes, route a launcher through it when touched |
+| 7 | Verified-work accounting is independent of who ran it | Complies: awards bind proposal and review hashes and refuse a self-review (`job_credit.py`); `work_dimensions` keeps views derived | S | Yes |
+| 8 | Egress and sandbox policy default-deny for foreign work | Complies: `Net.deny()` is the policy default (`src/poolhouse/sandbox/policy.py`, `docs/sandbox.md`). Not checked: whether every launcher routes through it | S to M | Yes, route a launcher through it when touched |
 | 9 | Secrets never in logs or on the board | Complies in part: `src/poolhouse/redact/` exists, keystore holds keys. Not audited across all log sites | M to audit; S per site | Yes |
 | 10 | Clocks and ordering do not assume one machine | Violates: `held(.../coordination.lock)` is a same-machine file lock; `verified_at` is a local time. Design intent is a hybrid logical clock (`docs/board-replication.md`, not built) | L | Only new code; avoid new wall-clock ordering |
 
@@ -423,7 +419,7 @@ That is a real property, and none of the other options offers it.
 - **Oracle problem.** A chain cannot see that compute happened. Whether a job ran correctly is
   decided off-chain by redundant execution, attestation or spot checks. This repo has none of
   those [code: grep for `attestation`, `redundan`, `spot.check` over `src/` finds nothing
-  relevant], only independent human or device review of a task [code `job_credit.py`]. A chain
+  relevant], only independent human or device review of a task [code `src/poolhouse/workspace/job_credit.py`]. A chain
   records the verdict; it does not produce it. The decentralised projects in 2.2 face the same
   limit, and one source says many are off-chain compute with token incentives, not trustless
   [ext, 2.2, 2026-10-08].
@@ -441,7 +437,7 @@ That is a real property, and none of the other options offers it.
   [Gibson Dunn](https://www.gibsondunn.com/the-genius-act-a-new-era-of-stablecoin-regulation/), read 2026-10-08].
 - **Key custody.** A provider who is not technical loses funds by losing a key and has no
   recovery; the existing system keeps secrets in the OS keystore on a managed device [code
-  `reputation/sealed.py`]. A wallet per provider is a new support burden and a phishing target.
+  `src/poolhouse/reputation/sealed.py`]. A wallet per provider is a new support burden and a phishing target.
 - **Fraud and collusion.** A ledger makes a fraudulent award permanent. Sybil providers, a
   consumer colluding with a provider to mint credit, and a collusive single reviewer are not
   stopped by consensus (3.2: one reviewer per task today).
@@ -454,7 +450,7 @@ That is a real property, and none of the other options offers it.
 Criteria: what it trusts; cost to build and run; regulatory exposure as questions for a lawyer;
 reversibility; fit by phase. Option 1 is partly design: the per-device signed logs are in
 `docs/board-replication.md`, "nothing is implemented" [docs]; the only Ed25519 code in `src/` verifies
-release signatures (`fleet/signing.py`) [code]; no Merkle-tree code exists [code, grep].
+release signatures (`src/poolhouse/fleet/signing.py`) [code]; no Merkle-tree code exists [code, grep].
 
 | | 1 DeviceLogs + verified accounting | 2 Operator log, Merkle transparency, processor | 3 Option 2 + root anchored on a public chain, no token | 4 Own chain or rollup, token | 5 Stablecoin settlement, no own chain |
 |---|---|---|---|---|---|
@@ -488,7 +484,7 @@ options is safe regardless of ledger.
 
 ### 10.5 A pluggable settlement boundary (proposal, not built)
 
-The credit path stays the single source of truth for what was earned (`job_credit.verify_task`
+The credit path stays the single source of truth for what was earned (`job_credit.verify_on_board`
 writes one award; `economy.summary` derives balance [code]). Settlement is a boundary after it:
 
 ```
