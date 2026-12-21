@@ -24,6 +24,10 @@
   --version-footer-height:calc(1.7143rem + env(safe-area-inset-bottom, 0px));
   --app-height:calc(100dvh - var(--version-footer-height));
   --ui-font-size:14px; --ui-density:1; --rail-width:76px; --header-height:48px;
+  /* one scale for spacing and type: a page uses these, never a value of its own */
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px;
+  --text-xs:12px; --text-sm:13px; --text-md:14px; --text-lg:17px; --text-xl:22px; --text-2xl:28px;
+  --target:44px;
 }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
@@ -38,8 +42,9 @@ h1 { font-size:2rem; font-weight:750; margin:0 0 8px; letter-spacing:-.035em; li
 h2 { font-size:17px; margin:0 0 16px; color:var(--text); font-weight:700; letter-spacing:-.02em; }
 h3 { font-weight:650; letter-spacing:-.015em; }
 .sub { color:var(--muted); margin:0 0 24px; }
-.eyebrow { text-transform:uppercase; font-size:10px; font-weight:750; letter-spacing:.12em; color:var(--muted); }
-a:focus-visible, button:focus-visible, summary:focus-visible { outline:3px solid var(--accent-ink); outline-offset:3px; }
+.eyebrow { text-transform:uppercase; font-size:var(--text-xs); font-weight:750; letter-spacing:.12em; color:var(--muted); }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline:3px solid var(--accent-ink); outline-offset:3px; }
+:root[data-theme="dark"] :is(a, button, summary, input, select, textarea, [tabindex]):focus-visible { outline-color:var(--poolhouse-yellow); }
 ::selection { background:var(--poolhouse-yellow); color:var(--poolhouse-navy); }
 .grid { display: grid; gap: var(--gap); align-items: start;
         grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
@@ -52,10 +57,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline:3px solid
 .member:hover { border-color: var(--line-bright); transform: translateY(-1px); }
 .member.self::after {
   content: "this machine"; position: absolute; top: 12px; right: 14px;
-  font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim);
+  font-size: var(--text-xs); letter-spacing: .08em; text-transform: uppercase; color: var(--dim);
 }
 .member .name { font-weight: 650; font-size: 16px; letter-spacing: -.01em; }
-.member .url { color: var(--dim); font-family: var(--mono); font-size: 11.5px; margin-top: 1px; }
+.member .url { color: var(--dim); font-family: var(--mono); font-size: var(--text-xs); margin-top: 1px; }
 .member .row { display: flex; align-items: center; gap: 8px; background: none; border: 0;
              padding: 0; margin: 0; }
 .member poolhouse-meter { margin-top: 14px; }
@@ -77,13 +82,13 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline:3px solid
 
 .labels { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 10px; }
 .label {
-  font-size: 10.5px; padding: 2px 7px; border-radius: 4px; color: var(--muted);
+  font-size: var(--text-xs); padding: 2px 7px; border-radius: 4px; color: var(--muted);
   background: var(--bg-sunken); border: 1px solid var(--line);
   font-family: var(--mono); letter-spacing: .02em;
 }
 
 .meter { margin-top: 14px; }
-.meter .cap { display: flex; justify-content: space-between; font-size: 11.5px;
+.meter .cap { display: flex; justify-content: space-between; font-size: var(--text-xs);
               color: var(--muted); margin-bottom: 5px; }
 .meter .cap b { color: var(--text); font-weight: 600; font-family: var(--mono); }
 .track {
@@ -129,11 +134,11 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea
   background: var(--bg-sunken); border: 1px solid var(--line); color: var(--text);
   font-family: inherit; transition: border-color .15s, box-shadow .15s;
 }
-input:focus, select:focus {
+input:focus, select:focus, textarea:focus {
   outline: none; border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
-.hint { font-size: 12px; color: var(--dim); margin-top: 6px; }
+.hint { font-size: var(--text-sm); line-height:1.5; color: var(--dim); margin-top: 6px; }
 button {
   margin:0; width:auto; min-height:var(--control-height); padding:var(--control-padding);
   border-radius:var(--control-radius); line-height:var(--control-line-height);
@@ -188,7 +193,7 @@ pre.cmd {
 @keyframes spin { to { transform: rotate(360deg); } }
 .stat { display: flex; gap: 26px; margin-bottom: 22px; flex-wrap: wrap; }
 .stat .n { font-size: 25px; font-weight: 680; font-family: var(--mono); letter-spacing: -.02em; }
-.stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+.stat .k { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
 
 ol.howto { list-style: none; margin: 18px 0 14px; padding: 0; display: grid; gap: 14px; }
 ol.howto li { display: flex; gap: 12px; align-items: flex-start; }
@@ -221,7 +226,7 @@ details.aside summary:hover { color: var(--muted); }
 
 .card.wide { max-width: 560px; }
 .group { margin-top: 20px; }
-.group h2 { font-size: 11px; margin-bottom: 8px; }
+.group h2 { font-size: var(--text-xs); margin-bottom: 8px; }
 label.opt {
   display: flex; gap: 10px; align-items: flex-start; margin: 0 0 8px;
   padding: 10px 12px; border-radius: 8px; cursor: pointer;
@@ -253,6 +258,14 @@ button.small { margin:0; width:auto; min-height:30px; padding:4px 10px; font-siz
 
 
 @media(max-width:720px) { main {padding:22px 18px 40px;} }
+/* A phone: every control is a 44px target and the text a thumb reads is 16px, so the browser never zooms a field. */
+@media(max-width:760px), (pointer:coarse) {
+  button, button.small, button.back, select, summary, .choice, label.opt, .kind-link, .context-link { min-height:var(--target); }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { min-height:var(--target); font-size:16px; }
+  input[type=checkbox], input[type=radio] { width:22px; height:22px; }
+  label.opt input[type=radio], label.opt input[type=checkbox] { width:22px; height:22px; }
+  details > summary { padding-block:11px; }
+}
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after {animation-duration:.01ms !important;transition-duration:.01ms !important;} }
 
 :root[data-theme="dark"] {

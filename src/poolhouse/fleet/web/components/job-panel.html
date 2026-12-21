@@ -7,9 +7,6 @@ chat-view .chatmain[data-list=closed][data-jobs=closed] { grid-template-columns:
 chat-view .chatmain[data-list=closed] .chats,chat-view .chatmain[data-jobs=closed] .job-panel { display:none; }
 chat-view .conversation-panel-controls { grid-column:1/-1; min-width:0; display:flex; justify-content:flex-end; gap:6px; padding:6px 12px; border-bottom:1px solid var(--line); background:var(--bg-raised); }
 chat-view .conversation-panel-controls button { margin:0; }
-chat-view .conversation-pages { display:flex; align-items:center; gap:18px; margin-right:auto; flex:1 1 0; min-width:0; overflow-x:auto; scrollbar-width:none; }
-chat-view .conversation-pages a { white-space:nowrap; color:var(--muted); font-size:13px; font-weight:600; text-decoration:none; }
-chat-view .conversation-pages a:hover { color:var(--text); }
 chat-view .job-panel { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; overflow-y:auto; padding:calc(16px * var(--ui-density,1)); background:var(--bg-sunken); border-left:1px solid var(--line); }
 chat-view .job-panel h2 { margin:0; font-size:1rem; }
 chat-view .chat-job-list { display:grid; gap:6px; }
@@ -22,6 +19,12 @@ chat-view .chat-job-form label { display:block; margin:8px 0; }
 chat-view .chat-job-form input,chat-view .chat-job-form textarea { display:block; width:100%; }
 @media(max-width:850px) { chat-view .chatmain:has(job-panel) { grid-template-columns:200px minmax(0,1fr) 240px; } chat-view .chatmain[data-list=closed] { grid-template-columns:minmax(0,1fr) 240px; } chat-view .chatmain[data-jobs=closed] { grid-template-columns:200px minmax(0,1fr); } chat-view .chatmain[data-list=closed][data-jobs=closed] { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:600px) { chat-view .chatmain.chatmain:has(job-panel) { grid-template-columns:1fr; grid-template-rows:auto auto auto minmax(0,1fr); } chat-view .conversation-panel-controls { grid-row:1; } chat-view .chatmain .conversation-mobile-nav { grid-column:1; grid-row:2; } chat-view .chatmain .chats { grid-column:1; grid-row:3; } chat-view .chatmain #conversation-team,chat-view .chatmain .talk,chat-view .chatmain .job-panel { grid-column:1; grid-row:4; } chat-view .job-panel { z-index:2; border:0; } chat-view .chatmain[data-list=closed] .chats { display:none; } chat-view .chatmain[data-list=closed][data-sidebar=true] .chats { display:flex; } chat-view #conversation-list-toggle { display:none; } }
+/* the jobs of a workspace sit beside its message boards (Jobs > Messages); a model chat has none */
+chat-view .chatmain[data-mode=chat] .job-panel, chat-view .chatmain[data-mode=chat] #conversation-jobs-toggle { display:none; }
+chat-view .chatmain.chatmain[data-mode=chat] { grid-template-columns:260px minmax(0,1fr); }
+chat-view .chatmain.chatmain[data-mode=chat][data-list=closed] { grid-template-columns:minmax(0,1fr); }
+@media(max-width:850px) { chat-view .chatmain.chatmain[data-mode=chat] { grid-template-columns:200px minmax(0,1fr); } }
+@media(max-width:600px) { chat-view .chatmain.chatmain.chatmain { grid-template-columns:minmax(0,1fr); } }
 </style>
 <template>
   <aside id="conversation-jobs" class="job-panel" aria-label="Workspace jobs">
@@ -42,10 +45,9 @@ chat-view .chat-job-form input,chat-view .chat-job-form textarea { display:block
    if(this.wired)return;this.wired=true;this.main=this.closest('.chatmain');this.project=this.main.querySelector('#conversation-project');
    this.list=this.querySelector('.chat-job-list');this.detail=this.querySelector('.chat-job-detail');this.note=this.querySelector('[role=status]');this.form=this.querySelector('form');this.selected='';this.rows=[];
    const controls=E('div',{class:'conversation-panel-controls','aria-label':'Conversation panels'});
-   this.toggle(controls,'conversation-list-toggle','List','list',saved().list!==false);
-   const jobs=this.toggle(controls,'conversation-jobs-toggle','Jobs','jobs',saved().jobs!==false&&!PHONE.matches);
+   this.toggle(controls,'conversation-list-toggle','Boards','list',saved().list!==false);
+   const jobs=this.toggle(controls,'conversation-jobs-toggle','Jobs on this board','jobs',saved().jobs!==false&&!PHONE.matches);
    this.narrowed=()=>{if(PHONE.matches)jobs(false);};PHONE.addEventListener('change',this.narrowed);
-   const pages=E('nav',{class:'conversation-pages','aria-label':'Other pages'},...(M.workspacePages?.('conversations')||[]).filter(([,key])=>!['chat','board'].includes(key)).map(([name,key])=>E('a',{href:`#${key}`,onclick:event=>{event.preventDefault();M.go(key);}},name)));controls.prepend(pages);
    this.main.prepend(controls);this.main.addEventListener('conversation-project-selected',()=>{this.selected='';this.rows=[];this.paint();if(this.loading)this.pendingLoad=true;else this.load();});this.main.addEventListener('conversation-project-connected',()=>this.load());
    this.form.onsubmit=async event=>{event.preventDefault();if(this.busy)return;const form=event.currentTarget,path=this.endpoint();if(!path)return;
     const spec={title:form.elements.namedItem('title').value.trim(),description:form.elements.namedItem('description').value.trim(),acceptance:form.elements.namedItem('acceptance').value.split('\n').map(line=>line.trim()).filter(Boolean)};
@@ -63,7 +65,7 @@ chat-view .chat-job-form input,chat-view .chat-job-form textarea { display:block
   endpoint(){const id=this.project.value;return /^[a-f0-9]{32}$/.test(id)?`/ui/projects/${encodeURIComponent(id)}/jobs`:'';}
   async load(){if(this.loading){this.pendingLoad=true;return;}const path=this.endpoint();this.form.closest('details').hidden=!path;
    if(!path){this.rows=[];this.selected='';this.note.textContent='Choose a project workspace to see its jobs.';this.paint();return;}
-   this.loading=true;try{const result=await W.api(path);if(path!==this.endpoint())return;this.form.closest('details').hidden=false;this.rows=result.jobs||[];this.note.textContent=this.rows.length?'':'No jobs yet.';this.paint();}
+   this.loading=true;try{const result=await W.api(path);if(path!==this.endpoint())return;this.form.closest('details').hidden=false;this.rows=result.jobs||[];this.note.textContent=this.rows.length?'':'No jobs in this workspace yet. Create one below and an agent can claim it.';this.paint();}
    catch(error){if(path===this.endpoint()){this.form.closest('details').hidden=true;this.rows=[];this.selected='';this.paint();W.status(this.note,error);}}finally{this.loading=false;if(this.pendingLoad){this.pendingLoad=false;this.load();}}}
   async action(body){const path=this.endpoint();if(!path||this.busy)return;this.busy=true;
    try{await W.post(path,body);if(path===this.endpoint()){this.detail.dataset.job='';await this.load();}}catch(error){if(path===this.endpoint())W.status(this.note,error);}finally{this.busy=false;}}

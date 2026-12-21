@@ -50,7 +50,7 @@ class StudioRoutes:
     def _service(self):
         ui = self.ui
         if ui.runner is None or not ui.root:
-            raise ValueError("Start the daemon job queue to use Studio.")
+            raise ValueError("Studio needs the job queue, which is not running on this device. Restart Poolhouse, then reload.")
         initialize(ui)
         sid = parse_cookie(self.cookie)
         session = ui.sessions.get(sid)

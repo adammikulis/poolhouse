@@ -1,0 +1,161 @@
+<!-- qr-code: a QR code (ISO/IEC 18004, byte mode, error correction M, versions 1 to 10) drawn as SVG, for a join code another device scans -->
+<script>
+(function () {
+  const M = window.fleetModel;
+  /** Per version: error correction codewords per block, then [blocks, data codewords] for each group (level M). */
+  const BLOCKS = [null, [10, [1, 16]], [16, [1, 28]], [26, [1, 44]], [18, [2, 32]], [24, [2, 43]], [16, [4, 27]],
+    [18, [4, 31]], [22, [2, 38], [2, 39]], [22, [3, 36], [2, 37]], [26, [4, 43], [1, 44]]];
+  const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+  const bit = (value, i) => ((value >>> i) & 1) !== 0;
+  const dataCapacity = (v) => BLOCKS[v].slice(1).reduce((sum, [n, k]) => sum + n * k, 0);
+
+  function multiply(x, y) {
+    let z = 0;
+    for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11d); z ^= ((y >>> i) & 1) * x; }
+    return z;
+  }
+  function divisor(degree) {
+    const result = new Array(degree).fill(0); result[degree - 1] = 1;
+    let root = 1;
+    for (let i = 0; i < degree; i++) {
+      for (let j = 0; j < degree; j++) { result[j] = multiply(result[j], root); if (j + 1 < degree) result[j] ^= result[j + 1]; }
+      root = multiply(root, 2);
+    }
+    return result;
+  }
+  function remainder(data, by) {
+    const result = new Array(by.length).fill(0);
+    for (const b of data) {
+      const factor = b ^ result.shift(); result.push(0);
+      by.forEach((d, i) => { result[i] ^= multiply(d, factor); });
+    }
+    return result;
+  }
+
+  /** The data and error correction codewords of `bytes` at version `v`, interleaved. */
+  function codewords(bytes, v) {
+    const bits = [];
+    const put = (value, length) => { for (let i = length - 1; i >= 0; i--) bits.push((value >>> i) & 1); };
+    put(4, 4); put(bytes.length, v < 10 ? 8 : 16); for (const b of bytes) put(b, 8);
+    const capacity = dataCapacity(v) * 8;
+    put(0, Math.min(4, capacity - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (let pad = 0xec; bits.length < capacity; pad ^= 0xec ^ 0x11) put(pad, 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => a << 1 | b, 0));
+    const [ecLength, ...groups] = BLOCKS[v], by = divisor(ecLength), blocks = [];
+    let at = 0;
+    for (const [count, length] of groups) for (let n = 0; n < count; n++) { blocks.push(data.slice(at, at + length)); at += length; }
+    const ecc = blocks.map((block) => remainder(block, by)), out = [];
+    for (let i = 0; i < Math.max(...blocks.map((b) => b.length)); i++) for (const b of blocks) if (i < b.length) out.push(b[i]);
+    for (let i = 0; i < ecLength; i++) for (const e of ecc) out.push(e[i]);
+    return out;
+  }
+
+  const MASKS = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0,
+    (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+
+  /** The symbol for `bytes` at version `v` with mask `mask`: rows of booleans, true dark. */
+  function symbol(bytes, v, mask) {
+    const size = v * 4 + 17;
+    const dark = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fixed = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, on) => { dark[y][x] = on; fixed[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]]) {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    }
+    const centres = ALIGN[v], last = centres.length - 1;
+    centres.forEach((cy, i) => centres.forEach((cx, j) => {
+      if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) return;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }));
+    const format = (m) => {
+      const data = m;   // level M is 00
+      let rem = data;
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      const bits = (data << 10 | rem) ^ 0x5412;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(bits, i));
+      set(8, 7, bit(bits, 6)); set(8, 8, bit(bits, 7)); set(7, 8, bit(bits, 8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(bits, i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(bits, i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(bits, i));
+      set(8, size - 8, true);
+    };
+    format(0);
+    if (v >= 7) {
+      let rem = v;
+      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+      const bits = v << 12 | rem;
+      for (let i = 0; i < 18; i++) { const a = size - 11 + i % 3, b = Math.floor(i / 3); set(a, b, bit(bits, i)); set(b, a, bit(bits, i)); }
+    }
+    const words = codewords(bytes, v);
+    let i = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
+        if (!fixed[y][x] && i < words.length * 8) { dark[y][x] = bit(words[i >>> 3], 7 - (i & 7)); i++; }
+      }
+    }
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fixed[y][x] && MASKS[mask](x, y)) dark[y][x] = !dark[y][x];
+    format(mask);
+    return dark;
+  }
+
+  /** How hard a symbol is to read (the four penalty rules of the standard); the lowest wins. */
+  function penalty(dark) {
+    const size = dark.length, column = (x) => dark.map((row) => row[x]);
+    let score = 0;
+    const lines = [...dark, ...Array.from({ length: size }, (_, x) => column(x))];
+    for (const line of lines) {
+      let run = 1;
+      for (let i = 1; i <= size; i++) {
+        if (i < size && line[i] === line[i - 1]) run++;
+        else { if (run >= 5) score += run - 2; run = 1; }
+      }
+      const text = line.map((on) => (on ? "1" : "0")).join("");
+      for (const pattern of ["10111010000", "00001011101"]) for (let at = text.indexOf(pattern); at >= 0; at = text.indexOf(pattern, at + 1)) score += 40;
+    }
+    for (let y = 0; y + 1 < size; y++) for (let x = 0; x + 1 < size; x++) {
+      const c = dark[y][x];
+      if (c === dark[y][x + 1] && c === dark[y + 1][x] && c === dark[y + 1][x + 1]) score += 3;
+    }
+    const total = dark.reduce((sum, row) => sum + row.filter(Boolean).length, 0);
+    score += Math.floor(Math.abs(total * 20 - size * size * 10) / (size * size)) * 10;
+    return score;
+  }
+
+  /** The QR symbol of `text` (UTF-8): rows of booleans. `mask` forces one of the eight masks; otherwise the most readable is chosen. */
+  M.qrSymbol = function (text, mask) {
+    const bytes = [...new TextEncoder().encode(text)];
+    const v = BLOCKS.findIndex((b, at) => b && dataCapacity(at) * 8 >= 4 + (at < 10 ? 8 : 16) + bytes.length * 8);
+    if (v < 1) throw new Error("That text is too long for a QR code here.");
+    if (mask !== undefined) return symbol(bytes, v, mask);
+    let best = null, bestScore = Infinity;
+    for (let m = 0; m < 8; m++) { const s = symbol(bytes, v, m), score = penalty(s); if (score < bestScore) { best = s; bestScore = score; } }
+    return best;
+  };
+
+  /** The QR code of `text` as an SVG image named `label`, dark on light with the four-module quiet zone. */
+  M.qrCode = function (text, label) {
+    const dark = M.qrSymbol(text), size = dark.length, ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `-4 -4 ${size + 8} ${size + 8}`);
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", label);
+    svg.setAttribute("shape-rendering", "crispEdges"); svg.classList.add("qr-code");
+    const back = document.createElementNS(ns, "rect");
+    for (const [k, v] of [["x", -4], ["y", -4], ["width", size + 8], ["height", size + 8], ["fill", "#fff"]]) back.setAttribute(k, v);
+    const path = document.createElementNS(ns, "path");
+    let d = "";
+    dark.forEach((row, y) => row.forEach((on, x) => { if (on) d += `M${x},${y}h1v1h-1z`; }));
+    path.setAttribute("d", d); path.setAttribute("fill", "#000");
+    svg.append(back, path);
+    return svg;
+  };
+})();
+</script>

@@ -83,6 +83,12 @@ models-view .model-loading{padding:28px;border-radius:16px;background:var(--bg-r
       });
     }
     disconnectedCallback() { clearTimeout(this.timer); window.removeEventListener("fleet-select-model", this.onSelection); }
+    /** Three tiles that all say Unavailable repeat one failure: the list below names it once. */
+    paintOverview() {
+      this.querySelector('.models-overview').hidden = ["#models-free", "#models-count", "#models-running"]
+        .every((id) => this.querySelector(id).textContent === "Unavailable");
+    }
+
     async draw() {
       if (this.loading) return;
       this.loading = true;
@@ -93,6 +99,7 @@ models-view .model-loading{padding:28px;border-radius:16px;background:var(--bg-r
         this.querySelector('#models-count').textContent = m.ok ? String((m.library || []).length) : "Unavailable";
         this.querySelector('#models-running').textContent = run.ok
           ? String(new Set((run.running || []).flatMap(server => (server.models || []).map((model, index) => server.aliases?.[index] || model))).size) : "Unavailable";
+        this.paintOverview();
         this.browser.setInventory(m, run);
         this.querySelector("models-library").update(m.library || [], run,
           (path, name, options) => this.serve(path, name, options), (port) => this.halt(port),
@@ -116,6 +123,7 @@ models-view .model-loading{padding:28px;border-radius:16px;background:var(--bg-r
         }
       } catch (error) {
         for (const id of ["#models-free", "#models-count", "#models-running"]) this.querySelector(id).textContent = "Unavailable";
+        this.paintOverview();
         this.note.replaceChildren(el("div", { class: "err" }, `Could not refresh models: ${error.message}`));
       } finally {
         this.loading = false;

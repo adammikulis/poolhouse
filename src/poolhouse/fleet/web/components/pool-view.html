@@ -26,8 +26,20 @@ pool-view .pool-config button { width:100%; margin-top:14px; }
 pool-view .pool-jobs { margin-top:24px; background:var(--bg-raised); border:1px solid var(--line); border-radius:16px; padding:calc(22px * var(--ui-density,1)); }
 pool-view .pool-jobs > h2 { margin-top:0; }
 pool-view .pool-jobs workspace-jobs > h2 { display:none; }
-pool-view .pool-connections { margin:24px 0; border:1px solid var(--line); border-radius:12px; padding:calc(18px * var(--ui-density,1)); background:var(--bg-raised); }
-pool-view .pool-connections summary { cursor:pointer; font-weight:600; }
+pool-view .pool-list { margin:0 0 24px; border:1px solid var(--line); border-top:4px solid var(--poolhouse-cyan); border-radius:16px; padding:calc(22px * var(--ui-density,1)); background:var(--bg-raised); }
+pool-view .pool-list > div > h2 { margin:0 0 4px; font-size:1.214rem; }
+pool-view .pool-entry { margin:14px 0 0; padding:14px 0 0; border-top:1px solid var(--line); }
+pool-view .pool-entry > .row b { font-size:1.071rem; }
+pool-view .pool-choices { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 0; }
+pool-view .pool-choices button { margin:0; width:auto; }
+pool-view .pool-choices button[aria-expanded=true] { background:var(--poolhouse-cyan); color:var(--poolhouse-cyan-ink,var(--poolhouse-navy)); border-color:transparent; }
+pool-view pool-actions .group { margin-top:16px; max-width:560px; }
+pool-view pool-actions .group :is(input,select) { display:block; width:100%; margin:4px 0 10px; }
+pool-view .pool-invite { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; margin-top:10px; }
+pool-view .pool-invite .qr-code { width:200px; height:200px; flex:none; border-radius:8px; }
+pool-view .pool-invite code, pool-view .pool-join-link { overflow-wrap:anywhere; }
+pool-view .pool-scan { max-width:min(480px,calc(100vw - 24px)); }
+pool-view .pool-scan-video, .pool-scan-video { width:100%; border-radius:8px; background:#000; }
 pool-view .url,pool-view .name,pool-view .loaded-models { overflow-wrap:anywhere; }
 pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
 @media(max-width:1000px) { pool-view .pool-layout { grid-template-columns:1fr; } }
@@ -37,12 +49,12 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
 <template>
   <main id="pool" class="page-shell" hidden>
     <header class="pool-heading page-heading"><div><h1 data-t="devices.title">Devices</h1><p class="sub" id="pool-sub"></p></div></header>
+    <section class="pool-list" id="pool-joined" aria-label="Pools"></section>
     <div class="stat" id="pool-stat"></div>
     <div class="pool-layout">
       <section aria-label="Pool devices"><div id="pool-cards"></div><section class="pool-jobs"><h2>Jobs on this device</h2><p class="hint">Training and tool jobs managed by this device. Each device card shows its pool slot usage.</p><workspace-jobs></workspace-jobs></section></section>
       <aside class="pool-control"><div id="pool-pause"></div><div class="pool-config"><h3>How this device contributes</h3><p class="hint">Configure startup, training capabilities, and availability in device settings.</p><button class="ghost" id="pool-device-settings" type="button">Open device settings</button></div></aside>
     </div>
-    <details class="pool-connections" data-advanced><summary>Pool connections &amp; joining</summary><div id="pool-joined"></div></details>
     <fleet-benchmark></fleet-benchmark>
   </main>
 </template>
@@ -219,7 +231,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
           ? el("div", { class: "empty" },
               el("div", { class: "big" }, "Your pool starts here"),
               el("div", {}, "Install Poolhouse on another device to add its spare compute."),
-              el("div", {}, "Add a device or join another device's pool below."))
+              el("div", {}, "Add a device or join another device's pool with the buttons above."))
           : null));
 
       const nav = document.querySelector("fleet-nav");
@@ -306,11 +318,13 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
       const status = this.connections || (this.connections = el("div", {}));
       const fail = (text) => status.append(el("div", { class: "err", role: "alert" }, text));
       const members = (pool?.members || []).filter(m => m.active);
+      // A list of the pools this device is in. Today a device is in one at most; the list is what a second one joins.
       status.replaceChildren(
-        el("h2", {}, "Pool connections"),
-        el("div", { class: "hint" }, "Devices in this pool."),
+        el("h2", {}, "Your pools"),
+        el("div", { class: "hint" }, pool?.governance === "governed" ? "The pool this device is in, and the devices in it."
+          : "This device is in no founded pool yet. Found a new pool here, or join one another device shows you."),
         ...M.kids(error ? el("div", { class: "err", role: "alert" }, error) : null),
-        ...(pool ? [
+        ...(pool ? [el("div", { class: "pool-entry" },
           el("div", { class: "row" },
             el("span", {}, el("b", {}, pool.name || "A pool of one"),
               el("span", { class: "why" }, pool.governance === "governed"
@@ -343,7 +357,7 @@ pool-view .device-fingerprint code { display:block; overflow-wrap:anywhere; }
               const removed = await api("/ui/pool/remove-device", { method: "POST", body: JSON.stringify({ device: m.fingerprint }) });
               if (removed.error || removed.ok === false) { fail(removed.error || "Could not remove this device."); return; }
               await refresh();
-            } }, "Remove"))))] : []));
+            } }, "Remove")))))] : []));
       // The forms stay while the list above them is drawn again, so a code on show and what is typed are not lost when a device changes.
       const founded = pool?.governance === "governed";
       if (this.actionsFounded !== founded) {

@@ -283,7 +283,7 @@ def test_the_agent_jobs_view_lists_the_runs_follows_one_live_and_shows_box_text_
         assert view.locator(".agent-event").count() == shown + 1, "only what is new is added"
         assert view.locator(".agent-event[data-kind=result] details").first.get_attribute("open") is None, "what was closed stays closed"
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "no sideways scroll"
-        expect(page.get_by_role("link", name="Agent jobs")).to_be_visible()
+        expect(page.get_by_role("link", name="Agent jobs", exact=True)).to_be_visible()
         if kept := os.environ.get("PLUMBING_SCREENSHOTS"):
             page.screenshot(path=f"{kept}/agents-{width}.png", full_page=True)
         store.set_status(name, "failed", "the harness reported an error: provider: 429")
