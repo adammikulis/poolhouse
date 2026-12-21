@@ -24,11 +24,16 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import github_status
-import sealed_git as lg
-import srcpath  # noqa: F401
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python
 
-from poolhouse import lan, lock
+find_python.rerun()
+
+import github_status  # noqa: E402
+import sealed_git as lg  # noqa: E402
+import srcpath  # noqa: E402, F401
+
+from poolhouse import lan, lock  # noqa: E402
 
 WORKFLOW = "ci"
 WAIT_S = 180

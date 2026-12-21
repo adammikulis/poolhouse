@@ -74,10 +74,13 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   verdict itself with `poolhouse-workspace job-review` in a Bash call; any other is told to hand the review to the session.
 - The guards and the line each shell runs load under the Python macOS ships (`/usr/bin/python3`). The hooks that register sessions
   and speak to the board need the package's dependencies, which the `python3` the harness's PATH finds may lack (a newly installed
-  Python on Windows has none): `scripts/hooks/hook_python.py` runs such a hook again under the installed runtime's interpreter (the
-  one `poolhouse.runtime.available()` verifies, asked of the runtime's own interpreter, since a selection is kept per Python
-  version) and, with no runtime installed, says in one line what is missing, records it for `claude-hook-failures` and ends with
-  status 0; it installs nothing. The session start hook appends the line before it imports the package,
+  Python on Windows has none): `scripts/hooks/find_python.py` runs such a hook again under the first interpreter that has them: the project's own (the checkout's
+  `.venv` or `venv`, that of the main checkout for a linked worktree, then the pyenv version `.python-version` names), then the
+  installed runtime's (the one `poolhouse.runtime.available()` verifies, asked of the runtime's own interpreter, since a selection is
+  kept per Python version). The scripts under `scripts/` that import the package ask the same finder first (`find_python.rerun`), so
+  a `python3` without the dependencies runs `scripts/test` and `scripts/lead-review` as any other does; a script with no
+  interpreter to move to fails with its own message. A hook with none says in one line what is missing, records it for
+  `claude-hook-failures` and ends with status 0; it installs nothing. The session start hook appends the line before it imports the package,
   so helpers are named even where the rest of that hook fails.
 - A shell that finds the line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows,
   an environment file holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.

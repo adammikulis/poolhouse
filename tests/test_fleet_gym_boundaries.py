@@ -5,19 +5,14 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from test_fleet_ui import Serving
 
 from poolhouse.fleet import gym_recording_routes, gym_routes, workspace_routes
 
 
 @pytest.fixture
-def daemon(tmp_path, monkeypatch):
+def daemon(tmp_path, monkeypatch, serving_factory):
     monkeypatch.setenv("POOLHOUSE_GYM_FILES_ROOT", str(tmp_path / "untrusted-root"))
-    server = Serving(tmp_path)
-    try:
-        yield server
-    finally:
-        server.close()
+    return serving_factory()
 
 
 def raw_request(server, path, body):

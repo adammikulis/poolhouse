@@ -5,13 +5,13 @@ from types import SimpleNamespace
 import pytest
 from browser_expect import expect
 from conftest import write_gguf
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import studio_browser  # noqa: F401
 
 from poolhouse.fleet import routes
 from poolhouse.fleet.conversations import Conversations
 from poolhouse.fleet.models import Models
 from poolhouse.fleet.serving import Hosting, Served
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

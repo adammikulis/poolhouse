@@ -1,8 +1,19 @@
 # How scripts/nomenclature.py rewrites a tree to docs/glossary.md. Data only; the script reads it.
 # Words are cut at underscores and camelCase boundaries before they are looked up here.
 
-# a revoke part is a removal when one of these is within three parts of it (revoked_device, member_revoke)
-revoke_near = ["device", "devices", "member", "members", "machine", "machines", "pool", "pools"]
+# Words of a family that are banned only beside one of `beside`: within three parts of an identifier, and, where `line` is true,
+# within three words of the line it is on:
+# a revoke is a removal beside a device (revoked_device, "revoke the device"), and a key is still revoked; a pair is a membership
+# beside a device, phone or pool ("pair a phone"; "pairing code" is caught by its own word, which always counts), and "a pair of values" is English.
+[near.revoke]
+words = ["revoke", "revokes", "revoked", "revoking"]
+beside = ["device", "devices", "member", "members", "machine", "machines", "pool", "pools"]
+
+[near.pair]
+line = true
+words = ["pair", "pairs", "paired"]
+beside = ["device", "devices", "phone", "phones", "computer", "computers", "machine", "machines", "member", "members",
+          "pool", "pools", "laptop", "laptops", "fingerprint", "fingerprints", "app", "apps"]
 
 [family]
 revoke = ["revoke", "revokes", "revoked", "revoking"]
@@ -319,21 +330,6 @@ new = 'join \1'
 family = "pair"
 pattern = '\b(a|the|another|each|every|one|this|that|first|whole|new) pairing\b'
 new = '\1 join'
-
-[[phrase]]
-family = "pair"
-pattern = '\bpair with\b'
-new = 'join'
-
-[[phrase]]
-family = "pair"
-pattern = '\bpairs with\b'
-new = 'joins'
-
-[[phrase]]
-family = "pair"
-pattern = '\bto pair\b'
-new = 'to join'
 
 # Phrases the scan refuses although each word alone is ordinary. `family` is the name an allowlist entry uses.
 

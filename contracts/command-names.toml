@@ -35,8 +35,6 @@ current = [
   "poolhouse device-setup",
   "poolhouse credentials",
   "poolhouse features",
-  "poolhouse test",
-  "poolhouse test-devices",
   "poolhouse schedule",
   "poolhouse job",
 ]

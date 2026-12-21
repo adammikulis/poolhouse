@@ -16,6 +16,7 @@ import pytest
 from poolhouse import httpguard
 from poolhouse.http import Server
 from poolhouse.httpguard import Limits, Refused, TooLarge, fetch
+from tests.kit.ports import free_port
 
 LOCAL = Limits(allow_hosts=frozenset({"127.0.0.1"}), timeout=2.0, deadline_s=6.0)
 
@@ -324,9 +325,7 @@ def test_a_header_with_a_line_break_is_refused(site):
 
 
 def test_nothing_listens_means_refused_not_a_traceback():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     with pytest.raises(Refused, match="cannot reach"):
         fetch(f"http://127.0.0.1:{port}/", limits=LOCAL)
 

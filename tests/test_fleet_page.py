@@ -1,7 +1,7 @@
 """The fleet interface, driven in headless Chromium against a real daemon.
 
 Each test opens the page the way a person does -- click the tab, type in the box, press
-the button, read what came back -- against `test_fleet_ui.Serving`, which is the daemon
+the button, read what came back -- against `tests.kit.daemon.Serving`, which is the daemon
 on a real socket with the real routes behind it. Nothing here fakes a response.
 
 Everything skips when Playwright or Chromium is unavailable. No test reads a data file:
@@ -21,12 +21,13 @@ pytest_plugins = ("testfarm_kit", "extras")  # the `node_binary` fixture the fou
 
 from computers_kit import computers  # noqa: E402
 from launch_support import hand_typed, sign_in  # noqa: E402
-from test_fleet_ui import Serving  # noqa: E402
 from test_fleet_ui_founded import (  # noqa: E402, F401  (founded_node and governed are fixtures)
     founded_node,
     gated,
     governed,
 )
+
+from tests.kit.daemon import Serving  # noqa: E402
 
 #: where each screen is reached from the workspace rail
 RAIL = {"Chat": "#nav-tabs a[data-workspace='conversations']", "Studio": "#nav-tabs a[data-workspace='studio']",
@@ -62,17 +63,6 @@ def no_release_lookup(monkeypatch):
         raise updates.UpdateError("no network in tests")
 
     monkeypatch.setattr(updates, "check", offline)
-
-
-@pytest.fixture(scope="module")
-def browser(playwright):
-    try:
-        # headless is the default, said out loud: a test must never take the screen
-        b = playwright.chromium.launch(headless=True)
-    except pw.Error as exc:
-        pytest.skip(f"chromium did not launch: {exc}")
-    yield b
-    b.close()
 
 
 @pytest.fixture

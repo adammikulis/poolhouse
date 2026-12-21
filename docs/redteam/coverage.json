@@ -1,10 +1,10 @@
 {
- "surfaces": 943,
+ "surfaces": 942,
  "by_status": {
-  "covered": 618,
+  "covered": 619,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 97,
+  "n/a": 95,
   "unmapped": 0
  },
  "by_kind": {
@@ -19,7 +19,7 @@
    "covered": 7,
    "partial": 4,
    "uncovered": 0,
-   "n/a": 23,
+   "n/a": 21,
    "unmapped": 0
   },
   "context": {
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 123,
+   "covered": 124,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -819,26 +819,6 @@
    "id": "cli:poolhouse-store",
    "kind": "cli",
    "source": "poolhouse.graph.store_cli:main",
-   "trust": "the person at a terminal; arguments may carry text from outside",
-   "attacker": "hostile argument text or path reaches the command",
-   "status": "n/a",
-   "tests": [],
-   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
-  },
-  {
-   "id": "cli:poolhouse-test",
-   "kind": "cli",
-   "source": "poolhouse.testfarm.cli:command",
-   "trust": "the person at a terminal; arguments may carry text from outside",
-   "attacker": "hostile argument text or path reaches the command",
-   "status": "n/a",
-   "tests": [],
-   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
-  },
-  {
-   "id": "cli:poolhouse-test-devices",
-   "kind": "cli",
-   "source": "poolhouse.testfarm.devices:command",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -12308,6 +12288,18 @@
     "tests/test_net_scan.py"
    ],
    "note": ""
+  },
+  {
+   "id": "spawn:node_app.py:register",
+   "kind": "spawn",
+   "source": "node_app.py:register",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_node_app.py::test_a_hostile_path_is_one_argument_in_every_command_line_the_app_builds"
+   ],
+   "note": "Poolhouse.app is built, signed and launched with argv lists only (codesign, security, openssl, open, the bundle executable); a hostile path or member address is one argument, and the certificate name, bundle id and requirement are constants"
   },
   {
    "id": "spawn:node_binary.py:build",

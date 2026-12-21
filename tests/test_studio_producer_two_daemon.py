@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from service_kit import build, node_binary  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 from test_studio_producer_flow import (
     SOURCE,
     Driver,
@@ -23,6 +22,7 @@ from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.producer_runtime import Runtime
 from poolhouse.fleet.remote import Member
 from poolhouse.fleet.service_pool import Pool
+from tests.kit.daemon import Serving
 
 runtime_app = _runtime_app
 REAL_DISCOVER = Member.discover  # the one-daemon fixture it shares replaces it with an empty list

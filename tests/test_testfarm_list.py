@@ -1,6 +1,7 @@
 """LIST: its statuses are the runner's, and it runs confined whoever wrote the project."""
 from __future__ import annotations
 
+import argparse
 import json
 import socket
 import sys
@@ -15,7 +16,7 @@ from poolhouse.testfarm.model import exitcodes
 
 
 def check(root, capsys) -> tuple[int, str, str]:
-    status = cli.COMMAND.run(["check", "--root", str(root)])
+    status = cli.check(argparse.Namespace(root=str(root)))
     captured = capsys.readouterr()
     return status, captured.out, captured.err
 
@@ -51,7 +52,7 @@ def test_a_list_may_print_nothing_when_the_project_says_so(tmp_path, capsys):
 def test_a_missing_file_is_status_4_with_the_way_to_make_one_and_no_units(tmp_path, capsys):
     root = project(tmp_path, None, {"tests/t_a.sh": "exit 0\n"})
     status, out, err = check(root, capsys)
-    assert status == 4 and "poolhouse test init" in err and "units" not in out
+    assert status == 4 and "scripts/test init" in err and "units" not in out
 
 
 def test_check_prints_the_units_labels_steps_and_the_split_mode(tmp_path, capsys):

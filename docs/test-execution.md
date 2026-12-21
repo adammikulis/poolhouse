@@ -31,17 +31,17 @@ and on pull requests; name the test files your change affects`. A person's termi
 markers and is never refused. The main agent owns `quick`; workers use explicit affected selectors.
 
 `scripts/test <tier>` runs as a background job that the command follows: `submit` prints the job id
-and returns, `status`, `wait`, `result` and `cancel` act on it, and Ctrl-C on a followed run
-cancels its job. Jobs use the admission below and are owned by the submitting workspace agent,
+and returns, `status`, `wait`, `result` and `stop` act on it, and Ctrl-C on a followed run
+stops its job. Jobs use the admission below and are owned by the submitting workspace agent,
 which `scripts/testslots.py status` shows beside each lease. A run that names test files reuses
 earlier passes of unchanged files and says so per file ([test-reuse.md](test-reuse.md)).
 
-## `poolhouse test`: a project describes its tests
+## `scripts/test init|check|list`: a project describes its tests
 
 A repository describes its tests to the runner in one file, `testfarm.toml` (`docs/design-test-runner.md` is the design; schema 1). It gives
 a LIST command that prints the test ids, a RUN template that runs a subset of ids, and optionally which files each id depends on.
-`poolhouse test init` writes a file to fill in and never overwrites one. `poolhouse test check` validates the file and runs LIST;
-`poolhouse test list [SELECTOR...]` prints the units. `ph.test.config(root)` and `ph.test.units(root, select)` are the same for a program. The project root is the first directory at or above the
+`scripts/test init` writes a file to fill in and never overwrites one. `scripts/test check` validates the file and runs LIST;
+`scripts/test list [SELECTOR...] [--root DIR] [--json]` prints the units. `ph.test.config(root)` and `ph.test.units(root, select)` are the same for a program. The project root is the first directory at or above the
 working directory (or the path a command names) that holds a `testfarm.toml` or a `.git` entry; the walk never climbs into a parent repository.
 
 - **Strict.** An unknown key is named with the nearest known one. A command is an array of arguments, never a shell string. A number
@@ -76,19 +76,19 @@ closure that uses a call the runner cannot observe (`ladybug`, `sqlite3`, `utime
 supervisor started with it (`--parent-pid`, from `node_launch._start_supervisor`) stops the node and itself once that process
 has exited, whether the run was killed or ended. The Rust node itself has no parent watch, so a supervisor killed with `SIGKILL` may leave its node running.
 
-## Jobs: following and cancelling
+## Jobs: following and stopping
 
 A run that `scripts/test` starts in the foreground is a job: a detached supervisor records its status and the caller shows its log.
 A queued or running job with the same arguments and the same tree hash (the git tree of everything not ignored, hashed only when a
 live job has the same arguments) is followed instead of started again: the caller prints `following job X, same tree and selectors`,
-`scripts/test status` shows `followers N`, and a follower's Ctrl-C leaves the job running for the others; the last follower's cancel
-stops it, and a job whose followers have all gone stops itself. A cancelled, failed or finished job is never followed, and a job whose
+`scripts/test status` shows `followers N`, and a follower's Ctrl-C leaves the job running for the others; the last follower's stop
+stops it, and a job whose followers have all gone stops itself. A stopped, failed or finished job is never followed, and a job whose
 tree is not recorded is never followed. A run that joined a job and finds its checkout changed when the job passed is told so and
 exits 4.
 
-`scripts/test cancel JOB` stops the job for every follower. The job is recorded `cancelling` first, so no run joins it, and its runner
-gets SIGTERM and then SIGKILL for its process group; the job is recorded `cancelled` once the runner has ended, and goes back to its
-earlier state when it has not. A job left `cancelling` for ten seconds is cancelled again by the next cancel.
+`scripts/test stop JOB` stops the job for every follower. The job is recorded `stopping` first, so no run joins it, and its runner
+gets SIGTERM and then SIGKILL for its process group; the job is recorded `stopped` once the runner has ended, and goes back to its
+earlier state when it has not. A job left `stopping` for ten seconds is stopped again by the next stop.
 
 ## Fixed overhead
 
@@ -288,7 +288,8 @@ running runs plus the work ahead; `testslots.py status` prints these per queued 
 The CI `shards` job runs the test files as eight jobs. `scripts/ci_shards.py list --shards 8 --index N`
 prints the files of job N: every file under `tests/` goes to the job with the least recorded time so far,
 longest first, from the seconds per file in `tests/ci-durations.json` (a file with no record takes the
-median). Each job runs its files with `--slow --timeout=120 --junitxml=junit.xml` and uploads the junit file
+median). The division is `poolhouse.fleet.shard_split.split`, the same one `scripts/test TIER --on all --split` uses over the pool's
+devices, from the same file; that is the only durations file, and a split run does not write it. Each job runs its files with `--slow --timeout=120 --junitxml=junit.xml` and uploads the junit file
 whether the tests passed or not; a test that needs longer carries `@pytest.mark.timeout(N)`. The check the
 repository requires, `test (ubuntu-latest, 3.13, --slow)`, is the job that waits for every shard. The next
 Python runs the same shards on the nightly schedule only.

@@ -7,12 +7,12 @@ pool from the node it finds in its home, exactly as a person's machine does. Not
 from __future__ import annotations
 
 import pytest
-from test_fleet_ui import Serving
 from testfarm_kit import devices, found, skip_unless_possible
 
 from poolhouse import home
 from poolhouse.fleet import service_pool
 from poolhouse.fleet.ui import UI
+from tests.kit.daemon import Serving
 
 pytest_plugins = ("testfarm_kit",)  # the `node_binary` fixture
 pytestmark = pytest.mark.slow

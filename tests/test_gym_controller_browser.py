@@ -6,7 +6,6 @@ import re
 import pytest
 from playwright.sync_api import expect
 from test_gym_world_ui import (  # noqa: F401
-    browser,
     daemon,
     gym_page,
     joined,

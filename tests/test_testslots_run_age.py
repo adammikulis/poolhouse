@@ -15,6 +15,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.kit.waiting import wait_until
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import testslots_rpc as rpc
@@ -39,13 +41,6 @@ await_file(sys.argv[1])
 with testslots_rpc.request("acquire", label="long::test_one"):
     await_file(sys.argv[2])
 '''
-
-
-def wait_until(condition) -> None:
-    deadline = time.monotonic() + 30
-    while not condition():
-        assert time.monotonic() < deadline
-        time.sleep(.005)
 
 
 def labels(state: str) -> list[str]:

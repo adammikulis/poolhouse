@@ -2,15 +2,16 @@
 
 import json
 import os
+import sys
 import time
 from types import SimpleNamespace
 
-import conftest
 import psutil
 import pytest
 
 from poolhouse.activity import writer
 from poolhouse.keystore import os_user
+from tests.kit import attribution
 
 
 def test_activity_drop_records_actual_process_identity_and_write_time(tmp_path, monkeypatch):
@@ -31,15 +32,15 @@ def test_activity_guard_excludes_only_live_external_matching_writer(tmp_path, mo
     now = time.time()
     record = {'writer_pid':12345,'writer_started':now-20,'writer_at':now}
     live = [True]
-    monkeypatch.setattr(conftest, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
+    monkeypatch.setattr(attribution, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
     def process(pid):
         if pid == 99999:
             raise psutil.NoSuchProcess(pid)
         return SimpleNamespace(is_running=lambda:live[0],create_time=lambda:now-20,
                                uids=lambda:SimpleNamespace(real=501))
-    monkeypatch.setattr(conftest.psutil, 'Process', process)
+    monkeypatch.setattr(psutil, 'Process', process)
     path.write_text(json.dumps(record))
-    assert conftest.file_mtimes(tmp_path) == {}
+    assert attribution.file_mtimes(tmp_path) == {}
     if change == 'ours':
         record['writer_pid'] = os.getpid()
     elif change == 'dead':
@@ -58,10 +59,10 @@ def test_activity_guard_excludes_only_live_external_matching_writer(tmp_path, mo
     else:
         record.pop('writer_started')
     path.write_text(json.dumps(record))
-    assert path.relative_to(tmp_path).as_posix() in conftest.file_mtimes(tmp_path)
+    assert path.relative_to(tmp_path).as_posix() in attribution.file_mtimes(tmp_path)
     unrelated = path.with_name('private.json')
     unrelated.write_text(json.dumps(record))
-    assert unrelated.relative_to(tmp_path).as_posix() in conftest.file_mtimes(tmp_path)
+    assert unrelated.relative_to(tmp_path).as_posix() in attribution.file_mtimes(tmp_path)
 
 
 def test_unavailable_process_provenance_does_not_raise_into_activity_caller(tmp_path, monkeypatch):
@@ -81,30 +82,30 @@ def test_external_writer_expiry_does_not_fabricate_a_state_write(tmp_path, monke
     live = [True]
     clock = [now]
     record = {'writer_pid':12345,'writer_started':now-20,'writer_at':now}
-    monkeypatch.setattr(conftest,'ours',lambda entry:False)
-    monkeypatch.setattr(conftest.time,'time',lambda:clock[0])
-    monkeypatch.setattr(conftest.psutil,'Process',lambda pid:SimpleNamespace(
+    monkeypatch.setattr(attribution,'ours',lambda entry:False)
+    monkeypatch.setattr(time,'time',lambda:clock[0])
+    monkeypatch.setattr(psutil,'Process',lambda pid:SimpleNamespace(
         is_running=lambda:live[0],create_time=lambda:now-20,uids=lambda:SimpleNamespace(real=501)))
     path.write_text(json.dumps(record))
-    before=conftest.file_mtimes(tmp_path,attribute_external=False)
-    assert conftest._external_activity_drop_write(tmp_path,path.relative_to(tmp_path))
+    before=attribution.file_mtimes(tmp_path,attribute_external=False)
+    assert attribution._external_activity_drop_write(tmp_path,path.relative_to(tmp_path))
     if expiry == 'dead':
         live[0]=False
     else:
         clock[0]+=61
-    after=conftest.file_mtimes(tmp_path,attribute_external=False)
-    assert conftest.real_state_changes(tmp_path,before,after) == []
+    after=attribution.file_mtimes(tmp_path,attribute_external=False)
+    assert attribution.real_state_changes(tmp_path,before,after) == []
     record['dropped']=2
     path.write_text(json.dumps(record))
-    assert conftest.real_state_changes(tmp_path,before,conftest.file_mtimes(tmp_path,attribute_external=False)) == ['activity/u-501/drops.json']
+    assert attribution.real_state_changes(tmp_path,before,attribution.file_mtimes(tmp_path,attribute_external=False)) == ['activity/u-501/drops.json']
 
 
 def test_actual_test_writer_mutation_is_not_attributed_to_external_process(tmp_path, monkeypatch):
     path=tmp_path/'activity'/('u-' + os_user().partition(':')[0])/'drops.json'
     path.parent.mkdir(parents=True)
-    before=conftest.file_mtimes(tmp_path,attribute_external=False)
+    before=attribution.file_mtimes(tmp_path,attribute_external=False)
     path.write_text(json.dumps({'writer_pid':os.getpid(),'writer_started':psutil.Process().create_time(),'writer_at':time.time()}))
-    assert conftest.real_state_changes(tmp_path,before,conftest.file_mtimes(tmp_path,attribute_external=False)) == [path.relative_to(tmp_path).as_posix()]
+    assert attribution.real_state_changes(tmp_path,before,attribution.file_mtimes(tmp_path,attribute_external=False)) == [path.relative_to(tmp_path).as_posix()]
 
 
 @pytest.mark.parametrize("account, user, expected", [
@@ -113,8 +114,8 @@ def test_actual_test_writer_mutation_is_not_attributed_to_external_process(tmp_p
     ("fixture-domain\\fixture-user", 501, False),
 ])
 def test_windows_activity_writer_matches_actual_account(monkeypatch, account, user, expected):
-    monkeypatch.setattr(conftest.sys, "platform", "win32")
-    monkeypatch.setattr(conftest.psutil, "Process", lambda: SimpleNamespace(
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(psutil, "Process", lambda: SimpleNamespace(
         username=lambda: "fixture-domain\\fixture-user"))
     process = SimpleNamespace(username=lambda: account)
-    assert conftest._activity_writer_user(process, user) is expected
+    assert attribution._activity_writer_user(process, user) is expected

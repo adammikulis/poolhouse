@@ -11,7 +11,6 @@ from types import SimpleNamespace
 
 import pytest
 from launch_support import signed
-from test_fleet_ui import Serving
 
 from poolhouse import node_launch
 from poolhouse.board import person, place, session as board_session
@@ -20,6 +19,7 @@ from poolhouse.fleet.board_routes import BoardRoutes
 from poolhouse.fleet.routes import Base
 from poolhouse.fleet.session import Sessions
 from poolhouse.workspace import job_routes
+from tests.kit.daemon import Serving
 
 PROJECT = "a" * 32
 OTHER = "b" * 32
