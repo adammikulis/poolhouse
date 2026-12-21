@@ -37,12 +37,13 @@ internal fun open(
     connection.instanceFollowRedirects = false
     connection.useCaches = false
     connection.setRequestProperty("Accept", "application/json")
-    for ((name, value) in headers) connection.setRequestProperty(name, value)
     if (body != null) {
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         connection.setFixedLengthStreamingMode(body.size)
     }
+    // A page's request names its own kind of body and answer.
+    for ((name, value) in headers) connection.setRequestProperty(name, value)
     return connection
 }
 
