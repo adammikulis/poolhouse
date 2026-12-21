@@ -88,7 +88,7 @@ for the graph example above.
 
 Poolhouse separates a device's membership from an agent's permissions. Nothing waits for a person: an action is allowed by a rule or refused at once with the reason, and either way the audit log says who ran it. Received messages,
 files, model replies and tool results are data, not authority. Network listeners, admission policies, signing and
-the optional phone have different trust boundaries; their defaults and current limits are described in
+the node's phone approval endpoint have different trust boundaries; their defaults and current limits are described in
 [the security policy](SECURITY.md) and [the threat model](docs/security.md).
 
 Governance signs the terms and actions a pool follows. Scoped grants limit what an agent session can do, and

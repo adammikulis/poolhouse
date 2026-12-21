@@ -16,6 +16,7 @@ Poolhouse pools devices. Devices join a pool, the pool's compute is pooled, and 
 | **device** | A machine running the node. |
 | **member** | A device in the pool. Every member is a device; a device is a member of the pool it joined. |
 | **node** | The daemon that runs on a device (the `poolhouse-node` program). The node is software; it is never the machine. Say device for the machine. |
+| **phone** | A device like any other: it runs the node, founds and joins pools, and is a member under the same rules as a computer. It runs the same app as a computer; the only difference is that the app's navigation is a bottom panel on a phone and a left panel on a computer. The Android app does not do this yet (HANDOFF.md). |
 | **join** | What a device does to enter a pool. Its person asks for it; no device joins by itself. The pool's join policy decides how: `open` takes a device on the same network without a code, chosen by its fingerprint words; `secure` needs a short join code. |
 | **join code** | The short code a person reads from a member to a new device to approve a join under `secure`. It is checked by a password-authenticated exchange (SPAKE2). |
 | **add a device** | What a person does to bring a device into a `secure` pool: ask a member for a join code and give it to the new device. |

@@ -1,6 +1,8 @@
 # Approving from a phone
 
-> **Current model.** A phone is an optional notification and remote-control channel; nothing requires one. Grants are issued
+> **Current model.** A phone is a device like any other ([glossary.md](glossary.md)); nothing requires one. The protocol below
+> instead adds a phone to one computer, outside the pool's member list; [design-pool-only-link.md](design-pool-only-link.md)
+> replaces that with pool membership, and that is not built. Grants are issued
 > automatically by policy (`poolhouse.board.autoapprove`, `poolhouse.board.person_key`): `poolhouse-workspace approval request`
 > is decided at once, signed with this device's own key, which is made and enrolled the first time it is needed. A process
 > with no agent marker may have every grant the node's floors allow; an agent is refused at once, with the reason, the few that
