@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 
 from .common import keys
+from .wire import scalar_valid
 
 REQUIREMENTS = ['root-data-self-signature-labels-and-hashes-never-admit-root',
  'first-root-is-software-led-protected-native-setup-not-tofu-or-terminal',
@@ -192,8 +193,7 @@ def signer_id(public_key: dict) -> str:
     algorithm, encoded = public_key["kind"], public_key["value"]
     if type(algorithm) is not str or algorithm not in {"ed25519", "p256"} or type(encoded) is not str:
         raise ValueError("unsupported signer key algorithm")
-    from poolhouse.api.node_contract._codec import _valid
-    if not _valid("bytes", encoded):
+    if not scalar_valid("bytes", encoded):
         raise ValueError("invalid signer key bytes")
     raw = bytes.fromhex(encoded)
     if len(raw) != {"ed25519": 32, "p256": 65}[algorithm] or (algorithm == "p256" and raw[0] != 4):

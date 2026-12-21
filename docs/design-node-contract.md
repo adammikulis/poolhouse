@@ -4,7 +4,7 @@ Status: not built. The full text, with its ten worked examples, attack table, sl
 `ac0639291` (`git show ac0639291:docs/design-node-contract.md`). What exists instead is the generated contract of data shapes
 described in `docs/node-contract.md`: `contracts/node/` (`contract.toml`, `types.toml`, `operations.toml`, `adapters.toml`,
 `lifecycle.toml`, `domains/`), the generator `scripts/generate_node_contract.py` (`--check` for drift) with `scripts/node_contract/`,
-and `tests/test_node_contract*.py`. It generates Rust, Python and TypeScript types and vectors. It does not generate limits,
+and `tests/test_node_contract*.py`. It generates Rust and TypeScript types and vectors. It does not generate limits,
 refusal sentences or the method and record tables; the hand-kept `docs/limits.md` and the tables of `docs/node.md` stand.
 
 ## The problem
