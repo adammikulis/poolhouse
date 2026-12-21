@@ -64,30 +64,33 @@ def readable(attrs: list[str], *, uncertain: bool = False) -> list[tuple[Any, di
 
 def alive(pid: int | None, started: float | None = None, *, tolerance: float = START_TOLERANCE_S, reap: bool = False) -> bool:
     """Whether ``pid`` is a process that is running. Asked, never assumed: one that has exited and waits only for its parent to collect it is
-    not, and one this user may not inspect is.
+    not, and one this user may not inspect is (it exists, and belongs to somebody else).
 
     With ``started`` (seconds since the epoch) it must also be the process that began then, give or take ``tolerance``: a pid is reused once its
-    process ends, and nothing is signalled on a number alone. With ``reap`` a child of this process that has exited is collected on the way.
+    process ends, and nothing is signalled on a number alone. That is asked first, so a number that now names another process is neither
+    probed nor collected. With ``reap`` a child of this process that has exited is collected on the way.
     """
     if not pid or pid <= 0:
+        return False
+    if started is not None and not _began(pid, started, tolerance):
         return False
     if reap and os.name == "posix":
         with contextlib.suppress(OSError, OverflowError, ValueError):    # not a child of this process
             if os.waitpid(pid, os.WNOHANG)[0]:
                 return False
     if sys.platform == "win32":
-        running = win32.process_alive(pid)    # os.kill(pid, 0) is CTRL_C_EVENT there, not a probe
-    else:
-        try:
-            os.kill(pid, 0)
-        except PermissionError:
-            running = True    # it exists; it belongs to somebody else
-        except (OSError, OverflowError):
-            return False
-        else:
-            running = not _exited(pid)
-    if not running or started is None:
-        return running
+        return win32.process_alive(pid)    # os.kill(pid, 0) is CTRL_C_EVENT there, not a probe
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True    # it exists; it belongs to somebody else
+    except (OSError, OverflowError):
+        return False
+    return not _exited(pid)
+
+
+def _began(pid: int, started: float, tolerance: float) -> bool:
+    """Whether ``pid`` is the process that began at ``started``, give or take ``tolerance``."""
     try:
         return abs(psutil.Process(pid).create_time() - started) <= tolerance
     except psutil.Error:

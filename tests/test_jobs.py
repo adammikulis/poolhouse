@@ -8,6 +8,7 @@ import os
 import signal
 import subprocess
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -237,6 +238,15 @@ def test_resume_settles_a_run_whose_process_vanished_and_starts_the_next(tmp_pat
     assert first.outcome == "failed" and first.ended
     assert "interruption" in first.reason and str(child.pid) in first.reason
     assert second.outcome == "" and jobs.standing(job) == "running"
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a process this user may not signal")
+def test_a_run_whose_number_now_names_a_process_this_user_may_not_signal_is_not_running(tmp_path):
+    job = _job(tmp_path, argv=("long",))
+    run = jobs.begin(job, pid=1)
+    assert jobs.standing(job) == "running", "process 1 began when the run says it did"
+    jobs.write_run(replace(run, process_started=run.process_started + 10_000))
+    assert jobs.standing(job) == "unfinished", "it exists and is somebody else's: it is not the run's process, which is gone"
 
 
 def test_a_run_that_ends_without_its_check_holding_is_failed(tmp_path):

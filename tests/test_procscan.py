@@ -151,6 +151,17 @@ def test_only_a_child_of_this_process_is_collected_when_asked(spawned):
     assert procscan.alive(os.getppid(), reap=True), "a process that is not this one's child is only looked at, never collected"
 
 
+def test_a_record_that_does_not_match_its_process_collects_nothing(spawned):
+    child = _sleeper(spawned, "import sys; sys.exit(7)")
+    began = psutil.Process(child.pid).create_time()
+    deadline = time.monotonic() + 20
+    while psutil.Process(child.pid).status() != psutil.STATUS_ZOMBIE and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not procscan.alive(child.pid, began + 3600, reap=True), "the number names another process than the record's"
+    collected, status = os.waitpid(child.pid, os.WNOHANG)
+    assert collected == child.pid and os.waitstatus_to_exitcode(status) == 7, "an exited child that is not the one asked after is left to its parent"
+
+
 def test_a_pid_is_the_process_that_began_when_the_record_says_and_not_one_that_took_its_number(spawned):
     child = _sleeper(spawned)
     began = procscan.started_at(child.pid)

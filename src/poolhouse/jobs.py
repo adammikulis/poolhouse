@@ -332,7 +332,7 @@ def standing(job: Job) -> str:
         return "queued"
     if last.outcome:
         return last.outcome
-    return "unfinished" if last.pid and not procscan.alive(last.pid, reap=True) else "running"
+    return "unfinished" if last.pid and not procscan.alive(last.pid, last.process_started or None, reap=True) else "running"
 
 
 def write_run(run: Run) -> Run:
@@ -344,7 +344,7 @@ def write_run(run: Run) -> Run:
 def _settle(job: Job) -> None:
     """The latest run, left open by a process that is gone, ends `failed` with the interruption as its reason; the next run resumes."""
     last = latest(job)
-    if last and not last.outcome and last.pid and not procscan.alive(last.pid, reap=True):
+    if last and not last.outcome and last.pid and not procscan.alive(last.pid, last.process_started or None, reap=True):
         write_run(replace(last, ended=_now(), outcome="failed",
                            reason=f"interruption: process {last.pid} ended without finishing the run"))
 
