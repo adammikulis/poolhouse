@@ -133,7 +133,7 @@ def provide(state: Path) -> None:
         raise node_binary.NodeBinaryError(f"{gone}; building one by itself is switched off ({why})") from gone
     if not (SOURCE / "app" / "poolhouse-node" / "Cargo.toml").is_file():
         raise node_binary.NodeBinaryError(f"{gone}; this install holds no source to build one from: `poolhouse runtime ensure` makes one") from gone
-    if not shutil.which("cargo"):
+    if not node_binary.cargo():
         raise node_binary.NodeBinaryError(f"{gone}; building one needs Rust, which is not installed here and which Poolhouse never installs (https://rustup.rs)") from gone
     with only_one(state / BUILD_LOCK, timeout=node_binary.BUILD_TIMEOUT, announce=lambda _: None, note="node build"):
         try:
