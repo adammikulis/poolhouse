@@ -66,7 +66,7 @@ def namespace(source: Path, receipt: dict) -> Path:
                    for key in ("source_identity", "directory_identity"))
             or len(json.dumps(receipt, allow_nan=False).encode()) > source_snapshot.INDEX_LIMIT):
         raise ValueError("Invalid coding workspace receipt")
-    canonical = source_snapshot.validate_storage(source, source_snapshot.protected_roots(dict(os.environ)))
+    canonical = source_snapshot.validate_project(source, source_snapshot.protected_roots(dict(os.environ)))
     directory = Path(receipt["directory"])
     if (not canonical.is_dir() or str(canonical) != receipt["source"] or tuple(receipt["source_identity"]) != identity(canonical)
             or directory.resolve(strict=True) != directory or private_path.problem(directory) or not directory.is_dir()

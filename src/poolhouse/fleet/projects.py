@@ -270,10 +270,10 @@ class ProjectRegistry:
                     raise source.ProjectError(MOVED)
                 protected = source_snapshot.protected_roots(dict(os.environ))
                 for folder in {root, main}:
-                    source_snapshot.validate_storage(folder, protected)
+                    source_snapshot.validate_project(folder, protected)
             except (OSError, RuntimeError, git.GitFailed) as exc:
                 raise source.ProjectError("This project folder cannot be shared with a workspace: "
-                                          "other accounts or Poolhouse's own storage reach it.") from exc
+                                          f"{exc}") from exc
             return root
 
     def list(self) -> list[dict]:
@@ -307,7 +307,7 @@ class ProjectRegistry:
             stamp = root.stat()
             if root.resolve(strict=True) != root:
                 raise source.ProjectError("The coding folder changed. Choose it again.")
-            source_snapshot.validate_storage(root, source_snapshot.protected_roots(dict(os.environ)))
+            source_snapshot.validate_project(root, source_snapshot.protected_roots(dict(os.environ)))
             top = git.run(["rev-parse", "--show-toplevel"], cwd=root, protocols="").stdout.strip()
             after = root.stat()
             if (Path(top).resolve(strict=True) != root or identity(root) != identifier
