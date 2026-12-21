@@ -1,6 +1,8 @@
 """Keep this device on the newest build its pool runs, and on the newest development code at origin, without asking.
 
-A node that hears of a newer build is catching up and takes no test shard from another device. A source checkout
+An update happens at most once a day and only while no compute runs here (`deferred`). It happens at once when this device
+cannot otherwise sync with a member (that member speaks a newer wire version) or when a person asks (`update_once(now=True)`,
+"Update now" in the app). A change to documentation or tests alone builds nothing. A source checkout
 fast-forwards its development branch and runs `runtime ensure` (build, health check, node swap, rollback); a release
 install takes the signed update path. A checkout left on a branch origin has deleted returns to the development branch
 when it holds nothing that branch lacks. A held or queued lease survives the restart, so only a test shard run here or a
@@ -20,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import caller, devbranch, node_pool, runtime, runtime_store
+from poolhouse import caller, devbranch, node_pool, runtime, runtime_inputs, runtime_store
 from poolhouse.activity import writer
 from poolhouse.fleet import updates
 from poolhouse.lock import held_by
@@ -32,6 +34,7 @@ OFF_ENV = "POOLHOUSE_BUILD_UPDATE"
 BACKOFF_S = 15.0
 BACKOFF_MAX_S = 300.0
 EVERY_S = 120.0
+DAY_S = 86400.0
 CAUSE_CHARS = 100
 VARYING = re.compile(r"[0-9a-f]{7,}|/\S+|\d+")
 
@@ -106,6 +109,32 @@ def newest(pool: dict) -> dict | None:
     return max(rows, key=lambda m: int(m["build_seq"])) if rows else None
 
 
+def incompatible(pool: dict) -> bool:
+    """Whether a member speaks a newer wire version than this device, so the two cannot sync until this device is updated."""
+    mine = int((pool.get("build") or {}).get("wire") or 0)
+    return bool(mine) and any(int(m.get("wire") or 0) > mine for m in pool.get("members", []) if m.get("status") == "active" and not m.get("self"))
+
+
+def updated_at() -> float:
+    """When this device last moved to a new build, else 0."""
+    state = runtime_store.read_state()
+    built, last = state.get("last_success"), state.get("update")
+    return max(float(built.get("at") or 0) if isinstance(built, dict) else 0.0,
+               float(last.get("at") or 0) if isinstance(last, dict) and last.get("last") == "updated" else 0.0)
+
+
+def deferred(pool: dict | None, now: float) -> str:
+    """Why an update nobody asked for does not run yet, or '': once a day and only while no compute runs here, unless a member
+    can only be reached by updating."""
+    if pool is not None and incompatible(pool):
+        return ""
+    if (last := updated_at()) and (age := now - last) < DAY_S:
+        return f"this device was updated {max(age, 0) / 3600:.0f} h ago and updates once a day (Update now in the app does it at once)"
+    if pool is not None and (working := (pool.get("leases") or {}).get("working")):
+        return f"{working} compute lease(s) run here; the daily update waits until this device is idle"
+    return ""
+
+
 def in_the_way(pool: dict) -> str:
     """Why this device cannot be updated now, or ''. A held or queued lease does not count: it is on the node's disk and survives
     the node's restart. A test shard run here for another device ends with the node, and a stale device takes no new one."""
@@ -174,7 +203,7 @@ def _return_to_development(checkout: Path, run: Callable[[list[str]], tuple[int,
 
 def rebuild(checkout: Path) -> tuple[int, str]:
     """Build, check, select and swap in the checkout's HEAD: `runtime ensure`, which rolls back on its own failures."""
-    argv = [sys.executable, "-m", "poolhouse.runtime_cli", "ensure", "--no-update", "--checkout", str(checkout)]
+    argv = [sys.executable, "-m", "poolhouse.runtime_cli", "ensure", "--decided", "--no-update", "--checkout", str(checkout)]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=updates.PIP_TIMEOUT, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -201,6 +230,7 @@ class Steps:
     published: Callable[[Path], str] = lambda checkout: updates.git_in(checkout)(["rev-parse", "@{upstream}"])[1]
     contains: Callable[[Path, str, str], bool] = lambda checkout, older, newer: updates.git_in(checkout)(["merge-base", "--is-ancestor", older, newer])[0] == 0
     now: Callable[[], float] = time.time
+    unchanged: Callable[[Path, str, str], bool] = runtime_inputs.documentation_only
 
 
 def _record(result: Result, cause: str, fails: int, next_at: float, now: float) -> Result:
@@ -215,8 +245,10 @@ def _audit(result: Result, agent: str = "") -> Result:
     return result
 
 
-def update_once(state: Path | None = None, *, steps: Steps | None = None, agent: str = "", pool: dict | None = None) -> Result:
-    """Look at the pool's builds and bring this device current when it is behind and nothing is in the way."""
+def update_once(state: Path | None = None, *, steps: Steps | None = None, agent: str = "", pool: dict | None = None,
+                now: bool = False) -> Result:
+    """Look at the pool's builds and bring this device current when it is behind, an update is due and nothing is in the way.
+    ``now`` is a person asking: it neither waits for the daily time, an idle device nor a failed attempt's backoff."""
     steps = steps or Steps()
     if os.environ.get(OFF_ENV) == "off":
         return Result("off", f"{OFF_ENV}=off")
@@ -227,22 +259,25 @@ def update_once(state: Path | None = None, *, steps: Steps | None = None, agent:
         pool, why = node_pool.ask(state)
     if pool is None:
         return Result("no-node", f"no node answers ({why}), so no member's build is known")
-    ahead, now = newest(pool), steps.now()
+    ahead, at = newest(pool), steps.now()
     held = runtime_store.read_state().get("update")
     held = held if isinstance(held, dict) else {}
     target = int(ahead["build_seq"]) if ahead is not None else 0
-    if now < float(held.get("next_at") or 0):
+    if not now and at < float(held.get("next_at") or 0):
         return Result("waiting", f"waiting to try again after {held.get('detail', 'a failed update')}", target)
     if why := in_the_way(pool):
         return Result("waiting", f"{why}; the update waits", target)
+    if not now and (why := deferred(pool, at)):
+        return Result("waiting", why, target)
     if ahead is None:
-        target, failure = _origin_target(steps, held, now)
+        target, failure = _origin_target(steps, held, at)
         if failure is not None:
             return _audit(failure, agent)
         if not target:
             runtime_store.write_state({"update": None})
             return Result("current")
-    return _audit(_catch_up(steps, target, held, now), agent)
+    result = _catch_up(steps, target, held, at)
+    return result if result.action == "current" else _audit(result, agent)
 
 
 def _origin_target(steps: Steps, held: dict, now: float) -> tuple[int, Result | None]:
@@ -260,7 +295,7 @@ def _origin_target(steps: Steps, held: dict, now: float) -> tuple[int, Result | 
     tip, selected = steps.head(checkout), steps.selected()
     if not runtime.COMMIT.fullmatch(tip) or tip == selected or tip != steps.published(checkout):
         return 0, None
-    if selected and not steps.contains(checkout, selected, tip):
+    if selected and (not steps.contains(checkout, selected, tip) or steps.unchanged(checkout, selected, tip)):
         return 0, None
     return count(tip, checkout), None
 
@@ -289,6 +324,8 @@ def _catch_up(steps: Steps, target: int, held: dict, now: float) -> Result:
     else:
         stage = "fetch"
         code, text = steps.fetch(checkout)
+        if code == 0 and previous and steps.unchanged(checkout, previous, steps.head(checkout)):
+            return Result("current", "only documentation and tests changed since this build", target)
         if code == 0:
             stage = "ensure"
             code, text = steps.ensure(checkout)

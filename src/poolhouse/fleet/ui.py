@@ -506,10 +506,21 @@ class UI:
             return "nothing is measuring under that pid"
         return stop()
 
+    def source_update(self) -> dict[str, Any] | None:
+        """What Maintenance shows where the runtime is built from a source checkout; None for a release install."""
+        build_update = module("poolhouse.build_update")
+        if build_update.checkout_of() is None:
+            return None
+        return {"source": True, "pinned": build_update.pinned()}
+
     def install_update(self) -> dict[str, Any]:
-        """Put the newest release in place and start it. Returns what happened."""
+        """"Update now": put the newest release in place and start it, or start building a source checkout's newest code,
+        which the app moves onto once nothing is running. Returns what happened."""
         from .updates import apply_if_newer, relaunch
 
+        if self.source_update() is not None:
+            module("poolhouse.runtime_cli").start_background(["update"])
+            return {"ok": True, "started": True}
         got = apply_if_newer()
         if got.get("installed"):
             got["restarting"] = relaunch()

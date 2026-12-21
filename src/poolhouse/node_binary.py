@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -77,19 +78,53 @@ def build(source: Path, *, cache: Path | None = None, timeout: float = BUILD_TIM
     return made
 
 
+INPUTS = ("Cargo.toml", "Cargo.lock", "poolhouse-node", "poolhouse-authority", "poolhouse-manifest")
+"""What of `app/` the node is compiled from."""
+
+
+def inputs(source: Path) -> str:
+    """One hash of everything in a source tree the node is compiled from (its tests are not)."""
+    workspace, digest = source / "app", hashlib.sha256()
+    for name_ in INPUTS:
+        top = workspace / name_
+        for path in sorted(top.rglob("*")) if top.is_dir() else [top]:
+            relative = path.relative_to(workspace)
+            if path.is_file() and not {"tests", "target"} & set(relative.parts):
+                digest.update(f"{relative.as_posix()}\0{sha256(path)}\0".encode())
+    return digest.hexdigest()
+
+
+def built_from(prefixes: list[Path], wanted: str) -> Path | None:
+    """The verified binary of one of ``prefixes`` that was compiled from the inputs ``wanted``, or None."""
+    for prefix in prefixes:
+        try:
+            if record_of(prefix).get("inputs") == wanted:
+                return verified(prefix)
+        except OSError:
+            continue
+    return None
+
+
 def describe(binary: Path, *, commit: str = "") -> dict:
     """The record that goes beside a binary: its checksum, size, platform and the commit it was built from."""
     return {"sha256": sha256(binary), "bytes": binary.stat().st_size, "target": target(), "commit": commit}
 
 
-def install(prefix: Path, binary: Path, *, commit: str = "") -> dict:
-    """Copy a binary into a runtime tree, executable, with its record; returns the record."""
+def install(prefix: Path, binary: Path, *, commit: str = "", compiled_from: str = "", share: bool = False) -> dict:
+    """Put a binary into a runtime tree, executable, with its record; returns the record. ``share`` hard links the binary of
+    another runtime tree instead of writing it again (both are immutable), and copies where the file system cannot."""
     where = location(prefix)
     where.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with writing(where) as temporary:
-        shutil.copyfile(binary, temporary)
-        temporary.chmod(0o700)
-    record = describe(where, commit=commit)
+    linked = False
+    if share:
+        with contextlib.suppress(OSError):
+            os.link(binary, where)
+            linked = True
+    if not linked:
+        with writing(where) as temporary:
+            shutil.copyfile(binary, temporary)
+            temporary.chmod(0o700)
+    record = {**describe(where, commit=commit), **({"inputs": compiled_from} if compiled_from else {})}
     write_json(where.parent / RECORD, record)
     return record
 

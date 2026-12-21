@@ -369,6 +369,22 @@ settings-view #settings-removal { border-top:1px solid var(--line); padding-top:
 
     async drawUpdates(status) {
       const u = await api("/ui/updates");
+      if (u.source) {
+        if (u.pinned) {
+          status.replaceChildren(document.createTextNode("This device's build is pinned."));
+          return;
+        }
+        const now = el("button", {}, "Update now");
+        now.onclick = async () => {
+          now.disabled = true;
+          const r = await api("/ui/updates/install", { method: "POST" });
+          status.replaceChildren(r.ok
+            ? el("div", { class: "ok" }, "Updating in the background. The app moves over when nothing is running.")
+            : el("div", { class: "err" }, r.error || "Could not start the update."));
+        };
+        status.replaceChildren(el("div", {}, "Updates install once a day, when this device is idle."), now);
+        return;
+      }
       if (!u.checked) {
         status.replaceChildren(document.createTextNode(
           "Could not check for updates right now."));
@@ -384,7 +400,7 @@ settings-view #settings-removal { border-top:1px solid var(--line); padding-top:
         status.replaceChildren(document.createTextNode("This is the newest version."));
         return;
       }
-      const go = el("button", {}, `Update to ${u.latest}`);
+      const go = el("button", {}, "Update now");
       go.onclick = async () => {
         go.disabled = true;
         go.innerHTML = '<span class="spin"></span> Downloading…';

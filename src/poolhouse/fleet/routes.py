@@ -520,6 +520,9 @@ class UpdateRoutes:
     def _latest(self) -> bool:
         from .updates import UpdateError, asset_for, check, current_version
         now = current_version()
+        if (source := self.ui.source_update()) is not None:
+            self.send(200, source)
+            return True
         try:
             release = check()
         except UpdateError as exc:

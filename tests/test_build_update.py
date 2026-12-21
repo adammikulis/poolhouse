@@ -166,6 +166,7 @@ def test_a_process_an_agent_started_runs_the_same_build_and_a_success_is_not_a_f
     assert done.action == "updated" and calls.log == ["fetch", "ensure"]
     assert runtime_store.read_state()["update"]["fails"] == 0 and runtime_store.read_state()["update"]["next_at"] == 0.0
     calls.selected = OLD
+    calls.clock += build_update.DAY_S
     assert build_update.update_once(pool=pool(9, theirs=11), steps=calls.steps()).action == "updated"
 
 
@@ -298,6 +299,49 @@ def test_the_build_order_is_the_commit_count_and_is_remembered(tmp_path):
     assert build_update.count(head, clone) == 1
     assert runtime_store.read_state()["seqs"] == {head: 1}
     assert build_update.count(head, None) == 0 and build_update.count("", clone) == 0
+
+
+def test_an_update_runs_at_most_once_a_day_unless_a_person_asks():
+    calls = Calls()
+    assert build_update.update_once(pool=pool(), steps=calls.steps()).action == "updated"
+    calls.selected, calls.clock = OLD, calls.clock + build_update.DAY_S - 60
+    again = build_update.update_once(pool=pool(theirs=12), steps=calls.steps())
+    assert again.action == "waiting" and "once a day" in again.detail and calls.log == ["fetch", "ensure"]
+    assert build_update.update_once(pool=pool(theirs=12), steps=calls.steps(), now=True).action == "updated"
+    calls.selected, calls.clock = OLD, calls.clock + build_update.DAY_S
+    assert build_update.update_once(pool=pool(theirs=14), steps=calls.steps()).action == "updated"
+
+
+def test_a_build_made_by_hand_counts_as_the_days_update():
+    calls = Calls()
+    runtime_store.write_state({"last_success": {"commit": OLD, "at": calls.clock - 60}})
+    assert build_update.update_once(pool=pool(), steps=calls.steps()).action == "waiting" and calls.log == []
+
+
+def test_the_daily_update_waits_for_an_idle_device_and_a_person_does_not():
+    calls = Calls()
+    waiting = build_update.update_once(pool=pool(working=1), steps=calls.steps())
+    assert waiting.action == "waiting" and "idle" in waiting.detail and calls.log == []
+    assert build_update.update_once(pool=pool(working=1), steps=calls.steps(), now=True).action == "updated"
+
+
+@pytest.mark.parametrize(("theirs_wire", "action"), [(2, "updated"), (1, "waiting"), (0, "waiting")])
+def test_only_a_member_on_a_newer_wire_version_makes_the_update_run_at_once(theirs_wire, action):
+    calls = Calls()
+    runtime_store.write_state({"last_success": {"commit": OLD, "at": calls.clock - 60}})
+    shown = pool(working=1)
+    shown["members"][1]["wire"] = theirs_wire
+    assert build_update.update_once(pool=shown, steps=calls.steps()).action == action
+
+
+@pytest.mark.parametrize(("mine", "theirs"), [(9, 9), (5, 9)])
+def test_a_change_to_documentation_and_tests_alone_builds_nothing(mine, theirs):
+    calls = Calls(origin=NEW)
+    steps = calls.steps()
+    result = build_update.update_once(pool=pool(mine, theirs=theirs), now=True,
+                                      steps=build_update.Steps(**{**{f: getattr(steps, f) for f in ("fetch", "ensure", "rollback", "release", "selected", "head", "published", "contains", "now")},
+                                                                  "unchanged": lambda *a: True}))
+    assert result.action == "current" and "ensure" not in calls.log and AUDIT == []
 
 
 def test_a_hostile_origin_address_or_branch_name_never_reaches_git(tmp_path, monkeypatch):

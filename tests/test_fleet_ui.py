@@ -938,6 +938,17 @@ class TestUpdates:
         got = ui.install_update()
         assert not got["ok"] and "pip" in got["error"]
 
+    def test_update_now_on_a_source_checkout_starts_the_build_in_the_background(self, monkeypatch, tmp_path):
+        from poolhouse import build_update, runtime_cli
+        from poolhouse.fleet.ui import UI
+
+        started = []
+        monkeypatch.setattr(build_update, "checkout_of", lambda: tmp_path)
+        monkeypatch.setattr(runtime_cli, "start_background", started.append)
+        ui = UI(name="x", gated=False)
+        assert ui.source_update() == {"source": True, "pinned": False}
+        assert ui.install_update() == {"ok": True, "started": True} and started == [["update"]]
+
 
 def test_every_components_script_parses(tmp_path):
     """A duplicate declaration anywhere in one component stops the whole page loading."""

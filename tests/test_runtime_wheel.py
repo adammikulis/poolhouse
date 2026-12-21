@@ -117,6 +117,22 @@ def test_the_runtime_is_installed_with_the_extras_of_a_full_install_the_agent_sd
     assert asked.group(1) == installed.extras() and "claude" in asked.group(1).split(",")
 
 
+def test_a_runtime_takes_pip_from_uvs_cache_and_writes_no_copy_of_its_own(tmp_path, monkeypatch):
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
+    wheel = _wheel(tmp_path / "poolhouse-0.1.0-py3-none-any.whl")
+    with zipfile.ZipFile(wheel, "a") as archive:
+        archive.writestr("poolhouse-0.1.0.dist-info/METADATA", "Name: poolhouse\nVersion: 0.1.0\n")
+    runtime_wheel.stamp(wheel, COMMIT, tmp_path)
+    ran, installed_specs = [], []
+    monkeypatch.setattr(runtime_wheel, "_run", lambda argv, timeout, **kw: ran.append(argv) or "")
+    monkeypatch.setattr(runtime_wheel.uvinstall, "install",
+                        lambda python, spec, **kw: installed_specs.append(spec) or subprocess.CompletedProcess([], 0, "", ""))
+    monkeypatch.setattr(runtime, "verify", lambda chosen: chosen)
+    runtime_wheel.prepare(wheel, COMMIT, timeout=7)
+    assert [argv[1:4] for argv in ran] == [["-m", "venv", "--without-pip"]]
+    assert installed_specs[0][1:] == ["pip"]
+
+
 def _dependency_wheels(wheel, target):
     with zipfile.ZipFile(wheel) as archive:
         meta = next(name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))

@@ -3,6 +3,7 @@
 import argparse
 import importlib
 import subprocess
+import time
 
 import pytest
 
@@ -74,7 +75,14 @@ def test_only_named_regular_coordination_markdown_may_omit_automatic_refresh(sou
     assert same(repo, previous, wanted)
 
 
-@pytest.mark.parametrize("path", ["README.md", "docs/api.md", "src/poolhouse/data/model.json", "app/Cargo.lock",
+@pytest.mark.parametrize("path", ["README.md", "AGENTS.md", "docs/api.md", "tests/test_thing.py", "app/poolhouse-node/tests/builds.rs",
+                                  ".github/workflows/ci.yml"])
+def test_documentation_and_tests_alone_change_no_runtime(source, path):
+    repo, previous = source
+    assert same(repo, previous, save(repo, path))
+
+
+@pytest.mark.parametrize("path", ["src/poolhouse/testing/fakes.py", "src/poolhouse/data/model.json", "app/Cargo.lock",
                                  "app/poolhouse-node/src/main.rs", "packaging/runtime-floor", "contracts/node/schema.json",
                                  "patches/engine.patch", "scripts/hooks/post-merge", ".gitattributes", "unknown-input"])
 def test_every_other_changed_record_keeps_normal_refresh(source, path):
@@ -186,6 +194,24 @@ def test_automatic_documentation_refresh_starts_no_worker_or_settlement_and_keep
     assert "automatic documentation-only refresh" in capsys.readouterr().out
 
 
+def test_an_ensure_no_hook_started_omits_documentation_too(automatic):
+    args, _plan, _chosen, starts, _snapshot = automatic
+    args.hook_refresh = args.background = False
+    assert runtime_cli._ensure(args) == 0 and starts == []
+
+
+@pytest.mark.parametrize(("force", "starts_one"), [(False, False), (True, True)])
+def test_a_second_code_change_the_same_day_is_not_built_unless_forced(automatic, monkeypatch, capsys, force, starts_one):
+    args, plan, _chosen, starts, _snapshot = automatic
+    object.__setattr__(plan, "commit", save(plan.checkout, "src/poolhouse/__init__.py", "VALUE = 2"))
+    runtime_store.write_state({"last_success": {"commit": "a" * 40, "at": time.time()}})
+    monkeypatch.setattr(runtime_cli.node_pool, "status", lambda: None)
+    args.force = force
+    assert runtime_cli._ensure(args) == 0
+    assert len(starts) == int(starts_one)
+    assert ("once a day" in capsys.readouterr().out) is (not starts_one)
+
+
 def test_status_note_does_not_relabel_the_selected_commit_as_the_new_source(automatic):
     _args, plan, chosen, _starts, _snapshot = automatic
     assert "automatic documentation-only refresh" in runtime_cli._verdict(plan)
@@ -193,12 +219,10 @@ def test_status_note_does_not_relabel_the_selected_commit_as_the_new_source(auto
     assert chosen.commit != plan.commit and not runtime_deploy.current(plan)
 
 
-@pytest.mark.parametrize("change", ["explicit", "force", "rejected", "floor", "selection"])
+@pytest.mark.parametrize("change", ["force", "rejected", "floor", "selection"])
 def test_explicit_or_unverified_or_changed_ownership_cannot_use_the_automatic_skip(automatic, monkeypatch, change):
     args, plan, _chosen, starts, snapshot = automatic
-    if change == "explicit":
-        args.hook_refresh = False
-    elif change == "force":
+    if change == "force":
         args.force = True
     elif change == "rejected":
         monkeypatch.setattr(runtime_store, "rejected", lambda prefix: True)

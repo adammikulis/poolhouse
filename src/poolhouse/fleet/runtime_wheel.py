@@ -262,7 +262,8 @@ def prepare(wheel: Path, commit: str, *, timeout: float, target: Target | None =
             write_json(chosen.prefix / "created.json", target.creator)
         done = False
         try:
-            _run([str(target.host or sys.executable), "-m", "venv", str(chosen.prefix)], timeout)
+            # without pip: ensurepip writes a fresh copy into every tree, where uv links the cached one
+            _run([str(target.host or sys.executable), "-m", "venv", "--without-pip", str(chosen.prefix)], timeout)
             cached = cache_wheel(wheel, commit, prefix=chosen.prefix)
             spec = f"poolhouse[{extras()}] @ {cached.as_uri()}"
             _install(chosen.python, spec, timeout)
@@ -276,8 +277,9 @@ def prepare(wheel: Path, commit: str, *, timeout: float, target: Target | None =
 
 def _install(python: Path, spec: str, timeout: float) -> None:
     """Install the spec with uv's shared cache (cloned files, no bytecode written) when it can; otherwise with pip."""
-    done = uvinstall.install(python, spec, timeout=timeout, environment=runtime.installer_environment())
+    done = uvinstall.install(python, [spec, "pip"], timeout=timeout, environment=runtime.installer_environment())
     if done is None:
+        _run([str(python), "-m", "ensurepip"], timeout)
         _run([str(python), "-m", "pip", "install", spec], timeout)
     elif done.returncode:
         raise ValueError(f"{done.stdout}{done.stderr}".strip() or f"uv exited {done.returncode}")

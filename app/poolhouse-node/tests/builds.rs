@@ -58,9 +58,9 @@ fn shard_from(b: &Dev, a: &Dev) -> Value {
 fn a_catching_up_device_takes_its_own_sessions_work_and_refuses_only_a_peers_shard() {
     let (a, b) = join();
     build(&a, "aaaa", 5, 1);
-    build(&b, "bbbb", 9, 1);
+    build(&b, "bbbb", 9, 2);
     a.net.sync_once(true).unwrap();
-    assert_eq!(a.status()["build"]["state"], "catching up");
+    assert_eq!(a.status()["build"]["state"], "needs update");
     let claim = a.call("claim", "demo", &a.token, json!({"kind": "branch", "key": "work"}));
     assert_eq!(claim["ok"], true, "{claim}");
     for (tag, resources) in [("gpu", json!([{"type": "gpu"}])), ("cores", json!([{"type": "cpu_slots", "count": 1}])),
@@ -73,6 +73,17 @@ fn a_catching_up_device_takes_its_own_sessions_work_and_refuses_only_a_peers_sha
     assert!(refused["error"]["message"].as_str().unwrap().contains("catching up"), "{refused}");
     // A pinned device is not held back for being behind: the shard is judged by its consent alone.
     a.node.lock().unwrap().build.pinned = true;
+    let judged = shard_from(&b, &a);
+    assert!(!judged["error"]["message"].as_str().unwrap_or("").contains("catching up"), "{judged}");
+}
+
+#[test]
+fn a_device_that_is_only_an_older_build_still_takes_a_peers_shard() {
+    let (a, b) = join();
+    build(&a, "aaaa", 5, 1);
+    build(&b, "bbbb", 9, 1);
+    a.net.sync_once(true).unwrap();
+    assert_eq!(a.status()["build"]["state"], "catching up");
     let judged = shard_from(&b, &a);
     assert!(!judged["error"]["message"].as_str().unwrap_or("").contains("catching up"), "{judged}");
 }
@@ -110,9 +121,11 @@ fn a_peer_on_another_wire_version_is_shown_needing_an_update_with_the_fix_and_is
 #[test]
 fn pool_status_counts_the_leases_so_an_updater_can_tell_whether_the_device_may_be_interrupted() {
     let a = device();
-    assert_eq!(a.status()["leases"], json!({"held": 0, "queued": 0, "shards": 0}));
+    assert_eq!(a.status()["leases"], json!({"held": 0, "queued": 0, "shards": 0, "working": 0}));
+    assert_eq!(a.call("claim", "demo", &a.token, json!({"kind": "branch", "key": "work"}))["ok"], true);
+    assert_eq!(a.status()["leases"]["working"], 0, "a claim is no compute");
     assert_eq!(gpu(&a)["ok"], true);
-    assert_eq!(a.status()["leases"]["held"], 1);
+    assert_eq!(a.status()["leases"]["working"], 1);
 }
 
 #[test]
