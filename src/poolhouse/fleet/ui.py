@@ -16,7 +16,7 @@ from typing import Any
 
 from poolhouse import errors, jsonl, node_pool
 from poolhouse.home import machine_id
-from poolhouse.http import Options, Server, ServerError, open_stream
+from poolhouse.http import Options, Reply, Server, ServerError, json_reply, open_stream, write
 from poolhouse.optional import module
 from poolhouse.serve import freeing
 
@@ -25,7 +25,7 @@ from .launch_secret import LaunchSecret
 from .member_rows import named_apart
 from .page import FIT_ONLY
 from .remote import NO_SERVICES
-from .routes import ASSETS, UI_HEADER, asset_bytes, routes, write, write_json
+from .routes import ASSETS, UI_HEADER, asset_bytes, routes
 from .runtime_paths import default_root
 from .serving import Hosting, context_settings
 from .session import Sessions, SignInHeld, Throttle, parse_cookie
@@ -574,10 +574,10 @@ class _Loopback(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path in ("/", ""):
-            write(self, 302, b"", "application/octet-stream", {"Location": "/ui/fit"})
+            write(self, Reply(302, headers={"Location": "/ui/fit"}))
             return
         if not routes(self.ui, self):
-            write_json(self, 404, {"error": "no such route"})
+            write(self, json_reply(404, {"error": "no such route"}))
 
     do_POST = do_GET
 

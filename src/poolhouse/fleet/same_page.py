@@ -7,13 +7,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from poolhouse.graph.guard import refusal
+from poolhouse.http import Reply
 
-__all__ = ["MAX_BODY", "SAFE", "Reply", "checked", "reply"]
+__all__ = ["MAX_BODY", "SAFE", "checked", "reply"]
 
 MAX_BODY = 512 * 1024
 SAFE = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
         "Content-Security-Policy": "default-src 'none'", "Referrer-Policy": "no-referrer"}
-Reply = tuple[int, dict[str, str], bytes]
 
 
 def reply(status: int, body: Any) -> Reply:
@@ -21,14 +21,15 @@ def reply(status: int, body: Any) -> Reply:
     blob = json.dumps(body, ensure_ascii=True, separators=(",", ":")).encode()
     if len(blob) > MAX_BODY:
         status, blob = 502, b'{"error":"the answer is over the size limit; ask for fewer"}'
-    return status, {**SAFE, "Content-Type": "application/json; charset=utf-8"}, blob
+    return Reply(status, blob, dict(SAFE), "application/json; charset=utf-8")
 
 
 def checked(method: str, headers: Mapping[str, str], port: int, writes: bool = False) -> Reply | None:
     """A refusal when the request is not a read (or, with ``writes``, a post) from this page; else None."""
     if method != "GET" and not (writes and method == "POST"):
-        _, headers, blob = reply(405, {"error": "this route only reads"})
-        return 405, {**headers, "Allow": "GET"}, blob
+        bad = reply(405, {"error": "this route only reads"})
+        bad.headers["Allow"] = "GET"
+        return bad
     if method == "POST" and (headers.get("origin") is None or headers.get("sec-fetch-site", "same-origin") != "same-origin"):
         return reply(403, {"error": "a post comes from this page"})
     found = refusal(method, dict(headers), port, schemes=("http", "https"))

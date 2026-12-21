@@ -98,10 +98,10 @@ from poolhouse.graph.thread import (
     remember_turn,
     summarise,
 )
-from poolhouse.http import Server
+from poolhouse.http import Malformed, Reply, Server, json_reply, read_body, write
 from poolhouse.log import say, warn
 
-__all__ = ["EXPORT_TYPES", "LIVE", "PORT", "AskRoutes", "Handler", "ReplyHandler", "bind", "exported",
+__all__ = ["EXPORT_TYPES", "LIVE", "PORT", "AskRoutes", "Handler", "bind", "exported",
            "main"]
 
 LIVE = b"<script>window.GRAPH_LIVE=1</script>"
@@ -122,39 +122,6 @@ PORT = 8794
 
 # what an export is sent as, by suffix; anything else is bytes
 EXPORT_TYPES = {".json": "application/json", ".html": "text/html; charset=utf-8"}
-
-
-class ReplyHandler(BaseHTTPRequestHandler):
-    """A handler whose every route is one function: a subclass says what a request means in
-    ``answer`` and returns a reply (``status``, ``body``, ``content_type``, ``headers``, and
-    ``stream`` with its ``length`` for a file), which is written once, with ``no-store`` and
-    ``nosniff``. The onboarding servers are this; the log is silent."""
-
-    protocol_version = "HTTP/1.1"
-
-    def log_message(self, *_args: object) -> None:
-        return
-
-    def answer(self) -> Any:
-        raise NotImplementedError("a subclass says what a request means")
-
-    def _serve(self) -> None:
-        reply = self.answer()
-        self.send_response(reply.status)
-        self.send_header("Content-Type", reply.content_type)
-        self.send_header("Content-Length", str(reply.length if reply.stream else len(reply.body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        for key_, value in reply.headers.items():
-            self.send_header(key_, value)
-        self.end_headers()
-        if reply.stream is not None:
-            for piece in reply.stream:
-                self.wfile.write(piece)
-        else:
-            self.wfile.write(reply.body)
-
-    do_GET = do_POST = _serve
 
 
 class AskRoutes(MetricsRoutes):
@@ -514,31 +481,20 @@ class AskRoutes(MetricsRoutes):
     def read_body(self) -> dict[str, Any] | None:
         """The request's JSON object, or None when there was not one."""
         try:
-            raw = self.rfile.read(max(0, min(int(self.headers.get("Content-Length") or 0), MAX_BODY)))
-            body = json.loads(raw or b"{}")
-        except (ValueError, TypeError):
+            body = json.loads(read_body(self, MAX_BODY) or b"{}")
+        except (Malformed, ValueError, TypeError):
             return None
         return body if isinstance(body, dict) else None
 
     def send_json(self, code: int, payload: Any) -> Any:
         """Write one JSON response with its length. Returns the payload, for the caller."""
-        blob = json.dumps(payload).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(blob)))
-        self.end_headers()
-        self.wfile.write(blob)
+        write(self, json_reply(code, payload))
         return payload
 
     def send_text(self, code: int, text: str, content_type: str = "text/plain; charset=utf-8",
                   ) -> str:
         """Write one text response with its length. Returns the text, for the caller."""
-        blob = text.encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(blob)))
-        self.end_headers()
-        self.wfile.write(blob)
+        write(self, Reply(code, text.encode("utf-8"), content_type=content_type))
         return text
 
     def _opened(self, *, write: bool = False) -> AbstractContextManager[Any]:
@@ -701,12 +657,7 @@ class Handler(Guarded, RefreshRoutes, ReviewRoutes, RequestRoutes, DraftRoutes, 
         page = self.site.read_bytes()
         blob = (b"<!doctype html><html><head><meta charset='utf-8'>" + LIVE + page
                 + b"</html>")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(blob)))
-        self.end_headers()
-        self.wfile.write(blob)
+        write(self, Reply(200, blob, content_type="text/html; charset=utf-8"))
 
     def handle_export(self, rest: str) -> None:
         """``GET /export/<path>``: one file under the export root, or a 404."""
@@ -715,12 +666,7 @@ class Handler(Guarded, RefreshRoutes, ReviewRoutes, RequestRoutes, DraftRoutes, 
             self.send_error(404)
             return
         blob = target.read_bytes()
-        self.send_response(200)
-        self.send_header("Content-Type",
-                         EXPORT_TYPES.get(target.suffix.lower(), "application/octet-stream"))
-        self.send_header("Content-Length", str(len(blob)))
-        self.end_headers()
-        self.wfile.write(blob)
+        write(self, Reply(200, blob, content_type=EXPORT_TYPES.get(target.suffix.lower(), "application/octet-stream")))
 
 
 def exported(root: Path | None, rest: str) -> Path | None:

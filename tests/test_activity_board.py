@@ -24,7 +24,7 @@ def test_a_post_from_the_page_is_recorded_with_its_board_and_size_and_never_its_
                                                      "content-type": "application/json",
                                                      "content-length": "60"}, port, True,
                              json.dumps({"to": "#general", "body": SECRET_TEXT}).encode())
-    assert boardroute.respond(lambda: session, req)[0] == 200
+    assert boardroute.respond(lambda: session, req).status == 200
     posts = [e for e in entries() if e.kind == "board.post"]
     assert len(posts) == 1 and posts[0].subject == "#general" and posts[0].meta == {"size": len(SECRET_TEXT)}
     assert SECRET_TEXT not in repr(entries())

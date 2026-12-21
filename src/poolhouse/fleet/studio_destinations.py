@@ -13,6 +13,7 @@ import secrets
 import time
 
 from poolhouse import httpguard
+from poolhouse.http import Malformed, read_body
 from poolhouse.json_objects import unique_object
 from poolhouse.studio.store import Conflict, digest
 
@@ -164,14 +165,11 @@ def create(ui, service):
 
 def _body(handler):
     try:
-        length = int(handler.header('Content-Length', '0') or 0)
-        if not 0 <= length <= 16384:
-            raise ValueError()
-        body = json.loads(handler.handler.rfile.read(length) or b'{}', object_pairs_hook=unique_object)
+        body = json.loads(read_body(handler.handler, 16384) or b'{}', object_pairs_hook=unique_object)
         if not isinstance(body, dict):
             raise ValueError()
         return body
-    except (ValueError, TypeError, UnicodeError):
+    except (Malformed, ValueError, TypeError, UnicodeError):
         raise ValueError('Send a bounded JSON destination or delivery action.') from None
 
 

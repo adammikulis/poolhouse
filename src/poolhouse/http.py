@@ -1,5 +1,5 @@
-"""Stdlib HTTP: JSON, bytes, open bodies a caller reads itself, and which URLs may be
-fetched at all."""
+"""Stdlib HTTP: JSON, bytes, open bodies a caller reads itself, which URLs may be fetched at all,
+and the one way a server reads a request's body and writes its answer."""
 
 from __future__ import annotations
 
@@ -20,20 +20,15 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
 from poolhouse import errors, lazy, macauth, sealing, serverkeys
-from poolhouse.httpguard import Limits, Refused, resolve, split
+from poolhouse.httpguard import RETRY_STATUS, USER_AGENT, resolve, split
 from poolhouse.log import warn
 from poolhouse.scopedflag import bound
-
-USER_AGENT = "poolhouse"
-
-# 5xx from a server means "busy / still loading", not "your request is wrong".
-RETRY_STATUS = frozenset({500, 502, 503, 504})
 
 MOST_BODY = 32 << 20
 """The most bytes of a request or response body any part of poolhouse takes or sends in one go."""
@@ -138,13 +133,17 @@ def _https_context(url: str) -> ssl.SSLContext | None:
     return _PINNED.get(urllib.parse.urlsplit(url).netloc.lower(), _TRUSTED)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class Reply:
-    """The status, body and headers of one answer."""
+    """The status, body and headers of one answer, read from a server or written by one. A written answer also names its
+    ``content_type`` and may be a ``stream`` of ``length`` bytes sent in place of ``body``."""
 
     status: int
-    body: bytes
-    headers: Any
+    body: bytes = b""
+    headers: Any = field(default_factory=dict)
+    content_type: str = "application/octet-stream"
+    stream: Iterator[bytes] | None = field(default=None, repr=False)
+    length: int = 0
 
 
 def json_body(raw: bytes) -> dict[str, Any]:
@@ -398,28 +397,6 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def head_once(url: str, *, headers: dict[str, str] | None = None, token: str = "",
-              timeout: float = 30.0) -> Reply:
-    """A HEAD request whose redirect is returned, not followed.
-
-    A caller that sends a bearer token to a host which redirects to another one (a model
-    hub handing out a signed CDN address) reads the ``Location`` here and asks the second
-    host without the token.
-    """
-    request = build_request(url, method="HEAD", headers=headers, token=token)
-    opener = urllib.request.build_opener(_NoRedirect, *_proxies_for(request.full_url))
-    try:
-        with opener.open(request, timeout=timeout) as response:
-            return Reply(int(response.status), b"", response.headers)
-    except urllib.error.HTTPError as exc:
-        if 300 <= exc.code < 400:
-            return Reply(exc.code, b"", exc.headers)
-        raise ServerError(f"{url} -> HTTP {exc.code}", status=exc.code,
-                          headers=exc.headers) from exc
-    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
-        raise ServerUnreachable(f"cannot reach {url} ({exc})") from exc
-
-
 def _whole(url: str, response: Any) -> bytes:
     """The body of ``response``, all of it and no more than `MOST_BODY` (and what sealing it adds)."""
     most = 2 * MOST_BODY
@@ -492,15 +469,107 @@ def request_stream(url: str, *, payload: dict[str, Any], timeout: float | None =
         raise ServerUnreachable(f"cannot reach {shown(url)} ({exc})") from exc
 
 
+# --- answering a request -------------------------------------------------------------------
+
+
+class Malformed(Exception):
+    """A request whose framing is refused: the HTTP status and what to tell the client."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+DIGITS = re.compile(r"[0-9]{1,18}")
+SLOWEST_BYTES_PER_S = 16 * 1024
+"""The pace below which a body is taken to stall, a client sending a request at a trickle to hold a thread."""
+
+
+def declared_length(headers: Any, most: int = MOST_BODY) -> int:
+    """The ``Content-Length`` a request declares, 0 when it declares none.
+
+    Refused with 400 unless it is one run of digits (no sign, no spaces, no repeats that
+    disagree) and with 413 above ``most``.
+    """
+    seen = {value.strip() for value in headers.get_all("Content-Length") or []}
+    if not seen:
+        return 0
+    if len(seen) > 1 or not DIGITS.fullmatch(next(iter(seen))):
+        raise Malformed(400, "Content-Length is not a single non-negative number")
+    length = int(next(iter(seen)))
+    if length > most:
+        raise Malformed(413, f"the body is {length} bytes; the most taken is {most}")
+    return length
+
+
+def read_body(handler: Any, most: int = MOST_BODY) -> bytes:
+    """Exactly the bytes the request declares, or `Malformed` for a lie, a stall or an excess."""
+    length = declared_length(handler.headers, most)
+    deadline = time.monotonic() + 30.0 + length / SLOWEST_BYTES_PER_S
+    out = bytearray()
+    while len(out) < length:
+        if time.monotonic() > deadline:
+            raise Malformed(408, "the body arrived too slowly")
+        try:
+            piece = handler.rfile.read(min(1 << 20, length - len(out)))
+        except (TimeoutError, OSError):
+            raise Malformed(408, "the body stopped arriving") from None
+        if not piece:
+            raise Malformed(400, f"the body ended at {len(out)} of {length} bytes")
+        out += piece
+    return bytes(out)
+
+
+def json_reply(status: int, document: Any, headers: Mapping[str, str] | None = None) -> Reply:
+    """``document`` as a JSON answer."""
+    return Reply(status, json.dumps(document).encode(), dict(headers or {}), "application/json")
+
+
+_ALWAYS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+
+def write(handler: Any, reply: Reply) -> None:
+    """The one writer of an answer: status, content type, length, ``no-store`` and ``nosniff`` unless ``reply.headers`` sets them,
+    the headers, then the body or the stream; a HEAD gets no body. A line break in a name or value is refused before anything is sent."""
+    held = {name.lower() for name in reply.headers}
+    sent = {**{k: v for k, v in _ALWAYS.items() if k.lower() not in held}, **reply.headers}
+    for name, value in (*sent.items(), ("Content-Type", reply.content_type)):
+        if "\r" in name or "\n" in name or "\r" in value or "\n" in value:
+            raise ValueError(f"header {name!r} carries a line break")
+    handler.send_response(reply.status)
+    handler.send_header("Content-Type", reply.content_type)
+    handler.send_header("Content-Length", str(reply.length if reply.stream is not None else len(reply.body)))
+    for name, value in sent.items():
+        handler.send_header(name, value)
+    handler.end_headers()
+    if handler.command == "HEAD":
+        return
+    if reply.stream is not None:
+        for piece in reply.stream:
+            handler.wfile.write(piece)
+    else:
+        handler.wfile.write(reply.body)
+
+
+class ReplyHandler(BaseHTTPRequestHandler):
+    """A handler whose every route is one function: a subclass says what a request means in
+    ``answer`` and returns a `Reply`, which `write` sends. The onboarding servers are this; the log is silent."""
+
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *_args: object) -> None:
+        return
+
+    def answer(self) -> Reply:
+        raise NotImplementedError("a subclass says what a request means")
+
+    def _serve(self) -> None:
+        write(self, self.answer())
+
+    do_GET = do_POST = _serve
+
+
 # --- what may be fetched -------------------------------------------------------------------
-
-
-def _addresses(host: str) -> list[str]:
-    """Every address a host name resolves to. Separate so a test can answer for DNS."""
-    try:
-        return sorted({info[4][0] for info in socket.getaddrinfo(host, None)})
-    except socket.gaierror as exc:
-        raise Refused(f"cannot resolve {host!r}: {exc}") from exc
 
 
 def check(url: str) -> str:
@@ -512,7 +581,7 @@ def check(url: str) -> str:
     `poolhouse.httpguard.fetch` is the fetch that holds to this at connection time.
     """
     parts, host, port = split(url)
-    resolve(host, port, Limits(resolver=lambda name, _port: _addresses(name)))
+    resolve(host, port)
     return urllib.parse.urlunsplit(parts)
 
 

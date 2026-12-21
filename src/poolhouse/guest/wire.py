@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ipaddress
-import json
 import logging
 import socket
 import ssl
@@ -13,10 +12,10 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from poolhouse.graph.serve import ReplyHandler
+from poolhouse.http import Malformed, Reply, ReplyHandler, json_reply, read_body
 from poolhouse.httpguard import allowed_address
 
-__all__ = ["Quiet", "Server", "body", "private_address", "reply"]
+__all__ = ["Quiet", "Server", "body", "closing", "private_address"]
 
 logger = logging.getLogger("poolhouse.guest")
 SILENCE_S = 30.0
@@ -45,22 +44,18 @@ class Quiet(ReplyHandler):
 
 
 def body(handler: BaseHTTPRequestHandler, most: int) -> bytes | None:
-    """The request body when its length is declared and within ``most``; else None."""
-    length = handler.headers.get("Content-Length", "")
-    if handler.headers.get("Transfer-Encoding") or not length.isdigit() or len(length) > 12 or int(length) > most:
+    """The request body when its length is declared (and no transfer coding) and within ``most``; else None."""
+    if handler.headers.get("Transfer-Encoding") or handler.headers.get("Content-Length") is None:
         return None
-    found = handler.rfile.read(int(length))
-    return found if len(found) == int(length) else None
+    try:
+        return read_body(handler, most)
+    except Malformed:
+        return None
 
 
-def reply(handler: BaseHTTPRequestHandler, code: int, said: dict[str, Any]) -> None:
-    raw = json.dumps(said).encode()
-    handler.send_response(code)
-    handler.send_header("Content-Type", "application/json")
-    handler.send_header("Content-Length", str(len(raw)))
-    handler.send_header("Connection", "close")
-    handler.end_headers()
-    handler.wfile.write(raw)
+def closing(code: int, said: dict[str, Any]) -> Reply:
+    """A JSON answer after which the connection ends: a guest's request may leave bytes unread."""
+    return json_reply(code, said, {"Connection": "close"})
 
 
 class Server(ThreadingHTTPServer):

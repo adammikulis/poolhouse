@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import mimetypes
 import urllib.parse
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
+from poolhouse.http import Malformed, Reply, json_body, json_reply, read_body, write
 from poolhouse.ui import assets as ui_assets
 
 from . import (
@@ -92,31 +92,6 @@ def _whole(text: str) -> int:
         return 0
 
 
-def write(handler: Any, code: int, raw: bytes, content_type: str,
-          extra: dict[str, str] | None = None) -> None:
-    """Write one response whose body is bytes."""
-    kind = content_type.replace("\r", "").replace("\n", "")
-    if kind != content_type:
-        raise ValueError("the content type carries a line break")
-    handler.send_response(code)
-    handler.send_header("Content-Type", kind)
-    handler.send_header("Content-Length", str(len(raw)))
-    for key, value in (extra or {}).items():
-        clean = value.replace("\r", "").replace("\n", "")
-        if clean != value or "\r" in key or "\n" in key:
-            raise ValueError(f"header {key!r} carries a line break")
-        handler.send_header(key, clean)
-    handler.end_headers()
-    if handler.command != "HEAD":
-        handler.wfile.write(raw)
-
-
-def write_json(handler: Any, code: int, payload: Any,
-               extra: dict[str, str] | None = None) -> None:
-    """Write one JSON response."""
-    write(handler, code, json.dumps(payload).encode(), "application/json", extra)
-
-
 class Base:
     """One ``/ui`` request: what it asked for, and how to answer it.
 
@@ -141,15 +116,12 @@ class Base:
 
     def send(self, code: int, payload: Any, extra: dict[str, str] | None = None) -> None:
         """Answer with JSON."""
-        write_json(self.handler, code, payload, extra)
+        write(self.handler, json_reply(code, payload, extra))
 
     def body(self) -> dict[str, Any]:
-        """The request's JSON object, or an empty one."""
-        length = int(self.header("Content-Length", "0") or 0)
-        try:
-            return json.loads(self.handler.rfile.read(length) or b"{}")
-        except ValueError:
-            return {}
+        """The request's JSON object, or an empty one. `Malformed` (answered by `routes`) for a body that is over `MOST_BODY`, lies
+        about its length or stalls."""
+        return json_body(read_body(self.handler))
 
     def asked(self, name: str, fallback: str = "") -> str:
         """One query parameter."""
@@ -178,7 +150,7 @@ class PageRoutes:
             except OSError:
                 self.send(500, {"error": "the UI assets are missing from this install"})
                 return True
-            write(self.handler, 200, page.encode("utf-8"), "text/html; charset=utf-8", PAGE_HEADERS)
+            write(self.handler, Reply(200, page.encode("utf-8"), dict(PAGE_HEADERS), "text/html; charset=utf-8"))
             return True
         if self.path in ("/ui/gallery", "/ui/gallery/"):
             self.send(302, {}, {"Location": "/ui/poolhouse-ui/gallery.html"})
@@ -188,15 +160,14 @@ class PageRoutes:
             if asset is None:
                 self.send(404, {"error": "no such asset"})
                 return True
-            write(self.handler, 200, asset[0], asset[1],
-                  {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+            write(self.handler, Reply(200, asset[0], {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}, asset[1]))
             return True
         if self.path.startswith("/ui/static/"):
             asset = asset_bytes(self.path[len("/ui/static/"):])
             if asset is None:
                 self.send(404, {"error": "no such asset"})
                 return True
-            write(self.handler, 200, asset[0], asset[1], {"Cache-Control": "no-cache"})
+            write(self.handler, Reply(200, asset[0], {"Cache-Control": "no-cache"}, asset[1]))
             return True
         return super().open_route()
 
@@ -635,4 +606,9 @@ def routes(ui: Any, handler: Any) -> bool:
     """Handle one ``/ui/*`` request. Returns True when it did."""
     if not urllib.parse.urlparse(handler.path).path.startswith("/ui"):
         return False
-    return Router(ui, handler).run()
+    try:
+        return Router(ui, handler).run()
+    except Malformed as bad:
+        handler.close_connection = True
+        write(handler, json_reply(bad.status, {"error": bad.message}))
+        return True

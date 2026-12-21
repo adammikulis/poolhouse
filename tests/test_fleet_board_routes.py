@@ -2,7 +2,6 @@
 
 import http.client
 import json
-import os
 import threading
 import time
 from pathlib import Path
@@ -178,7 +177,7 @@ def test_board_extension_is_registered_in_installed_distribution_metadata(board)
 def test_a_response_header_with_a_line_break_is_refused():
     import pytest
 
-    from poolhouse.fleet.routes import write
+    from poolhouse.http import Reply, write
 
     class Handler:
         command = "GET"
@@ -192,14 +191,14 @@ def test_a_response_header_with_a_line_break_is_refused():
 
     handler = Handler()
     with pytest.raises(ValueError):
-        write(handler, 200, b"", "text/plain", {"X-A": "ok\r\nSet-Cookie: x=1"})
+        write(handler, Reply(200, b"", {"X-A": "ok\r\nSet-Cookie: x=1"}, "text/plain"))
     assert all("\n" not in value for _, value in handler.sent)
 
 
 def test_a_content_type_with_a_line_break_is_refused():
     import pytest
 
-    from poolhouse.fleet.routes import write
+    from poolhouse.http import Reply, write
 
     class Handler:
         command = "GET"
@@ -213,5 +212,5 @@ def test_a_content_type_with_a_line_break_is_refused():
 
     handler = Handler()
     with pytest.raises(ValueError):
-        write(handler, 200, b"", "text/plain\r\nSet-Cookie: x=1")
+        write(handler, Reply(200, b"", content_type="text/plain\r\nSet-Cookie: x=1"))
     assert handler.sent == []

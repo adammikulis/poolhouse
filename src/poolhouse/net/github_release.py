@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import httpguard, platform
+from poolhouse import net, platform
 from poolhouse.darwin_group import quiescent
 
 API = "https://api.github.com"
@@ -39,10 +39,10 @@ def _fetch(url: str, method: str, body: bytes | None, headers: dict[str, str]) -
         if destination != url:
             raise Failed("GitHub publication cannot redirect")
 
-    limits = httpguard.Limits(max_bytes=8 << 20, timeout=30, deadline_s=120,
-                              vet=exact, follow_redirects=False)
+    ask = net.Ask(purpose="publication", admit=False, method=method, data=body, headers=headers, max_bytes=8 << 20,
+                  timeout=30, deadline_s=120, follow_redirects=False, vet=exact)
     try:
-        reply = httpguard.fetch(url, method=method, data=body, headers=headers, limits=limits)
+        reply = net.library().get(url, ask)
     except (OSError, ValueError, http.client.HTTPException):
         raise Failed("GitHub transport failed") from None
     if reply.status == 404:

@@ -49,6 +49,7 @@ except ImportError as why:
 from poolhouse.command import Group, flag
 from poolhouse.fleet import runtime_wheel, updates
 from poolhouse.fleet.onboard import web
+from poolhouse.http import Reply
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import say, warn
 from poolhouse.net import github_release as remote
@@ -251,13 +252,13 @@ class Listener:
         return self.code
 
     @staticmethod
-    def reply(status: int, body: bytes = b"", policy: str = "") -> web.Reply:
+    def reply(status: int, body: bytes = b"", policy: str = "") -> Reply:
         headers = {"Referrer-Policy": "no-referrer"}
         if policy:
             headers["Content-Security-Policy"] = policy
-        return web.Reply(status, body, headers, "text/html; charset=utf-8")
+        return Reply(status, body, headers, "text/html; charset=utf-8")
 
-    def answer(self, h: web.Call) -> web.Reply:
+    def answer(self, h: web.Call) -> Reply:
         """Serve one request: the start page once, the redirect once, a refusal for everything else."""
         if h.method != "GET":
             return self.reply(405)

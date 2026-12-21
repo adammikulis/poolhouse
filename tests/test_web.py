@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from poolhouse import http, net, web
+from poolhouse import httpguard, net, web
 from poolhouse.scrape.browser import BrowserUnavailable
 from poolhouse.web import (
     ENGINES,
@@ -45,9 +45,9 @@ PNG = b"\x89PNG stub"
 @pytest.fixture
 def public_dns(monkeypatch):
     """Every invented host resolves somewhere public, except *.internal, which is a LAN."""
-    def addresses(host):
+    def addresses(host, _port):
         return ["10.0.0.5"] if host.endswith(".internal") else ["1.2.3.4"]
-    monkeypatch.setattr(http, "_addresses", addresses)
+    monkeypatch.setattr(httpguard, "_system_resolver", addresses)
 
 
 def inner(text):

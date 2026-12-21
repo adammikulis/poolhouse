@@ -202,7 +202,7 @@ class _Source:
 def _read_run(args: Any) -> int:
     from poolhouse import ingest
     from poolhouse.client.spent import Spent
-    from poolhouse.http import Refused
+    from poolhouse.httpguard import Refused
     from poolhouse.ingest.vocabulary import Vocabulary
     from poolhouse.media.download import DownloadError
 

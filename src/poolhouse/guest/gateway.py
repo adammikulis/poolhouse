@@ -27,6 +27,7 @@ from poolhouse.fleet import tls
 from poolhouse.guest import wire
 from poolhouse.guest.requests import ROUTES, clean
 from poolhouse.guest.store import Record, Store
+from poolhouse.http import write
 
 __all__ = ["PORT", "Gateway"]
 
@@ -142,21 +143,21 @@ class Gateway:
     def _who(self, handler: BaseHTTPRequestHandler) -> Record | None:
         found = self.store.by_certificate(handler.connection.getpeercert(binary_form=True) or b"", "guest")
         if found is None:
-            wire.reply(handler, 403, {"error": "this computer has no guest access here"})
+            write(handler, wire.closing(403, {"error": "this computer has no guest access here"}))
         return found
 
     def _get(self, handler: BaseHTTPRequestHandler) -> None:
         if self._who(handler) is None:
             return None
         if handler.path != "/v1/models":
-            return wire.reply(handler, 404, {"error": "a guest can ask the shared model and nothing else"})
+            return write(handler, wire.closing(404, {"error": "a guest can ask the shared model and nothing else"}))
         name = getattr(self.engine, "model", None)
-        wire.reply(handler, 200, {"object": "list", "data": [{"id": name.name if name else "shared", "object": "model",
-                                                              "context_window": getattr(self.engine, "context", 0)}]})
+        write(handler, wire.closing(200, {"object": "list", "data": [
+            {"id": name.name if name else "shared", "object": "model", "context_window": getattr(self.engine, "context", 0)}]}))
 
     def _refuse(self, handler: BaseHTTPRequestHandler, guest: Record, code: int, why: str) -> None:
         self.store.count(guest.id, refused=1)
-        wire.reply(handler, code, {"error": {"message": why, "type": "guest_access"}})
+        write(handler, wire.closing(code, {"error": {"message": why, "type": "guest_access"}}))
 
     def _admit(self, guest: Record) -> str:
         """Take the guest's one place, or say why not."""
@@ -237,7 +238,7 @@ class Gateway:
                 wire.logger.info("a guest request ended early: %s", type(why).__name__)
                 if not answered:
                     with contextlib.suppress(OSError):
-                        wire.reply(handler, 502, {"error": {"message": "the shared model did not answer", "type": "guest_access"}})
+                        write(handler, wire.closing(502, {"error": {"message": "the shared model did not answer", "type": "guest_access"}}))
             finally:
                 upstream.close()
                 if answered:
