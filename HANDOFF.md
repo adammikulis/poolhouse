@@ -31,7 +31,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | Release step, after the flows | Next | Where |
 |---|---|---|
 | Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: land #318, run them on the development branch and fix what is red | `.github/workflows` |
-| Upgrade over v0.2.1 | Write the check and run it on Mac and Windows | `packaging/install.sh`, `packaging/install.ps1` |
+| Windows app window | `release-dry-run.yml` job `upgrade-app` (windows) fails: the window starts `poolhouse-headless.exe --root C:\Users\...\.poolhouse\traind`, WSL's daemon refuses a launch secret on a Windows mount, and the window reads its identity secret from the Windows side. Fresh installs fail too. Then drop `continue-on-error` there | `app/src-tauri/src/main.rs`, `src/poolhouse/fleet/launch_secret.py`, `src/poolhouse/fleet/wsl.py` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | `scripts/github-protection --check` reports 12 findings. `scripts/github-protection-apply --apply` needs the owner's approval: the release environment first, the rest once the agent identity and signing key exist | `docs/github-protection.md` |
 | Promote to `main` | Owner approval | `docs/release.md` |

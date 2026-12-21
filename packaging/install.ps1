@@ -88,6 +88,11 @@ poolhouse runs on Python $python. Install it with:
 # invisible to the rest of the pool: the daemon (TCP 8770) and the Rust node's pool port and
 # its beacons (TCP 7447, UDP 7448). Names and ports match poolhouse.device_host.RULES and
 # poolhouse.fleet.windows_firewall. One approval prompt.
+function Test-Admin {
+    return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
 function Open-Firewall {
     $rules = @(
         @{ Name = "Poolhouse";                Protocol = "TCP"; Port = 8770 },
@@ -97,19 +102,18 @@ function Open-Firewall {
     $missing = @($rules | Where-Object {
         -not (Get-NetFirewallRule -DisplayName $_.Name -ErrorAction SilentlyContinue) })
     if ($missing.Count -eq 0) { return }
-    $lines = ($missing | ForEach-Object {
+    # One command for each rule: cmd reads no `;`, so a joined line reaches netsh as one rule named three times.
+    $lines = @($missing | ForEach-Object {
         "netsh advfirewall firewall add rule name=`"$($_.Name)`" dir=in action=allow profile=private " +
-        "protocol=$($_.Protocol) localport=$($_.Port)" }) -join " ; "
-    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
-        [Security.Principal.WindowsBuiltInRole]::Administrator)
-    if ($admin) {
+        "protocol=$($_.Protocol) localport=$($_.Port)" })
+    if (Test-Admin) {
         Write-Host "Letting the pool reach this machine..."
-        cmd /c $lines
+        foreach ($line in $lines) { cmd /c $line }
     }
     else {
         Write-Host "Other machines will not see this one: only an administrator's PowerShell adds the firewall rules, and nothing here asks for one."
-        Write-Host "Run this once in an administrator prompt:"
-        Write-Host "  $lines"
+        Write-Host "Run these once in an administrator prompt:"
+        $lines | ForEach-Object { Write-Host "  $_" }
     }
 }
 
@@ -156,6 +160,9 @@ function Install-App {
         else { Copy-Item -Path (Join-Path $tmp "out\*") -Destination $dest -Recurse -Force }
         Show-PathHint $dest
         Open-Firewall
+        # The window gives its daemon a minute, and on Windows an earlier ml-stack goes only once WSL is ready: do both here.
+        $own = Join-Path $dest "poolhouse-headless.exe"
+        if (Test-Path $own) { Replace-MlStack $own "--start-at-login", "--next-login" }
         Write-Host ""
         Write-Host "Installed to $dest"
         Write-Host "Open poolhouse to name this device."
@@ -282,11 +289,18 @@ function Install-Dev {
     Open-Firewall
 }
 
+# -- an earlier ml-stack -------------------------------------------------------
+# ml-stack is the earlier name of this program. Its daemon holds the same port and may start at
+# login, so an install of it is removed; models and the files somebody made stay.
+function Replace-MlStack($runs, [string[]]$more) {
+    & $runs -m poolhouse.fleet.autostart replace-ml-stack @more
+    if ($LASTEXITCODE -ne 0) { Write-Host "  ml-stack was not removed; starting poolhouse removes it" }
+}
+
 # -- per machine: at startup, as the user who installed it --------------------
 function Install-System {
     Step "per machine"
-    $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-    if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    if (-not (Test-Admin)) {
         throw @"
 -System installs for the whole machine, so it needs an administrator. Open PowerShell as
 administrator and run:
@@ -296,6 +310,7 @@ administrator and run:
     $who = "$env:USERDOMAIN\$env:USERNAME"
     $home_dir = $env:USERPROFILE
     Write-Host "the task will run at startup as $who ($home_dir)"
+    Replace-MlStack (Join-Path $script:bin "python.exe")
     # The models already on this disk. Running as the installing user means the service
     # opens that cache where it is -- nothing moved, linked or downloaded twice.
     $cacheArgs = if ($AdoptCache -or $env:POOLHOUSE_ADOPT_CACHE -eq "yes") { "--adopt" } else { "--same-user" }
@@ -381,7 +396,10 @@ function Last-Screen {
     $py = Join-Path $script:bin "python.exe"
     if (-not (Test-Path $py)) { Write-Host "skipped"; return }
     $name = $(if ($env:POOLHOUSE_NAME) { $env:POOLHOUSE_NAME } else { $env:COMPUTERNAME })
-    & $py -m poolhouse.fleet.autostart done --name $name --track "$($script:track)"
+    # PowerShell 5 drops an empty argument, which would leave --track without its value.
+    $track = @()
+    if ($script:track) { $track = @("--track", $script:track) }
+    & $py -m poolhouse.fleet.autostart done --name $name @track
 }
 
 function Remove-Poolhouse {
@@ -420,6 +438,7 @@ switch ($mode) {
 }
 
 if ($mode -ne "app") {
+    if ($mode -ne "system") { Replace-MlStack (Join-Path $script:bin "python.exe") "--start-at-login" }
     Build-Llama
     Fetch-Models
     Join-Fleet
