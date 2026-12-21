@@ -2,7 +2,8 @@
 
 Direct a Poolhouse computer from a phone: talk to Claude sessions, their subagents, local delegates and other agents as
 conversations; see every device of the pool; follow and cancel work; start delegates and serve models. The app speaks only the
-phone API to the computer it is linked to; that API's contract, `docs/phone-api.md`, comes with the computer's side of it.
+phone API to the computer it is linked to; that API's contract is `docs/phone-api.md`. The computer's side of it (`src/poolhouse/fleet/phone/`) is not on this branch yet: it is open pull request #111, so
+the app has been run only against its own canned stand-in of a computer (`SampleComputer`), never against a Poolhouse daemon.
 
 ## Without a computer
 
@@ -37,9 +38,11 @@ nothing but the linked computer.
 
 ## Build and install
 
-The app runs on Android 12 or later. Needed on the computer: an Android SDK with `platforms;android-37.0` and `build-tools;36.0.0` and its licence accepted by a person, and a JDK 17
-or newer. Gradle is downloaded and checked by its SHA-256; the other libraries come from Google's and Maven Central's
-repositories.
+The app runs on Android 12 or later. The build needs an Android SDK (`platforms;android-37.0`, `build-tools;36.0.0` and `platform-tools`), a JDK 25
+or newer (the on-device model library's classes are Java 25, and the llm module's unit tests load them on the JVM) and Gradle, and fetches whatever the computer lacks the first time (`android_tools.py`): each a pinned release checked against its SHA-256, kept in the build's own folder,
+never written into an SDK or JDK that is yours. The SDK packages are Google's and are under its terms
+(`https://developer.android.com/studio/terms`); the build says so when it fetches them. The other libraries come from Google's and
+Maven Central's repositories.
 
 ```
 python app/android/build.py          # protocol checks and the debug APK
@@ -47,8 +50,9 @@ python app/android/build.py lint     # the same with Android lint (what the `and
 python app/android/build.py test     # the protocol checks only
 ```
 
-The build keeps Gradle, its cache and the debug key in `~/.cache/poolhouse-android` (on Windows
-`%LOCALAPPDATA%\poolhouse-android`), never in Poolhouse's state folder; `--home DIR` moves them. The APK is
+The build keeps what it fetched (`sdk`, `jdk`, `gradle`), Gradle's cache and the debug key in `~/.cache/poolhouse-android` (on Windows
+`%LOCALAPPDATA%\poolhouse-android`), never in Poolhouse's state folder; `--home DIR` moves them. With downloads off
+(`POOLHOUSE_INSTALL_AT_NEED=off`, or a LAN-only download source) it fetches nothing and names what is missing. The APK is
 `app/android/app/build/outputs/apk/debug/app-debug.apk`, signed with that debug key, so a later build updates the installed app. Install it with a phone that has wireless or USB debugging on:
 `adb install -r <apk>`, or copy it to the phone and open it. A release APK needs `ANDROID_SIGNING_STORE` and
 `ANDROID_SIGNING_PASSWORD` for a keystore whose alias is `poolhouse-preview`.
@@ -58,6 +62,8 @@ The build keeps Gradle, its cache and the debug key in `~/.cache/poolhouse-andro
 ```
 python app/android/phone_check.py --serial <serial> --apk <apk> --out <folder> [step ...]
 ```
+
+`adb` and `aapt2` come from the SDK the build uses (`--sdk DIR` names another); the check fetches `platform-tools` the first time.
 
 Steps: `install`, `home`, `models`, `download`, `chat`, `reinstall`, `crashes`; with none named, install, home, models and
 crashes. It writes `report.txt`, pictures and the app's own log to the folder. It installs, opens, removes and reads only this

@@ -7,11 +7,12 @@
     python app/android/build.py sample     the classpath of the sample computer that answers canned data (core/.../SampleDay.kt)
     python app/android/build.py --home DIR ...   keep Gradle, its cache and the debug key in DIR instead
 
-Needed on the computer, and found automatically: an Android SDK with the packages of `PACKAGES` and its licences accepted by a
-person, and a JDK 17 or newer. This script never installs an SDK package or accepts a licence; it names what is missing. Gradle
-needs no licence: the pinned release is downloaded and checked against its SHA-256 when none is named with GRADLE.
+Needed, and found on the computer or else fetched the first time (`android_tools.py`): an Android SDK with the packages of
+`android_tools.BUILD`, a JDK 25 or newer (`android_tools.JDK_MIN`), and Gradle. Each fetch is a pinned release checked against its SHA-256, kept in the
+build's own folder below; an SDK or JDK of yours is used as it is and never written to. Nothing is fetched when downloads are
+switched off (`POOLHOUSE_INSTALL_AT_NEED=off`, or a LAN-only download source in Settings): the build then names what is missing.
 
-Gradle, its cache and the debug signing key live in the account's cache folder (`~/.cache/poolhouse-android`, on Windows
+Gradle, the SDK and JDK it fetched, their caches and the debug signing key live in the account's cache folder (`~/.cache/poolhouse-android`, on Windows
 `%LOCALAPPDATA%\\poolhouse-android`), so a later build can update the app it installed; --home, GRADLE_USER_HOME or
 ANDROID_USER_HOME move them. Never into Poolhouse's state folder: it holds thousands of files there, which breaks the programs
 that walk the state, so such a place is refused.
@@ -19,26 +20,24 @@ that walk the state, so such a place is refused.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
-import urllib.request
-import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path[:0] = [str(HERE)]
+
+import android_tools as tools  # noqa: E402
+from android_tools import BUILD_TOOLS, COMPILE_SDK, JDK_MIN, Missing, checked  # noqa: E402,F401
 
 GRADLE_VERSION = "9.8.1"
-GRADLE_SHA256 = "dce76f55f8e251a3a1f130eb120f30b3d271de2b76c9b0729d316b5a1b6dc01f"
-GRADLE_URL = f"https://services.gradle.org/distributions/gradle-{GRADLE_VERSION}-bin.zip"
-COMPILE_SDK = 37
-BUILD_TOOLS = "36.0.0"
-PACKAGES = {f"platforms;android-{COMPILE_SDK}.0": (f"platforms/android-{COMPILE_SDK}.0", f"platforms/android-{COMPILE_SDK}"),
-            f"build-tools;{BUILD_TOOLS}": (f"build-tools/{BUILD_TOOLS}",)}
+GRADLE = tools.Archive(f"https://services.gradle.org/distributions/gradle-{GRADLE_VERSION}-bin.zip",
+                       "dce76f55f8e251a3a1f130eb120f30b3d271de2b76c9b0729d316b5a1b6dc01f")
 WORKERS = 3
 CHECKS = [":core:test", ":llm:testDebugUnitTest", ":app:testDebugUnitTest"]
 TASKS = {"debug": [*CHECKS, ":app:assembleDebug"], "test": CHECKS,
@@ -48,30 +47,11 @@ APK = {"debug": "app/build/outputs/apk/debug/app-debug.apk", "lint": "app/build/
        "release": "app/build/outputs/apk/release/app-release.apk"}
 
 
-class Missing(Exception):
-    """Something the build needs is not on this computer; the message says what and how it gets there."""
-
-
 def sdk_candidates(env: dict[str, str], user: Path) -> list[Path]:
     named = [env[name] for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT") if env.get(name)]
     local = env.get("LOCALAPPDATA")
     return [Path(p) for p in named] or [user / "Library" / "Android" / "sdk", *([Path(local) / "Android" / "Sdk"] if local else []),
                                          user / "Android" / "Sdk"]
-
-
-def find_sdk(candidates: list[Path]) -> Path:
-    """The first SDK there is, with every package of `PACKAGES` and an accepted licence."""
-    sdk = next((p for p in candidates if (p / "platforms").is_dir() or (p / "licenses").is_dir()), None)
-    if sdk is None:
-        raise Missing(f"No Android SDK at {', '.join(map(str, candidates))}. Install Android Studio or the command-line tools (a person "
-                      "accepts their licence at https://developer.android.com/studio), or set ANDROID_HOME.")
-    missing = [name for name, places in PACKAGES.items() if not any((sdk / place).is_dir() for place in places)]
-    if missing:
-        quoted = " ".join(f'"{name}"' for name in missing)
-        raise Missing(f"The Android SDK at {sdk} lacks {', '.join(missing)}. A person runs `sdkmanager {quoted}` and accepts its licence.")
-    if not (sdk / "licenses" / "android-sdk-license").is_file():
-        raise Missing(f"The licence of the Android SDK at {sdk} is not accepted. A person runs `sdkmanager --licenses`.")
-    return sdk
 
 
 def java_major(text: str) -> int:
@@ -84,10 +64,10 @@ def java_major(text: str) -> int:
 
 
 def find_java(env: dict[str, str]) -> Path:
-    """A JDK home of version 17 or newer: JAVA_HOME, macOS's registry, Android Studio's, then the java on PATH."""
+    """A JDK home of version `JDK_MIN` or newer: JAVA_HOME, macOS's registry, Android Studio's, then the java on PATH."""
     homes = [env.get("JAVA_HOME")]
     if sys.platform == "darwin":
-        answer = subprocess.run(["/usr/libexec/java_home", "-v", "17+"], capture_output=True, text=True, check=False)
+        answer = subprocess.run(["/usr/libexec/java_home", "-v", f"{JDK_MIN}+"], capture_output=True, text=True, check=False)
         homes.append(answer.stdout.strip() if answer.returncode == 0 else None)
         homes.append("/Applications/Android Studio.app/Contents/jbr/Contents/Home")
     if env.get("ProgramFiles"):
@@ -99,34 +79,18 @@ def find_java(env: dict[str, str]) -> Path:
         if javac.is_file():
             said = subprocess.run([str(javac.with_name(javac.name.replace("javac", "java"))), "-version"], capture_output=True, text=True,
                                   check=False)
-            if java_major(said.stderr + said.stdout) >= 17:
+            if java_major(said.stderr + said.stdout) >= JDK_MIN:
                 return Path(home)
-    raise Missing("No JDK 17 or newer was found. Install one (for example Eclipse Temurin) or set JAVA_HOME.")
+    raise Missing(f"No JDK {JDK_MIN} or newer was found.")
 
 
-def checked(archive: Path, sha256: str) -> Path:
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if digest != sha256:
-        archive.unlink()
-        raise Missing(f"The download {archive.name} has the SHA-256 {digest}, not the pinned {sha256}; it was removed.")
-    return archive
-
-
-def find_gradle(env: dict[str, str], store: Path) -> Path:
-    """GRADLE when set, else the pinned release in `store`, downloaded and checked the first time."""
+def find_gradle(env: dict[str, str], store: Path, refused: tools.Refused) -> Path:
+    """GRADLE when set, else the pinned release in `store`, fetched and checked the first time."""
     if env.get("GRADLE"):
         return Path(env["GRADLE"])
     binary = store / f"gradle-{GRADLE_VERSION}" / "bin" / ("gradle.bat" if os.name == "nt" else "gradle")
-    if binary.is_file():
-        return binary
-    store.mkdir(parents=True, exist_ok=True)
-    archive = store / f"gradle-{GRADLE_VERSION}-bin.zip"
-    print(f"build: downloading {GRADLE_URL}", file=sys.stderr, flush=True)
-    urllib.request.urlretrieve(GRADLE_URL, archive)
-    with zipfile.ZipFile(checked(archive, GRADLE_SHA256)) as packed:
-        packed.extractall(store)
-    archive.unlink()
-    binary.chmod(0o755)
+    if not binary.is_file():
+        tools.install(tools.fetch(GRADLE, store, refused), store / f"gradle-{GRADLE_VERSION}")
     return binary
 
 
@@ -163,18 +127,30 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def provided(find: Callable[[], Path], provide: Callable[[], Path], what: str) -> Path:
+    """What `find` finds on this computer, else what `provide` fetches into the build's own folder, saying so."""
+    try:
+        return find()
+    except Missing as missing:
+        print(f"build: {missing} Fetching {what} for this build.", file=sys.stderr, flush=True)
+        return provide()
+
+
 def main(argv: list[str]) -> int:
     asked = arguments(argv)
     kind = asked.kind
     sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "src")]
     import testslots
-    from poolhouse import home
 
+    from poolhouse import home, provision
+
+    env = dict(os.environ)
     try:
-        folder = build_home(asked.home, dict(os.environ), Path.home(), [home.home(), home.account_roots()[0]])
-        sdk = find_sdk(sdk_candidates(dict(os.environ), Path.home()))
-        java = find_java(dict(os.environ))
-        gradle = find_gradle(dict(os.environ), folder / "gradle")
+        folder = build_home(asked.home, env, Path.home(), [home.home(), home.account_roots()[0]])
+        sdk = provided(lambda: tools.find_sdk(sdk_candidates(env, Path.home())),
+                       lambda: tools.provide_sdk(folder / "sdk", tools.BUILD, provision.download_refusal), "an Android SDK")
+        java = provided(lambda: find_java(env), lambda: tools.provide_java(folder / "jdk", provision.download_refusal), f"a JDK {JDK_MIN}")
+        gradle = find_gradle(env, folder / "gradle", provision.download_refusal)
     except Missing as missing:
         print(f"build: {missing}", file=sys.stderr)
         return 3
@@ -182,7 +158,7 @@ def main(argv: list[str]) -> int:
         workers = min(admitted.workers, WORKERS)
         code = subprocess.run([str(gradle), "--no-daemon", "--console=plain", f"--max-workers={workers}",
                                "-Pkotlin.compiler.execution.strategy=in-process", *TASKS[kind]], cwd=HERE,
-                              env=environment(dict(os.environ), sdk, java, folder), check=False).returncode
+                              env=environment(env, sdk, java, folder), check=False).returncode
     if code == 0 and kind in APK:
         print(f"build: {HERE / APK[kind]}")
     return code

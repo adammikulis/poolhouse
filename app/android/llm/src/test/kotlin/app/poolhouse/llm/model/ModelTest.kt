@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -151,8 +152,13 @@ private class MemoryRecords : Records {
     }
 }
 
-/** What the phone reads of a file to notice a change: its length and the time the system itself sets on every change. */
-private fun changeStamp(file: File) = "${file.length()} ${Files.getAttribute(file.toPath(), "unix:ctime")}"
+/**
+ * What the phone reads of a file to notice a change: its length and the time the system itself sets on every change. Only a
+ * Unix host has that time; elsewhere (these checks on Windows) the modified time stands in, which a test that restores it cannot use.
+ */
+private fun changeStamp(file: File) = "${file.length()} ${changeTime(file) ?: file.lastModified()}"
+
+private fun changeTime(file: File): Any? = runCatching { Files.getAttribute(file.toPath(), "unix:ctime") }.getOrNull()
 
 /** The shared folder, against real files: what may not be opened by path stands in for a file an earlier install made. */
 class ModelStoreTest {
@@ -192,6 +198,7 @@ class ModelStoreTest {
 
     @Test fun aFileAnotherAppSwappedIsRefusedEvenWithTheOldTimeRestored() {
         val file = placed()
+        assumeTrue("only a Unix host sets a change time that restoring the modified time leaves alone", changeTime(file) != null)
         val store = store()
         store.verified(model)
         val before = file.lastModified()

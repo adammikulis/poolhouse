@@ -19,6 +19,7 @@ It never wakes or unlocks the phone and changes no setting: where a person has t
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shlex
 import struct
@@ -413,22 +414,44 @@ def apk_package(apk: Path, sdk: Path, run: Callable[..., subprocess.CompletedPro
     return done.stdout.decode().strip()
 
 
+def find_sdk(asked: Path | None) -> Path:
+    """The SDK `asked` names, else one of this computer's that holds `aapt2` and `adb`, else the build's own: its `platform-tools`
+    and `build-tools` are fetched into the build's folder the first time (`android_tools.py`)."""
+    if asked:
+        return asked
+    here = Path(__file__).resolve().parent
+    sys.path[:0] = [str(here), str(here.parents[1] / "src")]
+    import android_tools as tools
+    import build
+    from poolhouse import provision
+
+    names = ("build-tools", "platform-tools")
+    try:
+        return tools.find_sdk(build.sdk_candidates(dict(os.environ), Path.home()), names)
+    except tools.Missing:
+        try:
+            return tools.provide_sdk(build.default_home(dict(os.environ), Path.home()) / "sdk", names, provision.download_refusal)
+        except tools.Missing as missing:
+            raise Failed(str(missing)) from missing
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("steps", nargs="*", help=f"of {', '.join(STEPS)}")
     parser.add_argument("--serial", required=True, help="the phone, as `adb devices` names it")
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="where the report, pictures and the app's log go")
-    parser.add_argument("--sdk", type=Path, default=Path.home() / "Library/Android/sdk")
+    parser.add_argument("--sdk", type=Path, help="an Android SDK with build-tools and platform-tools (default: this computer's, else the build's own)")
     args = parser.parse_args(argv)
     unknown = [step for step in args.steps if step not in STEPS]
     if unknown:
         parser.error(f"no step {', '.join(unknown)}; the steps are {', '.join(STEPS)}")
     try:
-        found = apk_package(args.apk, args.sdk)
+        sdk = find_sdk(args.sdk)
+        found = apk_package(args.apk, sdk)
         if found != PACKAGE:
             raise Failed(f"{args.apk} is {found or 'not a readable APK'}, not {PACKAGE}: nothing was installed.")
-        adb = args.sdk / "platform-tools" / ("adb.exe" if sys.platform == "win32" else "adb")
+        adb = sdk / "platform-tools" / ("adb.exe" if sys.platform == "win32" else "adb")
         check = Check(Phone(args.serial, adb), args.apk, args.out)
         return 0 if check.run(args.steps or list(DEFAULT_STEPS)) else 1
     except Failed as failure:

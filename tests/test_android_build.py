@@ -1,11 +1,16 @@
-"""app/android/build.py: it names exactly what a computer lacks, never installs an SDK package or accepts a licence, and runs only
-a Gradle download that matches the pinned checksum."""
+"""app/android/build.py: it finds an SDK, a JDK and Gradle on the computer or fetches each the first time, uses only a download that
+matches its pinned SHA-256, writes nothing into an SDK or JDK that is the person's, and fetches nothing when downloads are off."""
 
 from __future__ import annotations
 
 import hashlib
 import importlib.util
+import os
+import stat
 import sys
+import urllib.parse
+import urllib.request
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -21,6 +26,8 @@ def load():
 
 
 build = load()
+tools = build.tools
+NEVER = lambda: ""  # noqa: E731 - downloads are allowed
 
 
 def sdk_at(root: Path, *places: str) -> Path:
@@ -29,19 +36,17 @@ def sdk_at(root: Path, *places: str) -> Path:
     return root
 
 
-def test_a_missing_sdk_package_or_licence_is_named_with_the_command_a_person_runs(tmp_path):
+def test_an_sdk_is_found_only_with_every_package_and_needs_no_licence_file(tmp_path):
     with pytest.raises(build.Missing, match="No Android SDK"):
-        build.find_sdk([tmp_path / "nowhere"])
-    sdk = sdk_at(tmp_path / "sdk", "platforms/android-36", "licenses", "build-tools/36.0.0")
-    with pytest.raises(build.Missing) as missing:
-        build.find_sdk([sdk])
-    assert f'sdkmanager "platforms;android-{build.COMPILE_SDK}.0"`' in str(missing.value)
-    (sdk / "platforms" / f"android-{build.COMPILE_SDK}.0").mkdir()
-    with pytest.raises(build.Missing, match="sdkmanager --licenses"):
-        build.find_sdk([sdk])
-    (sdk / "licenses" / "android-sdk-license").write_text("accepted by a person\n", encoding="utf-8")
-    assert build.find_sdk([tmp_path / "nowhere", sdk]) == sdk
-    assert not any(sdk.rglob("package.xml")), "the build writes nothing into the SDK"
+        tools.find_sdk([tmp_path / "nowhere"])
+    sdk = sdk_at(tmp_path / "sdk", "platforms/android-36", "build-tools/36.0.0")
+    with pytest.raises(build.Missing, match="platform, build-tools"):
+        tools.find_sdk([sdk])
+    for place in (f"platforms/android-{build.COMPILE_SDK}.0", f"build-tools/{build.BUILD_TOOLS}"):
+        (sdk / place).mkdir(parents=True, exist_ok=True)
+        (sdk / place / "package.xml").write_text("<repository/>", encoding="utf-8")
+    assert tools.find_sdk([tmp_path / "nowhere", sdk]) == sdk
+    assert not (sdk / "licenses").exists(), "the build writes nothing into an SDK it finds"
 
 
 def test_the_sdk_named_by_the_environment_is_the_one_used(tmp_path):
@@ -59,7 +64,7 @@ def test_a_download_that_does_not_match_the_pinned_checksum_is_removed(tmp_path)
     archive = tmp_path / "gradle.zip"
     archive.write_bytes(b"not gradle")
     with pytest.raises(build.Missing, match="not the pinned"):
-        build.checked(archive, build.GRADLE_SHA256)
+        build.checked(archive, build.GRADLE.sha256)
     assert not archive.exists()
     archive.write_bytes(b"gradle")
     assert build.checked(archive, hashlib.sha256(b"gradle").hexdigest()) == archive
@@ -84,11 +89,11 @@ def test_a_build_with_nothing_said_keeps_its_files_in_the_cache_folder_and_never
         monkeypatch.delenv(name, raising=False)
     stores: list[Path] = []
 
-    def stop_here(env, store):
+    def stop_here(env, store, refused):
         stores.append(store)
         raise build.Missing("stop here")
 
-    monkeypatch.setattr(build, "find_sdk", lambda candidates: tmp_path / "sdk")
+    monkeypatch.setattr(tools, "find_sdk", lambda candidates, names=tools.BUILD: tmp_path / "sdk")
     monkeypatch.setattr(build, "find_java", lambda env: tmp_path / "jdk")
     monkeypatch.setattr(build, "find_gradle", stop_here)
     monkeypatch.setattr(sys, "path", list(sys.path))
@@ -105,3 +110,85 @@ def test_a_folder_inside_the_state_folder_is_refused_however_it_is_named(tmp_pat
                        (None, {"GRADLE_USER_HOME": str(state / "gradle")}), (tmp_path / "ok", {"ANDROID_USER_HOME": str(state)})):
         with pytest.raises(build.Missing, match="state folder"):
             build.build_home(asked, env, tmp_path, [state])
+
+
+def package(tmp_path: Path, name: str, top: str, files: dict[str, bytes], modes: dict[str, int] | None = None) -> "tools.Archive":
+    """A zip with `files` under `top`, reachable by a file address, with the SHA-256 a pin would hold."""
+    archive = tmp_path / "served" / name
+    archive.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(archive, "w") as packed:
+        for path, data in files.items():
+            entry = zipfile.ZipInfo(f"{top}/{path}")
+            entry.external_attr = ((modes or {}).get(path, 0o644) | stat.S_IFREG) << 16
+            packed.writestr(entry, data)
+    return tools.Archive(archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest())
+
+
+def pin_packages(monkeypatch, tmp_path: Path) -> dict[str, "tools.Archive"]:
+    served = {"platform": package(tmp_path, "platform.zip", "android-x", {"source.properties": b"Pkg.Revision=2\n", "android.jar": b"jar"}),
+              "build-tools": package(tmp_path, "build-tools.zip", "android-16", {"source.properties": b"Pkg.Revision=36\n", "aapt2": b"aapt"},
+                                     {"aapt2": 0o755})}
+    monkeypatch.setattr(tools, "PACKAGES", {name: tools.PACKAGES[name]._replace(archives={"any": served[name]}) for name in served})
+    return served
+
+
+def test_an_sdk_is_laid_out_as_the_sdk_keeps_it_from_pinned_archives_and_then_fetches_nothing(tmp_path, monkeypatch):
+    served = pin_packages(monkeypatch, tmp_path)
+    sdk = tools.provide_sdk(tmp_path / "own" / "sdk", tools.BUILD, NEVER)
+    assert (sdk / "platforms" / f"android-{build.COMPILE_SDK}.0" / "android.jar").read_bytes() == b"jar"
+    record = (sdk / "build-tools" / build.BUILD_TOOLS / "package.xml").read_text(encoding="utf-8")
+    assert f'path="build-tools;{build.BUILD_TOOLS}"' in record and "<major>36</major>" in record and "licen" not in record.lower()
+    assert f'path="platforms;android-{build.COMPILE_SDK}.0"' in (sdk / "platforms" / f"android-{build.COMPILE_SDK}.0" / "package.xml").read_text(encoding="utf-8")
+    assert not any(path.name.endswith(".zip") for path in sdk.rglob("*")), "an unpacked archive is not kept"
+    assert tools.find_sdk([sdk]) == sdk
+    if os.name != "nt":
+        assert (sdk / "build-tools" / build.BUILD_TOOLS / "aapt2").stat().st_mode & 0o111
+    for archive in served.values():
+        Path(urllib.request.url2pathname(urllib.parse.urlparse(archive.url).path)).unlink()
+    assert tools.provide_sdk(sdk, tools.BUILD, lambda: "nothing may be fetched") == sdk
+
+
+def test_an_sdk_package_that_does_not_match_its_pin_is_removed_and_not_unpacked(tmp_path, monkeypatch):
+    served = pin_packages(monkeypatch, tmp_path)
+    forged = tools.Archive(served["platform"].url, "0" * 64)
+    monkeypatch.setitem(tools.PACKAGES, "platform", tools.PACKAGES["platform"]._replace(archives={"any": forged}))
+    with pytest.raises(build.Missing, match="not the pinned"):
+        tools.provide_sdk(tmp_path / "sdk", tools.BUILD, NEVER)
+    assert not (tmp_path / "sdk" / "platforms").exists()
+    assert not list((tmp_path / "sdk").rglob("platform.zip"))
+
+
+def test_nothing_is_fetched_when_downloads_are_off_and_the_message_says_why(tmp_path, monkeypatch):
+    pin_packages(monkeypatch, tmp_path)
+    with pytest.raises(build.Missing, match="installing at first use is switched off"):
+        tools.provide_sdk(tmp_path / "sdk", tools.BUILD, lambda: "installing at first use is switched off (POOLHOUSE_INSTALL_AT_NEED=off)")
+    assert not (tmp_path / "sdk").exists()
+
+
+def test_a_jdk_is_fetched_once_and_its_home_is_where_java_looks(tmp_path, monkeypatch):
+    javac = "javac.exe" if os.name == "nt" else "javac"
+    jdk = package(tmp_path, "jdk.zip", "jdk-17", {f"bin/{javac}": b"javac"})
+    monkeypatch.setattr(tools, "JDKS", {(tools.system(), tools.machine()): jdk})
+    monkeypatch.setattr(tools, "java_home_in", lambda folder: folder)
+    home = tools.provide_java(tmp_path / "jdk", NEVER)
+    assert (home / "bin" / javac).read_bytes() == b"javac"
+    assert tools.provide_java(tmp_path / "jdk", lambda: "nothing may be fetched") == home
+
+
+def test_a_computer_with_an_sdk_of_its_own_gets_the_build_s_sdk_beside_it_never_inside_it(tmp_path, monkeypatch):
+    """The path `main` takes: the SDK found is used, the missing one is made in the build's folder, the person's is not written."""
+    pin_packages(monkeypatch, tmp_path)
+    mine = sdk_at(tmp_path / "mine", "platforms/android-30")
+    before = sorted(mine.rglob("*"))
+    made = build.provided(lambda: tools.find_sdk([mine]), lambda: tools.provide_sdk(tmp_path / "own", tools.BUILD, NEVER), "an Android SDK")
+    assert made == tmp_path / "own" and sorted(mine.rglob("*")) == before
+    assert build.provided(lambda: made, lambda: pytest.fail("fetched what was there"), "an Android SDK") == made
+
+
+def test_the_pins_cover_every_system_the_build_runs_on_and_name_one_sha_256_each():
+    for name, package in tools.PACKAGES.items():
+        assert set(package.archives) == ({"any"} if name == "platform" else {"windows", "linux", "macos"}), name
+    assert set(tools.JDKS) == {("windows", "x64"), ("linux", "x64"), ("linux", "aarch64"), ("macos", "x64"), ("macos", "aarch64")}
+    every = [*build.tools.JDKS.values(), build.GRADLE, *(a for package in tools.PACKAGES.values() for a in package.archives.values())]
+    assert all(len(a.sha256) == 64 and a.url.startswith("https://") for a in every)
+    assert len({a.sha256 for a in every}) == len(every)

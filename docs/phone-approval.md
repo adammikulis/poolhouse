@@ -11,8 +11,9 @@
 > the pending request handle (`wait`, `cancel`, `approval status`) and the approval blocks a phone could put on a session are removed, and
 > nothing writes `phone.json`, which is what turns the node's phone listener on. A device in a pool refuses at once, with the reason, a
 > grant that reaches beyond the device, since a pool counts it only from an admin key and this device's own key is not one. What follows is
-> the protocol of the node's `phone/` and `approvals/` code and of `app/android`, which have no caller left; read every Python or command
-> line step below as removed.
+> the protocol of the node's `phone/` and `approvals/` code and of the Java approval app that `app/android` held, which have no caller left; read every
+> Python or command line step below as removed. The Android app that replaced that app has no approval screens yet (HANDOFF.md); where this page says
+> the app, it means those screens when they are built, against this protocol.
 
 A person's phone is the second way a person signs. Today a person's signature on a node is a typed `yes` at `/dev/tty`
 (docs/node.md, "Key custody"). With the phone, an agent asks, the phone shows what is asked in plain words, the person
@@ -21,7 +22,7 @@ person types, nothing an agent can click or call completes it. The typed `yes` s
 person keys enrolled on the node, and the node cannot tell which one made a signature except by the key.
 
 This page is the protocol (what is signed, what is refused, what is stored), the delivery of the notification, the
-friction budget, and the checks only a real phone can make. The app is `app/android` (docs: `app/android/README.md`);
+friction budget, and the checks only a real phone can make. The app is `app/android` (docs: `app/android/README.md`; it has no approval screens yet);
 the node side is `app/poolhouse-node/src/approvals/` and `phone/`; the agent side is `poolhouse.board`
 (`Board.request_approval`) and `poolhouse-workspace approval`.
 
@@ -570,9 +571,9 @@ that the pool's other devices read), naming the id, the session and the key, nev
 
 ## Checks on a real phone
 
-The tests prove the protocol and the app's logic without a device (`PhoneApprovalTest` on a JVM, `tests/test_board_approval.py`, `app/poolhouse-node/tests/approvals.rs`), and the pool check (`scripts/pool-check --only phone-approval`) runs the node's side on a Mac and on Linux containers with a phone made of keys. These need the phone and are the owner's, in this order:
+The tests prove the protocol and the app's logic without a device (`tests/test_board_approval.py`, `app/poolhouse-node/tests/approvals.rs`), and the pool check (`scripts/pool-check --only phone-approval`) runs the node's side on a Mac and on Linux containers with a phone made of keys. These need the phone and are the owner's, in this order:
 
-1. Install the APK (`python app/android/build.py GRADLE PLUGIN API debug` builds it); open it; the notification permission prompt (Android 13 and later) and the camera permission prompt each appear once, and the scan opens.
+1. Install the APK (`python app/android/build.py` builds it); open it; the notification permission prompt (Android 13 and later) and the camera permission prompt each appear once, and the scan opens.
 2. Run `poolhouse-workspace phone add`; scan the code; the fingerprint prompt appears once; the app says the phone is added;
    the terminal names it with its key.
 3. Have an agent run `poolhouse-workspace approval request add_device --for 10m --uses 1`: the notification arrives with the app

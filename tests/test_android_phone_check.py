@@ -184,7 +184,31 @@ def test_a_person_is_asked_to_unlock_once_and_nothing_is_done_for_them(tmp_path)
 
 
 def test_another_apps_package_is_never_installed(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(check, "find_sdk", lambda asked: tmp_path / "sdk")
     monkeypatch.setattr(check, "apk_package", lambda apk, sdk: "com.example.other")
     monkeypatch.setattr(check, "Check", lambda *_: pytest.fail("a check of the phone was started"))
     assert check.main(["--serial", "canned-serial", "--apk", str(tmp_path / "other.apk"), "--out", str(tmp_path / "out")]) == 1
     assert "nothing was installed" in capsys.readouterr().err
+
+
+def test_the_check_uses_the_sdk_named_else_this_computers_else_fetches_adb_and_aapt_into_the_builds_own(tmp_path, monkeypatch):
+    sdk = tmp_path / "mine"
+    for package in ("build-tools/36.0.0", "platform-tools"):
+        (sdk / package).mkdir(parents=True)
+        (sdk / package / "package.xml").write_text("<repository/>", encoding="utf-8")
+    monkeypatch.setenv("ANDROID_HOME", str(sdk))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    assert check.find_sdk(tmp_path / "named") == tmp_path / "named"
+    assert check.find_sdk(None) == sdk
+    monkeypatch.setenv("ANDROID_HOME", str(tmp_path / "empty"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    import android_tools
+
+    asked: list = []
+    monkeypatch.setattr(android_tools, "provide_sdk", lambda root, names, refused: asked.append((root, names)) or root)
+    assert check.find_sdk(None) == tmp_path / "local" / "poolhouse-android" / "sdk"
+    assert asked[0][1] == ("build-tools", "platform-tools")
+    monkeypatch.setattr(android_tools, "provide_sdk", lambda root, names, refused: (_ for _ in ()).throw(android_tools.Missing("downloads are off")))
+    with pytest.raises(check.Failed, match="downloads are off"):
+        check.find_sdk(None)

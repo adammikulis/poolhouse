@@ -1,6 +1,6 @@
 name: android
-# The Android app: its protocol checks (app/android/core, on a real TLS socket), Android lint and the debug APK. The runner image
-# carries the SDK packages and accepted licences app/android/build.py needs; the build installs no SDK package.
+# The Android app: its protocol checks (app/android/core, on a real TLS socket), Android lint and the debug APK. The build fetches the
+# SDK packages, the JDK and Gradle the runner image lacks, each pinned by SHA-256 (app/android/android_tools.py).
 on:
   push:
     branches: [main, "*dev"]
