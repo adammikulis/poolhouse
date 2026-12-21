@@ -90,10 +90,9 @@ import testslots_policy
 import testslots_runner
 import testtime
 
-from poolhouse import sandbox
+from poolhouse import procscan, sandbox
 from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
-from poolhouse.lock import pid_alive
 from poolhouse.platform import process_group_kwargs, quit_signals
 from poolhouse.activity.gate import Run, read_counts, record_run
 from poolhouse.board.jobs import Jobs
@@ -436,7 +435,7 @@ def start_recording() -> None:
     lock = ROOT / f"{DATAFILE}.building"
     try:
         pid = int(lock.read_text(encoding="utf-8").split()[0])
-        if pid_alive(pid):
+        if procscan.alive(pid):
             print(f"quick: the map is already being built (pid {pid})")
             return
     except (OSError, ValueError, IndexError):

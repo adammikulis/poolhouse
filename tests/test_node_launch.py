@@ -26,11 +26,13 @@ from poolhouse import (
     node_binary,
     node_launch,
     node_supervise,
+    procscan,
     runtime,
+    runtime_age,
     runtime_store,
     worktreerules,
 )
-from poolhouse.lock import held_by, only_one, pid_alive
+from poolhouse.lock import held_by, only_one
 from poolhouse.node_health import call, node_health
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -135,7 +137,7 @@ def processes(state: Path) -> list[str]:
 
 
 def _alive(pid: int) -> bool:
-    if not pid_alive(pid):
+    if not procscan.alive(pid):
         return False
     try:
         return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
@@ -269,7 +271,7 @@ def test_a_bundle_upgrade_replaces_the_running_node_with_the_one_it_carries(home
     assert node_launch.start_carried() == ""
     after = node_health(state)["pid"]
     assert node_supervise.running(state)["sha256"] == node_binary.sha256(new)
-    assert after != before and not pid_alive(before)
+    assert after != before and not procscan.alive(before)
     assert node_launch.start_carried() == "" and node_health(state)["pid"] == after, "the same bundle again leaves its node running"
     node_supervise.point(state, built, node_binary.sha256(built))
     assert node_launch.start_carried() == "" and node_health(state)["pid"] == after, "a node somebody chose is not the bundle's to replace"
@@ -483,12 +485,12 @@ def test_swap_replaces_a_node_whose_run_record_and_supervisor_are_gone(home, bui
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait()
     node_supervise.write_json(state / node_supervise.RUN, {**run, "pid": gone.pid, "supervisor": gone.pid})
-    assert node_health(state)["pid"] == old_pid and pid_alive(old_pid)
+    assert node_health(state)["pid"] == old_pid and procscan.alive(old_pid)
     second = install_runtime(variant(home, built, "node-v5", b"\3"), "g")
     done = node_launch.swap(state, wait_s=30)
     assert done["action"] == "swapped", (done, first)
     now = selected_node(state, second)
-    assert now is not None and now["pid"] != old_pid and not pid_alive(old_pid)
+    assert now is not None and now["pid"] != old_pid and not procscan.alive(old_pid)
 
 
 def test_stop_ends_node_and_supervisor(home, built):
@@ -506,7 +508,7 @@ def test_a_supervisor_and_its_node_end_when_their_state_folder_is_removed(home, 
     node_launch.ensure_node(state)
     run = node_supervise.running(state)
     state.rename(home / "node-removed")   # gone from where the supervisor looks, while the node and the supervisor still hold their files
-    waited("the supervisor and its node to go", lambda: not pid_alive(run["supervisor"]) and not pid_alive(run["pid"]), seconds=30)
+    waited("the supervisor and its node to go", lambda: not procscan.alive(run["supervisor"]) and not procscan.alive(run["pid"]), seconds=30)
 
 
 def test_swap_replaces_a_supervisor_that_runs_an_older_runtime_even_when_its_node_is_current(home, built, monkeypatch):
@@ -518,7 +520,7 @@ def test_swap_replaces_a_supervisor_that_runs_an_older_runtime_even_when_its_nod
     done = node_launch.swap(state)
     assert done["action"] == "swapped", done
     after = node_supervise.running(state)
-    assert after["supervisor"] != before["supervisor"] and not pid_alive(before["supervisor"])
+    assert after["supervisor"] != before["supervisor"] and not procscan.alive(before["supervisor"])
     assert node_health(state)["pid"] == after["pid"]
 
 
@@ -535,7 +537,7 @@ def test_ensure_replaces_an_older_runtimes_supervisor_when_no_build_is_needed(ho
     monkeypatch.setattr(node_launch, "_older_supervisor", lambda *_args: True)
     monkeypatch.setattr(runtime_cli, "_planned", lambda _: None)
     assert runtime_cli.main(["ensure", "--no-update"]) == 0
-    assert node_supervise.running(state)["supervisor"] != before["supervisor"] and not pid_alive(before["supervisor"])
+    assert node_supervise.running(state)["supervisor"] != before["supervisor"] and not procscan.alive(before["supervisor"])
 
 
 def test_a_supervisor_is_older_when_it_runs_from_a_runtime_tree_that_is_not_the_selected_one(home, tmp_path):
@@ -544,6 +546,8 @@ def test_a_supervisor_is_older_when_it_runs_from_a_runtime_tree_that_is_not_the_
     (old / "bin").mkdir(parents=True)
     new.mkdir(parents=True)
     (old / "bin" / "python").symlink_to(sys.executable)
+    for tree in (old, new):   # verified after the decoy begins, which is what makes the decoy older
+        (tree / runtime_age.MARK).write_text(json.dumps({"verified_at": time.time() + 60}), encoding="utf-8")
     state = tmp_path / "node"
     state.mkdir()
     decoy = subprocess.Popen([str(old / "bin" / "python"), "-c", "import time; time.sleep(120)", "-m", "poolhouse.node_launch", "supervise",
@@ -553,6 +557,8 @@ def test_a_supervisor_is_older_when_it_runs_from_a_runtime_tree_that_is_not_the_
         assert waited("the decoy to look like the supervisor", lambda: node_supervise.owned(state, run, "supervisor") is not None)
         assert node_launch._older_supervisor(state, run, new) is True
         assert node_launch._older_supervisor(state, run, old) is False
+        (new / runtime_age.MARK).write_text(json.dumps({"verified_at": time.time() - 60}), encoding="utf-8")
+        assert node_launch._older_supervisor(state, run, new) is False, "it began after the selected runtime was verified, so it is not older"
     finally:
         decoy.kill()
         decoy.wait()

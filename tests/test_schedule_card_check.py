@@ -18,12 +18,11 @@ from test_serve_down import (  # noqa: F401  (fixtures)
 )
 from test_serve_free_the_card import a_hold, lease_for
 
-from poolhouse import caller
+from poolhouse import caller, procscan
 from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.schedule import checks
 from poolhouse.serve import cli
 from poolhouse.serve.broker import BrokerError
-from poolhouse.serve.process import pid_exists
 
 pytest_plugins = ["serve_node", "reservation_kit"]
 pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
@@ -46,7 +45,7 @@ def test_the_check_runs_down_as_an_agent_so_a_live_hold_of_another_is_left_alone
     assert state == "failed" and "poolhouse-serve down exit 1" in why, why
     assert f"port {grant.port}" in why and f"held by pid {sleeper.pid}" in why, why
     assert sleeper.poll() is None, "the holder of somebody else's lease was signalled"
-    assert pid_exists(pid), "the server of somebody else's lease was stopped"
+    assert procscan.alive(pid), "the server of somebody else's lease was stopped"
 
 
 def test_the_check_starts_down_with_the_environment_of_an_agent_and_not_a_persons():

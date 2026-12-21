@@ -19,13 +19,13 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from poolhouse import home, maintenance
+from poolhouse import home, maintenance, procscan
 from poolhouse.fleet.environment import Environment
 from poolhouse.fleet.managed_compute import process_environment
 from poolhouse.log import warn
 from poolhouse.platform import start_process
 from poolhouse.serve import broker_wire
-from poolhouse.serve.process import owns_connection, pid_exists, started_at
+from poolhouse.serve.process import owns_connection
 
 LIMIT = 32_768
 DOMAIN = b"poolhouse/decision-issuer/v1\n"
@@ -120,12 +120,12 @@ class Bootstrap:
 
     def sign(self, body: dict) -> dict:
         body = checked_body(body)
-        if (body["broker"] != {"pid": os.getpid(), "started": started_at(os.getpid()),
+        if (body["broker"] != {"pid": os.getpid(), "started": procscan.started_at(os.getpid()),
                                "instance": self.instance}
                 or body["runtime_digest"] != self.issuer["runtime"]
                 or body["issuer_instance"] != self.issuer["issuer_instance"]
                 or os.getppid() != self.parent["pid"]
-                or started_at(self.parent["pid"]) != self.parent["started"]):
+                or procscan.started_at(self.parent["pid"]) != self.parent["started"]):
             raise PermissionError("The owning decision issuer is no longer current.")
         return {**body, "proof": hmac.new(self.secret, DOMAIN + _json(body), hashlib.sha256).hexdigest()}
 
@@ -137,7 +137,7 @@ def bootstrap(raw: bytes) -> Bootstrap:
     if not isinstance(value, dict) or set(value) != {"parent", "instance", "secret", "issuer"}:
         raise ValueError("The broker launch proof is invalid.")
     if (not _generation(value["parent"]) or value["parent"]["pid"] != os.getppid()
-            or started_at(os.getppid()) != value["parent"]["started"]):
+            or procscan.started_at(os.getppid()) != value["parent"]["started"]):
         raise PermissionError("The broker launch is not owned by its actual parent.")
     for key in ("instance", "secret"):
         if not isinstance(value[key], str) or not re.fullmatch(r"[a-f0-9]{64}", value[key]):
@@ -158,7 +158,7 @@ def _idle_boundary() -> None:
     if not _generation(generation):
         raise InterruptedError("The current broker generation cannot be verified; it was not replaced.")
     pid, started = generation["pid"], generation["started"]
-    if not pid_exists(pid) or started_at(pid) != started:
+    if not procscan.alive(pid) or procscan.started_at(pid) != started:
         return  # A stale locator grants nothing; the new child must still obtain broker.lock.
     answering = broker_wire._answering()
     if (not answering or answering.get("pid") != pid or answering.get("pid_started") != started
@@ -170,7 +170,7 @@ def _idle_boundary() -> None:
     if reply != {"ok": True, "retiring": True}:
         raise InterruptedError("The current broker did not confirm idle retirement; it was not replaced.")
     until = time.monotonic() + broker_wire.START_WAIT_S
-    while pid_exists(pid) and started_at(pid) == started:
+    while procscan.alive(pid) and procscan.started_at(pid) == started:
         if time.monotonic() >= until:
             raise InterruptedError("The retiring broker has not ended; no replacement was started.")
         time.sleep(0.01)
@@ -203,10 +203,10 @@ class OwnedBroker:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             env=process_environment())
         try:
-            self.started = started_at(self.process.pid)
+            self.started = procscan.started_at(self.process.pid)
             if self.started is None:
                 raise InterruptedError("The owned broker process ended during launch.")
-            raw = _json({"parent": {"pid": os.getpid(), "started": started_at(os.getpid())},
+            raw = _json({"parent": {"pid": os.getpid(), "started": procscan.started_at(os.getpid())},
                          "instance": self.instance, "secret": self.secret.hex(), "issuer": self.issuer}) + b"\n"
             until = time.monotonic() + broker_wire.START_WAIT_S
             self._write(raw, until)
@@ -253,7 +253,7 @@ class OwnedBroker:
 
     def alive(self) -> bool:
         return (self.process is not None and self.process.poll() is None and self.started is not None
-                and pid_exists(self.process.pid) and started_at(self.process.pid) == self.started)
+                and procscan.alive(self.process.pid) and procscan.started_at(self.process.pid) == self.started)
 
     def verify(self, value: dict, remote: tuple, local: tuple) -> dict:
         """Verify this exact child's authenticated daemon connection, then return its body."""
@@ -290,16 +290,16 @@ class OwnedBroker:
 
 def serve_owned(_args=None) -> int:
     parent = os.getppid()
-    parent_started = started_at(parent)
+    parent_started = procscan.started_at(parent)
 
     def alive():
-        return (parent_started is not None and os.getppid() == parent and pid_exists(parent)
-                and started_at(parent) == parent_started)
+        return (parent_started is not None and os.getppid() == parent and procscan.alive(parent)
+                and procscan.started_at(parent) == parent_started)
 
     owned = bootstrap(_frame(sys.stdin.buffer, alive))
 
     def ready(server):
-        sys.stdout.buffer.write(_json({"pid": os.getpid(), "started": started_at(os.getpid()),
+        sys.stdout.buffer.write(_json({"pid": os.getpid(), "started": procscan.started_at(os.getpid()),
                                       "instance": owned.instance, "port": server.server_address[1]}) + b"\n")
         sys.stdout.buffer.flush()
         if json.loads(_frame(sys.stdin.buffer, alive)) != {"accept": owned.instance}:

@@ -14,11 +14,11 @@ import time
 
 import pytest
 
-from poolhouse import gate, home, leasetable, limits, state_reset
+from poolhouse import gate, home, leasetable, limits, procscan, state_reset
 from poolhouse.http import Server
 from poolhouse.serve import LlamaServerBackend, ServerManager, admission
 from poolhouse.serve.broker import Ask, Broker, BrokerError
-from poolhouse.serve.process import kill_process_tree, pid_exists
+from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
 
 pytest_plugins = ["serve_node"]
@@ -145,7 +145,7 @@ def test_a_start_that_is_waiting_for_memory_goes_ahead_when_a_server_dies(broker
     began = time.monotonic()
     third = broker.lease(ask(models[2], holders().pid, "three"), timeout=60)
     assert time.monotonic() - began >= 0.9
-    assert pid_exists(broker.servers[third.port].pid)
+    assert procscan.alive(broker.servers[third.port].pid)
 
 
 def test_a_lease_held_by_a_process_that_has_ended_takes_no_memory(broker, models, holders, monkeypatch, serve_leases):
@@ -159,7 +159,7 @@ def test_a_lease_held_by_a_process_that_has_ended_takes_no_memory(broker, models
     gone_soon.kill()
     gone_soon.wait(timeout=10)
     grant = broker.lease(ask(models[0], holders().pid, "again"), timeout=30)
-    assert pid_exists(broker.servers[grant.port].pid)
+    assert procscan.alive(broker.servers[grant.port].pid)
 
 
 def test_a_broker_that_starts_again_keeps_the_lease_of_a_server_it_finds_and_takes_one_that_is_gone(

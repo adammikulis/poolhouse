@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from test_serve_admission import GIB, ServedBackend, weights
 
-from poolhouse import chat, do, harnessing, home, limits, serverkeys
+from poolhouse import chat, do, harnessing, home, limits, procscan, serverkeys
 from poolhouse.client import serving_params
 from poolhouse.files import write_json
 from poolhouse.ownership import cmdline_digest, lease_file, recorded_servers
@@ -28,7 +28,6 @@ from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import started_at
 from poolhouse.testing.registry import record_server
 
 pytest_plugins = ["serve_node"]
@@ -91,7 +90,7 @@ def recorded(state: Path, up: Up, model: Path, **fields) -> None:
     """The record of a server left up in the background: it holds itself, as `serve(keep=True)` leaves it."""
     pid = up.process.pid
     record_server(state, up.port, model=str(model), pid=pid, **{
-        "owner_pid": pid, "context": 4096, "parallel": 1, "started": started_at(pid), "cmdline": cmdline_digest(pid), **fields})
+        "owner_pid": pid, "context": 4096, "parallel": 1, "started": procscan.started_at(pid), "cmdline": cmdline_digest(pid), **fields})
 
 
 def held(state: Path, up: Up, holders: dict) -> None:

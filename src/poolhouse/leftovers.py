@@ -9,6 +9,7 @@ are never counted.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from collections.abc import Collection, Mapping, Sequence
@@ -18,14 +19,13 @@ import psutil
 
 from poolhouse import procscan
 
-__all__ = ["found", "from_a_test", "own", "running_from", "stop"]
+__all__ = ["found", "from_a_test", "own", "stop"]
 
 RUNNERS = ("pytest", "py.test")
 VARIABLES = ("PYTEST_CURRENT_TEST", "PYTEST_XDIST_WORKER", "PYTEST_VERSION")
 NODE_STATE = re.compile(r"(?:/private)?/tmp/ml[a-z0-9_-]{8,}/node(?:/|$)")
 """A test node's state folder as the node fixtures make it: `ml`, `mkdtemp`'s eight characters or more, then `node`."""
 PYTEST_FOLDER = "pytest-of-"
-GRACE_S = 5.0
 
 
 def own() -> frozenset[int]:
@@ -34,10 +34,6 @@ def own() -> frozenset[int]:
         return frozenset({os.getpid(), *(each.pid for each in psutil.Process().parents())})
     except procscan.UNREADABLE:
         return frozenset({os.getpid()})
-
-
-def _inside(value: str | None, base: str) -> bool:
-    return bool(value) and (value == base or str(value).startswith(base + os.sep))
 
 
 def _runs_tests(command: list[str]) -> bool:
@@ -62,7 +58,7 @@ def _from_a_test(process: psutil.Process, command: list[str]) -> bool:
 def _runs_from(info: dict, base: str) -> bool:
     """Whether the program of a process lies inside ``base``."""
     command = info.get("cmdline") or []
-    return _inside(info.get("exe"), base) or _inside(command[0] if command else None, base)
+    return procscan.under(info.get("exe"), base) or procscan.under(command[0] if command else None, base)
 
 
 def _under_a_run(pid: int, table: dict[int, tuple[psutil.Process, dict]]) -> bool:
@@ -92,41 +88,24 @@ def _orphaned(pid: int, table: dict[int, tuple[psutil.Process, dict]], leftover:
     return False
 
 
-def running_from(path: Path | str, apart: Collection[int] = ()) -> list[int]:
-    """The processes that run a program from inside the checkout ``path``, but for this one, those above it and ``apart``."""
-    base, mine = str(Path(path).resolve()), own() | set(apart)
-    return [process.pid for process, info in procscan.readable(["cmdline", "exe"]) if process.pid not in mine and _runs_from(info, base)]
-
-
 def found(path: Path | str) -> list[psutil.Process]:
     """The processes test runs left working in the checkout ``path``; none while a test run works in it."""
     base, mine = str(Path(path).resolve()), own()
     table = {process.pid: (process, info) for process, info in procscan.readable(["pid", "ppid", "cwd", "cmdline", "exe"])}
     others = [(process, info) for pid, (process, info) in table.items() if pid not in mine]
-    if any(_runs_tests(command := info.get("cmdline") or []) and (_inside(info.get("cwd"), base) or any(base + os.sep in w for w in command))
+    if any(_runs_tests(command := info.get("cmdline") or []) and (procscan.under(info.get("cwd"), base) or any(base + os.sep in w for w in command))
            for _process, info in others):
         return []
     left = {process.pid: process for process, info in others
-            if (_inside(info.get("cwd"), base) or _runs_from(info, base)) and _from_a_test(process, info.get("cmdline") or [])
+            if (procscan.under(info.get("cwd"), base) or _runs_from(info, base)) and _from_a_test(process, info.get("cmdline") or [])
             and not _under_a_run(process.pid, table)}
     return [process for pid, process in left.items() if _orphaned(pid, table, left)]
 
 
-def stop(path: Path | str, grace_s: float = GRACE_S) -> list[str]:
-    """Stop the leftover test processes of ``path``, by asking and then by force; ``pid command`` of each that was signalled."""
-    signalled: list[tuple[psutil.Process, str]] = []
-    for process in found(path):
-        try:
-            said = f"{process.pid} {' '.join(process.cmdline())[:120]}"
-            process.terminate()    # psutil refuses a pid that another process has taken since the listing
-        except procscan.UNREADABLE:
-            continue
-        signalled.append((process, said))
-    _, alive = psutil.wait_procs([process for process, _ in signalled], timeout=grace_s)
-    for process in alive:
-        try:
-            process.kill()
-        except procscan.UNREADABLE:
-            continue
-    psutil.wait_procs(alive, timeout=grace_s)
-    return [said for _, said in signalled]
+def stop(path: Path | str, grace_s: float = procscan.GRACE_S) -> list[str]:
+    """Stop the leftover test processes of ``path``, by asking and then by force; `procscan.process_line` of each that was signalled."""
+    said: dict[int, str] = {}
+    for process in (left := found(path)):
+        with contextlib.suppress(*procscan.UNREADABLE):
+            said[process.pid] = procscan.process_line(process)
+    return [said[process.pid] for process in procscan.end([process for process in left if process.pid in said], grace_s)]

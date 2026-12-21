@@ -18,13 +18,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from poolhouse import procscan
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import only_one
 from poolhouse.ownership import cmdline_digest, recorded_servers
 from poolhouse.serve import admission
 from poolhouse.serve.backend import ServerInfo, ServerSpec
 from poolhouse.serve.leases import merge_state
-from poolhouse.serve.process import started_at
 
 __all__ = ["STATE_LOCK_S", "entry", "fits", "forget", "lock_file", "never_fits", "recorded", "reserving", "save", "taken"]
 
@@ -77,7 +77,7 @@ def entry(spec: ServerSpec, *, backend: str, lease: str, est_mb: int,  # noqa: P
     }
     if info is not None:
         base.update(pid=info.pid, port=info.port, backend=info.backend or backend, base_url=info.base_url,
-                    load_s=info.load_s, warmup_s=info.warmup_s, started=started_at(info.pid),
+                    load_s=info.load_s, warmup_s=info.warmup_s, started=procscan.started_at(info.pid),
                     cmdline=cmdline_digest(info.pid), **({"log": str(info.log_path)} if info.log_path else {}))
     return {**base, **({"holder": holder} if holder else {}), **(extra or {})}
 

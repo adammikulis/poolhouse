@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from poolhouse import caller, hub
+from poolhouse import caller, hub, procscan
 from poolhouse.ownership import cmdline_digest, lease_file, recorded_servers
 from poolhouse.serve import (
     broker_wire,
@@ -34,7 +34,7 @@ from poolhouse.serve.broker import Broker, Held
 from poolhouse.serve.events import Caller, Growth
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import kill_process_tree, pid_exists, started_at
+from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.registry import record_server
 
@@ -81,7 +81,7 @@ def deaf():
 
 def written_for(proc) -> dict:
     """What a record holds to prove its server: the process's start time and command line."""
-    return {"started": started_at(proc.pid), "cmdline": cmdline_digest(proc.pid)}
+    return {"started": procscan.started_at(proc.pid), "cmdline": cmdline_digest(proc.pid)}
 
 
 def of_another(proc, wrong: str) -> dict:
@@ -130,7 +130,7 @@ def test_the_library_down_releases_a_lease_and_names_it(tmp_path, machine, capsy
 
     assert public.down(held.id) == [held.id]
 
-    assert not holding.holds() and not pid_exists(pid)
+    assert not holding.holds() and not procscan.alive(pid)
 
 
 def test_an_agents_down_says_the_server_was_left_up_for_a_request_in_progress(tmp_path, machine, monkeypatch, capsys):
@@ -140,7 +140,7 @@ def test_an_agents_down_says_the_server_was_left_up_for_a_request_in_progress(tm
     with socket.create_connection(("127.0.0.1", port), timeout=5):   # a request in progress: an agent's down leaves the server up
         code = cli.main(["down", str(port)])
         said = capsys.readouterr().out
-        assert pid_exists(pid)
+        assert procscan.alive(pid)
     assert code == 1 and "server stopped" not in said
     assert "is left running: a request is in progress on it" in said
 
@@ -150,7 +150,7 @@ def test_a_persons_down_stops_a_server_whose_request_never_ends(tmp_path, machin
     port, pid = leased(tmp_path, capsys)
     with socket.create_connection(("127.0.0.1", port), timeout=5):   # a request that never ends is no reason to keep the card
         assert cli.main(["down", str(port)]) == 0
-    assert not pid_exists(pid) and f"stopped http://127.0.0.1:{port} (pid {pid})" in capsys.readouterr().out
+    assert not procscan.alive(pid) and f"stopped http://127.0.0.1:{port} (pid {pid})" in capsys.readouterr().out
 
 
 @pytest.fixture
@@ -186,7 +186,7 @@ def test_down_ends_a_server_the_broker_does_not_know_and_only_then_says_stopped(
     assert cli.main(["down", "--port", str(port)]) == 0
 
     assert f"stopped http://127.0.0.1:{port} (pid {sleeper.pid})" in capsys.readouterr().out
-    assert not pid_exists(sleeper.pid)
+    assert not procscan.alive(sleeper.pid)
 
 
 def test_down_removes_the_record_of_a_broker_owner_and_the_brokers_copy_of_it(of_the_broker, sleeper, another, capsys):
@@ -198,7 +198,7 @@ def test_down_removes_the_record_of_a_broker_owner_and_the_brokers_copy_of_it(of
 
     assert cli.main(["down", "--port", str(port)]) == 0
 
-    assert not pid_exists(sleeper.pid)
+    assert not procscan.alive(sleeper.pid)
     broker.manager._save()   # the broker's next write of what it holds
     assert port not in recorded_servers(lease_file())
     capsys.readouterr()
@@ -219,7 +219,7 @@ def test_an_agents_down_stops_a_server_whose_only_recorded_holder_is_the_broker_
 
     assert cli.main(["down", "--port", str(port)]) == 0
 
-    assert not pid_exists(sleeper.pid)
+    assert not procscan.alive(sleeper.pid)
     assert "is left running" not in capsys.readouterr().out
 
 
@@ -234,7 +234,7 @@ def test_down_never_signals_a_process_the_record_was_not_written_for(of_the_brok
 
     assert cli.main(["down", "--port", str(port)]) == 0
 
-    assert pid_exists(sleeper.pid), "an unrelated process was ended"
+    assert procscan.alive(sleeper.pid), "an unrelated process was ended"
     assert f"nothing was running on port {port}; removed the record" in capsys.readouterr().out
     assert port not in recorded_servers(lease_file())
     assert cli.main(["down", "--port", str(port)]) == 1
@@ -294,7 +294,7 @@ def test_no_stop_signals_a_process_the_record_was_not_written_for(monkeypatch, s
 
     stop(ServerManager(state_file=lease_file()), port, sleeper.pid, monkeypatch)
 
-    assert pid_exists(sleeper.pid), "an unrelated process was ended"
+    assert procscan.alive(sleeper.pid), "an unrelated process was ended"
     if stop is not closed:   # a closing manager gives up its own records only
         assert port not in recorded_servers(lease_file()), "a record that proves nothing is forgotten"
 
@@ -307,7 +307,7 @@ def test_escalating_never_signals_a_process_the_record_was_not_written_for(tmp_p
         other = ServerManager(machine.backend, state_file=lease_file())   # holds no child: it has only the record's number
         with grant.broker_grant(), contextlib.suppress(ServerFailed):
             other._escalate(spec, Growth(add_slots=1, timeout=20), Caller())
-        assert pid_exists(sleeper.pid), "an unrelated process was ended"
+        assert procscan.alive(sleeper.pid), "an unrelated process was ended"
     finally:
         kill_process_tree(served)
 
@@ -315,7 +315,7 @@ def test_escalating_never_signals_a_process_the_record_was_not_written_for(tmp_p
 def waiting_lease(holder) -> holding.Hold:
     """A lease ``up`` took whose holder has asked the broker and has no server yet."""
     hold = holding.Hold(id="abcd0124", shape="s", model="m.gguf", context=512, parallel=1, status="queued",
-                        pid=holder.pid, started=started_at(holder.pid))
+                        pid=holder.pid, started=procscan.started_at(holder.pid))
     holding.hold_dir().mkdir(parents=True, exist_ok=True)
     holding._write(hold)
     return hold
@@ -336,10 +336,10 @@ def test_releasing_a_lease_with_no_server_yet_says_what_it_leaves(monkeypatch, d
     said = capsys.readouterr().out
     if loading:
         assert code == 1 and f"its server is still loading on port {port}" in said
-        assert pid_exists(deaf.pid) and holding.holds(), "its holder stays to stop the server once it is up"
+        assert procscan.alive(deaf.pid) and holding.holds(), "its holder stays to stop the server once it is up"
     else:
         assert code == 0 and "it was still queued; no server had been started for it" in said
-        assert not pid_exists(deaf.pid) and not holding.holds(), "the holder left the queue"
+        assert not procscan.alive(deaf.pid) and not holding.holds(), "the holder left the queue"
 
 
 def test_releasing_a_lease_never_signals_a_process_that_is_not_its_holder(sleeper):
@@ -349,7 +349,7 @@ def test_releasing_a_lease_never_signals_a_process_that_is_not_its_holder(sleepe
 
     holding.down([hold], manager=a_broker().manager, wait_s=0.2)
 
-    assert pid_exists(sleeper.pid), "an unrelated process was ended"
+    assert procscan.alive(sleeper.pid), "an unrelated process was ended"
     assert not holding.holds()
 
 
@@ -377,7 +377,7 @@ def test_down_says_stopped_when_the_broker_stopped_it(of_the_broker, sleeper, ca
     assert cli.main(["down", "--port", str(port)]) == 0
 
     assert f"stopped http://127.0.0.1:{port} (pid {sleeper.pid})" in capsys.readouterr().out
-    assert not pid_exists(sleeper.pid)
+    assert not procscan.alive(sleeper.pid)
 
 
 def test_down_of_a_start_still_loading_says_so(of_the_broker, capsys):

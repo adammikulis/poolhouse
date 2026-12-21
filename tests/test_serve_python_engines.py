@@ -6,10 +6,10 @@ import sys
 
 import pytest
 
+from poolhouse import procscan
 from poolhouse.serve import ServerManager, ServerSpec
 from poolhouse.serve.backend import ServerFailed
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import pid_exists
 from poolhouse.serve.python_engines import ENGINES, SGLangBackend, VllmBackend
 
 pytest_plugins = ["serve_node"]
@@ -54,8 +54,8 @@ def test_an_engine_server_is_leased_recorded_and_released(tmp_path, monkeypatch)
     info = manager.lease(ServerSpec(context=4096, model="Qwen/Qwen3-0.6B", port=free_port(), engine="vllm"),
                          roam=False, timeout=30.0)
     try:
-        assert info.backend == "vllm" and pid_exists(info.pid)
+        assert info.backend == "vllm" and procscan.alive(info.pid)
         assert info.log_path.name.startswith(f"vllm-{info.port}-") and info.log_path.is_file()
     finally:
         manager.release(info)
-    assert not pid_exists(info.pid)
+    assert not procscan.alive(info.pid)

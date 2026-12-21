@@ -305,15 +305,15 @@ def _no_broker_left(_no_machine_state, request):
     """Fails a test that leaves a broker running under its temporary state root, and stops it."""
     started = request.getfixturevalue('daemons_stop_with_the_test')
     yield
+    from poolhouse import procscan
     from poolhouse.home import state
-    from poolhouse.serve.process import pid_exists
 
     record = state("broker.json")
     try:
         pid = json.loads(record.read_text(encoding="utf-8")).get("pid")
     except (OSError, ValueError, AttributeError):
         return
-    if isinstance(pid, int) and pid != os.getpid() and pid_exists(pid):
+    if isinstance(pid, int) and pid != os.getpid() and procscan.alive(pid):
         for child in started:
             if child.kind == 'broker' and child.pid == pid:
                 with contextlib.suppress(ChildProcessError):
