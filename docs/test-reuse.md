@@ -161,7 +161,7 @@ exits 0. `--no-reuse` forces execution. Each hit is re-executed with probability
 `scripts/test submit <tier> [paths]` records a job under the project's store, starts a detached
 runner that goes through the same broker admission as a foreground run (no extra permit class and
 no second queue), and prints the job id. `status [JOB]`, `wait JOB [--timeout S]`, `result JOB`
-(status, summary, failing node ids, kept junit paths) and `cancel JOB`. A job is owned by its
+(status, summary, failing node ids, kept junit paths) and `stop JOB`. A job is owned by its
 submitting agent; only that agent cancels it. A job survives the shell, keeps its output in `log`,
 and is pruned three days after it finishes. `scripts/test <tier>` is submit plus follow; Ctrl-C
 cancels. One whole-tier job (a tier with no test path) may be live at a time; a second submit is

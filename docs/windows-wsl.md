@@ -132,7 +132,7 @@ A device that founded the pool or joined with a code takes tests from other invi
    --version`). If it is missing, install it (Windows: `winget install Python.Python.3.13`; WSL: the distribution's
    package or pyenv) and give it the test dependencies the way this device already installs Poolhouse (`AGENTS.md`). The node runs shards
    on the interpreter that started it, and on this checkout.
-2. Send from here: `poolhouse test-devices`, then `scripts/test all tests/test_x.py --on MAC`; the result comes back to this session, and a
+2. Send from here: `scripts/test devices`, then `scripts/test all tests/test_x.py --on MAC`; the result comes back to this session, and a
    `test-result` message is on the board. No grant is needed.
 3. To opt this device out of sending and taking: `python -m poolhouse.testfarm.consent off`; `on` takes it back. The Python 3.13 that runs a
    shard is the one that started the node. It takes effect on the next upload; a run going is ended when the sender is no
@@ -140,4 +140,4 @@ A device that founded the pool or joined with a code takes tests from other invi
 
 Failures say what to do: `Python 3.13 is missing` (install it and start the node with it), `test shards are off on this
 device` (`consent on`), `this device's CPU slots are in use`
-(wait), `no other active device ... is called` (the name in `poolhouse test-devices`).
+(wait), `no other active device ... is called` (the name in `scripts/test devices`).
