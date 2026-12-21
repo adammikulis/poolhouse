@@ -706,9 +706,10 @@ party of its own. A program that serves many callers (the serve broker, one gene
 them all under one session by giving each its own tag. A **quiet** lease (`quiet: true`, only for the GPU and a
 `server` claim, which a request takes and gives back many times a second) is granted and ended without a board
 entry and is kept in memory (a table that changed only by one is not written to `leases.json`, and
-none outlives the node). No lease a session asks for is refused for the device's build: a device **catching up** (a
-member runs a newer one, `build.rs`) refuses only the test shard another device sends it, so claims, compute and landing
-go on while it cannot update yet.
+none outlives the node). No lease a session asks for is refused for the device's build: a device behind a member's
+wire version (`build.rs`) refuses only the test shard another device sends it, so claims, compute and landing
+go on while it cannot update yet. A device that is only **catching up** (a member runs a newer build on the same wire
+version) refuses nothing.
 `lease_list` on the device shows it; no other device does, so a program that keeps renewing one keeps the device's GPU until it
 gives it up or its process ends, as with any other holder, and only this device's listing shows who. A holder may pass `pid`: the node records the
 process start time and drops the lease when the process is gone, a zombie, or started at another
@@ -1175,8 +1176,11 @@ verify; the binary is `poolhouse-node.exe` on Windows), `node_build` (into a run
   supervisor to start, and `runtime ensure` calls `swap` first whenever it finds such a node, whether or not a build is
   needed. Held and queued leases (`leases.json`), sessions and boards survive, and model servers are the serve broker's,
   so they run on; quiet leases and a test shard run here for another device end with the node. The updater
-  (`build_update`) therefore waits only for such a shard (`pool_status` counts them, `leases.shards`) and for a runtime
-  build that is already running.
+  (`build_update`) therefore waits for such a shard (`pool_status` counts them, `leases.shards`) and for a runtime
+  build that is already running. An update nobody asked for also runs at most once a day and only while no GPU or CPU
+  slot lease is held (`leases.working`); a member on a newer wire version lifts both, and a change to documentation or
+  tests alone builds nothing. A commit that changes nothing the node is compiled from (`node_binary.INPUTS`)
+  reuses the built binary.
 - **Health.** `node_health.node_health(state)` is one framed `hello` (2 s timeout) returning `node, version, pid,
   fingerprint, socket, latency_ms`, or `None`; `node_launch.status` adds uptime (from the run record, only when its pid is
   the answering pid), binary, sha256, `supervised` and `pinned`, and `poolhouse runtime status [--json]` prints the line.

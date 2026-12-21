@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -91,19 +92,61 @@ def build(source: Path, *, cache: Path | None = None, timeout: float = BUILD_TIM
     return made
 
 
+INPUTS = ("app/Cargo.toml", "app/Cargo.lock", "app/poolhouse-node", "app/poolhouse-authority", "app/poolhouse-manifest", "app/native-host",
+          "contracts/node", "src/poolhouse/data/credential-home-dirs.json")
+"""What of a source tree the node is compiled from, by path: its crates and the files they include from outside them."""
+
+
+def input_files(source: Path) -> list[Path]:
+    """Every file of `INPUTS` in a source tree, tests and build output left out, in a stable order."""
+    found = []
+    for name_ in INPUTS:
+        top = source / name_
+        for path in sorted(top.rglob("*")) if top.is_dir() else [top]:
+            if path.is_file() and not {"tests", "target"} & set(path.relative_to(source).parts):
+                found.append(path)
+    return found
+
+
+def inputs(source: Path) -> str:
+    """One hash of everything in a source tree the node is compiled from."""
+    digest = hashlib.sha256()
+    for path in input_files(source):
+        digest.update(f"{path.relative_to(source).as_posix()}\0{sha256(path)}\0".encode())
+    return digest.hexdigest()
+
+
+def built_from(prefixes: list[Path], wanted: str) -> Path | None:
+    """The verified binary of one of ``prefixes`` that was compiled from the inputs ``wanted``, or None."""
+    for prefix in prefixes:
+        try:
+            if record_of(prefix).get("inputs") == wanted:
+                return verified(prefix)
+        except OSError:
+            continue
+    return None
+
+
 def describe(binary: Path, *, commit: str = "") -> dict:
     """The record that goes beside a binary: its checksum, size, platform and the commit it was built from."""
     return {"sha256": sha256(binary), "bytes": binary.stat().st_size, "target": target(), "commit": commit}
 
 
-def install(prefix: Path, binary: Path, *, commit: str = "") -> dict:
-    """Copy a binary into a runtime tree, executable, with its record; returns the record."""
+def install(prefix: Path, binary: Path, *, commit: str = "", compiled_from: str = "", share: bool = False) -> dict:
+    """Put a binary into a runtime tree, executable, with its record; returns the record. ``share`` hard links the binary of
+    another runtime tree instead of writing it again (both are immutable), and copies where the file system cannot."""
     where = location(prefix)
     where.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with writing(where) as temporary:
-        shutil.copyfile(binary, temporary)
-        temporary.chmod(0o700)
-    record = describe(where, commit=commit)
+    linked = False
+    if share:
+        with contextlib.suppress(OSError):
+            os.link(binary, where)
+            linked = True
+    if not linked:
+        with writing(where) as temporary:
+            shutil.copyfile(binary, temporary)
+            temporary.chmod(0o700)
+    record = {**describe(where, commit=commit), **({"inputs": compiled_from} if compiled_from else {})}
     write_json(where.parent / RECORD, record)
     return record
 

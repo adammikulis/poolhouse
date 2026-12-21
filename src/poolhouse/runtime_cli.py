@@ -15,6 +15,7 @@ import contextlib
 import dataclasses
 import json
 import os
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -119,7 +120,8 @@ def plan_from(args: argparse.Namespace, *, deploying: bool = True) -> runtime_de
                                boundary_wait_s=getattr(args, "boundary_wait", 0.0))
 
 
-def _start_background(argv: list[str]) -> None:
+def start_background(argv: list[str]) -> None:
+    """Run a `runtime` command in a detached process with no agent identity, logged to ensure.log."""
     root = runtime_deploy.prepare_root()
     log = root / "ensure.log"
     runtime_coalesce.rotate(log)
@@ -222,16 +224,10 @@ def _updated(args: argparse.Namespace) -> int:
     if not args.background and not args.no_update and not args.allow_unmerged and not getattr(args, "automatic_from", ""):
         _caught_up(args)
     plan = _planned(args)
-    if plan is None:
+    if plan is None or _left_as_built(args, plan):
         return 0
     if args.background:
         settled = runtime_deploy.settled(plan)
-        if (not settled and getattr(args, "hook_refresh", False) and not args.force
-                and (same := _documentation_refresh(plan)) is not None):
-            detail = f"automatic documentation-only refresh omitted; built from {same.commit[:7]}"
-            say(f"source {plan.commit[:7]}: {detail}")
-            _audited(args, "ensure --background", plan.commit, "documentation-refresh-omitted", detail)
-            return 0
         if settled:
             say(f"runtime {plan.commit[:7]} is {settled}")
         elif _building():
@@ -239,13 +235,35 @@ def _updated(args: argparse.Namespace) -> int:
             say("runtime build already running")
         else:
             settled = "started"
-            _start_background(_again(args))
+            start_background(_again(args))
             say(f"runtime {plan.commit[:7]} is building in the background; log: {runtime.directory() / 'ensure.log'}")
         _audited(args, "ensure --background", plan.commit, settled)
         return 0
     if args.automatic_from:
         return 0 if runtime_coalesce.following(plan, lambda: _retarget(args), lambda planned: _run(args, planned)).ok else 1
     return 0 if _run(args, dataclasses.replace(plan, queue_s=args.timeout)).ok else 1
+
+
+def _automatic(args: argparse.Namespace) -> bool:
+    """Whether no person is typing this ensure: an agent, a timer, a script or a background refresh."""
+    return bool(getattr(args, "background", False) or caller.marked() or not sys.stdin.isatty())
+
+
+def _left_as_built(args: argparse.Namespace, plan: runtime_deploy.Plan) -> bool:
+    """Whether this ensure builds nothing: only documentation or tests changed, or nobody at a terminal asked and no update is
+    due (`build_update.deferred`). `--force`, a reviewed deploy, the updater's own build and a first or broken install build."""
+    if args.force or args.allow_unmerged or args.automatic_from or getattr(args, "decided", False) or runtime_deploy.settled(plan):
+        return False
+    if (same := _documentation_refresh(plan)) is not None:
+        result, detail = "documentation-refresh-omitted", f"automatic documentation-only refresh omitted; built from {same.commit[:7]}"
+    elif (_automatic(args) and runtime_deploy.healthy(plan) is not None
+          and (why := build_update.deferred(node_pool.status(), time.time()))):
+        result, detail = "update-deferred", f"not built: {why}"
+    else:
+        return False
+    say(f"source {plan.commit[:7]}: {detail}")
+    _audited(args, "ensure --background" if args.background else "ensure", plan.commit, result, detail)
+    return True
 
 
 def _documentation_refresh(plan: runtime_deploy.Plan) -> runtime.Runtime | None:
@@ -296,13 +314,13 @@ def _retarget(args: argparse.Namespace) -> runtime_deploy.Plan | None:
 
 def _caught_up(args: argparse.Namespace) -> None:
     """Bring a device that is behind its pool onto the pool's build before anything else (`poolhouse.build_update`)."""
-    result = build_update.update_once(agent=args.agent)
+    result = build_update.update_once(agent=args.agent, now=not _automatic(args))
     if result.action not in ("current", "no-node", "off"):
         say(f"build {result.action}: {result.detail}")
 
 
 def _update(args: argparse.Namespace) -> int:
-    result = build_update.update_once(agent=args.agent)
+    result = build_update.update_once(agent=args.agent, now=not caller.marked())
     say(f"build {result.action}: {result.detail}".strip() if not args.json else json.dumps({"action": result.action, "detail": result.detail, "target": result.target}))
     return 1 if result.action == "failed" else 0
 
@@ -524,6 +542,7 @@ GROUP.add("ensure", _reported(_ensure), help="make the checkout's commit the sel
     *COMMON, flag("--ref", default="HEAD"),
     flag("--hook-refresh", action="store_true", help=argparse.SUPPRESS),
     flag("--automatic-from", default="", help=argparse.SUPPRESS),
+    flag("--decided", action="store_true", help=argparse.SUPPRESS),
     flag("--boundary-wait", type=float, default=runtime_git.BOUNDARY_WAIT_S,
          help="seconds to wait for another cutover to finish; the refusal names who holds the boundary"),
     flag("--force", action="store_true", help="rebuild even when held or current"),
@@ -531,7 +550,7 @@ GROUP.add("ensure", _reported(_ensure), help="make the checkout's commit the sel
     flag("--review-branch", default="", help="the reviewed branch (default: find a standing review of the exact commit)"),
     flag("--background", action="store_true", help="return at once; build in a detached process that follows the tip"),
     flag("--no-update", action="store_true", help="do not first bring a device that is behind its pool onto the pool's build")])
-GROUP.add("update", _reported(_update), help="bring this device onto the newest build its pool runs, when it is behind and nothing is in the way",
+GROUP.add("update", _reported(_update), help="bring this device onto the newest build now; an agent's call waits for the daily update",
           options=[flag("--agent", default=""), flag("--json", action="store_true")])
 for _word, _about in (("pin", "keep this device on its current build: it stops updating itself and is shown as pinned"),
                       ("unpin", "let this device follow its pool's newest build again")):

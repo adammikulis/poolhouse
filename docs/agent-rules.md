@@ -101,15 +101,15 @@ gate.
   with `poolhouse runtime ensure`. Live runtimes use an immutable built wheel or pinned runtime tree with matching
   distribution metadata. Never point a running worker at a changing checkout. Replace only owned processes at a
   coordinated safe boundary, preserving their identity and setup; do not interrupt another process's active work.
-- **Every agent runs the latest build, automatically.** On every device the newest merged development build is
-  installed without anyone asking for it: a session start refreshes the runtime, a push or merge that lands refreshes
-  it, the `runtime-ensure` login unit refreshes it in the background, and a device that joins a pool takes the pool's
-  build before it takes work. A person never runs an install or an update by hand, and an agent never waits for one:
-  it reports a stale build as a defect and runs `poolhouse runtime ensure` itself. A device on an older build than
-  the pool is out of the pool's protocol (signing labels and wire operations change between builds), so a stale
-  device is brought up to date before anything else, and a brief or a doc never says "update first" as a step for
-  the owner. The owner's pyenv install, launchers and running node are replaced at the coordinated safe boundary
-  above, never mid-run (docs/install.md, "Following the source checkout").
+- **Builds follow development in batches, automatically** (`poolhouse.build_update`). A device updates at most once a
+  day, and only while no compute runs on it. It updates at once only when it cannot otherwise sync with a member (that
+  member speaks a newer wire version) or when a person presses "Update now" in the app (Settings, Maintenance) or types
+  `poolhouse runtime ensure` at a terminal. A change to documentation or tests alone builds nothing. A `runtime ensure`
+  an agent, a timer or a script starts waits for the same daily time and says so; `--force` builds at once, for a task
+  that needs the new code running now. A person never has to run an install or update, and a brief or a doc never says
+  "update first" as a step for the owner. A device on the same wire version with an older build keeps working in the pool,
+  test shards included. The owner's pyenv install, launchers and running node are replaced at the coordinated safe
+  boundary above, never mid-run (docs/install.md, "Following the source checkout").
 
 ### Landing in detail
 

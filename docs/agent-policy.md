@@ -619,10 +619,10 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   external Git bundles, verify each bundle's complete history and saved tips, and integrate useful changes through
   reviewed commits.
 - Never point a running worker at a changing checkout: live runtimes use an immutable built wheel or pinned runtime
-  tree, replaced only at a coordinated safe boundary, never mid-run. **Every agent runs the latest build,
-  automatically**: a person never runs an install or update by hand and an agent never waits for one; it reports a stale
-  build as a defect and runs `poolhouse runtime ensure` itself, and a brief or doc never says "update first" as an owner
-  step (docs/agent-rules.md, "The runtime and the latest build").
+  tree, replaced only at a coordinated safe boundary, never mid-run. **Builds are batched**: at most one a
+  day per device, when it is idle, at once only for a wire-version mismatch or a person's request; an agent does not
+  force one after each merge, and a person is never asked to update (docs/agent-rules.md, "The runtime and the latest
+  build").
 
 ### Landing
 

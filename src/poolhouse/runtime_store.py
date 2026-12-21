@@ -14,7 +14,8 @@ from poolhouse.files import read_json, write_json
 from poolhouse.runtime_age import MARK, verified_at
 from poolhouse.serve.process import running_within
 
-KEEP = 3
+KEEP = 2
+"""The selected runtime and the one a rollback selects."""
 UNVERIFIED_GRACE_S = 3600.0
 STATE = "deploy.json"
 CREATED = "created.json"

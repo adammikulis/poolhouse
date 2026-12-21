@@ -127,6 +127,16 @@ def tree(root, n, launcher_text=""):
     return prefix
 
 
+def test_collection_keeps_the_selected_runtime_and_the_one_a_rollback_selects(tmp_path, monkeypatch):
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
+    root = runtime.directory()
+    old = [tree(root, n) for n in range(1, 5)]
+    for n, prefix in enumerate(old):
+        mark = prefix / runtime_store.MARK
+        mark.write_text(mark.read_text().replace('"verified_at": ', f'"verified_at": {1000 + n}, "x": '))
+    assert set(runtime_store.collect({old[3]}, root=root)) == {old[0], old[1]}
+
+
 def test_collection_never_removes_a_tree_a_launcher_names_nor_a_tree_without_the_marker(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
     root = runtime.directory()
