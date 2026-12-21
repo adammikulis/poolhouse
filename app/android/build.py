@@ -167,6 +167,8 @@ def main(argv: list[str]) -> int:
         print(f"build: {missing}", file=sys.stderr)
         return 3
     built = environment(env, sdk, java, folder)
+    if cli is not None:
+        phone_page(ROOT / "app" / "phone" / "dist")
     with testslots.lease(WORKERS, 1, label="Android build") as admitted:
         workers = min(admitted.workers, WORKERS)
         code = subprocess.run([str(gradle), "--no-daemon", "--console=plain", f"--max-workers={workers}",
@@ -178,6 +180,17 @@ def main(argv: list[str]) -> int:
     if code == 0 and kind in APK:
         print(f"build: {PROJECT / APK[kind]}")
     return code
+
+
+def phone_page(out: Path) -> None:
+    """The app's page on a phone: the desktop's own shell and components, with `phone-device` ahead of them, and the files it loads."""
+    from poolhouse.fleet import page
+
+    web = ROOT / "src" / "poolhouse" / "fleet" / "web"
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(ROOT / "src" / "poolhouse" / "ui" / "assets", out / "ui" / "poolhouse-ui")
+    shutil.copytree(web, out / "ui" / "static", ignore=shutil.ignore_patterns("components", "shell.html"))
+    (out / "index.html").write_text(page.render(("phone-device", *page.COMPONENTS)), encoding="utf-8")
 
 
 def tauri_environment(env: dict[str, str], sdk: Path, cli: Path, rust: dict[str, str]) -> dict[str, str]:

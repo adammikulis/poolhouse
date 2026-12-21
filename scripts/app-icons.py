@@ -2,7 +2,7 @@
 """Draw the apps' icons from the one mark, src/poolhouse/fleet/web/poolhouse.svg.
 
 The page's favicon, the rail, the desktop app (app/src-tauri/icons), the Android launcher icons
-(app/src-tauri/gen/android) and the phone's own page are the same drawing; run this after changing it. Chromium
+(app/src-tauri/gen/android) are the same drawing; run this after changing it. Chromium
 (Playwright) draws each size and Pillow writes the PNG, ICO and ICNS files. Usage: scripts/app-icons.py
 """
 from __future__ import annotations
@@ -67,7 +67,6 @@ def main() -> None:
     large.save(ICONS / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])
     large.save(ICONS / "icon.icns")
     shutil.copyfile(MARK, ICONS / "poolhouse.svg")
-    shutil.copyfile(MARK, ROOT / "app/phone/poolhouse.svg")
 
 
 if __name__ == "__main__":
