@@ -174,7 +174,7 @@ class _Handler(Limited, ReplyHandler):
             self.send_header("Content-Type", reply.content_type)
         for name, value in reply.headers.items() if isinstance(reply.headers, dict) else reply.headers:
             self.send_header(name, value)
-        if "cache-control" not in {name.lower() for name, _value in self._pairs(reply)}:
+        if "cache-control" not in {name.lower() for name, _value in self._headers_of(reply)}:
             self.send_header("Cache-Control", "no-store")
         self.send_header("Connection", "close")
         self.end_headers()
@@ -184,14 +184,14 @@ class _Handler(Limited, ReplyHandler):
                 self.wfile.flush()
 
     @staticmethod
-    def _pairs(reply: Reply) -> list[tuple[str, str]]:
+    def _headers_of(reply: Reply) -> list[tuple[str, str]]:
         return list(reply.headers.items()) if isinstance(reply.headers, dict) else list(reply.headers)
 
     def _write(self, reply: Reply) -> None:
         self.send_response(reply.status)
         self.send_header("Content-Type", reply.content_type)
         self.send_header("Content-Length", str(len(reply.body)))
-        for name, value in self._pairs(reply):
+        for name, value in self._headers_of(reply):
             self.send_header(name, value)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
