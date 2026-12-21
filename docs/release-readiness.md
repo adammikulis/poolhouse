@@ -34,7 +34,7 @@ it exists; a passing test alone is not live proof.
 | Full suite on `0.3dev` | No run at this commit: a push runs `gates`, `gate-node`, `privacy` and `licenses`, which pass | `gh run view 48683144271` |
 | Nightly full run (on `main`) | Fails: test shards, Windows installer, `gates`, real-model job | `gh run view 48634666323` |
 | Release dry run and pool check (nightly, on `main`) | Fail | `gh run list --workflow release-dry-run.yml`, `--workflow pool-check.yml` |
-| Upgrade over v0.2.1 | No test or CI job does it | `grep -rn "v0\.2\.1" .github/workflows tests` |
+| Upgrade over v0.2.1 | `release-dry-run.yml` installs v0.2.1 and upgrades it, headless (macOS, Windows) and app (macOS) pass; the Windows app fails for a reason that is not the upgrade (see HANDOFF.md, Windows app window) | `gh run view 50681511744` |
 
 ## Not in 0.3.0
 

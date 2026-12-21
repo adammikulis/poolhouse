@@ -23,7 +23,7 @@ def join_open(world: World) -> str:
         assert by == {second.fingerprint: "open"}, f"{first.name} recorded the join as {by}, not by open"
         notes.append(f"{second.name} joined {first.name} by open")
     else:
-        assert "same network" in out["error"], f"{second.name} was refused for a reason other than the network: {out}"
+        assert "its own network" in out["error"], f"{second.name} was refused for a reason other than the network: {out}"
         notes.append(f"{second.name} was refused by {first.name} ({host} is not on its network): " + out["error"][:100])
     if world.count >= 3 and not world.native:
         third = world.others[1]

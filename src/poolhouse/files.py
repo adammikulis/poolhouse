@@ -43,8 +43,9 @@ def stat_signature(row):
             row.st_size, row.st_mtime_ns, row.st_ctime_ns)
 
 
-SEARCH = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
-"""Opens a directory to look names up in and not to list it: macOS's ``O_SEARCH``, Linux's ``O_PATH``."""
+SEARCH = getattr(os, "O_SEARCH", getattr(os, "O_PATH", 0x40000000 | os.O_DIRECTORY if sys.platform == "darwin" else os.O_RDONLY))
+"""Opens a directory to look names up in and not to list it: macOS's ``O_SEARCH``, Linux's ``O_PATH``. A macOS interpreter built against
+an SDK that does not name ``O_SEARCH`` (conda-forge's) leaves it out of ``os``; the value is ``<sys/fcntl.h>``'s ``O_EXEC | O_DIRECTORY``."""
 
 
 def open_step(name: str, *, last: bool, dir_fd: int | None = None) -> int:

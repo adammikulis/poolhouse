@@ -34,7 +34,8 @@ class ScheduleRoutes:
             return True
         try:
             if job is None:
-                self.send(200, {"jobs": [record.view(one) for one in reversed(record.jobs())], "checks": daily_checks.report()})
+                self.send(200, {"jobs": [record.view(one) for one in reversed(record.jobs())], "checks": daily_checks.report(),
+                                "reaped": daily_checks.reaped()})
             elif not record.ID.fullmatch(job) or (found := record.load(job)) is None:
                 self.send(404, {"error": "no such job with a schedule"})
             elif cancel:
