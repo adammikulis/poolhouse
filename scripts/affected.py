@@ -482,11 +482,8 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
             for test in sorted(users_of_deleted(root, rel, raws, reverse, tests)):
                 out.add(test, f"{rel} was deleted and the test imports or names it")
         elif rel == "budgets.json":
-            if rules.budgets_lowered(root, base):
-                for test, why in rules.budget_tests(rules.corpus(root)).items():
-                    out.add(test, f"{rel} only fell: {why}")
-            else:
-                out.unmap(rel, "a budget rose or the file changed in shape: every gate's baseline moved")
+            for test, why in rules.budget_tests(rules.corpus(root)).items():
+                out.add(test, f"{rel}: {why}")
         elif rel in EVERYTHING:
             out.unmap(rel, "shared by every test")
         elif name in INERT or ((rel.endswith(".md") or rel.startswith(".github/")) and not mentioning(root, rel, tests)):

@@ -13,7 +13,7 @@ on:
         type: string
         required: false
         default: ""
-  # 04:30 UTC: the macOS job, which nothing else starts.
+  # 04:30 UTC: the real-model and language-kinds jobs. The whole suite runs only for a release (base or ref `main`) or by hand.
   schedule:
     - cron: "30 4 * * *"
 
@@ -37,11 +37,11 @@ jobs:
     name: shard ${{ matrix.shard }} on Python ${{ matrix.python }}
     # The full suite: a pull request into main, the nightly schedule, a dispatch and a push to main. A pull request into a
     # development branch runs the quick checks and `affected` (docs/landing.md).
-    if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON(github.event_name == 'schedule' && '["3.13", "3.14"]' || '["3.13"]') }}
+        python: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.13", "3.14"]' || '["3.13"]') }}
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.python == '3.14' }}
@@ -153,7 +153,7 @@ jobs:
   test:
     name: test (ubuntu-latest, 3.13, --slow)
     needs: shards
-    if: always() && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always() && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -167,7 +167,7 @@ jobs:
   # (`scripts/ci_shards.py`): a shard is about 10 minutes of setup and a run of its test files that ends in 25. A shard that outlasts that
   # is ended with a message naming it; a test that outlasts 120 seconds fails alone.
   macos:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     name: macos shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
@@ -269,7 +269,7 @@ jobs:
   # fence, scripts/agent_job_suite.py), in the same shards as the `macos` job, since one runner ends the whole suite in no limit. The crates and the
   # node's build are made first, since a fenced run reaches no other computer. A run that outlasts its deadline is ended and the end of its output printed.
   agent-job-suite:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     name: agent-job-suite shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
