@@ -96,7 +96,7 @@ PACKAGES: dict[str, Package] = {
 }
 PACKAGES["ndk"] = Package((f"ndk/{NDK}",),
                           {"windows": Archive(GOOGLE + "android-ndk-r29-windows.zip", "4f83a1a87ea0d33ae2b43812ce27b768be949bc78acf90b955134d19e3068f1c"),
-                           "linux": Archive(GOOGLE + "android-ndk-r29-linux.zip", "9519205fcd776de1b4fa77cb6704da6a9c9b780affbebf2c6348a13f2324bffb"),
+                           "linux": Archive(GOOGLE + "android-ndk-r29-linux.zip", "4abbbcdc842f3d4879206e9695d52709603e52dd68d3c1fff04b3b5e7a308ecf"),
                            "macos": Archive(GOOGLE + "android-ndk-r29-darwin.zip", "4c3d649818e575c22c5c4e652fc1f76469889e22fc5a5cd690a76df6652806e7")},
                           f"ndk;{NDK}", GENERIC, "", tuple(int(n) for n in NDK.split(".")), f"NDK (Side by side) {NDK}")
 BUILD = ("platform", "build-tools", "platform-tools", "ndk")
