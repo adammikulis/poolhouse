@@ -13,9 +13,9 @@ use tauri_plugin_shell::ShellExt;
 const SIDECAR: &str = "poolhouse-headless";
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long a daemon that accepted the connection has to answer. On macOS the first `/health` after a start reads the
-/// device and has taken 5 s; giving up sooner starts a second daemon on a port that is already taken.
+/// device, and on a loaded Mac has taken 17 s; giving up sooner starts a second daemon on a port that is already taken.
 #[cfg(target_os = "macos")]
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(not(target_os = "macos"))]
 const ANSWER_TIMEOUT: Duration = CONNECT_TIMEOUT;
 const HEALTH_SECONDS: u64 = 60;
