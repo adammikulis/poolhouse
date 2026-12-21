@@ -20,6 +20,7 @@
 /release-please-config.json @adammikulis
 /.release-please-manifest.json @adammikulis
 /src/poolhouse/fleet/updates.py @adammikulis
+/src/poolhouse/fleet/releases.py @adammikulis
 /src/poolhouse/redact/ @adammikulis
 /tests/test_budgets.py @adammikulis
 /tests/test_wiring.py @adammikulis

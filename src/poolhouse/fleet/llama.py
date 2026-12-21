@@ -20,8 +20,8 @@ from poolhouse.serve.build_patches import pinned_release
 from poolhouse.serve.build_paths import BuildFailed
 
 from .download_progress import Transfer
+from .releases import UpdateError, download
 from .settings import Settings
-from .updates import UpdateError, download
 
 __all__ = ["LlamaError", "asset_for_this_machine", "cache_dir",
            "ensure_server", "find_server"]

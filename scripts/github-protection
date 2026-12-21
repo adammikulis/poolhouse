@@ -41,7 +41,7 @@ PROTECTED = (
     "tests/known-fixtures.txt", "src/poolhouse/fleet/signing.py", "src/poolhouse/guard/",
     "src/poolhouse/caller.py", "src/poolhouse/worktreerules.py",
     "src/poolhouse/workspace/harness_ancestry.py", "scripts/github-protection-apply", "scripts/notices.py",
-    "release-please-config.json", ".release-please-manifest.json", "src/poolhouse/fleet/updates.py",
+    "release-please-config.json", ".release-please-manifest.json", "src/poolhouse/fleet/updates.py", "src/poolhouse/fleet/releases.py",
     "src/poolhouse/redact/", "tests/test_budgets.py", "tests/test_wiring.py", "tests/test_layers.py",
 )
 """Paths whose change decides what the gates, the guards or the release signing accept."""

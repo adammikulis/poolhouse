@@ -25,6 +25,7 @@ from typing import Any, TextIO
 
 from poolhouse import home
 from poolhouse.redact import hook
+from poolhouse.redact.added import read
 from poolhouse.redact.hook import (
     DEFAULT_FIXTURES,
     FLOOR,
@@ -54,7 +55,7 @@ class Finding:
 
 def tracked(root: str, rules: hook.Shapes) -> list[str]:
     """Every file git tracks under ``root`` that the hook would read."""
-    listed = hook._git(root, "ls-files", "-z").split("\0")
+    listed = read(root, "ls-files", "-z").stdout.split("\0")
     skip = tuple(rules.skip_suffixes) + SKIP_SUFFIXES
     return [f for f in listed if f and not f.endswith(skip)]
 
@@ -119,7 +120,7 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
     env = os.environ if env is None else env
     out = sys.stdout if stdout is None else stdout
     opts = _parser().parse_args(argv)
-    root = os.path.abspath(opts.root or hook._git(None, "rev-parse", "--show-toplevel").strip())
+    root = os.path.abspath(opts.root or read(None, "rev-parse", "--show-toplevel").stdout.strip())
     if opts.staged:
         staged_env = dict(env)
         if opts.fixtures:

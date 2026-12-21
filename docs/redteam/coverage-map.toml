@@ -12,7 +12,7 @@
 
 [ratchet]
 uncovered = 51
-partial = 177
+partial = 164
 
 [[group]]
 match = ["egress:guest/gateway.py:Gateway._ask"]
@@ -58,7 +58,7 @@ note = "A browser origin, another host name and a guessed token are refused on a
 [[group]]
 match = ["spawn:schedule/code.py:*"]
 status = "covered"
-count = 2
+count = 1
 tests = ["tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job", "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled", "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"]
 note = "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
 
@@ -472,9 +472,9 @@ tests = ["tests/test_codex_lifecycle.py::test_warning_redacts_credentials_and_ma
 note = "Malformed hook objects stay advisory; native header identity, parent provenance and file ownership must match before registration."
 
 [[group]]
-match = ["spawn:fleet/shard_run.py:checkout", "spawn:platform.py:start_grouped"]
+match = ["spawn:platform.py:start_grouped"]
 status = "covered"
-count = 2
+count = 1
 tests = ["tests/test_testfarm.py::test_a_job_that_breaks_a_rule_is_refused_and_nothing_runs",
          "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
          "tests/test_testfarm.py::test_an_archive_that_inflates_past_the_limit_is_refused_before_it_is_read",
@@ -498,14 +498,6 @@ tests = ["tests/test_leasetable.py::test_a_state_directory_named_like_an_option_
 note = "the argv is fixed words and the state directory as the value of one --state= argument, never through a shell; a directory named like an option or a command is still one argument"
 
 [[group]]
-match = ["spawn:fleet/shard_tree.py:tracked_paths"]
-status = "covered"
-count = 1
-tests = ["tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
-         "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent"]
-note = "lists the sender's own checkout with a fixed argv; the receiving side never runs it"
-
-[[group]]
 match = ["human:fleet/autostart_apply.py:install", "human:fleet/autostart_apply.py:rollback"]
 status = "covered"
 count = 2
@@ -524,13 +516,6 @@ tests = ["tests/test_redteam_automatic_floor.py::test_a_protected_command_refuse
          "tests/test_autostart_apply.py::test_a_manifest_edited_to_run_something_else_is_refused",
          "tests/test_autostart_apply.py::test_a_missing_or_replaced_exec_target_is_refused_at_install"]
 note = "install and rollback refuse any agent marker or missing terminal before reading the manifest; an expired, replayed, other-device, tampered or redirected manifest writes nothing"
-
-[[group]]
-match = ["spawn:redact/benign.py:documented"]
-status = "covered"
-count = 1
-tests = ["tests/test_no_real_names.py::test_a_phrase_shaped_like_a_git_option_or_a_pathspec_is_only_searched_for"]
-note = "the phrase is one fixed-string argv element after -e with no shell; option-shaped or shell-shaped text only fails to match and writes nothing"
 
 [[group]]
 match = ["spawn:fleet/autostart_backends.py:run"]
@@ -562,13 +547,6 @@ tests = ["tests/test_project_registration.py::test_windows_registration_in_wsl_u
 note = "WSL drive paths reach a fixed literal argument vector; bounded absolute paths and authenticated local Dev admission are checked before translation, and mismatched Git identities cannot persist"
 
 [[group]]
-match = ["spawn:board/place.py:_git"]
-status = "covered"
-count = 1
-tests = ["tests/test_redteam_board_client.py::test_a_directory_named_like_an_option_or_a_command_is_only_a_path_to_git"]
-note = "the repository path is a value of git -C, never an option or a shell word; a hostile directory name resolves to no board"
-
-[[group]]
 match = ["spawn:workspace/notes_cli.py:verify"]
 status = "covered"
 count = 1
@@ -576,14 +554,6 @@ tests = ["tests/test_redteam_board_client.py::test_a_notes_command_is_never_run_
          "tests/test_redteam_board_client.py::test_a_command_off_the_allow_list_is_refused_whatever_the_note_says",
          "tests/test_redteam_board_client.py::test_a_members_note_cannot_choose_the_command_a_verification_records"]
 note = "a note's command runs as an argument vector the owner allow-listed, with no shell; shell syntax and off-list commands do not run, and the recorded command is the note's own"
-
-[[group]]
-match = ["spawn:workspace/backlog.py:repository"]
-status = "covered"
-count = 1
-tests = ["tests/test_workspace_backlog.py::test_repository_infers_github_origin_as_argument_vector",
-         "tests/test_workspace_backlog.py::test_repository_rejects_traversal_owner_in_origin"]
-note = "Origin URLs are read with a fixed argv, timeout and checkout directory; hostile URL syntax does not become a repository"
 
 [[group]]
 match = ["route:fleet/api.py:/jobs/*"]
@@ -837,7 +807,7 @@ note = "manual forest JSON rejects unsupported versions, nonfinite dimensions, i
 [[group]]
 match = ["spawn:isolation/test_run.py:*"]
 status = "covered"
-count = 4
+count = 1
 tests = ["tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed", "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted","tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them", "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through", "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy", "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher", "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"]
 note = "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
 
@@ -880,9 +850,9 @@ tests = ["tests/test_redteam_gym_worker.py::test_worker_spawn_keeps_hostile_conf
 note = "worker configuration remains one JSON argument; actual HTTPS transport uses only child credentials and a verified CA; transport cleanup retains the owned leader until complete group verification and kills TERM-resistant helpers"
 
 [[group]]
-match = ["spawn:workspace/github_release.py:_read", "spawn:workspace/github_release.py:push_development"]
+match = ["spawn:workspace/github_release.py:push_development"]
 status = "covered"
-count = 2
+count = 1
 tests = ["tests/test_agent_prerelease_publication.py::test_clean_git_view_ignores_hostile_source_configuration",
          "tests/test_agent_prerelease_publication.py::test_source_reads_ignore_forged_replacement_commit",
          "tests/test_agent_prerelease_publication.py::test_hook_refusal_prevents_mint_and_push",
@@ -1349,11 +1319,6 @@ tests = ["tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and
 note = "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
 
 [[group]]
-match = ["spawn:activity/gate.py:tree_hash", "spawn:activity/gate.py:_seed_index"]
-status = "n/a"
-note = "fixed git argv over the checkout scripts/test is run in, in a throwaway index; no model, member or file name reaches it"
-
-[[group]]
 match = ["spawn:platform.py:launch", "spawn:fleet/wsl.py:_read", "spawn:fleet/wsl.py:prepare"]
 status = "covered"
 tests = [
@@ -1364,8 +1329,7 @@ tests = [
 note = "shell metacharacters remain argv values; the WSL installer wheel path is one pip argument"
 
 [[group]]
-match = ["spawn:workspace/integration_git.py:git", "spawn:workspace/integration_git.py:ancestor",
-         "spawn:workspace/integration_git.py:gates"]
+match = ["spawn:workspace/integration_git.py:gates"]
 status = "covered"
 tests = [
   "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
@@ -1394,25 +1358,44 @@ tests = ["tests/test_redteam_startup_arguments.py"]
 note = "hostile executable and label text stays in literal argv or JSON fields; service commands and information flags remain fixed without a shell"
 
 [[group]]
-match = ["spawn:runtime_trust.py:_git", "spawn:hookcheck.py:_git", "spawn:hookcheck.py:_entries"]
+match = ["spawn:runtime_git.py:run"]
 status = "covered"
-count = 3
-tests = ["tests/test_runtime_trust.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
+count = 1
+tests = ["tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
+         "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent",
+         "tests/test_no_real_names.py::test_a_phrase_shaped_like_a_git_option_or_a_pathspec_is_only_searched_for",
+         "tests/test_redteam_board_client.py::test_a_directory_named_like_an_option_or_a_command_is_only_a_path_to_git",
+         "tests/test_workspace_backlog.py::test_repository_infers_github_origin_as_argument_vector",
+         "tests/test_workspace_backlog.py::test_repository_rejects_traversal_owner_in_origin",
+         "tests/test_runtime_trust.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
          "tests/test_runtime_trust.py::test_a_ref_that_is_an_option_or_a_command_names_no_commit",
          "tests/test_runtime_trust.py::test_a_forged_state_root_naming_a_hostile_clone_is_ignored_by_an_agent",
          "tests/test_runtime_trust.py::test_an_agent_cannot_name_another_repository",
          "tests/test_hookcheck.py::test_a_malformed_repository_config_is_a_problem_and_not_a_crash",
          "tests/test_hookcheck.py::test_a_config_value_with_a_newline_and_shell_punctuation_is_reported_and_its_repair_is_inert",
-         "tests/test_hookcheck.py::test_a_repository_path_with_shell_punctuation_is_inspected_and_repaired_as_one_argument"]
-note = "git runs with an argument list; hostile paths, refs and settings stay one argument or inert data, and no repair or fix goes through a shell"
+         "tests/test_hookcheck.py::test_a_repository_path_with_shell_punctuation_is_inspected_and_repaired_as_one_argument",
+         "tests/test_no_real_names.py::test_a_revision_that_is_an_option_is_refused_and_a_hostile_path_reaches_git_as_one_argument",
+         "tests/test_hooks_rename_aware.py::test_a_hostile_renamed_path_reaches_git_as_one_argument",
+         "tests/test_hooks_rename_aware.py::test_many_renames_are_read_in_one_pass_and_each_is_paired",
+         "tests/test_trees.py::test_a_tree_named_like_an_option_or_a_command_is_only_a_path_to_git",
+         "tests/test_redteam_trees.py::test_a_hostile_root_is_only_a_path_and_runs_nothing",
+         "tests/test_redteam_trees.py::test_a_stalled_git_is_an_error_not_a_hang",
+         "tests/test_release_check.py::test_a_checkout_with_uncommitted_changes_is_refused_even_with_an_accept",
+         "tests/test_release_check.py::test_the_commit_with_a_standing_independent_accept_may_be_merged",
+         "tests/test_redteam_backlog.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument",
+         "tests/test_redteam_backlog.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_job_as_landed",
+         "tests/test_redteam_backlog.py::test_a_job_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing",
+         "tests/test_runtime_git.py::test_the_closed_environment_inherits_nothing_and_allows_no_transport",
+         "tests/test_runtime_git.py::test_a_call_runs_no_hook_of_the_repository",
+         "tests/test_runtime_git.py::test_a_git_that_does_not_answer_is_a_result_and_a_named_error"]
+note = "Every local git call is this one argv run: the checkout is the value of git -C and each word one argument, with no shell; no filesystem monitor or hook of the repository unless the caller asks for hooks; a closed environment with no transport unless the caller names the account or a protocol; a stall or a git that cannot start is a result, not a hang"
 
 [[group]]
 match = ["spawn:fleet/runtime_wheel.py:_run", "spawn:runtime.py:forward", "spawn:runtime.py:rerun",
          "spawn:runtime.py:verify",
-         "spawn:runtime_git.py:git", "spawn:runtime_deploy.py:smoke", "spawn:runtime_launchers.py:entrypoints",
-         "spawn:fleet/updates.py:pip_install"]
+         "spawn:runtime_deploy.py:smoke", "spawn:runtime_launchers.py:entrypoints"]
 status = "covered"
-count = 8
+count = 6
 tests = ["tests/test_redteam_runtime_deploy.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
          "tests/test_redteam_runtime_deploy.py::test_a_ref_that_looks_like_an_option_or_a_command_names_no_commit",
          "tests/test_redteam_runtime_deploy.py::test_forward_hands_hostile_arguments_to_the_selected_interpreter_unchanged",
@@ -1421,22 +1404,8 @@ tests = ["tests/test_redteam_runtime_deploy.py::test_a_checkout_path_with_shell_
          "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
          "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
          "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-         "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"]
+         "tests/test_redteam_runtime_deploy.py::test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"]
 note = "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
-
-[[group]]
-match = ["spawn:redact/added.py:added_lines"]
-status = "covered"
-tests = ["tests/test_no_real_names.py::test_a_revision_that_is_an_option_is_refused_and_a_hostile_path_reaches_git_as_one_argument"]
-note = "a hostile path stays one literal git argument and a revision that is an option is refused before git runs"
-
-[[group]]
-match = ["spawn:redact/added.py:_renamed_from"]
-status = "covered"
-count = 1
-tests = ["tests/test_hooks_rename_aware.py::test_a_hostile_renamed_path_reaches_git_as_one_argument",
-         "tests/test_hooks_rename_aware.py::test_many_renames_are_read_in_one_pass_and_each_is_paired"]
-note = "git is spawned with argv only and no shell; the diff is read as NUL-separated fields, so an option-shaped, spaced, quoted, newline or command-shaped path is one literal field and a rename count only lengthens the loop"
 
 [[group]]
 match = ["spawn:node_binary.py:build"]
@@ -1461,38 +1430,12 @@ tests = ["tests/test_keystore_hosts.py::test_a_hostile_directory_name_reaches_ic
 note = "icacls and whoami start from fixed argument lists; a directory name with shell punctuation is one argument and output that is not a SID is never passed on"
 
 [[group]]
-match = ["spawn:gitstate.py:run"]
-status = "covered"
-count = 1
-tests = [
-  "tests/test_trees.py::test_a_tree_named_like_an_option_or_a_command_is_only_a_path_to_git",
-  "tests/test_redteam_trees.py::test_a_hostile_root_is_only_a_path_and_runs_nothing",
-  "tests/test_redteam_trees.py::test_a_stalled_git_is_an_error_not_a_hang",
-]
-note = "a worktree path is the value of git -C, never an option or a shell word; a hostile directory name is one argument, a missing one is a refusal and a stalled git is an error, not a hang"
-
-[[group]]
 match = ["spawn:serve/binary_trust.py:signed"]
 status = "covered"
 count = 1
 tests = ["tests/test_serve_policy.py::test_a_binary_path_that_looks_like_an_option_or_a_command_is_one_argument_of_codesign",
          "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"]
 note = "the argv is the fixed codesign path, fixed words and the binary's absolute path as one element, never through a shell; a directory named like an option or a command is still one argument and only fails to verify"
-
-[[group]]
-match = ["spawn:workspace/release_check.py:_git"]
-status = "covered"
-count = 1
-tests = ["tests/test_release_check.py::test_a_checkout_with_uncommitted_changes_is_refused_even_with_an_accept",
-         "tests/test_release_check.py::test_the_commit_with_a_standing_independent_accept_may_be_merged"]
-note = "fixed git argument vectors with a timeout read the commit and the dirtiness a merge into a protected branch is judged on; a failure to read is a refusal"
-
-[[group]]
-match = ["spawn:backlog_keep.py:code"]
-status = "covered"
-count = 1
-tests = ["tests/test_redteam_backlog.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"]
-note = "a fixed git rev-parse argv with a timeout; the source checkout folder is the one value of git -C, and what git prints is only compared"
 
 [[group]]
 match = ["spawn:backlog_keep.py:reexec"]
@@ -1516,14 +1459,6 @@ count = 1
 tests = ["tests/test_redteam_push.py::test_a_hostile_folder_and_hostile_branch_names_reach_the_push_as_one_argument_each",
          "tests/test_keeping_runs.py::test_a_push_origin_refuses_is_said_and_never_forced"]
 note = "the push of an ended run's branch starts git from an argument list with no shell, no input and a time limit, to the run's own branch name only: a hostile folder or branch name stays one argument, and a refused push is said and never forced"
-
-[[group]]
-match = ["spawn:backlog_run.py:landed_as"]
-status = "covered"
-count = 1
-tests = ["tests/test_redteam_backlog.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_job_as_landed",
-         "tests/test_redteam_backlog.py::test_a_job_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"]
-note = "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the job file"
 
 [[group]]
 match = ["spawn:branches.py:delete_remote", "spawn:branches.py:open_pull_requests", "spawn:tidy.py:claimed", "spawn:tidy.py:fetch"]

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from poolhouse import runtime_git
 from poolhouse.activity import source_snapshot as source
 
 pytestmark = pytest.mark.redteam
@@ -24,7 +25,7 @@ def repo(tmp_path, monkeypatch):
     program = source.actual_git()
 
     def git(*args):
-        return subprocess.run([str(program), *args], cwd=root, env=source.git_environment(),
+        return subprocess.run([str(program), *args], cwd=root, env=runtime_git.environment(),
                               check=True, capture_output=True)
 
     git("init", "--initial-branch=source")
@@ -275,7 +276,7 @@ except RuntimeError as error:
 finally:
     snapshot.close()
 '''
-    environment = source.git_environment()
+    environment = runtime_git.environment()
     environment["PYTHONPATH"] = str(Path(source.__file__).resolve().parents[2])
     result = subprocess.run([sys.executable, "-c", code, str(root), str(storage)], env=environment,
                             capture_output=True, timeout=10)

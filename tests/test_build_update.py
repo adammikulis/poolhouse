@@ -313,6 +313,21 @@ def test_a_hostile_origin_address_or_branch_name_never_reaches_git(tmp_path, mon
     assert code != 0 and not marker.exists()
 
 
+@pytest.mark.parametrize("url", ["--upload-pack=touch x", "-oProxyCommand=id", "ext::sh -c id", "fd::17", "file:///etc", "/local/path",
+                                 "http://github.com/a/b", "https://exa mple.com/a", "https://github.com/../x", "", "git://github.com/a/b"])
+def test_an_origin_that_is_not_an_https_or_ssh_address_is_never_fetched(tmp_path, monkeypatch, url):
+    monkeypatch.setattr(build_update.netgit, "run", lambda *a, **k: pytest.fail("it reached git"))
+    code, why = build_update._fetch(tmp_path, url, "main")
+    assert code == 1 and "not an https or ssh" in why
+
+
+@pytest.mark.parametrize("branch", ["--force", "-x", "a..b", "x.lock", "a b", "a;b", "", "a/", "$(id)"])
+def test_a_branch_that_is_not_a_branch_name_is_never_fetched(tmp_path, monkeypatch, branch):
+    monkeypatch.setattr(build_update.netgit, "run", lambda *a, **k: pytest.fail("it reached git"))
+    code, why = build_update._fetch(tmp_path, "https://example.invalid/a/b", branch)
+    assert code == 1 and "not a branch name" in why
+
+
 def test_a_hostile_build_id_is_never_passed_to_the_node_or_to_git(tmp_path, monkeypatch):
     clone, _ = _repos(tmp_path)
     monkeypatch.setattr(runtime_store, "selection", lambda root=None: {"commit": "--exec=touch x"})

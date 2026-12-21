@@ -20,7 +20,7 @@ from poolhouse.http import Options, Server, ServerError, open_stream
 from poolhouse.optional import module
 from poolhouse.serve import freeing
 
-from . import pausing, roster, service_pool
+from . import pausing, releases, roster, service_pool, updates
 from .launch_secret import LaunchSecret
 from .member_rows import named_apart
 from .page import FIT_ONLY
@@ -508,11 +508,9 @@ class UI:
 
     def install_update(self) -> dict[str, Any]:
         """Put the newest release in place and start it. Returns what happened."""
-        from .updates import apply_if_newer, relaunch
-
-        got = apply_if_newer()
+        got = releases.apply_if_newer()
         if got.get("installed"):
-            got["restarting"] = relaunch()
+            got["restarting"] = updates.relaunch()
         return got
 
     def login(self, source: str, *, ticket: str = "") -> str | None:

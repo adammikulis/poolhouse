@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
-import ntpath
 import os
 import posixpath
 import queue
@@ -21,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-from poolhouse import home, process_work, windows_private
+from poolhouse import home, process_work, runtime_git, windows_private
 from poolhouse.activity.source_files import (
     CREATE,
     READ,
@@ -35,6 +34,7 @@ from poolhouse.activity.source_files import (
     private_directory,
 )
 from poolhouse.private_path import redirected
+from poolhouse.runtime_git import APPLE_GIT
 
 if os.name == "posix":
     import grp
@@ -51,7 +51,6 @@ STALL_S = 30.0
 """Seconds a capture may go without a file visited or a byte read before it is judged stalled. No recorded reason: it is the 30 s deadline the
 capture used to have as a total, kept as a stretch with no progress, so a slow disk is not a failure and a stalled one is (docs/design-isolated-launcher.md, W4)."""
 GIT_ROOTS = (Path("/opt/homebrew"), Path("/usr/local"))
-APPLE_GIT = Path("/Library/Developer/CommandLineTools/usr/bin/git")
 MACH_O = (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
           b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
 
@@ -185,32 +184,6 @@ def private_namespace(environment: dict[str, str], prefix: str) -> Path:
     return directory
 
 
-def git_environment() -> dict[str, str]:
-    env = {"PATH": os.defpath, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
-           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
-           "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": ""}
-    if sys.platform == "win32":
-        windows = _windows_directory()
-        env.update(SYSTEMROOT=windows, WINDIR=windows, PATH=ntpath.join(windows, "System32") + ";" + windows)
-    return env
-
-
-def _windows_directory() -> str:
-    """Obtain the Windows system directory from the OS, not the inherited environment."""
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    function = kernel.GetWindowsDirectoryW
-    function.argtypes = [ctypes.POINTER(ctypes.c_wchar), ctypes.c_uint]
-    function.restype = ctypes.c_uint
-    buffer = ctypes.create_unicode_buffer(32768)
-    length = function(buffer, len(buffer))
-    if not length or length >= len(buffer):
-        raise OSError(ctypes.get_last_error(), "could not determine the Windows directory")
-    value = buffer.value
-    if not ntpath.isabs(value) or not ntpath.splitdrive(value)[0]:
-        raise ValueError("invalid Windows directory")
-    return value
-
-
 def _git_package(alias: Path, root: Path) -> Path:
     package = root / "opt/git"
     before = package.lstat()
@@ -338,8 +311,8 @@ def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
     program = actual_git()
     if seconds <= 0:
         raise RuntimeError("source snapshot: Git or deadline unavailable")
-    command = [str(program), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *args]
-    process = start_process(command, cwd=cwd, env=git_environment(), close_fds=True,
+    command = runtime_git.command(None, args, image=str(program))
+    process = start_process(command, cwd=cwd, env=runtime_git.environment(), close_fds=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     value, tree = bytearray(), process_work.Tree(process.pid)
     blocks: queue.Queue[bytes] = queue.Queue()   # a reader thread, as a Windows pipe cannot be waited on with select

@@ -655,7 +655,7 @@ class TestTheInterfaceAndTheDaemonAgree:
 
 class TestUpdates:
     def test_versions_compare_numerically(self):
-        from poolhouse.fleet.updates import Release
+        from poolhouse.fleet.releases import Release
 
         r = Release(version="0.2.0", url="", notes="", assets=(), checked_at=0)
         assert r.newer_than("0.1.9")
@@ -664,14 +664,14 @@ class TestUpdates:
         assert not r.newer_than("1.0.0")
 
     def test_two_digit_parts_do_not_sort_as_text(self):
-        from poolhouse.fleet.updates import Release
+        from poolhouse.fleet.releases import Release
 
         assert Release("0.10.0", "", "", (), 0).newer_than("0.9.0")
 
     def test_nothing_is_newer_than_a_version_nobody_knows(self):
         """A source tree used to report 0.0.0, so every release looked newer and the
         screen offered to move backwards onto the last tag."""
-        from poolhouse.fleet.updates import Release
+        from poolhouse.fleet.releases import Release
 
         older = Release("0.1.3", "", "", (), 0)
         assert older.newer_than("") is False
@@ -721,7 +721,7 @@ class TestUpdates:
         assert updates.current_version() == ""
 
     def test_the_download_for_this_machine_is_picked(self):
-        from poolhouse.fleet.updates import Release, asset_for, platform_key
+        from poolhouse.fleet.releases import Release, asset_for, platform_key
 
         key = platform_key()
         release = Release("9.9.9", "", "", (
@@ -733,7 +733,7 @@ class TestUpdates:
     def test_a_download_named_after_its_release_is_still_picked(self):
         """v0.1.4 is out there looking for its next download by this name. The version
         went on the end so those copies keep updating."""
-        from poolhouse.fleet.updates import Release, asset_for, platform_key
+        from poolhouse.fleet.releases import Release, asset_for, platform_key
 
         key = platform_key()
         release = Release("9.9.9", "", "", (
@@ -743,7 +743,7 @@ class TestUpdates:
         assert asset_for(release)["name"] == f"poolhouse-{key}-v9.9.9.zip"
 
     def test_a_release_with_nothing_for_this_machine_returns_none(self):
-        from poolhouse.fleet.updates import Release, asset_for
+        from poolhouse.fleet.releases import Release, asset_for
 
         assert asset_for(Release("9.9.9", "", "", ({"name": "source.tar.gz"},), 0)) is None
 
@@ -751,7 +751,7 @@ class TestUpdates:
         import http.server
         import threading
 
-        from poolhouse.fleet.updates import UpdateError, download
+        from poolhouse.fleet.releases import UpdateError, download
 
         payload = b"not the right bytes"
 
@@ -780,7 +780,7 @@ class TestUpdates:
     def test_an_archive_that_escapes_its_directory_is_refused(self, tmp_path):
         import zipfile
 
-        from poolhouse.fleet.updates import UpdateError, install
+        from poolhouse.fleet.releases import UpdateError, install
 
         bad = tmp_path / "bad.zip"
         with zipfile.ZipFile(bad, "w") as zf:
@@ -822,42 +822,42 @@ class TestUpdatingItself:
 
     def test_a_newer_release_is_put_on_and_the_copy_restarts(self, monkeypatch,
                                                              tmp_path):
-        from poolhouse.fleet import updates
+        from poolhouse.fleet import releases, updates
 
         seen = {}
         monkeypatch.setattr(updates, "running_path", lambda: tmp_path / "poolhouse")
         monkeypatch.setattr(updates, "current_version", lambda: "0.1.0")
-        monkeypatch.setattr(updates, "check", lambda **k: updates.Release(
+        monkeypatch.setattr(releases, "check", lambda **k: releases.Release(
             "0.2.0", "", "", ({"name": "poolhouse-macos-arm64.zip"},), 0))
-        monkeypatch.setattr(updates, "asset_for", lambda r, key="": r.assets[0])
-        monkeypatch.setattr(updates, "download_release",
+        monkeypatch.setattr(releases, "asset_for", lambda r, key="": r.assets[0])
+        monkeypatch.setattr(releases, "download_release",
                             lambda r, a, into, **k: tmp_path / "a.zip")
-        monkeypatch.setattr(updates, "install", lambda a, **kwargs: seen.setdefault("put", a))
+        monkeypatch.setattr(releases, "install", lambda a, **kwargs: seen.setdefault("put", a))
 
-        got = updates.apply_if_newer()
+        got = releases.apply_if_newer()
         assert got == {"ok": True, "installed": True, "version": "0.2.0"}, got
         assert "put" in seen, "it never unpacked anything"
 
     def test_an_older_release_is_left_alone(self, monkeypatch, tmp_path):
-        from poolhouse.fleet import updates
+        from poolhouse.fleet import releases, updates
 
         monkeypatch.setattr(updates, "running_path", lambda: tmp_path / "poolhouse")
         monkeypatch.setattr(updates, "current_version", lambda: "0.2.0")
-        monkeypatch.setattr(updates, "check", lambda **k: updates.Release(
+        monkeypatch.setattr(releases, "check", lambda **k: releases.Release(
             "0.1.0", "", "", (), 0))
 
         def never(*a, **k):
             raise AssertionError("it tried to install an older release")
 
-        monkeypatch.setattr(updates, "install", never)
-        got = updates.apply_if_newer()
+        monkeypatch.setattr(releases, "install", never)
+        got = releases.apply_if_newer()
         assert got["installed"] is False
 
     def test_a_pip_install_is_told_to_use_pip(self, monkeypatch):
-        from poolhouse.fleet import updates
+        from poolhouse.fleet import releases, updates
 
         monkeypatch.setattr(updates, "running_path", lambda: None)
-        got = updates.apply_if_newer()
+        got = releases.apply_if_newer()
         assert got["installed"] is False
         assert "pip" in got["error"]
 
@@ -867,57 +867,51 @@ class TestUpdatingItself:
         The loop swallows exceptions so a bad network does not stop it, so this
         counts the calls rather than raising inside it.
         """
-        from poolhouse.fleet import updates
+        from poolhouse.fleet import releases
 
         tried = threading.Event()
-        monkeypatch.setattr(updates, "apply_if_newer",
-                            lambda: (tried.set(), {"installed": False})[1])
-        thread = updates.watch(
+        monkeypatch.setattr(releases, "apply_if_newer",
+                            lambda **kwargs: (tried.set(), {"installed": False})[1])
+        thread = releases.watch(
             wanted=lambda: True,
             idle=lambda: False,
-            schedule=updates.UpdateSchedule(
-                first_after_s=0.0,
-                interval=0.02,
-            ),
+            first_after_s=0.0,
+            every=0.02,
         )
         time.sleep(0.4)
         assert not tried.is_set(), "it updated while a job was running"
         assert thread.is_alive()
 
     def test_the_watcher_does_nothing_when_it_is_turned_off(self, monkeypatch):
-        from poolhouse.fleet import updates
+        from poolhouse.fleet import releases
 
         tried = threading.Event()
-        monkeypatch.setattr(updates, "apply_if_newer",
-                            lambda: (tried.set(), {"installed": False})[1])
-        updates.watch(
+        monkeypatch.setattr(releases, "apply_if_newer",
+                            lambda **kwargs: (tried.set(), {"installed": False})[1])
+        releases.watch(
             wanted=lambda: False,
             idle=lambda: True,
-            schedule=updates.UpdateSchedule(
-                first_after_s=0.0,
-                interval=0.02,
-            ),
+            first_after_s=0.0,
+            every=0.02,
         )
         time.sleep(0.4)
         assert not tried.is_set(), "it updated with the setting off"
 
     def test_an_idle_machine_with_the_setting_on_updates_and_restarts(self,
                                                                      monkeypatch):
-        from poolhouse.fleet import updates
+        from poolhouse.fleet import releases, updates
 
         done = threading.Event()
-        monkeypatch.setattr(updates, "apply_if_newer",
+        monkeypatch.setattr(releases, "apply_if_newer",
                             lambda **kwargs: {"ok": True, "installed": True, "version": "9.9.9",
                                               "restarted": bool(kwargs["restart"]())})
         monkeypatch.setattr(updates, "relaunch",
                             lambda **k: (done.set(), True)[1])
-        updates.watch(
+        releases.watch(
             wanted=lambda: True,
             idle=lambda: True,
-            schedule=updates.UpdateSchedule(
-                first_after_s=0.0,
-                interval=0.05,
-            ),
+            first_after_s=0.0,
+            every=0.05,
         )
         assert done.wait(3.0), "it never restarted itself"
 

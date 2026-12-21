@@ -15,12 +15,11 @@ from __future__ import annotations
 
 import hashlib
 import os
-import subprocess
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from poolhouse import secretpaths
+from poolhouse import runtime_git, secretpaths
 from poolhouse.activity import source_snapshot
 
 __all__ = ["DEPTH", "REVIEW", "committed", "give"]
@@ -38,9 +37,8 @@ Entry = tuple[bytes, bytes, str]
 
 
 def _git(where: Path, words: Sequence[str], given: bytes = b"") -> bytes:
-    """Git's output for ``words`` in ``where`` with ``given`` on its input, with no configuration of the account's and no hook."""
-    done = subprocess.run([str(source_snapshot.actual_git()), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *words],
-                          cwd=where, env=source_snapshot.git_environment(), input=given, capture_output=True, timeout=120, check=False)
+    """Git's output for ``words`` in ``where`` with ``given`` on its input, run by the verified git with no configuration of the account's."""
+    done = runtime_git.run(where, *words, image=str(source_snapshot.actual_git()), input=given, timeout=120, decode=None)
     if done.returncode:
         raise RuntimeError(f"git {words[0]} failed: {done.stderr.decode(errors='replace').strip()[:300]}")
     return done.stdout
@@ -186,7 +184,7 @@ def committed(source: Path) -> bool:
     """Whether the project has a commit, so that there is a history to show."""
     try:
         return bool(_git(source, ["rev-parse", "--verify", "--quiet", "HEAD"]))
-    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+    except (OSError, RuntimeError):
         return False
 
 
@@ -206,6 +204,6 @@ def give(source: Path, stage: Path, excluded: Sequence[bytes]) -> str:
         views.mkdir(exist_ok=True)
         for name, words in VIEWS:
             (views / name).write_bytes(_git(stage, words))
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as why:
+    except (OSError, RuntimeError) as why:
         return str(why)
     return ""

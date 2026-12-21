@@ -29,15 +29,15 @@ import importlib.util
 import json
 import os
 import re
-import subprocess
 import sys
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, TextIO
 
 from poolhouse import home
 from poolhouse.contracts import ContractError, load
-from poolhouse.redact.added import added_lines
+from poolhouse.redact.added import added_lines, read
 from poolhouse.redact.allowlist import allow
 from poolhouse.redact.benign import documented, not_a_name, phone_is_code, placeholder, quoted
 
@@ -290,13 +290,13 @@ class Shapes:
         return None
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def shapes(path: str | None = None) -> Shapes:
     """The shape rules, read once per process: from ``path`` when given, else from the
     shipped contract ``name-shapes.json``."""
     if path:
         try:
-            with open(path, encoding="utf-8") as fh:
+            with Path(path).open(encoding="utf-8") as fh:
                 data = json.load(fh)
         except (OSError, ValueError) as exc:
             raise ContractError(f"cannot read the shape rules at {path}: {exc}") from exc
@@ -326,7 +326,7 @@ def permitted(root: str, fixtures: str, allow: str) -> set[str]:
         fixtures = f"{root}/{fixtures}"
     for path in (fixtures, f"{root}/{DEFAULT_FIXTURES}", allow):
         try:
-            with open(path, encoding="utf-8") as fh:
+            with Path(path).open(encoding="utf-8") as fh:
                 for line in fh:
                     body = line.split("#")[0].strip()
                     if body:
@@ -342,7 +342,7 @@ def from_database(graph: str, scrape: str, unread: list[str] | None = None) -> s
     names: set[str] = set()
     people: set[str] = set()
     try:
-        with open(graph, encoding="utf-8") as fh:
+        with Path(graph).open(encoding="utf-8") as fh:
             data = json.load(fh)
         nodes = data.get("nodes", [])
         people = {n["label"] for n in nodes if n.get("kind") == "person"}
@@ -355,7 +355,7 @@ def from_database(graph: str, scrape: str, unread: list[str] | None = None) -> s
         if graph and unread is not None:
             unread.append(f"NAMES_GRAPH={graph}")
     try:
-        with open(scrape, encoding="utf-8") as fh:
+        with Path(scrape).open(encoding="utf-8") as fh:
             for line in fh:
                 try:
                     row = json.loads(line)
@@ -401,7 +401,7 @@ def contacts(line: str, allowed: set[str], rules: Shapes | None = None,
             yield "something shaped like a phone number (not inside a patterns: uuid)", text
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def recogniser() -> Any:
     """A Presidio analyzer over spaCy's small English model, built once per process; None if
     presidio is not installed."""
@@ -436,22 +436,16 @@ def installed() -> bool:
     return importlib.util.find_spec("presidio_analyzer") is not None
 
 
-def _git(root: str | None, *args: str) -> str:
-    done = subprocess.run(("git", *args), cwd=root or None, capture_output=True,
-                          text=True, errors="replace")
-    return done.stdout
-
-
 def _staged(root: str | None, rules: Shapes, against: str | None = None) -> list[str]:
     """The paths this commit adds, changes or renames: the index against ``HEAD``, or, with
     ``against``, ``HEAD`` against that revision -- the shape CI checks a pushed range in."""
     if against:
-        listed = _git(root, "diff", "--name-only", "--diff-filter=ACMR",
-                      f"{against}...HEAD").split("\n")
+        listed = read(root, "diff", "--name-only", "--diff-filter=ACMR",
+                      f"{against}...HEAD").stdout.split("\n")
     else:
-        listed = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR").split("\n")
-        if _git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD").strip():  # a merge adds only what differs from both parents
-            theirs = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "MERGE_HEAD").split("\n")
+        listed = read(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR").stdout.split("\n")
+        if read(root, "rev-parse", "-q", "--verify", "MERGE_HEAD").stdout.strip():  # a merge adds only what differs from both parents
+            theirs = read(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "MERGE_HEAD").stdout.split("\n")
             listed = [f for f in listed if f in theirs]
     return [f for f in listed if f and not f.endswith(rules.skip_suffixes)]
 
@@ -555,7 +549,7 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
         # is a product, a code fragment, an invented name -- never a person -- and goes on
         # the allow-list rather than being appended to the file by hand (three times on
         # 2026-09-02). A phrase already there is not added twice.
-        where = os.fspath(root) if root is not None else _git(None, "rev-parse", "--show-toplevel").strip()
+        where = os.fspath(root) if root is not None else read(None, "rev-parse", "--show-toplevel").stdout.strip()
         fixtures = os.path.join(where, env.get("NAMES_FIXTURES", DEFAULT_FIXTURES))
         asked = "--why" in argv or bool(env.get("NAMES_WHY"))
         return allow(fixtures, [a for a in argv[1:] if a != "--why"], out,
@@ -566,7 +560,7 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
     if "--against" in argv:
         i = argv.index("--against")
         against, argv = argv[i + 1], argv[:i] + argv[i + 2:]
-    where = os.fspath(root) if root is not None else _git(None, "rev-parse", "--show-toplevel").strip()
+    where = os.fspath(root) if root is not None else read(None, "rev-parse", "--show-toplevel").stdout.strip()
     rules = _rules(env)
     staged = _staged(where, rules, against)
     if not staged:
@@ -586,7 +580,7 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
     cleared: list[tuple[str, int, str]] | None = [] if explain else None
     ref = "HEAD" if against else ""
     for path in staged:
-        blob = _git(where, "show", f"{ref}:{path}")
+        blob = read(where, "show", f"{ref}:{path}").stdout
         if not blob or "\0" in blob[:2048]:
             continue
         wrote = added_lines(where, path, against)

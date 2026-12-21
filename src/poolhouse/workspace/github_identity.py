@@ -47,7 +47,7 @@ except ImportError as why:
     sys.exit(f"agent-identity: PyJWT is needed and is not here: {why}")
 
 from poolhouse.command import Group, flag
-from poolhouse.fleet import runtime_wheel, updates
+from poolhouse.fleet import releases, runtime_wheel
 from poolhouse.fleet.onboard import web
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import say, warn
@@ -429,7 +429,7 @@ class Preparation:
         selected = runtime.available()
         if selected is None or not Path(__file__).resolve().is_relative_to(selected.prefix.resolve()):
             raise Failed("App setup uses the selected installed credential holder")
-        repo = updates.REPO
+        repo = releases.REPO
         if named and named != repo:
             raise Failed("App setup uses only the installed repository policy")
         checkout = runtime_wheel.source_checkout()
@@ -442,7 +442,7 @@ class Preparation:
         actor = github_release.authorize("continue repository GitHub App setup")
         if (actor.name != self.actor or runtime.available() != self.selected
                 or not Path(__file__).resolve().is_relative_to(self.selected.prefix.resolve())
-                or github_release.source(self.source.checkout, updates.REPO) != self.source
+                or github_release.source(self.source.checkout, releases.REPO) != self.source
                 or time.monotonic() >= self.deadline):
             raise Failed("App setup authorization changed or expired; the configured identity was preserved")
 

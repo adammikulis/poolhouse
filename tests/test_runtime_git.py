@@ -53,6 +53,11 @@ def test_a_call_runs_no_hook_of_the_repository(repo, tmp_path):
     assert not marker.exists()
 
 
+def test_a_call_that_reads_commits_says_nothing_on_stderr(repo):
+    done = runtime_git.run(repo, "rev-list", "--count", "HEAD")
+    assert (done.returncode, done.stderr) == (0, "")
+
+
 def test_a_git_that_does_not_answer_is_a_result_and_a_named_error(tmp_path, monkeypatch):
     def stall(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])

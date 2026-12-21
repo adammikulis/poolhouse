@@ -20,10 +20,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import caller, devbranch, node_pool, runtime, runtime_store
+from poolhouse import caller, devbranch, node_pool, runtime, runtime_git, runtime_store
 from poolhouse.activity import writer
-from poolhouse.fleet import updates
+from poolhouse.fleet import releases, updates
+from poolhouse.httpguard import Refused
 from poolhouse.lock import held_by
+from poolhouse.net import git as netgit
 
 KIND = "runtime.update"
 PIN_ENV = "POOLHOUSE_BUILD_PINNED"
@@ -34,6 +36,12 @@ BACKOFF_MAX_S = 300.0
 EVERY_S = 120.0
 CAUSE_CHARS = 100
 VARYING = re.compile(r"[0-9a-f]{7,}|/\S+|\d+")
+GIT_TIMEOUT = 300.0
+PIP_TIMEOUT = 1800.0
+REMOTE = re.compile(r"(https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?/[A-Za-z0-9._/~-]+"
+                    r"|ssh://[A-Za-z0-9_.@-]+(:[0-9]{1,5})?/[A-Za-z0-9._/~-]+"
+                    r"|[A-Za-z0-9_.-]+@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9._/~-]+)")
+BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,11 +71,11 @@ def count(commit: str, checkout: Path | None) -> int:
     known = known if isinstance(known, dict) else {}
     if isinstance(known.get(commit), int):
         return known[commit]
-    done = subprocess.run(["git", "-C", str(checkout), "rev-list", "--count", "--end-of-options", commit], capture_output=True, text=True, timeout=60, check=False)
-    if done.returncode or not done.stdout.strip().isdigit():
+    code, said = _local(checkout, "rev-list", "--count", "--end-of-options", commit)
+    if code or not said.isdigit():
         return 0
-    runtime_store.write_state({"seqs": {**known, commit: int(done.stdout)}})
-    return int(done.stdout)
+    runtime_store.write_state({"seqs": {**known, commit: int(said)}})
+    return int(said)
 
 
 def checkout_of() -> Path | None:
@@ -115,68 +123,83 @@ def in_the_way(pool: dict) -> str:
     return f"a runtime build is running ({holder})" if lock.exists() and (holder := held_by(lock)) else ""
 
 
-def _fetch(checkout: Path, run: Callable[[list[str]], tuple[int, str]], url: str, branch: str) -> tuple[int, str]:
+def _local(checkout: Path, *words: str) -> tuple[int, str]:
+    """``(exit status, output)`` of git in the checkout as this account runs it, with its hooks: a failed command says why on stderr."""
+    done = runtime_git.run(checkout, *words, env=runtime_git.environment(account=True, protocols="file"), hooks=True, timeout=GIT_TIMEOUT)
+    return done.returncode, f"{done.stdout}{done.stderr}".strip()
+
+
+def _not_followed(url: str, branch: str) -> str:
+    """Why ``url`` and ``branch`` are not followed, or '': neither may start with a dash or name a transport that runs a program."""
+    if not REMOTE.fullmatch(url) or ".." in url:
+        return f"{url!r} is not an https or ssh git address"
+    if not BRANCH.fullmatch(branch) or ".." in branch or branch.endswith((".lock", "/")):
+        return f"{branch!r} is not a branch name"
+    return ""
+
+
+def _fetch(checkout: Path, url: str, branch: str) -> tuple[int, str]:
     """Fetch ``branch`` from origin into its remote-tracking ref."""
     refspec = f"{branch}:refs/remotes/origin/{branch}"
-    if Path(url).is_dir():  # an origin on this machine (a bare repository): no network, so no network guard
-        done = subprocess.run(["git", "-C", str(checkout), "fetch", "--", url, refspec], capture_output=True, text=True, timeout=updates.GIT_TIMEOUT, check=False)
-        return done.returncode, f"{done.stdout}{done.stderr}".strip()
+    if url and Path(url).is_dir():  # an origin on this machine (a bare repository): no network, so no network guard
+        return _local(checkout, "fetch", "--", url, refspec)
+    if why := _not_followed(url, branch):
+        return 1, why
     try:
-        updates.check_remote(url, branch)
-    except updates.UpdateError as exc:
+        done = netgit.run(["fetch", "--", url, refspec], cwd=checkout, url=url, protocols="https:ssh")
+    except (netgit.GitFailed, Refused, OSError) as exc:
         return 1, str(exc)
-    return run(["fetch", "--", url, refspec])
+    return done.returncode, f"{done.stdout}{done.stderr}".strip()
 
 
 def fast_forward(checkout: Path) -> tuple[int, str]:
     """Fetch the development branch from the checkout's own origin and fast-forward it; never anything else."""
-    run = updates.git_in(checkout)
     branch = devbranch.development_branch(checkout)
-    rc, current = run(["branch", "--show-current"])
+    rc, current = _local(checkout, "branch", "--show-current")
     if rc or current != branch:
         return 1, f"{checkout} is on {current or 'a detached HEAD'}, not the development branch {branch}"
-    rc, url = run(["config", "--get", "remote.origin.url"])
+    rc, url = _local(checkout, "config", "--get", "remote.origin.url")
     if rc or not url:
         return 1, f"{checkout} has no origin to follow"
-    if not updates.BRANCH.fullmatch(branch) or ".." in branch or branch.endswith((".lock", "/")):
+    if not BRANCH.fullmatch(branch) or ".." in branch or branch.endswith((".lock", "/")):
         return 1, f"{branch!r} is not a branch name"
-    rc, text = _fetch(checkout, run, url, branch)
-    if rc and "couldn't find remote ref" in text and branch != devbranch.configured() and _was_published(run, branch):
-        return _return_to_development(checkout, run, url, branch)
+    rc, text = _fetch(checkout, url, branch)
+    if rc and "couldn't find remote ref" in text and branch != devbranch.configured() and _was_published(checkout, branch):
+        return _return_to_development(checkout, url, branch)
     if rc:
         return rc, f"could not fetch {branch}: {text}"
-    return run(["merge", "--ff-only", "--no-overwrite-ignore", f"refs/remotes/origin/{branch}"])
+    return _local(checkout, "merge", "--ff-only", "--no-overwrite-ignore", f"refs/remotes/origin/{branch}")
 
 
-def _was_published(run: Callable[[list[str]], tuple[int, str]], branch: str) -> bool:
+def _was_published(checkout: Path, branch: str) -> bool:
     """Whether ``branch`` was pushed to origin under its own name: a new branch that was never pushed is a person's work."""
-    rc, merged = run(["config", "--get", f"branch.{branch}.merge"])
+    rc, merged = _local(checkout, "config", "--get", f"branch.{branch}.merge")
     return not rc and merged == f"refs/heads/{branch}"
 
 
-def _return_to_development(checkout: Path, run: Callable[[list[str]], tuple[int, str]], url: str, gone: str) -> tuple[int, str]:
+def _return_to_development(checkout: Path, url: str, gone: str) -> tuple[int, str]:
     """Put a checkout whose branch no longer exists at origin (merged and deleted) back on the development branch, so the
     runtime built from it follows the code again. Only a clean checkout whose work all sits in the development branch moves."""
     branch = devbranch.configured()
-    rc, text = _fetch(checkout, run, url, branch)
+    rc, text = _fetch(checkout, url, branch)
     if rc:
         return rc, f"could not fetch {branch}: {text}"
-    rc, dirty = run(["status", "--porcelain", "--untracked-files=no"])
+    rc, dirty = _local(checkout, "status", "--porcelain", "--untracked-files=no")
     if rc or dirty:
         return 1, f"{checkout} is on {gone}, which origin no longer has, and holds changes; it cannot follow {branch} until they are committed or removed"
     for ref in ("HEAD", f"refs/heads/{branch}"):
-        if run(["rev-parse", "--verify", "--quiet", ref])[0]:
+        if _local(checkout, "rev-parse", "--verify", "--quiet", ref)[0]:
             continue  # no local branch of that name yet
-        if run(["merge-base", "--is-ancestor", ref, f"refs/remotes/origin/{branch}"])[0]:
+        if _local(checkout, "merge-base", "--is-ancestor", ref, f"refs/remotes/origin/{branch}")[0]:
             return 1, f"{checkout} is on {gone}, which origin no longer has, and {ref} holds commits {branch} lacks"
-    return run(["checkout", "--no-overwrite-ignore", "-B", branch, "--track", f"origin/{branch}"])
+    return _local(checkout, "checkout", "--no-overwrite-ignore", "-B", branch, "--track", f"origin/{branch}")
 
 
 def rebuild(checkout: Path) -> tuple[int, str]:
     """Build, check, select and swap in the checkout's HEAD: `runtime ensure`, which rolls back on its own failures."""
     argv = [sys.executable, "-m", "poolhouse.runtime_cli", "ensure", "--no-update", "--checkout", str(checkout)]
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=updates.PIP_TIMEOUT, check=False)
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=PIP_TIMEOUT, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, str(exc)[-2000:]
     return done.returncode, f"{done.stdout}{done.stderr}".strip()[-2000:]
@@ -195,11 +218,11 @@ class Steps:
     fetch: Callable[[Path], tuple[int, str]] = fast_forward
     ensure: Callable[[Path], tuple[int, str]] = rebuild
     rollback: Callable[[str], tuple[int, str]] = reselect
-    release: Callable[[], dict] = updates.apply_if_newer
+    release: Callable[[], dict] = releases.apply_if_newer
     selected: Callable[[], str] = updates.selected_commit
-    head: Callable[[Path], str] = lambda checkout: updates.git_in(checkout)(["rev-parse", "HEAD"])[1]
-    published: Callable[[Path], str] = lambda checkout: updates.git_in(checkout)(["rev-parse", "@{upstream}"])[1]
-    contains: Callable[[Path, str, str], bool] = lambda checkout, older, newer: updates.git_in(checkout)(["merge-base", "--is-ancestor", older, newer])[0] == 0
+    head: Callable[[Path], str] = lambda checkout: _local(checkout, "rev-parse", "HEAD")[1]
+    published: Callable[[Path], str] = lambda checkout: _local(checkout, "rev-parse", "@{upstream}")[1]
+    contains: Callable[[Path, str, str], bool] = lambda checkout, older, newer: _local(checkout, "merge-base", "--is-ancestor", older, newer)[0] == 0
     now: Callable[[], float] = time.time
 
 
@@ -319,7 +342,7 @@ def watch(state: Path, stopping: Callable[[], bool], *, every: float = EVERY_S, 
             try:
                 if not stopping():
                     update_once(state, steps=steps)
-            except (OSError, ValueError, subprocess.SubprocessError, updates.UpdateError):
+            except (OSError, ValueError, subprocess.SubprocessError, releases.UpdateError):
                 continue
 
     thread = threading.Thread(target=loop, daemon=True, name="build-update")

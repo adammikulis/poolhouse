@@ -650,7 +650,6 @@ def main(argv: list[str] | None = None) -> int:
 
     donep = sub.add_parser("done", help="the installer's last screen")
     donep.add_argument("--name", required=True)
-    donep.add_argument("--track", default="")
 
     oldp = sub.add_parser("replace-ml-stack", help="remove an installed ml-stack, the earlier name of this program")
     oldp.add_argument("--home", default="", help="the home of the account it is installed for, when run as root")
@@ -664,7 +663,7 @@ def main(argv: list[str] | None = None) -> int:
         return autostart_cli.run(a)
 
     if a.cmd == "done":
-        say("\n".join(last_screen(a.name, track=a.track)))
+        say("\n".join(last_screen(a.name)))
         return 0
 
     if a.cmd == "replace-ml-stack":

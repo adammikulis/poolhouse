@@ -679,8 +679,8 @@ class TestNamedBuild:
             downloaded.append(asset["name"])
             return archive
 
-        import poolhouse.fleet.updates as gh_updates
-        monkeypatch.setattr(gh_updates, "download", fake_download)
+        from poolhouse.fleet import releases as gh_releases
+        monkeypatch.setattr(gh_releases, "download", fake_download)
 
         code = build.cmd_build(_args(repo="unslothai/llama.cpp", name="unsloth",
                                      source_kind="release"))
@@ -763,8 +763,8 @@ def _serve_a_release(monkeypatch, tmp_path, tag: str, arches: set[str],
         downloaded.append(asset["name"])
         return archive
 
-    import poolhouse.fleet.updates as gh_updates
-    monkeypatch.setattr(gh_updates, "download", fake_download)
+    from poolhouse.fleet import releases as gh_releases
+    monkeypatch.setattr(gh_releases, "download", fake_download)
     return downloaded
 
 

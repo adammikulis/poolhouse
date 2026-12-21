@@ -115,7 +115,7 @@ def test_only_the_pinned_llama_cpp_download_is_kept_where_there_is_no_virus_scan
         asked.append(how.get("pinned"))
         raise BuildFailed("plumbing only")
 
-    monkeypatch.setattr(build_release.gh_updates, "download", download)
+    monkeypatch.setattr(build_release.gh_releases, "download", download)
     with pytest.raises(BuildFailed):
         build_release.build_from_release(argparse.Namespace(force=True, upstream_head=newest))
     assert asked == [not newest]

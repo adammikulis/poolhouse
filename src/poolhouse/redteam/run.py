@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import importlib
 import platform
-import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
@@ -16,7 +15,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from poolhouse import serverkeys
+from poolhouse import runtime_git, serverkeys
 from poolhouse.hub import located
 from poolhouse.redteam import daemon, pyrit_bridge
 from poolhouse.redteam.lab import lab, own_home
@@ -51,11 +50,9 @@ def version() -> str:
 def git_ref() -> str:
     """This checkout's short commit, with ``+dirty`` when files have changed."""
     here = Path(__file__).resolve().parent
-    run = ["git", "-C", str(here)]
-    head = subprocess.run([*run, "rev-parse", "--short", "HEAD"], capture_output=True,
-                          text=True, check=False).stdout.strip()
-    dirty = subprocess.run([*run, "status", "--porcelain", "--", str(here)],
-                           capture_output=True, text=True, check=False).stdout.strip()
+    account = {"env": runtime_git.environment(account=True), "check": False}
+    head = runtime_git.git(here, "rev-parse", "--short", "HEAD", **account)
+    dirty = runtime_git.git(here, "status", "--porcelain", "--", str(here), **account)
     return (head + ("+dirty" if dirty else "")) if head else "unknown"
 
 

@@ -36,6 +36,7 @@ from . import (
     autostart_check,
     autostart_guard,
     managed_alignment,
+    releases,
     remove_ml_stack,
     runtime_repair,
     tls,
@@ -112,7 +113,6 @@ class DaemonOptions:
     free_hours: Iterable[str] = ()
     on_paused: str = "stop"
     bench_home: Path | str | None = None
-    track: str | None = None
     start_node: Callable[[], str] | None = None
     """`poolhouse.node_launch.start_carried`, handed in by a bundle's entry point (`packaging/launcher-headless.py`): it starts the node the
     bundle carries and says why one did not start. None starts no node here."""
@@ -152,7 +152,6 @@ class DaemonRuntime:
         self.free_hours = options.free_hours
         self.on_paused = options.on_paused
         self.bench_home = options.bench_home
-        self.track = options.track
         self.pool_actions = options.pool_actions
         self.announcer = options.announcer
         self.compute_service = options.compute_service
@@ -192,12 +191,6 @@ class DaemonRuntime:
         self.settings.slots = self.slots
         self.settings.labels = [s.strip() for s in self.labels if s and s.strip()]
         self.settings.on_paused = self.on_paused
-        if self.track is not None:
-            self.wanted = self.track.strip()
-            self.settings.track_branch = (
-                "" if self.wanted.lower() in ("", "off", "none") else self.wanted
-            )
-            self.settings.save(self.settings_path)
 
     def services(self) -> None:
         self.environment = Environment(self.root)
@@ -288,26 +281,11 @@ class DaemonRuntime:
         uploads.watch(self.announcer(lambda: self.projects.boards()) if self.announcer else None)
         for keeper in self.keepers:
             keeper()
-        self.tracked = str(getattr(self.settings, "track_branch", "") or "").strip()
-        self.tracked_from = str(getattr(self.settings, "track_repo", "") or "") or updating.GIT_URL
-        self.checkout = updating.checkout_here() if self.tracked else None
-        if self.tracked and self.checkout is not None:
-            say(f"  following {self.tracked} on {self.tracked_from} in {self.checkout}")
-            updating.track(
-                updating.TrackedBranch(self.tracked_from, self.tracked, self.checkout),
-                idle=self.nothing_running,
-                runtime=updating.UpdateRuntime(admission=self.code_update_admission),
-            )
-        else:
-            if self.tracked:
-                say(
-                    f"  cannot follow '{self.tracked}': this copy is not a git checkout. Releases instead."
-                )
-            updating.watch(
-                wanted=lambda: bool(getattr(self.settings, "auto_update", False)),
-                idle=self.nothing_running,
-                admission=self.code_update_admission,
-            )
+        releases.watch(
+            wanted=lambda: bool(getattr(self.settings, "auto_update", False)),
+            idle=self.nothing_running,
+            admission=self.code_update_admission,
+        )
 
     def configure_interface(self) -> None:
         if self.interface is not None:
@@ -627,17 +605,6 @@ def run(argv: list[str] | None = None, *, handed: DaemonOptions | None = None) -
         "box whose work does not contend for one accelerator)",
     )
     ap.add_argument(
-        "--track",
-        default=None,
-        metavar="BRANCH",
-        help="follow a branch instead of releases: this machine pulls "
-        "BRANCH, installs its committed wheel and "
-        "restarts, whenever no job, benchmark or model is running. "
-        "Needs the tracked source checkout. Remembered, so "
-        "it is asked for once; '--track off' goes back to releases. It "
-        "runs code nobody reviewed -- only on a machine you trust to.",
-    )
-    ap.add_argument(
         "--persist",
         action="store_true",
         help="do not serve; install this daemon (with these --slots, --label "
@@ -690,7 +657,6 @@ def run(argv: list[str] | None = None, *, handed: DaemonOptions | None = None) -
             free_hours=a.free,
             on_paused=a.on_paused,
             bench_home=a.bench_home,
-            track=a.track,
         )
     )
     return 0

@@ -4,8 +4,11 @@ table must not block every later edit of its file."""
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+
+from poolhouse import runtime_git
 
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.M)
 
@@ -15,10 +18,15 @@ SIMILARITY = "-M50%"
 scripts/hooks/renames.py uses, so every check reads the same pairs. A copy is never a rename."""
 
 
+def read(root: str | None, *args: str) -> subprocess.CompletedProcess:
+    """git as the hook that is running sees it: in its environment (a partial commit names its own index there) and with no time
+    limit, since a check that saw nothing would pass. ``root`` "" or None is the current directory."""
+    return runtime_git.run(root or None, *args, env=os.environ, timeout=None)
+
+
 def _renamed_from(root: str | None, span: list[str], path: str) -> list[str]:
     """The path ``path`` was renamed from in ``span``, as a list that is empty when it was not."""
-    done = subprocess.run(["git", "diff", "--name-status", "-z", SIMILARITY, *span], cwd=root or None,
-                          capture_output=True, text=True, errors="replace", check=False)
+    done = read(root, "diff", "--name-status", "-z", SIMILARITY, *span)
     fields = done.stdout.split("\0")
     at = 0
     while at < len(fields) and fields[at]:
@@ -36,8 +44,7 @@ def added_lines(root: str | None, path: str, against: str | None = None) -> set[
         raise ValueError(f"not a revision: {against!r}")
     span = [f"{against}...HEAD"] if against else ["--cached"]
     paths = [path, *_renamed_from(root, span, path)]
-    done = subprocess.run(["git", "diff", "-U0", SIMILARITY, *span, "--", *paths], cwd=root or None,
-                          capture_output=True, text=True, errors="replace", check=False)
+    done = read(root, "diff", "-U0", SIMILARITY, *span, "--", *paths)
     lines: set[int] = set()
     for start, count in HUNK.findall(done.stdout):
         first, length = int(start), 1 if count == "" else int(count)

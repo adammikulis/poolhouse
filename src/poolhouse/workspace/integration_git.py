@@ -2,13 +2,12 @@
 
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-from poolhouse import trees, worktreerules
+from poolhouse import runtime_git, trees, worktreerules
 from poolhouse.errors import Denied
 from poolhouse.sentinel.redaction import redact
 
@@ -21,11 +20,16 @@ class GateFailed(Denied):
         self.checks = checks
 
 
+def _run(root: Path, *arguments: str, timeout: float = 120, binary: bool = False) -> subprocess.CompletedProcess:
+    """Git on the person's repository: their configuration, credentials and hooks; a push says an agent makes it."""
+    env = runtime_git.environment(account=True, protocols="file:https:ssh:git")
+    if arguments[0] == 'push':
+        env['CLAUDECODE'] = '1'
+    return runtime_git.run(root, *arguments, env=env, timeout=timeout, hooks=True, decode=None if binary else ("utf-8", "replace"))
+
+
 def git(root: Path, *arguments: str, binary: bool = False):
-    result = subprocess.run(['git', '-C', str(root), *arguments], capture_output=True,
-                            text=not binary, check=False, timeout=120,
-                            env={**os.environ, **({'CLAUDECODE': '1'} if arguments[0] == 'push' else {}),
-                                 **({'GIT_OPTIONAL_LOCKS': '0'} if arguments[0] in ('status', 'diff') else {})})
+    result = _run(root, *arguments, binary=binary)
     if result.returncode:
         detail = result.stderr.decode(errors='replace') if binary else result.stderr
         raise RuntimeError(f'Git {arguments[0]} failed (exit {result.returncode}): {redact(detail)[-2000:]}')
@@ -42,8 +46,7 @@ def clean(root: Path, *, allow_changes: bool = False) -> None:
 
 
 def ancestor(root: Path, before: str, after: str) -> bool:
-    result = subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', before, after],
-                            capture_output=True, check=False, timeout=30)
+    result = _run(root, 'merge-base', '--is-ancestor', before, after, timeout=30)
     if result.returncode not in (0, 1):
         raise RuntimeError('Git could not establish the reviewed commit ancestry')
     return result.returncode == 0

@@ -52,21 +52,10 @@ private key in the secret `RELEASE_SIGNING_KEY` of the `release` environment, an
 when the secret is empty or no signature was written.
 
 `signing.RELEASE_KEY` (`src/poolhouse/fleet/signing.py`) holds the matching public key as one `ssh-ed25519 AAAA...`
-line. The updater (`fleet/updates.py`) downloads the asset and its `.sig`, and installs the asset only when the
+line. The updater (`fleet/releases.py`) downloads the asset and its `.sig`, and installs the asset only when the
 signature was made by that key, in that namespace, over the SHA-256 or SHA-512 of the downloaded bytes. A missing
 signature, a signature from another key or namespace, and an asset that differs from what was signed are each refused
 and the download is deleted. The verifier is Ed25519 in plain Python; nothing else is installed.
-
-`poolhouse-traind --track BRANCH` fetches the branch and runs `git verify-commit FETCH_HEAD` with `RELEASE_KEY` as
-the only allowed signer; the checkout then fast-forwards to exactly that commit. A tip commit that is unsigned or
-signed by another key is not pulled. Commits on the branch are signed with the same key, loaded into ssh-agent by `scripts/release-key agent`, which
-prints the git settings to use:
-
-```
-git config gpg.format ssh
-git config user.signingkey 'key::ssh-ed25519 AAAA...'
-git config commit.gpgsign true
-```
 
 The `release` environment must exist before `scripts/release-key create` runs
 (`scripts/github-protection-apply --apply` creates it; [github-protection.md](github-protection.md)), since the secret is set on it.
@@ -89,9 +78,9 @@ If `gh` fails, nothing is stored and `signing.py` is unchanged.
 
 `RELEASE_KEY` must be set before a release is published: `scripts/release-key create --write` (at the owner's terminal, or
 run by an agent on his approval),
-then commit `src/poolhouse/fleet/signing.py`. Without it the signed-update path fails closed. `updates.download_release`
-deletes every downloaded asset with "no release key is set" and installs nothing, and `poolhouse-traind --track`
-refuses every fetched commit with the same message, so no machine updates itself from a release or a tracked branch.
+then commit `src/poolhouse/fleet/signing.py`. Without it the signed-update path fails closed. `releases.download_release`
+deletes every downloaded asset with "no release key is set" and installs nothing, so no machine updates itself from a
+release.
 A release published before the key is set is signed with a key nothing pins, and its assets verify against nothing.
 
 To check an asset by hand: `ssh-keygen -Y check-novalidate -n poolhouse-release -s <asset>.zip.sig < <asset>.zip`
