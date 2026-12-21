@@ -45,8 +45,8 @@ chat-view .chatmain.chatmain[data-mode=chat][data-list=closed] { grid-template-c
    if(this.wired)return;this.wired=true;this.main=this.closest('.chatmain');this.project=this.main.querySelector('#conversation-project');
    this.list=this.querySelector('.chat-job-list');this.detail=this.querySelector('.chat-job-detail');this.note=this.querySelector('[role=status]');this.form=this.querySelector('form');this.selected='';this.rows=[];
    const controls=E('div',{class:'conversation-panel-controls','aria-label':'Conversation panels'});
-   this.toggle(controls,'conversation-list-toggle','List','list',saved().list!==false);
-   const jobs=this.toggle(controls,'conversation-jobs-toggle','Jobs','jobs',saved().jobs!==false&&!PHONE.matches);
+   this.toggle(controls,'conversation-list-toggle','Boards','list',saved().list!==false);
+   const jobs=this.toggle(controls,'conversation-jobs-toggle','Jobs on this board','jobs',saved().jobs!==false&&!PHONE.matches);
    this.narrowed=()=>{if(PHONE.matches)jobs(false);};PHONE.addEventListener('change',this.narrowed);
    this.main.prepend(controls);this.main.addEventListener('conversation-project-selected',()=>{this.selected='';this.rows=[];this.paint();if(this.loading)this.pendingLoad=true;else this.load();});this.main.addEventListener('conversation-project-connected',()=>this.load());
    this.form.onsubmit=async event=>{event.preventDefault();if(this.busy)return;const form=event.currentTarget,path=this.endpoint();if(!path)return;

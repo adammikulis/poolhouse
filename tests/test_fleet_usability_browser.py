@@ -114,12 +114,11 @@ def test_settings_failure_is_visible_and_only_selected_libraries_install(usabili
 def _assert_workspace_pages(page, primary, expect):
     headings = {'Models': ('models-view', 'Models'), 'Training': ('training-view', 'Fine-tuning'),
                 'Worlds': ('gym-view', 'Reinforcement learning'), 'Evaluation': ('benchmarks-view', 'Benchmarks'),
-                'Agent runs': ('agent-jobs-view', 'Agent jobs'), 'Scheduled': ('schedule-view', 'Jobs with a schedule'),
                 'Projects': ('projects-view', 'Projects'),
                 'Tools': ('tools-view', 'Tools'), 'Graph': ('knowledge-view', 'Graph inspector'),
                 'Activity': ('history-view', 'Activity'), 'Devices': ('pool-view', 'Devices')}
     for group, titles in [('Studio', ['Canvas', 'Datasets', 'Graph', 'Training', 'Evaluation', 'Worlds']),
-                          ('Jobs', ['Messages', 'Jobs', 'Agent runs', 'Scheduled']),
+                          ('Jobs', ['Jobs', 'Messages']),
                           ('Pool', ['Devices', 'Models', 'What fits']),
                           ('Settings', ['Settings', 'Projects', 'Tools', 'Activity'])]:
         # Settings is the button below the four places, not one of them
@@ -141,6 +140,20 @@ def _assert_workspace_pages(page, primary, expect):
             if title == 'What fits':
                 expect(page.locator('fit-view').get_by_role('heading', level=1)).to_have_count(1)
         assert primary.evaluate('(nav)=>nav.scrollHeight <= nav.clientHeight')
+    # the place named Jobs opens on the jobs, and its kinds (agent jobs, schedules) are a row under the Jobs section
+    primary.get_by_role('link', name='Chat', exact=True).click()
+    primary.get_by_role('link', name='Jobs', exact=True).click()
+    expect(page.locator('#nav-context a[aria-current=page]')).to_have_text('Jobs')
+    expect(page.locator('jobs-view').get_by_role('heading', level=1)).to_have_text('Jobs')
+    kinds = page.get_by_role('navigation', name='Kinds of job')
+    assert kinds.locator('a').all_text_contents() == ['Project jobs', 'Agent jobs', 'Schedules']
+    for kind, component, heading in [('Agent jobs', 'agent-jobs-view', 'Agent jobs'), ('Schedules', 'schedule-view', 'Jobs with a schedule')]:
+        kinds.get_by_role('link', name=kind, exact=True).click()
+        expect(kinds.get_by_role('link', name=kind, exact=True)).to_have_attribute('aria-current', 'page')
+        expect(page.locator('#nav-context a[aria-current=page]')).to_have_text('Jobs')
+        expect(page.locator(component).get_by_role('heading', level=1)).to_have_text(heading)
+    page.get_by_role('navigation', name='Workspace pages').get_by_role('link', name='Messages', exact=True).click()
+    expect(kinds).to_be_hidden()
 
 
 def test_primary_workspaces_context_pages_and_theme_navigation(usability_page, tmp_path):

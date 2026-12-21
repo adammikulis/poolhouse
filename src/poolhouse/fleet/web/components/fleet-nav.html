@@ -22,6 +22,7 @@
     </div>
   </aside>
   <nav class="context-navigation" id="nav-context" aria-label="Workspace pages"></nav>
+  <nav class="kind-navigation" id="nav-kinds" aria-label="Kinds of job" hidden></nav>
   <dialog id="nav-demo" aria-labelledby="demo-title">
     <div class="demo-heading"><div><h1 id="demo-title">Explore Poolhouse</h1></div>
       <button class="ghost small" id="demo-close" type="button" aria-label="Close demo guide">Close</button></div>
@@ -33,12 +34,13 @@
   const M = window.fleetModel, el = M.el;
   /** The four places of the app, by what a person does there; Settings is the button below them and holds what configures the
    *  computer. Every screen is in exactly one group: one way to reach it. On a phone the same groups are the bottom bar.
-   *  Chat is conversations with models; Jobs is the jobs and the agent work on them (model, device, state), with the message
-   *  boards first under Messages;
+   *  Chat is conversations with models; Jobs opens on the jobs (a page of kinds: project jobs, agent jobs, schedules) with
+   *  the message boards as its second section;
    *  Pool is the devices, joining and the models on them; Studio is data, training, evaluation and worlds. */
   const GROUPS = [
     {id:"conversations", title:"Chat", color:"pink", icon:"chat", pages:[["Chat","chat"]]},
-    {id:"jobs", title:"Jobs", color:"yellow", icon:"work", pages:[["Messages","board"],["Jobs","jobs"],["Agent runs","agent-jobs"],["Scheduled","schedule"]]},
+    {id:"jobs", title:"Jobs", color:"yellow", icon:"work", pages:[["Jobs","jobs"],["Messages","board"]],
+      kinds:{jobs:[["Project jobs","jobs"],["Agent jobs","agent-jobs"],["Schedules","schedule"]]}},
     {id:"pool", title:"Pool", color:"cyan", icon:"pool", pages:[["Devices","pool"],["Models","models"],["What fits","fit"]]},
     {id:"studio", title:"Studio", color:"orange", icon:"studio", pages:[["Canvas","studio"],["Datasets","data"],["Graph","knowledge"],["Training","training"],["Evaluation","benchmarks"],["Worlds","gym"]]},
     {id:"settings", title:"Settings", color:"pink", icon:"settings", rail:false, pages:[["Settings","settings"],["Projects","projects"],["Tools","tools"],["Activity","history"]]},
@@ -76,11 +78,16 @@
   /** The wording of a rail label: the catalogue's when it has one, else the label as written. */
   const word = (text) => (LABELS[text] ? M.t(LABELS[text]) : text);
   const here = ([, name]) => !!document.querySelector(`${name}-view`);
+  /** Every route a group owns: its section pages and the kinds under a section. */
+  const routesOf = g => [...g.pages, ...Object.values(g.kinds || {}).flat()];
+  /** The section of a group a route belongs to (an agent job's page belongs to the Jobs section). */
+  const sectionOf = (g, route) => (g.pages.find(([, key]) => key === route) ||
+    g.pages.find(([, key]) => (g.kinds?.[key] || []).some(([, kind]) => kind === route)))?.[1];
   class FleetNav extends HTMLElement {
     connectedCallback() {
       if (this.wired) return;
-      this.wired=true; this.remembered={};
-      this.tabs=this.querySelector("#nav-tabs"); this.context=this.querySelector("#nav-context");
+      this.wired=true;
+      this.tabs=this.querySelector("#nav-tabs"); this.context=this.querySelector("#nav-context"); this.kinds=this.querySelector("#nav-kinds");
       this.guide=this.querySelector("#nav-demo");
       this.querySelector("#nav-guide").append(icon("explore"),el("span",{},"Explore"));
       this.querySelector("#nav-jobs").prepend(icon("jobs"),el("span",{},"Training"));
@@ -127,31 +134,37 @@
     }
     paint(route) {
       const groups=GROUPS.filter(g=>g.pages.some(here));
-      const active=groups.find(g=>g.pages.some(([,key])=>key===route));
-      if(active)this.remembered[active.id]=route;
-      const key=JSON.stringify([route,this.remembered,groups.map(g=>[g.id,word(g.title),
-        g.pages.filter(here).map(([name,id])=>[word(name),id])])]);
+      const active=groups.find(g=>routesOf(g).some(([,key])=>key===route));
+      const key=JSON.stringify([route,groups.map(g=>[g.id,word(g.title),
+        routesOf(g).filter(here).map(([name,id])=>[word(name),id])])]);
       if(key===this.navigationKey)return;
       this.navigationKey=key;
       const app=document.getElementById("app");
       if(app){app.dataset.workspace=active?.id||"settings";app.dataset.color=active?.color||"pink";}
+      // a place always opens on its first page: the label says where it goes
       this.tabs.replaceChildren(...groups.filter(g=>g.rail!==false).map(g=>{
-        const key=this.remembered[g.id]||g.pages.find(here)[1];
-        return el("a",{class:`rail-link${active===g?" on":""}`,href:`#${key}`,"data-workspace":g.id,
+        const first=g.pages.find(here)[1];
+        return el("a",{class:`rail-link${active===g?" on":""}`,href:`#${first}`,"data-workspace":g.id,
           "data-color":g.color,"aria-label":word(g.title),"aria-current":active===g?"page":null,title:word(g.title),
-          onclick:e=>{e.preventDefault();M.go(key);}},icon(g.icon),el("span",{},word(g.title)));
+          onclick:e=>{e.preventDefault();M.go(first);}},icon(g.icon),el("span",{},word(g.title)));
       }));
       const settings=this.querySelector("#nav-settings"), inSettings=active?.id==="settings";
       settings.classList.toggle("on",inSettings);
-      settings.href=`#${this.remembered.settings||"settings"}`;
-      settings.onclick=e=>{e.preventDefault();M.go(this.remembered.settings||"settings");};
+      settings.href="#settings";
+      settings.onclick=e=>{e.preventDefault();M.go("settings");};
       if(inSettings)settings.setAttribute("aria-current","page");else settings.removeAttribute("aria-current");
-      const pages=(active?.pages.filter(here)||[]);
+      const pages=(active?.pages.filter(here)||[]), section=active?sectionOf(active,route):null;
       this.context.replaceChildren(...pages.map(([name,key])=>
-        el("a",{class:`context-link${key===route?" on":""}`,href:`#${key}`,"aria-current":key===route?"page":null,
+        el("a",{class:`context-link${key===section?" on":""}`,href:`#${key}`,"aria-current":key===section?"page":null,
           onclick:e=>{e.preventDefault();M.go(key);}},word(name))));
       // a group of one page needs no page bar
       this.context.hidden=pages.length<2;
+      // under a section that has kinds (jobs: project jobs, agent jobs, schedules) a second row names the kind on show
+      const kinds=(active?.kinds?.[section]||[]).filter(here);
+      this.kinds.replaceChildren(...(kinds.length?[el("span",{class:"kind-label"},"Show"),...kinds.map(([name,id])=>
+        el("a",{class:`kind-link${id===route?" on":""}`,href:`#${id}`,"aria-current":id===route?"page":null,
+          onclick:e=>{e.preventDefault();M.go(id);}},word(name)))]:[]));
+      this.kinds.hidden=!kinds.length;
     }
   }
   customElements.define("fleet-nav",FleetNav);
