@@ -38,6 +38,8 @@ ONLINE_S = 90.0
 """A phone that sent a request this recently is online."""
 WATCH_S = 5.0
 RECENT_S = 7 * 24 * 3600
+BOARD_S = 10.0
+"""Seconds the board's agents are answered from the last read before a new one starts."""
 
 
 def project_folder(folder: str, flavour: type[PurePath] = PurePath) -> str:
@@ -64,6 +66,7 @@ class PhoneService:
         self.sessions = Sessions(self.store, lambda: self.ui.name, self._board_agents, steer=actions.steer if actions is not None else None)
         self.streams = Streams(self)
         self.door = Door(ui, page, lambda phone: phone in self.store.phones())
+        self.door.saw = self._saw_on_page
         self.api = Api(self)
         self._seen: dict[str, float] = {}
         self._lock = threading.RLock()
@@ -74,15 +77,25 @@ class PhoneService:
         self._watching: threading.Thread | None = None
         self._refreshed = False
         self._agents: tuple[float, list[dict[str, Any]]] = (float("-inf"), [])
+        self._board_lock = threading.Lock()
+        """Held while the board's agents are read, so one read runs at a time."""
 
     def _board_agents(self) -> list[dict[str, Any]]:
+        """The board's agents as last read. A read older than `BOARD_S` starts the next one beside the request: asking a node can take
+        longer than a phone waits for its answer (a node that is starting), and the sessions are answered without it meanwhile."""
         if self.actions is None:
             return []
         at, found = self._agents
-        if time.monotonic() - at > 10:
+        if time.monotonic() - at > BOARD_S and self._board_lock.acquire(blocking=False):
+            threading.Thread(target=self._read_board, daemon=True, name="phone-board").start()
+        return found
+
+    def _read_board(self) -> None:
+        try:
             found = self.actions.board_agents([p for p, on in self.store.projects().items() if on][:8])
             self._agents = (time.monotonic(), found)
-        return found
+        finally:
+            self._board_lock.release()
 
     # -- the listener ------------------------------------------------------------
     def identity(self) -> tls.Identity:
@@ -164,6 +177,10 @@ class PhoneService:
         if now - phone.seen_at > 60:
             with contextlib.suppress(Refused):   # removed while this request was answered
                 self.store.change(phone.id, seen_at=now)
+
+    def _saw_on_page(self, phone: str) -> None:
+        if found := self.store.phones().get(phone):
+            self._saw(found)
 
     def online(self, phone: str) -> bool:
         return time.time() - self._seen.get(phone, 0.0) < ONLINE_S

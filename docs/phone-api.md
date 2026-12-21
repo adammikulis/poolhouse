@@ -1,7 +1,7 @@
 # The phone API
 
 The contract between the Poolhouse computer and the phone app (`app/android`). A linked phone directs the computer: it sees the
-pool's devices, follows and stops work, starts and stops models, talks to a live Claude Code session and to local delegates,
+pool's devices, follows and stops work, starts and stops models, talks to a live Claude Code session and to local agent jobs,
 and, only when switched on, lends its own model to the pool. The computer side is `src/poolhouse/fleet/phone/` and
 `src/poolhouse/phone_mailbox.py`. This page replaces the approval protocol of [phone-approval.md](phone-approval.md): that node
 listener (port 7449) has no caller and the app does not use it.
@@ -149,36 +149,42 @@ three. Rows also carry `by` (who asked), `returncode` and `elapsed_s` when they 
 | `GET /jobs/{id}/log?tail=200` | `{"log": "text"}` (at most 64 KiB, the newest lines) |
 | `POST /jobs/{id}/stop` `{}` | the row |
 
-### Scheduled jobs
+### Jobs with a schedule
+
+The path keeps the word the app speaks (`/scheduled`); it lists the jobs of this computer that have a schedule
+([schedules.md](schedules.md)).
 
 | Request | Result |
 |---|---|
-| `GET /scheduled` | `{"available": false, "jobs": []}` on a computer without scheduled jobs; else `{"available": true, "jobs": [Row]}`, the computer's own scheduled-job rows (always an `id`; show the other fields it has) |
+| `GET /scheduled` | `{"available": true, "jobs": [Row]}`, the computer's own rows (always an `id`; show the other fields it has) |
 | `GET /scheduled/{id}` | `{"job": Row, "log": "text"}` |
-| `POST /scheduled/{id}/cancel` `{}` | `{"cancelled": true}`; `501` while unavailable |
+| `POST /scheduled/{id}/cancel` `{}` | `{"cancelled": true}` |
 
 ### Projects and starting work
 
 | Request | Result |
 |---|---|
 | `GET /projects` | `{"projects": [{"id", "name", "path", "connected": true}]}`: the project folders this computer knows |
-| `POST /delegates` `{"project": "<id from /projects>", "task": "text", "edit": false, "model": ""}` | `201` `{"name": "<delegate>", "said": "..."}`: starts a local delegate on that project; it appears in `/delegates` and `/sessions`. `task` is 1 to 8000 characters; `model` is optional |
+| `POST /delegates` `{"project": "<id from /projects>", "task": "text", "edit": false, "model": ""}` | `201` `{"name": "<agent job>", "said": "..."}`: starts a job of kind `agent` on that project (`poolhouse job start`); it appears in `/delegates` and `/sessions`. `task` is 1 to 8000 characters; `model` is optional |
 
 Anything else is started by telling a session (a Claude session in the project, say). Test runs have no endpoint of their
 own in api 1: they show as `progress` in the session that runs them.
 
-### Delegates (local agents)
+### Agent jobs (local agents)
+
+The paths and the session kind keep the word the app speaks (`delegates`, `delegate`); they name the jobs of kind `agent`
+([glossary](glossary.md)).
 
 | Request | Result |
 |---|---|
-| `GET /delegates` | `{"runs": [Run]}`, newest first: the computer's own delegate rows (`name`, `state`, `doing`, `task`, `model`, `lead`, `started`, `seconds`, `edit`, `answer`) |
+| `GET /delegates` | `{"runs": [Run]}`, newest first: the computer's own agent job rows (`name`, `state`, `doing`, `task`, `model`, `lead`, `started`, `seconds`, `edit`, `answer`) |
 | `GET /delegates/{name}?after=0` | `{"run": Run, "events": [...], "next": 12, "more": false}`; call again with `after=next` to follow |
 | `POST /delegates/{name}/stop` `{}` | `{"stopped": true, "said": "..."}` |
 
 ### Sessions: every agent is a conversation (the app's first screen)
 
 Every agent the computer can see is a session, listed and talked to like any conversation: Claude Code sessions, their
-subagents (running and finished), local delegates, and the other agents on the workspace board, on this computer or another.
+subagents (running and finished), local agent jobs, and the other agents on the workspace board, on this computer or another.
 Discovery is automatic; nobody registers one. `parent` gives the tree. The model on the phone itself is the app's own entry:
 the computer does not list it.
 
@@ -189,7 +195,7 @@ the computer does not list it.
 | `GET /sessions/{id}/events?after=<cursor>` | `{"events": [Event], "next": "<cursor>", "more": false}`. Without `after`: the newest 200 events. With the last `next`: only what is new |
 | `POST /sessions/{id}/messages` `{"text": "..."}` | `{"message": "m-...", "state": "queued", "mode": "wake", "note": "..."}`; `409` when `mode` is `none` |
 | `POST /sessions/{id}/questions/{question}/answer` `{"answers": {"<question text>": "<option label or your own words>"}}` | `{"answered": true}` |
-| `POST /sessions/{id}/stop` `{}` | stops a delegate: `{"stopped": true, "said": "..."}`; `409` for a session that has no stop (a Claude session is stopped by asking it) |
+| `POST /sessions/{id}/stop` `{}` | stops an agent job: `{"stopped": true, "said": "..."}`; `409` for a session that has no stop (a Claude session is stopped by asking it) |
 
 `Session`:
 
@@ -204,7 +210,7 @@ the computer does not list it.
 |---|---|---|
 | `claude` | a Claude Code session | `claude-<session uuid>` |
 | `subagent` | a subagent a Claude session spawned; `parent` is that session | `subagent-<session uuid>-<agent id>` |
-| `delegate` | a local-model delegate | `delegate-<name>` |
+| `delegate` | a job of kind `agent` (a local-model agent) | `delegate-<name>` |
 | `agent` | any other agent the board knows (Codex, OpenCode, Pi, a session on another computer) | `agent-<board name>` |
 
 `state` is `working`, `idle`, `asking`, or `ended`. `mode` says what sending does, and `note` says it in one sentence to
@@ -322,8 +328,8 @@ dropped as soon as the last post is accepted, the computer says `continue: false
 them in memory only too and never logs them.
 
 **What a phone returns is untrusted model output.** The computer passes it to the asker as text from a model and runs nothing
-of it. No delegate uses a phone model in api 1, so nothing a phone returns can act; a later delegate path may run a phone's
-tool calls only inside that delegate's sandbox, and never for a delegate without one. A coding delegate needs a window of at
+of it. No agent job uses a phone model in api 1, so nothing a phone returns can act; a later agent job may run a phone's
+tool calls only inside its own sandbox, and never without one. A coding agent job needs a window of at
 least 65536 tokens: a phone model below that is for questions and short work.
 
 **The pool's side** (not for the app): `POST /infer/v1/chat/completions?poolhouse_model=phone:<phone id>` on the daemon, with
@@ -342,8 +348,8 @@ works and what cannot be done.
 | Claude Code session in a connected project | `next_step` | `wake`; a session open since before the project was connected is `next_turn` until its next turn; a closed one is `none` |
 | Claude Code session elsewhere | `none` (history is shown) | `none` |
 | Subagent in a connected project | `next_step` (at the end of its turn) | `via_parent` (through its live lead); `none` when the lead is closed |
-| Sandboxed local delegate | `next_step` | `none` once ended |
-| Delegate without a sandbox, Codex, OpenCode, Pi | `none`: they have no supported way to take the person's input yet | `none` |
+| Running agent job | `next_step`: the owner's message (`agent_job_steer.from_person`), after its next tool call; its history shows it sent and delivered | `none` once ended |
+| Codex, OpenCode, Pi | `none`: they have no supported way to take the person's input yet | `none` |
 | Any agent on another computer | `none`: link the phone to that computer | `none` |
 
 ## 7. Limits
@@ -360,5 +366,23 @@ works and what cannot be done.
 
 ## 8. Audit
 
-Every link, removal, message, answer, start, stop, pause and pool-use change is one line in the computer's
-`<state>/person/phones/audit.jsonl`: the time, the phone, the action and its target. Message texts are not in it.
+Every link, removal, message, answer, start, stop, pause, pool-use change and app session goes to the page's own audit
+(`fleet.ui.UI.record`, the same record as a sign-in), as `phone.<action>` with the phone and the target. Message texts are
+not in it.
+
+## 9. The whole app
+
+A linked phone also opens the computer's whole app (the page and every `/ui` route) on the same listener, under the same
+pinned certificate. Nothing outside `/ui` is passed, and a request that is neither of the two below is refused before it
+reaches the page: the listener lends its loopback address to no one but a linked phone.
+
+- **Signed:** the app signs each `/ui` request as in section 3 (the path with its query as sent, the body's own bytes)
+  and sends no cookie. The listener checks it and attaches that phone's own page session. Send the page's own
+  `X-Poolhouse-UI: 1` as its scripts do. This is the way for a webview whose requests the app makes itself.
+- **Cookie:** `POST /ui-session` `{}` answers `{"path": "/phone/v1/ui/enter?ticket=...", "expires_in": 60}`. One `GET` of
+  that path within 60 seconds answers `303` to `/ui/` with the page's session cookie (`Secure`, `HttpOnly`,
+  `SameSite=Strict`); a plain webview then carries it. A ticket opens one session.
+
+Either session is the page's own, credentialed (origin `linked-phone`) and the owner's: the phone's signature speaks for
+them. Removing the phone ends its sessions at once. A request to the page carries up to 64 MiB, and a streamed answer
+arrives as it is written. The webview must pin the certificate as the link does.

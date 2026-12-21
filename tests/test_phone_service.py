@@ -9,6 +9,7 @@ import hmac
 import http.client
 import ipaddress
 import json
+import threading
 import time
 
 import pytest
@@ -289,3 +290,27 @@ def test_the_stream_carries_a_new_event_to_the_phone_and_ends_on_removal(service
 def test_messages_are_held_to_a_rate(service, phone):
     statuses = [phone.call("POST", "/phone/v1/sessions/claude-none/messages", {"text": "x"})[0] for _ in range(31)]
     assert statuses[:30] == [404] * 30 and statuses[30] == 429
+
+
+def test_sessions_are_answered_while_the_board_is_slow_to_answer(service, phone, tmp_path):
+    """A node that is starting can take longer to list the board's agents than a phone waits: the sessions do not wait for it."""
+    project = tmp_path / "project"
+    project.mkdir()
+    service.store.project(str(project), True)
+    held, asked = threading.Event(), threading.Event()
+
+    def slow(projects):
+        asked.set()
+        held.wait(30)
+        return [{"name": "codex-1", "harness": "codex", "seen": time.time()}]
+
+    service.actions.board_agents = slow
+    started = time.monotonic()
+    status, got = phone.call("GET", "/phone/v1/sessions")
+    assert status == 200 and got["result"]["sessions"] == [] and time.monotonic() - started < 10
+    assert asked.wait(10)
+    held.set()
+    deadline = time.monotonic() + 10
+    while not any(row["id"] == "agent-codex-1" for row in phone.call("GET", "/phone/v1/sessions")[1]["result"]["sessions"]):
+        assert time.monotonic() < deadline, "the board's agents never arrived"
+        time.sleep(0.2)

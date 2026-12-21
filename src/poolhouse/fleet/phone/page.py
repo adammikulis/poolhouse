@@ -60,6 +60,8 @@ class Door:
     def __init__(self, ui: Any, page: Callable[[], Page | None], linked: Callable[[str], bool],
                  clock: Callable[[], float] = time.time) -> None:
         self.ui, self.page, self.linked, self.clock = ui, page, linked, clock
+        self.saw: Callable[[str], None] = lambda _phone: None
+        """Told the phone of every request passed to the page, so the Phones screen shows it online."""
         self._tickets: dict[str, tuple[str, float]] = {}
         self._sessions: dict[str, str] = {}
         """Page session id -> the phone that opened it."""
@@ -152,13 +154,16 @@ class Door:
         if not self.passes(path):
             raise ApiError(404, "missing", "There is no such request.")
         cookie = handler.headers.get("Cookie", "")
-        if phone:
+        signed = bool(phone)
+        phone = phone or self.phone_of(cookie)
+        if signed:
             if not self.linked(phone):
                 raise ApiError(401, "unlinked", "This phone is not linked to this computer, or it was removed.")
             kept = [part for part in cookie.split(";") if part.strip() and part.strip().partition("=")[0] != COOKIE]
             cookie = "; ".join([f"{COOKIE}={self._session_of(phone)}", *(part.strip() for part in kept)])
-        elif not self.phone_of(cookie):
+        elif not phone:
             raise ApiError(401, "unlinked", "Open the app from the linked phone: this page session is not one of a linked phone.")
+        self.saw(phone)
         page = self.page()
         if page is None:
             raise ApiError(503, "unavailable", "The computer's app is not running.")

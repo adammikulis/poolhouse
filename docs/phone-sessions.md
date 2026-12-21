@@ -22,13 +22,13 @@ The hooks read and write UTF-8, and a waiting one ends when the process that sta
 | `UserPromptSubmit`, `Stop`, `Notification`, `SessionEnd` | report state, where the person is, and a waiting permission prompt |
 
 The phone signs each message with its own key. The message is queued in `<state>/person/phones`, and the process that hands
-it to the agent (the hook, or a delegate's launcher outside its box) checks the signature, the session the signed path names,
+it to the agent (the hook) checks the signature, the session the signed path names,
 its age (a day at most), that the phone is still linked and that it was not delivered before.
 
 A subagent that has finished cannot be reached directly: its lead session is given the message to pass on (`via_parent`), and
 a subagent that took a message directly has its lead told, so the lead does not take the answer for something from nowhere.
-A sandboxed local delegate gets the message with its next tool result, headed as the person's; a message of a session can
-never take that heading, because every session message is headed as that session's.
+A running agent job gets the message as the owner's (`agent_job_steer.from_person`, the page's own way to steer a run), after
+its next tool call: which function sent it decides that heading, never anything a message says of itself.
 
 ## Why hooks
 
@@ -56,7 +56,7 @@ Sources: [hooks](https://code.claude.com/docs/en/hooks), [channels](https://code
 - A listener lasts 7 days of idleness.
 - Managed settings that disable project hooks, or a session started with settings that leave local ones out, take nothing.
 - Permission prompts are not answered from the phone; the phone is told one waits.
-- Codex, OpenCode, Pi, delegates without a sandbox and agents on other computers are listed and take nothing yet.
+- Codex, OpenCode, Pi and agents on other computers are listed and take nothing yet.
 - History comes from Claude Code's transcript files, whose format is not a promised interface.
 
 ## Proof

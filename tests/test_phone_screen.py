@@ -241,3 +241,14 @@ def test_the_terminal_code_draws_the_same_symbol():
     drawn = command.terminal_qr("poolhouse://link?v=1").splitlines()
     size = len(qr.matrix("poolhouse://link?v=1"))
     assert len(drawn) == (size + 5) // 2 and all(len(line) == size + 4 for line in drawn)
+
+
+def test_a_phone_using_the_whole_app_shows_online(page):
+    ui, _base = page
+    key = linked(ui.phones.store)
+    ui.phones.sync()
+    PIN_OF[:] = [ui.phones.identity().fingerprint]
+    assert ui.phones.status()["phones"][0]["online"] is False
+    assert _over_the_link(ui, "GET", "/ui/phones", _signed_headers(key, "GET", "/ui/phones"))[0] == 200
+    [row] = ui.phones.status()["phones"]
+    assert row["online"] is True and row["seen_at"] > 0
