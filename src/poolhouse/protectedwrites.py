@@ -365,7 +365,7 @@ def _move_hit(args: list[str], shell: Shell) -> str:
     return shell.guarded(sources, deep=True) or _copy_hit("mv", args, shell)
 
 
-def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
+def _walks(verb: str, args: list[str], fed: bool = False, appended: bool = False) -> bool:
     """Whether the command reads what is under the folders it is given: a search or an archive of a tree, a recursive copy, or a
     find that runs a command on what it finds (``fed``: whose names go to another command, through `xargs` or a substitution)."""
     if verb in WALKERS:
@@ -374,7 +374,7 @@ def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
         return _recursive(args)
     if verb in ("cp", "scp"):
         return _recursive(args) or any(re.fullmatch(r"-[a-zA-Z]*a[a-zA-Z]*", a) for a in args)
-    return verb == "find" and (bool(FIND_EXEC.intersection(args)) or (fed and not _only_source(args)))
+    return verb == "find" and (bool(FIND_EXEC.intersection(args)) or (fed and (appended or not _only_source(args))))
 
 
 def _only_source(args: list[str]) -> bool:
@@ -682,19 +682,19 @@ class Reader:
         if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
             return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
         # `xargs` adds words to the command it runs, which no closed form of that command has seen
-        added = ["SUB"] if any(word.rsplit("/", 1)[-1] == "xargs" for word in words[:len(words) - len(rest)]) else []
-        if reached := self._reaches(rest[0].rsplit("/", 1)[-1], [*rest[1:], *added]):
+        appended = any(word.rsplit("/", 1)[-1] == "xargs" for word in words[:len(words) - len(rest)])
+        if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:], appended):
             return (f"{reached} holds the person folder and the session tokens, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
                     f"under it: {NOT_READ}.")
         return self.verb(rest[0].rsplit("/", 1)[-1], rest, bodies, depth)
 
-    def _reaches(self, verb: str, args: list[str]) -> str:
+    def _reaches(self, verb: str, args: list[str], appended: bool = False) -> str:
         """The folder a command reads under when that folder holds the person folder and the session tokens: the state folder, the
         home folder or one above it. Only a command that reads what is under a folder is asked (see `_walks`); naming, measuring,
         making, removing or handing a state folder to a program reads none of it. The working folder counts when a search is
         given no folder."""
         shell = self.shell
-        if not _walks(verb, args, self.fed):
+        if not _walks(verb, args, self.fed, appended):
             return ""
         here = shell.here
         try:

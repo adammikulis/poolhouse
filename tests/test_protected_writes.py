@@ -385,7 +385,9 @@ READS_THE_RECORD = [
     "find ~/.poolhouse -name $X.py | xargs cat",
     "find ~/.poolhouse -name $(echo key -o -name x).py | xargs cat",
     "find ~/.poolhouse $S -name x.py | xargs cat",
-    "echo -o -print | xargs find ~/.poolhouse -name x.py | xargs cat", "echo -exec cat {} + | xargs find ~/.poolhouse -name x.py",
+    "echo -o -print | xargs find ~/.poolhouse -name x.py | xargs cat",
+    "cd ~/.poolhouse && echo -n | xargs grep -r KEY", "cd ~/.poolhouse && echo -n | xargs rg KEY",
+    "cd ~/.poolhouse && echo | xargs find | xargs cat", "echo -exec cat {} + | xargs find ~/.poolhouse -name x.py",
 ]
 
 
