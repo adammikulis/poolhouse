@@ -83,7 +83,7 @@ not for the hook.
 
 The hook does not run tests, builds, Python/data scans, board review queries, worktree scans or CI watchers. Run focused
 tests for the change separately; CI runs the quick checks on pull requests into development and broader suites on pull
-requests into main, main and nightly schedules.
+requests into main and on main.
 
 `python scripts/hooks/affected_push.py` remains an explicit affected-test check when useful. It is not invoked by
 Git's push hook; the CI job `affected` runs it on a pull request into development. Existing pre-commit checks and the
@@ -118,8 +118,8 @@ after each sync that waited for a pushed commit (`--sha`) to reach `origin`.
 
 ## The CI run
 
-The whole suite runs on GitHub, in the `ci` workflow, for pull requests into `main`, pushes of `main`, the nightly
-schedule and manual runs. It is not a condition of development:
+The whole suite runs on GitHub, in the `ci` workflow, for pull requests into `main`, pushes of `main` and manual
+runs, and never on a schedule. It is not a condition of development:
 
 | Event | Jobs |
 | --- | --- |

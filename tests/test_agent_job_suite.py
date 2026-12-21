@@ -52,7 +52,7 @@ def test_an_agent_names_its_files_and_the_whole_run_is_the_releases_job(monkeypa
     assert main([]) == 4
     assert "name the test files" in capsys.readouterr().err
     job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())["jobs"]["agent-job-suite"]
-    assert job["runs-on"].startswith("macos") and "schedule" not in job["if"] and "main" in job["if"] or "workflow_dispatch" in job["if"]
+    assert job["runs-on"].startswith("macos") and "schedule" not in job["if"] and "workflow_dispatch" in job["if"]
     run = next(step["run"] for step in job["steps"] if "--deadline" in step.get("run", ""))
     assert 'scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}' in run
     assert '"${files[@]}"' in run and "--deadline" in run
