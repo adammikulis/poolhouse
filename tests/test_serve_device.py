@@ -11,7 +11,7 @@ import sys
 import pytest
 
 from poolhouse.ownership import recorded_servers
-from poolhouse.serve import admission, broker_cli, lease_cli, ops, status_cli, unmanaged
+from poolhouse.serve import admission, broker_cli, lease_cli, status_cli, unmanaged
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
 from poolhouse.serve.broker import Ask, Broker, BrokerError, Held
 from poolhouse.serve.manager import ServerManager
@@ -157,10 +157,10 @@ def test_an_unmanaged_server_has_the_device_its_command_line_gives(layers, devic
 def test_status_names_the_device_a_recorded_server_computes_on(monkeypatch, capsys):
     fake = CannedServer(Canned(served_path="/models/m.gguf", context=4096))
     try:
-        snapshot = ops.look(fake.port, {fake.port: {"device": "cpu"}})
+        snapshot = status_cli.look(fake.port, {fake.port: {"device": "cpu"}})
         assert snapshot is not None and snapshot.device == "cpu"
-        found = ops.Status((fake.port,), (snapshot,), ())
-        monkeypatch.setattr(ops, "status", lambda **_: found)
+        found = status_cli.Status((fake.port,), (snapshot,), ())
+        monkeypatch.setattr(status_cli, "status", lambda **_: found)
         monkeypatch.setattr(status_cli.holding, "holds", lambda: [])
         args = argparse.Namespace(json=None, port=fake.port, model="", context=0, parallel=1)
         status_cli.cmd_status(args)

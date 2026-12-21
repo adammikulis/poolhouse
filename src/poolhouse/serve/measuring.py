@@ -16,14 +16,12 @@ __all__ = ["measure"]
 def _load_log(spec, *, backend=None, timeout: float | None = None) -> str:
     """Serve it once, read the log the backend already writes, stop it again.
 
-    The seam `measure` replaces in a test. Nothing is faked here: the same `ServerManager`
-    every other caller leases through, so a spec that a load would refuse is refused the
+    The seam `measure` replaces in a test. Nothing is faked here: the same broker lease
+    every other caller takes, so a spec that a load would refuse is refused the
     same way, by the same preflight, before anything is spawned.
     """
-    manager = ServerManager(backend or LlamaServerBackend())
-    info = manager.lease(replace(spec, mtp=bool(spec.mtp)), timeout=timeout,
-                         reason="measure what a load of this model logs")
-    try:
+    with ServerManager(backend or LlamaServerBackend()).broker.leased(replace(spec, mtp=bool(spec.mtp)), timeout=timeout,
+                                                                      reason="measure what a load of this model logs") as info:
         if info.adopted:
             raise ServerFailed(
                 f"{info.base_url} was already serving that model, and an adopted server's "
@@ -32,8 +30,6 @@ def _load_log(spec, *, backend=None, timeout: float | None = None) -> str:
         if info.log_path is None:
             raise ServerFailed(f"{info.base_url} kept no log to read")
         return Path(info.log_path).read_text(encoding="utf-8", errors="replace")
-    finally:
-        manager.release(info)
 
 
 def measure(spec, *, backend=None, timeout: float | None = None,

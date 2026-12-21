@@ -11,8 +11,8 @@ the same record:
 
 * `hub.room` caps the memory a model may use, so every preflight, fit and lease already
   honours it without being told;
-* `ServerManager.lease` refuses a server that would be one too many, or a lease asking for
-  more slots than allowed, before anything is started;
+* the broker refuses a server that would be one too many, or a lease asking for more slots
+  than allowed, before anything is started;
 * `poolhouse.serve.reclaim` stops an idle server once ``idle_s`` has passed.
 
 Nothing here is a default with an opinion: every field starts at 0, which means *no limit

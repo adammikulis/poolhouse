@@ -271,7 +271,7 @@ class TestMergeState:
         state.write_text(json.dumps({"8080": orphan}), encoding="utf-8")
         manager = ServerManager(state_file=state)
         manager._mine["8081"] = {"port": 8081, "owner_pid": os.getpid(), "pid": os.getpid()}
-        manager._save()
+        manager.save()
         records = recorded_servers(state)
         assert set(records) == {8080, 8081} and orphaned(records[8080])
 
@@ -405,7 +405,7 @@ class TestAdoption:
         manager = self._manager(tmp_path, binary, instance)
 
         info = manager.adopt(ServerSpec(context=4096, model="model.gguf", port=instance.port))
-        manager.release(info)
+        manager.broker.drop(info)
 
         assert instance.base_url  # still answering; nothing was killed
         from poolhouse.client import is_healthy
@@ -414,7 +414,7 @@ class TestAdoption:
 
     def test_release_of_an_unowned_info_does_not_raise(self, tmp_path, binary):
         manager = self._manager(tmp_path, binary)
-        manager.release(ServerInfo(base_url="http://127.0.0.1:1", port=1, pid=None,
+        manager.broker.drop(ServerInfo(base_url="http://127.0.0.1:1", port=1, pid=None,
                                    backend="llama.cpp", adopted=False))
 
 
@@ -428,11 +428,11 @@ class TestNegativeCache:
         spec = ServerSpec(context=4096, model=tmp_path / "absent.gguf", port=free_port())
 
         with pytest.raises(ServerFailed, match="no model file"):
-            manager.lease(spec, timeout=1.0)
+            manager.broker.take(spec, timeout=1.0)
 
         started = time.monotonic()
         with pytest.raises(ServerFailed, match="negative cache"):
-            manager.lease(spec, timeout=1.0)
+            manager.broker.take(spec, timeout=1.0)
         assert time.monotonic() - started < 0.5
 
 
@@ -467,17 +467,17 @@ class TestScaledTimeout:
     def test_an_explicit_timeout_is_passed_through_untouched(self, tmp_path):
         started: list[float] = []
         manager = ServerManager(self._fake_backend(started), state_file=tmp_path / "s.json")
-        manager.lease(ServerSpec(context=4096, model=tmp_path / "big.gguf", port=free_port()), timeout=12.5)
+        manager.broker.take(ServerSpec(context=4096, model=tmp_path / "big.gguf", port=free_port()), timeout=12.5)
         assert started == [12.5]
 
     def test_none_scales_from_the_weights_already_on_disk(self, tmp_path, monkeypatch):
-        from poolhouse.serve import manager as manager_module
+        from poolhouse.serve import broker_launch
         from poolhouse.serve.weights import scaled_timeout
 
-        monkeypatch.setattr(manager_module, "weight_of", lambda model: 200 * 1024**3)
+        monkeypatch.setattr(broker_launch, "weight_of", lambda model: 200 * 1024**3)
         started: list[float] = []
         manager = ServerManager(self._fake_backend(started), state_file=tmp_path / "s.json")
-        manager.lease(ServerSpec(context=4096, model=tmp_path / "big.gguf", port=free_port()))
+        manager.broker.take(ServerSpec(context=4096, model=tmp_path / "big.gguf", port=free_port()))
         assert started == [scaled_timeout(200 * 1024**3)]
         assert started[0] > 300.0
 
@@ -487,7 +487,7 @@ class TestStateFile:
         state = tmp_path / "servers.json"
         manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
         manager._mine["9999"] = {"port": 9999, "owner_pid": os.getpid(), "pid": 1}
-        manager._save()
+        manager.save()
 
         assert json.loads(state.read_text())["9999"]["port"] == 9999
         assert not state.with_suffix(".json.tmp").exists()
@@ -496,7 +496,7 @@ class TestStateFile:
         state = tmp_path / "servers.json"
         state.write_text("{ this is not json")
         manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
-        assert manager._load() == {}
+        assert manager.load() == {}
 
     def test_recorded_servers_is_keyed_by_port(self, tmp_path):
         state = tmp_path / "servers.json"
@@ -513,7 +513,7 @@ class TestStateFile:
         manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
         info = ServerInfo(base_url="http://127.0.0.1:9999", port=9999, pid=1,
                           backend="llama.cpp", load_s=12.5, warmup_s=0.8)
-        manager._record(ServerSpec(context=4096, model="m.gguf", port=9999), info)
+        manager.record(ServerSpec(context=4096, model="m.gguf", port=9999), info)
 
         entry = json.loads(state.read_text())["9999"]
         assert entry["load_s"] == 12.5
@@ -531,13 +531,13 @@ class TestDetach:
         try:
             info = ServerInfo(base_url="http://127.0.0.1:9101", port=9101, pid=proc.pid,
                               backend="llama.cpp")
-            manager._record(ServerSpec(context=4096, model="m.gguf", port=9101), info)
-            manager.detach(info)
+            manager.record(ServerSpec(context=4096, model="m.gguf", port=9101), info)
+            manager.broker.detach(info)
 
             assert recorded_servers(state)[9101]["owner_pid"] == proc.pid
 
             # a fresh process saving its own view keeps the entry
-            ServerManager(LlamaServerBackend(binary=binary), state_file=state)._save()
+            ServerManager(LlamaServerBackend(binary=binary), state_file=state).save()
             assert 9101 in recorded_servers(state)
         finally:
             proc.kill()
@@ -550,10 +550,10 @@ class TestDetach:
         try:
             info = ServerInfo(base_url="http://127.0.0.1:9102", port=9102, pid=proc.pid,
                               backend="llama.cpp")
-            manager._record(ServerSpec(context=4096, model="m.gguf", port=9102), info)
-            manager.detach(info)
+            manager.record(ServerSpec(context=4096, model="m.gguf", port=9102), info)
+            manager.broker.detach(info)
 
-            assert manager.stop_all() == []
+            assert manager.broker.stop_all() == []
             assert proc.poll() is None
         finally:
             proc.kill()
@@ -569,36 +569,36 @@ class TestRecord:
         chat._NO_SPECULATIVE.add(url)
         manager = ServerManager(LlamaServerBackend(binary=binary),
                                 state_file=tmp_path / "servers.json")
-        manager._record(ServerSpec(context=4096, model="m.gguf", port=9105),
+        manager.record(ServerSpec(context=4096, model="m.gguf", port=9105),
                         ServerInfo(base_url=url, port=9105, pid=None, backend="llama.cpp"))
 
         assert url not in chat._FAMILY_BY_URL
         assert url not in chat._NO_SPECULATIVE
 
 
-class TestClose:
-    def test_leaving_the_block_stops_a_server_the_manager_started(self, tmp_path, binary):
+class TestStopAll:
+    def test_stop_all_stops_a_server_this_process_started(self, tmp_path, binary):
         state = tmp_path / "servers.json"
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         try:
-            with ServerManager(LlamaServerBackend(binary=binary), state_file=state) as manager:
-                info = ServerInfo(base_url="http://127.0.0.1:9103", port=9103, pid=proc.pid,
-                                  backend="llama.cpp", process=proc)
-                manager._record(ServerSpec(context=4096, model="m.gguf", port=9103), info)
+            manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
+            info = ServerInfo(base_url="http://127.0.0.1:9103", port=9103, pid=proc.pid,
+                              backend="llama.cpp", process=proc)
+            manager.record(ServerSpec(context=4096, model="m.gguf", port=9103), info)
+            manager.broker.stop_all()
             assert proc.wait(timeout=10) is not None
             assert 9103 not in recorded_servers(state)
         finally:
             proc.kill()
             proc.wait()
 
-    def test_a_server_the_manager_only_adopted_survives_close(self, tmp_path, binary):
+    def test_a_server_only_adopted_survives_stop_all(self, tmp_path, binary):
         state = tmp_path / "servers.json"
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         try:
             state.write_text(json.dumps({"9104": {"port": 9104, "pid": proc.pid,
                                                   "owner_pid": proc.pid, "model": "m.gguf"}}))
-            with ServerManager(LlamaServerBackend(binary=binary), state_file=state):
-                pass
+            ServerManager(LlamaServerBackend(binary=binary), state_file=state).broker.stop_all()
             assert proc.poll() is None
         finally:
             proc.kill()
@@ -792,7 +792,7 @@ class TestServingBeside:
         instance = canned_servers("somethingelse.gguf")
         started: list[ServerSpec] = []
         held = self.manager(tmp_path, started)
-        info = held.lease(ServerSpec(context=4096, model=tmp_path / "mine.gguf", port=instance.port))
+        info = held.broker.take(ServerSpec(context=4096, model=tmp_path / "mine.gguf", port=instance.port))
         assert info.port != instance.port, "it should have moved rather than refused"
         assert started and started[0].port == info.port
         from poolhouse.client import is_healthy
@@ -803,17 +803,17 @@ class TestServingBeside:
         instance = canned_servers("somethingelse.gguf")
         held = self.manager(tmp_path, [])
         with pytest.raises(ServerFailed, match="poolhouse did not start"):
-            held.lease(ServerSpec(context=4096, model=tmp_path / "mine.gguf", port=instance.port), roam=False)
+            held.broker.take(ServerSpec(context=4096, model=tmp_path / "mine.gguf", port=instance.port), roam=False)
 
     def test_it_refuses_when_the_machine_has_no_room(self, canned_servers, tmp_path, monkeypatch):
         """Starting a load that will be killed halfway is worse than saying no."""
         big = tmp_path / "big.gguf"
         big.write_bytes(b"0" * 4096)
         instance = canned_servers("somethingelse.gguf")
-        monkeypatch.setattr("poolhouse.serve.manager.free_memory", lambda: 1024)
+        monkeypatch.setattr("poolhouse.serve.broker_launch.free_memory", lambda: 1024)
         held = self.manager(tmp_path, [])
         with pytest.raises(ServerFailed, match="poolhouse did not start"):
-            held.lease(ServerSpec(context=4096, model=big, port=instance.port))
+            held.broker.take(ServerSpec(context=4096, model=big, port=instance.port))
 
 
 def test_a_projector_reference_is_refused_and_a_path_stays_a_path(binary):
@@ -840,7 +840,7 @@ def test_the_most_precise_projector_is_taken_not_the_first_alphabetically():
     import tempfile
     from pathlib import Path
 
-    from poolhouse.serve.ops import alongside
+    from poolhouse.serve.resolving import alongside
 
     with tempfile.TemporaryDirectory() as d:
         where = Path(d)
@@ -1003,13 +1003,13 @@ def running(tmp_path):
     model.write_bytes(b"GGUF" + b"\x00" * 64)
     manager = ServerManager(backend=LlamaServerBackend(binary=canned_binary(tmp_path)),
                             state_file=tmp_path / "servers.json")
-    info = manager.lease(ServerSpec(context=4096, model=model, port=free_port()), roam=False,
+    info = manager.broker.take(ServerSpec(context=4096, model=model, port=free_port()), roam=False,
                          timeout=30.0, check_flags=False, preflight=False,
                          warmup_request=False)
     try:
         yield manager, info
     finally:
-        manager.release(info)
+        manager.broker.drop(info)
 
 
 @pytest.mark.slow
@@ -1038,7 +1038,7 @@ class TestTheStartedProcess:
         model.write_bytes(b"GGUF" + b"\x00" * 64)
         manager = ServerManager(backend=LlamaServerBackend(binary=canned_binary(tmp_path)),
                                 state_file=tmp_path / "servers.json")
-        info = manager.lease(ServerSpec(context=4096, model=model, port=free_port()), roam=False,
+        info = manager.broker.take(ServerSpec(context=4096, model=model, port=free_port()), roam=False,
                              timeout=30.0, check_flags=False, preflight=False,
                              warmup_request=False)
         try:
@@ -1047,7 +1047,7 @@ class TestTheStartedProcess:
             kept = json.loads((tmp_path / "servers.json").read_text())[str(info.port)]
             assert kept["log"] == str(info.log_path) and info.log_path.is_file()
         finally:
-            manager.release(info)
+            manager.broker.drop(info)
 
     def test_a_server_that_exits_on_its_own_is_reaped(self, running):
         """The child is waited on until it has exited and is unreaped, so ``_save`` is the
@@ -1060,7 +1060,7 @@ class TestTheStartedProcess:
         os.kill(info.pid, signal.SIGKILL)
         wait_until_exited(info.pid)
         assert not procscan.alive(info.pid)
-        manager._save()
+        manager.save()
         with pytest.raises(ChildProcessError):
             os.waitpid(info.pid, os.WNOHANG)
 
@@ -1076,7 +1076,7 @@ from poolhouse.serve.manager import ServerManager
 
 state, port, start_at = Path(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])
 
-read = ServerManager._load
+read = ServerManager.load
 
 
 def slow_read(self):
@@ -1085,12 +1085,12 @@ def slow_read(self):
     return found
 
 
-ServerManager._load = slow_read
+ServerManager.load = slow_read
 manager = ServerManager(state_file=state)
 while time.time() < start_at:
     time.sleep(0.01)
-with grant.broker_grant():  # a Lease, which `_pending` hands back, exists only inside the broker's grant
-    manager._pending(ServerSpec(context=4096, model="/models/quince-2b.gguf", port=port))
+with grant.broker_grant():  # a Lease, which `pending` hands back, exists only inside the broker's grant
+    manager.pending(ServerSpec(context=4096, model="/models/quince-2b.gguf", port=port))
 time.sleep(2.0)
 """
 

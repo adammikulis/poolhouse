@@ -251,7 +251,7 @@ def test_archive_parser_consumes_only_the_bytes_whose_digest_was_checked(tmp_pat
 
 def test_prism_selected_model_still_applies_strict_iq_policy(tmp_path, monkeypatch):
     from poolhouse.serve import quant_guard
-    from poolhouse.serve.manager import Starting
+    from poolhouse.serve.broker_launch import Launcher, Starting
     model = tmp_path / 'mixed'
     table = b''
     for name, count, kind, offset in [(b'output.weight', 256, 142, 0),
@@ -263,7 +263,7 @@ def test_prism_selected_model_still_applies_strict_iq_policy(tmp_path, monkeypat
     manager = ServerManager(state_file=tmp_path / 'servers.json')
     assert manager.backend_for(ServerSpec(context=4096, model=model)).provider == 'prism'
     with pytest.raises(quant_guard.BlockedQuant, match='IQ4_XS'):
-        manager._quant_guard(ServerSpec(context=4096, model=model), Starting(iq='block'))
+        Launcher(manager)._quant_guard(ServerSpec(context=4096, model=model), Starting(iq='block'))
 
 
 def test_model_changed_during_format_scan_never_fills_format_cache(tmp_path, monkeypatch):

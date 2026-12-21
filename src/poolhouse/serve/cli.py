@@ -1,7 +1,6 @@
 """``poolhouse-serve`` -- see what is serving, put a model up, take one down.
 
-Every subcommand parses its arguments and prints; the work is in `poolhouse.serve.ops`, and
-each command group's own parsing lives beside it: `status_cli`, `lifecycle_cli` (up, down,
+Each command group's parsing, printing and work live together: `status_cli`, `lifecycle_cli` (up, down,
 escalate, build), `slots_cli`, `profile_cli`, `fit_cli`, `machine_cli` (memory, limits, reclaim),
 `broker_cli` (broker, queue), `lease_cli` (leases, history), `strata.proof` (strata-proof).
 """

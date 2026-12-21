@@ -33,10 +33,10 @@ caller that used the manager directly (every other caller) got:
 ## How it flows now
 
 ```
-caller -> ServerManager.lease(spec) -> broker.start(spec)
-            (the machine's broker over its socket;
-             an in-process Broker for a manager with its own backend or lease file)
-          Broker.start -> ServerManager._start_server(spec)       private to both
+caller -> manager.broker.leased(spec) / take(spec)   serve/broker_leasing.py
+            -> broker.start(spec)    the machine's broker over its socket;
+                                     an in-process Broker for a manager with its own backend or lease file
+          Broker.start -> Launcher.start(spec)        serve/broker_launch.py
             adopt(spec)              only a server on the lease registry, matching the spec
             _reusable / _compatible  a running server on another port that serves the spec
             _admitted                under servers.start.lock:
@@ -53,16 +53,16 @@ caller -> request_json / request_stream / Client -> poolhouse.http
 
 ### The broker is the only way in
 
-`ServerManager.lease`, `escalate`, `release` and `detach` call the broker. `_start_server`,
-`_escalate`, `_detach` and `_stop_server` carry a leading underscore and are called by the
-manager and by `Broker` only; the backends refuse to launch without the manager's `Lease`.
+`ServerManager` holds this machine's backends and records; it starts and stops nothing. The broker
+does both: `Launcher` is its start, `Broker.stop` its one stop by port, and a server is held through
+`take`, `drop` and `leased`. The backends refuse to launch without the manager's `Lease`.
 `tests/test_serve_no_bypass.py` reads the source and fails when:
 
 - a module calls `backend.launch` that is not a backend, or a backend calls it without
   `claim_port`;
 - a module starts a process and names the llama-server binary without being listed;
-- `backend.start(..., lease=...)` or `Lease(...)` appears outside the manager;
-- a private start is reached from any module but the manager and the broker;
+- `backend.start(..., lease=...)` appears outside the launcher, or `Lease(...)` outside the manager;
+- `Launcher` is reached from any module but the broker;
 - `Broker(...)` is built anywhere but `broker_wire.broker_for`;
 - a module other than `poolhouse.http` and the fleet proxy opens a connection with `urlopen`.
 
@@ -159,13 +159,13 @@ before anything is sent to it:
 
 An adopted server is written to the registry with `unmanaged: true` and `owner_pid` set to its
 own pid; its estimate is its resident size and its device is read from its `-ngl` (`gpu` when absent). Its requests queue like any
-other, `release`, `stop_all`, `stop_all_servers`, `poolhouse-serve down`, idle reclaim and the
+other, `drop`, `stop_all`, `stop_all_servers`, `poolhouse-serve down`, idle reclaim and the
 orphan sweep leave it alone, and it leaves the registry when its process ends. The adoption is
 logged with pid, port and model.
 
 ## Behaviour on one machine with three callers
 
-Three processes each call `ServerManager().lease` for a different model on a machine that
+Three processes each take a lease from `ServerManager().broker` for a different model on a machine that
 allows 10 GiB and the models are 2 GiB each:
 
 - before: three `llama-server -ngl 99` processes, three records in `servers.json` with three

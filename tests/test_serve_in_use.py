@@ -31,6 +31,7 @@ from poolhouse import procscan, serverkeys
 from poolhouse.files import read_json
 from poolhouse.serve import LlamaServerBackend, ServerManager, exit_guard, refused_keys
 from poolhouse.serve.broker import Ask, Broker, BrokerError
+from poolhouse.serve.broker_launch import Launcher
 from poolhouse.serve.process import kill_process_tree
 
 pytest_plugins = ["serve_node"]
@@ -98,7 +99,7 @@ def test_an_orphaned_server_a_live_process_holds_survives_the_sweep(tmp_path, ma
     up = served(processes, manager.state_file, weights(tmp_path, "qwen.gguf", 1), owner_pid=gone.pid)
     held(manager.state_file, up, {"lease-carried-over": [session.pid, "an agent job"]})
     said: list[str] = []
-    manager._sweep_orphans(0, said.append)
+    Launcher(manager)._sweep_orphans(0, said.append)
     assert up.process.poll() is None and any("left running" in line and "lease-carried-over" in line for line in said), said
 
 
