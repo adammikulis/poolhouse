@@ -1,16 +1,8 @@
 """The computer's whole app on a linked phone (docs/phone-api.md, "The whole app"): the page and every ``/ui`` route, over the phone
-listener's pinned TLS, as a signed-in session of the linked phone.
-
-A request reaches the page in one of two ways, both over the listener's pinned TLS:
-
-- signed: the app signs each ``/ui`` request as it signs the phone API (docs/phone-api.md, section 3; `server.Gatekeeper` checks it),
-  and the door attaches that phone's own page session to it. A webview whose requests the app makes itself (a custom protocol) works so;
-- a cookie: a signed request (`Api.ui_session`) is answered with a one-use path, whose first visit trades the ticket for the page's own
-  session cookie and redirects to ``/ui/``; a plain webview then carries the cookie.
-
-Either way the request goes to the daemon's page on loopback in the page's own session (origin ``linked-phone``). A request with
-neither, or for a path outside ``/ui``, is refused here: the listener lends its loopback address to no one but a linked phone. Removing
-the phone closes its sessions."""
+listener's pinned TLS, in a page session of the linked phone. The app signs each ``/ui`` request as it signs the phone API (section 3;
+`server.Gatekeeper` checks it) and the door attaches that phone's session, or a signed request is answered with a one-use path whose
+first visit trades the ticket for the session cookie. Either way the request goes to the daemon's page on loopback (origin
+``linked-phone``); a request with neither, or for a path outside ``/ui``, is refused. Removing the phone closes its sessions."""
 
 from __future__ import annotations
 
