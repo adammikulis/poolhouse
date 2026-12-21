@@ -234,6 +234,7 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
 
         _screen = screen
         _serving = serving
+        _ui = ui
         _roster = roster
         _service_secrets = staticmethod(secrets_now)
 

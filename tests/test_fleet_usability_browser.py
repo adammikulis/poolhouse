@@ -117,10 +117,10 @@ def _assert_workspace_pages(page, primary, expect):
                 'Agent jobs': ('agent-jobs-view', 'Agent jobs'), 'Scheduled': ('schedule-view', 'Jobs with a schedule'),
                 'Projects': ('projects-view', 'Projects'),
                 'Tools': ('tools-view', 'Tools'), 'Graph': ('knowledge-view', 'Graph inspector'),
-                'Activity': ('history-view', 'Activity'), 'Devices': ('pool-view', 'Devices')}
+                'Activity': ('history-view', 'Activity'), 'Devices': ('pool-view', 'Devices'), 'Phones': ('phones-view', 'Phones')}
     for group, titles in [('Studio', ['Canvas', 'Training', 'Gym', 'Evaluation', 'Datasets']),
                           ('Chats and work', ['Model chats', 'Team channels', 'Jobs','Agent jobs', 'Scheduled', 'Projects', 'Tools', 'Graph', 'Activity']),
-                          ('Pool', ['Devices', 'Capacity'])]:
+                          ('Pool', ['Devices', 'Phones', 'Capacity'])]:
         primary.get_by_role('link', name=group, exact=True).click()
         context = page.get_by_role('navigation', name='Workspace pages')
         listed = titles
