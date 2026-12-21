@@ -16,7 +16,7 @@ from poolhouse.board.client import Denied
 from poolhouse.files import writing
 from poolhouse.private_path import problem, redirected, windows_mount
 from poolhouse.sentinel import permit
-from poolhouse.windows_private import restrict, validate
+from poolhouse.windows_private import restrict, storage_problem, validate
 
 __all__ = ["boards", "cursors", "forget", "load", "prepare", "private", "remember", "store"]
 
@@ -31,7 +31,9 @@ def _directory(path: Path) -> Path:
     info = path.lstat()
     if redirected(info) or not stat.S_ISDIR(info.st_mode):
         raise ValueError("private session directory must be a plain directory")
-    if os.name == "nt" and made:
+    # A folder made with mode 0o700 grants the system and the administrators beside the owner, and no account by name. Where
+    # nobody else can write it, narrowing it to this account only takes access away.
+    if os.name == "nt" and (made or (problem(path) and not storage_problem(path, base=True))):
         restrict(path)
     why = problem(path)
     if why:

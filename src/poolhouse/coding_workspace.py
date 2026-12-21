@@ -56,7 +56,7 @@ class Workspace:
 
     def __init__(self, source: Path, *, free: Callable[[Path], int] = _free_bytes):
         self.free = free
-        self.source = source_snapshot.validate_storage(source, source_snapshot.protected_roots(dict(os.environ)))
+        self.source = source_snapshot.validate_project(source, source_snapshot.protected_roots(dict(os.environ)))
         self.directory = source_snapshot.private_namespace(dict(os.environ), "poolhouse-coding-")
         self.source_identity, self.directory_identity = state.identity(self.source), state.identity(self.directory)
         self.master = self.directory / "master"

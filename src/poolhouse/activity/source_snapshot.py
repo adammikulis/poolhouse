@@ -85,21 +85,49 @@ class Capture:
     notes: tuple[tuple[bytes, str], ...] = ()
 
 
+def _folder(path: Path) -> tuple[int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino
+
+
+def _clear_of(path: Path, protected: tuple[Path, ...]) -> Path:
+    """``path`` resolved, neither inside a protected root nor holding one, compared by what each folder is as well as by its
+    spelling: a network or bind-mounted spelling of the same folder is that folder."""
+    path = path.resolve(strict=True)
+    held = [root.resolve() for root in protected if root.exists()]
+    inside = {_folder(each) for each in (path, *path.parents)} & {_folder(root) for root in held}
+    holds = _folder(path) in {_folder(each) for root in held for each in (root, *root.parents)}
+    if inside or holds or any(path.is_relative_to(root) or root.is_relative_to(path) for root in held):
+        raise RuntimeError(f"source snapshot: {path} overlaps Poolhouse's own state; choose another folder")
+    return path
+
+
+def validate_project(root: Path, protected: tuple[Path, ...]) -> Path:
+    """A folder a person chose to work in, resolved. On Windows only an overlap with Poolhouse's state is refused: a fresh
+    folder there is often writable by other accounts (a sandbox's, the administrators), as it was before Poolhouse. Elsewhere
+    the storage rule still applies."""
+    return _clear_of(root, protected) if os.name == "nt" else validate_storage(root, protected)
+
+
 def validate_storage(base: Path, protected: tuple[Path, ...]) -> Path:
-    base = base.resolve(strict=True)
+    """A folder Poolhouse keeps its own bytes in: clear of ``protected`` and, up to the drive, not swappable by another account."""
+    base = _clear_of(base, protected)
     identities = {(info.st_dev, info.st_ino) for root in protected if root.exists() for info in (root.stat(),)}
-    if any(base.is_relative_to(root.resolve()) or root.resolve().is_relative_to(base) for root in protected):
-        raise RuntimeError("source snapshot: storage overlaps protected roots")
     for parent in (base, *base.parents):
         info = parent.stat()
         if os.name == "nt":   # no user ids or mode bits: the owner and the grants say who may swap a folder
-            unsafe = (info.st_dev, info.st_ino) in identities or windows_private.storage_problem(parent, base=parent == base)
+            why = windows_private.storage_problem(parent, base=parent == base)
+            unsafe = (info.st_dev, info.st_ino) in identities or why
         else:
             sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
             unsafe = ((info.st_dev, info.st_ino) in identities or info.st_uid not in (0, os.getuid())
                       or (info.st_mode & 0o022 and not sticky))
+            why = "" if (info.st_dev, info.st_ino) in identities else "another account owns it or can write it"
         if unsafe:
-            raise RuntimeError("source snapshot: storage ancestry is foreign, writable or protected")
+            if not why:
+                raise RuntimeError(f"source snapshot: {parent} holds Poolhouse's own state; choose another folder")
+            raise RuntimeError(f"source snapshot: {parent} is not private to this account ({why}); "
+                               "remove the other account's write access to it, or choose another folder")
     return base
 
 
@@ -346,7 +374,7 @@ def metadata_directory(root: Path) -> Path:
     if not text.startswith("gitdir: ") or "\n" in text:
         raise RuntimeError("source snapshot: malformed worktree pointer")
     directory = (root / text[8:]).resolve(strict=True)
-    validate_storage(directory, protected_roots(dict(os.environ)))
+    validate_project(directory, protected_roots(dict(os.environ)))
     info = directory.stat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
         raise RuntimeError("source snapshot: Git index directory is foreign or writable")
@@ -357,7 +385,7 @@ class SourceSnapshot:
     """Inventory a worktree using private Git metadata without configured filters."""
 
     def __init__(self, root: Path, storage: Path, *, known_paths: tuple[bytes, ...] = (), strict: bool = True):
-        self.root = validate_storage(root, protected_roots(dict(os.environ)))
+        self.root = validate_project(root, protected_roots(dict(os.environ)))
         storage = validate_storage(storage, ())
         owner = storage.stat()
         if owner.st_uid != os.getuid() or owner.st_mode & 0o077:
