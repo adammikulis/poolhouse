@@ -388,7 +388,7 @@ def _only_source(args: list[str]) -> bool:
     starts, tests = words[:first], words[first:]
     if len(tests) % 2 or not all(FIND_START.fullmatch(one) for one in starts):
         return False
-    tested = list(zip(tests[::2], tests[1::2], strict=True))
+    tested = [(tests[at], tests[at + 1]) for at in range(0, len(tests), 2)]   # an even count; zip(strict=) is newer than 3.9
     return any(test in FIND_NAMES for test, _ in tested) and all(
         (SOURCE_NAME if test in FIND_NAMES else FIND_PLAIN).fullmatch(value) and (test in FIND_NAMES or test in FIND_TESTS)
         for test, value in tested)
