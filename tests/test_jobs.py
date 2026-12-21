@@ -8,19 +8,13 @@ import os
 import signal
 import subprocess
 import sys
-import time
+from dataclasses import replace
 
 import pytest
 
-from poolhouse import jobs
+from poolhouse import jobs, procscan
 from poolhouse.lock import Busy
-
-
-def _until(ready, what, seconds=30.0):
-    deadline = time.time() + seconds
-    while not ready():
-        assert time.time() < deadline, f"timed out waiting until {what}"
-        time.sleep(0.02)
+from tests.kit.waiting import wait_until
 
 
 def test_a_process_that_ignores_sigterm_is_asked_and_then_killed_once_the_wait_is_over(tmp_path):
@@ -31,10 +25,10 @@ def test_a_process_that_ignores_sigterm_is_asked_and_then_killed_once_the_wait_i
     ready = tmp_path / "ready"
     child = subprocess.Popen([sys.executable, "-c", deaf, str(ready)], start_new_session=True)
     try:
-        _until(ready.is_file, "the child is ignoring SIGTERM")
+        wait_until(ready.is_file, what="the child is ignoring SIGTERM")
         jobs.stop_group(child.pid, grace_s=1.0)
         child.wait(timeout=10)
-        assert jobs.ended(child.pid)
+        assert not procscan.alive(child.pid, reap=True)
     finally:
         child.kill()
         child.wait(timeout=10)
@@ -58,11 +52,11 @@ def test_detach_starts_a_real_child_in_its_own_session_and_stop_group_ends_it(tm
         header = log.read_text().splitlines()
         assert header[:3] == ["argv: --quietly", f"started: {ran.started}", "commit: 0f1e2d3"]
         assert os.getsid(ran.pid) == ran.pid, "a session of its own, owned by no terminal"
-        assert not jobs.ended(ran.pid)
+        assert procscan.alive(ran.pid, reap=True)
 
-        _until(lambda: "awake" in log.read_text(), "the child never wrote to the log")
+        wait_until(lambda: "awake" in log.read_text(), what="the child never wrote to the log")
         jobs.stop_group(ran.pid, grace_s=10.0)
-        _until(lambda: jobs.ended(ran.pid), "the child ended")
+        wait_until(lambda: not procscan.alive(ran.pid, reap=True), what="the child ended")
     finally:
         with contextlib.suppress(OSError):
             os.kill(ran.pid, signal.SIGKILL)
@@ -244,6 +238,15 @@ def test_resume_settles_a_run_whose_process_vanished_and_starts_the_next(tmp_pat
     assert first.outcome == "failed" and first.ended
     assert "interruption" in first.reason and str(child.pid) in first.reason
     assert second.outcome == "" and jobs.standing(job) == "running"
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a process this user may not signal")
+def test_a_run_whose_number_now_names_a_process_this_user_may_not_signal_is_not_running(tmp_path):
+    job = _job(tmp_path, argv=("long",))
+    run = jobs.begin(job, pid=1)
+    assert jobs.standing(job) == "running", "process 1 began when the run says it did"
+    jobs.write_run(replace(run, process_started=run.process_started + 10_000))
+    assert jobs.standing(job) == "unfinished", "it exists and is somebody else's: it is not the run's process, which is gone"
 
 
 def test_a_run_that_ends_without_its_check_holding_is_failed(tmp_path):

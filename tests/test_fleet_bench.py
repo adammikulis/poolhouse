@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import threading
@@ -21,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from poolhouse import procscan
 from poolhouse.bench.member_runs import gather, import_runs
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import load_or_create_token
@@ -49,6 +49,8 @@ from poolhouse.fleet.sweeps import (
 from poolhouse.http import Server
 from poolhouse.platform import process_group_kwargs
 from tests.command_support import any_command
+from tests.kit.ports import free_port
+from tests.kit.waiting import wait_until
 
 pytest_plugins = ["node_kit"]
 
@@ -149,15 +151,6 @@ def _job(*models: str, needs: dict | None = None, commit: str = COMMIT, label: s
         line += ["--serve", m]
     return BenchRequest(argv=tuple(line), models=models, commit=commit, kept_label=label,
                needs=needs or dict.fromkeys(models, 4 * G))
-
-
-def _await(predicate, timeout=10.0):
-    end = time.time() + timeout
-    while time.time() < end:
-        if predicate():
-            return True
-        time.sleep(0.05)
-    return False
 
 
 # -- what a member says about itself ---------------------------------------------------
@@ -348,7 +341,7 @@ def test_dispatch_and_wait_see_done_and_the_job_is_listed_like_any_other(boxes):
     handles = dispatch(jobs, log=said.append)
     assert [h.state for h in handles] == ["preparing", "preparing"], "accepted at once"
     assert all(h.id and h.log for h in handles)
-    assert _await(lambda: roomy.member.job(handles[0].id)["state"] == "running")
+    assert wait_until(lambda: roomy.member.job(handles[0].id)["state"] == "running")
     assert roomy.member.health()["measuring"] is True
     assert roomy.member.health()["busy"] is True, "a measurement holds the GPU"
     listed = {j["id"]: j for j in roomy.member.jobs()}
@@ -377,7 +370,7 @@ def test_a_job_ships_its_graph_and_questions_and_the_member_reads_its_own_copy(b
 
     (handle,) = dispatch({roomy.member: job}, log=lambda _l: None)
 
-    assert _await(lambda: roomy.host.launch.calls)
+    assert wait_until(lambda: roomy.host.launch.calls)
     (line,) = roomy.host.launch.calls
     given = roomy.home / "given" / handle.id
     assert line == ["sweep", "--short", "--serve", "big.gguf",
@@ -386,12 +379,12 @@ def test_a_job_ships_its_graph_and_questions_and_the_member_reads_its_own_copy(b
     assert (given / "graph.json").read_text() == '{"nodes": []}'
     assert (given / "questions.jsonl").read_text() == "q?\n"
     wait([handle], poll_s=0.1, timeout_s=20, log=lambda _l: None)
-    assert _await(lambda: not given.exists()), "removed once the job ends"
+    assert wait_until(lambda: not given.exists(), what="removed once the job ends")
 
 
 def test_a_member_nobody_answers_for_is_said_and_the_rest_go_on(boxes, tmp_path):
     roomy, _ = boxes
-    gone = Member(f"http://127.0.0.1:{_free_port()}", "no-token")
+    gone = Member(f"http://127.0.0.1:{free_port()}", "no-token")
     said: list[str] = []
 
     placed = plan(["big.gguf"], [gone, roomy.member], needs={"big.gguf": 4 * G},
@@ -447,7 +440,7 @@ def test_a_bench_runs_on_this_interpreter_unless_the_app_is_frozen(boxes, monkey
     with pytest.raises(RuntimeError, match="What this machine can train with"):
         bench_python(None)
     accepted = roomy.host.submit(_job("big.gguf"))
-    assert _await(lambda: roomy.runner.jobs[accepted.id].state == "failed")
+    assert wait_until(lambda: roomy.runner.jobs[accepted.id].state == "failed")
     assert accepted.state == "preparing", "the answer is the job as accepted, whatever came after"
     said: list[str] = []
     (failed,) = wait(dispatch({roomy.member: _job("big.gguf")}, log=said.append),
@@ -616,9 +609,7 @@ def test_stopping_a_bench_job_terminates_the_detached_pid(tmp_path):
         pid = box.member.job(handle.id)["pid"]
         box.member.stop(handle.id)
         assert box.member.job(handle.id)["state"] == "stopped"
-        from poolhouse.lock import pid_alive
-
-        assert _await(lambda: not pid_alive(pid), timeout=10), "the pid should be gone"
+        assert wait_until(lambda: not procscan.alive(pid), timeout=10, what="the pid should be gone")
         time.sleep(0.3)
         assert box.member.job(handle.id)["state"] == "stopped", "the watcher must not unsettle it"
     finally:
@@ -629,7 +620,6 @@ def test_stopping_a_bench_job_terminates_the_detached_pid(tmp_path):
 
 def test_a_job_stopped_while_preparing_stays_stopped_when_its_pid_arrives(tmp_path):
     from poolhouse.fleet.jobs import Live
-    from poolhouse.lock import pid_alive
 
     runner = JobRunner(tmp_path / "runner", slots=1)
     job = runner.hold(Live(id="j1", name="bench", argv=["python", "-m", "poolhouse.bench"],
@@ -642,7 +632,7 @@ def test_a_job_stopped_while_preparing_stays_stopped_when_its_pid_arrives(tmp_pa
         runner.adopt(job)
         assert runner.jobs[job.id].state == "stopped"
         proc.wait(timeout=10)
-        assert not pid_alive(proc.pid)
+        assert not procscan.alive(proc.pid)
     finally:
         proc.kill()
         proc.wait(timeout=10)
@@ -1015,12 +1005,6 @@ def test_fleet_planned_refuses_when_discovery_finds_nobody(monkeypatch):
 
     with pytest.raises(OpsRefused, match="no pool device answered"):
         ops.fleet_planned(["sweep", "--fleet", "--serve", "m.gguf"], ["m.gguf"])
-
-
-def _free_port(kind: int = socket.SOCK_STREAM) -> int:
-    with socket.socket(socket.AF_INET, kind) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def _one_machine(boxes, tmp_path, monkeypatch, *, models):

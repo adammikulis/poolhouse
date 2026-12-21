@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -24,6 +23,7 @@ from poolhouse import (
     strays,
 )
 from poolhouse.serve import broker_wire
+from tests.kit.ports import free_port
 
 SLEEP = "import time; time.sleep(300)"
 
@@ -40,12 +40,6 @@ def tree(commit: str, verified_at: float) -> Path:
 
 def start(prefix: Path, *words: str) -> subprocess.Popen:
     return subprocess.Popen([str(prefix / "bin" / "python"), "-c", SLEEP, *words], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-
-
-def free_port() -> int:
-    with socket.socket() as taken:
-        taken.bind(("127.0.0.1", 0))
-        return taken.getsockname()[1]
 
 
 def ours(*children: subprocess.Popen) -> list[strays.Row]:
@@ -88,7 +82,9 @@ def test_retiring_leaves_the_host_to_move_itself_stops_a_tests_leftover_and_lets
     state.mkdir()
     leaked = start(old, "-m", "poolhouse.node_launch", "supervise", "--state", str(state), "--parent-pid", str(owner.pid))
     children += [host, run, leaked]
-    said = runtime_retire.retire(new, procs=ours(host, run, leaked))
+    # the host and the work began long before the selected runtime was verified, as the process list would say of a day-old process
+    listed = [(pid, parent, started - 1000 if pid != leaked.pid else started, argv) for pid, parent, started, argv in ours(host, run, leaked)]
+    said = runtime_retire.retire(new, procs=listed)
     assert restarted == [], "retiring restarted the host"
     assert any(line.startswith(f"host {host.pid} on port {port} runs on the older runtime and moves itself") for line in said), said
     assert any(f"pid {run.pid} runs on the older runtime and ends with its work" in line for line in said), said
@@ -140,34 +136,46 @@ def selected(tmp_path, monkeypatch):
     return verified
 
 
-def test_a_process_knows_it_began_before_the_selected_runtime(selected, children):
-    child = subprocess.Popen([sys.executable, "-c", SLEEP])
+def elsewhere(prefix: Path) -> Path:
+    """Another runtime's tree beside ``prefix``, whose interpreter is a link to this one."""
+    other = prefix.parent.parent / ("d" * 40) / "tree"
+    (other / "bin").mkdir(parents=True)
+    (other / "bin" / "python").symlink_to(sys.executable)
+    return other
+
+
+def test_a_process_of_another_runtime_knows_it_began_before_the_selected_one(selected, children):
+    prefix = selected(time.time() + 600)
+    child = start(elsewhere(prefix))
     children.append(child)
-    selected(time.time() + 600)
-    assert runtime_age.is_older() and runtime_age.is_older(child.pid)
+    assert runtime_age.is_older(child.pid)
+    assert not runtime_age.is_older(), "this process runs from the source checkout, which is no runtime's tree"
 
 
 def test_a_process_is_not_older_than_a_runtime_verified_before_it_began(selected, children):
-    child = subprocess.Popen([sys.executable, "-c", SLEEP])
+    child = start(elsewhere(selected(time.time() - 3600)))
     children.append(child)
-    selected(time.time() - 3600)
-    assert not runtime_age.is_older() and not runtime_age.is_older(child.pid)
+    assert not runtime_age.is_older(child.pid)
 
 
 def test_a_process_running_from_the_selected_runtime_is_not_older(selected, children):
     prefix = selected(time.time() + 600)
-    child = subprocess.Popen([sys.executable, "-c", SLEEP, str(prefix)])   # the selected runtime's tree is in its command line
+    (prefix / "bin").mkdir()
+    (prefix / "bin" / "python").symlink_to(sys.executable)
+    child = start(prefix)
     children.append(child)
-    assert not runtime_age.is_older(child.pid) and runtime_age.is_older()
+    assert not runtime_age.is_older(child.pid)
 
 
-def test_nothing_is_older_when_no_runtime_is_selected_it_was_never_verified_or_the_process_is_gone(tmp_path, monkeypatch, selected):
-    selected(time.time() + 600)
+def test_nothing_is_older_when_no_runtime_is_selected_it_was_never_verified_or_the_process_is_gone(tmp_path, monkeypatch, selected, children):
+    prefix = selected(time.time() + 600)
+    child = start(elsewhere(prefix))
+    children.append(child)
     assert not runtime_age.is_older(2**22 + 1)   # no such process
     selected(0.0)
-    assert not runtime_age.is_older()   # never verified
+    assert not runtime_age.is_older(child.pid)   # never verified
     monkeypatch.setattr(runtime, "directory", lambda: tmp_path / "none")
-    assert not runtime_age.is_older()   # nothing selected
+    assert not runtime_age.is_older(child.pid)   # nothing selected
 
 
 @pytest.mark.parametrize(("answer", "said"), [("gone", "broker replaced"), ("busy", "replaced when that work ends"), ("current", ""), ("no broker", "")])

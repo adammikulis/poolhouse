@@ -9,8 +9,12 @@ scripts/test all tests/test_x.py --on "Windows PC"     those files on one device
 scripts/test quick --on all                            the files the change reaches, on every other device
 scripts/test gate --on wsl-box                         the structural checks there
 scripts/test full --on all --split                     (a person) divide the list between this machine and the devices
-poolhouse test-devices                                  the devices: platform, free slots out of two, last result
+scripts/test devices                                     the devices: platform, free slots out of two, last result
 ```
+
+`--split` divides the files by the seconds per file in `tests/ci-durations.json`, the file CI's shards are balanced by, with
+`poolhouse.fleet.shard_split.split` (longest first, to the device that would finish it soonest; a file that names a Mac-only
+feature stays here). `scripts/ci_shards.py record` is the one way that file is rewritten.
 
 The exit status is the worst of the runs; 70 means a device never ran its part (not in the pool, shards off,
 unreachable, refused, Python 3.13 missing). A refused or unreachable device is named on stderr with its reason.
@@ -92,7 +96,7 @@ op. The local API has two methods: `shard_call` (a registered session asks one o
 - Per-device results: the reuse key holds the device's fingerprint, its platform (`wsl` included), Python and the
   tier besides the file's content key, so a pass on Windows never satisfies macOS or WSL. Only a run that ended
   with pytest's exit 0 or 1 records passes, and only for files with passes and no failures. The ledger is
-  `remote-results.json` in the project's reuse folder; `poolhouse test-devices` reads the last result from it.
+  `remote-results.json` in the project's reuse folder; `scripts/test devices` reads the last result from it.
 - Retired: the member HTTP route (`/workspace/v1/test-shards`), `Settings.test_shards` and
   `fleet/shard_consent.py`. There is one remote path.
 

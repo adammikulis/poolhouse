@@ -17,14 +17,13 @@ from pathlib import Path
 import pytest
 from model_pins import pinned
 
-from poolhouse import leasetable, limits, sentinel
+from poolhouse import leasetable, limits, procscan, sentinel
 from poolhouse.client import reported_models, serving_params
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission
 from poolhouse.serve.backend import LlamaServerBackend, ServerBackend, ServerInfo, ServerSpec
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import pid_exists
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer, canned_binary
 from poolhouse.testing.registry import record_server
 from poolhouse.ui.verdict import THRESHOLDS
@@ -118,7 +117,7 @@ def test_servers_that_fit_run_together_and_a_third_that_does_not_is_refused(
 
     a = held.lease(spec(first))
     b = held.lease(spec(second))
-    assert a.port != b.port and pid_exists(a.pid) and pid_exists(b.pid)
+    assert a.port != b.port and procscan.alive(a.pid) and procscan.alive(b.pid)
 
     pinned(third)
     assert sentinel.default().verify_before_load(third, cached=True)
@@ -144,7 +143,7 @@ def test_a_start_that_would_be_red_goes_ahead_when_memory_comes_free(tmp_path, b
     began = time.monotonic()
     c = held.lease(spec(third))
     assert time.monotonic() - began >= 0.7
-    assert pid_exists(c.pid) and len(backend.started) == 3
+    assert procscan.alive(c.pid) and len(backend.started) == 3
 
 
 def test_a_lease_of_a_process_that_has_ended_does_not_count_against_the_memory(
@@ -158,7 +157,7 @@ def test_a_lease_of_a_process_that_has_ended_does_not_count_against_the_memory(
     gone.wait()
 
     info = manager(tmp_path, backend).lease(spec(weights(tmp_path, "m.gguf", 3.6)))
-    assert pid_exists(info.pid)
+    assert procscan.alive(info.pid)
 
 
 def test_a_server_left_by_a_process_that_has_gone_is_stopped_to_make_room(
@@ -177,7 +176,7 @@ def test_a_server_left_by_a_process_that_has_gone_is_stopped_to_make_room(
         info = held.lease(spec(weights(tmp_path, "m.gguf", 3.6)))
         left.wait(timeout=10)
         assert left.returncode is not None, "the leaked server was stopped"
-        assert pid_exists(info.pid)
+        assert procscan.alive(info.pid)
         assert any("has exited" in line and str(left.pid) in line for line in told)
     finally:
         left.kill()
@@ -294,17 +293,17 @@ def test_two_processes_that_do_not_fit_together_do_not_both_start(tmp_path, mach
         with pytest.raises(admission.AdmissionRefused, match="this server needs"):
             mine.lease(ServerSpec(model=second, port=free_port(), context=512),
                        preflight=False, timeout=60)
-        assert pid_exists(server_pid)
+        assert procscan.alive(server_pid)
 
         holder.kill()
         holder.wait(timeout=10)
         info = mine.lease(ServerSpec(model=second, port=free_port(), context=512),
                           preflight=False, timeout=60)
         deadline = time.monotonic() + 10
-        while pid_exists(server_pid) and time.monotonic() < deadline:
+        while procscan.alive(server_pid) and time.monotonic() < deadline:
             time.sleep(0.1)
-        assert not pid_exists(server_pid), "the server the dead process left was stopped"
-        assert pid_exists(info.pid)
+        assert not procscan.alive(server_pid), "the server the dead process left was stopped"
+        assert procscan.alive(info.pid)
     finally:
         holder.kill()
         mine.stop_all()

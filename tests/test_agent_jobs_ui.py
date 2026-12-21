@@ -14,7 +14,6 @@ import time
 import pytest
 from agent_job_kit import began
 from browser_expect import expect
-from test_fleet_ui import Serving
 
 from poolhouse import (
     agent_job_guard,
@@ -57,11 +56,10 @@ def a_live_run() -> str:
 
 
 @pytest.fixture
-def serving(tmp_path):
-    server = Serving(tmp_path)
+def serving(tmp_path, serving_factory):
+    server = serving_factory()
     server.ui.settings.setup_done = True
-    yield server
-    server.close()
+    return server
 
 
 def signed_in(serving):

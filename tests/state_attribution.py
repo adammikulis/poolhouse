@@ -19,7 +19,7 @@ from pathlib import Path
 import psutil
 from node_attribution import Judgement, NodeWatch
 
-from poolhouse.serve import process as processes
+from poolhouse import procscan
 
 Row = tuple[int, str]  # pid, command line
 FIXED_WRITERS = "POOLHOUSE_TEST_OTHER_WRITERS"
@@ -55,8 +55,12 @@ def live_poolhouse_processes() -> list[Row]:
     if (fixed := os.environ.get(FIXED_WRITERS)) is not None:
         return [(int(pid), str(line)) for pid, line in json.loads(fixed)]
     ours = session_tree()
-    return [(pid, " ".join(argv)[:120]) for pid, _started, argv in processes.command_lines()
-            if pid not in ours and _is_poolhouse(list(argv))]
+    try:
+        listed = procscan.readable(["pid", "cmdline"])
+    except PermissionError:   # a sandbox lists no processes
+        return []
+    return [(info["pid"], " ".join(info["cmdline"])[:120]) for _proc, info in listed
+            if info.get("cmdline") and info["pid"] not in ours and info["pid"] != os.getpid() and _is_poolhouse(info["cmdline"])]
 
 
 def _empty_lock(root: Path, name: str) -> bool:

@@ -1,16 +1,14 @@
-"""``poolhouse test-devices``: the pool's other devices, whether each takes tests, and its last result here."""
+"""``scripts/test devices``: the pool's other devices, whether each takes tests, and its last result here."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 import time
 from pathlib import Path
 
 from poolhouse.activity import reuse
 from poolhouse.board.client import NodeError
-from poolhouse.command import Group, flag, option
 from poolhouse.log import say
 from poolhouse.workspace import testruns
 
@@ -46,7 +44,7 @@ def describe(shards: Shards, device: dict, ledger: Ledger) -> dict:
 
 
 def table(rows: list[dict]) -> list[str]:
-    """The lines `poolhouse test-devices` prints."""
+    """The lines `scripts/test devices` prints."""
     lines = [f"{'DEVICE':<20} {'REACH':<8} {'PLATFORM':<34} {'SLOTS':<6} {'TAKES TESTS':<12} LAST RESULT"]
     for row in rows:
         caps = row["caps"]
@@ -69,21 +67,7 @@ def run(args: argparse.Namespace) -> int:
         ledger = Ledger(reuse.reuse_base() / testruns.scope(Path.cwd()))
         rows = [describe(shards, device, ledger) for device in chosen]
     except (ShardError, NodeError) as exc:
-        say(f"test-devices: {exc}")
+        say(f"test devices: {exc}")
         return 1
     say(json.dumps(rows, indent=2) if args.json else "\n".join(table(rows)))
     return 0
-
-
-COMMAND = Group(
-    "poolhouse-test-devices",
-    "The pool's other devices, whether each takes tests, and its last result here.",
-    options=(flag("device", nargs="?", default="all",
-                  help="the device to list, by name or fingerprint (default: all)"),
-             option("json", help="print the rows as JSON instead of the table")),
-    run=run)
-command = COMMAND.run
-
-
-if __name__ == "__main__":
-    sys.exit(command())

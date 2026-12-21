@@ -55,10 +55,10 @@ def measuring(home: Path | None = None) -> dict[str, Any] | None:
         record = json.loads(measuring_file(home).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         record = None
-    if isinstance(record, dict) and not record.get("ended") and pid_exists(record.get("pid")):
+    if isinstance(record, dict) and not record.get("ended") and procscan.alive(record.get("pid")):
         return record
     pid = _locked_by(home)
-    if pid is None or not pid_exists(pid) \
+    if pid is None or not procscan.alive(pid) \
             or (isinstance(record, dict) and record.get("pid") == pid):
         return None
     return {"pid": pid, "argv": [], "log": "", "how": {},
@@ -121,28 +121,6 @@ def footprint_of(process: Any) -> int:
         return 0
 
 
-def pid_exists(pid: int | None) -> bool:
-    """Whether ``pid`` names a process that is still doing something."""
-    if not pid or pid <= 0:
-        return False
-    try:
-        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
-    except psutil.AccessDenied:
-        return True
-    except psutil.Error:
-        return False
-
-
-def started_at(pid: int | None) -> float | None:
-    """When ``pid`` started, in seconds since the epoch, or None when it is not running."""
-    if not pid_exists(pid):
-        return None
-    try:
-        return float(psutil.Process(pid).create_time())
-    except psutil.Error:
-        return None
-
-
 def owns_connection(pid: int, local: tuple, remote: tuple) -> bool:
     """Whether this process owns the exact client connection, without trusting its claim."""
     try:
@@ -181,34 +159,10 @@ def self_or_ancestor(pid: int | None) -> bool:
         return pid == os.getppid()
 
 
-def kill_pid(pid: int, *, grace_s: float = 1.0) -> None:
-    """Terminate ``pid`` gracefully, escalating to kill after ``grace_s``."""
-    if not pid_exists(pid):
-        return
-    try:
-        proc = psutil.Process(pid)
-    except psutil.Error as exc:
-        logger.debug("kill_pid(%s) lookup failed: %s", pid, exc)
-        return
-    try:
-        proc.terminate()
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
-        return
-    try:
-        proc.wait(timeout=grace_s)
-        return
-    except psutil.TimeoutExpired:
-        pass
-    except psutil.NoSuchProcess:
-        return
-    with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
-        proc.kill()
-
-
-def kill_process_tree(pid: int, *, grace_s: float = 5.0, reap_parent: bool = True,
+def kill_process_tree(pid: int, *, grace_s: float = procscan.GRACE_S, reap_parent: bool = True,
                       expect_start: float | None = None) -> list[int]:
     """Terminate a tree; an owning process object can retain responsibility for reaping its root."""
-    if not pid_exists(pid):
+    if not procscan.alive(pid):
         return []
     try:
         parent = psutil.Process(pid)
@@ -218,19 +172,12 @@ def kill_process_tree(pid: int, *, grace_s: float = 5.0, reap_parent: bool = Tru
         victims = [*parent.children(recursive=True), parent]
     except psutil.NoSuchProcess:
         return []
-
-    for proc in victims:
-        try:
-            proc.terminate()
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
-    waiting = victims if reap_parent else victims[:-1]
-    _gone, alive = psutil.wait_procs(waiting, timeout=grace_s)
-    for proc in alive:
-        try:
-            proc.kill()
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
+    if reap_parent:
+        procscan.end(victims, grace_s)
+    else:    # the owner collects its root: it is asked to stop and not waited for
+        with contextlib.suppress(*procscan.UNREADABLE):
+            parent.terminate()
+        procscan.end(victims[:-1], grace_s)
     return [proc.pid for proc in victims]
 
 
@@ -253,7 +200,7 @@ def every_server() -> list[dict]:
     -- holds memory a lease cannot see.
     """
     out = []
-    for proc, info in readable(["pid", "name", "cmdline", "memory_info"]):
+    for proc, info in procscan.readable(["pid", "name", "cmdline", "memory_info"]):
         argv = list(info.get("cmdline") or [])
         name = str(info.get("name") or "")
         head = Path(argv[0]).name if argv else name
@@ -292,22 +239,11 @@ def every_server() -> list[dict]:
     return sorted(out, key=lambda r: r["port"])
 
 
-def running_within(path: Path) -> list[int]:
-    """Pids of live processes whose executable, working directory or arguments lie inside ``path``."""
-    base = str(path)
-    return [int(info["pid"]) for _proc, info in readable(["pid", "exe", "cwd", "cmdline"])
-            if any(word == base or word.startswith(base + os.sep)
-                   for word in [info.get("exe") or "", info.get("cwd") or "", *(info.get("cmdline") or [])])]
-
-
-readable = procscan.readable
-
-
 def working_directories(skip: frozenset[int] = frozenset()) -> list[str | None]:
     """The working directory of every live process of this user but those of ``skip``; ``None`` for one whose directory
     could not be read."""
     found: list[str | None] = []
-    for proc, info in readable(["cwd", "uids", "status"]):
+    for proc, info in procscan.readable(["cwd", "uids", "status"]):
         if proc.pid in skip:
             continue
         uids = info.get("uids")
@@ -323,27 +259,9 @@ def begun_since(since: float) -> list[psutil.Process]:
     user = getattr(os, "getuid", None)
     if user is None:
         return []
-    return [proc for proc, info in readable(["create_time", "uids"])
+    return [proc for proc, info in procscan.readable(["create_time", "uids"])
             if proc.pid != os.getpid() and info.get("uids") is not None and info["uids"].real == user()
             and (info.get("create_time") or 0.0) >= since]
-
-
-def command_lines() -> list[tuple[int, float, tuple[str, ...]]]:
-    """Every readable process as (pid, start time in epoch seconds, command line), this one excluded; none where the computer will not
-    list them (inside a sandbox)."""
-    found = []
-    try:
-        listed = readable(["pid", "create_time", "cmdline"])
-    except PermissionError:
-        return found
-    for _proc, info in listed:
-        try:
-            argv = tuple(info.get("cmdline") or ())
-            if argv and info["pid"] != os.getpid():
-                found.append((int(info["pid"]), float(info["create_time"]), argv))
-        except (psutil.Error, OSError, TypeError, ValueError):
-            continue
-    return found
 
 
 def loaded_twice(servers: list[dict] | None = None) -> dict[str, list[int]]:
@@ -378,7 +296,7 @@ def machine_memory() -> dict | None:
         return None
     servers = 0
     rest: list[tuple[int, str]] = []
-    for _proc, info in readable(["name", "cmdline", "memory_info"]):
+    for _proc, info in procscan.readable(["name", "cmdline", "memory_info"]):
         rss = int(getattr(info.get("memory_info"), "rss", 0) or 0)
         argv = list(info.get("cmdline") or [])
         head = Path(argv[0]).name if argv else str(info.get("name") or "")

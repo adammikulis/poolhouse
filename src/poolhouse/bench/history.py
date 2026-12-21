@@ -25,12 +25,13 @@ import argparse
 import json
 import re
 import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
+from poolhouse import procscan
 from poolhouse.log import say, warn
-from poolhouse.serve.process import pid_exists
 from poolhouse.units import parse_duration
 
 STAMP = "%Y%m%dT%H%M%S"                    # the log's filename
@@ -197,7 +198,7 @@ def history(home: str | Path, kept: str | Path | None = None, *,
     if not logs.is_dir():
         return []
     if alive is None:
-        alive = pid_exists
+        alive = procscan.alive
     at = _now() if now is None else now
     held = _measuring(home)
     runs = _kept_runs(Path(kept).expanduser() if kept else home / "runs.ladybug")

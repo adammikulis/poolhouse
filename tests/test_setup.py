@@ -17,6 +17,7 @@ import pytest
 
 from poolhouse.checks import Finding
 from poolhouse.setup import BEHAVIOURS, explain, look, main
+from tests.kit.ports import free_port
 
 
 def test_it_reports_rather_than_changes(capsys):
@@ -484,16 +485,10 @@ def test_store_finding_reports_a_store_that_will_not_open(tmp_path):
 
 # -- the ports --------------------------------------------------------------
 
-def _free_tcp_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def test_ports_finding_says_free_when_nothing_listens():
     from poolhouse.setup import _ports_finding
 
-    found = _ports_finding(_free_tcp_port(), None)
+    found = _ports_finding(free_port(), None)
     assert found.good
     assert found.said == "free"
 
@@ -501,7 +496,7 @@ def test_ports_finding_says_free_when_nothing_listens():
 def test_ports_finding_says_what_holds_a_taken_port():
     from poolhouse.setup import _ports_finding
 
-    http_port = _free_tcp_port()
+    http_port = free_port()
     holder = socket.socket()
     holder.bind(("127.0.0.1", http_port))
     holder.listen(1)
@@ -547,7 +542,7 @@ def test_fleet_finding_says_the_node_does_not_answer_and_how_to_join(monkeypatch
     from poolhouse.setup import _fleet_findings
 
     monkeypatch.setattr(node_health, "default_state", lambda: tmp_path / "no-node")  # a state directory no node runs in: the real refusal
-    found = {f.name: f for f in _fleet_findings(port=_free_tcp_port())}
+    found = {f.name: f for f in _fleet_findings(port=free_port())}
     assert found.keys() == {"fleet: joined", "ports"}
     assert not found["fleet: joined"].good
     assert "node must answer" in found["fleet: joined"].said
@@ -557,7 +552,7 @@ def test_fleet_finding_says_the_node_does_not_answer_and_how_to_join(monkeypatch
 def test_fleet_finding_says_the_daemon_does_not_answer(pool_answers):
     from poolhouse.setup import _fleet_findings
 
-    found = {f.name: f for f in _fleet_findings(port=_free_tcp_port())}
+    found = {f.name: f for f in _fleet_findings(port=free_port())}
     assert found["fleet: joined"].good
     assert not found["fleet: daemon"].good
     assert found["fleet: daemon"].fix == ["poolhouse"]
@@ -577,7 +572,7 @@ def test_fleet_findings_see_a_real_daemon_on_loopback(tmp_path, pool_answers):
     root = tmp_path / "traind"
     (root / "files").mkdir(parents=True)
     runner = JobRunner(root)
-    port = _free_tcp_port()
+    port = free_port()
     httpd = Server(("127.0.0.1", port), make_handler(Daemon(runner, root / "files", load_or_create_token(root), "setuptestbox")))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:

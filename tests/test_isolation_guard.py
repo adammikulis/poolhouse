@@ -206,7 +206,8 @@ class TestBrokerGuard:
             bystander.wait()
 
     def test_a_broker_left_running_fails_the_test_and_is_stopped(self, tmp_path):
-        from poolhouse.serve.process import kill_process_tree, pid_exists
+        from poolhouse import procscan
+        from poolhouse.serve.process import kill_process_tree
 
         told = tmp_path / "broker-pid"
         body = """
@@ -230,6 +231,6 @@ class TestBrokerGuard:
         try:
             assert code != 0, out
             assert f"a broker (pid {pid}) was left running" in out, out
-            assert not pid_exists(pid)
+            assert not procscan.alive(pid)
         finally:
             kill_process_tree(pid)

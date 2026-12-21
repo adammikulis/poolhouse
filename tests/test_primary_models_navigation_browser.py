@@ -1,8 +1,9 @@
 """Static branding, and Models in the Pool group (the models are the pool's), keep workspace defaults."""
 import pytest
 from browser_expect import expect
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import studio_browser  # noqa: F401 (fixture)
+
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

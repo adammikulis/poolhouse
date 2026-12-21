@@ -23,7 +23,7 @@
   "retired-words": 0,
   "ruff-blind-except": 14,
   "ruff-bugbear": 9,
-  "ruff-other": 277,
+  "ruff-other": 275,
   "ruff-security": 29,
   "subprocess-spawns": 3,
   "unversioned-records": 0,

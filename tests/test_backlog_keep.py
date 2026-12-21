@@ -12,11 +12,10 @@ from pathlib import Path
 from backlog_kit import committed, git, project, spec
 from test_backlog_run import release
 
-from poolhouse import backlog_keep, backlog_ledger, files, hub, jobs
+from poolhouse import backlog_keep, backlog_ledger, files, hub, jobs, procscan
 from poolhouse.cli import daemon as daemon_cli
 from poolhouse.serve import holding
 from poolhouse.serve.matching import model_matches
-from poolhouse.serve.process import started_at
 
 
 class Board:
@@ -87,7 +86,7 @@ def test_the_runners_hold_is_found_by_its_own_id_with_its_holders_pid_and_given_
     """The record `holding.up` keeps, as it keeps it; the hold's id is no broker lease."""
     pid = os.getpid()
     made = holding.Hold(id=os.urandom(4).hex(), shape="shape", model="Qwen4-35B-A3B-UD-Q6_K_XL.gguf", context=262_144, parallel=1, status="queued", pid=pid,
-                        started=started_at(pid) or 0.0, since=time.time())
+                        started=procscan.started_at(pid) or 0.0, since=time.time())
     holding._write(made)
     files.write_json(backlog_ledger.folder() / backlog_keep.SERVED, {"hold": made.id})
     found = backlog_keep.own_hold()

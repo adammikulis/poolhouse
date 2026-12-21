@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import jobs
+from poolhouse import jobs, procscan
 from poolhouse.platform import process_group_kwargs
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(300)"]
@@ -35,7 +35,7 @@ def until(check, what: str, seconds: float = 20.0) -> None:
 
 
 def _gone(pid: int) -> bool:
-    return jobs.ended(pid)
+    return not procscan.alive(pid, reap=True)
 
 
 def test_stopping_a_run_ends_every_process_in_its_group_and_none_beside_it(tmp_path):

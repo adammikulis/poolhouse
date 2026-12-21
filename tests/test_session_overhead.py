@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import time
 
-from conftest import file_mtimes
-
 from poolhouse import home
+from tests.kit.attribution import file_mtimes
 
 STATE_FILES_AT_MOST = 5_000
 SNAPSHOT_SECONDS_AT_MOST = 3.0

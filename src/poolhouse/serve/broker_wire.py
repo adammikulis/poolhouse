@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, jobs, maintenance, optional, runtime_age, spawned
+from poolhouse import home, jobs, maintenance, optional, procscan, runtime_age, spawned
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import say as say_out
@@ -37,7 +37,7 @@ from poolhouse.serve.decision_process import MAX_FRAME
 from poolhouse.serve.decision_residents import DecisionOwner, validate_record, validate_result
 from poolhouse.serve.events import Caller, Growth
 from poolhouse.serve.ports import DEFAULT_HOST
-from poolhouse.serve.process import owns_connection, pid_exists, started_at
+from poolhouse.serve.process import owns_connection
 
 __all__ = ["call", "claim", "cores", "give_back_cores", "lease", "record_path", "release",
            "serve", "startup", "status", "stop", "unclaim"]
@@ -163,7 +163,7 @@ class _Server(socketserver.ThreadingTCPServer):
             if body["broker_instance"] != self.owned.instance:
                 raise PermissionError("The resident request names another broker generation.")
             validate_record(body["record"])
-            started = started_at(pid)
+            started = procscan.started_at(pid)
             if started is None:
                 raise PermissionError("The decision worker cannot prove its current process generation.")
             request = {key: body[key] for key in ("permit_id", "request_id", "model_digest", "record")}
@@ -449,9 +449,9 @@ def _send(record: dict[str, Any], body: dict[str, Any], *, timeout: float | None
 
 def _answering() -> dict[str, Any] | None:
     record = _record()
-    if not record or not pid_exists(record.get("pid")):
+    if not record or not procscan.alive(record.get("pid")):
         return None
-    if record.get("pid_started") is not None and started_at(record["pid"]) != record["pid_started"]:
+    if record.get("pid_started") is not None and procscan.started_at(record["pid"]) != record["pid_started"]:
         return None
     try:
         reply = _send(record, {"op": "ping"}, timeout=5.0)
@@ -517,7 +517,7 @@ def replace_stale() -> str:
     if not reply.get("ok") or not reply.get("retiring"):
         return "busy"
     until = time.monotonic() + HANDOVER_WAIT_S
-    while pid_exists(record["pid"]) and started_at(record["pid"]) == born:
+    while procscan.alive(record["pid"]) and procscan.started_at(record["pid"]) == born:
         if time.monotonic() >= until:
             return "busy"
         time.sleep(0.1)
@@ -568,7 +568,7 @@ def _decision_target(expected: dict) -> dict:
 def _decision_socket(sock, expected: dict, *, wait: bool) -> None:
     until = time.monotonic() + 5
     while True:
-        if not pid_exists(expected["pid"]) or started_at(expected["pid"]) != expected["started"]:
+        if not procscan.alive(expected["pid"]) or procscan.started_at(expected["pid"]) != expected["started"]:
             raise PermissionError("The decision broker process generation changed.")
         if owns_connection(expected["pid"], sock.getpeername(), sock.getsockname()):
             return

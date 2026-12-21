@@ -8,7 +8,6 @@ real daemon handler over a llama-server that is a script. Every name is invented
 from __future__ import annotations
 
 import json
-import socket
 import threading
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from poolhouse.http import Options, Server
 from poolhouse.serve.fit import Fit
 from poolhouse.serve.profile import Profile
 from poolhouse.testing.canned import CANNED_MODEL_ID, canned_binary
+from tests.kit.ports import free_port
 from tests.model_pins import pinned
 
 pytest_plugins = ["node_kit"]
@@ -201,12 +201,6 @@ class TestPreference:
 
 
 # -- the command --------------------------------------------------------------------
-def _free_tcp() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 @pytest.fixture
 def pool_answers(tmp_path, monkeypatch):
     """PLUMBING ONLY: a canned node reply (this device alone, its compute services none) for the plan table and the daemon it asks on loopback; no node runs here."""
@@ -317,7 +311,7 @@ class ServingDaemon:
         self.hosting = Hosting(root, self.serving, manager=manager,
                                fits=fits or (lambda: list(FITS)))
         self.models = Models([root / "models"], root / "store")
-        self.port = _free_tcp()
+        self.port = free_port()
         self.httpd = Server(
             ("127.0.0.1", self.port),
             make_handler(Daemon(self.runner, root / "files", self.token, name,

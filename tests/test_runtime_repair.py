@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from rail import reach
 
+from poolhouse import procscan
 from poolhouse.fleet import daemon, runtime_repair
 from poolhouse.fleet.initial_setup_routes import InitialSetupRoutes
 from poolhouse.fleet.runtime_repair_routes import RuntimeRepairRoutes
@@ -227,12 +228,12 @@ def test_replacement_requires_exact_full_health_commit_and_preserves_recovery(tm
 @pytest.mark.slow
 def test_missing_runtime_install_runs_in_background_and_readiness_enables_chat(tmp_path, playwright, monkeypatch):
     from playwright.sync_api import expect
-    from test_fleet_ui import Serving
 
     from poolhouse import agent_dependency
     from poolhouse.fleet.conversations import Conversations
     from poolhouse.fleet.serving import Serving as ModelsServing
     from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer
+    from tests.kit.daemon import Serving
 
     ready = {"value": False}
     monkeypatch.setattr(agent_dependency, "problem", lambda: "" if ready["value"] else "The agent runtime is not installed.")
@@ -322,7 +323,7 @@ def test_preparation_launches_fixed_central_protocol_without_credentials(tmp_pat
     monkeypatch.setenv("TEST_ACCESS_TOKEN", "private-worker-credential")
     calls = []
     monkeypatch.setattr(runtime_repair, "start_process", lambda argv, **kwargs: calls.append((argv, kwargs)) or SimpleNamespace(pid=123))
-    monkeypatch.setattr(runtime_repair, "started_at", lambda pid: 11)
+    monkeypatch.setattr(procscan, "started_at", lambda pid: 11)
     runtime_repair._prepare(ui, queue)
     argv, options = calls[0]
     assert argv == [runtime_repair.sys.executable, "-m", "poolhouse.cli.daemon", "--root", str(tmp_path), "--agent-runtime-job", row["id"]]
@@ -358,13 +359,13 @@ def test_replacement_launch_uses_literal_paths_and_secret_free_environment(tmp_p
 @pytest.mark.slow
 def test_failed_runtime_job_survives_reload_and_retries_through_actual_api(tmp_path, playwright, monkeypatch):
     from playwright.sync_api import expect
-    from test_fleet_ui import Serving
 
     from poolhouse import agent_dependency
     from poolhouse.fleet.conversations import Conversations
     from poolhouse.fleet.serving import Serving as ModelsServing
     from poolhouse.scrape.browser import Window, browser
     from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer
+    from tests.kit.daemon import Serving
 
     monkeypatch.setattr(agent_dependency, "problem", lambda: "The agent runtime is not installed.")
     monkeypatch.setattr(runtime_repair, "resume", lambda *args: None)

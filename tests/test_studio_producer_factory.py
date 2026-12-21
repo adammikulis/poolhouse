@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 from test_studio_stream_http import create, served as _served
 
 from poolhouse import home
@@ -18,6 +17,7 @@ from poolhouse.fleet.producer_control import receive_frame, send_frame
 from poolhouse.fleet.producer_runtime import Runtime
 from poolhouse.fleet.remote import Member
 from poolhouse.fleet.service_pool import Pool
+from tests.kit.daemon import Serving
 
 served = _served
 

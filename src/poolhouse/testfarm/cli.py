@@ -1,15 +1,13 @@
-"""``poolhouse test``: describe a project to the runner (``init``), validate that description (``check``) and list its units (``list``)."""
+"""``scripts/test init|check|list``: describe a project to the runner (``init``), validate that description (``check``) and list its units (``list``)."""
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
 import json
-import sys
 from pathlib import Path
 
 from poolhouse import home
-from poolhouse.command import Group, flag, option
 from poolhouse.log import say, warn
 from poolhouse.testfarm.core import project, select, state
 from poolhouse.testfarm.model import ConfigError, exitcodes, ids
@@ -50,9 +48,9 @@ def init(args: argparse.Namespace) -> int:
         with target.open("x", encoding="utf-8") as stream:
             stream.write(SKELETON)
     except FileExistsError:
-        warn(ids.one_line(f"poolhouse test: {target} exists and is left as it is"))
+        warn(ids.one_line(f"test: {target} exists and is left as it is"))
         return exitcodes.REFUSED
-    say(ids.one_line(f"wrote {target}: put your own LIST and RUN commands in it, then run `poolhouse test check`"))
+    say(ids.one_line(f"wrote {target}: put your own LIST and RUN commands in it, then run `scripts/test check`"))
     return exitcodes.OK
 
 
@@ -61,7 +59,7 @@ def check(args: argparse.Namespace) -> int:
     try:
         say("\n".join(project.check(_root(args), state_location())))
     except ConfigError as error:
-        warn(ids.one_line(f"poolhouse test: {error}"))
+        warn(ids.one_line(f"test: {error}"))
         return error.status
     return exitcodes.OK
 
@@ -72,24 +70,10 @@ def listing(args: argparse.Namespace) -> int:
         config = project.load(_root(args))
         chosen = select.select(project.list_units(_root(args), config).units, config, args.select)
     except ConfigError as error:
-        warn(ids.one_line(f"poolhouse test: {error}"))
+        warn(ids.one_line(f"test: {error}"))
         return error.status
     if args.json:
         say(json.dumps([dataclasses.asdict(unit) for unit in chosen], indent=2))
     else:
         say("\n".join(unit.name + (f"  ({len(unit.ids)} ids)" if len(unit.ids) > 1 else "") for unit in chosen))
     return exitcodes.OK
-
-
-_ROOT = flag("--root", default=".", help="the project directory (default: the current directory)")
-
-COMMAND = Group("poolhouse-test", "Run a project's tests: describe it in testfarm.toml, check the description, list its units.")
-COMMAND.add("init", init, help="write a testfarm.toml to fill in", options=(_ROOT,))
-COMMAND.add("check", check, help="validate testfarm.toml, run LIST and print the units found", options=(_ROOT,))
-COMMAND.add("list", listing, help="print the units LIST gives", options=(
-    _ROOT, flag("select", nargs="*", help="@SET, an id, a glob over ids or a unit name"), option("json")))
-command = COMMAND.run
-
-
-if __name__ == "__main__":
-    sys.exit(command())
