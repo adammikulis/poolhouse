@@ -29,7 +29,7 @@ find_python.rerun()
 import testhistory  # noqa: E402
 import testselectors  # noqa: E402
 
-from poolhouse.fleet import shard_split
+from poolhouse.fleet import shard_split  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE = re.compile(r'<testcase\b[^>]*?\bclassname="([^"]*)"[^>]*?\btime="([^"]+)"')
