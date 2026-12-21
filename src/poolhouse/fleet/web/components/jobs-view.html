@@ -48,7 +48,7 @@ jobs-view .job-metrics strong { display:block; font-size:1.786rem; margin-bottom
 jobs-view details { margin:14px 0; } jobs-view summary { cursor:pointer; }
 jobs-view .job-composer { background:var(--bg-raised); border:1px solid var(--line); border-radius:12px; padding:calc(16px * var(--ui-density,1)); }
 @media(max-width:1100px) { jobs-view .job-layout { grid-template-columns:1fr; } }
-@media(max-width:650px) { jobs-view .workspace { padding:calc(20px * var(--ui-density,1)); } jobs-view .job-list { grid-template-columns:1fr; } jobs-view .job-column { min-height:0; } jobs-view .job-metrics { grid-template-columns:repeat(2,1fr); } jobs-view .work-mark { display:none; } jobs-view .job-controls { flex-wrap:wrap; } }
+@media(max-width:650px) { jobs-view .workspace { padding:calc(20px * var(--ui-density,1)); } jobs-view .job-list { grid-template-columns:1fr; } jobs-view .job-column { min-height:0; } jobs-view .job-metrics { grid-template-columns:repeat(3,1fr); gap:8px; } jobs-view .job-metrics > div { padding:8px 10px; } jobs-view .job-metrics strong { font-size:1.3rem; margin-bottom:0; } jobs-view .job-remaining { padding:14px 16px; } jobs-view .job-remaining strong { font-size:2rem; margin-bottom:4px; } jobs-view .work-mark { display:none; } jobs-view .job-controls { flex-wrap:wrap; } }
 </style>
 <template>
 <section class="workspace page-shell" hidden>
@@ -104,6 +104,8 @@ class JobsView extends HTMLElement{
  }
  summary(){
   const value=this.overview,metrics=this.querySelector('.job-metrics');
+ // with nothing loaded the counts are only dashes: the status line says why, so it comes first
+ for(const node of this.querySelectorAll('.job-overview,.job-context'))node.hidden=!value;
   metrics.replaceChildren(...[['Queued','queued'],['Running','running'],['Blocked','blocked'],['Review','review'],['Done','done'],['Failed','failed']].map(([label,key])=>E('div',{'data-job-count':key},E('strong',{},value?String(value[key]):'—'),label)));
   this.querySelector('.job-remaining-number').textContent=value?String(value.remaining):'—';
   this.querySelector('.job-total').textContent=value?`${value.done} completed of ${value.total} jobs${value.awaiting_integration?` · ${value.awaiting_integration} awaiting integration`:''}`:this.loadError?'Job data unavailable':'Choose a project';

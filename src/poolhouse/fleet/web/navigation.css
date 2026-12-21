@@ -73,7 +73,7 @@ fleet-nav { display:contents; }
   .context-link { scroll-snap-align:start; font-size:14px; }
   .kind-navigation { padding:10px 16px 0; }
   .kind-link { min-height:var(--target); font-size:14px; }
-  .rail-link span { font-size:12px; }
+  .rail-link span { font-size:12px; line-height:1.25; }
   .skip-link { left:12px; }
   .demo-grid { grid-template-columns:1fr; }
   #nav-demo { padding:22px; }
