@@ -84,6 +84,7 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Private compute-only guest access with a one-scan join | #165 merged. Open: app screens; one shared server keeping each person's context apart | `src/poolhouse/guest` |
 | Tailscale inside Poolhouse | Compile the helper, daemon control, sign-in and share screens | #115 (draft) |
 | Screens saying what each device can do | Show only what works across devices | #117 |
+| A Code view in the one app, same on phone and desktop | OpenCode today only starts from the terminal (`poolhouse-opencode`) and as agent jobs; the app shows just its name in the job list. Add a view to pick a project and a model, watch and steer the agent live with its edits and test results, on the coding workspaces; on a phone the agent runs on a pool device and the phone shows the session. Start after the screen redesign lands | `src/poolhouse/fleet/web/components/agent-jobs-view.html`, `docs/harnesses.md` |
 
 ## 5. Landing, checks and friction (paused)
 
