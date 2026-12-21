@@ -1,8 +1,8 @@
 //! A dial macOS may have refused for want of Local Network permission, said with the program whose permission counts.
 //!
-//! macOS applies the permission of the program *responsible* for a process, which is the one that started its chain of parents:
-//! a node started from a terminal of an editor is judged as that editor, not as Poolhouse, even from inside Poolhouse.app. A
-//! missing permission reads as `No route to host` (os error 65), which names nothing, so the message here names the program.
+//! macOS applies the permission of the program *responsible* for a process: Poolhouse for a node inside Poolhouse.app (`own`),
+//! and for a bare binary the program that started its chain of parents. A missing permission reads as `No route to host`
+//! (os error 65), which names nothing, so the message here names the program.
 
 use std::io::{Error, ErrorKind};
 use std::net::IpAddr;
@@ -47,13 +47,10 @@ pub fn explain(error: Error, ip: IpAddr) -> Error {
 /// The name of the program whose permissions macOS applies to this process; empty when it cannot be told.
 #[cfg(target_os = "macos")]
 pub fn responsible_program() -> String {
-    extern "C" {
-        fn responsibility_get_pid_responsible_for_pid(pid: libc::pid_t) -> libc::pid_t;
-    }
     let mut path = [0u8; 4096];
-    // SAFETY: both calls only read this process's own id, and the buffer's length is what is passed.
+    // SAFETY: getpid takes nothing, and the buffer's length is what is passed.
     let length = unsafe {
-        let responsible = responsibility_get_pid_responsible_for_pid(libc::getpid());
+        let responsible = crate::own::responsible_pid(libc::getpid());
         libc::proc_pidpath(responsible, path.as_mut_ptr().cast(), path.len() as u32)
     };
     usize::try_from(length).ok().and_then(|n| path.get(..n)).map(|bytes| program_name(&String::from_utf8_lossy(bytes))).unwrap_or_default()

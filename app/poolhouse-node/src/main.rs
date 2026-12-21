@@ -28,6 +28,7 @@ use poolhouse_node::client::Client;
 use poolhouse_node::device::{Custody, Supplied};
 use poolhouse_node::fsutil::unhex;
 use poolhouse_node::net::{Net, NetConfig, SYNC_EVERY};
+use poolhouse_node::own;
 use poolhouse_node::projectid;
 use poolhouse_node::server::Server;
 use serde_json::json;
@@ -69,6 +70,9 @@ fn beacon_config(args: &[String], bind: &str) -> Result<BeaconConfig, String> {
 /// The project key: the named project, else that of the repository around the directory; None
 /// outside a repository when none is named.
 fn project_key(args: &[String]) -> Result<Option<String>, String> {
+    if let Some(key) = flag(args, own::PROJECT_KEY) {
+        return projectid::valid_key(key).then(|| Some(key.to_string())).ok_or_else(|| format!("{}: 16 hex digits", own::PROJECT_KEY));
+    }
     let over = flag(args, "--project");
     let dir = flag(args, "--project-dir").map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
     match projectid::project_of(&dir, over) {
@@ -216,6 +220,27 @@ fn run(state: &Path, args: &[String]) -> Result<(), String> {
     server.serve().map_err(|e| e.to_string())
 }
 
+/// Spawn a bundled node that macOS judges as its starter again as its own program (`poolhouse_node::own`). Where that cannot
+/// be done the node says why and serves as it is.
+#[cfg(target_os = "macos")]
+fn own_identity(state: &Path, args: &[String]) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let me = i64::from(std::process::id());
+    let responsible = i64::from(own::responsible_pid(std::process::id() as libc::pid_t));
+    let served = matches!(args.first().map(String::as_str), Some("run" | "probe"));
+    if !served || !own::wanted(&exe.to_string_lossy(), args, responsible, me) {
+        return;
+    }
+    let mut args = args.to_vec();
+    // the new image works in another directory, so a relative state directory is made absolute first
+    if let Some(at) = args.iter().position(|a| a == "--state").map(|i| i + 1).filter(|i| *i < args.len()) {
+        args[at] = std::path::absolute(&args[at]).map_or_else(|_| args[at].clone(), |p| p.to_string_lossy().into_owned());
+    }
+    let project = args.first().is_some_and(|a| a == "run").then(|| project_key(&args).ok().flatten()).flatten();
+    let error = own::spawn_in_place(&exe, &own::handed_over(&args, project.as_deref()), state);
+    eprintln!("poolhouse-node: macOS still judges this node as the program that started it: {error}");
+}
+
 /// `probe`: the local-network check (`poolhouse_node::probe`); its JSON line goes to `--out FILE` when given (a bundled app
 /// has no terminal), else to stdout.
 fn probe(args: &[String]) -> Result<String, String> {
@@ -239,6 +264,8 @@ fn main() -> ExitCode {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let state = state_dir(&args);
+    #[cfg(target_os = "macos")]
+    own_identity(&state, &args);
     let result = match args.first().map(String::as_str) {
         Some("run") => run(&state, &args).map(|_| String::new()),
         Some("status") => Client::connect(&state).and_then(|mut c| c.call("status", "", "", json!({}))).map(|v| v.to_string()).map_err(|e| e.to_string()),
