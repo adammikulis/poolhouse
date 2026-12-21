@@ -13,7 +13,6 @@ from poolhouse.testfarm import cli
 from poolhouse.testfarm.core import project as project_core
 from poolhouse.testfarm.model import parse
 
-
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "test"
 COMMANDS = {"init": cli.init, "check": cli.check, "list": cli.listing}
 

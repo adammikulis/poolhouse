@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from poolhouse.files import write_json
+
 DURATIONS = "tests/ci-durations.json"
 DEFAULT_S = 10.0
 LOCAL_ONLY = re.compile(r"""["']darwin["']|sandbox-exec|seatbelt|launchctl|osascript""", re.IGNORECASE)
@@ -47,7 +49,7 @@ def load(root: Path) -> dict[str, float]:
 def write(root: Path, seconds: dict[str, float]) -> None:
     """The durations file: one file per line, sorted, to a tenth of a second."""
     rows = {name: round(value, 1) for name, value in sorted(seconds.items())}
-    (root / DURATIONS).write_text(json.dumps({"files": rows}, indent=1) + "\n", encoding="utf-8")
+    write_json(root / DURATIONS, {"files": rows}, indent=1)
 
 
 def weights(files: Sequence[str], recorded: dict[str, float]) -> dict[str, float]:
