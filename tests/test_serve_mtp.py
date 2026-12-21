@@ -15,9 +15,8 @@ import numpy as np
 import pytest
 from machine_guard import machine_servers
 
-from poolhouse import home, sentinel
+from poolhouse import home, procscan, sentinel
 from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, free_port, mtp
-from poolhouse.serve.process import pid_exists
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakes import LLAMA_SERVER_FLAGS
 
@@ -94,7 +93,7 @@ def stop(tmp_path):
     for manager, info in held:
         manager.release(info)
         deadline = time.monotonic() + 10
-        while info.pid and pid_exists(info.pid) and time.monotonic() < deadline:
+        while info.pid and procscan.alive(info.pid) and time.monotonic() < deadline:
             time.sleep(0.1)
 
 

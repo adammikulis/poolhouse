@@ -14,7 +14,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import files
+from poolhouse import files, procscan
 from poolhouse.hub import memory
 
 MIB, GIB = 1024**2, 1024**3
@@ -158,16 +158,13 @@ def descends(holder: int) -> bool:
 
 def reap(tree: object, say=lambda text: None) -> list[int]:
     """End each process of ``tree`` (``[pid, start time]`` rows) that still is the process that was seen; the pids ended."""
-    ended = []
+    seen = []
     for row in tree if isinstance(tree, list) else []:
         with contextlib.suppress(psutil.Error, OSError, ValueError, TypeError, IndexError):
             pid, started = int(row[0]), float(row[1])
-            if pid == os.getpid():
-                continue
-            process = psutil.Process(pid)
-            if abs(process.create_time() - started) < 1.0:
-                process.kill()
-                ended.append(pid)
+            if pid != os.getpid() and procscan.alive(pid, started):
+                seen.append(psutil.Process(pid))
+    ended = [process.pid for process in procscan.end(seen, grace_s=1.0)]
     if ended:
         say(f"testslots: ended {len(ended)} process(es) a dead test run left behind: {', '.join(map(str, ended))}")
     return ended

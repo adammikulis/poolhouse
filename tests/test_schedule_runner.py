@@ -19,12 +19,11 @@ from pathlib import Path
 import pytest
 from reservation_kit import Wire
 
-from poolhouse import caller, schedule_record as record
+from poolhouse import caller, procscan, schedule_record as record
 from poolhouse.schedule import device as device_module, execute, notice, runner, who
 from poolhouse.schedule.device import Device
 from poolhouse.serve import broker_holds, gpu
 from poolhouse.serve.broker import Broker
-from poolhouse.serve.process import started_at
 
 pytest_plugins = ["serve_node", "reservation_kit", "schedule_kit"]
 pytestmark = [pytest.mark.usefixtures("serve_leases"), pytest.mark.slow]
@@ -188,7 +187,7 @@ def test_a_cancel_while_a_step_runs_ends_that_steps_processes(device_broker, mon
     assert drive(made, broker) == "cancelled"
     kept = record.load(made["id"])
     assert time.monotonic() - began < 30 and kept["results"]["1"]["state"] == "failed" and "2" not in kept["results"]
-    assert pids and started_at(pids[0]) is None and not broker.claims
+    assert pids and procscan.started_at(pids[0]) is None and not broker.claims
 
 
 def test_a_job_past_its_time_limit_stops_its_step(device_broker, monkeypatch):

@@ -15,9 +15,9 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import home
+from poolhouse import home, procscan
 from poolhouse.files import read_json, write_json
-from poolhouse.lock import only_one, pid_alive
+from poolhouse.lock import only_one
 from poolhouse.ownership import START_TOLERANCE_S, listens_on, recorded_servers, same_process
 
 __all__ = ["LOOPBACK", "bind", "bound", "for_url", "forget", "held", "issue", "key_file", "run_folder", "unproved", "unproxied", "write_key_file"]
@@ -48,7 +48,7 @@ def _live(entry: object) -> bool:
     if entry.get("pid") == 0:
         return time.time() - float(entry.get("at", 0)) < STARTING_S
     pid = entry.get("pid")
-    return isinstance(pid, int) and pid_alive(pid)
+    return isinstance(pid, int) and procscan.alive(pid)
 
 
 def _save(entries: dict[str, dict]) -> None:
@@ -134,7 +134,7 @@ def forget(port: int) -> None:
     with _locked():
         entries = _entries()
         entry = entries.get(str(int(port)))
-        if isinstance(entry, dict) and isinstance(entry.get("pid"), int) and pid_alive(entry["pid"]):
+        if isinstance(entry, dict) and isinstance(entry.get("pid"), int) and procscan.alive(entry["pid"]):
             return
         if entries.pop(str(int(port)), None) is not None:
             _save(entries)

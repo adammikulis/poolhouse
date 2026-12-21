@@ -28,10 +28,10 @@ from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, maintenance, optional, safelaunch
+from poolhouse import home, maintenance, optional, procscan, safelaunch
 from poolhouse.home import machine_id
 from poolhouse.hub import room as machine_room
-from poolhouse.lock import held_by, pid_alive
+from poolhouse.lock import held_by
 from poolhouse.paths import repo_root
 from poolhouse.units import human_bytes
 
@@ -475,7 +475,7 @@ class BenchHost:
     def _watch(self, job: Live) -> None:
         """Wait for the detached pid to go, then settle the job from its log and remove
         what it shipped. A job `stop` already marked ``stopped`` stays so."""
-        while pid_alive(int(job.pid or 0)):
+        while procscan.alive(int(job.pid or 0)):
             time.sleep(self.poll_s)
         shutil.rmtree(self._given(job.id), ignore_errors=True)
         if job.state == "running":

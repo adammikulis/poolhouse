@@ -14,10 +14,9 @@ import gguf as gguf_files
 import numpy as np
 import pytest
 
-from poolhouse import hub
+from poolhouse import hub, procscan
 from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, admission, estimate, ops
 from poolhouse.serve.preflight import PreflightFailed
-from poolhouse.serve.process import pid_exists
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakehub import fake_hub
 from poolhouse.ui.verdict import THRESHOLDS
@@ -105,7 +104,7 @@ def test_a_lease_asking_prompt_reuse_gets_a_projector_only_when_it_asks_and_no_h
     spec = ServerSpec(model=model, port=plain.port, context=512, cache_reuse=256, mmproj="auto")
     asking = manager.lease(spec, timeout=60, preflight=False, warmup_request=False)
     stop(manager, asking)
-    assert asking.port != plain.port and pid_exists(plain.pid), "the server already up is left running"
+    assert asking.port != plain.port and procscan.alive(plain.pid), "the server already up is left running"
     assert after(argv_of(binary), "--mmproj") == str(projector) and any("context shift are off" in line for line in said), said
     assert recorded(tmp_path, asking.port)["spare_mb"] == 0, "a projector asked for is the server's own memory"
 

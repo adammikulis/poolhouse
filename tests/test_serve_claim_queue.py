@@ -10,7 +10,8 @@ import time
 
 import pytest
 
-from poolhouse.serve import LlamaServerBackend, ServerManager, broker_holds, broker_wire, gpu
+from poolhouse import procscan
+from poolhouse.serve import LlamaServerBackend, ServerManager, broker_wire, gpu
 from poolhouse.serve.broker import Broker
 from poolhouse.testing.canned import canned_binary
 
@@ -77,9 +78,9 @@ def test_dead_or_reused_waiter_cannot_inherit_a_queued_claim(setup, monkeypatch)
     broker, process = setup
     owner, waiter = process(), process()
     broker.claim(gpu.CLAIM, owner.pid, {})
-    original = broker_holds.started_at
+    original = procscan.started_at
     changed = [False]
-    monkeypatch.setattr(broker_holds, 'started_at', lambda pid: original(pid) + 1 if changed[0] and pid == waiter.pid else original(pid))
+    monkeypatch.setattr(procscan, 'started_at', lambda pid: original(pid) + 1 if changed[0] and pid == waiter.pid else original(pid))
     outcome = {}
     thread = start_claim(broker, waiter.pid, outcome)
     until(lambda: bool(broker.claim_waiters))
@@ -122,7 +123,7 @@ def test_zero_and_finite_waits_keep_their_existing_refusal_behavior(setup):
 
 def test_unverifiable_process_is_refused_without_creating_a_waiter(setup, monkeypatch):
     broker, process = setup
-    monkeypatch.setattr(broker_holds, 'started_at', lambda pid: None)
+    monkeypatch.setattr(procscan, 'started_at', lambda pid: None)
     with pytest.raises(RuntimeError, match='identity'):
         broker.claim(gpu.CLAIM, process().pid, {}, timeout=None)
     assert not broker.claims and not broker.claim_waiters

@@ -38,6 +38,7 @@ from poolhouse import (
     lead_bridge,
     opencode,
     opencode_install,
+    procscan,
 )
 from poolhouse.ownership import lease_file
 from poolhouse.testing.canned import Canned, CannedServer
@@ -106,7 +107,7 @@ def test_a_stop_ends_the_agents_run_stopped_and_every_process_of_its_group(lead_
     assert run is not None and jobs.group_of(run.pid) == run.process_group
     assert agent_jobs.main(["stop", name, "--why", "the lead asked"]) == 0
     ended = jobs.latest(jobs.load(name))
-    assert (ended.outcome, ended.reason) == ("stopped", "the lead asked") and jobs.ended(run.pid)
+    assert (ended.outcome, ended.reason) == ("stopped", "the lead asked") and not procscan.alive(run.pid, reap=True)
     assert not agent_job_record.alive(name) and store.status(name)["state"] == "stopped"
 
 

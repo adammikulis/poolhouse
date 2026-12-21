@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 import http.client
 import json
 import os
@@ -17,8 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import httpguard, platform
-from poolhouse.darwin_group import quiescent
+from poolhouse import httpguard, owned_process
 
 API = "https://api.github.com"
 UPLOAD = "https://uploads.github.com"
@@ -108,35 +106,35 @@ def push(plan: GitPush, directory: Path, env: dict[str, str]) -> None:
         child[f"GIT_CONFIG_VALUE_{index}"] = value
     if any(not hasattr(os, name) for name in ("waitid", "WNOWAIT", "P_PID", "WEXITED", "WNOHANG")):
         raise Failed("this runtime cannot safely supervise the Git transport")
-    process = None
+    run = None
     try:
-        process = platform.start_process(["git", "push", "--no-follow-tags", f"https://github.com/{plan.repo}.git",
-                                          f"{plan.commit}:refs/heads/{plan.branch}"], cwd=directory,
-                                         env=child, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if _exchange(process):
+        run = owned_process.start(["git", "push", "--no-follow-tags", f"https://github.com/{plan.repo}.git",
+                                   f"{plan.commit}:refs/heads/{plan.branch}"], cwd=directory,
+                                  env=child, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if _exchange(run):
             raise Failed("the repository App development push failed")
     except (OSError, subprocess.TimeoutExpired):
         raise Failed("the repository App development transport failed") from None
     finally:
         pending = sys.exception()
-        if process is not None:
+        if run is not None:
             try:
-                _reap(process)
+                _reap(run)
             except (OSError, subprocess.TimeoutExpired):
                 if pending is None:
                     raise Failed("the owned Git transport cleanup is unconfirmed") from None
                 pending.add_note("the owned Git transport cleanup is unconfirmed")
 
 
-def _exchange(process, timeout: float = 180) -> int:
+def _exchange(run, timeout: float = 180) -> int:
     deadline, count = time.monotonic() + timeout, 0
     with selectors.DefaultSelector() as ready:
-        for stream in (process.stdout, process.stderr):
+        for stream in (run.process.stdout, run.process.stderr):
             ready.register(stream, selectors.EVENT_READ)
         while True:
-            ended = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-            if ended is not None and not ready.get_map():
-                return ended.si_status if ended.si_code == os.CLD_EXITED else -ended.si_status
+            code = run.poll()
+            if code is not None and not ready.get_map():
+                return code
             if time.monotonic() >= deadline:
                 raise subprocess.TimeoutExpired("fixed Git publication", timeout)
             for event, _ in ready.select(min(0.1, max(0, deadline - time.monotonic()))):
@@ -148,58 +146,11 @@ def _exchange(process, timeout: float = 180) -> int:
                     ready.unregister(event.fileobj)
 
 
-def _reap(process) -> None:
+def _reap(run) -> None:
+    """End the transport's process group and collect its leader, and close its pipes whether or not that worked."""
     try:
-        if sys.platform == 'darwin':
-            _darwin_reap(process)
-            return
-        os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-        with contextlib.suppress(ProcessLookupError):
-            platform.terminate_process_group(process)
-        time.sleep(0.1)
-        with contextlib.suppress(ProcessLookupError):
-            platform.terminate_process_group(process, force=True)
-        process.wait(timeout=5)
+        run.cancel()
     finally:
-        for stream in (process.stdout, process.stderr):
+        for stream in (run.process.stdout, run.process.stderr):
             if stream is not None:
                 stream.close()
-
-
-def _owned_signal(process, *, force=False) -> None:
-    held = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-    if held is not None and held.si_pid != process.pid:
-        raise OSError('the owned transport leader could not be verified')
-    with contextlib.suppress(ProcessLookupError):
-        if force:
-            platform.terminate_process_group(process, force=True)
-        else:
-            platform.terminate_process_group(process)
-
-
-def _darwin_reap(process) -> None:
-    failures = []
-    for force in (False, True):
-        stopped = False
-        try:
-            stopped = quiescent(process)
-        except OSError as error:
-            failures.append(error)
-        if not stopped:
-            try:
-                _owned_signal(process, force=force)
-            except OSError as error:
-                failures.append(error)
-        if not force:
-            time.sleep(0.1)
-    deadline = time.monotonic() + 5
-    try:
-        while not quiescent(process):
-            if time.monotonic() >= deadline:
-                raise subprocess.TimeoutExpired('owned Git transport cleanup', 5)
-            time.sleep(0.01)
-        process.wait(timeout=5)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        failures.append(error)
-    if failures:
-        raise failures[0]

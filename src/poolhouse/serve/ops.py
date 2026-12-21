@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import caller, home, hub, limits as limits_mod
+from poolhouse import caller, home, hub, limits as limits_mod, procscan
 from poolhouse.client import is_healthy, reported_models
 from poolhouse.client.counters import Speculative, read_speculative
 from poolhouse.client.health import serving_params
@@ -57,7 +57,7 @@ from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.mlx_tree import report_for
 from poolhouse.serve.mlxref import is_mlx
 from poolhouse.serve.ports import DEFAULT_HOST, server_pids_on_port
-from poolhouse.serve.process import every_server, machine_memory, pid_exists
+from poolhouse.serve.process import every_server, machine_memory
 from poolhouse.serve.slotdump import default_slot_save_path
 from poolhouse.units import human_bytes, parse_duration
 
@@ -260,7 +260,7 @@ def look(port: int, records: dict[int, dict], served: Mapping[int, Any] | None =
         slots=params.total_slots if params else None,
         pid=_int_or_none(entry.get("pid")),
         owner_pid=owner,
-        holder_running=pid_exists(owner),
+        holder_running=procscan.alive(owner),
         recorded=bool(entry),
         device=str(entry.get("device") or ""),
         kv_cache=str(entry.get("kv_cache") or ""),
@@ -777,7 +777,7 @@ def down(port: int, *, root: str | Path | None = None, manager: ServerManager | 
         raise Left(f"{url} is left running: {used}.", "  it stops once they let go.")
     if pid is None and admission.live(entry):
         raise Refused(f"{url} is still starting; it has no server process to end yet.", "  run this again once it is up.")
-    if via is None and owner is not None and owner != pid and pid_exists(owner):
+    if via is None and owner is not None and owner != pid and procscan.alive(owner):
         raise Refused(f"{url} is held by process {owner}, which is still running.",
                       "  that process started it and will stop it.")
 
@@ -789,7 +789,7 @@ def down(port: int, *, root: str | Path | None = None, manager: ServerManager | 
             stopping.stop_server(Children(), port, pid)
         answer = {"stopped": True}
     refused = "" if answer["stopped"] else str(answer.get("why"))
-    if ours and (pid_exists(pid) if refused else stopping.runs_on(entry)):
+    if ours and (procscan.alive(pid) if refused else stopping.runs_on(entry)):
         raise Refused(f"{url} is still running (pid {pid}): {refused or 'it did not end when it was stopped'}.",
                       "  its record is kept; run this again once it can be stopped.")
     if refused:

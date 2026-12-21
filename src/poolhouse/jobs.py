@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from poolhouse import disclaim, runtime, sentinel, win32
+from poolhouse import disclaim, procscan, runtime, sentinel
 from poolhouse.files import read_json, versioned, write_json
 from poolhouse.home import home, state
 from poolhouse.lock import Busy, only_one
@@ -62,7 +62,6 @@ __all__ = [
     "describe",
     "detach",
     "end_step",
-    "ended",
     "epoch",
     "execute",
     "finish",
@@ -92,41 +91,6 @@ __all__ = [
     "watch",
     "write_run",
 ]
-
-
-def ended(pid: int) -> bool:
-    """Whether ``pid`` is gone. A process this one started is reaped on the way: a child
-    that has exited answers ``kill(pid, 0)`` until somebody collects it. Windows uses a
-    process handle: signal zero there sends a console interrupt instead of probing."""
-    if os.name == "nt":
-        return not win32.process_alive(pid)
-    try:
-        collected, _ = os.waitpid(pid, os.WNOHANG)
-    except (OSError, AttributeError, ValueError):
-        collected = 0
-    if collected:
-        return True
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return True
-    return False
-
-
-def started_at(pid: int) -> float:
-    """When the process ``pid`` began, in seconds since the epoch; 0.0 when there is no such process."""
-    import psutil
-
-    try:
-        return psutil.Process(pid).create_time()
-    except psutil.Error:
-        return 0.0
-
-
-def is_process(pid: int, started: float) -> bool:
-    """Whether ``pid`` is the process that began at ``started``: a number a record holds is reused by another process once
-    the first has ended, and nothing is signalled on a number alone."""
-    return bool(pid and started) and abs(started_at(pid) - started) < 1.0
 
 
 VERSION = 1
@@ -359,11 +323,6 @@ def latest(job: Job) -> Run | None:
     return every[-1] if every else None
 
 
-def _lost(run: Run) -> bool:
-    """Whether the run's local process has ended, also when another process has since taken its number."""
-    return bool(run.pid) and (ended(run.pid) or (bool(run.process_started) and not is_process(run.pid, run.process_started)))
-
-
 def standing(job: Job) -> str:
     """``queued`` before its first run, ``running`` while the latest has no outcome and its process lives (or is not a local
     process), ``unfinished`` when that process ended without an outcome being written (`begin` settles it), else the latest
@@ -373,7 +332,7 @@ def standing(job: Job) -> str:
         return "queued"
     if last.outcome:
         return last.outcome
-    return "unfinished" if _lost(last) else "running"
+    return "unfinished" if last.pid and not procscan.alive(last.pid, last.process_started or None, reap=True) else "running"
 
 
 def write_run(run: Run) -> Run:
@@ -385,7 +344,7 @@ def write_run(run: Run) -> Run:
 def _settle(job: Job) -> None:
     """The latest run, left open by a process that is gone, ends `failed` with the interruption as its reason; the next run resumes."""
     last = latest(job)
-    if last and not last.outcome and _lost(last):
+    if last and not last.outcome and last.pid and not procscan.alive(last.pid, last.process_started or None, reap=True):
         write_run(replace(last, ended=_now(), outcome="failed",
                            reason=f"interruption: process {last.pid} ended without finishing the run"))
 
@@ -411,7 +370,7 @@ def begin(job: Job, *, pid: int = 0, process_group: int = 0, log: str = "") -> R
     with _held(job):
         number = _claim(job)
         return write_run(Run(job=job.id, number=number, started=_now(), pid=int(pid), process_group=int(process_group),
-                              log=str(log), process_started=started_at(int(pid)) if pid else 0.0, home=job.home))
+                              log=str(log), process_started=(procscan.started_at(int(pid)) or 0.0) if pid else 0.0, home=job.home))
 
 
 def finish(run: Run, outcome: str, reason: str = "") -> Run:
@@ -505,7 +464,7 @@ def launch(command: Sequence[str], *, log: Any, env: dict[str, str], header: Seq
 def group_of(pid: int) -> int:
     """The process group ``pid`` leads (on Windows, the group `launch` made for it, which is its own number), or 0 when it leads
     none, or is gone."""
-    if not pid or ended(pid):
+    if not pid or not procscan.alive(pid, reap=True):
         return 0
     if is_windows():
         return pid
@@ -516,7 +475,7 @@ def group_of(pid: int) -> int:
 
 
 def _gone(target: Any) -> bool:
-    return target.poll() is not None if hasattr(target, "poll") else ended(int(target))
+    return target.poll() is not None if hasattr(target, "poll") else not procscan.alive(int(target), reap=True)
 
 
 def _until_gone(target: Any, seconds: float) -> bool:
@@ -660,7 +619,7 @@ def execute(job: Job, *, env: dict[str, str] | None = None, cwd: str | None = No
         child = launch(job.argv, log=log, env=_environment(env), cwd=cwd,
                        header=[f"argv: {' '.join(job.argv)}", f"started: {started}", *lines])
         run = Run(job=job.id, number=number, started=started, pid=child.pid, process_group=group_of(child.pid), log=str(log),
-                  process_started=started_at(child.pid), home=job.home)
+                  process_started=procscan.started_at(child.pid) or 0.0, home=job.home)
         return write_run(run), child
 
 
@@ -686,7 +645,7 @@ def stop_run(run: Run, *, reason: str = "", grace_s: float = STOP_WAIT) -> Run:
         stopped = finish(run, "stopped", reason)
     except ValueError:
         return _current(run)
-    if is_process(run.pid, run.process_started):
+    if procscan.alive(run.pid, run.process_started):
         stop_group(run.pid, grace_s=grace_s)
     return stopped
 
@@ -706,7 +665,7 @@ def _sequence(job: Job, *, env: dict[str, str] | None, cwd: str | None, log: str
             if run.outcome:
                 return run
             child = launch(argv, log=log, env=_environment(env), cwd=cwd, header=[f"step {position}: argv: {shown}", f"started: {_now()}", *lines])
-            run = write_run(replace(run, pid=child.pid, process_group=group_of(child.pid), process_started=started_at(child.pid),
+            run = write_run(replace(run, pid=child.pid, process_group=group_of(child.pid), process_started=procscan.started_at(child.pid) or 0.0,
                                      steps=(*run.steps, Step(name=shown, started=_now()))))
         code = child.wait()
         run = _current(run)
@@ -760,7 +719,7 @@ def run_detached(job: Job, *, cwd: str | Path | None = None, log: str | Path | N
     watcher = detach(__name__, words, log=where, same_interpreter=same_interpreter)
     deadline = time.monotonic() + STARTS_S
     while len(runs(job)) <= before:
-        gone = watcher.process.poll() is not None if watcher.process is not None else ended(watcher.pid)
+        gone = watcher.process.poll() is not None if watcher.process is not None else not procscan.alive(watcher.pid, reap=True)
         if gone or time.monotonic() > deadline:
             seen = where.read_text(encoding="utf-8", errors="replace")[-400:] if where.exists() else ""
             raise RuntimeError(f"{job.id} did not start{'' if gone else f' within {STARTS_S:.0f}s'}: {seen}")
@@ -805,7 +764,7 @@ def holding(kind: str, *, home: Path | None = None) -> list[Run]:
     """The latest run of each job of ``kind`` whose process still lives, whatever the run's outcome: a run `stopped` whose process is
     still folding what it read has not let go of what it holds (a store, a lock, the GPU) until the process has ended."""
     return [run for job in of_kind(kind, home=home) if (run := latest(job)) is not None and run.pid
-            and is_process(run.pid, run.process_started) and not ended(run.pid)]
+            and procscan.alive(run.pid, run.process_started, reap=True)]
 
 
 def newest(kind: str, *, home: Path | None = None) -> tuple[Job, Run] | None:

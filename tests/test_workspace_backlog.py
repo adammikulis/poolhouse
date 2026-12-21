@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from local_kit import MODEL, team  # noqa: F401
 
+from poolhouse import procscan
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
@@ -186,7 +187,7 @@ def test_producer_keeps_ahead_of_the_worker_with_a_durable_queue(setup, monkeypa
     assert len(tasks) == issuepump.QUEUE_DEPTH
     notices = inbox(kit, agent)
     assert sum(e.fields['type'] == 'task' for e in notices) == issuepump.QUEUE_DEPTH
-    monkeypatch.setattr(backlog, 'pid_exists', lambda _: False)
+    monkeypatch.setattr(procscan, 'alive', lambda _: False)
     issuepump.step(parent, kit.base, agent.name)
     assert len(Jobs(parent).list()['jobs']) == issuepump.QUEUE_DEPTH
     assert len(inbox(kit, agent)) == len(notices)

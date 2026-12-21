@@ -31,11 +31,11 @@ from poolhouse import (
     node_pool,
     node_supervise,
     runtime,
+    runtime_age,
     runtime_git,
     runtime_store,
     runtime_unmerged,
     spawned,
-    strays,
     win32,
 )
 from poolhouse.command import Group, flag
@@ -306,7 +306,7 @@ def _older_supervisor(state: Path, run: dict, prefix: Path) -> bool:
     if proc is None:
         return False
     try:
-        return strays.older_runtime(tuple(proc.cmdline()), prefix)
+        return runtime_age.older(tuple(proc.cmdline()), proc.create_time(), prefix)
     except (psutil.Error, OSError, SystemError):
         return False
 

@@ -15,7 +15,7 @@ import re
 import shutil
 from pathlib import Path
 
-from poolhouse import home, jobs
+from poolhouse import home, jobs, procscan
 from poolhouse.files import read_json, write_text
 
 __all__ = ["CLEARED", "GENERATION", "MARK", "apply", "pending"]
@@ -52,9 +52,9 @@ def _lives(pid: int, began: float) -> bool:
     still be that work. A number a record holds is reused once its process ends, so a live process that began clearly after the record
     did is another process and not the work; a process whose start cannot be read, or a record that names no start, cannot be told
     apart, and that is busy."""
-    if jobs.ended(pid):
+    if not procscan.alive(pid, reap=True):
         return False
-    now = jobs.started_at(pid)
+    now = procscan.started_at(pid) or 0.0
     return not (began > 0 and now > 0 and now > began + _SLACK)
 
 
