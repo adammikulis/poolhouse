@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "app.poolhouse.phone",
+  "build": { "frontendDist": "../phone" },
+  "app": {
+    "windows": [{ "label": "main", "url": "index.html", "backgroundColor": "#0d131b" }],
+    "security": {
+      "csp": "default-src 'none'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"
+    }
+  },
+  "bundle": { "externalBin": [], "android": { "minSdkVersion": 31 } }
+}

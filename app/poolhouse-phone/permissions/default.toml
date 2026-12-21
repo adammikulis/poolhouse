@@ -1,0 +1,13 @@
+"$schema" = "schemas/schema.json"
+
+[default]
+description = "What the phone's own page may ask: the link, and the model on the phone."
+permissions = [
+    "allow-state", "allow-link", "allow-confirm", "allow-unlink",
+    "allow-models", "allow-download", "allow-stop-download", "allow-use-model", "allow-delete-model", "allow-chat", "allow-stop-chat",
+]
+
+[[set]]
+identifier = "computer-page"
+description = "What the linked computer's pages may ask: their own requests to that computer, signed by the phone, and whether it is linked."
+permissions = ["allow-state", "allow-request", "allow-cancel"]
