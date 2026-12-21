@@ -6,7 +6,7 @@ opaque adapter interfaces, lifecycle/refusal vectors and preserved-work ledger.
 This batch implements no domain operation, platform adapter or installed proof.
 The existing installed API remains unchanged.
 
-The definition generates Rust data types, public Python data classes, TypeScript
+The definition generates Rust data types, TypeScript
 declarations and encoding vectors. `scripts/generate_node_contract.py --check`
 checks drift. Generated data is untrusted even when its issuer annotation says
 node, producer, installer or kernel adapter. Authorization, signatures, admitted
@@ -42,7 +42,7 @@ Missing/unknown record fields, unknown union tags, dangling references, duplicat
 definitions, unsupported versions and private types reachable through public
 records refuse. TypeScript declarations provide nominal compile-time checking;
 runtime response decoding is still a client integration requirement. Neither a
-well-formed NodeIdentity nor its decoded Python class authenticates a node.
+well-formed NodeIdentity nor its decoded value authenticates a node.
 
 Operations affected by integration are identity/status responses, discovery and
 endpoint verification, governance targets, jobs, and native caller/session binding.
@@ -59,7 +59,7 @@ preserved separately while these contracts are settled.
 
 The proposal checkpoint is `a7c7977a7`; its schema digest is
 `d472c6141f2d81c22de630ab5184984ce8e444000ba033d95ca5d7510902fb79`.
-Focused Python/Rust checks and strict TypeScript checking pass. Removing private
+Focused Rust checks and strict TypeScript checking pass. Removing private
 closure checks, Rust unknown-field refusal or TypeScript nominal separation each
 fails its probe; the restored artifacts pass and match the generator.
 
@@ -111,7 +111,7 @@ implementation and installed-proof obligations.
 ## Jobs operation proposal
 
 `operations.toml` now declares `jobs.get` and `jobs.cancel`. The generator emits
-Rust associated request/response/error types, a Python type catalogue and a
+Rust associated request/response/error types, and a
 TypeScript operation map. These are declaration proposals, with no dispatch or
 runtime authorization. Other retained jobs/agent operations remain uncontracted;
 the full inventory and K acceptance remain open.
@@ -188,7 +188,7 @@ not implemented or proven by the generated codecs.
 
 The shared declaration checkpoint `986cab4b3` (integration `c26f0f375`) includes
 job inspection, cancellation, pagination and output. `vectors.json` now supplies
-common accepted/refused job scalar cases to both Rust and Python, including
+common accepted/refused job scalar cases to Rust, including
 numeric bounds, signed zero, JSON boolean/number confusion, malformed hex and
 opaque byte data. This is a representation checkpoint for platform review, not
 K acceptance or an installed operation. The other retained job/agent operations,
@@ -263,10 +263,10 @@ PID, code, principal or freshness claims. The shared non-palindromic vector
 contains high-bit words; only a native adapter can bind a received token to its
 actual ingress message and establish cross-field consistency.
 
-UnixMicros names its `unix-microseconds` unit in the canonical source. Rust,
-Python and TypeScript provide checked seconds/microseconds conversion: require
+UnixMicros names its `unix-microseconds` unit in the canonical source. Rust
+and TypeScript provide checked seconds/microseconds conversion: require
 0 <= microseconds < 1000000 and reject multiplication/addition overflow past
-U64. Python requires exact integers and TypeScript actual bigint inputs. Vectors
+U64. TypeScript requires actual bigint inputs. Vectors
 cover carry, maximum, one-above overflow, negative and malformed components.
 MacProcessObservation keeps the field name birth_unix_microseconds and its
 existing decimal-string wire shape, now using nominal UnixMicros. Neither wall
@@ -293,7 +293,7 @@ or empty domains directory preserves the root-only output. These files introduce
 no dispatch, native proof issuer or accepted barrier.
 
 Lists may specify exact integer min_items and boolean unique constraints; missing
-values mean zero and false. Rust and Python refuse out-of-range or duplicate
+values mean zero and false. Rust refuses out-of-range or duplicate
 whole typed values without deduplicating or sorting. Domain-specific duplicate
 identity keys still require checked node validation. Optional tagged unions use
 null or their closed object encoding; nested optionals remain refused. Shared
@@ -306,7 +306,7 @@ and explicitly separates missing runtime behavior from declarations.
 
 The combined proposal contains 460 types and 73 operations across the root,
 Settings/startup/setup, models/assets/serving/resources, and approval/governance
-files. All use the same generated Rust, TypeScript and Python definitions and
+files. All use the same generated Rust and TypeScript definitions and
 schema digest `8d3b0f57c91c133db058fdd574c1f690e2f2c51ed984d82f819755a06785a7f4`.
 Per-domain evidence pins retained source sites, caller mappings and remaining
 omissions. The domain files were independently attack-reviewed before integration.
@@ -319,17 +319,6 @@ These are representation and contract checks, not implemented policy, native
 assurance, rollback protection, atomic effects, downloads or model execution.
 K remains unaccepted. Remaining domains, retained variants, genuine provenance
 producers, cross-platform feasibility and installed H/P/I proofs stay required.
-
-The Python generator now emits a package grouped by API area, with the same public
-`poolhouse.api.node_contract` imports reexporting one exact class object per type.
-The former flat generated file exceeded the repository's file-size gate; no budget
-was raised. Shared codecs reject duplicate registration, verify public-reference
-closure, and freeze their registry after all groups load. Imports define data
-classes only and start no services. Type-hint resolution works across groups;
-fully qualified module/pickling paths changed within this proposal and require
-compatibility review before any installed SDK cutover. Generation refuses a stale
-flat file or unknown/symlink package entries and never deletes unrelated files.
-
 
 The native adapter v2 proposal makes the trait and its sealed node-owned Binding
 and SpawnPlan parameters crate-private. Producer admission borrows the retained
@@ -379,8 +368,8 @@ is not numeric ordering. This is intrinsic machine-value validity, not a
 probability/range check or model metadata estimate.
 
 The retained decision/calibration implementation converts its scores, temperature
-and calibration knots to Python floats; latency is already rounded by its source.
-Conversion helpers in Rust, Python and TypeScript preserve those resulting binary64 bits
+and calibration knots to floats; latency is already rounded by its source.
+Conversion helpers in Rust and TypeScript preserve those resulting binary64 bits
 without another rounding, clamping or integer/boolean/string coercion. Tensor
 float32/bfloat16, PCM integers and other numeric formats remain distinct. Public
 compatibility adapters must still apply the operation's existing domain validation;
@@ -426,15 +415,6 @@ K still requires full retained multi-pool and protected join-code contracts plus
 platform feasibility review. Runtime dispatch, native custody and installed
 connection evidence remain later implementation and proof obligations.
 
-
-The Python package now separates runtime publication from its static interface.
-All semantic modules load before the existing registry verifies its complete
-reference graph and freezes; only then are the same class objects published in
-the public facade. Generated `__init__.pyi` declares every public class and exact
-metadata literals. Class identity, module/qualified names and pickle lookup stay
-with their semantic modules. Generation refuses unexpected or symbolic-link type
-stubs before either check or write. Wheel and source archives include the static
-interface, typing marker and matching semantic implementations.
 
 The reviewed inference/chat proposal adds 23 operations and 148 data types for
 request preparation, staged semantic content, generation, cancellation, streams,
@@ -503,8 +483,7 @@ location selection, project/source registration, current selection and board
 catalog lookup/open. Creation can report pending or unknown selection outcomes;
 picker completion retains its original selection context. Directory references
 are lookup data, with actual native directory attachment and custody still
-required. Six semantic Python modules keep these declarations separate from the
-shared identity scalars. Board content, jobs and source sharing remain separate
+required. The declarations stay separate from the shared identity scalars. Board content, jobs and source sharing remain separate
 retained requirements; these catalog declarations implement no filesystem work.
 
 The Studio worker proposal adds 263 private data types covering the 31 retained
@@ -519,8 +498,7 @@ Board content and job/coordination proposals add 266 public data types and 45
 operations. They preserve signed source identities, content-size accounting,
 scoped read acknowledgements, job incarnations, independent review and
 diagnostic claim semantics. Complete frozen read streams avoid new history caps.
-Python groups these declarations by domain; numbered symbols retain natural
-ordering in imports and the static public export list. Runtime dispatch,
+Runtime dispatch,
 signature/content validation, job settlement and atomic effects remain
 unfinished. Bulk reservations and generic job extensions are specified
 separately rather than accepted through an arbitrary control-body object.
