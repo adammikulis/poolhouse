@@ -379,16 +379,41 @@ def test_a_prompt_file_is_the_prompt_and_is_never_repeated():
         prompt_text(512, seed=1, source="short")
 
 
-class _Writing(_Llama):
-    """A llama-server that takes time between its first piece and its last."""
+class _InTurn:
+    """An engine that serves one request at a time: a first piece, then the rest 0.1s later, and no
+    /tokenize, so prompts are counted by sending them."""
+
+    def __init__(self):
+        self.sampling = {}
+        self.turn = threading.Lock()
+        self.sent: list[tuple[str, bool]] = []
 
     def chat(self, messages, **kw):
-        reply = super().chat(messages, **kw)
-        time.sleep(0.05)
-        return reply
+        timed = kw.get("on_delta") is not None
+        self.sent.append((messages[-1]["content"], timed))
+        wrote = 256 if timed else 1
+        with self.turn:
+            if timed:
+                time.sleep(0.05)
+                kw["on_delta"]("content", "a ")
+                time.sleep(0.1)
+        return _Reply({"usage": {"prompt_tokens": len(messages[-1]["content"]) // 4, "completion_tokens": wrote}})
 
 
-def test_a_cell_times_prefill_and_decode_on_its_own_clock():
-    one = cell(_Writing(), (512, 1), generate=256, source="x = 1\n" * 2000)
-    assert one["prefill_tps_client"] > 0
-    assert one["decode_tps_client"] > 0
+def test_streams_served_in_turn_are_not_added_up():
+    one = cell(_InTurn(), (512, 4), generate=256, source="x = 1\n" * 2000)
+    # four streams of 256 tokens over at least 3 x 0.15s + 0.1s
+    assert 500 < one["decode_tps_client"] < 1023 / 0.55
+    # four prompts of about 512 tokens, the last waiting at least 0.5s for its first piece
+    assert 0 < one["prefill_tps_client"] < 2100 / 0.5
+
+
+def test_the_timed_prompt_was_never_sent_before():
+    engine = _InTurn()
+    for _ in range(2):
+        cell(engine, (512, 1), generate=256, seed=1)
+    seen: set[str] = set()
+    for text, timed in engine.sent:
+        first_line = text.splitlines()[0]
+        assert not (timed and first_line in seen)
+        seen.add(first_line)

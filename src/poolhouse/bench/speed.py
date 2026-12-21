@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import secrets
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -154,10 +155,13 @@ def _one(client: Any, text: str, *, generate: int) -> dict[str, Any]:
                             **({"on_delta": arrived} if streamed else {}))
     except ServerError as exc:  # a failed request is a result
         error = f"{type(exc).__name__}: {exc}"[:200]
+    done = time.perf_counter()
     wall = time.time() - began
     timings = timings_of(reply) if reply is not None else {}
     usage = ((getattr(reply, "raw", None) or {}).get("usage") or {}) if reply is not None else {}
     out: dict[str, Any] = {"wall_s": round(wall, 3), "error": error,
+                           "sent_at": started, "done_at": done,
+                           "first_at": started + first[0] if first else None,
                            "generate": int(generate),
                            "completion_tokens": (int(usage["completion_tokens"])
                                                  if usage.get("completion_tokens") is not None
@@ -193,19 +197,22 @@ def _sum(values: Sequence[float | None]) -> float | None:
     return sum(said) if said else None
 
 
-def _client_prefill(tokens: int | None, one: Mapping[str, Any]) -> float | None:
-    """Prompt tokens per second on this side's clock: what was sent over the time to the first piece."""
-    if tokens is None or one["ttft_from"] != "stream" or not one["ttft_s"]:
+def _client_prefill(measured: Sequence[int | None], got: Sequence[Mapping[str, Any]]) -> float | None:
+    """Prompt tokens of the whole cell over the time from the first request sent to the last first piece,
+    on this side's clock; None unless every stream streamed a cold prompt of a known size."""
+    if any(m is None for m in measured) or any(r["first_at"] is None or r["cache_n"] for r in got):
         return None
-    return float(tokens) / float(one["ttft_s"])
+    span = max(r["first_at"] for r in got) - min(r["sent_at"] for r in got)
+    return sum(m for m in measured if m is not None) / span if span > 0 else None
 
 
-def _client_decode(one: Mapping[str, Any]) -> float | None:
-    """Tokens per second on this side's clock after the first piece, comparable across engines."""
-    wrote = one["completion_tokens"]
-    if wrote is None or one["ttft_from"] != "stream" or one["wall_s"] <= one["ttft_s"]:
+def _client_decode(got: Sequence[Mapping[str, Any]]) -> float | None:
+    """Tokens the whole cell wrote over the time from the first piece to the last reply, on this side's
+    clock, so streams an engine serves in turn are not added up as though they ran together."""
+    if any(r["first_at"] is None or r["completion_tokens"] is None for r in got):
         return None
-    return max(0, wrote - 1) / (one["wall_s"] - one["ttft_s"])
+    span = max(r["done_at"] for r in got) - min(r["first_at"] for r in got)
+    return (sum(r["completion_tokens"] for r in got) - 1) / span if span > 0 else None
 
 
 def cell(client: Any, size: tuple[int, int], *, generate: int,
@@ -218,6 +225,9 @@ def cell(client: Any, size: tuple[int, int], *, generate: int,
     built: dict[str, Any] = {}
     for n in range(streams):
         text, got, built = calibrated(client, tokens, seed=seed * 64 + n, source=source)
+        # counting may have sent this very prompt, as may an earlier run: the timed one gets a first
+        # line of its own, so no server answers it from its cache
+        text = prompt_text(tokens, seed=secrets.randbits(30), chars=len(text), source=source)
         prompts.append(text)
         measured.append(got)
     began = time.time()
@@ -250,8 +260,8 @@ def cell(client: Any, size: tuple[int, int], *, generate: int,
         # prompt clock where nothing streamed, and the record says which
         "ttft_s": _mean(ttft_each),
         "ttft_from": ttft_from,
-        "prefill_tps_client": _mean([_client_prefill(m, r) for m, r in zip(measured, got, strict=True)]),
-        "decode_tps_client": _sum([_client_decode(r) for r in got]),
+        "prefill_tps_client": _client_prefill(measured, got),
+        "decode_tps_client": _client_decode(got),
         "draft_tokens": _sum([r["draft_n"] for r in got]),
         "draft_taken": _sum([r["draft_n_accepted"] for r in got]),
         "draft_ms": _sum([r["draft_ms"] for r in got]),
@@ -277,6 +287,9 @@ def said(one: Mapping[str, Any]) -> str:
             + (f" ({one['decode_tps_per_stream']:.1f}/stream)" if streams > 1
                and one["decode_tps_per_stream"] is not None else "")
             + (f", ttft {one['ttft_s']:.2f}s" if one["ttft_s"] is not None else "")
+            + (f", on this clock: prefill {one['prefill_tps_client']:.0f}"
+               if one.get("prefill_tps_client") is not None else "")
+            + (f", decode {one['decode_tps_client']:.1f}" if one.get("decode_tps_client") is not None else "")
             + f", {one['wall_s']:.1f}s wall"
             + (f", {one['errors']} failed" if one["errors"] else ""))
 
@@ -514,6 +527,11 @@ def run(args: Any) -> int:
     if not named and not args.serve:
         warn("error: nothing to measure; pass --on NAME=URL for a server that is already "
              "up, or --serve MODEL to put one up")
+        return 2
+    try:  # a prompt file that cannot serve every cell is said before any model is loaded
+        prompt_text(max(_ints(args.prompts, PROMPTS)), source=_source(args))
+    except (OSError, ValueError) as why:
+        warn(f"error: {why}")
         return 2
     smoke = bool(getattr(args, "smoke", False))
     first = wants_smoke(args)
