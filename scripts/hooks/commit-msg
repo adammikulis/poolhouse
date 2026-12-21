@@ -9,7 +9,6 @@
 # Install:  scripts/install-hooks.sh
 # Override: SKIP_NAME_CHECK=1 git commit ...   only after reading what it flagged.
 MSG="$1"
-PY="${PYTHON:-python3}"
 self=$0
 while [ -L "$self" ]; do
     link=$(readlink "$self")
@@ -19,6 +18,13 @@ while [ -L "$self" ]; do
     esac
 done
 here=$(cd "$(dirname "$self")" && pwd)
+# The checks import the package, so they run under a Python that has its dependencies (hook_python.py) when there is one.
+if [ -z "${PYTHON-}" ]; then
+    PYTHON=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hook_python
+sys.stdout.write(str(hook_python.capable() or ""))' "$here" </dev/null) && [ -n "$PYTHON" ] || PYTHON=python3
+    export PYTHON
+fi
+PY="$PYTHON"
 "$PY" "$here/author-trailer" "$MSG" || echo "commit-msg: no Author-agent line was added" >&2
 [ -n "$SKIP_NAME_CHECK" ] && exit 0
 "$PY" - "$MSG" <<'PY' || exit 1
