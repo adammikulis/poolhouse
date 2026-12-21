@@ -68,7 +68,8 @@ LEAD_TOOLS = ("lead_ask", "lead_note")
 MEMORY_TOOLS = ("lead_recall", "lead_remember")
 """OpenCode's names of every tool an agent has: files, a shell, the two ways to the lead and, with the project's memory, the two tools of it; no
 fetch and no search of the web, and no subagent, which would run outside these limits."""
-KEPT = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT")
+KEPT = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT",
+        "SystemDrive", "ProgramData")   # without these Windows makes a folder literally named %SystemDrive% where the agent works
 """The system's own names, which an agent is given of the starting process: none that carries a key or a login."""
 PERSON = ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TMPDIR", "TEMP", "TMP", "USER", "LOGNAME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
           "XDG_CACHE_HOME", "XDG_STATE_HOME")
