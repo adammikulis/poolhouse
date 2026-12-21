@@ -71,6 +71,17 @@ def gates_job_installs() -> list[str]:
     return words
 
 
+def test_a_package_at_the_checkout_root_is_the_checkouts_own_not_a_missing_distribution(tmp_path) -> None:
+    (tmp_path / "tests" / "kit").mkdir(parents=True)
+    (tmp_path / "tests" / "__init__.py").write_text("")
+    (tmp_path / "tests" / "kit" / "__init__.py").write_text("")
+    (tmp_path / "tests" / "kit" / "attribution.py").write_text("import boundwalk\n")
+    (tmp_path / "tests" / "boundwalk.py").write_text("")
+    (tmp_path / "tests" / "conftest.py").write_text("from tests.kit import thing, attribution\n")
+    found, _ = envcheck.walk(("tests/conftest.py",), tmp_path)
+    assert found == {}
+
+
 def test_the_test_extra_installs_everything_the_suite_imports_at_collection() -> None:
     brought = installable(envcheck.pyproject(REPO)["project"]["dependencies"] + envcheck.extra_requirements("test", REPO))
     missing = {dist: by for dist, by in needed(envcheck.ENTRY_FILES["dev"]).items() if dist not in brought}
