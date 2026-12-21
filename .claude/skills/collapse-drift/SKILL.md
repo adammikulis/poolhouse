@@ -27,7 +27,7 @@ Explore agent per area, in one message (Haiku or Sonnet at `medium`, by `docs/cl
 the goal (two or more implementations of one concept to collapse into one), the area's paths, the scan's rows for it,
 and the report shape: concept, each implementation with file and line, the real behavioural difference against plain
 drift, caller counts from grep, the survivor, what is deleted, lines saved. For files at or over the limit, ask what
-would shrink them for real (a shared fixture, a table, one wrapper for a pair of operations, a parametrized test); a
+would shrink them for real (a shared fixture, a table, one wrapper for two operations that differ by one step, a parametrized test); a
 split that only moves lines is not an answer. Ask for dead code and shims too.
 
 ## 2 Verify and decide
