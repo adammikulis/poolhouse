@@ -19,14 +19,14 @@ Paths are under `app/poolhouse-node/src` (Rust), `app/android` (Kotlin) and `src
 | Endpoint certificate the QR pins | `phone/cert.rs` (71) | deleted |
 | `phone_info`, `phone_offer`, `phones`, `phone_remove` local calls | `phone/calls.rs:11-92`, `api.rs:39,255,316` | deleted; `pool_status` lists members |
 | Phone add and remove as approval kinds | `approvals/mod.rs:47-48`, `approvals/content.rs:32-35,57,77-78,239-270`, `approvals/decide.rs:68,138,178,190,226-230`, `phone/enrol.rs:252-318` | deleted: a join is a join, a removal is `member_remove` |
-| Listing the phone as an admin key at add (`admit.rs`: `draft`, `card`, `check_decision`, `submit`) | `phone/admit.rs` (99) | deleted; the admin key is listed by the pool's own `admin_add` act with the key bound to a member (2.3) |
+| Listing the phone as an admin key at add (`admit.rs`: `draft`, `check_decision`, `submit`) | `phone/admit.rs` (99) | deleted; the admin key is listed by the pool's own `admin_add` act with the key bound to a member (2.3) |
 | `phones.json`, `phone.json`, `device_trust.json` state | `node.rs:261-262`, `main.rs:129` | deleted |
 | Hardware attestation of a phone key | `phone/attest.rs` (146 and submodules); `tests/test_phone_attestation.py` | deleted: no member can verify it today (`docs/design-pool-keys-and-custody.md` 3.9); returns with an evidence kind |
 | Sealed notification (RFC 8291) and delivery | `phone/push.rs` (294) | kept, moved to `notify/push.rs`; registered through a peer op (2.4) |
 | `words` (check words of a fingerprint) | `phone/mod.rs:160`, used `nearby.rs:42`, `window.rs:87` | kept, moved beside `cert.rs` |
 | Phone as a person key: `add_phone_key`, `has_computer_key`, claim `phone-keystore` for enrolled rows | `grants/person.rs:135-138,203-212` and tests | rewired: only this device's own keys stay in `persons.json` |
 | "A pool's grants come from an approval on a phone" | `grants/authority.rs:33`, `grants/calls.rs:110`, `approvals/request.rs:41,92` | reworded: from an approval by a member that holds an admin key |
-| Phone-owned governance verifier (binding, checkpoint, clock, request, card) | `gov/phone_verify/*` (926 with tests) | rewired: `request.rs` and `card.rs` (229) stay as the review any key-holding member runs before it signs; `mod.rs`, `checkpoint.rs`, `clock.rs` (344) go, because a member's own pool copy is the proof |
+| Phone-owned governance verifier (binding, checkpoint, clock, request, request text) | `gov/phone_verify/*` (926 with tests) | rewired: the request check and the request-text renderer (`request.rs` and the 150-line renderer beside it, 229) stay as the review any key-holding member runs before it signs; `mod.rs`, `checkpoint.rs`, `clock.rs` (344) go, because a member's own pool copy is the proof |
 | First owner claim by the founding device's person session | `gov/owner_claim.rs` (84) | kept: it enrols a key held by a member device |
 
 ### 1.2 Other trust lists (Rust and Python)
@@ -56,7 +56,7 @@ Paths are under `app/poolhouse-node/src` (Rust), `app/android` (Kotlin) and `src
 | Lending the on-device model "to a linked computer's pool" | `llm/pool/PoolProtocol.kt:42`, `PoolWorker.kt:132-198` (long-poll `model/next`) | rewired: the phone is a member that offers a model (2.5) |
 | Host-side harness | `phone_check.py` (467), `tests/test_android_phone_check.py`, `test_android_phone_api.py`, `core/src/testFixtures/.../SampleComputer.kt:69` | deleted with the REST client |
 
-The node serves none of the REST operations the app calls (`me`, `devices`, `jobs`, `delegates`, `sessions`, `inbox`, `link`): the app has run only against `SampleComputer`. Deleting the client removes no working path.
+The node serves none of the REST operations the app calls (`me`, `devices`, `jobs`, `sessions`, `inbox`, `link`): the app has run only against `SampleComputer`. Deleting the client removes no working path.
 
 ### 1.5 Documents
 
@@ -112,7 +112,7 @@ Every use of the phone side today, and where it goes:
 | Approval list `approvals`/`get` over the bearer token (`phone/http.rs:71-136`) | peer op `approval_get`, members only; a member holding no admin key gets "no key here" |
 | `decide` with a signature over the challenge (`approvals/decide.rs`, `challenge.rs`) | peer op `approval_decide`; the challenge, the plain-words text and the one-time nonce are unchanged; the check adds "the caller's certificate is the key's `device`" |
 | Second signature for a phone listed at add (`admit.rs`) | deleted; a key is listed by `admin_add` signed by the existing admins and the new key's acceptance, as for any key |
-| Phone verifies the chain before signing (`gov/phone_verify`) | the member's own pool copy; `request.rs` and `card.rs` run before any admin act is signed, on a computer or a phone |
+| Phone verifies the chain before signing (`gov/phone_verify`) | the member's own pool copy; the request check and renderer run before any admin act is signed, on a computer or a phone |
 | `phone_add`, `phone_remove` approvals | gone: `add_device` and `member_remove` with their existing approvals |
 | `block_lift`, `blocks` (`approvals/answered.rs`) | unchanged; keyed by the deciding key |
 | `owner_claim` | unchanged |
@@ -227,7 +227,7 @@ Slice 1 lands before 2, because guest deletion leaves a friend as a member and m
 | Pinned endpoint certificate in the QR | the QR could not be swapped for another computer's | SPAKE2 binds both certificate fingerprints; a swapped QR carries a code another computer does not know |
 | Check words of the phone key shown on both screens | a person compared the key before approving | the join shows the check words of the joiner's certificate on the member, as any join does |
 | Phone approval of a further phone (`PHONE_ADD`) | a key already held approved each new key | `add_device` needs a member to open the window; a key becomes an admin key only by `admin_add` signed by the existing admins and by the new key's acceptance, held as the charter says |
-| `gov/phone_verify` checkpoint, binding, clock | a phone refused a chain that rolled back or a clock set back | the member's own pool fold; the review (`request.rs`, `card.rs`) is kept, so a key signs only an act its holder's copy of the chain shows |
+| `gov/phone_verify` checkpoint, binding, clock | a phone refused a chain that rolled back or a clock set back | the member's own pool fold; the request check and renderer are kept, so a key signs only an act its holder's copy of the chain shows |
 | Guest list and pinned guest certificate | a stranger got model calls only, and nothing on disk | the friend is a member: it does not get a stranger's reduced reach, it gets a member's, and projects only by access (section 5); the host's protection is access and one-action removal. Not covered: a friend's model call is served like any member's, with no private server |
 | `device_trust.json` | a member's entries counted only if this device said so | the writer's person has access to the board; the default is no board, which is stricter than the default of "every board" for a code member today |
 | `devices.json` HMAC secrets | per-device secret for file requests | the member certificate, already checked by `identify` |
@@ -236,7 +236,7 @@ Slice 1 lands before 2, because guest deletion leaves a friend as a member and m
 
 What stays: network listeners, authentication, pool membership and unattended agents reading outside content keep every protection they have. A member invited by join code or founding uses the pool's features with no approval step; a stranger admitted by `open` still gets nothing, because `open` does not vouch and access is a person's act. A protection of this document is decided automatically and audited with who asked; no tap overrides it.
 
-Not covered: a revoked member keeps what its disk held; a phone with no hardware attestation counts as `computer`, as today; an admin key held in software on a phone without StrongBox is as strong as the platform's Keystore.
+Not covered: a removed member keeps what its disk held; a phone with no hardware attestation counts as `computer`, as today; an admin key held in software on a phone without StrongBox is as strong as the platform's Keystore.
 
 ## 8. Open questions
 
