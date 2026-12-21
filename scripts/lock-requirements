@@ -16,6 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts" / "hooks"))
+import find_python  # noqa: E402
+
+find_python.rerun()
 
 from poolhouse.pinned import EXTRAS, FILE  # noqa: E402
 

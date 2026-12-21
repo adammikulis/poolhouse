@@ -2,7 +2,6 @@
 lease with a port; no server, no Strata install, no network, no model."""
 from __future__ import annotations
 
-import socket
 import threading
 from types import SimpleNamespace
 
@@ -19,6 +18,7 @@ from poolhouse.fleet.serving import Hosting, Serving
 from poolhouse.http import Server
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.engines import ENGINES
+from tests.kit.ports import free_port
 
 
 @pytest.fixture
@@ -156,9 +156,7 @@ def test_the_start_request_refuses_an_engine_it_does_not_have_naming_the_engines
     model_file.write_bytes(b"GGUF" + b"\x00" * 1024)
     
     # Find a free port
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(('127.0.0.1', 0))
-        port = s.getsockname()[1]
+    port = free_port()
     
     httpd = Server(("127.0.0.1", port), make_handler(Daemon(
         runner, root / "files", token, "test-daemon",

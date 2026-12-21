@@ -194,15 +194,15 @@ def _into_development(cwd: str, number: str) -> bool:
 
 def _release_check(cwd: str, commit: str) -> str:
     """What `poolhouse.workspace.release_check` says, asked in a child Python that has the package's dependencies: in a source
-    checkout `scripts/hooks/hook_python.py` names it, since a hook may run under any Python; an installed package runs its own."""
+    checkout `scripts/hooks/find_python.py` names it, since a hook may run under any Python; an installed package runs its own."""
     source = Path(__file__).resolve().parents[1]
-    launcher = source.parent / "scripts" / "hooks" / "hook_python.py"
+    launcher = source.parent / "scripts" / "hooks" / "find_python.py"
     python, environment = sys.executable, dict(os.environ)
     try:
         if launcher.is_file():
-            hooks = _by_file("_poolhouse_hook_python", launcher)
+            hooks = _by_file("_poolhouse_find_python", launcher)
             if lacking := hooks.missing():
-                found = hooks.installed_python()
+                found = hooks.capable()
                 if found is None:
                     return f"the release check could not run: {hooks.unavailable(lacking)}"
                 python, environment = str(found), hooks.environment()

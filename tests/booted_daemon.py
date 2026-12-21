@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -14,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse.fleet.launch import already_running
+from tests.kit.ports import free_port
 
 SOURCE = Path(__file__).resolve().parent.parent / "src"
 
@@ -24,16 +24,10 @@ class Booted:
     port: int
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 @contextlib.contextmanager
 def booted_daemon(root: Path, *, port: int = 0):
     """The daemon of ``root`` answering ``/health``; started on ``port``, else a free one."""
-    port = port or _free_port()
+    port = port or free_port()
     log = root.parent / f"traind-{port}.out"
     with log.open("ab") as out:
         process = subprocess.Popen(

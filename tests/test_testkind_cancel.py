@@ -61,7 +61,7 @@ def test_completion_cannot_be_overwritten_by_a_concurrent_cancel(table, monkeypa
 
     monkeypatch.setattr(jobs, 'keep', paused)
     monkeypatch.setattr(jobs, 'wait_stopped', lambda job: jobs.wait(job, 5))
-    cancel = threading.Thread(target=jobs.cancel, args=(job, 'alice'))
+    cancel = threading.Thread(target=jobs.stop, args=(job, 'alice'))
     cancel.start()
     try:
         assert entered.wait(5)
@@ -106,7 +106,7 @@ def test_cancel_requests_the_owner_without_signalling_the_recorded_pid(table, mo
                         raising=False)
     monkeypatch.setattr(jobs, 'wait_stopped', lambda job: {'state': 'stopped'}, raising=False)
     try:
-        assert jobs.cancel(job, 'alice').endswith('stopped')
+        assert jobs.stop(job, 'alice').endswith('stopped')
         assert process.poll() is None
     finally:
         process.kill()
@@ -126,7 +126,7 @@ def sleepers(count):
 
 def stop_all(jobs, processes):
     for job in jobs.ids():
-        jobs.cancel(job, "alice")
+        jobs.stop(job, "alice")
     for process in processes:
         process.kill()
         process.wait()
@@ -145,7 +145,7 @@ def test_stopping_a_running_job_leaves_an_unrelated_process_running(table):
     try:
         job, _ = start_following(table, ARGV, 'tree-a', bystander.pid)
         running(jobs, job)
-        assert jobs.cancel(job, 'alice').endswith('stopped')
+        assert jobs.stop(job, 'alice').endswith('stopped')
         assert bystander.poll() is None
     finally:
         bystander.kill()
@@ -159,7 +159,7 @@ def test_a_cancel_requested_before_the_supervisor_starts_is_honored(table):
               "while 'stopping' not in json.loads(side.read_text()): time.sleep(0.01)\n")
     script.write_text(prefix + script.read_text())
     job, _ = jobs.start(ARGV, {'id': 'alice'}, root, script, {})
-    assert jobs.cancel(job, 'alice').endswith('stopped')
+    assert jobs.stop(job, 'alice').endswith('stopped')
     assert jobs.read(job)['state'] == 'stopped'
 
 
@@ -206,7 +206,7 @@ def test_a_stopped_or_failed_job_is_never_followed(table):
     try:
         first, _ = start_following(table, ARGV, "tree-a", one.pid)
         running(jobs, first)
-        assert jobs.cancel(first, "alice").endswith("stopped")
+        assert jobs.stop(first, "alice").endswith("stopped")
         second, joined = start_following(table, ARGV, "tree-a", two.pid)
         assert joined is False and second != first
         jobs.finish(second, {"state": "failed", "exit": 1})
@@ -223,9 +223,9 @@ def test_one_followers_cancel_leaves_the_job_for_the_others_and_the_last_followe
         job, _ = start_following(table, ARGV, "tree-a", one.pid)
         start_following(table, ARGV, "tree-a", two.pid, owner="bob")
         running(jobs, job)
-        assert "left job" in jobs.cancel(job, "bob", leaving=two.pid)
+        assert "left job" in jobs.stop(job, "bob", leaving=two.pid)
         assert jobs.state(job)["state"] == "running" and len(jobs.followers(job)) == 1
-        assert jobs.cancel(job, "alice", leaving=one.pid).endswith("stopped")
+        assert jobs.stop(job, "alice", leaving=one.pid).endswith("stopped")
         assert jobs.wait(job, 20)["state"] == "stopped"
     finally:
         stop_all(jobs, (one, two))
@@ -238,7 +238,7 @@ def test_a_cancel_that_names_no_follower_stops_the_job_for_every_follower(table)
         job, _ = start_following(table, ARGV, "tree-a", one.pid)
         start_following(table, ARGV, "tree-a", two.pid, owner="bob")
         running(jobs, job)
-        assert jobs.cancel(job, "carol").endswith("stopped")
+        assert jobs.stop(job, "carol").endswith("stopped")
         assert jobs.wait(job, 20)["state"] == "stopped"
     finally:
         stop_all(jobs, (one, two))
@@ -254,7 +254,7 @@ def test_a_follower_that_died_without_leaving_is_not_counted(table):
         two.wait()
         assert [f["owner"] for f in jobs.followers(job)] == ["alice"]
         running(jobs, job)
-        assert jobs.cancel(job, "alice", leaving=one.pid).endswith("stopped")
+        assert jobs.stop(job, "alice", leaving=one.pid).endswith("stopped")
     finally:
         stop_all(jobs, (one, two))
 
@@ -273,7 +273,7 @@ def test_a_job_that_cannot_be_ended_goes_back_to_its_earlier_state_and_no_run_jo
     monkeypatch.setattr(testkind.Jobs, "wait_stopped", stubborn)
     try:
         with pytest.raises(OSError, match="still running"):
-            jobs.cancel(job, "alice")
+            jobs.stop(job, "alice")
         assert seen == [("stopping", "")] and jobs.state(job)["state"] == "stopping"
         assert jobs.matching(key) == ""
     finally:
@@ -289,9 +289,9 @@ def test_a_job_left_stopping_for_longer_than_the_resend_time_is_stopped_again(ta
         job, _ = start_following(table, ARGV, "tree-a", one.pid)
         running(jobs, job)
         jobs.update(job, stopping={"at": time.time(), "was": "running"})
-        assert jobs.cancel(job, "alice") == f"job {job} is already being stopped"
+        assert jobs.stop(job, "alice") == f"job {job} is already being stopped"
         monkeypatch.setattr(testkind, "RESEND_S", 0.0)
-        assert jobs.cancel(job, "alice").endswith("stopped")
+        assert jobs.stop(job, "alice").endswith("stopped")
     finally:
         stop_all(jobs, (one,))
 

@@ -3,19 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from test_fleet_ui import Serving
 
 from poolhouse import features
 
 
 @pytest.fixture
-def daemon(tmp_path, monkeypatch):
+def daemon(tmp_path, monkeypatch, serving_factory):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
-    s = Serving(tmp_path)
-    try:
-        yield s
-    finally:
-        s.close()
+    return serving_factory()
 
 
 def test_the_route_lists_every_feature_with_stage_risk_and_state(daemon):

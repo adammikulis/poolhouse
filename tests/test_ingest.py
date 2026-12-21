@@ -22,6 +22,7 @@ from test_sources_pdf import a_textbook
 from poolhouse import hub, ingest, jobs
 from poolhouse.contracts import grammar_for
 from poolhouse.testing.canned import canned_chat_reply
+from tests.kit.waiting import wait_until
 
 pytest_plugins = ["extras"]
 pytestmark = pytest.mark.needs("pymupdf", reason="pymupdf is the test-only PDF writer here (AGPL, opt-in): pip install pymupdf")
@@ -1016,14 +1017,6 @@ def test_retry_frees_the_units_given_up_on(tmp_path, capsys):
 # -- a source folded while it is still being read -------------------------------------------
 
 
-def _until(ready, what, seconds=30.0):
-    """Wait for a child to say it is up, so a signal is not sent before it can take one."""
-    deadline = time.time() + seconds
-    while not ready():
-        assert time.time() < deadline, f"timed out waiting until {what}"
-        time.sleep(0.02)
-
-
 def a_read(unit, *, source="velthorne-open-texts", chapter="1", section="1.1",
            title="Vault Currents", pages=(2, 3), extracted=None, error=""):
     """One row of a reads file, in the shape the run writes it."""
@@ -1353,7 +1346,7 @@ def test_stop_waits_for_the_run_and_says_the_fold_landed(tmp_path, capsys):
     ready = tmp_path / "ready"
     job, run = running_ingest(str(ingest.Progress.beside(store)), str(ready), "source.pdf", "--out", str(store), code=folding)
     try:
-        _until(ready.is_file, "the run installed its stop handler")
+        wait_until(ready.is_file, what="the run installed its stop handler")
         assert ingest.stop() == 0
         line = capsys.readouterr().out.strip()
         assert line.count("\n") == 0, "one line for what it did"
@@ -1370,7 +1363,7 @@ def test_stop_ends_a_run_that_ignores_the_ask_once_the_wait_is_over(tmp_path, ca
             "time.sleep(60)\n")
     ready = tmp_path / "ready"
     job, run = running_ingest(str(ready), code=deaf)
-    _until(ready.is_file, "the run is ignoring SIGTERM")
+    wait_until(ready.is_file, what="the run is ignoring SIGTERM")
     assert ingest.stop(wait=1.0) == 0
     assert jobs.ended(run.pid) and jobs.standing(job) == "stopped", "its group is killed, nothing is left holding the store"
 

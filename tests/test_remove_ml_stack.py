@@ -6,7 +6,6 @@ Processes that are stopped are stubs this file started itself.
 
 from __future__ import annotations
 
-import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse.fleet import autostart, launch, remove_ml_stack as old
+from tests.kit.ports import free_port
 
 
 def write(path: Path, text: str = "x") -> Path:
@@ -224,7 +224,7 @@ def test_the_launcher_removes_ml_stack_before_it_starts(tmp_path, monkeypatch):
     installed = write(tmp_path / "home" / ".ml-stack" / "venv" / "bin" / "ml-stack-traind")
     started = []
 
-    assert launch.main(["--port", str(_free_port()), "--no-browser", "--root", str(tmp_path / "root")],
+    assert launch.main(["--port", str(free_port()), "--no-browser", "--root", str(tmp_path / "root")],
                        daemon_main=lambda arguments: started.append(installed.exists()) or 0) == 0
 
     assert started == [False]
@@ -248,12 +248,6 @@ def test_the_installer_command_starts_at_login_only_where_ml_stack_did(tmp_path,
 
     assert asked == ([("login", starts_now)] if had_login else [])
     assert not (at.state / "venv").exists()
-
-
-def _free_port() -> int:
-    with socket.socket() as found:
-        found.bind(("127.0.0.1", 0))
-        return found.getsockname()[1]
 
 
 def test_a_command_reaches_its_program_as_one_argument_each_and_a_missing_program_is_a_failure(tmp_path):

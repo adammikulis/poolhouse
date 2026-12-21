@@ -415,7 +415,7 @@ class Jobs:
                 status = self.wait(job, float("inf"), tail=True)
             except KeyboardInterrupt:
                 if job:
-                    print(f"\n{self.cancel(job, owner.get('id', ''), leaving=os.getpid())}", flush=True)
+                    print(f"\n{self.stop(job, owner.get('id', ''), leaving=os.getpid())}", flush=True)
                 return 130
         if joined and status.get("state") == "done" and status.get("exit") == 0 and status.get("tree") != key.get("tree"):
             print("test: the job's checkout changed after this run joined it; its pass does not describe this run's tree", file=sys.stderr)
@@ -471,7 +471,7 @@ class Jobs:
 
         threading.Thread(target=watch, daemon=True).start()
 
-    def cancel(self, job: str, who: str, leaving: int = 0) -> str:
+    def stop(self, job: str, who: str, leaving: int = 0) -> str:
         """Request cancellation from the owner of this job and wait for its result."""
         if not self.spec(job):
             raise Refused(f"no job {job}")

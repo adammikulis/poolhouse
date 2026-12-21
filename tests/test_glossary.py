@@ -74,6 +74,8 @@ def test_an_allowed_word_is_only_allowed_where_the_allowlist_says():
     ("a seat in the harness", "seat"), ("peer.rs", "peer"), ("the host board", "board-kind"),
     ("a remote board", "board-kind"), ("the project board", "board-kind"), ("the Dev cluster", "home-pool"),
     ("revoke the device", "revoke"), ("a revoked device", "revoke"),
+    ("pair a phone with the computer", "pair"), ("pairs the device", "pair"), ("pair with the app", "pair"), ("the pairing code", "pair"),
+    ("pair_device", "pair"),
     ("the activation owner", "update"), ("Activating a fix", "update"), ("the landed, activated result", "update"),
     ("changing or activating a runtime", "update"),
 ])
@@ -84,6 +86,7 @@ def test_the_scan_finds_each_banned_word_in_the_shapes_it_takes(text, family):
 @pytest.mark.parametrize("text", [
     "repair the file", "a socketpair", "pairwise distances", "a seatbelt profile", "revoke the key",
     "the token is revoked", "a keypair", "the node daemon", "clustering the entries",
+    "a pair of values", "pairs of entities", "one wrapper for a pair of operations", "key_value_pairs",
     "activate the venv", "activations cost memory per token", "the LiteRT activation type",
 ])
 def test_the_scan_leaves_ordinary_words_alone(text):
