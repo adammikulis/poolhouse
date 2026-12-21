@@ -13,6 +13,12 @@ while [ -L "$self" ]; do
     esac
 done
 here=$(cd "$(dirname "$self")" && pwd)
+# The checks import the package, so they run under a Python that has its dependencies (hook_python.py) when there is one.
+if [ -z "${PYTHON-}" ]; then
+    PYTHON=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hook_python
+sys.stdout.write(str(hook_python.capable() or ""))' "$here" </dev/null) && [ -n "$PYTHON" ] || PYTHON=python3
+    export PYTHON
+fi
 
 "${PYTHON:-python3}" "$here/primary-only"
 "${PYTHON:-python3}" "$here/no-data-files"

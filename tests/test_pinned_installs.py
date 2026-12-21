@@ -122,7 +122,7 @@ def test_only_the_pinned_llama_cpp_download_is_kept_where_there_is_no_virus_scan
 
 
 @pytest.mark.parametrize("system,machine,tools", [("Darwin", "arm64", ()), ("Darwin", "x86_64", ()), ("Windows", "AMD64", ()),
-                                                  ("Windows", "ARM64", ()), ("Windows", "AMD64", ("nvcc",)),
+                                                  ("Windows", "ARM64", ()), ("Windows", "AMD64", ("nvidia-smi",)),
                                                   ("Windows", "AMD64", ("vulkaninfo",))])
 def test_the_pinned_release_has_a_build_for_each_supported_machine(monkeypatch, system, machine, tools):
     monkeypatch.setattr(platform, "system", lambda: system)

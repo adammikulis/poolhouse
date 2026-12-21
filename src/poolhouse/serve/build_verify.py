@@ -94,11 +94,13 @@ def relink(link: Path, target: Path) -> None:
     junction on Windows when it does not -- a symlink there needs Developer Mode or an
     administrator, a junction needs neither."""
     link.parent.mkdir(parents=True, exist_ok=True)
-    if link.is_symlink() or link.exists():
-        if link.is_dir() and not link.is_symlink():
-            shutil.rmtree(link)
-        else:
+    if link.is_symlink() or link.is_junction():
+        try:
             link.unlink()
+        except OSError:
+            link.rmdir()  # a junction is removed as a directory; its target is left alone
+    elif link.exists():
+        shutil.rmtree(link) if link.is_dir() else link.unlink()
     try:
         link.symlink_to(target, target_is_directory=True)
         return
