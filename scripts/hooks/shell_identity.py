@@ -1,9 +1,10 @@
 """Who a shell command runs as, set inside its shell, so that no hook changes a command's text.
 
-The Bash hook records, for each Bash and Monitor call, who issued it. The line `loader` gives, which the session start hook appends to
+The Bash hook records, for each Bash and Monitor call, who issued it. The line `loader` gives, which the session start hook writes into
 the file Claude Code runs in every such shell before the command (`CLAUDE_ENV_FILE`), runs this file there with the shell's own text on
 standard input: it finds the record of the command that shell is about to run and prints the lines that name its caller. A shell that
-cannot be told apart from a subagent's names nobody, never the session that started the subagent.
+cannot be told apart from a subagent's names nobody, never the session that started the subagent. That line and the session's exports are
+the hooks' block of the file, which each start replaces (`with_block`), so it never holds an earlier start's lines beside them.
 
 A record holds a digest of the command, not its text, and names only: the lines a shell runs are made here, each value quoted, so a
 record cannot put other code in a shell. A call refused after the hook ran leaves a record no shell takes; the transcript Claude Code
@@ -74,10 +75,55 @@ def mark_installed(root: Path, session: str) -> None:
     (where / "installed").touch(mode=0o600)
 
 
+def asked(root: Path) -> str:
+    """The part of the `loader` line after the interpreter: this file of this checkout, and the records under ``root``."""
+    return f"-I {shlex.quote(str(Path(__file__).resolve()))} {shlex.quote(str(root.resolve()))}"
+
+
 def holds_line(text: str, root: Path) -> bool:
     """Whether ``text``, a shell environment file, holds the `loader` line of this checkout for the records under ``root``, whichever
     interpreter runs it."""
-    return f" -I {shlex.quote(str(Path(__file__).resolve()))} {shlex.quote(str(root.resolve()))} || " in text
+    return f" {asked(root)}); then " in text
+
+
+LOADER = "loader"
+"""The part of the hooks' block that names the caller."""
+
+SESSION_EXPORTS = ("POOLHOUSE_SESSION_ID", "POOLHOUSE_SESSION_HARNESS", "POOLHOUSE_WORKSPACE_AGENT")
+"""The names the session's own shells are given."""
+
+EXPORTED = '[ -n "${POOLHOUSE_SUBAGENT-}" ] || export '
+"""How each such export starts: it applies only in a shell no caller line has made a subagent's, wherever in the file that line stands."""
+
+
+def session_export(name: str, value: str) -> str:
+    return f"{EXPORTED}{name}={shlex.quote(value)}"
+
+
+def part(line: str) -> str:
+    """Which part of the hooks' block ``line`` of a shell environment file is, whatever checkout or interpreter wrote it: `LOADER`, the
+    name a session export sets, or an empty string for anyone else's line."""
+    if line.startswith("if [ -f ") and "_poolhouse_caller=" in line:
+        return LOADER
+    name = line.removeprefix(EXPORTED).partition("=")[0] if line.startswith(EXPORTED) else ""
+    return name if name in SESSION_EXPORTS else ""
+
+
+def lines_of(text: str) -> list[str]:
+    return text.removesuffix("\n").split("\n") if text else []
+
+
+def with_block(text: str, new: list[str]) -> str:
+    """``text``, a shell environment file, with one block of the hooks' lines at its end: each of ``new`` replaces every earlier line
+    of its part, of each other part the last line stays, and every line of anyone else stays where it is."""
+    held = {part(line): line for line in (*lines_of(text), *new) if part(line)}
+    block = [held[name] for name in (LOADER, *SESSION_EXPORTS) if name in held]
+    return "".join(f"{line}\n" for line in (*(line for line in lines_of(text) if not part(line)), *block))
+
+
+def without_block(text: str) -> str:
+    """``text`` with no line of the hooks' block."""
+    return "".join(f"{line}\n" for line in lines_of(text) if not part(line))
 
 
 def owe_news(root: Path, session: str) -> None:
@@ -96,17 +142,30 @@ def take_news(root: Path, session: str) -> bool:
     return True
 
 
+SYSTEM_PYTHON = "/usr/bin/python3"
+"""The last interpreter the line tries: the one macOS and Linux keep where no upgrade removes it."""
+
+
 def loader(root: Path) -> str:
-    """The one line the file of a session's shell environment holds. A session that resumed holds it several times, so the first run
-    keeps its answer in a shell variable and each later one applies it again. The variable is the line's own: a line left by another
-    checkout, interpreter or state folder keeps its answer to itself."""
-    program = str(Path(__file__).resolve())
-    asked = f"{shlex.quote(sys.executable)} -I {shlex.quote(program)} {shlex.quote(str(root.resolve()))}"
-    kept = f"_h{hashlib.sha256(asked.encode()).hexdigest()[:8]}_poolhouse_caller"
+    """The one line that names the caller of each shell, for the records under ``root``.
+
+    It picks its interpreter when the shell runs, since an upgrade may remove the one that wrote it: this one, else the `python3` of
+    the shell's PATH, else `SYSTEM_PYTHON` (this file needs only the standard library). A Python that printed nothing and failed never
+    ran it and is passed over; one that printed and failed is not asked again, since it may have taken the record. With none, the
+    shell names nobody and says so. A session whose files hold the line twice asks once: the answer stays in a shell variable named
+    after this checkout and state folder."""
+    program, question = str(Path(__file__).resolve()), asked(root)
+    kept = f"_h{hashlib.sha256(question.encode()).hexdigest()[:8]}_poolhouse_caller"
+    pythons = f'{shlex.quote(sys.executable)} "$(command -v python3)" {shlex.quote(SYSTEM_PYTHON)}'
+    unrun = shlex.quote("poolhouse: no Python here could name the caller of this shell, so it has no workspace identity; "
+                        "restart or clear the session.")
     gone = shlex.quote(f"poolhouse: {program} is missing, so a helper's command in this shell runs as the session that started it; "
                        "restart or clear the session.")
-    return (f'if [ -f {shlex.quote(program)} ]; then {kept}="${{{kept}-$(printf %s "${{ZSH_EXECUTION_STRING-'
-            f'${{BASH_EXECUTION_STRING-}}}}" | {asked} || printf %s {shlex.quote(NOBODY)})}}"; eval "${kept}"; '
+    ask = (f'_caller={shlex.quote(NOBODY)}; _ran=; for _python in {pythons}; do [ -x "$_python" ] || continue; '
+           f'if _said=$(printf %s "${{ZSH_EXECUTION_STRING-${{BASH_EXECUTION_STRING-}}}}" | "$_python" {question}); then '
+           '_caller=$_said; _ran=1; break; fi; [ -z "$_said" ] || break; done; '
+           f'[ -n "$_ran" ] || printf \'%s\\n\' {unrun} >&2; printf %s "$_caller"')
+    return (f'if [ -f {shlex.quote(program)} ]; then if [ -z "${{{kept}+held}}" ]; then {kept}=$({ask}); fi; eval "${kept}"; '
             f'elif [ -z "${{POOLHOUSE_SUBAGENT-}}" ]; then printf \'%s\\n\' {gone} >&2; fi')
 
 
@@ -240,7 +299,11 @@ def ran_here(root: Path, session: str) -> None:
 def main(argv: list[str]) -> int:
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     if session:
-        print(resolve(Path(argv[0]), session, sys.stdin.read(), str(Path.cwd())))
+        try:
+            lines = resolve(Path(argv[0]), session, sys.stdin.read(), str(Path.cwd()))
+        except Exception as error:   # a record may be taken already: the answer is nobody, and no other Python is asked
+            lines = nobody(f"its record could not be read: {type(error).__name__}")
+        print(lines)
         ran_here(Path(argv[0]), session)
     elif not os.environ.get("POOLHOUSE_SUBAGENT"):
         print("poolhouse: this shell names no Claude Code session, so a helper's command in it runs as the session that started it.",

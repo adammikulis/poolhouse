@@ -1,7 +1,7 @@
 """Whose command a Claude Code shell runs, read from the records the Bash hook keeps of every Bash and Monitor call.
 
 The Bash hook (`scripts/hooks/claude-bash-guard`) keeps one record per call: who issued it, and a digest of the command. The line a
-session start appends to the shell environment file runs `scripts/hooks/shell_identity.py` in each shell, which takes the record of its
+session start writes into the shell environment file runs `scripts/hooks/shell_identity.py` in each shell, which takes the record of its
 command and names the caller there. Where a session's shells hold no such line, a subagent's shell carries the identity of the session
 that started it and its record stays: `helper_above` then tells a program that a shell above it runs a subagent's command, whatever
 form the command takes. The hook scripts load this file by path, so it imports the standard library, and `psutil` only where asked,
