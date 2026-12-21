@@ -50,6 +50,8 @@ commit = runtime_wheel.wheel_commit(wheel)
 with tempfile.TemporaryDirectory(prefix='poolhouse-wsl-wheel-') as temporary:
     copied = pathlib.Path(temporary) / wheel.name
     shutil.copyfile(wheel, copied)
+    for companion in wheel.parent.glob('poolhouse_studio_compute-*.whl'):   # the cache checks the one the wheel names
+        shutil.copyfile(companion, copied.with_name(companion.name))
     source = pathlib.Path(sys.argv[2]) if sys.argv[2] else None
     if source is not None and source.is_absolute() and (source / '.git').exists():
         runtime_wheel.stamp(copied, commit, source)
