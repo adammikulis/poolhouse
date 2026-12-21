@@ -6,21 +6,35 @@ import hashlib
 import ntpath
 import os
 import posixpath
-import selectors
+import queue
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import uuid
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 from poolhouse import home, process_work, windows_private
+from poolhouse.activity.source_files import (
+    CREATE,
+    READ,
+    WINDOWS,
+    at,
+    file_mode,
+    foreign,
+    identity,
+    open_to_others,
+    private,
+    private_directory,
+)
+from poolhouse.private_path import redirected
 
 if os.name == "posix":
     import grp
@@ -42,14 +56,9 @@ MACH_O = (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xfe\
           b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
 
 
-def _identity(info: os.stat_result) -> tuple[int, ...]:
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns,
-            info.st_uid, info.st_mode, info.st_nlink)
-
-
 def _optional_identity(path: Path) -> tuple[int, ...] | None:
     try:
-        return _identity(path.lstat())
+        return identity(path.lstat())
     except FileNotFoundError:
         return None
 
@@ -85,7 +94,8 @@ class Capture:
     notes: tuple[tuple[bytes, str], ...] = ()
 
 
-def _identity(path: Path) -> tuple[int, int]:
+def _folder(path: Path) -> tuple[int, int]:
+    """Which folder ``path`` is, whatever spells it."""
     info = path.stat()
     return info.st_dev, info.st_ino
 
@@ -95,8 +105,8 @@ def _clear_of(path: Path, protected: tuple[Path, ...]) -> Path:
     spelling: a network or bind-mounted spelling of the same folder is that folder."""
     path = path.resolve(strict=True)
     held = [root.resolve() for root in protected if root.exists()]
-    inside = {_identity(each) for each in (path, *path.parents)} & {_identity(root) for root in held}
-    holds = _identity(path) in {_identity(each) for root in held for each in (root, *root.parents)}
+    inside = {_folder(each) for each in (path, *path.parents)} & {_folder(root) for root in held}
+    holds = _folder(path) in {_folder(each) for root in held for each in (root, *root.parents)}
     if inside or holds or any(path.is_relative_to(root) or root.is_relative_to(path) for root in held):
         raise RuntimeError(f"source snapshot: {path} overlaps Poolhouse's own state; choose another folder")
     return path
@@ -272,7 +282,7 @@ def _apple_git(image: Path) -> Path:
         if (not stat.S_ISREG(before.st_mode) or before.st_uid != 0 or before.st_mode & 0o022 or not before.st_mode & 0o111
                 or before.st_nlink != 1 or stream.read(4) not in MACH_O):
             raise RuntimeError("source snapshot: Apple's Git is not a root-owned Mach-O program")
-        if _identity(before) != _identity(os.fstat(stream.fileno())) or _identity(image.lstat()) != _identity(before):
+        if identity(before) != identity(os.fstat(stream.fileno())) or identity(image.lstat()) != identity(before):
             raise RuntimeError("source snapshot: Apple's Git changed during verification")
     return image
 
@@ -332,40 +342,50 @@ def git_output(args: list[str], *, cwd: Path, seconds: float = 15) -> bytes:
     process = start_process(command, cwd=cwd, env=git_environment(), close_fds=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     value, tree = bytearray(), process_work.Tree(process.pid)
+    blocks: queue.Queue[bytes] = queue.Queue()   # a reader thread, as a Windows pipe cannot be waited on with select
+
+    def read() -> None:
+        for block in iter(lambda: os.read(process.stdout.fileno(), 65536), b""):
+            blocks.put(block)
+        blocks.put(b"")
+
+    reader = threading.Thread(target=read, name="source-snapshot-git", daemon=True)
     try:
-        with selectors.DefaultSelector() as ready:
-            ready.register(process.stdout, selectors.EVENT_READ)
-            while True:
-                if not ready.select(seconds):
-                    if not tree.moved(0.0):
-                        raise TimeoutError("source snapshot: Git gave no output and no processor time was used for the stall limit")
-                    continue
-                block = os.read(process.stdout.fileno(), 65536)
-                if not block:
-                    break
-                value.extend(block)
-                if len(value) > OUTPUT_LIMIT:
-                    raise RuntimeError("source snapshot: Git inventory output exceeds bound")
+        reader.start()
+        while True:
+            try:
+                block = blocks.get(timeout=seconds)
+            except queue.Empty:
+                if not tree.moved(0.0):
+                    raise TimeoutError("source snapshot: Git gave no output and no processor time was used for the stall limit") from None
+                continue
+            if not block:
+                break
+            value.extend(block)
+            if len(value) > OUTPUT_LIMIT:
+                raise RuntimeError("source snapshot: Git inventory output exceeds bound")
         if process.wait(timeout=seconds):
             raise RuntimeError("source snapshot: Git inventory failed")
         return bytes(value)
     finally:
-        process.stdout.close()
         if process.poll() is None:
             terminate_process_group(process, force=True)
             process.wait(timeout=5)
+        if reader.is_alive():
+            reader.join(timeout=5)
+        process.stdout.close()
 
 
 def metadata_directory(root: Path) -> Path:
     marker = root / ".git"
     info = marker.lstat()
-    if info.st_uid != os.getuid() or info.st_mode & 0o022:
+    if foreign(info) or open_to_others(info):
         raise RuntimeError("source snapshot: repository metadata is foreign or writable")
-    if stat.S_ISDIR(info.st_mode):
+    if stat.S_ISDIR(info.st_mode) and not redirected(info):
         return marker
     if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or info.st_nlink != 1:
         raise RuntimeError("source snapshot: invalid worktree pointer")
-    fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    fd = os.open(marker, READ)
     with os.fdopen(fd, "rb") as stream:
         pinned = os.fstat(stream.fileno())
         if (pinned.st_dev, pinned.st_ino, pinned.st_size, pinned.st_mtime_ns) != (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns):
@@ -376,7 +396,7 @@ def metadata_directory(root: Path) -> Path:
     directory = (root / text[8:]).resolve(strict=True)
     validate_project(directory, protected_roots(dict(os.environ)))
     info = directory.stat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+    if not stat.S_ISDIR(info.st_mode) or foreign(info) or open_to_others(info):
         raise RuntimeError("source snapshot: Git index directory is foreign or writable")
     return directory
 
@@ -387,8 +407,7 @@ class SourceSnapshot:
     def __init__(self, root: Path, storage: Path, *, known_paths: tuple[bytes, ...] = (), strict: bool = True):
         self.root = validate_project(root, protected_roots(dict(os.environ)))
         storage = validate_storage(storage, ())
-        owner = storage.stat()
-        if owner.st_uid != os.getuid() or owner.st_mode & 0o077:
+        if (windows_private.problem(storage) if WINDOWS else not private(storage.stat())):
             raise RuntimeError("source snapshot: private owned storage required")
         self.strict = strict
         self.total = 0
@@ -411,11 +430,11 @@ class SourceSnapshot:
         self.index = index
         self.index_identity = _optional_identity(index)
         if self.index_identity is not None:
-            fd = os.open(index, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fd = os.open(index, READ)
             with os.fdopen(fd, "rb") as stream:
                 info = os.fstat(stream.fileno())
-                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                        or info.st_mode & 0o022 or info.st_nlink != 1 or info.st_size > INDEX_LIMIT):
+                if (not stat.S_ISREG(info.st_mode) or foreign(info) or open_to_others(info)
+                        or info.st_nlink != 1 or info.st_size > INDEX_LIMIT or identity(info) != self.index_identity):
                     raise RuntimeError("source snapshot: invalid bounded owned index")
                 value = stream.read(INDEX_LIMIT + 1)
                 final = os.fstat(stream.fileno())
@@ -507,7 +526,8 @@ class SourceSnapshot:
     def _check_directories(self, parent: Path) -> None:
         """Validate the directories between the root (checked once, with everything above it, when the snapshot began) and ``parent``, each one
         the first time it is met: a real directory, no link, owned by this account or root and closed to other writers (a sticky directory
-        of root's excepted), as `validate_storage` asks of every ancestor."""
+        of root's excepted), as `validate_storage` asks of every ancestor. On Windows, where a person's repository is not held to that rule,
+        each is a real folder and no link or junction."""
         unseen = []
         for each in (parent, *parent.parents):
             if each == self.root:
@@ -524,7 +544,8 @@ class SourceSnapshot:
                 self.parents[each] = None
                 continue
             sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
-            if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.getuid()) or (info.st_mode & 0o022 and not sticky)):
+            if (not stat.S_ISDIR(info.st_mode) or redirected(info) or (foreign(info) and info.st_uid != 0)
+                    or (open_to_others(info) and not sticky)):
                 raise RuntimeError("source snapshot: redirected source parent or storage ancestry is foreign or writable")
             self.parents[each] = info.st_dev, info.st_ino
 
@@ -535,10 +556,10 @@ class SourceSnapshot:
             self.total += info.st_size
         digest = hashlib.sha1(f"blob {info.st_size}\0".encode(), usedforsecurity=False)
         content = hashlib.sha256()
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(path, READ)
         with os.fdopen(fd, "rb") as stream:
             initial = os.fstat(stream.fileno())
-            if _identity(initial) != _identity(info):
+            if identity(initial) != identity(info):
                 raise RuntimeError("source snapshot: source changed before read")
             read = 0
             for block in iter(lambda: stream.read(65536), b""):
@@ -556,8 +577,8 @@ class SourceSnapshot:
             if target is not None:
                 target.truncate(read)
             final = os.fstat(stream.fileno())
-            if (read != info.st_size or _identity(final) != _identity(initial)
-                    or _identity(path.lstat()) != _identity(initial)):
+            if (read != info.st_size or identity(final) != identity(initial)
+                    or identity(path.lstat()) != identity(initial)):
                 raise RuntimeError("source snapshot: source changed during read")
         return digest.digest(), content.digest()
 
@@ -570,17 +591,17 @@ class SourceSnapshot:
                 info = path.lstat()
             except FileNotFoundError:
                 continue
-            if info.st_uid != os.getuid() or (info.st_nlink != 1 and not stat.S_ISDIR(info.st_mode)):
+            if foreign(info) or (info.st_nlink != 1 and not stat.S_ISDIR(info.st_mode)):
                 raise RuntimeError("source snapshot: foreign or hardlinked source")
             if stat.S_ISLNK(info.st_mode):
                 value = os.fsencode(path.readlink())
                 digest = hashlib.sha1(f"blob {len(value)}\0".encode() + value, usedforsecurity=False).digest()
                 mode = b"120000"
             elif stat.S_ISREG(info.st_mode):
-                if info.st_mode & 0o022:
+                if open_to_others(info):
                     raise RuntimeError("source snapshot: writable source file")
                 digest, _ = self.blob(path, info)
-                mode = b"100755" if info.st_mode & 0o111 else b"100644"
+                mode = file_mode(info, mode)
             elif mode != b"160000" or not stat.S_ISDIR(info.st_mode):
                 raise RuntimeError("source snapshot: unsupported source node")
             cursor = tree
@@ -601,7 +622,7 @@ class SourceSnapshot:
                 raise RuntimeError("source snapshot: capture overlaps source or metadata")
         for name in excluded:
             self.path(name)
-        target.mkdir(mode=0o700)
+        private_directory(target)
         created = target.lstat()
 
         def remove() -> None:
@@ -610,26 +631,46 @@ class SourceSnapshot:
 
         with ExitStack() as cleanup:
             cleanup.callback(remove)
-            root_state = _identity(self.root.lstat())
+            root_state = identity(self.root.lstat())
             inventory = tuple(self.entries.items())
             tracked = self.tracked
             self.total = 0
             self.moved = time.monotonic()
             with ExitStack() as stack:
-                descriptor = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-                stack.callback(os.close, descriptor)
+                into = self._capture_root(target, created, stack)
                 stack.callback(self._release)
-                if _identity(os.fstat(descriptor)) != _identity(created):
-                    raise RuntimeError("source snapshot: capture target changed")
-                result = self._capture_files(descriptor, excluded)
+                result = self._capture_files(into, excluded)
                 self._verify_capture(root_state, inventory, tracked, result[3])
-                self._verify_output(descriptor, result[0])
-                if _identity(target.lstat()) != _identity(os.fstat(descriptor)):
+                self._verify_output(into, result[0])
+                if not self._same_root(target, into, created):
                     raise RuntimeError("source snapshot: capture target changed")
             captured = Capture(target, tuple(result[0]), tuple(result[1]), excluded, tree_digest(result[2]).hex(),
                                tuple(result[4]), tuple(result[5]))
             cleanup.pop_all()
             return captured
+
+    def _capture_root(self, target: Path, created: os.stat_result, stack: ExitStack) -> int | Path:
+        """Where a capture writes. On POSIX it is a descriptor of ``target`` that every file is made under without following a link. Windows
+        has no such descriptors: there it is ``target`` itself, once its owner and grants show it is this account's alone, so that no other
+        account can put a link or a junction in it."""
+        if WINDOWS:
+            if why := windows_private.problem(target):
+                raise RuntimeError(f"source snapshot: capture target is not private to this account ({why})")
+            into = target
+        else:
+            into = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            stack.callback(os.close, into)
+            if identity(os.fstat(into)) != identity(created):
+                raise RuntimeError("source snapshot: capture target changed")
+        return into
+
+    @staticmethod
+    def _same_root(target: Path, into: int | Path, created: os.stat_result) -> bool:
+        """Whether ``target`` is still the folder the capture was written into."""
+        now = target.lstat()
+        if isinstance(into, Path):
+            return not redirected(now) and (now.st_dev, now.st_ino) == (created.st_dev, created.st_ino)
+        return identity(now) == identity(os.fstat(into))
 
     def _left_out(self, name: bytes, mode: bytes, info: os.stat_result, path: Path) -> str:
         """Why a path cannot be carried into a capture, which lists it by name and says so, or empty when it can."""
@@ -639,7 +680,7 @@ class SourceSnapshot:
             return "" if self._inside(name, str(path.readlink())) else "a link that leaves the tree"
         if not stat.S_ISREG(info.st_mode):
             return "a special file (a FIFO, a socket or a device)"
-        if info.st_uid != os.getuid():
+        if foreign(info):
             return "a file owned by another account"
         return "a file with more than one link" if info.st_nlink != 1 else ""
 
@@ -651,7 +692,7 @@ class SourceSnapshot:
         joined = posixpath.normpath(posixpath.join(posixpath.dirname(os.fsdecode(name)), target))
         return not (joined == ".." or joined.startswith("../") or any(part.lower() == ".git" for part in joined.split("/")))
 
-    def _capture_files(self, descriptor: int, excluded: tuple[bytes, ...]) -> tuple:
+    def _capture_files(self, into: int | Path, excluded: tuple[bytes, ...]) -> tuple:
         entries, missing, tree, states, left, notes = [], [], {}, {}, [], []
         for name, (mode, _) in sorted(self.entries.items()):
             self.advance(1)
@@ -668,25 +709,30 @@ class SourceSnapshot:
                 missing.append(name)
                 states[name] = None
                 continue
-            states[name] = _identity(info)
-            if self.strict and (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-                                or info.st_mode & 0o022 or mode == b"160000"):
+            states[name] = identity(info)
+            if self.strict and (not stat.S_ISREG(info.st_mode) or foreign(info) or info.st_nlink != 1
+                                or open_to_others(info) or mode == b"160000"):
                 raise RuntimeError("source snapshot: capture requires owned protected regular files")
             if why := self._left_out(name, mode, info, path):
                 left.append((name, why))
                 continue
             if stat.S_ISLNK(info.st_mode):
-                mode, digest, content, size = self._link(descriptor, name, str(path.readlink()))
+                try:
+                    mode, digest, content, size = self._link(into, name, str(path.readlink()))
+                except OSError as error:
+                    if getattr(error, "winerror", None) != 1314:   # ERROR_PRIVILEGE_NOT_HELD
+                        raise
+                    left.append((name, "a link, and Windows does not let this account make links"))
+                    continue
             else:
-                if info.st_mode & 0o022:
+                if open_to_others(info):
                     notes.append((name, "copied with the group and world write bits cleared"))
-                mode = b"100755" if info.st_mode & 0o111 else b"100644"
-                with self._capture_file(descriptor, name, mode) as stream:
+                mode = file_mode(info, mode)
+                with self._capture_file(into, name, mode) as stream:
                     digest, content = self.blob(path, info, stream)
                     stream.flush()
                     output = os.fstat(stream.fileno())
-                    if (not stat.S_ISREG(output.st_mode) or output.st_nlink != 1
-                            or output.st_uid != os.getuid() or output.st_mode & 0o077
+                    if (not stat.S_ISREG(output.st_mode) or output.st_nlink != 1 or not private(output)
                             or output.st_size != info.st_size):
                         raise RuntimeError("source snapshot: unsafe capture output")
                 size = info.st_size
@@ -700,30 +746,46 @@ class SourceSnapshot:
                  if not any(name == prefix or name.startswith(prefix + b"/") for prefix in excluded)]
         return entries, missing, tree, states, left, notes
 
-    def _link(self, descriptor: int, name: bytes, target: str) -> tuple[bytes, bytes, bytes, int]:
+    def _link(self, into: int | Path, name: bytes, target: str) -> tuple[bytes, bytes, bytes, int]:
         """Carry the link ``name`` to ``target`` as a link: its mode, its Git digest, its content digest and its size."""
         value = os.fsencode(target)
-        os.symlink(target, name.split(b"/")[-1], dir_fd=self._capture_directory(descriptor, name))
+        place, parent = self._capture_place(into, name)
+        os.symlink(target, place, dir_fd=parent)
         return (b"120000", hashlib.sha1(f"blob {len(value)}\0".encode() + value, usedforsecurity=False).digest(),
                 hashlib.sha256(value).digest(), len(value))
 
-    def _capture_directory(self, descriptor: int, name: bytes) -> int:
+    def _capture_place(self, into: int | Path, name: bytes) -> tuple[bytes | str, int | None]:
+        """The name a captured ``name`` is made at and the descriptor it is relative to, or on Windows its whole path and none."""
+        parent = self._capture_directory(into, name)
+        leaf = name.split(b"/")[-1]
+        return (str(parent / os.fsdecode(leaf)), None) if isinstance(parent, Path) else (leaf, parent)
+
+    def _capture_directory(self, into: int | Path, name: bytes) -> int | Path:
         """The descriptor of the directory a captured ``name`` goes in, made one component at a time without following a link. The chain of
-        directories open for the file before is kept and shared, so a directory is opened and checked once for all the files in it."""
+        directories open for the file before is kept and shared, so a directory is opened and checked once for all the files in it. On Windows
+        it is the folder's path, each folder on it a real one and no link or junction."""
         parts = name.split(b"/")[:-1]
+        if isinstance(into, Path):
+            for part in parts:
+                into = into / os.fsdecode(part)
+                with suppress(FileExistsError):
+                    into.mkdir()
+                if not stat.S_ISDIR((info := into.lstat()).st_mode) or redirected(info):
+                    raise RuntimeError("source snapshot: unsafe capture directory")
+            return into
         shared = 0
         while shared < min(len(parts), len(self.chain)) and self.chain[shared][0] == parts[shared]:
             shared += 1
         for _, held in self.chain[shared:]:
             os.close(held)
         del self.chain[shared:]
-        parent = self.chain[-1][1] if self.chain else descriptor
+        parent = self.chain[-1][1] if self.chain else into
         for part in parts[shared:]:
             with suppress(FileExistsError):
                 os.mkdir(part, 0o700, dir_fd=parent)
             parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
             info = os.fstat(parent)
-            if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            if not private(info):
                 os.close(parent)
                 raise RuntimeError("source snapshot: unsafe capture directory")
             self.chain.append((part, parent))
@@ -734,14 +796,14 @@ class SourceSnapshot:
             os.close(held)
         self.chain.clear()
 
-    def _capture_file(self, descriptor: int, name: bytes, mode: bytes) -> BinaryIO:
-        fd = os.open(name.split(b"/")[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                     0o700 if mode == b"100755" else 0o600, dir_fd=self._capture_directory(descriptor, name))
+    def _capture_file(self, into: int | Path, name: bytes, mode: bytes) -> BinaryIO:
+        place, parent = self._capture_place(into, name)
+        fd = os.open(place, CREATE, 0o700 if mode == b"100755" else 0o600, dir_fd=parent)
         return os.fdopen(fd, "wb")
 
     def _verify_capture(self, root_state: tuple, inventory: tuple, tracked: tuple, states: dict) -> None:
         if (tuple(self.entries.items()) != inventory or self.tracked != tracked
-                or _identity(self.root.lstat()) != root_state):
+                or identity(self.root.lstat()) != root_state):
             raise RuntimeError("source snapshot: capture inventory changed")
         current_index = _optional_identity(self.index)
         if current_index != self.index_identity:
@@ -755,28 +817,32 @@ class SourceSnapshot:
             if before != _optional_identity(self.root / os.fsdecode(name)):
                 raise RuntimeError("source snapshot: source changed after capture")
 
-    def _verify_output(self, descriptor: int, entries: list[CaptureEntry]) -> None:
+    def _verify_output(self, into: int | Path, entries: list[CaptureEntry]) -> None:
         def fail(error: OSError) -> None:
             raise RuntimeError("source snapshot: capture traversal failed") from error
 
         expected = {entry.path: entry for entry in entries}
-        directories = {os.fsencode(parent) for entry in entries for parent in Path(os.fsdecode(entry.path)).parents
+        directories = {os.fsencode(str(parent)) for entry in entries for parent in PurePosixPath(os.fsdecode(entry.path)).parents
                        if str(parent) != "."}
         seen = set()
-        root = os.fstat(descriptor)
-        if root.st_uid != os.getuid() or root.st_mode & 0o077:
-            raise RuntimeError("source snapshot: unsafe capture root")
-        for relative, dirs, files, parent in os.fwalk(".", dir_fd=descriptor, follow_symlinks=False, onerror=fail):
+        if isinstance(into, Path):   # the capture root's grants were checked by `_capture_root`, and what is in it inherits them
+            walk = ((Path(here).relative_to(into).as_posix(), dirs, files, here) for here, dirs, files in os.walk(into, onerror=fail))
+        else:
+            if not private(os.fstat(into)):
+                raise RuntimeError("source snapshot: unsafe capture root")
+            walk = os.fwalk(".", dir_fd=into, follow_symlinks=False, onerror=fail)
+        for relative, dirs, files, parent in walk:
             links = []
             for name in dirs:
-                info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                place, fd = at(name, parent)
+                info = os.stat(place, dir_fd=fd, follow_symlinks=False)
                 if stat.S_ISLNK(info.st_mode):
                     links.append(name)
-                elif (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
-                        or info.st_mode & 0o077 or os.fsencode(str(Path(relative) / name)) not in directories):
+                elif (not stat.S_ISDIR(info.st_mode) or redirected(info) or not private(info)
+                        or os.fsencode(posixpath.normpath(posixpath.join(relative, name))) not in directories):
                     raise RuntimeError("source snapshot: unsafe capture directory")
             for name in [*files, *links]:
-                path = os.fsencode(str(Path(relative) / name))
+                path = os.fsencode(posixpath.normpath(posixpath.join(relative, name)))
                 entry = expected.get(path)
                 if entry is None:
                     raise RuntimeError("source snapshot: unexpected capture output")
@@ -785,20 +851,20 @@ class SourceSnapshot:
         if seen != set(expected):
             raise RuntimeError("source snapshot: capture output disappeared")
 
-    def _verify_entry(self, name: str, parent: int, entry: CaptureEntry) -> None:
+    def _verify_entry(self, name: str, parent: int | str, entry: CaptureEntry) -> None:
         """Read one captured file or link back and check it is what the capture recorded."""
         self.advance(1)
+        place, fd = at(name, parent)
         if entry.mode == b"120000":
-            value = os.fsencode(os.readlink(name, dir_fd=parent))
+            value = os.fsencode(os.readlink(place, dir_fd=fd))
             if hashlib.sha256(value).digest() != entry.sha256 or len(value) != entry.size:
                 raise RuntimeError("source snapshot: capture output changed")
             return
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        fd = os.open(place, READ, dir_fd=fd)
         with os.fdopen(fd, "rb") as stream:
             before = os.fstat(stream.fileno())
-            if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
-                    or before.st_uid != os.getuid() or before.st_mode & 0o077
-                    or bool(before.st_mode & 0o100) != (entry.mode == b"100755")
+            if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or not private(before)
+                    or (not WINDOWS and bool(before.st_mode & 0o100) != (entry.mode == b"100755"))
                     or before.st_size != entry.size):
                 raise RuntimeError("source snapshot: unsafe capture output")
             digest, size = hashlib.sha256(), 0
@@ -808,7 +874,7 @@ class SourceSnapshot:
                     raise RuntimeError("source snapshot: capture output changed")
                 self.advance(size=len(block))
                 digest.update(block)
-            if (_identity(before) != _identity(os.fstat(stream.fileno()))
+            if (identity(before) != identity(os.fstat(stream.fileno()))
                     or digest.digest() != entry.sha256 or size != entry.size):
                 raise RuntimeError("source snapshot: capture output changed")
 

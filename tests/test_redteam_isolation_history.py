@@ -11,7 +11,8 @@ import subprocess
 import pytest
 
 from poolhouse.activity import source_snapshot
-from tests.isolation_world import Sink, begin, git, private_storage, write
+from tests.coding_storage import private_storage
+from tests.isolation_world import Sink, begin, git, write
 
 pytestmark = pytest.mark.redteam
 

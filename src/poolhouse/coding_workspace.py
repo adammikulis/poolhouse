@@ -15,6 +15,17 @@ from poolhouse.activity import source_snapshot
 from poolhouse.activity.source_snapshot import Capture, SourceSnapshot
 
 
+def _point(alias: Path, physical: Path) -> None:
+    """Make ``alias`` lead to the folder ``physical``: a link, or on Windows, where making a link takes a privilege an account seldom holds,
+    a junction."""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(physical), str(alias))
+    else:
+        alias.symlink_to(physical)
+
+
 def _free_bytes(directory: Path) -> int:
     return shutil.disk_usage(directory).free
 
@@ -190,7 +201,7 @@ class Workspace:
             shutil.copytree(before.directory, physical, symlinks=True)
         self._index(physical, before)
         temporary = self.directory / f"alias-{uuid.uuid4().hex}"
-        temporary.symlink_to(physical)
+        _point(temporary, physical)
         files.promote(temporary, self.alias)
         return Stage(physical, self.alias, before, self.revision)
 
@@ -253,14 +264,18 @@ class Workspace:
         physical = self.directory / f"tool-{uuid.uuid4().hex}"
         files.promote_new(kept, physical)
         temporary = self.directory / f"alias-{uuid.uuid4().hex}"
-        temporary.symlink_to(physical)
+        _point(temporary, physical)
         files.promote(temporary, self.alias)
         return Stage(physical, self.alias, self.last or self.initial, self.revision)
 
     def _room(self, capture: Capture) -> None:
         """Refuse to stage a project the volume cannot hold, with the figures. The one bound on a project is the free bytes of the stage's volume
-        and it counts allocated blocks, so a sparse file stages by what it holds and not by its apparent size."""
-        need = sum(os.lstat(capture.directory / os.fsdecode(entry.path)).st_blocks * 512 for entry in capture.entries if entry.mode != b"120000")
+        and it counts allocated blocks, so a sparse file stages by what it holds and not by its apparent size (Windows tells no blocks, so there
+        it counts the size)."""
+        def held(info: os.stat_result) -> int:
+            return info.st_blocks * 512 if hasattr(info, "st_blocks") else info.st_size
+
+        need = sum(held(os.lstat(capture.directory / os.fsdecode(entry.path))) for entry in capture.entries if entry.mode != b"120000")
         have = self.free(self.directory)
         if need > have:
             raise ValueError(f"the stage needs {need} bytes and the volume of {self.directory} has {have} free: the project is staged where there is room "
