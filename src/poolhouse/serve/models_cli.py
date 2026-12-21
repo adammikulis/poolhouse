@@ -103,7 +103,7 @@ def _list(args: argparse.Namespace) -> int:
 
 
 def _from(line: dict | None) -> str:
-    """A model that came from a paired device says which, and whose licence acceptance it
+    """A model that came from another member says which, and whose licence acceptance it
     relied on (`hub.origins`)."""
     if not line:
         return ""
