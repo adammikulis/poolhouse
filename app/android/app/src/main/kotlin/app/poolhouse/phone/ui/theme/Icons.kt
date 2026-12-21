@@ -19,7 +19,6 @@ object Icons {
     val Settings by lazy { web("settings", "M9,3h6l1,3,3,1,2,5-2,5-3,1-1,3H9l-1-3-3-1-2-5,2-5,3-1,1-3", "M9,12a3,3,0,1,0,6,0,3,3,0,1,0-6,0") }
     val Models by lazy { web("models", "m12,3,9,5v8l-9,5-9-5V8z", "m3,8,9,5,9-5M12,13v8") }
     val Jobs by lazy { web("jobs", "M4,5h16v14H4z", "m9,9,5,3-5,3V9") }
-    val SignOut by lazy { web("exit", "M10,4H4v16h6", "M9,12h12m-5-5,5,5-5,5") }
 
     val Back by lazy { line("back", "M15,5l-7,7,7,7") }
     val Forward by lazy { line("forward", "M9,5l7,7-7,7") }

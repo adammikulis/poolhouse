@@ -113,23 +113,20 @@ def test_settings_failure_is_visible_and_only_selected_libraries_install(usabili
 
 def _assert_workspace_pages(page, primary, expect):
     headings = {'Models': ('models-view', 'Models'), 'Training': ('training-view', 'Fine-tuning'),
-                'Gym': ('gym-view', 'Reinforcement learning'), 'Evaluation': ('benchmarks-view', 'Benchmarks'),
-                'Agent jobs': ('agent-jobs-view', 'Agent jobs'), 'Scheduled': ('schedule-view', 'Jobs with a schedule'),
+                'Worlds': ('gym-view', 'Reinforcement learning'), 'Evaluation': ('benchmarks-view', 'Benchmarks'),
+                'Agent runs': ('agent-jobs-view', 'Agent jobs'), 'Scheduled': ('schedule-view', 'Jobs with a schedule'),
                 'Projects': ('projects-view', 'Projects'),
                 'Tools': ('tools-view', 'Tools'), 'Graph': ('knowledge-view', 'Graph inspector'),
                 'Activity': ('history-view', 'Activity'), 'Devices': ('pool-view', 'Devices')}
-    for group, titles in [('Studio', ['Canvas', 'Training', 'Gym', 'Evaluation', 'Datasets']),
-                          ('Chats and work', ['Model chats', 'Team channels', 'Jobs','Agent jobs', 'Scheduled', 'Projects', 'Tools', 'Graph', 'Activity']),
-                          ('Pool', ['Devices', 'Capacity'])]:
-        primary.get_by_role('link', name=group, exact=True).click()
+    for group, titles in [('Studio', ['Canvas', 'Datasets', 'Graph', 'Training', 'Evaluation', 'Worlds']),
+                          ('Jobs', ['Messages', 'Jobs', 'Agent runs', 'Scheduled']),
+                          ('Pool', ['Devices', 'Models', 'What fits']),
+                          ('Settings', ['Settings', 'Projects', 'Tools', 'Activity'])]:
+        # Settings is the button below the four places, not one of them
+        (page.locator('#nav-settings') if group == 'Settings' else primary.get_by_role('link', name=group, exact=True)).click()
         context = page.get_by_role('navigation', name='Workspace pages')
-        listed = titles
-        if group == 'Chats and work':
-            expect(context).to_be_hidden()
-            page.get_by_role('navigation', name='Other pages').get_by_role('link', name='Jobs', exact=True).click()
-            expect(context).to_be_visible()
-            titles = titles[2:]
-        assert context.locator('a').all_text_contents() == listed
+        expect(context).to_be_visible()
+        assert context.locator('a').all_text_contents() == titles
         for title in titles:
             context.get_by_role('link', name=title, exact=True).click()
             expect(context.get_by_role('link', name=title, exact=True)).to_have_attribute('aria-current', 'page')
@@ -141,7 +138,7 @@ def _assert_workspace_pages(page, primary, expect):
                 expect(page.locator('data-view > section')).to_have_attribute('aria-label', 'Datasets')
                 expect(page.get_by_role('tab', name='Local datasets', exact=True)).to_be_visible()
                 expect(page.get_by_role('tab', name='Discover Hugging Face', exact=True)).to_be_visible()
-            if title == 'Capacity':
+            if title == 'What fits':
                 expect(page.locator('fit-view').get_by_role('heading', level=1)).to_have_count(1)
         assert primary.evaluate('(nav)=>nav.scrollHeight <= nav.clientHeight')
 
@@ -159,21 +156,21 @@ def test_primary_workspaces_context_pages_and_theme_navigation(usability_page, t
     expect(primary.locator('a')).to_have_count(4)
     assert page.get_by_role('searchbox', name='Find a page').count() == 0
     _assert_workspace_pages(page, primary, expect)
-    page.get_by_role('link', name='Settings', exact=True).click()
-    expect(page.locator('#app')).to_have_attribute('data-workspace', 'settings')
-    assert page.locator('#workspace').bounding_box()['y'] == 0
-    primary.get_by_role('link', name='Chats and work', exact=True).click()
-    expect(page.get_by_role('navigation', name='Workspace pages')).to_be_visible()
-    page.evaluate("location.hash = 'board'")
+    primary.get_by_role('link', name='Chat', exact=True).click()
     expect(page.locator('#app')).to_have_attribute('data-workspace', 'conversations')
+    # Chat is one page: no page bar, and the conversation reaches the top of the window
     expect(page.get_by_role('navigation', name='Workspace pages', include_hidden=True)).to_be_hidden()
     assert page.locator('#workspace').bounding_box()['y'] == 0
+    page.evaluate("location.hash = 'board'")
+    expect(page.locator('#app')).to_have_attribute('data-workspace', 'jobs')
+    expect(page.get_by_role('navigation', name='Workspace pages')).to_be_visible()
+    expect(page.locator('#nav-context a[aria-current=page]')).to_have_text('Messages')
     page.get_by_role('button', name='Explore Poolhouse', exact=True).click()
     expect(page.locator('.demo-slice')).to_have_count(10)
     page.locator('.demo-slice').filter(has_text='Fine-tune a model').click()
     assert page.url.endswith('#training')
-    expect(page.get_by_role('button', name='Jobs:', exact=False)).to_be_visible()
-    primary.get_by_role('link', name='Chats and work', exact=True).click()
+    expect(page.get_by_role('button', name='Training runs:', exact=False)).to_be_visible()
+    primary.get_by_role('link', name='Chat', exact=True).click()
     for theme in ('light', 'dark'):
         page.evaluate('(theme)=>window.fleetModel.setPreferences({...window.fleetModel.preferences,resolved_theme:{base:theme}})', theme)
         expect(page.locator('html')).to_have_attribute('data-theme', theme)
@@ -306,38 +303,56 @@ def test_workspace_tools_and_utilities_at_all_sizes(usability_page, theme, tmp_p
         tools = page.get_by_role('group', name='Workspace tools', exact=True)
         utilities = page.locator('.rail-utilities')
         explore = utilities.get_by_role('button', name='Explore Poolhouse', exact=True)
-        training = tools.get_by_role('button', name='Jobs:', exact=False)
-        expect(explore).to_be_visible()
-        expect(training).to_be_visible()
-        expect(explore.locator('span')).to_have_text('Explore')
-        expect(training.locator('span').first).to_have_text('Jobs')
+        training = tools.get_by_role('button', name='Training runs:', exact=False)
+        settings = page.get_by_role('link', name='Settings', exact=True)
         assert page.locator('.connection-dot').count() == 0
-        reference = page.locator('#nav-tabs a').first.bounding_box()
-        for button in (explore, training, page.get_by_role('link', name='Settings', exact=True), page.get_by_role('button', name='Sign out', exact=True)):
-            bounds = button.bounding_box()
-            assert (bounds['width'], bounds['height']) == pytest.approx((reference['width'], reference['height']), abs=0.001)
-            assert button.locator('svg').bounding_box()['width'] == page.locator('#nav-tabs a svg').first.bounding_box()['width']
-        assert tools.bounding_box()['y'] > page.locator('#nav-tabs').bounding_box()['y']
-        main = page.locator('.rail-main').bounding_box()
-        assert page.locator('.rail-utilities').bounding_box()['y'] >= main['y'] + main['height']
-        expect(page.get_by_role('button', name='Sign out', exact=True)).to_be_in_viewport()
-        expect(page.get_by_role('link', name='Settings', exact=True)).to_be_in_viewport()
-        assert page.locator('.workspace-rail').evaluate('node => getComputedStyle(node).overflowY') == 'auto'
-        assert page.locator('.workspace-rail').evaluate('''node => {
-            const rail=node.getBoundingClientRect();
-            return getComputedStyle(node).overflowX === 'hidden' &&
-              [...node.querySelectorAll('.rail-link')].every(link => {
-                const bounds=link.getBoundingClientRect();
-                return bounds.left >= rail.left && bounds.right <= rail.right;
-              });
-        }''')
-        assert utilities.locator('.rail-link').evaluate_all('nodes => nodes.map(node => node.id)') == ['nav-guide', 'nav-settings', 'nav-signout']
-        expect(explore).to_be_in_viewport()
-        if width in (1440, 390):
-            expect(page.locator('html')).to_have_attribute('data-theme', theme)
-            page.screenshot(path=str(tmp_path / f'explore-{theme}-{width}-rail.png'))
-        explore.focus()
-        explore.press('Enter')
+        assert utilities.locator('.rail-link').evaluate_all('nodes => nodes.map(node => node.id)') == ['nav-guide', 'nav-settings']
+        if width <= 760:
+            # a phone: the four places and Settings along the bottom, within reach; the guide is in Settings
+            bar = page.locator('.workspace-rail').bounding_box()
+            assert bar['y'] + bar['height'] <= height and bar['y'] > height / 2
+            expect(explore).to_be_hidden()
+            expect(training).to_be_hidden()
+            links = page.locator('#nav-tabs a, #nav-settings')
+            expect(links).to_have_count(5)
+            boxes = [links.nth(i).bounding_box() for i in range(5)]
+            assert all(box['y'] == boxes[0]['y'] for box in boxes)
+            assert [box['x'] for box in boxes] == sorted(box['x'] for box in boxes)
+            assert all(box['height'] >= 44 for box in boxes)
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            if width == 390:
+                page.screenshot(path=str(tmp_path / f'explore-{theme}-{width}-bar.png'))
+            settings.click()
+            page.get_by_role('button', name='Explore Poolhouse', exact=True).click()
+        else:
+            expect(explore).to_be_visible()
+            expect(training).to_be_visible()
+            expect(explore.locator('span')).to_have_text('Explore')
+            expect(training.locator('span').first).to_have_text('Training')
+            reference = page.locator('#nav-tabs a').first.bounding_box()
+            for button in (explore, training, settings):
+                bounds = button.bounding_box()
+                assert (bounds['width'], bounds['height']) == pytest.approx((reference['width'], reference['height']), abs=0.001)
+                assert button.locator('svg').bounding_box()['width'] == page.locator('#nav-tabs a svg').first.bounding_box()['width']
+            assert tools.bounding_box()['y'] > page.locator('#nav-tabs').bounding_box()['y']
+            main = page.locator('.rail-main').bounding_box()
+            assert page.locator('.rail-utilities').bounding_box()['y'] >= main['y'] + main['height']
+            expect(settings).to_be_in_viewport()
+            assert page.locator('.workspace-rail').evaluate('node => getComputedStyle(node).overflowY') == 'auto'
+            assert page.locator('.workspace-rail').evaluate('''node => {
+                const rail=node.getBoundingClientRect();
+                return getComputedStyle(node).overflowX === 'hidden' &&
+                  [...node.querySelectorAll('.rail-link')].every(link => {
+                    const bounds=link.getBoundingClientRect();
+                    return bounds.left >= rail.left && bounds.right <= rail.right;
+                  });
+            }''')
+            expect(explore).to_be_in_viewport()
+            if width == 1440:
+                expect(page.locator('html')).to_have_attribute('data-theme', theme)
+                page.screenshot(path=str(tmp_path / f'explore-{theme}-{width}-rail.png'))
+            explore.focus()
+            explore.press('Enter')
         expect(page.locator('.demo-slice')).to_have_count(10)
         if width in (1440, 390):
             page.screenshot(path=str(tmp_path / f'explore-{theme}-{width}-guide.png'))
@@ -345,8 +360,8 @@ def test_workspace_tools_and_utilities_at_all_sizes(usability_page, theme, tmp_p
         expect(page.locator('#models')).to_be_visible()
         if width in (1440, 390):
             page.screenshot(path=str(tmp_path / f'explore-{theme}-{width}-return.png'))
-        training.click()
-        expect(page.locator('training-view > section.workspace')).to_be_visible()
-        expect(page.get_by_role('button', name='Sign out', exact=True)).to_be_in_viewport()
+        if width > 760:
+            training.click()
+            expect(page.locator('training-view > section.workspace')).to_be_visible()
         page.screenshot(path=str(tmp_path / f'nav-controls-{width}-{height}.png'))
     assert not errors

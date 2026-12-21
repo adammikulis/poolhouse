@@ -94,7 +94,8 @@
 
   /** What a person does to the pool this device's node is in: found it, add a device to it, join another device's pool. */
   class PoolActions extends HTMLElement {
-    setup({ onComplete, founded = false, before = async () => {} }) {
+    /** ``choices``: one button per action, each opening its panel (the Pool tab); without, every panel shows at once (the first-run wizard). */
+    setup({ onComplete, founded = false, before = async () => {}, choices: offer = true }) {
       /** ``changes``: whether the action changes which pool this device is in, so the screen around the form is drawn again. */
       const act = async (button, note, working, path, options, success, changes = true) => {
         button.disabled = true;
@@ -160,7 +161,7 @@
         () => el("div", { class: "ok" }, "Joined.")));
 
       const panels = [
-        ...(founded ? [] : [el("div", { class: "group", id: "pool-found-form", hidden: true },
+        ...(founded ? [] : [el("div", { class: "group", id: "pool-found-form", hidden: offer },
           el("h3", {}, "Found a new pool"),
           el("div", { class: "hint" }, "Makes a pool on this device, so other devices can join it."),
           el("label", { for: "pool-found-name" }, "Pool name"), name,
@@ -169,7 +170,7 @@
           el("h3", {}, "Add a device"),
           el("div", { class: "hint" }, "A QR code, this device's address and a short-lived code for another device to join this pool with."),
           addNote),
-        el("div", { class: "group", id: "pool-join-form", hidden: true },
+        el("div", { class: "group", id: "pool-join-form", hidden: offer },
           el("h3", {}, "Join another pool"),
           ...(nearby ? [nearby, nearbyNote] : []),
           el("div", { class: "hint" }, "Scan the QR code a device in that pool shows, paste its join link, or type its address and code."),
@@ -196,6 +197,15 @@
         choice("Add a device", "pool-add-form", (button) => act(button, addNote, "Making a code…", "/ui/pool/add-device",
           { method: "POST", body: JSON.stringify({}) }, invitation, false)),
         ...(founded ? [] : [choice("Found a new pool", "pool-found-form")])];
+      if (!offer) {
+        // the wizard: no code is made until asked, so Add a device keeps a button of its own
+        const make = el("button", { class: "small" }, "Add a device");
+        make.onclick = () => act(make, addNote, "Making a code…", "/ui/pool/add-device", { method: "POST", body: JSON.stringify({}) }, invitation, false);
+        const add = panels.find((p) => p.id === "pool-add-form");
+        add.hidden = false; add.insertBefore(make, addNote);
+        this.replaceChildren(...panels);
+        return;
+      }
       this.replaceChildren(el("div", { class: "pool-choices" }, ...choices), ...panels);
     }
   }

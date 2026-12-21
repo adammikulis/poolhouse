@@ -37,8 +37,9 @@ ROOM = 96 * GIB
 
 
 def open_models(page):
-    """Open Models directly from the primary ribbon."""
-    page.get_by_role("navigation", name="Main navigation").get_by_role("link", name="Models", exact=True).click()
+    """Open Models from Pool, the group it is in."""
+    page.click("#nav-tabs a[data-workspace='pool']")
+    page.click('#nav-context a[href="#models"]')
 
 
 def sample_fits():
@@ -158,8 +159,7 @@ def open_page(browser):
 
 
 def connections(page):
-    """Open the pool screen's connections and joining section, which starts closed."""
-    page.click("pool-view summary:has-text('Pool connections')")
+    """Wait for the Pool tab's list of pools, at the top of Devices."""
     page.wait_for_selector("#pool-joined .row")
 
 
@@ -358,8 +358,6 @@ class TestThePoolView:
 
     def test_with_no_node_answering_the_connections_say_so_and_offer_the_pool_actions(self, joined, open_page):
         page, errors = open_page(joined, cookie=joined.cookie)
-        connections_section = page.locator("pool-view details.pool-connections")
-        connections_section.locator("summary").click()
         page.wait_for_selector("#pool-joined .err")
         assert "No node answers" in page.locator("#pool-joined").inner_text()
         assert page.locator("#pool-joined #pool-add-form").count() == 1
@@ -413,6 +411,7 @@ class TestThePoolView:
                 served.ui.setup_finished()
                 page, errors = open_page(served, cookie=served.cookie)
                 connections(page)
+                page.get_by_role("button", name="Join another pool", exact=True).click()
                 page.fill("#pool-join-host", "192.0.2.7")
                 page.get_by_role("button", name="Add a device", exact=True).click()
                 page.wait_for_selector("#pool-join-code")
