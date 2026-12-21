@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import pytest
 from rail import reach
-from test_fleet_ui import Serving
 from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real daemon reads this test's own node)
     alone,
     unfounded_node,
 )
 from test_studio_canvas_browser import studio_daemon
+
+from tests.kit.daemon import Serving
 
 pytest_plugins = ('testfarm_kit',)  # the `node_binary` fixture
 pytestmark = pytest.mark.slow

@@ -9,7 +9,6 @@ import platform
 
 import pytest
 from conftest import write_gguf
-from test_fleet_ui import Serving
 from test_wired import dense
 
 from poolhouse.serve import wired
@@ -22,14 +21,11 @@ def an_isolated_home(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def room(tmp_path):
-    s = Serving(tmp_path)
+def room(tmp_path, serving_factory):
+    s = serving_factory()
     s.ui.room_hooks = wired.Hooks(total=128 * 1024**3, system="Darwin",
                                   read=lambda: 98304, daemon=tmp_path / "LaunchDaemons" / "d.plist")
-    try:
-        yield s
-    finally:
-        s.close()
+    return s
 
 
 def test_the_page_carries_the_memory_panel_on_the_models_and_settings_screens(room):

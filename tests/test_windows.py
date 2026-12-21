@@ -10,11 +10,13 @@ import subprocess
 import sys
 import textwrap
 import threading
-import time
 import types
 from pathlib import Path
 
 import pytest
+
+from poolhouse.testing.stand_ins import FakePopen
+from tests.kit.waiting import wait_until
 
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "src"
@@ -280,43 +282,6 @@ class TestStopByPid:
             stop_pid(4242)
 
 
-class _FakeProc:
-    """A Popen that runs until it is signalled, recording what it was sent."""
-
-    pid = 2**30 + 7  # no process has it: the runner lists the tree under a pid before it stops it
-
-    def __init__(self) -> None:
-        self._done = threading.Event()
-        self.signals: list[int] = []
-
-    def wait(self) -> int:
-        self._done.wait()
-        return 0
-
-    def poll(self) -> int | None:
-        return 0 if self._done.is_set() else None
-
-    def send_signal(self, signum: int) -> None:
-        self.signals.append(signum)
-        self._done.set()
-
-    def terminate(self) -> None:
-        self.signals.append(-1)
-        self._done.set()
-
-    def kill(self) -> None:
-        self._done.set()
-
-
-def _await(predicate, timeout: float = 10.0) -> bool:
-    end = time.time() + timeout
-    while time.time() < end:
-        if predicate():
-            return True
-        time.sleep(0.02)
-    return False
-
-
 class TestTheDaemonRunsAJobTheWindowsWay:
     def test_a_job_is_started_in_its_own_group_and_stopped_with_ctrl_break(
             self, windows, monkeypatch, tmp_path):
@@ -324,18 +289,18 @@ class TestTheDaemonRunsAJobTheWindowsWay:
         from poolhouse.platform import CREATE_NEW_PROCESS_GROUP, CTRL_BREAK_EVENT
 
         started: list[dict] = []
-        procs: list[_FakeProc] = []
+        procs: list[FakePopen] = []
 
         def fake_popen(argv, **kwargs):
             started.append(kwargs)
-            procs.append(_FakeProc())
+            procs.append(FakePopen())
             return procs[-1]
 
         monkeypatch.setattr(jobs_module.subprocess, "Popen", fake_popen)
         runner = jobs_module.JobRunner(tmp_path / "traind")
         try:
             job = runner.submit("checkpointing-loop", ["a-job"], str(tmp_path))
-            assert _await(lambda: runner.jobs[job.id].state == "running")
+            assert wait_until(lambda: runner.jobs[job.id].state == "running")
             assert started[0].get("creationflags") == CREATE_NEW_PROCESS_GROUP
             assert "start_new_session" not in started[0], \
                 "silently ignored on Windows, and it would hide that the group is missing"

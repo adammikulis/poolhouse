@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 from browser_expect import expect
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import studio_browser  # noqa: F401
 from test_studio_decision_browser import choose_template, focus_node
 from test_studio_live_browser import open_live
@@ -19,6 +18,7 @@ from poolhouse.fleet import studio_delivery_service, tls
 from poolhouse.studio import adapters
 from poolhouse.studio.adapters import Adapters
 from poolhouse.studio.decisions import assess
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

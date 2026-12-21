@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import socket
 import subprocess
 import sys
 import threading
@@ -23,6 +22,7 @@ from poolhouse import jobs, spawned
 from poolhouse.fleet import daemon_control, handover
 from poolhouse.fleet.launch import already_running
 from poolhouse.platform import exit_said
+from tests.kit.ports import free_port
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(600)]
 
@@ -35,9 +35,7 @@ class World:
     """A scratch state root and port, with the daemons started in them."""
 
     def __init__(self, base: Path) -> None:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            self.port = probe.getsockname()[1]
+        self.port = free_port()
         self.base, self.root = base, base / "root"
         self.env = {**os.environ, "POOLHOUSE_HOME": str(base / "home"), "HOME": str(base / "home"), "PYTHONPATH": str(REPO / "src"),
                     "PYTHONUNBUFFERED": "1", "POOLHOUSE_RUNTIME_ENSURE": "off"}

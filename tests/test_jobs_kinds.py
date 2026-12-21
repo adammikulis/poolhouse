@@ -10,6 +10,7 @@ import pytest
 
 from poolhouse import jobs, procscan
 from poolhouse.cli import main as poolhouse
+from tests.kit.waiting import wait_until
 
 
 def _py(code: str, *argv: str) -> tuple[str, ...]:
@@ -20,13 +21,6 @@ def _appends(path, word: str, code: int = 0) -> tuple[str, ...]:
     """A step that appends ``word`` to ``path`` and exits ``code``."""
     return _py("import pathlib, sys\nwith open(sys.argv[1], 'a') as f: f.write(sys.argv[2] + '\\n')\nsys.exit(int(sys.argv[3]))",
                str(path), word, str(code))
-
-
-def _until(ready, what, seconds=30.0):
-    deadline = time.time() + seconds
-    while not ready():
-        assert time.time() < deadline, f"timed out waiting until {what}"
-        time.sleep(0.02)
 
 
 def test_a_sequence_runs_its_steps_one_after_another_and_keeps_each_as_a_step_of_the_run(tmp_path):
@@ -87,13 +81,13 @@ def test_stopping_a_sequence_ends_the_step_in_flight_as_a_group_and_starts_no_ot
     job = jobs.save(jobs.Job(kind="sequence", steps=(slow, _appends(after, "never"))))
     run = jobs.run_detached(job)
     try:
-        _until(started.exists, "the first step is running")
-        _until(lambda: jobs.latest(job).pid and jobs.latest(job).steps, "the run names the step in flight")
+        wait_until(started.exists, what="the first step is running")
+        wait_until(lambda: jobs.latest(job).pid and jobs.latest(job).steps, what="the run names the step in flight")
         running = jobs.latest(job)
         assert running.steps[0].outcome == "" and procscan.alive(running.pid, reap=True)
         stopped = jobs.stop_run(running, reason="asked", grace_s=5)
         assert stopped.outcome == "stopped" and stopped.steps[0].outcome == "stopped"
-        _until(lambda: not procscan.alive(running.pid, reap=True), "the step's process has ended")
+        wait_until(lambda: not procscan.alive(running.pid, reap=True), what="the step's process has ended")
         time.sleep(0.5)
         assert not after.exists(), "the step after it never started"
         assert jobs.latest(job).outcome == "stopped" and [s.outcome for s in jobs.latest(job).steps] == ["stopped"]

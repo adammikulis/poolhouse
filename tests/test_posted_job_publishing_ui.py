@@ -2,8 +2,9 @@
 
 import pytest
 from browser_expect import expect
-from test_fleet_ui import Serving
 from test_posted_jobs_ui import overview
+
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

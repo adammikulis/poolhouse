@@ -6,15 +6,18 @@ import errno
 import json
 import os
 import socket
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
 import pytest
 import real_node_guard
-from conftest import changed_files, file_mtimes, link_or_copy, truncated_logs
+from conftest import link_or_copy
 
 from poolhouse.home import account_roots
+from tests.kit import attribution
+from tests.kit.attribution import changed_files, file_mtimes, truncated_logs
 
 LOG = "llama-server-8080.log"
 
@@ -63,11 +66,10 @@ def test_a_log_that_went_away_is_not_a_truncation():
 
 
 def test_only_external_keystore_lock_owners_are_excluded(tmp_path, monkeypatch):
-    import conftest
 
     root = tmp_path / "keystore"
     root.mkdir()
-    monkeypatch.setattr(conftest, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
+    monkeypatch.setattr(attribution, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
     (root / 'state.lock').write_text('12345')
     (root / 'flight.lock').write_text('12345')
     assert file_mtimes(tmp_path) == {}
@@ -87,12 +89,11 @@ def test_keystore_records_keys_and_unknown_locks_remain_guarded(tmp_path):
 
 
 def test_keystore_rate_metadata_distinguishes_test_and_external_writes(tmp_path, monkeypatch):
-    import conftest
 
     root = tmp_path / 'keystore'
     root.mkdir()
     path = root / 'rate.json'
-    monkeypatch.setattr(conftest, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
+    monkeypatch.setattr(attribution, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
     path.write_text(json.dumps({'writer_pid': 12345, 'reads': [], 'writes': []}))
     assert file_mtimes(tmp_path) == {}
     path.write_text(json.dumps({'writer_pid': os.getpid(), 'reads': [], 'writes': []}))
@@ -114,7 +115,6 @@ def test_keystore_spending_records_actual_pid_without_calling_backend(tmp_path):
 def test_only_live_harness_keys_linked_to_external_worker_are_excluded(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    import conftest
     import psutil
 
     worker = tmp_path / 'workspace' / 'local-agents'
@@ -124,7 +124,7 @@ def test_only_live_harness_keys_linked_to_external_worker_are_excluded(tmp_path,
     key.parent.mkdir(parents=True)
     key.write_bytes(b'private test session key')
     parent = SimpleNamespace(pid=12345, create_time=lambda: 10.0)
-    monkeypatch.setattr(conftest, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
+    monkeypatch.setattr(attribution, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
     monkeypatch.setattr(psutil, 'Process', lambda pid: SimpleNamespace(parents=lambda: [parent]))
     assert key.relative_to(tmp_path).as_posix() not in file_mtimes(tmp_path)
     (worker / 'scout.json').write_text(json.dumps({'pid': 12345, 'process_started': 9.0}))
@@ -139,12 +139,11 @@ def test_only_live_harness_keys_linked_to_external_worker_are_excluded(tmp_path,
 
 
 def test_scanner_write_attribution_excludes_only_live_external_registered_process(tmp_path, monkeypatch):
-    import conftest
     import psutil
 
     sentinel = tmp_path / 'sentinel'
     sentinel.mkdir()
-    now = conftest.time.time()
+    now = time.time()
     payload = {'pid': 12345, 'started': now - 10, 'process_started': now - 20,
                'beat': now, 'interval_s': 60, 'running': True}
     class Process:
@@ -155,7 +154,7 @@ def test_scanner_write_attribution_excludes_only_live_external_registered_proces
         def is_running(self):
             return True
     monkeypatch.setattr(psutil, 'Process', Process)
-    monkeypatch.setattr(conftest, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
+    monkeypatch.setattr(attribution, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
     def save():
         (sentinel / 'scanner.json').write_text(json.dumps({'payload': payload}))
         (sentinel / 'scanner.json.prev').write_text(json.dumps({'payload': payload}))
@@ -181,7 +180,6 @@ def test_scanner_write_attribution_excludes_only_live_external_registered_proces
 
 
 def test_board_daemon_files_are_excluded_only_while_an_outside_process_serves_the_root(tmp_path, monkeypatch):
-    import conftest
     import psutil
 
     served = tmp_path / 'traind'
@@ -198,7 +196,7 @@ def test_board_daemon_files_are_excluded_only_while_an_outside_process_serves_th
             return argv['cmd']
 
     monkeypatch.setattr(psutil, 'process_iter', lambda: [Process()])
-    monkeypatch.setattr(conftest, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
+    monkeypatch.setattr(attribution, 'ours', lambda entry: entry['owner_pid'] == os.getpid())
     assert set(file_mtimes(tmp_path)) == {'other.json'}
     argv['pid'] = os.getpid()
     assert set(file_mtimes(tmp_path)) == {'other.json', 'traind/shared-workspaces/project/board.db'}

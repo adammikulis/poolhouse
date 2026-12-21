@@ -269,7 +269,7 @@ words = ["peer"]
 reason = "the authority channel and its fixture call Apple's exact xpc_connection_set_peer_code_signing_requirement SDK symbol and check its XPC error constant (XPC_ERROR_PEER_CODE_SIGNING_REQUIREMENT); an SDK name cannot be renamed"
 
 [[allow]]
-path = ["app/poolhouse-node/*", "docs/node.md", "docs/limits.md", "docs/sentinel-open-join.md", "docs/design-node-contract.md"]
+path = ["app/poolhouse-node/*", "docs/node.md", "docs/limits.md", "docs/sentinel-open-join.md", "docs/design-node-contract.md", "docs/design-pool-only-link.md"]
 words = ["peer"]
 reason = "the node's wire protocol is the peer protocol: the other end of a connection, which may not yet be a member; docs/limits.md names its source files and constants"
 
@@ -406,9 +406,9 @@ path = ["docs/bench.md", "docs/chat.md", "docs/assistant-security.md",
         "src/poolhouse/bench/askings.py", "src/poolhouse/bench/extract.py", "src/poolhouse/bench/options.py",
         "src/poolhouse/bench/record.py", "src/poolhouse/bench/run.py", "src/poolhouse/bench/score.py",
         "src/poolhouse/bench/show.py", "src/poolhouse/decide/cases.py", "src/poolhouse/setup.py",
-        "src/poolhouse/mcp.py", "src/poolhouse/testing/fakes.py", "src/poolhouse/testing/injection_corpus.py",
+        "src/poolhouse/mcp.py", "src/poolhouse/testing/fakes.py", "src/poolhouse/testing/scripted.py", "src/poolhouse/testing/injection_corpus.py",
         "src/poolhouse/train/decider.py", "src/poolhouse/train/decider_cli.py", "src/poolhouse/train/decider_data.py",
-        "src/poolhouse/fleet/dataset_catalogue.py", "tests/api-signatures.json", "tests/bench_clients.py",
+        "src/poolhouse/fleet/dataset_catalogue.py", "tests/api-signatures.json",
         "tests/test_bench_extract.py", "tests/test_chat.py", "tests/test_client.py",
         "tests/test_client_ollama.py", "tests/test_graph_bench*.py", "tests/test_hub*.py",
         "tests/test_redteam_chat.py", "tests/test_roles.py", "tests/test_serve_profile.py",

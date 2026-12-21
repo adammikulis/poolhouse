@@ -3,9 +3,9 @@ import http.client
 import json
 
 import pytest
-from test_fleet_ui import Serving
 
 from poolhouse.fleet.settings import Settings
+from tests.kit.daemon import Serving
 
 
 def test_done_returns_explicit_success_and_remembers_completion(tmp_path):

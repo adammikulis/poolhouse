@@ -9,8 +9,9 @@ import warnings
 
 import psutil
 import pytest
-from conftest import changed_files, file_mtimes
 from state_attribution import Watch, _is_poolhouse, live_poolhouse_processes
+
+from tests.kit.attribution import changed_files, file_mtimes
 
 OTHER = [(4242, "poolhouse-bench prepare")]
 WRITE = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text('escaped')"
