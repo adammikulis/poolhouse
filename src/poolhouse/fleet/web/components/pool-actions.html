@@ -3,17 +3,70 @@
   const M = window.fleetModel;
   const el = M.el;
 
-  /** What the other device is told to type: this device's address and the code, and for an open pool the fingerprint that does instead of a code. */
+  /** The join link a QR code carries: the address the other device reaches this one at, and the code (or, for an open pool, the
+   *  fingerprint). `poolhouse://join?address=A&code=C`; a pasted link and a scanned code both read back through `readJoin`. */
+  M.joinLink = (address, got) => `poolhouse://join?address=${encodeURIComponent(address)}&` +
+    (got.code ? `code=${encodeURIComponent(String(got.code))}` : `fingerprint=${encodeURIComponent(String(got.fingerprint))}`);
+  /** What a join link, or an address and code typed on one line, says: {address, code, fingerprint}, or null. */
+  M.readJoin = (text) => {
+    const said = String(text || "").trim();
+    if (/^poolhouse:\/\/join\?/i.test(said)) {
+      const query = new URLSearchParams(said.slice(said.indexOf("?") + 1));
+      const address = query.get("address") || "";
+      return address ? { address, code: query.get("code") || "", fingerprint: query.get("fingerprint") || "" } : null;
+    }
+    const [address, code, ...rest] = said.split(/\s+/);
+    return address && code && !rest.length ? { address, code, fingerprint: "" } : null;
+  };
+
+  /** What the other device is shown: a QR code to scan, and the address and code to type instead. */
   function invitation(got) {
     const [address, ...others] = got.addresses || [];
+    const link = address ? M.joinLink(address, got.policy === "open" && !got.code ? got : { code: got.code }) : "";
     return [
-      el("div", { class: "hint" }, "On the other device, choose Join another pool and type these within a few minutes:"),
-      address ? el("div", {}, "Address: ", el("code", { id: "pool-join-address" }, address))
-        : el("div", { class: "err" }, "This device's network is off, so another device cannot reach it."),
-      others.length ? el("div", { class: "hint" }, `If that address does not answer, try ${others.join(" or ")}.`) : null,
-      el("div", {}, "Code: ", el("code", { id: "pool-join-code" }, String(got.code))),
-      got.policy === "open" ? el("div", { class: "hint" }, "On the same network it can give this fingerprint instead of a code: ",
-        el("code", { id: "pool-join-fingerprint" }, String(got.fingerprint))) : null];
+      address ? el("div", { class: "pool-invite" },
+        M.qrCode(link, "Join code to scan with the other device"),
+        el("div", {},
+          el("div", { class: "hint" }, "On the other device open Pool, choose Join another pool and scan this, or type these within a few minutes:"),
+          el("div", {}, "Address: ", el("code", { id: "pool-join-address" }, address)),
+          others.length ? el("div", { class: "hint" }, `If that address does not answer, try ${others.join(" or ")}.`) : null,
+          el("div", {}, "Code: ", el("code", { id: "pool-join-code" }, String(got.code))),
+          got.policy === "open" ? el("div", { class: "hint" }, "On the same network it can give this fingerprint instead of a code: ",
+            el("code", { id: "pool-join-fingerprint" }, String(got.fingerprint))) : null,
+          el("details", {}, el("summary", {}, "Join link to paste"), el("code", { class: "pool-join-link" }, link))))
+        : el("div", { class: "err" }, "This device's network is off, so another device cannot reach it. Turn it on in Settings, then add the device again.")];
+  }
+
+  /** Reads a QR code from the camera where the browser can (`BarcodeDetector`); `found` gets its text. Null where it cannot. */
+  function scanner(found) {
+    if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) return null;
+    const note = el("div", { role: "status", "aria-live": "polite" });
+    const video = el("video", { class: "pool-scan-video", playsinline: "", muted: "" });
+    const dialog = el("dialog", { class: "pool-scan", "aria-label": "Scan a join code" }, video, note);
+    let stream = null;
+    const stop = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; if (dialog.open) dialog.close(); };
+    dialog.append(el("button", { class: "ghost", type: "button", onclick: stop }, "Cancel"));
+    dialog.addEventListener("close", stop);
+    const button = el("button", { class: "ghost small", type: "button", id: "pool-join-scan" }, "Scan a code");
+    button.onclick = async () => {
+      document.body.append(dialog); dialog.showModal(); note.textContent = "Point the camera at the code the other device shows.";
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        video.srcObject = stream; await video.play();
+        const detector = new BarcodeDetector({ formats: ["qr_code"] });
+        const look = async () => {
+          if (!stream) return;
+          const codes = await detector.detect(video).catch(() => []);
+          const read = codes.map((c) => c.rawValue).find((t) => M.readJoin(t));
+          if (read) { stop(); found(read); return; }
+          requestAnimationFrame(look);
+        };
+        look();
+      } catch (error) {
+        note.textContent = `The camera could not be opened (${error.message}). Type or paste the code instead.`;
+      }
+    };
+    return button;
   }
 
   /** The pools this computer hears while it is in none: each by the words the answering computer shows, with the one click that joins it. */
@@ -76,19 +129,27 @@
         (got) => el("div", { class: "ok" }, got.say || "Pool founded."));
 
       const addNote = el("div", { role: "status", "aria-live": "polite" });
-      const add = el("button", { class: "small" }, "Add a device");
-      add.onclick = () => act(add, addNote, "Making a code…", "/ui/pool/add-device",
-        { method: "POST", body: JSON.stringify({}) }, invitation, false);
 
       const joinNote = el("div", { role: "status", "aria-live": "polite" });
       const host = el("input", { id: "pool-join-host", type: "text", autocomplete: "off", placeholder: "Address it showed, like 192.0.2.20" });
       const code = el("input", { id: "pool-join-code-in", type: "text", autocomplete: "off", placeholder: "Code it showed" });
       const fingerprint = el("input", { id: "pool-join-fingerprint-in", type: "text", autocomplete: "off", placeholder: "Fingerprint it showed" });
+      const pasted = el("input", { id: "pool-join-link", type: "text", autocomplete: "off", placeholder: "poolhouse://join?…" });
       const print = () => fingerprint.value.replace(/[\s:]/g, "").toLowerCase();
       const join = el("button", { class: "small" }, "Join that pool");
       join.disabled = true;
       const check = () => { join.disabled = !host.value.trim() || !code.value.trim() === !print(); };
       host.oninput = code.oninput = fingerprint.oninput = check;
+      /** A scanned or pasted join link fills the fields it names; the person still presses Join. */
+      const fill = (text) => {
+        const said = M.readJoin(text);
+        if (!said) { joinNote.replaceChildren(el("div", { class: "err" }, "That is not a Poolhouse join code. Copy the whole link, or type the address and code.")); return; }
+        host.value = said.address; code.value = said.code; fingerprint.value = said.fingerprint;
+        joinNote.replaceChildren(el("div", { class: "hint" }, "Check the address, then choose Join that pool."));
+        check();
+      };
+      pasted.onchange = () => { if (pasted.value.trim()) fill(pasted.value); };
+      const scan = scanner(fill);
       join.onclick = () => act(join, joinNote, "Joining…", "/ui/pool/join",
         { method: "POST", body: JSON.stringify({ host: host.value.trim(),
           ...(code.value.trim() ? { code: code.value.trim() } : { fingerprint: print() }) }) },
@@ -98,25 +159,44 @@
         "/ui/pool/join", { method: "POST", body: JSON.stringify({ host: n.host, port: n.port, fingerprint: n.fingerprint }) },
         () => el("div", { class: "ok" }, "Joined.")));
 
-      this.replaceChildren(
-        ...(founded ? [] : [el("div", { class: "group", id: "pool-found-form" },
-          el("h3", {}, "Found this pool"),
-          el("div", { class: "hint" }, "Makes a pool on this computer, so other devices can join it."),
+      const panels = [
+        ...(founded ? [] : [el("div", { class: "group", id: "pool-found-form", hidden: true },
+          el("h3", {}, "Found a new pool"),
+          el("div", { class: "hint" }, "Makes a pool on this device, so other devices can join it."),
           el("label", { for: "pool-found-name" }, "Pool name"), name,
           el("label", { for: "pool-found-policy" }, "How devices join"), policy, found, foundNote)]),
-        el("div", { class: "group", id: "pool-add-form" },
+        el("div", { class: "group", id: "pool-add-form", hidden: true },
           el("h3", {}, "Add a device"),
-          el("div", { class: "hint" }, "Shows this device's address and a short-lived code for another device to join this pool with."),
-          add, addNote),
-        el("div", { class: "group", id: "pool-join-form" },
+          el("div", { class: "hint" }, "A QR code, this device's address and a short-lived code for another device to join this pool with."),
+          addNote),
+        el("div", { class: "group", id: "pool-join-form", hidden: true },
           el("h3", {}, "Join another pool"),
           ...(nearby ? [nearby, nearbyNote] : []),
-          el("div", { class: "hint" }, "Use the address and code a device in that pool showed."),
+          el("div", { class: "hint" }, "Scan the QR code a device in that pool shows, paste its join link, or type its address and code."),
+          ...(scan ? [scan] : []),
+          el("label", { for: "pool-join-link" }, "Join link"), pasted,
           el("label", { for: "pool-join-host" }, "Address"), host,
           el("label", { for: "pool-join-code-in" }, "Code"), code,
           el("details", { id: "pool-join-open" }, el("summary", {}, "Join an open pool without a code"),
             el("label", { for: "pool-join-fingerprint-in" }, "Fingerprint (instead of a code, on the same network)"), fingerprint),
-          join, joinNote));
+          join, joinNote)];
+      /** One button per thing a person does here; each opens its panel and closes the others. */
+      const choice = (label, id, opened = () => {}) => {
+        const button = el("button", { type: "button", class: "ghost", "aria-controls": id, "aria-expanded": "false" }, label);
+        button.onclick = () => {
+          const panel = panels.find((p) => p.id === id), open = panel.hidden;
+          for (const p of panels) p.hidden = p !== panel || !open;
+          for (const other of choices) other.setAttribute("aria-expanded", String(other === button && open));
+          if (open) opened(button);
+        };
+        return button;
+      };
+      // Add a device makes its code as it opens: the code is what the panel is for
+      const choices = [choice("Join another pool", "pool-join-form"),
+        choice("Add a device", "pool-add-form", (button) => act(button, addNote, "Making a code…", "/ui/pool/add-device",
+          { method: "POST", body: JSON.stringify({}) }, invitation, false)),
+        ...(founded ? [] : [choice("Found a new pool", "pool-found-form")])];
+      this.replaceChildren(el("div", { class: "pool-choices" }, ...choices), ...panels);
     }
   }
   customElements.define("pool-actions", PoolActions);
