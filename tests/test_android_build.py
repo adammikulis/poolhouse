@@ -197,14 +197,23 @@ def test_the_pins_cover_every_system_the_build_runs_on_and_name_one_sha_256_each
     assert len({a.sha256 for a in every}) == len(every)
 
 
-def test_asking_whether_a_download_is_allowed_needs_no_third_party_package():
-    """The build runs on a plain Python (the `android` workflow installs nothing), and asks `poolhouse.provision` first."""
-    blocked = ("import sys\n"
-               "sys.modules['packaging'] = None\n"
-               f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
-               "from poolhouse import provision\n"
-               "print(repr(provision.download_refusal()))\n")
-    env = {**os.environ, "POOLHOUSE_INSTALL_AT_NEED": "off"}
-    said = subprocess.run([sys.executable, "-c", blocked], env=env, capture_output=True, text=True, timeout=60, check=False)
+def test_asking_whether_a_download_is_allowed_needs_no_third_party_package(tmp_path):
+    """The build runs on a plain Python (the `android` workflow installs nothing), and asks `poolhouse.provision` before each
+    download, which reads this device's saved download source. Only Windows needs pywin32, which Poolhouse's locks use there."""
+    (tmp_path / "settings.json").write_text('{"download_sources": "lan"}', encoding="utf-8")
+    plain = ("import sys\n"
+             "class Plain:\n"
+             "    def find_spec(self, name, path=None, target=None):\n"
+             "        top = name.partition('.')[0]\n"
+             "        ours = top in ('poolhouse', 'ntsecuritycon', 'pywintypes', 'winerror', 'pythoncom') or top.startswith(('win32', '_win32', 'pywin32'))\n"
+             "        if not ours and top not in sys.stdlib_module_names:\n"
+             "            raise ModuleNotFoundError(f'not on a plain Python: {name}', name=name)\n"
+             "sys.meta_path.insert(0, Plain())\n"
+             f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
+             "from poolhouse import provision\n"
+             "print(repr(provision.download_refusal()))\n")
+    env = {**os.environ, "POOLHOUSE_DAEMON_ROOT": str(tmp_path)}
+    env.pop("POOLHOUSE_INSTALL_AT_NEED", None)
+    said = subprocess.run([sys.executable, "-c", plain], env=env, capture_output=True, text=True, timeout=60, check=False)
     assert said.returncode == 0, said.stderr
-    assert "switched off" in said.stdout
+    assert "LAN only" in said.stdout
