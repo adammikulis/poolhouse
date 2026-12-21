@@ -34,8 +34,12 @@
       <p class="lead">No computer is linked. On the computer open <b>Settings, Phones</b> (or run <code>poolhouse phone link</code>),
         then scan its code with the camera, or type its address and code here.</p>
       <label>Address <input id="address" inputmode="url" autocomplete="off" placeholder="192.168.1.4" required></label>
-      <label>Code <input id="code" autocomplete="off" autocapitalize="characters" placeholder="ABCDE-FGHJK" required></label>
-      <div class="actions"><button class="primary" id="link" type="submit">Link</button></div>
+      <label>Code <input id="code" autocomplete="off" autocapitalize="characters" placeholder="ABCDE-FGHJK"></label>
+      <div class="actions">
+        <button class="primary" id="link" type="submit">Link</button>
+        <button class="ghost" id="scan" type="button">Scan the code</button>
+      </div>
+      <video id="camera" playsinline muted hidden></video>
     </form>
     <p class="status" id="computer-status" role="status"></p>
   </section>

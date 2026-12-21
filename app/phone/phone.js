@@ -36,6 +36,36 @@
     $("link").disabled = false;
     refresh();
   });
+  // The computer's code, read by the camera: a poolhouse://link address, which is linked like a typed one.
+  let scanning = null;
+  async function scan() {
+    if (scanning) { scanning(); return; }
+    if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) {
+      say("computer-status", "This phone's browser engine cannot read codes. Type the address and code instead.", true);
+      return;
+    }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }); }
+    catch { say("computer-status", "The camera was not allowed. Type the address and code instead, or allow the camera in Android's settings.", true); return; }
+    const video = $("camera"), detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+    let open = true;
+    scanning = () => { open = false; stream.getTracks().forEach((t) => t.stop()); video.hidden = true; $("scan").textContent = "Scan the code"; scanning = null; };
+    video.srcObject = stream; video.hidden = false; $("scan").textContent = "Stop scanning";
+    await video.play();
+    say("computer-status", "Point the camera at the code the computer shows.");
+    while (open) {
+      const found = (await detector.detect(video).catch(() => [])).find((code) => code.rawValue.startsWith("poolhouse://link"));
+      if (found) {
+        scanning();
+        $("address").value = found.rawValue;
+        $("link-form").requestSubmit();
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  $("scan").onclick = scan;
+
   $("match").onclick = async () => { await ask("confirm", { keep: true }); say("computer-status", "Linked."); refresh(); };
   $("mismatch").onclick = async () => {
     await ask("confirm", { keep: false });
