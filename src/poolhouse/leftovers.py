@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 import psutil
 
 from poolhouse import procscan
 
-__all__ = ["found", "own", "running_from", "stop"]
+__all__ = ["found", "from_a_test", "own", "running_from", "stop"]
 
 RUNNERS = ("pytest", "py.test")
 VARIABLES = ("PYTEST_CURRENT_TEST", "PYTEST_XDIST_WORKER", "PYTEST_VERSION")
@@ -46,14 +46,17 @@ def _runs_tests(command: list[str]) -> bool:
             or any(word.replace("\\", "/").endswith("scripts/test") for word in command[:4]))
 
 
+def from_a_test(command: Sequence[str], environment: Mapping[str, str]) -> bool:
+    """Whether a test started the process with this command line and environment."""
+    return any(PYTEST_FOLDER in word or NODE_STATE.match(word) for word in command) or any(name in environment for name in VARIABLES)
+
+
 def _from_a_test(process: psutil.Process, command: list[str]) -> bool:
-    if any(PYTEST_FOLDER in word or NODE_STATE.match(word) for word in command):
-        return True
     try:
         environment = process.environ()
     except procscan.UNREADABLE:
-        return False
-    return any(name in environment for name in VARIABLES)
+        environment = {}
+    return from_a_test(command, environment)
 
 
 def _runs_from(info: dict, base: str) -> bool:

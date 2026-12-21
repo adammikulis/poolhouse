@@ -248,7 +248,7 @@ def test_opening_local_project_workspace_does_not_require_sharing(coding_browser
     page.goto(f'http://127.0.0.1:{served.port}/ui#chat')
     expect(page.get_by_label('Workspace', exact=True)).to_have_value(identity(project))
     expect(page.locator('#conversation-channels')).to_contain_text('#general')
-    expect(page.locator('.job-panel [role=status]')).to_have_text('No tasks yet.')
+    expect(page.locator('.job-panel [role=status]')).to_have_text('No jobs yet.')
     page.locator('.chat-job-create summary').click()
     page.locator('.chat-job-form [name=title]').fill('Inspect the project')
     page.locator('.chat-job-form [name=acceptance]').fill('Inspection is recorded')

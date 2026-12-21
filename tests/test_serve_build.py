@@ -578,7 +578,8 @@ class TestPlatformSelection:
         assert build_release._release_asset_globs() == [
             "llama-*-bin-win-vulkan-x64.zip", "llama-*-bin-win-cpu-x64.zip"]
 
-        monkeypatch.setattr(safelaunch, "which", lambda name: "nvcc.exe" if name == "nvcc" else None)
+        # The driver's own tool is enough: a prebuilt CUDA release needs no compiler on the machine.
+        monkeypatch.setattr(safelaunch, "which", lambda name: "nvidia-smi.exe" if name == "nvidia-smi" else None)
         assert build_release._release_asset_globs()[0] == "llama-*-bin-win-cuda-12.4-x64.zip"
 
     def test_macos_and_linux_asset_globs_are_tar_gz_not_zip(self, monkeypatch):
@@ -968,3 +969,14 @@ class TestReleaseInstallOfAMacosArchive:
         with pytest.raises(build_release.BuildFailed, match="refusing the archive"):
             build_release._release_install(dest, archive)
         assert not dest.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a junction is a Windows link")
+def test_relink_replaces_a_junction_and_leaves_its_target(tmp_path):
+    old, new, link = tmp_path / "old", tmp_path / "new", tmp_path / "current"
+    for folder in (old, new):
+        folder.mkdir()
+        (folder / "llama-server.exe").write_text(folder.name)
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(old)], check=True, capture_output=True)
+    build_verify.relink(link, new)
+    assert (link / "llama-server.exe").read_text() == "new" and (old / "llama-server.exe").read_text() == "old"

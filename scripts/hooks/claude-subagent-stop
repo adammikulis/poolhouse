@@ -7,11 +7,13 @@ subagent takes the mark away.
 
 from __future__ import annotations
 
+import hook_python
 import tree_events
 import workspace_hook
 
 
 def main() -> int:
+    hook_python.ensure("SubagentStop")
     event = workspace_hook.event("SubagentStop")
     if event is not None:
         tree_events.stopped(event)
