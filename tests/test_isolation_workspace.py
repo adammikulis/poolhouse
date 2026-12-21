@@ -18,7 +18,8 @@ from poolhouse import sandbox
 from poolhouse.isolation import toolchain, workspace
 from poolhouse.isolation.workspace import PATCHES_AT
 from poolhouse.sandbox import Policy, bubblewrap, process_tree
-from tests.isolation_world import Sink, begin, linked_worktree, make_project, private_storage, write
+from tests.coding_storage import private_storage
+from tests.isolation_world import Sink, begin, linked_worktree, make_project, write
 from tests.sandbox_kit import policy as sandbox_policy, running, seatbelt  # noqa: F401
 
 

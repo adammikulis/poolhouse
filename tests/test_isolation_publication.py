@@ -17,7 +17,8 @@ from poolhouse.coding_workspace_state import CONTROL_PREFIXES
 from poolhouse.isolation import publication
 from poolhouse.isolation.notices import HEAD
 from poolhouse.isolation.workspace import Session, tally
-from tests.isolation_world import Sink, begin, copies, holds, make_project, private_storage, write
+from tests.coding_storage import private_storage
+from tests.isolation_world import Sink, begin, copies, holds, make_project, write
 
 
 @pytest.fixture(autouse=True)

@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import subprocess
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-
-import pytest
 
 from poolhouse.activity import source_snapshot as source
 from poolhouse.isolation.notices import Notice
@@ -36,13 +33,6 @@ class Sink:
     def post(self, to: str, kind: str, body: str, subject: str = "") -> dict:
         self.posts.append((to, kind, subject, body))
         return {}
-
-
-def private_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Where a stage is built: a private directory of the test, which a snapshot requires."""
-    storage = tmp_path / "snapshot-storage"
-    storage.mkdir(mode=0o700)
-    monkeypatch.setattr(tempfile, "tempdir", str(storage))
 
 
 def make_project(tmp_path: Path) -> Path:

@@ -6,7 +6,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -18,15 +17,14 @@ from poolhouse.activity.source_snapshot import git_output
 from poolhouse.coding_workspace import Workspace
 from poolhouse.fleet import conversation_graph
 from poolhouse.fleet.conversations import Conversations
+from tests.coding_storage import private_storage, remove_workspace
 
 pytest_plugins = ["tests.sandbox_kit"]
 
 
 @pytest.fixture(autouse=True)
 def private_snapshot_storage(tmp_path, monkeypatch):
-    storage = tmp_path / "snapshot-storage"
-    storage.mkdir(mode=0o700)
-    monkeypatch.setattr(tempfile, "tempdir", str(storage))
+    return private_storage(tmp_path, monkeypatch)
 
 
 @pytest.fixture
@@ -37,7 +35,7 @@ def workspace(tmp_path, private_snapshot_storage):
     (root / "code.txt").write_text("before")
     made = Workspace(root)
     yield made
-    shutil.rmtree(made.directory)
+    remove_workspace(made.directory)
 
 
 @pytest.fixture
@@ -161,7 +159,7 @@ def test_parent_capture_excludes_credentials_and_preserves_omitted_paths(tmp_pat
         assert not (made.master / ".env").exists()
         assert (root / ".env").read_text() == "PRIVATE=not-model-input\n"
     finally:
-        shutil.rmtree(made.directory)
+        remove_workspace(made.directory)
 
 
 def test_deletions_and_renames_are_explicit_manifest_deltas(workspace, binding):
@@ -225,7 +223,7 @@ def test_parent_index_never_executes_repository_defined_filters(tmp_path):
         assert (made.master / "code.txt").read_text() == "plain bytes"
         assert b"filter.untrusted" not in (made.master / ".git/config").read_bytes()
     finally:
-        shutil.rmtree(made.directory)
+        remove_workspace(made.directory)
 
 
 def test_executable_mode_changes_are_explicit_manifest_deltas(workspace, binding):
@@ -268,7 +266,7 @@ def test_known_harness_configuration_is_omitted_from_stock_tool_inputs(tmp_path,
         assert b".pi" in made.initial.excluded and b".mcp.json" in made.initial.excluded
         assert "private-marker" in (root / ".mcp.json").read_text()
     finally:
-        shutil.rmtree(made.directory)
+        remove_workspace(made.directory)
 
 
 def test_whole_control_prefix_is_denied_in_actual_worker(workspace, binding):
