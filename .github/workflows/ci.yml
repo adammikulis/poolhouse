@@ -35,7 +35,7 @@ jobs:
   # so a break on the next Python shows early.
   shards:
     name: shard ${{ matrix.shard }} on Python ${{ matrix.python }}
-    # The full suite: a pull request into main, the nightly schedule, a dispatch and a push to main. A pull request into a
+    # The full suite: a pull request into main, a dispatch and a push to main, never a schedule. A pull request into a
     # development branch runs the quick checks and `affected` (docs/landing.md).
     if: github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     strategy:
@@ -162,8 +162,8 @@ jobs:
           echo "shards: ${{ needs.shards.result }}"
           [ "${{ needs.shards.result }}" = "success" ]
 
-  # Nightly and on demand. The whole suite is about 28,000 tests, more than one 3-core runner ends in any limit (one job of it reached
-  # 27 to 52 percent in 90 minutes, every night, and was cancelled), so it is shards of the test files, as for Linux
+  # For a release and on demand. The whole suite is about 28,000 tests, more than one 3-core runner ends in any limit (one job of it reached
+  # 27 to 52 percent in 90 minutes and was cancelled), so it is shards of the test files, as for Linux
   # (`scripts/ci_shards.py`): a shard is about 10 minutes of setup and a run of its test files that ends in 25. A shard that outlasts that
   # is ended with a message naming it; a test that outlasts 120 seconds fails alone.
   macos:
@@ -265,7 +265,7 @@ jobs:
           pids=$(pgrep -d, -if 'python|llama') && ps -o pid,ppid,rss,etime,command -p "$pids" || true
           vm_stat
 
-  # An agent can run every test it is assigned: the whole suite, nightly, as an agent's launcher runs it (a copy of the commit inside the
+  # An agent can run every test it is assigned: the whole suite, for a release, as an agent's launcher runs it (a copy of the commit inside the
   # fence, scripts/agent_job_suite.py), in the same shards as the `macos` job, since one runner ends the whole suite in no limit. The crates and the
   # node's build are made first, since a fenced run reaches no other computer. A run that outlasts its deadline is ended and the end of its output printed.
   agent-job-suite:

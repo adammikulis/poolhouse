@@ -666,3 +666,13 @@ def test_nothing_is_published_unless_the_whole_suite_passed_on_the_commit():
         assert "guard" in jobs[name]["needs"] and "needs.guard.result == 'success'" in jobs[name]["if"]
     for name in ("shards", "test", "macos", "agent-job-suite", "gates", "gate-node", "windows"):
         assert job_runs(name, "push", "refs/heads/main"), f"{name} does not run for the push the release waits for"
+
+
+def test_a_release_stays_a_draft_until_the_guard_let_it_be_published():
+    root = Path(__file__).resolve().parents[1]
+    config = json.loads((root / "release-please-config.json").read_text())
+    assert config["draft"] is True and config["force-tag-creation"] is True
+    publish = yaml.safe_load((root / ".github" / "workflows" / "release.yml").read_text())["jobs"]["publish"]
+    upload = next(step for step in publish["steps"] if "action-gh-release" in str(step.get("uses", "")))
+    assert upload["with"]["draft"] is False and "guard" in publish["needs"]
+

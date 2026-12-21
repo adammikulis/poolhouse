@@ -237,5 +237,8 @@ jobs:
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
+          # release-please leaves the release a draft, which installers and updaters do not see. It is shown here, after the
+          # tests passed and with its downloads.
+          draft: false
           files: artifacts/**/*
           body: ${{ steps.notes.outputs.body }}${{ steps.downloads.outputs.body }}
