@@ -22,8 +22,10 @@ COMPONENTS = ("fleet-model", "vocabulary-model", "fleet-nav", "sign-in", "launch
               "gym-drone-camera", "gym-scene", "gym-recordings",
               "gym-world-options", "gym-model-options", "gym-view", "close-sheet")
 MODULES = {"chat-preview": frozenset({"chat-view"}),
+           "qr-code": frozenset({"pool-actions"}),
            "chat-create": frozenset({"chat-view"}),
            "chat-discovery": frozenset({"chat-view"}),
+           "chat-turns": frozenset({"chat-view"}),
            "model-start-options": frozenset({"chat-view", "models-library"}),
            "studio-header": frozenset({"studio-view"}),
            "gym-controller": frozenset({"gym-view"}),

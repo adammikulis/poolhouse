@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The web UI's navy (src/poolhouse/fleet/web/foundation.css), behind the page while it loads. -->
+    <color name="poolhouse_navy">#FF1B1F3A</color>
+</resources>

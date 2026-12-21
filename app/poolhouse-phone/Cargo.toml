@@ -1,0 +1,17 @@
+[package]
+name = "tauri-plugin-poolhouse-phone"
+version = "0.3.0-dev.1"  # x-release-please-version
+description = "The phone's part of the Poolhouse app: the link to a computer, its pages, and the model on the phone."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+links = "tauri-plugin-poolhouse-phone"
+
+[dependencies]
+tauri = { version = "=2.11.6", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22.1"
+
+[build-dependencies]
+tauri-plugin = { version = "=2.6.3", features = ["build"] }
