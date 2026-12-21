@@ -201,6 +201,10 @@ token = "KeyPairGenerator"
 reason = "the Java platform's own class that makes a private and public key"
 
 [[token]]
+token = "KeyPairGeneratorSpi"
+reason = "the Java platform's own class a security provider extends to make a private and public key"
+
+[[token]]
 token = "generateKeyPair"
 reason = "the Java platform's own method that makes a private and public key"
 

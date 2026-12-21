@@ -48,10 +48,10 @@ class SoftwareKeyStore : Provider(NAME, 1.0, "keys in memory, for tests") {
     class Store : KeyStoreSpi() {
         override fun engineGetKey(alias: String, password: CharArray?): Key? = held[alias]?.private
 
-        override fun engineGetCertificate(alias: String): Certificate? = held[alias]?.let { pair ->
+        override fun engineGetCertificate(alias: String): Certificate? = held[alias]?.let { keys ->
             object : Certificate("X.509") {
-                override fun getEncoded(): ByteArray = pair.public.encoded
-                override fun getPublicKey(): PublicKey = pair.public
+                override fun getEncoded(): ByteArray = keys.public.encoded
+                override fun getPublicKey(): PublicKey = keys.public
                 override fun verify(key: PublicKey?) = Unit
                 override fun verify(key: PublicKey?, sigProvider: String?) = Unit
                 override fun toString(): String = "certificate of a test key"
