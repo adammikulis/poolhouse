@@ -12,6 +12,12 @@ use tauri_plugin_shell::ShellExt;
 
 const SIDECAR: &str = "poolhouse-headless";
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long a daemon that accepted the connection has to answer. On macOS the first `/health` after a start reads the
+/// device, and on a loaded Mac has taken 17 s; giving up sooner starts a second daemon on a port that is already taken.
+#[cfg(target_os = "macos")]
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
+#[cfg(not(target_os = "macos"))]
+const ANSWER_TIMEOUT: Duration = CONNECT_TIMEOUT;
 const HEALTH_SECONDS: u64 = 60;
 const HEALTH_BYTES: u64 = 1024 * 1024;
 const STOP_GRACE: Duration = Duration::from_secs(30);
@@ -31,7 +37,7 @@ pub fn healthy(port: u16, root: &Path) -> bool {
     let Ok(mut sock) = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) else {
         return false;
     };
-    let _ = sock.set_read_timeout(Some(CONNECT_TIMEOUT));
+    let _ = sock.set_read_timeout(Some(ANSWER_TIMEOUT));
     let request = format!(
         "GET /health HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n{}: {challenge}\r\n\r\n",
         identity::HEADER
