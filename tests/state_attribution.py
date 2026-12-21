@@ -83,9 +83,9 @@ class Watch:
     def verdict(self) -> tuple[list[str], list[str], dict[int, str]]:
         """``(failures, warnings, writers)`` for what changed since construction. ``attribute`` names the changes
         that are another writer's (left out) and the ones this run caused (failures even with other writers live)."""
-        writers = {**self.writers, **dict(self.processes())}
         written = [n for n in self.changes(self.before, self.mtimes(self.root))
                    if not _empty_lock(self.root, n)]
+        writers = {**self.writers, **dict(self.processes())} if written else dict(self.writers)   # listing every process costs seconds
         excused, self.refusals = self.attribute(written) if self.attribute and written else (set(), {})
         kept = [n for n in written if n not in excused]
         failed = [n for n in kept if n in self.refusals or not writers]
