@@ -69,7 +69,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from poolhouse import optional
+from poolhouse import http, optional
 from poolhouse.asking import ASKING
 from poolhouse.client.spent import Spent
 from poolhouse.graph.completions import CompletionRoutes
@@ -98,7 +98,7 @@ from poolhouse.graph.thread import (
     remember_turn,
     summarise,
 )
-from poolhouse.http import Malformed, Reply, Server, json_reply, read_body, write
+from poolhouse.http import Server
 from poolhouse.log import say, warn
 
 __all__ = ["EXPORT_TYPES", "LIVE", "PORT", "AskRoutes", "Handler", "bind", "exported",
@@ -481,20 +481,20 @@ class AskRoutes(MetricsRoutes):
     def read_body(self) -> dict[str, Any] | None:
         """The request's JSON object, or None when there was not one."""
         try:
-            body = json.loads(read_body(self, MAX_BODY) or b"{}")
-        except (Malformed, ValueError, TypeError):
+            body = json.loads(http.read_body(self, MAX_BODY) or b"{}")
+        except (http.Malformed, ValueError, TypeError):
             return None
         return body if isinstance(body, dict) else None
 
     def send_json(self, code: int, payload: Any) -> Any:
         """Write one JSON response with its length. Returns the payload, for the caller."""
-        write(self, json_reply(code, payload))
+        http.write(self, http.json_reply(code, payload))
         return payload
 
     def send_text(self, code: int, text: str, content_type: str = "text/plain; charset=utf-8",
                   ) -> str:
         """Write one text response with its length. Returns the text, for the caller."""
-        write(self, Reply(code, text.encode("utf-8"), content_type=content_type))
+        http.write(self, http.Reply(code, text.encode("utf-8"), content_type=content_type))
         return text
 
     def _opened(self, *, write: bool = False) -> AbstractContextManager[Any]:
@@ -657,7 +657,7 @@ class Handler(Guarded, RefreshRoutes, ReviewRoutes, RequestRoutes, DraftRoutes, 
         page = self.site.read_bytes()
         blob = (b"<!doctype html><html><head><meta charset='utf-8'>" + LIVE + page
                 + b"</html>")
-        write(self, Reply(200, blob, content_type="text/html; charset=utf-8"))
+        http.write(self, http.Reply(200, blob, content_type="text/html; charset=utf-8"))
 
     def handle_export(self, rest: str) -> None:
         """``GET /export/<path>``: one file under the export root, or a 404."""
@@ -666,7 +666,7 @@ class Handler(Guarded, RefreshRoutes, ReviewRoutes, RequestRoutes, DraftRoutes, 
             self.send_error(404)
             return
         blob = target.read_bytes()
-        write(self, Reply(200, blob, content_type=EXPORT_TYPES.get(target.suffix.lower(), "application/octet-stream")))
+        http.write(self, http.Reply(200, blob, content_type=EXPORT_TYPES.get(target.suffix.lower(), "application/octet-stream")))
 
 
 def exported(root: Path | None, rest: str) -> Path | None:
