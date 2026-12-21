@@ -248,7 +248,7 @@ def test_the_storage_check_asks_windows_for_the_owner_and_never_for_a_user_id(tm
     assert asked[0] == (project.resolve(), True) and all(not base for _path, base in asked[1:])
     assert tmp_path.resolve() in [path for path, _base in asked]
     monkeypatch.setattr(windows_private, "storage_problem", lambda path, base=False: "Windows permissions let another account change it")
-    with pytest.raises(RuntimeError, match="foreign, writable or protected"):
+    with pytest.raises(RuntimeError, match="is not private to this account \\(Windows permissions let another account change it\\)"):
         source_snapshot.validate_storage(project, ())
 
 

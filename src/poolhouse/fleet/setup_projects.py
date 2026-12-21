@@ -84,7 +84,7 @@ class Projects:
         with self.lock:
             self._check(current)
             stamp = directory(path)
-            source_snapshot.validate_storage(path, source_snapshot.protected_roots(dict(os.environ)))
+            source_snapshot.validate_project(path, source_snapshot.protected_roots(dict(os.environ)))
             try:
                 top = Path(git.run(['rev-parse', '--show-toplevel'], cwd=path).stdout.strip())
             except git.GitFailed:
@@ -110,7 +110,7 @@ class Projects:
             if row is None:
                 raise ValueError(ERROR)
             path = Path(row['path'])
-            source_snapshot.validate_storage(path, source_snapshot.protected_roots(dict(os.environ)))
+            source_snapshot.validate_project(path, source_snapshot.protected_roots(dict(os.environ)))
             if directory(path) != (row['device'], row['inode']):
                 raise ValueError(ERROR)
             if row['state'] == 'complete':
