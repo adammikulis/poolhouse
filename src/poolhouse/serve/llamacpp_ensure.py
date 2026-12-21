@@ -10,13 +10,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from poolhouse import net
+from poolhouse import net, procscan
 from poolhouse.home import state
 from poolhouse.serve import lease_cli, llamacpp_state, llamacpp_status, llamacpp_update
 from poolhouse.serve.broker import BrokerError
 from poolhouse.serve.llamacpp_upstream import Newest, Upstream, tag_number
 from poolhouse.serve.manager import measurement_said
-from poolhouse.serve.process import measuring, pid_exists
+from poolhouse.serve.process import measuring
 
 __all__ = ["Env", "Result", "Standing", "build_age_hours", "busy_reason", "default_env", "ensure",
            "running_queue", "standing"]
@@ -42,7 +42,7 @@ def running_queue() -> dict[str, Any] | None:
         held = json.loads((state("bench") / "queue.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if isinstance(held, dict) and not held.get("ended") and pid_exists(held.get("pid")):
+    if isinstance(held, dict) and not held.get("ended") and procscan.alive(held.get("pid")):
         return held
     return None
 

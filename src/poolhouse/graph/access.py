@@ -28,8 +28,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from poolhouse import procscan
 from poolhouse.files import promote
-from poolhouse.lock import pid_alive, release, take
+from poolhouse.lock import release, take
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ def holder(path: str | Path) -> Holder | None:
         return None
     host = str(record.get("host", ""))
     # a pid from another host says nothing about what is alive here
-    alive = pid_alive(pid) if host == socket.gethostname() else True
+    alive = procscan.alive(pid) if host == socket.gethostname() else True
     return Holder(pid=pid, host=host, since=float(record.get("since", 0.0)), alive=alive)
 
 

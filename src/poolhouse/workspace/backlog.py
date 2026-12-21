@@ -13,12 +13,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from poolhouse import worktreerules
+from poolhouse import procscan, worktreerules
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import held
-from poolhouse.serve.process import pid_exists
 from poolhouse.workspace import localagent as la
 from poolhouse.workspace.plain import line
 
@@ -210,7 +209,7 @@ def pick(base: Path, agent: la.Agent, *, fetcher: Callable[[str], list[dict[str,
             old = records.get(key, {})
             if old.get('state') in ('blocked', 'superseded'):
                 continue
-            if old.get("state") == "working" and pid_exists(old.get("pid", 0)):
+            if old.get("state") == "working" and procscan.alive(old.get("pid", 0)):
                 continue
             if old.get("revision") == issue.get("updatedAt") and (
                     old.get("state") == "proposed"

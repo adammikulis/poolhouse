@@ -25,6 +25,7 @@ from poolhouse import (
     node_app,
     node_binary,
     node_key,
+    procscan,
     runtime,
     runtime_git,
     runtime_source,
@@ -34,7 +35,7 @@ from poolhouse import (
 )
 from poolhouse.files import read_json, write_json
 from poolhouse.home import state as state_root
-from poolhouse.lock import Busy, only_one, pid_alive
+from poolhouse.lock import Busy, only_one
 from poolhouse.node_health import node_health, node_stop_event, state_key
 from poolhouse.platform import is_windows, start_process
 
@@ -270,7 +271,7 @@ PARENT_ENV = "POOLHOUSE_NODE_PARENT_PID"
 
 def _until_parent_gone(stopping: Callable[[], bool], parent: int) -> Callable[[], bool]:
     """``stopping``, or true once the process ``parent`` has exited; unchanged when there is no parent."""
-    return (lambda: stopping() or not pid_alive(parent)) if parent > 0 else stopping
+    return (lambda: stopping() or not procscan.alive(parent)) if parent > 0 else stopping
 
 
 def _until_state_gone(stopping: Callable[[], bool], state: Path) -> Callable[[], bool]:

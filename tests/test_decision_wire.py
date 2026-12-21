@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from poolhouse import procscan
 from poolhouse.serve import broker_wire as wire
-from poolhouse.serve.process import started_at
 
 RECORD = {"question": "Choose", "state": "record", "options": {"a": "first", "b": "second"}}
 RESULT = {"choice": "a", "scores": {"a": 0.75, "b": 0.25}, "confidence": 0.75}
@@ -36,7 +36,7 @@ def broker_socket(monkeypatch):
     server = wire._Server(broker, owned=SimpleNamespace(instance="a" * 64))
     running = threading.Thread(target=server.serve_forever)
     running.start()
-    expected = {"pid": os.getpid(), "started": started_at(os.getpid()), "instance": "a" * 64,
+    expected = {"pid": os.getpid(), "started": procscan.started_at(os.getpid()), "instance": "a" * 64,
                 "port": server.server_address[1]}
     monkeypatch.setattr(wire, "_record", lambda: {"pid": expected["pid"], "pid_started": expected["started"],
                                                 "port": expected["port"], "token": server.token})
@@ -52,7 +52,7 @@ def broker_socket(monkeypatch):
 def test_real_private_socket_binds_broker_instance_worker_and_typed_result(broker_socket):
     _server, expected, calls = broker_socket
     assert wire.decision(REQUEST, expected) == RESULT
-    assert calls[0] == (REQUEST, {"pid": os.getpid(), "started": started_at(os.getpid())})
+    assert calls[0] == (REQUEST, {"pid": os.getpid(), "started": procscan.started_at(os.getpid())})
     assert calls[-1].scope == "permit:permit" and calls[-1].pid == os.getpid()
 
 
@@ -94,12 +94,12 @@ def test_instance_substitution_never_resolves_model(broker_socket):
 
 def test_broker_generation_changed_after_compute_withholds_scores(broker_socket, monkeypatch):
     _server, expected, calls = broker_socket
-    actual_started = wire.started_at
+    actual_started = procscan.started_at
     def observed(pid):
         if calls and hasattr(calls[-1], "scope"):
             return expected["started"] + 1
         return actual_started(pid)
-    monkeypatch.setattr(wire, "started_at", observed)
+    monkeypatch.setattr(procscan, "started_at", observed)
     with pytest.raises(PermissionError, match="generation changed"):
         wire.decision(REQUEST, expected)
     assert calls and hasattr(calls[-1], "scope")  # A result existed but was withheld.

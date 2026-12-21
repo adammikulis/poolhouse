@@ -11,7 +11,6 @@ import psutil
 import pytest
 from state_attribution import Watch, _is_poolhouse, live_poolhouse_processes
 
-from poolhouse.serve import process
 from tests.kit.attribution import changed_files, file_mtimes
 
 OTHER = [(4242, "poolhouse-bench prepare")]
@@ -114,4 +113,21 @@ def test_a_process_that_exits_while_it_is_read_is_skipped_and_the_scan_goes_on(m
     monkeypatch.delenv("POOLHOUSE_TEST_OTHER_WRITERS", raising=False)
     monkeypatch.setattr(psutil, "process_iter", process_iter)
     assert (4343, "poolhouse-bench prepare") in live_poolhouse_processes()
-    assert [(pid, argv) for pid, _t, argv in process.command_lines()] == [(4343, ("poolhouse-bench", "prepare"))]
+
+
+def test_the_state_check_lists_live_processes_past_one_the_system_refuses(monkeypatch):
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    real = psutil.Process.cmdline
+
+    def cmdline(self):
+        if self.pid == sleeper.pid:
+            raise PermissionError(1, "force permission denied")
+        return real(self)
+
+    monkeypatch.delenv("POOLHOUSE_TEST_OTHER_WRITERS", raising=False)
+    monkeypatch.setattr(psutil.Process, "cmdline", cmdline)
+    try:
+        assert isinstance(live_poolhouse_processes(), list)
+    finally:
+        sleeper.kill()
+        sleeper.wait()

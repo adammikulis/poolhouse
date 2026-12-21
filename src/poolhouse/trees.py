@@ -307,7 +307,7 @@ def close(root: Path | str, path: Path | str, decision: tuple[str, str]) -> dict
 
 def occupied(path: Path, directories: list[str | None]) -> bool:
     """Whether any of the working ``directories`` is the tree or inside it; an unreadable one (``None``) may be."""
-    return any(d is None or d == str(path) or d.startswith(str(path) + "/") for d in directories)
+    return any(d is None or procscan.under(d, str(path)) for d in directories)
 
 
 def in_use(path: Path, directories: list[str | None]) -> bool:
@@ -316,7 +316,7 @@ def in_use(path: Path, directories: list[str | None]) -> bool:
     for process in left:
         with contextlib.suppress(*procscan.UNREADABLE, ValueError):
             rest.remove(process.cwd())
-    return occupied(path, rest) or bool(leftovers.running_from(path, apart={process.pid for process in left}))
+    return occupied(path, rest) or bool(procscan.inside(path, ("exe", "program"), apart=leftovers.own() | {process.pid for process in left}))
 
 
 def _rested(row: dict, now: float, minimum: float, held: bool, marked: float | None) -> bool:

@@ -14,7 +14,6 @@ import testslots_runner
 from machine_guard import MARK
 
 from poolhouse import owned_process, procscan, strays
-from poolhouse.lock import pid_alive
 
 TESTS = Path(__file__).resolve().parent
 SRC = TESTS.parent / "src"
@@ -68,9 +67,9 @@ def test_a_run_that_leaves_a_process_running_fails_and_the_process_is_stopped(tm
     assert "this test run left processes running" in run.stdout and str(leaked) in run.stdout
     assert "[started in test_inner.py::test_starts_a_process_and_forgets_it (call)]" in run.stdout   # it says which test to fix
     deadline = time.monotonic() + 15
-    while pid_alive(leaked) and time.monotonic() < deadline:
+    while procscan.alive(leaked) and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not pid_alive(leaked)
+    assert not procscan.alive(leaked)
 
 
 def test_a_run_whose_tests_end_what_they_start_passes(tmp_path):
@@ -102,7 +101,7 @@ def test_code_that_stops_strays_signals_no_process_this_one_did_not_start(tmp_pa
         listed = [row for row in strays.rows() if row[0] == outside]
         [stray] = strays.scan(procs=listed)
         assert stray.safe, stray.why   # a leftover that `runtime ensure` ends on the owner's computer
-        assert strays.stop([stray], grace_s=5) == [] and pid_alive(outside)
+        assert strays.stop([stray], grace_s=5) == [] and procscan.alive(outside)
     finally:
         for row in strays.rows():
             if row[0] == outside and row[3][-len(words):] == tuple(words):

@@ -10,7 +10,6 @@ import time
 import psutil
 
 from poolhouse import loopback_window, procscan
-from poolhouse.serve.process import kill_pid, pid_exists
 
 logger = logging.getLogger(__name__)
 
@@ -81,9 +80,9 @@ def reclaim_port(port: int, *, recorded_pids: list[int] | None = None) -> bool:
     """
     reclaimed = False
     for pid in recorded_pids or []:
-        if pid_exists(pid):
+        if procscan.alive(pid):
             logger.info("reclaiming port %s from our own stale server (pid %s)", port, pid)
-            kill_pid(pid)
+            procscan.end([pid], grace_s=1.0)
             reclaimed = True
     if not reclaimed and server_pids_on_port(port):
         logger.info("port %s is held by a model server this manager did not start; "

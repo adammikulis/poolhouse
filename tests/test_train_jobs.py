@@ -11,7 +11,7 @@ import sys
 import threading
 from pathlib import Path
 
-from poolhouse import jobs
+from poolhouse import jobs, procscan
 from poolhouse.train import run as train_run
 
 
@@ -102,5 +102,5 @@ def test_stop_ends_the_run_and_its_group(tmp_path, monkeypatch, capsys):
     job, run = _sleeping()
     assert train_run.main(["stop"]) == 0
     assert f"stopped the train job (pid {run.pid})" in capsys.readouterr().out
-    assert jobs.standing(job) == "stopped" and jobs.ended(run.pid)
+    assert jobs.standing(job) == "stopped" and not procscan.alive(run.pid, reap=True)
     assert train_run.running() == 0

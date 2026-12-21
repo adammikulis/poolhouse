@@ -18,8 +18,9 @@ from typing import Any
 
 import psutil
 
+from poolhouse import procscan
 from poolhouse.platform import end_child, exit_said
-from poolhouse.serve.process import kill_process_tree, started_at
+from poolhouse.serve.process import kill_process_tree
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +145,7 @@ def _end_tree(proc: Any, grace_s: float) -> None:
     """Terminate everything under ``proc`` and ``proc`` itself, kill what outlasts the grace,
     and wait on ``proc``. The waiting is the ``Popen``'s, so its exit status is the real one."""
     if proc.poll() is None:
-        birth = started_at(proc.pid)
+        birth = procscan.started_at(proc.pid)
         if birth is not None:
             with contextlib.suppress(ProcessLookupError, psutil.Error):
                 kill_process_tree(proc.pid, grace_s=grace_s, reap_parent=False, expect_start=birth)
