@@ -407,6 +407,13 @@ class Api:
         questions = [{k: q.get(k) for k in ("session", "question", "questions", "asked_at", "expires_at")} for q in store.open_questions()]
         return {"questions": questions, "notices": sorted(notices, key=lambda n: -n.get("at", 0))[:50]}
 
+    # -- the whole app -------------------------------------------------------------
+    @_route("POST", "/ui-session")
+    def ui_session(self, asked: Asked) -> dict[str, Any]:
+        """A one-use path that opens the computer's whole app as this phone's page session (`fleet.phone.page`)."""
+        self._audit(asked, "ui-session")
+        return {"path": self.computer.door.ticket(asked.phone.id), "expires_in": 60}
+
     # -- the phone in the pool -----------------------------------------------------
     @_route("GET", "/pool-use")
     def pool_use(self, asked: Asked) -> dict[str, Any]:

@@ -26,6 +26,7 @@ from ..framing import HANDSHAKE_S, Limited, LimitedServer, Malformed, read_body
 from ..onboard.lan import in_tailnet
 from .errors import ApiError
 from .link import Linking, TooMany
+from .page import ENTER, Door
 
 __all__ = ["PORT", "Gatekeeper", "Listener", "Window", "local_addresses", "ordered", "reachable"]
 
@@ -134,7 +135,8 @@ class Reply:
     status: int
     body: bytes
     content_type: str = "application/json"
-    headers: dict[str, str] = field(default_factory=dict)
+    headers: dict[str, str] | list[tuple[str, str]] = field(default_factory=dict)
+    """Sent as given; a list keeps a header that comes more than once (``Set-Cookie``)."""
     stream: Iterator[bytes] | None = None
     length: int = 0
 
@@ -168,8 +170,12 @@ class _Handler(Limited, ReplyHandler):
             self._write(reply)
             return
         self.send_response(reply.status)
-        self.send_header("Content-Type", reply.content_type)
-        self.send_header("Cache-Control", "no-store")
+        if reply.content_type:
+            self.send_header("Content-Type", reply.content_type)
+        for name, value in reply.headers.items() if isinstance(reply.headers, dict) else reply.headers:
+            self.send_header(name, value)
+        if "cache-control" not in {name.lower() for name, _value in self._pairs(reply)}:
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Connection", "close")
         self.end_headers()
         with contextlib.suppress(OSError, ssl.SSLError):
@@ -177,17 +183,23 @@ class _Handler(Limited, ReplyHandler):
                 self.wfile.write(piece)
                 self.wfile.flush()
 
+    @staticmethod
+    def _pairs(reply: Reply) -> list[tuple[str, str]]:
+        return list(reply.headers.items()) if isinstance(reply.headers, dict) else list(reply.headers)
+
     def _write(self, reply: Reply) -> None:
         self.send_response(reply.status)
         self.send_header("Content-Type", reply.content_type)
         self.send_header("Content-Length", str(len(reply.body)))
+        for name, value in self._pairs(reply):
+            self.send_header(name, value)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(reply.body)
 
-    do_GET = do_POST = do_DELETE = _serve
+    do_GET = do_POST = do_DELETE = do_PUT = do_PATCH = do_HEAD = _serve
 
     def answer(self) -> Reply:
         listener: Listener = self.server.listener
@@ -229,8 +241,10 @@ class Listener:
     ``hello`` says who this computer is."""
 
     def __init__(self, gate: Gatekeeper, linking: Linking, signed: Callable[[Phone, Signed], tuple[int, Any]],
-                 streamed: Callable[[Phone], Iterator[bytes]], hello: Callable[[], dict[str, Any]]) -> None:
+                 streamed: Callable[[Phone], Iterator[bytes]], hello: Callable[[], dict[str, Any]], door: Door | None = None) -> None:
         self.gate, self.linking, self.signed, self.streamed, self.hello = gate, linking, signed, streamed, hello
+        self.door = door
+        """The computer's whole app for a linked phone's page session (`fleet.phone.page`); None answers the phone API alone."""
         self.context: Callable[[], ssl.SSLContext] | None = None
         self.port = 0
         self._servers: dict[str, _Server] = {}
@@ -290,6 +304,14 @@ class Listener:
         if handler.headers.get("Transfer-Encoding"):
             raise ApiError(400, "invalid", "Send the body with its length.")
         route = path.split("?")[0]
+        if self.door is not None and route == ENTER and method == "GET":
+            if not self.unsigned.admit(handler.client_address[0]):
+                raise ApiError(429, "slow_down", "Too many requests from this address; wait a minute.")
+            _phone, cookie = self.door.enter(path.partition("?")[2])
+            return Reply(303, b"", headers=[("Location", "/ui/"), ("Set-Cookie", cookie)])
+        if self.door is not None and not route.startswith("/phone/"):
+            status, headers, pieces = self.door.forward(handler)
+            return Reply(status, b"", "", headers=headers, stream=pieces)
         most = MOST_CHUNK_BODY if route.startswith("/phone/v1/model/requests/") else MOST_BODY
         if route in ("/phone/v1/hello", "/phone/v1/link"):
             source = handler.client_address[0]

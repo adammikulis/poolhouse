@@ -16,8 +16,9 @@ COOKIE = "poolhouse_ui"
 TTL_S = 12 * 3600
 TICKET_TTL_S = 60.0
 MAX_TICKETS = 8
-CREDENTIALED = frozenset({"launch-ticket"})
-"""Session origins that rest on a credential the server checked: a spent launch ticket."""
+CREDENTIALED = frozenset({"launch-ticket", "linked-phone"})
+"""Session origins that rest on a credential the server checked: a spent launch ticket, or a ticket a linked phone's signed request was
+given (`fleet.phone.page`)."""
 
 
 class SignInHeld(Exception):
@@ -43,9 +44,9 @@ def local(address: str) -> bool:
 
 
 def person_session(route: Any) -> bool:
-    """Whether the request carries a browser session a person opened (a spent launch ticket or the setup page)."""
+    """Whether the request carries a browser session a person opened (a spent launch ticket, the setup page, or the owner's linked phone)."""
     session = route.ui.sessions.get(parse_cookie(route.cookie))
-    return session is not None and session.who in {"ticket", "setup"}
+    return session is not None and session.who in {"ticket", "setup", "phone"}
 
 
 def same(a: str, b: str) -> bool:

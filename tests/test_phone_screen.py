@@ -16,7 +16,9 @@ from phone_kit import Key, linked
 from poolhouse.caller import AGENT_MARKERS
 from poolhouse.cli import phone as command
 from poolhouse.fleet.launch_secret import LaunchSecret
+from poolhouse.fleet import tls
 from poolhouse.fleet.phone import PhoneService, qr
+from poolhouse.fleet.phone.page import Page
 from poolhouse.fleet.phone.link import code_key, message
 from poolhouse.fleet.ui import serve_page
 from poolhouse.http import Options, ServerError, request_json
@@ -54,7 +56,8 @@ def page(tmp_path, monkeypatch):
     handler = server.RequestHandlerClass
     handler.do_DELETE = handler.do_GET   # the daemon's handler routes DELETE; this page-only server names two methods
     ui = handler.ui
-    ui.phones = PhoneService(ui, None, store=Store(tmp_path / "phones"), port=0, addresses=lambda: ["127.0.0.1"])
+    ui.phones = PhoneService(ui, None, store=Store(tmp_path / "phones"), port=0, addresses=lambda: ["127.0.0.1"],
+                             page=lambda: Page(server.server_port))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield ui, f"http://127.0.0.1:{server.server_port}"
@@ -178,6 +181,42 @@ def test_a_command_an_agent_runs_cannot_link_remove_or_switch(monkeypatch, capsy
     for args in (["link"], ["remove", "ph-000000000000"], ["pool-use", "ph-000000000000", "on"]):
         assert command.main(args) == 2, args
     assert "refused to an agent" in capsys.readouterr().err
+
+
+def _over_the_link(ui, method, path, headers=None, body=None):
+    """A request to the phone listener as a webview with the pinned certificate makes it: the status, the headers and the body."""
+    context = tls.certificate_context(ui.phones.identity().beacon)
+    link = http.client.HTTPSConnection("127.0.0.1", ui.phones.listening["port"], context=context, timeout=20)
+    try:
+        link.request(method, path, body=body, headers=headers or {})
+        answer = link.getresponse()
+        return answer.status, answer.headers, answer.read()
+    finally:
+        link.close()
+
+
+def test_a_linked_phone_opens_the_whole_app_over_the_pinned_link_and_loses_it_when_removed(page):
+    ui, _base = page
+    key = linked(ui.phones.store)
+    linked(ui.phones.store, "Tablet")   # still linked once the first is removed, so the listener stays up
+    ui.phones.sync()
+    assert _over_the_link(ui, "GET", "/ui/")[0] == 401   # nobody's session: the listener lends its loopback to no one
+    status, result = ui.phones.api.answer(ui.phones.store.phones()[key.phone], key.signed("POST", "/phone/v1/ui-session", {}))
+    opening = result["path"]
+    assert status == 200 and opening.startswith("/phone/v1/ui/enter?ticket=")
+    status, headers, _body = _over_the_link(ui, "GET", opening)
+    assert (status, headers["Location"]) == (303, "/ui/")
+    cookie = headers["Set-Cookie"]
+    assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    assert _over_the_link(ui, "GET", opening)[0] == 403   # a ticket opens one session
+    session = {"Cookie": cookie.split(";")[0], "X-Poolhouse-UI": "1"}
+    status, headers, body = _over_the_link(ui, "GET", "/ui/fit", session)
+    assert status == 200 and headers["Content-Type"].startswith("text/html") and b"<html" in body.lower()
+    status, _headers, body = _over_the_link(ui, "GET", "/ui/phones", session)   # a route only the owner's own session may use
+    assert status == 200 and json.loads(body)["phones"][0]["id"] == key.phone
+    assert _over_the_link(ui, "GET", "/infer/v1/models", session)[0] == 404   # the app's routes and nothing else
+    ui.phones.remove(key.phone)
+    assert _over_the_link(ui, "GET", "/ui/phones", session)[0] == 401
 
 
 def test_the_terminal_code_draws_the_same_symbol():

@@ -27,6 +27,7 @@ from . import qr
 from .api import Api, project_id
 from .link import Linking, link_uri
 from .model import PREFIX, PhoneModels
+from .page import Door, Page
 from .server import PORT, Gatekeeper, Listener, local_addresses, ordered
 from .sessions import Sessions
 from .stream import Streams
@@ -53,7 +54,8 @@ class PhoneService:
     handed in (`poolhouse.cli.phone_actions`), None without them."""
 
     def __init__(self, ui: Any, actions: Any = None, *, store: Store | None = None, port: int = PORT,
-                 addresses: Callable[[], list[str]] = local_addresses) -> None:
+                 addresses: Callable[[], list[str]] = local_addresses, page: Callable[[], Page | None] = lambda: None) -> None:
+        """``page`` says where the daemon's own page answers on loopback, for the whole app on a linked phone."""
         self.ui, self.actions, self.port, self.addresses = ui, actions, port, addresses
         self.store = store or Store(record=ui.record)
         self.schedule: Any = schedule_record
@@ -61,6 +63,7 @@ class PhoneService:
         self.models = PhoneModels(self.store)
         self.sessions = Sessions(self.store, lambda: self.ui.name, self._board_agents, steer=actions.steer if actions is not None else None)
         self.streams = Streams(self)
+        self.door = Door(ui, page, lambda phone: phone in self.store.phones())
         self.api = Api(self)
         self._seen: dict[str, float] = {}
         self._lock = threading.RLock()
@@ -113,7 +116,7 @@ class PhoneService:
             if self._listener is None:
                 identity = self.identity()
                 gate = Gatekeeper(self.store, identity.fingerprint)
-                self._listener = Listener(gate, self.linking(), self._signed, self._streamed, self._hello)
+                self._listener = Listener(gate, self.linking(), self._signed, self._streamed, self._hello, self.door)
             context = tls.server_context(self.identity())
             self._listener.listen(self.addresses(), self.port, lambda: context)
             if self._watching is None:
@@ -187,6 +190,7 @@ class PhoneService:
         """Unlink ``phone``: its next request is refused, its streams end and nothing more is asked of it."""
         removed = self.store.unlink(phone, by)
         if removed:
+            self.door.close(phone)
             self.models.drop(phone, "The phone was removed.")
             self._seen.pop(phone, None)
         return removed
