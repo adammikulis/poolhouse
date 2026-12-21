@@ -15,7 +15,7 @@ from typing import Any
 
 from poolhouse import agent_job_record, home
 
-__all__ = ["TEXT", "Found", "claude_events", "claude_root", "agent_job_events", "described", "found"]
+__all__ = ["TEXT", "Found", "agent_job_events", "claude_events", "claude_root", "described", "found"]
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 AGENT_FILE = re.compile(r"agent-([A-Za-z0-9]{4,40})\.jsonl\Z")

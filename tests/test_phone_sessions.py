@@ -148,7 +148,7 @@ def _agent_job(name, state):
 
 
 def test_agent_jobs_are_sessions_that_take_a_message_while_they_run(world, monkeypatch):
-    store, sessions, _project, _lead = world
+    _store, sessions, _project, _lead = world
     monkeypatch.setattr(agent_job_record, "alive", lambda *a, **k: True)
     _agent_job("one", "working")
     _agent_job("three", "done")

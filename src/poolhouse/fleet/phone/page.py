@@ -8,10 +8,9 @@ A request reaches the page in one of two ways, both over the listener's pinned T
 - a cookie: a signed request (`Api.ui_session`) is answered with a one-use path, whose first visit trades the ticket for the page's own
   session cookie and redirects to ``/ui/``; a plain webview then carries the cookie.
 
-Either way the session is the page's own (`fleet.session.Sessions`, origin ``linked-phone``, a credential the server checked), and the
-request goes to the daemon's own page on this computer's loopback as the app's window reaches it. Nothing else is passed: a request with
-neither, or for any path outside ``/ui``, is refused here, so the listener never lends its loopback address to anyone who is not a linked
-phone. Removing the phone closes its sessions."""
+Either way the request goes to the daemon's page on loopback in the page's own session (origin ``linked-phone``). A request with
+neither, or for a path outside ``/ui``, is refused here: the listener lends its loopback address to no one but a linked phone. Removing
+the phone closes its sessions."""
 
 from __future__ import annotations
 

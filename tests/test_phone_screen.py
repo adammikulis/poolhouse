@@ -15,11 +15,11 @@ from phone_kit import Key, linked
 
 from poolhouse.caller import AGENT_MARKERS
 from poolhouse.cli import phone as command
-from poolhouse.fleet.launch_secret import LaunchSecret
 from poolhouse.fleet import tls
+from poolhouse.fleet.launch_secret import LaunchSecret
 from poolhouse.fleet.phone import PhoneService, qr
-from poolhouse.fleet.phone.page import Page
 from poolhouse.fleet.phone.link import code_key, message
+from poolhouse.fleet.phone.page import Page
 from poolhouse.fleet.ui import serve_page
 from poolhouse.http import Options, ServerError, request_json
 from poolhouse.phone_mailbox import Store
@@ -56,8 +56,8 @@ def page(tmp_path, monkeypatch):
     handler = server.RequestHandlerClass
     handler.do_DELETE = handler.do_GET   # the daemon's handler routes DELETE; this page-only server names two methods
     ui = handler.ui
-    ui.phones = PhoneService(ui, None, store=Store(tmp_path / "phones"), port=0, addresses=lambda: ["127.0.0.1"],
-                             page=lambda: Page(server.server_port))
+    ui.phones = PhoneService(ui, None, store=Store(tmp_path / "phones"), port=0, addresses=lambda: ["127.0.0.1"])
+    ui.phones.door.page = lambda: Page(server.server_port)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield ui, f"http://127.0.0.1:{server.server_port}"
@@ -252,3 +252,20 @@ def test_a_phone_using_the_whole_app_shows_online(page):
     assert _over_the_link(ui, "GET", "/ui/phones", _signed_headers(key, "GET", "/ui/phones"))[0] == 200
     [row] = ui.phones.status()["phones"]
     assert row["online"] is True and row["seen_at"] > 0
+
+
+def test_hostile_input_to_the_phones_screen_changes_nothing(page):
+    ui, base = page
+    cookie = _person(ui)
+    hostile = [("POST", "/ui/phones/projects", {"path": 7}), ("POST", "/ui/phones/projects", {"path": "x" * 3000}),
+               ("POST", "/ui/phones/projects", {"path": ".", "connected": "yes"}), ("DELETE", "/ui/phones/ph-zzz", None),
+               ("DELETE", "/ui/phones/../phones", None), ("POST", "/ui/phones/ph-000000000000/pool-use", {"enabled": "on"}),
+               ("DELETE", "/ui/phones/ph-000000000000", None)]
+    for method, path, payload in hostile:
+        with pytest.raises(ServerError, match=r"40[034]"):
+            _call(base, method, path, payload, cookie)
+    for path, payload in (("/ui/phones/projects", {"path": "."}), ("/ui/phones/offer", {})):
+        with pytest.raises(ServerError, match="403"):
+            _call(base, "POST", path, payload, "poolhouse_ui=forged")
+    held = _call(base, "GET", "/ui/phones", session=cookie)
+    assert held["projects"] == [] and held["phones"] == [] and held["offer"] is None

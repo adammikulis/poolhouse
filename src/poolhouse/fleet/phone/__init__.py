@@ -27,7 +27,7 @@ from . import qr
 from .api import Api, project_id
 from .link import Linking, link_uri
 from .model import PREFIX, PhoneModels
-from .page import Door, Page
+from .page import Door
 from .server import PORT, Gatekeeper, Listener, local_addresses, ordered
 from .sessions import Sessions
 from .stream import Streams
@@ -56,8 +56,7 @@ class PhoneService:
     handed in (`poolhouse.cli.phone_actions`), None without them."""
 
     def __init__(self, ui: Any, actions: Any = None, *, store: Store | None = None, port: int = PORT,
-                 addresses: Callable[[], list[str]] = local_addresses, page: Callable[[], Page | None] = lambda: None) -> None:
-        """``page`` says where the daemon's own page answers on loopback, for the whole app on a linked phone."""
+                 addresses: Callable[[], list[str]] = local_addresses) -> None:
         self.ui, self.actions, self.port, self.addresses = ui, actions, port, addresses
         self.store = store or Store(record=ui.record)
         self.schedule: Any = schedule_record
@@ -65,7 +64,8 @@ class PhoneService:
         self.models = PhoneModels(self.store)
         self.sessions = Sessions(self.store, lambda: self.ui.name, self._board_agents, steer=actions.steer if actions is not None else None)
         self.streams = Streams(self)
-        self.door = Door(ui, page, lambda phone: phone in self.store.phones())
+        self.door = Door(ui, lambda: None, lambda phone: phone in self.store.phones())
+        """The whole app on a linked phone; the daemon says where its page answers (`door.page`)."""
         self.door.saw = self._saw_on_page
         self.api = Api(self)
         self._seen: dict[str, float] = {}
@@ -129,7 +129,8 @@ class PhoneService:
             if self._listener is None:
                 identity = self.identity()
                 gate = Gatekeeper(self.store, identity.fingerprint)
-                self._listener = Listener(gate, self.linking(), self._signed, self._streamed, self._hello, self.door)
+                self._listener = Listener(gate, self.linking(), self._signed, self._streamed, self._hello)
+                self._listener.door = self.door
             context = tls.server_context(self.identity())
             self._listener.listen(self.addresses(), self.port, lambda: context)
             if self._watching is None:

@@ -337,7 +337,8 @@ class DaemonRuntime:
             self.interface.studio_identity = lambda: self.cert
             self.interface.studio_endpoint = lambda: (f"https://127.0.0.1:{self.httpd.server_address[1]}"
                                                        if self.listening != LOOPBACK else None)
-            self.interface.phones = PhoneService(self.interface, self.phone_actions, page=self._page)
+            self.interface.phones = PhoneService(self.interface, self.phone_actions)
+            self.interface.phones.door.page = self._page
             self.interface.phones.sync()   # listens only when a phone is linked
             if (self.root / "studio.ladybug").exists():
                 initialize_studio(self.interface)

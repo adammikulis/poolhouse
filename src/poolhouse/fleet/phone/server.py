@@ -241,9 +241,9 @@ class Listener:
     ``hello`` says who this computer is."""
 
     def __init__(self, gate: Gatekeeper, linking: Linking, signed: Callable[[Phone, Signed], tuple[int, Any]],
-                 streamed: Callable[[Phone], Iterator[bytes]], hello: Callable[[], dict[str, Any]], door: Door | None = None) -> None:
+                 streamed: Callable[[Phone], Iterator[bytes]], hello: Callable[[], dict[str, Any]]) -> None:
         self.gate, self.linking, self.signed, self.streamed, self.hello = gate, linking, signed, streamed, hello
-        self.door = door
+        self.door: Door | None = None
         """The computer's whole app for a linked phone's page session (`fleet.phone.page`); None answers the phone API alone."""
         self.context: Callable[[], ssl.SSLContext] | None = None
         self.port = 0

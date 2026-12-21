@@ -15,6 +15,34 @@ uncovered = 51
 partial = 177
 
 [[group]]
+match = ["route:fleet/phone/page.py:/ui", "route:fleet/phone/page.py:/ui/*", "egress:fleet/phone/page.py:Door.forward"]
+status = "covered"
+count = 3
+tests = ["tests/test_phone_service.py::test_the_listener_passes_nothing_but_the_apps_own_paths", "tests/test_phone_service.py::test_the_phone_cannot_choose_the_host_or_session_the_page_sees", "tests/test_phone_screen.py::test_a_linked_phone_opens_the_whole_app_over_the_pinned_link_and_loses_it_when_removed"]
+note = "Only a linked phone's signed request or its own page session passes, only /ui paths, to loopback; the phone chooses neither Host nor session."
+
+[[group]]
+match = ["route:fleet/phone/server.py:/phone/*", "route:fleet/phone/server.py:/phone/v1/hello", "route:fleet/phone/server.py:/phone/v1/link", "route:fleet/phone/server.py:/phone/v1/model/requests/*"]
+status = "covered"
+count = 4
+tests = ["tests/test_phone_service.py::test_an_unsigned_request_reads_nothing", "tests/test_phone_service.py::test_only_the_phones_key_over_this_very_request_is_admitted_once", "tests/test_phone_service.py::test_a_wrong_code_or_another_certificate_links_nothing_and_guessing_is_held", "tests/test_phone_service.py::test_a_link_body_that_is_not_a_link_adds_no_phone", "tests/test_phone_service.py::test_plain_text_and_large_bodies_are_refused", "tests/test_phone_service.py::test_a_model_chunk_nothing_asked_for_is_refused", "tests/test_phone_service.py::test_a_removed_phone_is_refused_at_once"]
+note = "Real TLS listener on loopback: unsigned, forged, replayed, stale, oversized and malformed requests are refused and add no phone."
+
+[[group]]
+match = ["route:fleet/phone_routes.py:/ui/phones", "route:fleet/phone_routes.py:/ui/phones/*", "route:fleet/phone_routes.py:/ui/phones/offer", "route:fleet/phone_routes.py:/ui/phones/projects"]
+status = "covered"
+count = 4
+tests = ["tests/test_phone_screen.py::test_phones_are_managed_only_with_the_persons_own_session", "tests/test_phone_screen.py::test_hostile_input_to_the_phones_screen_changes_nothing"]
+note = "No session or a forged one is refused; malformed folders, ids and switches change nothing."
+
+[[group]]
+match = ["spawn:cli/phone_actions.py:_job"]
+status = "covered"
+count = 1
+tests = ["tests/test_phone_service.py::test_a_hostile_task_or_name_stays_one_argument_of_the_job_command"]
+note = "No shell; a task, model or name from the phone stays one argument, and the agent identity variables are removed."
+
+[[group]]
 match = ["egress:guest/gateway.py:Gateway._ask"]
 status = "covered"
 count = 1

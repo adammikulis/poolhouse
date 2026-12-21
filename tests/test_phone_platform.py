@@ -87,9 +87,12 @@ def test_hooks_speak_utf8_whatever_the_console_uses(tmp_path, state):
 def test_a_listener_ends_with_its_harness_though_a_launcher_between_them_lives(tmp_path, state):
     """A Windows virtual environment's python.exe is a launcher that runs the real interpreter as its child and outlives the harness."""
     listener = [sys.executable, "-P", "-m", "poolhouse.cli.phone", "hook", "listen"]
-    launcher = f"import subprocess, sys; sys.exit(subprocess.run({listener!r}).returncode)"
+    if sys.platform == "win32" and sys.prefix != sys.base_prefix:
+        between = listener   # this interpreter is that launcher: a second one would be a chain no harness makes
+    else:
+        between = [sys.executable, "-c", f"import subprocess, sys; sys.exit(subprocess.run({listener!r}).returncode)"]
     harness = ("import subprocess, sys, time\n"
-               f"started = subprocess.Popen([sys.executable, '-c', {launcher!r}], stdin=subprocess.PIPE)\n"
+               f"started = subprocess.Popen({between!r}, stdin=subprocess.PIPE)\n"
                f"started.stdin.write({json.dumps(_event(tmp_path)).encode()!r})\n"
                "started.stdin.close()\n"
                "time.sleep(300)\n")

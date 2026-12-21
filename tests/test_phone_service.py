@@ -9,15 +9,19 @@ import hmac
 import http.client
 import ipaddress
 import json
+import subprocess
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from phone_kit import Key
 
+from poolhouse.cli import phone_actions
 from poolhouse.fleet import tls
 from poolhouse.fleet.phone import PhoneService
 from poolhouse.fleet.phone.link import ALPHABET, MOST_FAILURES, code_key, message, normalised
+from poolhouse.fleet.phone.page import Page
 from poolhouse.fleet.phone.server import Window, reachable
 from poolhouse.fleet.ui import UI
 from poolhouse.phone_mailbox import Store
@@ -314,3 +318,76 @@ def test_sessions_are_answered_while_the_board_is_slow_to_answer(service, phone,
     while not any(row["id"] == "agent-codex-1" for row in phone.call("GET", "/phone/v1/sessions")[1]["result"]["sessions"]):
         assert time.monotonic() < deadline, "the board's agents never arrived"
         time.sleep(0.2)
+
+
+def test_the_listener_passes_nothing_but_the_apps_own_paths(service, phone):
+    for path in ("/infer/v1/models", "/ui/../infer/v1/models", "/uix", "/health", "/"):
+        status, got = phone.call("GET", path)
+        assert (status, got["error"]["code"]) == (404, "missing"), path
+    status, got = phone.raw("GET", "/ui/state", headers={"Cookie": "poolhouse_ui=forged", "X-Poolhouse-UI": "1"})
+    assert (status, got["error"]["code"]) == (401, "unlinked")
+
+
+def test_the_phone_cannot_choose_the_host_or_session_the_page_sees(service, phone):
+    seen = []
+
+    class Upstream(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        service.door.page = lambda: Page(server.server_port)
+        signed = phone.key.signed("GET", "/ui/state", pin=phone.pin)
+        hostile = {**phone.headers(signed), "Host": "evil.example", "Cookie": "poolhouse_ui=forged; kept=1"}
+        assert phone.raw("GET", "/ui/state", headers=hostile)[0] == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+    [headers] = seen
+    assert headers.get_all("Host") == [f"127.0.0.1:{server.server_port}"]
+    assert "forged" not in headers["Cookie"] and "kept=1" in headers["Cookie"]
+    assert not [name for name in headers if name.lower().startswith("poolhouse-")]
+
+
+@pytest.mark.parametrize("body", [b"{", b"[1]", b'{"name": 1}', b'{"name":"a\\nb","key":"x","proof":"x","signature":"x"}',
+                                  b'{"name":"a","key":"not a key","proof":"x","signature":"x"}'])
+def test_a_link_body_that_is_not_a_link_adds_no_phone(service, body):
+    service.offer()
+    status, got = Client(service).raw("POST", "/phone/v1/link", body)
+    assert status in (400, 403) and got["ok"] is False
+    assert service.store.phones() == {} and service.linking().open() is not None
+
+
+def test_a_model_chunk_nothing_asked_for_is_refused(service, phone):
+    status, got = phone.call("POST", "/phone/v1/model/requests/r-0123456789abcdef", {"seq": 0, "delta": "x"})
+    assert status >= 400 and got["ok"] is False
+    status, got = phone.call("POST", "/phone/v1/model/requests/r-0123456789abcdef", {"pad": "x" * 200_000})
+    assert (status, got["error"]["code"]) == (413, "too_large")
+
+
+def test_a_hostile_task_or_name_stays_one_argument_of_the_job_command(tmp_path, monkeypatch):
+    ran = []
+
+    def run(argv, **how):
+        ran.append((argv, how))
+        return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+    monkeypatch.setattr(phone_actions.subprocess, "run", run)
+    for name in phone_actions.IDENTITY:
+        monkeypatch.setenv(name, "an-agent")
+    task = '--edit; rm -rf / "$(whoami)"'
+    phone_actions.start_agent_job(str(tmp_path), task, model="--trust-everything")
+    phone_actions.stop_agent_job("--why=other")
+    start, stop = ran
+    assert start[0][3:] == ["start", f"--task={task}", f"--project={tmp_path}", "--model=--trust-everything"]
+    assert stop[0][-2:] == ["--", "--why=other"]
+    assert all("shell" not in how and not set(phone_actions.IDENTITY) & set(how["env"]) for _argv, how in ran)
