@@ -85,7 +85,7 @@ def deliver(destination: dict, envelope: dict, *, authorize) -> dict:
     except PermissionError:
         return {'state': 'blocked', 'reason': 'authorization_revoked'}
     try:
-        response = net.library().get(url, ask)
+        response = net.default().get(url, ask)
         _current(authorize)
         if not 200 <= response.status < 300:
             return {'state': 'interrupted', 'status': response.status, 'reason': 'receipt_unconfirmed'}

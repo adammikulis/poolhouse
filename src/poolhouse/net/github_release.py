@@ -42,7 +42,7 @@ def _fetch(url: str, method: str, body: bytes | None, headers: dict[str, str]) -
     ask = net.Ask(purpose="publication", admit=False, method=method, data=body, headers=headers, max_bytes=8 << 20,
                   timeout=30, deadline_s=120, follow_redirects=False, vet=exact)
     try:
-        reply = net.library().get(url, ask)
+        reply = net.default().get(url, ask)
     except (OSError, ValueError, http.client.HTTPException):
         raise Failed("GitHub transport failed") from None
     if reply.status == 404:
