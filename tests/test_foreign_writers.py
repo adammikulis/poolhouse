@@ -4,8 +4,8 @@ import subprocess
 import sys
 import time
 
-from tests import conftest
 from tests.foreign_writers import held_by_foreign
+from tests.kit import attribution
 
 HOLD = "import sys,time\nf=open(sys.argv[1],'a')\nprint('up',flush=True)\ntime.sleep(60)\n"
 
@@ -21,14 +21,14 @@ def _orphan(path):
 def test_a_file_another_process_holds_open_is_not_this_runs_write(tmp_path):
     held, mine = tmp_path / "taskd" / "held.json", tmp_path / "taskd" / "mine.json"
     held.parent.mkdir()
-    before = conftest.file_mtimes(tmp_path, attribute_external=False)
+    before = attribution.file_mtimes(tmp_path, attribute_external=False)
     mine.write_text("x")
     _orphan(held)
     for _ in range(100):
         if held.exists() and held_by_foreign(tmp_path, [held.relative_to(tmp_path)]):
             break
         time.sleep(0.1)
-    after = conftest.file_mtimes(tmp_path, attribute_external=False)
-    assert conftest.real_state_changes(tmp_path, before, after) == ["taskd/mine.json"]
+    after = attribution.file_mtimes(tmp_path, attribute_external=False)
+    assert attribution.real_state_changes(tmp_path, before, after) == ["taskd/mine.json"]
     held.write_text("again")
     assert held_by_foreign(tmp_path, [held.relative_to(tmp_path)])

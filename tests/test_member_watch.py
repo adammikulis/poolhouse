@@ -31,6 +31,7 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.remote import Member
 from poolhouse.isolation import member_box as members_box
 from poolhouse.sentinel import Mode, State, review
+from tests.kit.waiting import wait_until
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = str(Path(__file__).parent)
@@ -90,14 +91,6 @@ def events(node, start: str) -> list:
     return [e for e in node.bus.log.read() if e.kind.startswith(start)]
 
 
-def eventually(what, seconds: float = 30.0):
-    until = time.monotonic() + seconds
-    while not (got := what()):
-        assert time.monotonic() < until, "it did not happen"
-        time.sleep(0.1)
-    return got
-
-
 @pytest.mark.needs_commands
 def test_a_shard_s_sender_commands_and_harmful_code_reach_the_owner_and_it_runs_as_before(tmp_path, shared_keys):
     code, result = execute(sent_shard(tmp_path, CODE))
@@ -146,9 +139,9 @@ def test_a_member_s_job_over_the_daemon_is_recorded_with_what_it_asked_to_run(tm
         job = Member(f"https://127.0.0.1:{httpd.server_port}", token).submit(["~/.netrc"], name="canary")
         assert job["id"]
         node = sentinel.default()
-        got = eventually(lambda: events(node, "work.reads_credentials"))
+        got = wait_until(lambda: events(node, "work.reads_credentials"))
         assert "client (device " in got[0].evidence["member"] and ".netrc" in got[0].evidence["command"]
-        eventually(lambda: events(node, "work.ended"))
+        wait_until(lambda: events(node, "work.ended"))
         assert events(node, "work.received")[0].evidence["work"] == f"job {job['id']}"
         assert all(r.state == State.WATCH for r in node.store.records(kind="member"))
     finally:
@@ -209,7 +202,7 @@ def test_watching_that_fails_is_said_and_never_raises(tmp_path, capsys):
     watch = member_watch.Watch(member_watch.Sender(), "test shard", [tmp_path])
     watch.background(watch.tree, b"not an archive")
     watch.ended("")
-    eventually(lambda: not any(t.is_alive() for t in threading.enumerate() if t.name == "member-watch"))
+    wait_until(lambda: not any(t.is_alive() for t in threading.enumerate() if t.name == "member-watch"))
     assert "the work itself is not affected" in capsys.readouterr().err
 
 
@@ -523,8 +516,8 @@ def test_a_shard_that_ends_before_its_watch_is_built_still_ends_the_watch_and_th
     shard.ended("")
     gate.set()
     node = sentinel.default()
-    eventually(lambda: events(node, "work.ended"), 15)
-    eventually(lambda: not shard.thread.is_alive(), 15)
+    wait_until(lambda: events(node, "work.ended"), 15)
+    wait_until(lambda: not shard.thread.is_alive(), 15)
 
 
 def test_a_sent_archive_that_inflates_past_what_a_shard_may_carry_is_refused_before_it_is_read(tmp_path, monkeypatch):
@@ -579,7 +572,7 @@ def test_the_run_folders_the_executor_names_are_the_run_s_own_even_outside_the_j
     watch.own(elsewhere)
     assert member_work.in_command(["rm", "-rf", str(elsewhere / "tree")], watch.here) == []
     shard = member_watch.shard(folder, spec, data, run=[scratch])
-    eventually(lambda: shard._watch, 15)
+    wait_until(lambda: shard._watch, 15)
     assert shard._watch.here.own(str(scratch / "tree"))
     shard.own(tmp_path / "later")
     assert shard._watch.here.own(str(tmp_path / "later" / "x"))

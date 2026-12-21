@@ -4,7 +4,6 @@ URL; ``seen`` lists the headers of each request."""
 
 from __future__ import annotations
 
-import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -21,6 +20,8 @@ from mcp.server.mcpserver import (
 )
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel
+
+from tests.kit.ports import free_port
 
 
 class Sure(BaseModel):
@@ -71,9 +72,7 @@ class Guarded:
 @contextmanager
 def running(token: str, *, leak: bool = False) -> Iterator[tuple[str, list[dict[str, str]]]]:
     seen: list[dict[str, str]] = []
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     app = Guarded(build(token, leak=leak).streamable_http_app(), token, seen)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)

@@ -13,18 +13,13 @@ import pytest
 from poolhouse import node_join, node_join_check, node_launch, pool_cli
 from poolhouse.node_health import call
 from tests import test_node_launch as launch
+from tests.kit.ports import free_port
 
 pytestmark = pytest.mark.slow
 built, home = launch.built, launch.home  # the launcher's fixtures: the release node binary, and a short state root
 install_runtime, waited = launch.install_runtime, launch.waited
 LAN = bool(os.environ.get("POOLHOUSE_LAN_TESTS"))  # tests that listen on every interface exist only when asked for, at the machine
 NETWORK_CALLS = ("node_join.join(", "step_node(", "--lan", "node_join.start(")
-
-
-def free_port(kind: int = socket.SOCK_DGRAM) -> int:
-    with socket.socket(socket.AF_INET, kind) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def loopback_flags(bind: int, send: int) -> list[str]:
@@ -34,7 +29,7 @@ def loopback_flags(bind: int, send: int) -> list[str]:
 
 def two_devices(home: Path, built: Path) -> tuple[Path, Path]:
     install_runtime(built, "a")
-    pa, pb = free_port(), free_port()
+    pa, pb = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_DGRAM)
     a, b = home / "a", home / "b"
     node_launch.ensure_node(a, extra=loopback_flags(pa, pb))
     node_launch.ensure_node(b, extra=loopback_flags(pb, pa))

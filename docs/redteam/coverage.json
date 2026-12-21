@@ -1,7 +1,7 @@
 {
- "surfaces": 960,
+ "surfaces": 961,
  "by_status": {
-  "covered": 633,
+  "covered": 634,
   "partial": 177,
   "uncovered": 51,
   "n/a": 99,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 124,
+   "covered": 125,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -12553,6 +12553,18 @@
     "tests/test_net_scan.py"
    ],
    "note": ""
+  },
+  {
+   "id": "spawn:node_app.py:register",
+   "kind": "spawn",
+   "source": "node_app.py:register",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_node_app.py::test_a_hostile_path_is_one_argument_in_every_command_line_the_app_builds"
+   ],
+   "note": "Poolhouse.app is built, signed and launched with argv lists only (codesign, security, openssl, open, the bundle executable); a hostile path or member address is one argument, and the certificate name, bundle id and requirement are constants"
   },
   {
    "id": "spawn:node_binary.py:build",

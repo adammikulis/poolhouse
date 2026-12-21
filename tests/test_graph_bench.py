@@ -12,14 +12,21 @@ from dataclasses import replace
 from typing import ClassVar
 
 import pytest
-from bench_clients import ScriptedModel
-from conftest import a_row, json_reply, scored_rows
+from conftest import a_row, fake_memory, fake_process, json_reply, scored_rows
 
 from poolhouse import hub
 from poolhouse.asking import Asking
 from poolhouse.bench import Row, _hit, missed, runs, save, table
 from poolhouse.client import Request, Transport
-from poolhouse.testing.fakes import FakeConverse, FakePreflight, FakeServe, fake_serve
+from poolhouse.client.chat import Reply as _Reply
+from poolhouse.testing.fakes import (
+    FakeConverse,
+    FakePreflight,
+    FakeServe,
+    ScriptedModel,
+    fake_serve,
+)
+from poolhouse.testing.stand_ins import fake_psutil
 
 pytestmark = pytest.mark.usefixtures("bench_context_named")
 
@@ -671,13 +678,12 @@ TINY = {
 
 
 class _Scripted(ScriptedModel):
-    """The runner's own scripted model -- calls look_up for one text, then answers, keeps
-    every message it was shown -- given the text to look up. One fake, bound
-    against the real `Client`, so that what the tests let through the runner lets through."""
+    """The model the runner's tests hand it: calls look_up for one text in each conversation, then answers, and keeps every message it
+    was shown. Takes exactly what the real `Client` takes, bound against it, so that what the tests let through the runner lets through."""
 
-    def __init__(self, text: str = "compilers") -> None:
-        super().__init__()
-        self.text = text
+    def __init__(self, base_url: str = "http://127.0.0.1:8080", **settings) -> None:
+        super().__init__([("look_up", {"texts": ["compilers"]})], answer="a compiler person", each_conversation=True)
+        self.takes_what_client_takes(base_url, **settings)
 
 
 def _tiny_store(tmp_path):
@@ -1270,7 +1276,7 @@ def test_the_concurrent_subcommand_smokes_two_conversations_of_one_turn(tmp_path
 # only what the real `Client` takes -- and has the card a `--also card` way reads. It is
 # the runner's own fake; a fake of the tests' own with **kwargs let `tight` through to an
 # 87G load on 2026-09-02.
-_ServedModel = ScriptedModel
+_ServedModel = _Scripted
 
 
 def _preflight_ok(monkeypatch, *, refuse=(), kv_estimate=3 * 2**30, weights=5 * 2**30):
@@ -2797,7 +2803,7 @@ def test_what_is_about_the_asking_never_reaches_the_client(monkeypatch):
 
     built = []
 
-    class Strict(ScriptedModel):
+    class Strict(_Scripted):
         def __init__(self, base_url, **settings):
             super().__init__(base_url, **settings)
             built.append(base_url)
@@ -3832,8 +3838,6 @@ class _Talkative:
         self.sampling: dict = {}
 
     def chat(self, messages, tools=None, **kw):
-        from bench_clients import Reply as _Reply
-
         self.seen.append([dict(m) for m in messages])
         offered = {str((t.get("function") or {}).get("name")) for t in (tools or [])}
         answered = sum(1 for m in messages if m.get("role") == "tool")
@@ -3938,7 +3942,6 @@ def test_a_tool_result_is_cut_at_two_thousand_characters_and_says_how_long_it_wa
     """A tool result is the largest thing in a conversation and the least of what is being
     taught -- the lesson is the call, not the graph's answer. The whole length is kept
     beside the cut text, so what it cost is not lost with the bytes."""
-    from bench_clients import Reply as _Reply
 
     from poolhouse.bench import TRACE_CAP, Counting
 
@@ -4415,53 +4418,9 @@ def test_the_score_carries_its_interval_wherever_it_is_printed(tmp_path, capsys)
 G = 2 ** 30
 
 
-class _FakeMemory:
-    def __init__(self, rss):
-        self.rss, self.vms = rss, rss * 2
-
-
-class _FakeProcess:
-    """A served process whose resident set climbs as the run goes on."""
-
-    def __init__(self, series, *, pid=4242, port=8099):
-        self.pid, self._series, self._n = pid, list(series), 0
-        self.info = {"pid": pid, "cmdline": ["llama-server", "--port", str(port)]}
-
-    def as_dict(self, attrs=None, ad_value=None):
-        return dict(self.info)
-
-    def _next(self):
-        got = self._series[min(self._n, len(self._series) - 1)]
-        self._n += 1
-        return got
-
-    def memory_info(self):
-        return _FakeMemory(self._next())
-
-    def children(self, recursive=False):
-        assert recursive is True
-        return []
-
-
-class _FakeVirtualMemory:
-    def __init__(self, wired, free, inactive):
-        self.wired, self.free, self.inactive = wired, free, inactive
-        self.total, self.available, self.percent, self.used = 128 * G, free + inactive, 50.0, 0
-
-
-class _FakePsutil:
-    """psutil, as far as the sampler uses it: one served process and a machine around it."""
-
-    def __init__(self, process, machine):
-        self._process, self._machine, self._n = process, list(machine), 0
-
-    def process_iter(self, _fields=()):
-        return [self._process] if self._process is not None else []
-
-    def virtual_memory(self):
-        got = self._machine[min(self._n, len(self._machine) - 1)]
-        self._n += 1
-        return _FakeVirtualMemory(*got)
+def _machine(wired, free, inactive):
+    """One reading of the machine around the served process."""
+    return fake_memory(total=128 * G, available=free + inactive, wired=wired, free=free, inactive=inactive, percent=50.0, used=0)
 
 
 def test_the_sampler_keeps_the_worst_of_a_rising_series(monkeypatch):
@@ -4479,10 +4438,10 @@ def test_the_sampler_keeps_the_worst_of_a_rising_series(monkeypatch):
 
     footprints = iter([40 * G, 62 * G, 71 * G, 68 * G])
     monkeypatch.setattr(process_mod, "_rusage_footprint", lambda pid: next(footprints))
-    monkeypatch.setitem(sys.modules, "psutil", _FakePsutil(
-        _FakeProcess([70 * G, 88 * G, 91 * G, 87 * G]),
-        [(84 * G, 30 * G, 6 * G), (92 * G, 14 * G, 5 * G),
-         (96 * G, 9 * G, 4 * G), (95 * G, 11 * G, 4 * G)]))
+    monkeypatch.setitem(sys.modules, "psutil", fake_psutil(
+        fake_process(["llama-server", "--port", "8099"], [70 * G, 88 * G, 91 * G, 87 * G], pid=4242),
+        [_machine(*each) for each in [(84 * G, 30 * G, 6 * G), (92 * G, 14 * G, 5 * G),
+                                      (96 * G, 9 * G, 4 * G), (95 * G, 11 * G, 4 * G)]]))
     monkeypatch.setattr("poolhouse.procscan.psutil", sys.modules["psutil"])
 
     watcher = measuring.Watching("http://127.0.0.1:8099", every=0.01,
@@ -4510,7 +4469,7 @@ def test_a_run_against_someone_elses_server_samples_nothing_and_says_so(monkeypa
 
     monkeypatch.setattr(process_mod, "_rusage_footprint", lambda pid: 0)
     monkeypatch.setitem(sys.modules, "psutil",
-                        _FakePsutil(None, [(80 * G, 20 * G, 4 * G)]))
+                        fake_psutil(None, [_machine(80 * G, 20 * G, 4 * G)]))
     watcher = measuring.Watching("http://elsewhere:8099", every=0.01, start=False)
     watcher._once()
     got = watcher.peaks
@@ -4573,13 +4532,10 @@ def test_the_kernel_read_is_behind_a_seam_and_never_raises(monkeypatch):
     monkeypatch.setattr(process_mod, "_rusage_footprint", lambda pid: 5 * G)
     assert measuring.footprint_of(_Boom()) == 5 * G, "the kernel read stands in for psutil"
 
-    class _Plain:
-        pid = 7
-        def memory_info(self):
-            return _FakeMemory(3 * G)
+    plain = fake_process(["llama-server"], 3 * G, pid=7)
 
     monkeypatch.setattr(process_mod, "_rusage_footprint", lambda pid: 0)
-    assert measuring.footprint_of(_Plain()) == 3 * G, \
+    assert measuring.footprint_of(plain) == 3 * G, \
         "no footprint anywhere: on Linux and Windows it is the resident set, said twice"
 
 

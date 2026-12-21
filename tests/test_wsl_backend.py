@@ -21,6 +21,7 @@ from poolhouse.sandbox.bubblewrap import Bubblewrap
 from poolhouse.sandbox.policies import runtime_reads, system_env
 from poolhouse.sandbox.policy import Limits, Net, Policy
 from poolhouse.serve import socket_relay
+from tests.kit.ports import free_port
 
 
 def test_wsl_refuses_a_first_generation_distribution(monkeypatch):
@@ -333,9 +334,7 @@ def test_relay_preserves_stream_and_releases_port_on_child_exit(tmp_path):
     if not sys.platform.startswith("linux"):
         pytest.skip("requires Unix sockets")
     target = str(tmp_path / "model.sock")
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
+    port = free_port()
     script = """import socket,sys
 with socket.socket(socket.AF_UNIX) as server:
  server.bind(sys.argv[1]); server.listen()

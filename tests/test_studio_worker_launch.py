@@ -6,7 +6,6 @@ import socket
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -22,6 +21,7 @@ from poolhouse.studio_launch import (
     send_frame,
     worker_context,
 )
+from tests.kit.waiting import wait_until
 
 SRC = str(Path(__file__).resolve().parents[1] / 'src')
 
@@ -31,16 +31,6 @@ def context():
             'request_digest': 'a' * 64, 'model_digest': 'b' * 64, 'calibration_digest': 'c' * 64,
             'broker': {'pid': os.getpid(), 'started': process_started(os.getpid()),
                        'instance': 'broker-instance', 'port': 12345}}
-
-
-def wait_for(check):
-    end = time.monotonic() + 10
-    while time.monotonic() < end:
-        result = check()
-        if result:
-            return result
-        time.sleep(.01)
-    pytest.fail('Private Studio launch did not settle')
 
 
 def child_command(output, release):
@@ -61,7 +51,7 @@ def test_real_owned_worker_receives_protected_context_and_live_proof(tmp_path):
     output, release = tmp_path / 'worker.json', tmp_path / 'release'
     job = runner.submit('decision', child_command(output, release), str(tmp_path))
     try:
-        wait_for(output.exists)
+        wait_until(output.exists)
         actual = json.loads(output.read_text())
         pid, started = actual['pid'], process_started(actual['pid'])
         assert pid != job.pid and actual['context'] == expected
@@ -79,7 +69,7 @@ def test_real_owned_worker_receives_protected_context_and_live_proof(tmp_path):
         stored = (runner.job_dir(job.id) / 'job.json').read_text()
         assert 'broker-instance' not in public + stored and 'model_digest' not in public + stored
         release.touch()
-        wait_for(lambda: job.state == 'done')
+        wait_until(lambda: job.state == 'done')
         assert runner.verify_studio_worker(job.id, pid, started, 'permit', 'request') is False
     finally:
         release.touch()
@@ -98,7 +88,7 @@ def test_revocation_during_private_handshake_interrupts_without_worker_effect(tm
     output, release = tmp_path / 'effect', tmp_path / 'release'
     job = runner.submit('decision', child_command(output, release), str(tmp_path))
     try:
-        wait_for(lambda: job.broke)
+        wait_until(lambda: job.broke)
         assert not output.exists()
         assert runner.status()['free'] == 1
         assert not runner._stop.is_set()
@@ -115,7 +105,7 @@ def test_locator_or_public_job_environment_cannot_mint_admission(tmp_path, monke
     output, release = tmp_path / 'effect', tmp_path / 'release'
     job = runner.submit('generic', child_command(output, release), str(tmp_path), env={FD_ENV: '1'})
     try:
-        wait_for(lambda: job.state == 'failed')
+        wait_until(lambda: job.state == 'failed')
         assert not output.exists() and runner._studio_workers == {}
     finally:
         runner.shutdown()
@@ -183,13 +173,13 @@ def test_wrapper_deadline_and_ignoring_term_child_cleanup_are_bounded(tmp_path, 
         proof.wrapper.close()
         proof.worker.close()
         child_pid = receive_frame(proof.report)['pid']
-        wait_for(ready.exists)
+        wait_until(ready.exists)
         if partial:
             proof.report.sendall(b'\x00\x00')  # Open channel stalls in the middle of a frame.
         else:
             proof.report.shutdown(socket.SHUT_WR)
         assert process.wait(timeout=3) != 0
-        wait_for(lambda: process_started(child_pid) is None)
+        wait_until(lambda: process_started(child_pid) is None)
     finally:
         proof.close()
         if process is not None and process.poll() is None:

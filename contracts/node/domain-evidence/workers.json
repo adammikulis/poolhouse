@@ -57,11 +57,6 @@
       "git_blob": "6149145f08823bf01133a8486717335f0847c408"
     },
     {
-      "path": "scripts/node_contract/python.py",
-      "sha256": "10be6767bddf778e97fe9904ea09a615c56eb86f9ebfd727a513a2da726d3731",
-      "git_blob": "e9c5f706a5b6e189869b31f22d9c2d8cba2ae96a"
-    },
-    {
       "path": "scripts/node_contract/rust.py",
       "sha256": "c073d96cb53428e7d1462015e38723af5575e0bb32abc079758b3f80e7f9da64",
       "git_blob": "79aa18a1bdd3951e6a59f72c83de09fd8129a25f"

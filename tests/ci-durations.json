@@ -1290,7 +1290,6 @@
   "tests/test_testfarm_ids.py": 0.1,
   "tests/test_testfarm_layers.py": 0.6,
   "tests/test_testfarm_list.py": 3.4,
-  "tests/test_testfarm_managed_profile.py": 0.1,
   "tests/test_testfarm_nodes.py": 71.5,
   "tests/test_testfarm_projects.py": 0.0,
   "tests/test_testfarm_units.py": 0.0,

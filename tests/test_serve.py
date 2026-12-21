@@ -37,7 +37,7 @@ from poolhouse.serve import (
     wait_until_free,
 )
 from poolhouse.serve.leases import orphaned
-from poolhouse.testing.canned import Canned, CannedServer, canned_binary
+from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakes import fake_binary
 from poolhouse.testing.registry import record_server
 from tests.conftest import leased
@@ -66,22 +66,6 @@ def _exited(pid: int) -> bool:
 
     # os.waitid is missing on macOS before 3.13
     return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
-
-
-@pytest.fixture
-def serving():
-    """llama-servers on real sockets, closed at the end of the test."""
-    started: list[CannedServer] = []
-
-    def start(model: str, *, context: int = 4096, slots: int = 1) -> CannedServer:
-        fake = CannedServer(Canned(served_path=f"/models/{model}", context=context,
-                                   slots=slots))
-        started.append(fake)
-        return fake
-
-    yield start
-    for fake in started:
-        fake.close()
 
 
 @pytest.fixture
@@ -690,8 +674,8 @@ class TestAdoptingTheWrongShape:
         )
 
     def test_a_running_server_with_too_few_slots_is_refused(
-            self, serving, tmp_path, binary):
-        instance = serving("a-model.gguf", context=4096, slots=1)
+            self, canned_servers, tmp_path, binary):
+        instance = canned_servers("a-model.gguf", context=4096, slots=1)
         manager = self._manager(tmp_path, binary, instance)
 
         with pytest.raises(ServerFailed, match="slots: asked for 4, serving 1"):
@@ -699,9 +683,9 @@ class TestAdoptingTheWrongShape:
                                      context=4096, parallel=4))
 
     def test_a_running_server_with_a_smaller_context_is_refused(
-            self, serving, tmp_path, binary):
+            self, canned_servers, tmp_path, binary):
         """A caller that asked for 32k and gets 4k has its prompts truncated instead."""
-        instance = serving("a-model.gguf", context=4096, slots=1)
+        instance = canned_servers("a-model.gguf", context=4096, slots=1)
         manager = self._manager(tmp_path, binary, instance)
 
         with pytest.raises(ServerFailed,
@@ -709,9 +693,9 @@ class TestAdoptingTheWrongShape:
             manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
                                      context=32768))
 
-    def test_context_is_compared_one_slot_at_a_time(self, serving, tmp_path, binary):
+    def test_context_is_compared_one_slot_at_a_time(self, canned_servers, tmp_path, binary):
         """llama-server splits --ctx-size across -np, and reports one slot's share."""
-        instance = serving("a-model.gguf", context=32768, slots=2)
+        instance = canned_servers("a-model.gguf", context=32768, slots=2)
         manager = self._manager(tmp_path, binary, instance)
 
         adopted = manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
@@ -722,8 +706,8 @@ class TestAdoptingTheWrongShape:
             manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
                                      context=65536, parallel=1))
 
-    def test_the_shape_that_was_asked_for_is_adopted(self, serving, tmp_path, binary):
-        instance = serving("a-model.gguf", context=4096, slots=1)
+    def test_the_shape_that_was_asked_for_is_adopted(self, canned_servers, tmp_path, binary):
+        instance = canned_servers("a-model.gguf", context=4096, slots=1)
         manager = self._manager(tmp_path, binary, instance)
 
         info = manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
@@ -804,8 +788,8 @@ class TestServingBeside:
 
         return ServerManager(backend=Backend(), state_file=tmp_path / "servers.json")
 
-    def test_a_busy_port_is_served_beside_rather_than_refused(self, serving, tmp_path):
-        instance = serving("somethingelse.gguf")
+    def test_a_busy_port_is_served_beside_rather_than_refused(self, canned_servers, tmp_path):
+        instance = canned_servers("somethingelse.gguf")
         started: list[ServerSpec] = []
         held = self.manager(tmp_path, started)
         info = held.lease(ServerSpec(context=4096, model=tmp_path / "mine.gguf", port=instance.port))
@@ -815,17 +799,17 @@ class TestServingBeside:
 
         assert is_healthy(instance.base_url), "the other server is untouched"
 
-    def test_a_caller_that_needs_that_port_still_gets_the_refusal(self, serving, tmp_path):
-        instance = serving("somethingelse.gguf")
+    def test_a_caller_that_needs_that_port_still_gets_the_refusal(self, canned_servers, tmp_path):
+        instance = canned_servers("somethingelse.gguf")
         held = self.manager(tmp_path, [])
         with pytest.raises(ServerFailed, match="poolhouse did not start"):
             held.lease(ServerSpec(context=4096, model=tmp_path / "mine.gguf", port=instance.port), roam=False)
 
-    def test_it_refuses_when_the_machine_has_no_room(self, serving, tmp_path, monkeypatch):
+    def test_it_refuses_when_the_machine_has_no_room(self, canned_servers, tmp_path, monkeypatch):
         """Starting a load that will be killed halfway is worse than saying no."""
         big = tmp_path / "big.gguf"
         big.write_bytes(b"0" * 4096)
-        instance = serving("somethingelse.gguf")
+        instance = canned_servers("somethingelse.gguf")
         monkeypatch.setattr("poolhouse.serve.manager.free_memory", lambda: 1024)
         held = self.manager(tmp_path, [])
         with pytest.raises(ServerFailed, match="poolhouse did not start"):
