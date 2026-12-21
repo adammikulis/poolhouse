@@ -31,6 +31,14 @@ def name() -> str:
     return "poolhouse-node.exe" if is_windows() else "poolhouse-node"
 
 
+def shipped() -> Path | None:
+    """The node a frozen bundle carries (packaging/poolhouse.spec), or None where this runs from anything else."""
+    if not getattr(sys, "frozen", False):
+        return None
+    carried = Path(sys._MEIPASS) / "node" / name()
+    return carried if carried.is_file() else None
+
+
 def target() -> str:
     """The platform this binary was built for."""
     return f"{sys.platform}-{platform.machine().lower()}"

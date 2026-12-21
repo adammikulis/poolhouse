@@ -2,8 +2,12 @@
 
 import errno
 import json
+import os
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -416,3 +420,20 @@ def test_new_promotion_path_mode_rejects_embedded_null_without_truncation(promot
         promote_new(*arguments)
     assert candidate.read_bytes() == b"prepared"
     assert list(target.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="O_SEARCH is macOS's")
+def test_an_interpreter_that_does_not_name_o_search_still_opens_a_directory_for_search_alone(tmp_path):
+    ancestor = tmp_path / "search-only"
+    (ancestor / "inside").mkdir(parents=True)
+    ancestor.chmod(0o100)
+    code = ("import os, sys\n"
+            "if hasattr(os, 'O_SEARCH'): del os.O_SEARCH\n"
+            "from poolhouse.files import SEARCH\n"
+            "os.close(os.open(sys.argv[1], SEARCH | os.O_DIRECTORY))\n")
+    try:
+        done = subprocess.run([sys.executable, "-c", code, str(ancestor)], capture_output=True, text=True, check=False, timeout=60,
+                              env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")})
+    finally:
+        ancestor.chmod(0o700)
+    assert done.returncode == 0, done.stderr

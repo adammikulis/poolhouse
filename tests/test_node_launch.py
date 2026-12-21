@@ -246,6 +246,35 @@ def test_kill_9_restarts_the_node_with_the_board_intact(home, built):
     assert len([line for line in processes(state) if "poolhouse-node run" in line]) == 1
 
 
+def carried_by(home: Path, binary: Path, bundle: str) -> Path:
+    """The node a bundle carries, a wrapper round ``binary`` whose checksum is that bundle's own."""
+    carried = home / "unpacked" / bundle / node_binary.name()
+    carried.parent.mkdir(parents=True)
+    carried.write_text(f"#!{sys.executable} -I\nimport os,sys\n# {bundle}\nos.execv({str(binary)!r},[{str(binary)!r},*sys.argv[1:]])\n",
+                       encoding="utf-8")
+    carried.chmod(0o700)
+    return carried
+
+
+def test_a_bundle_upgrade_replaces_the_running_node_with_the_one_it_carries(home, built, monkeypatch):
+    runtime_store.write_state({})  # a bundle's user has no checkout, so no supervisor follows a new pointer
+    state = home / "node"
+    assert node_launch.default_state() == state
+    old, new = carried_by(home, built, "old"), carried_by(home, built, "new")
+    monkeypatch.setattr(node_binary, "shipped", lambda: old)
+    assert node_launch.start_carried() == ""
+    before = node_health(state)["pid"]
+    assert node_supervise.running(state)["sha256"] == node_binary.sha256(old)
+    monkeypatch.setattr(node_binary, "shipped", lambda: new)
+    assert node_launch.start_carried() == ""
+    after = node_health(state)["pid"]
+    assert node_supervise.running(state)["sha256"] == node_binary.sha256(new)
+    assert after != before and not pid_alive(before)
+    assert node_launch.start_carried() == "" and node_health(state)["pid"] == after, "the same bundle again leaves its node running"
+    node_supervise.point(state, built, node_binary.sha256(built))
+    assert node_launch.start_carried() == "" and node_health(state)["pid"] == after, "a node somebody chose is not the bundle's to replace"
+
+
 def test_a_binary_that_does_not_match_its_checksum_is_refused(home, built):
     prefix = install_runtime(built, "a")
     with node_binary.location(prefix).open("ab") as stream:

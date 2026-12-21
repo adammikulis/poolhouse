@@ -28,6 +28,7 @@ from poolhouse.platform import start_process
 from poolhouse.schedule import device, execute, local_compute, stale_processes
 from poolhouse.serve import broker_holds, broker_wire
 from poolhouse.serve.broker import BrokerError
+from poolhouse.serve.manager import measurement_on_the_card, measurement_said
 
 __all__ = [
     "CHECKS",
@@ -191,12 +192,15 @@ def _stopped() -> set[int]:
     return {one.pid for one, held in procscan.readable(["status"]) if held.get("status") == psutil.STATUS_STOPPED}
 
 
-def kill_helper(*, tests: Callable[[], int] | None = None, run: Any = None) -> Result:
+def kill_helper(*, tests: Callable[[], int] | None = None, run: Any = None,
+                measuring: Callable[[], dict[str, Any] | None] = measurement_on_the_card) -> Result:
     """The helper that ends a run's processes, tried on a run of its own (`CHILD`) with three processes of this check's beside it, each
     in a session of its own and none the run's: every one must be alive and not stopped afterwards, and no process that ran before may
     be stopped. This is **not** a test run, so it does not prove an ordinary test run signals nothing outside itself; that stays a live
     proof (HANDOFF.md, section 0). A process stopped or ended by hand in these seconds is read as signalled. Nothing of a source
-    checkout is run, so it is the same on an installed runtime."""
+    checkout is run, so it is the same on an installed runtime. It is skipped while a benchmark measures, which its processes would disturb."""
+    if held := measuring():
+        return "skipped", f"a measurement runs, which this check's processes would disturb: {measurement_said(held)}"
     stopped_before = _stopped()
     kept: list[tuple[subprocess.Popen, float]] = []
     try:

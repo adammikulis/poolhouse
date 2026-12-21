@@ -125,10 +125,15 @@ def daemon_requirement(builder, monkeypatch, tmp_path):
     builder.DIST.joinpath('metal_smi-1.1.0-py3-none-any.whl').write_bytes(b'owned fixture')
     made = builder.DIST / 'bundle' / ('poolhouse-headless.exe' if sys.platform == 'win32' else 'poolhouse-headless')
     made.write_bytes(b'fixture frozen output')
+    node = tmp_path / 'node-built-by-cargo'
+    node.write_bytes(b'fixture node')
+    monkeypatch.setattr(builder, 'node', lambda: node)
     calls = []
     original_run = builder.run
     monkeypatch.setattr(builder, 'run', lambda argv, **kwargs: calls.append(argv))
     assert builder.daemon() == made
+    carried = builder.DIST / 'carried' / ('poolhouse-node.exe' if sys.platform == 'win32' else 'poolhouse-node')
+    assert carried.read_bytes() == b'fixture node', 'the bundle carries the node it was built with (poolhouse.spec)'
     monkeypatch.setattr(builder, 'run', original_run)
     install, = [argv for argv in calls if any(arg.startswith('poolhouse[') for arg in argv)]
     assert install[1:3] == ['install', '-q']
@@ -152,6 +157,9 @@ def test_a_mac_bundle_without_the_telemetry_wheel_still_freezes_and_says_so(buil
     monkeypatch.setattr(builder, 'built_from', lambda python: None)
     builder.DIST.joinpath('bundle').mkdir(parents=True)
     builder.DIST.joinpath('bundle', 'poolhouse-headless').write_bytes(b'fixture frozen output')
+    node = tmp_path / 'node-built-by-cargo'
+    node.write_bytes(b'fixture node')
+    monkeypatch.setattr(builder, 'node', lambda: node)
     calls = []
     monkeypatch.setattr(builder, 'run', lambda argv, **kwargs: calls.append(argv))
     builder.daemon()

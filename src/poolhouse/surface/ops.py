@@ -37,7 +37,7 @@ SAFE: dict[str, tuple[str, ...]] = {
     "": ("--list",),
     "help": (),
     "setup": (),
-    "jobs status": (),
+    "job status": (),
     "serve status": (),
     "serve limits": (),
     "serve fit": ("--room", "24G"),
