@@ -37,7 +37,8 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   afresh. A record holds a digest of the command, not its text. A call refused after the hook ran leaves a record no shell
   takes: where such a record would leave a caller in doubt, the result Claude Code wrote in the caller's transcript shows the
   call is over (an error at once, any other result after a minute) and the record is dropped. Shells take records one at a time.
-- Each session start replaces that line and the session's exports, so the file holds one block. The line picks its interpreter
+- Each session start replaces that line and the session's exports, in every environment file of the session that holds them,
+  so each holds one block. The line picks its interpreter
   when the shell runs from whole paths settled when it was written (the writer, the interpreter it was made from, else
   `/usr/bin/python3`; never the PATH), so an upgrade that removes the writer leaves every shell named. Only a run that
   succeeded and printed answers, and the program prints before it can take a record; where none answers, the shell names
