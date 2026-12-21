@@ -1,10 +1,10 @@
 {
- "surfaces": 946,
+ "surfaces": 944,
  "by_status": {
   "covered": 621,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 97,
+  "n/a": 95,
   "unmapped": 0
  },
  "by_kind": {
@@ -19,7 +19,7 @@
    "covered": 7,
    "partial": 4,
    "uncovered": 0,
-   "n/a": 23,
+   "n/a": 21,
    "unmapped": 0
   },
   "context": {
