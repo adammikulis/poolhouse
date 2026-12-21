@@ -344,3 +344,8 @@ def test_missing_or_stalled_tools_report_a_fix_before_admission(tmp_path, monkey
     with pytest.raises(testnode.BuildError, match="install or select a Rust toolchain"):
         testnode.ensure(tmp_path, cache=tmp_path / "cache", admit=lambda: pytest.fail("admitted a failed probe"))
     assert not (tmp_path / "cache").exists()
+
+
+def test_every_crate_of_the_cargo_workspace_is_staged_for_the_node_build():
+    listed = re.search(r"members = \[(.*?)\]", (REPO / "app" / "Cargo.toml").read_text(encoding="utf-8"), re.S).group(1)
+    assert set(re.findall(r'"([^"]+)"', listed)) <= set(testnode.MEMBERS)
