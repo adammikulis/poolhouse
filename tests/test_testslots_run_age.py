@@ -106,7 +106,7 @@ def ask(server, label: str):
     connection = socket.create_connection(server.server_address, timeout=30)
     stream = connection.makefile("rwb")
     stream.write(json.dumps({"token": server.token, "operation": "acquire", "label": label, "parent": None,
-                             "phase": "test", "heavy": False}).encode() + b"\n")
+                             "phase": "test", "heavy": False, "pid": os.getpid()}).encode() + b"\n")
     stream.flush()
     wait_until(lambda: published(label))
 

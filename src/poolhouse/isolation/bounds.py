@@ -9,7 +9,6 @@ number is the machine's, read at launch, or an existing constant of the project.
 from __future__ import annotations
 
 import contextlib
-import ctypes
 import os
 import shutil
 import signal
@@ -24,6 +23,7 @@ import psutil
 
 from poolhouse import leasetable, node_health
 from poolhouse.isolation.serving import IDLE_SECONDS
+from poolhouse.platform import sysctl_number
 from poolhouse.sandbox import Limits, process_tree
 from poolhouse.sandbox.run import fair_share, live
 from poolhouse.serve import node_memory
@@ -55,13 +55,6 @@ class Bounds:
                       open_files=self.open_files)
 
 
-def _sysctl(name: str) -> int:
-    value, size = ctypes.c_int64(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int64))
-    if ctypes.CDLL(None, use_errno=True).sysctlbyname(name.encode(), ctypes.byref(value), ctypes.byref(size), None, 0) != 0:
-        raise OSError(ctypes.get_errno(), f"the system value {name} cannot be read")
-    return value.value
-
-
 def _unadmitted() -> int:
     """The memory the broker reports unadmitted: what no lease holds of the node's memory budget. Where this machine's node keeps no budget, or
     does not answer, the memory the machine reports available."""
@@ -88,10 +81,10 @@ def derive(volume: str) -> Bounds | None:
         return max(1, value if hard == resource.RLIM_INFINITY else min(value, hard))
 
     disk = max(1, shutil.disk_usage(volume).free // (COPIES * sharers))
-    table = (_sysctl("kern.maxfiles") - _sysctl("kern.num_files")) // sharers
+    table = (sysctl_number("kern.maxfiles") - sysctl_number("kern.num_files")) // sharers
     return Bounds(within(resource.RLIMIT_CPU, int(IDLE_SECONDS) * (os.cpu_count() or 1) // sharers),
                   within(resource.RLIMIT_FSIZE, disk),
-                  within(resource.RLIMIT_NOFILE, min(_sysctl("kern.maxfilesperproc"), table)),
+                  within(resource.RLIMIT_NOFILE, min(sysctl_number("kern.maxfilesperproc"), table)),
                   _unadmitted() // sharers, disk)
 
 
