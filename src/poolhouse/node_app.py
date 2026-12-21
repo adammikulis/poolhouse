@@ -5,6 +5,10 @@ build of it asks the person again. The bundle built here holds a copy of the ver
 fixed bundle id and a signature whose designated requirement names that id and the signing certificate (`node_signing`), never
 the binary's hash, so rebuilding the binary keeps the permission the person gave.
 
+A rebuilt executable is also a new executable to macOS: until it is launched once through Launch Services (`open`, as a person's
+double-click does) every connection to the local network is refused with "No route to host", for minutes at least (measured 100 s and
+more), whatever the permission says. `bundled` therefore launches each new build once (`register`) before the node runs from it.
+
 The bundle lives under `~/.poolhouse/apps/`, outside the repository. `BUNDLE_ID` is never changed: a new id is a new app to macOS
 and loses every grant.
 
@@ -15,7 +19,9 @@ from __future__ import annotations
 
 import plistlib
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from poolhouse import app_bundle, node_binary, node_signing, runtime
@@ -26,6 +32,9 @@ from poolhouse.log import say, warn
 BUNDLE_ID = "app.poolhouse.node"
 EXECUTABLE = "poolhouse-node"
 SOURCE_RECORD = "source.json"
+REGISTER_S = 12
+"""How long the launch that makes macOS know a new build lets the probe run: it stops a few seconds after it hears itself."""
+SLACK_S = 20.0
 
 
 def bundle_path() -> Path:
@@ -102,11 +111,38 @@ def _assemble(bundle: Path, binary: Path, icon: Path | None) -> str:
     return sha
 
 
+def open_command(bundle: Path, args: list[str]) -> list[str]:
+    """Launch the bundle through Launch Services (`open`), the way a person's double-click would, and wait for it to exit."""
+    return ["open", "-W", "-n", "-a", str(bundle), "--args", *args]
+
+
+def register(bundle: Path | None = None, seconds: int = REGISTER_S) -> bool:
+    """Launch the bundle once through Launch Services, running `poolhouse-node probe`, so macOS knows this executable and applies the
+    permission the person gave Poolhouse to it; whether the probe then heard itself. A new build that was only ever started by a
+    process of ours is refused the local network until this has happened (module docstring). Says why it could not, and goes on."""
+    bundle = bundle or bundle_path()
+    with tempfile.TemporaryDirectory(prefix="poolhouse-register") as scratch:
+        out = Path(scratch) / "probe.json"
+        try:
+            subprocess.run(open_command(bundle, ["probe", "--seconds", str(seconds), "--out", str(out)]), timeout=seconds + SLACK_S,
+                           check=False, capture_output=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            warn(f"node: could not launch {bundle} through Launch Services, so macOS may refuse the new build the local network: {exc}")
+            return False
+        result = read_json(out, {})
+    heard = isinstance(result, dict) and result.get("heard_self") is True and bool(result.get("sent"))
+    if not heard:
+        warn(f"node: the new build of {bundle} did not hear itself on the network; if it cannot reach other devices, run `poolhouse local-network permission`")
+    return heard
+
+
 def bundled(binary: Path, sha: str) -> Path:
-    """The bundle executable that stands for a verified node binary, building (and signing) the bundle when it is not that binary's."""
+    """The bundle executable that stands for a verified node binary, building (and signing) the bundle when it is not that binary's, and
+    launching a new build once through Launch Services (`register`) before anything runs from it."""
     if current_source() != sha or not executable_path().is_file():
         say(f"node: building {bundle_path()} from {sha[:12]}")
         build(binary)
+        register()
     return executable_path()
 
 
@@ -124,4 +160,5 @@ def build_command(args) -> int:
         warn(f"node app: {exc}")
         return 1
     say(f"{result['bundle']} signed ({result['signing']}), from node {result['sha256'][:12]}")
+    register(Path(result["bundle"]))
     return 0
