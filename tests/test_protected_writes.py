@@ -385,6 +385,7 @@ READS_THE_RECORD = [
     "find ~/.poolhouse -name $X.py | xargs cat",
     "find ~/.poolhouse -name $(echo key -o -name x).py | xargs cat",
     "find ~/.poolhouse $S -name x.py | xargs cat",
+    "echo -o -print | xargs find ~/.poolhouse -name x.py | xargs cat", "echo -exec cat {} + | xargs find ~/.poolhouse -name x.py",
 ]
 
 
@@ -418,6 +419,7 @@ def test_a_command_that_reads_the_person_folder_or_the_tokens_through_a_redirect
     "git status",
     "f=$(find ~/.poolhouse -name server-context.cpp | head -1); grep -n n_ctx \"$f\"",
     "find ~ -name '*.py' | xargs wc -l",
+    "f=$(find ~/.poolhouse -name server-context.cpp 2>/dev/null | head -1)",
 ])
 def test_reading_what_is_not_the_person_folder_stays_allowed(tree, command):
     (home_of(tree) / ".poolhouse" / "person").mkdir(parents=True, exist_ok=True)

@@ -381,6 +381,8 @@ def _only_source(args: list[str]) -> bool:
     """Whether a find can print nothing but source files. A closed form, since find acts on its words in order and the shell
     can add more: plain start paths, then only `-name`, `-iname`, `-type`, `-maxdepth` and `-mindepth`, each with a literal
     value, every name ending in a source suffix, and `-print` or `-print0` only at the very end."""
+    if len(args) > 1 and args[-1] in ("1", "2") and args[-2] not in FIND_TESTS:
+        args = args[:-1]   # the descriptor left of `2>/dev/null`; find itself takes no such word there
     words = args[:-1] if args and args[-1] in ("-print", "-print0") else args
     first = next((i for i, word in enumerate(words) if word.startswith("-")), len(words))
     starts, tests = words[:first], words[first:]
@@ -679,7 +681,9 @@ class Reader:
         opened = mentions.operands(rest, not self.sent, shells)
         if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
             return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
-        if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:]):
+        # `xargs` adds words to the command it runs, which no closed form of that command has seen
+        added = ["SUB"] if any(word.rsplit("/", 1)[-1] == "xargs" for word in words[:len(words) - len(rest)]) else []
+        if reached := self._reaches(rest[0].rsplit("/", 1)[-1], [*rest[1:], *added]):
             return (f"{reached} holds the person folder and the session tokens, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
                     f"under it: {NOT_READ}.")
         return self.verb(rest[0].rsplit("/", 1)[-1], rest, bodies, depth)
