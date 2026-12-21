@@ -1,30 +1,18 @@
 # The Android app
 
-Direct a Poolhouse computer from a phone: talk to Claude sessions, their subagents, local delegates and other agents as
-conversations; see every device of the pool; follow and cancel work; start delegates and serve models. The app speaks only the
-phone API to the computer it is linked to; that API's contract, `docs/phone-api.md`, comes with the computer's side of it (open pull request #111), which is not on this branch, so
-the app has been run only against its own canned stand-in of a computer (`SampleComputer`), never against a Poolhouse daemon.
+The phone runs the same app as the computer: the Tauri app of `app/src-tauri`, built for Android. Once a computer is linked, the
+app shows that computer's own Poolhouse pages, every screen of the desktop app, reached over the phone's pinned, signed connection;
+the pages lay themselves out for a phone (the navigation moves to a bar at the bottom). Without a computer the app shows its own
+page (`app/phone`): linking a computer, and the model on the phone, with no computer at all.
 
-## Without a computer
+How a page reaches the computer: the webview loads `http://computer.localhost/ui/`, which the app's Rust half (`app/poolhouse-phone`)
+serves by asking the phone's plugin (`phone`, Kotlin) to fetch it from the computer; the page's own `fetch()` calls go through the
+same plugin, streamed back as they arrive. Every request is signed by the phone's key in the Keystore and sent only to the computer
+whose certificate was pinned when the phone was linked, as `docs/phone-api.md` section 3 says; only `/ui/` paths are asked for. The
+computer answers them as its daemon answers a signed-in window (the computer's side is the phone listener, not on this branch).
 
-The app opens on its own screens; nothing asks for a code. **Chats** lists the phone's own conversations (the on-device model,
-when the build has the `llm` module), **Pool** shows this phone (model, Android, chip, memory, storage) and its switch, **Work**
-and **Inbox** say they need a computer, and linking one is offered on those screens and in Settings. A computer that removes the
-phone returns it to this home. Joining a pool as a node on its own is not built yet, and the switch says so.
-
-## What is on each screen, linked
-
-- **Chats** (first): every agent the computer sees, subagents under their lead, the ones that need you first; finished agents fold
-  to one line and stay readable. Each row says how a message reaches the agent (at its next step, through its lead, read only).
-  A conversation shows the history, new replies as the computer streams them, the tools run (grouped), the delivery of your
-  messages, and an answer dock when the agent asks a question. A delegate can be stopped there.
-- **Pool**: the one switch for this phone (off by default: the phone only directs), then every device with its state, GPU,
-  memory, load, slots, models served, version, address and when it was last seen, with a detail screen. The linked computer's
-  detail serves and stops models. Pause or resume the pool.
-- **Work**: delegates, jobs and schedules with their state; a detail screen follows the record or log live and cancels.
-- **Inbox**: questions waiting for you and the newest notices.
-- **Direct** (the button above the bar): tell an agent, start a delegate on a project, serve or stop a model, pause the pool.
-- **Settings** (the gear): the linked computer and the key words, unlink, light or dark.
+The computer's pages may ask the phone for nothing but their own requests (`app/src-tauri/capabilities/phone-computer.json`); the
+phone's own page may link, unlink and run the model on the phone (`phone.json`). The webview stays on those two origins.
 
 ## Linking
 
@@ -40,24 +28,28 @@ nothing but the linked computer.
 
 ## Build and install
 
-The app runs on Android 12 or later. The build needs an Android SDK (`platforms;android-37.0`, `build-tools;36.0.0` and `platform-tools`), a JDK 25
-or newer (the on-device model library's classes are Java 25, and the llm module's unit tests load them on the JVM) and Gradle, and fetches whatever the computer lacks the first time (`android_tools.py`): each a pinned release checked against its SHA-256, kept in the build's own folder,
-never written into an SDK or JDK that is yours. The SDK packages are Google's and are under its terms
-(`https://developer.android.com/studio/terms`); the build says so when it fetches them. The other libraries come from Google's and
-Maven Central's repositories.
+The app runs on Android 12 or later. The build needs an Android SDK (`platforms;android-37.0`, `build-tools;36.0.0`,
+`platform-tools` and the NDK r29), a JDK 25 or newer (the on-device model library's classes are Java 25, and the llm module's unit
+tests load them on the JVM), Gradle, the Tauri command line and Rust with its Android target. It fetches whatever the computer lacks
+the first time (`android_tools.py`): each a pinned release checked against its SHA-256 (Rust through `rustup`, which checks the
+release's own sums), kept in the build's own folder, never written into an SDK, JDK or Rust that is yours. The SDK packages are
+Google's and are under its terms (`https://developer.android.com/studio/terms`); the build says so when it fetches them.
 
 ```
-python app/android/build.py          # protocol checks and the debug APK
-python app/android/build.py lint     # the same with Android lint (what the `android` workflow runs)
-python app/android/build.py test     # the protocol checks only
+python app/android/build.py          # the checks of :core and :llm, and the debug APK
+python app/android/build.py lint     # the same with Android lint
+python app/android/build.py test     # the checks only
 ```
 
-The build keeps what it fetched (`sdk`, `jdk`, `gradle`), Gradle's cache and the debug key in `~/.cache/poolhouse-android` (on Windows
+The Gradle project is `app/src-tauri/gen/android` (Tauri's Android project, with `:core`, `:llm` and the plugin `phone` from this
+folder); the Tauri command line compiles the Rust half for the phone and runs that project. The build keeps what it fetched (`sdk`,
+`jdk`, `gradle`, `tauri-cli`, `rustup`, `cargo`), Gradle's cache and the debug key in `~/.cache/poolhouse-android` (on Windows
 `%LOCALAPPDATA%\poolhouse-android`), never in Poolhouse's state folder; `--home DIR` moves them. With downloads off
 (`POOLHOUSE_INSTALL_AT_NEED=off`, or a LAN-only download source) it fetches nothing and names what is missing. The APK is
-`app/android/app/build/outputs/apk/debug/app-debug.apk`, signed with that debug key, so a later build updates the installed app. Install it with a phone that has wireless or USB debugging on:
-`adb install -r <apk>`, or copy it to the phone and open it. A release APK needs `ANDROID_SIGNING_STORE` and
-`ANDROID_SIGNING_PASSWORD` for a keystore whose alias is `poolhouse-preview`.
+`app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`, signed with that debug key, so a later
+build updates the installed app. Install it with a phone that has wireless or USB debugging on: `adb install -r <apk>`, or copy it to
+the phone and open it. A release APK needs `ANDROID_SIGNING_STORE` and `ANDROID_SIGNING_PASSWORD` for a keystore whose alias is
+`poolhouse-preview`.
 
 ## Checking it on a phone
 
@@ -76,36 +68,30 @@ person to open the models folder to the new install.
 
 ## Layout
 
-| Module | What |
+| Where | What |
 |---|---|
-| `core` | plain Kotlin, no Android class: the phone API's shapes (`api/`), linking and signing (`link/`), pinned TLS and the stream (`net/`), the app's state (`store/`), the web UI's colours (`theme/`) and the on-device model's interface (`device/`) |
-| `theme` | Poolhouse's look in Compose, shared by every module that draws a screen, and the person's light or dark choice |
-| `app` | the screens (Jetpack Compose), the Keystore key, preferences |
-| `llm` | a model on the phone: its download, chat and pool use. The app finds `app.poolhouse.llm.LlmPlugin` at run time |
+| `app/src-tauri` | the app, the same crate as the computer's (`src/lib.rs` is the phone's entry), and its Android project `gen/android` |
+| `app/poolhouse-phone` | the Rust half of the phone's plugin: the `computer` scheme, the fetch shim, which addresses the webview may show |
+| `phone` | the Kotlin half: the link (Keystore key, pinned certificate), the signed requests, and the model on the phone |
+| `core` | plain Kotlin, no Android class: the phone API's shapes (`api/`), linking and signing (`link/`), pinned TLS (`net/`), the app's state (`store/`) |
+| `llm` | a model on the phone: its download, chat and pool use |
+| `app/phone` | the phone's own page, shown without a computer |
 
 ## Where a node goes
 
-The phone is to be a pool node inside this one app. The link's key and record stay in `app`'s `platform` package and are used only
-by the app's own process; a module is given only `ComputerLink`, a call of the linked computer, never the key. Whatever runs code
-received from the pool must run in a separate isolated process (`android:isolatedProcess`, which has no permissions, no files of
-the app and no Keystore key) at the app's own target SDK.
+The phone is to be a pool node inside this one app. The link's key stays in the plugin (`phone`) and is used only by the app's own
+process; `llm` is given only `ComputerLink`, a call of the linked computer, never the key. Whatever runs code received from the pool
+must run in a separate isolated process (`android:isolatedProcess`, which has no permissions, no files of the app and no Keystore
+key) at the app's own target SDK.
 
 ## Checks
 
-- `python app/android/build.py test` also runs `app`'s screen tests on a JVM (Robolectric): a fresh install reaches chats and
-  devices with no code (`FreshInstallTest`).
 - `python app/android/build.py test` runs `core`'s tests on a JVM: the bytes of linking and signing against
   `tests/fixtures/phone-api-vectors.json` (computed by Python, checked by `tests/test_android_phone_api.py`), and the client,
-  the stream and the state against a real TLS 1.3 server that verifies every signature, time and nonce.
-- `tests/test_android_theme.py` holds the app's colours and navigation icons to the web UI's files.
+  the stream and the state against a real TLS 1.3 server that verifies every signature, time and nonce; and `llm`'s.
+- `cargo test -p tauri-plugin-poolhouse-phone` holds the addresses the webview may show and the paths the scheme serves.
+- `tests/test_android_theme.py` holds the phone's own page to the web UI's colours.
 - `tests/test_android_phone_check.py` holds the phone check to what it may ask of a phone (a canned stand-in for `adb`).
 - **Looking at it without a computer:** `python app/android/build.py sample`, then run
   `java -cp "$(cat app/android/core/build/sample-classpath.txt)" app.poolhouse.core.SampleDayKt 7450`. It answers canned data on
-  loopback, prints a link for an emulator (`10.0.2.2`) and one for a phone through `adb reverse tcp:7450 tcp:7450`, and the app
-  shows a **CANNED SAMPLE DATA** strip.
-
-## Design
-
-The layout takes its cues from mobile coding-agent apps, OpenCode's among them (its official Android app is public but names no
-licence, so nothing of it is copied): a list of sessions first, a compact transcript with grouped tool steps, a composer with
-delivery state, and a dock for what the agent asks. Colours, the mark and the navigation icons are Poolhouse's own web UI.
+  loopback for the phone API.

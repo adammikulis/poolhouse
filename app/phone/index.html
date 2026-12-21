@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Poolhouse</title>
+<link rel="stylesheet" href="phone.css">
+<script src="phone.js" defer></script>
+<header class="top">
+  <img src="poolhouse.svg" alt="" width="32" height="32">
+  <strong>Poolhouse</strong>
+  <span class="where" id="where">This phone</span>
+</header>
+<main>
+  <section class="panel" id="computer" aria-labelledby="computer-title">
+    <h2 id="computer-title">Your computer</h2>
+    <div id="linked" hidden>
+      <p class="lead">Linked to <strong id="linked-name"></strong>. Everything the computer's Poolhouse does is here: chats, models,
+        devices and Studio, over the phone's own key and the computer's pinned certificate.</p>
+      <p class="muted">Key words: <span class="words" id="linked-words"></span></p>
+      <div class="actions">
+        <button class="primary" id="open" type="button">Open the computer</button>
+        <button class="ghost" id="unlink" type="button">Unlink</button>
+      </div>
+    </div>
+    <div id="confirming" hidden>
+      <p class="lead">The computer <strong id="confirm-name"></strong> knows the code. Check that it shows these words:</p>
+      <p class="words big" id="confirm-words"></p>
+      <div class="actions">
+        <button class="primary" id="match" type="button">They match</button>
+        <button class="ghost" id="mismatch" type="button">They don't</button>
+      </div>
+    </div>
+    <form id="link-form" hidden>
+      <p class="lead">No computer is linked. On the computer open <b>Settings, Phones</b> (or run <code>poolhouse phone link</code>),
+        then scan its code with the camera, or type its address and code here.</p>
+      <label>Address <input id="address" inputmode="url" autocomplete="off" placeholder="192.168.1.4" required></label>
+      <label>Code <input id="code" autocomplete="off" autocapitalize="characters" placeholder="ABCDE-FGHJK" required></label>
+      <div class="actions"><button class="primary" id="link" type="submit">Link</button></div>
+    </form>
+    <p class="status" id="computer-status" role="status"></p>
+  </section>
+
+  <section class="panel" id="local" aria-labelledby="local-title">
+    <h2 id="local-title">Model on this phone</h2>
+    <p class="muted" id="room"></p>
+    <div id="models"></div>
+    <div id="chat" hidden>
+      <h3>Chat with <span id="chat-model"></span></h3>
+      <ol class="transcript" id="transcript" aria-live="polite"></ol>
+      <form class="composer" id="composer">
+        <textarea id="prompt" rows="2" placeholder="Ask the model on this phone" aria-label="Message"></textarea>
+        <button class="primary" id="send" type="submit">Send</button>
+        <button class="ghost" id="stop" type="button" hidden>Stop</button>
+      </form>
+      <p class="status" id="chat-status" role="status"></p>
+    </div>
+  </section>
+</main>
+</html>

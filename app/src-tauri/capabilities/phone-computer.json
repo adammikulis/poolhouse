@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "phone-computer",
+  "description": "What the linked computer's pages may ask on the phone: their own requests to that computer, sent over the phone's pinned, signed connection. Nothing else of the phone.",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "local": false,
+  "remote": { "urls": ["http://computer.localhost/*"] },
+  "permissions": ["poolhouse-phone:computer-page"]
+}

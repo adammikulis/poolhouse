@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "phone",
+  "description": "What the phone's own page may ask: linking a computer, unlinking it, and the model on the phone.",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "local": true,
+  "permissions": ["core:default", "poolhouse-phone:default"]
+}

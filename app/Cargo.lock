@@ -2730,6 +2730,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-poolhouse-phone",
  "tauri-plugin-shell",
  "tauri-plugin-window-state",
 ]
@@ -3995,6 +3996,17 @@ dependencies = [
  "thiserror 2.0.20",
  "toml 1.1.5+spec-1.1.0",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-poolhouse-phone"
+version = "0.3.0-dev.1"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]
