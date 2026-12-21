@@ -7,7 +7,6 @@ import hashlib
 import http.server
 import json
 import os
-import socket
 import threading
 from pathlib import Path
 
@@ -20,13 +19,8 @@ from poolhouse.fleet.remote import Member
 from poolhouse.fleet.weights import ModelError, reference
 from poolhouse.http import Server
 from poolhouse.testing.fakehub import fake_hub
+from tests.kit.ports import free_port
 from tests.net_site import gguf_bytes
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 @pytest.fixture(autouse=True)

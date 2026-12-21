@@ -2,8 +2,9 @@
 import pytest
 from browser_expect import expect
 from test_fleet_initial_setup import initial
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import studio_browser  # noqa: F401
+
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

@@ -2,7 +2,6 @@
 
 import http.client
 import json
-import os
 import threading
 import time
 from pathlib import Path
@@ -10,10 +9,10 @@ from pathlib import Path
 import pytest
 from agent_job_kit import began
 from launch_support import signed
-from test_fleet_ui import Serving
 
 from poolhouse import agent_job_record, agent_job_store as store, node_launch
 from poolhouse.board import person
+from tests.kit.daemon import Serving
 
 pytest_plugins = ["node_kit"]
 pytestmark = pytest.mark.redteam

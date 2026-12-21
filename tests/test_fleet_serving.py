@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import struct
 import threading
 import time
@@ -22,15 +21,10 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.serving import Endpoint, ServeSettings, Serving, answers
 from poolhouse.http import Server, build_request
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer, canned_binary, marked
+from tests.kit.ports import free_port
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class Running:

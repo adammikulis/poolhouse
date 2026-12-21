@@ -95,7 +95,8 @@ def test_a_local_filename_and_a_claimed_artifact_or_runtime_are_not_promoted_to_
 @pytest.mark.slow
 def test_history_filters_actor_exact_runtime_and_family_over_the_same_review(board, ledger, tmp_path, monkeypatch, playwright):
     from playwright.sync_api import expect
-    from test_fleet_ui import Serving
+
+    from tests.kit.daemon import Serving
 
     reviewed(board)
     job_credit.verify_on_board(session(board, board.lead), board.task['id'], ledger=ledger)

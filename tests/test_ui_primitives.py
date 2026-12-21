@@ -90,27 +90,6 @@ def test_text_and_verdicts_meet_wcag_aa_in_both_themes(theme):
 
 
 # -- the assets, served ----------------------------------------------------------------------
-from test_fleet_ui import Serving  # noqa: E402
-
-
-@pytest.fixture
-def daemon(tmp_path):
-    served = Serving(tmp_path)
-    try:
-        yield served
-    finally:
-        served.close()
-
-
-@pytest.fixture(scope="module")
-def browser(request):
-    pw = pytest.importorskip("playwright.sync_api", reason="poolhouse[scrape]")
-    try:
-        b = request.getfixturevalue("playwright").chromium.launch(headless=True)
-    except pw.Error as exc:
-        pytest.skip(f"chromium did not launch: {exc}")
-    yield b
-    b.close()
 
 
 @pytest.fixture
@@ -133,21 +112,21 @@ def open_page(browser):
         ctx.close()
 
 
-def test_the_daemon_serves_the_folder_flat_and_nothing_else(daemon):
-    status, _, headers = daemon.call("/ui/poolhouse-ui/poolhouse-ui.css")
+def test_the_daemon_serves_the_folder_flat_and_nothing_else(serving):
+    status, _, headers = serving.call("/ui/poolhouse-ui/poolhouse-ui.css")
     assert status == 200 and "text/css" in headers["Content-Type"]
     assert headers["X-Content-Type-Options"] == "nosniff"
-    status, _, headers = daemon.call("/ui/poolhouse-ui/poolhouse-ui.js")
+    status, _, headers = serving.call("/ui/poolhouse-ui/poolhouse-ui.js")
     assert status == 200 and "javascript" in headers["Content-Type"]
-    assert daemon.call("/ui/poolhouse-ui/../daemon.py")[0] == 404
-    assert daemon.call("/ui/poolhouse-ui/nothing.js")[0] == 404
-    assert daemon.call("/ui/gallery")[0] == 302
+    assert serving.call("/ui/poolhouse-ui/../daemon.py")[0] == 404
+    assert serving.call("/ui/poolhouse-ui/nothing.js")[0] == 404
+    assert serving.call("/ui/gallery")[0] == 302
 
 
 @pytest.fixture
-def gallery(daemon, open_page):
+def gallery(serving, open_page):
     def _open(theme="dark"):
-        page, errors = open_page(daemon, path=f"/ui/poolhouse-ui/gallery.html?theme={theme}")
+        page, errors = open_page(serving, path=f"/ui/poolhouse-ui/gallery.html?theme={theme}")
         page.wait_for_selector("poolhouse-meter")
         page.wait_for_timeout(300)
         return page, errors

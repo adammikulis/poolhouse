@@ -9,10 +9,10 @@ from copy import deepcopy
 
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 
 from poolhouse.fleet.jobs import Live
 from poolhouse.fleet.studio_service import scope
+from tests.kit.daemon import Serving
 
 
 @pytest.fixture(autouse=True)

@@ -31,8 +31,6 @@ from poolhouse.serve import cli, holding, lifecycle_cli, ops
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.ports import free_port
 from poolhouse.testing import FakePreflight
-from poolhouse.testing.canned import Canned, CannedServer
-from poolhouse.testing.registry import record_server
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
@@ -49,24 +47,12 @@ def state(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def serving(state):
-    """llama-servers on real sockets, recorded in the lease file as this machine's own
-    unless ``recorded=False``, closed at the end of the test."""
-    started: list[CannedServer] = []
+def serving(canned_servers, state):
+    """A canned llama-server, recorded in the lease file as this machine's own unless ``recorded=False``."""
+    def start(*, recorded: bool = True, **held):
+        return canned_servers(MODEL, recorded=state if recorded else None, **held)
 
-    def start(*, recorded: bool = True, **held) -> CannedServer:
-        held.setdefault("served_path", f"/models/{MODEL}")
-        held.setdefault("context", 4096)
-        fake = CannedServer(Canned(**held))
-        started.append(fake)
-        if recorded:
-            record_server(state, fake.port, model=MODEL, cache_type_k="q8_0",
-                          cache_type_v="q8_0")
-        return fake
-
-    yield start
-    for fake in started:
-        fake.close()
+    return start
 
 
 def record(state, port: int, *, pid: int, owner_pid: int) -> None:
