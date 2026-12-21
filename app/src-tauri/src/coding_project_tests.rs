@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 const NONCE: &str = "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn";
 const CLAIM: &str = "cccccccccccccccccccccccccccccccc";
+/// What the OS picker hands back: an absolute path on this platform.
+const CHOSEN: &str = if cfg!(windows) { r"C:\private\selected\project" } else { "/private/selected/project" };
 
 #[test]
 fn fixed_opaque_arguments_refuse_paths_and_weak_tokens() {
@@ -20,9 +22,9 @@ fn folder_selection_is_private_and_returns_only_opaque_project() {
             calls.push((operation.to_string(),payload));
             Ok(if operation == "claim" { json!({"status":"choosing","mode":"folder","purpose":PURPOSE,"claim":CLAIM}) }
                 else { json!({"status":status,"purpose":PURPOSE,"project":{"id":"project:opaque","title":"Example project"}}) })
-        }, || Ok(Some(PathBuf::from("/private/selected/project"))), NONCE).unwrap();
+        }, || Ok(Some(PathBuf::from(CHOSEN))), NONCE).unwrap();
         assert_eq!(calls[0], ("claim".into(),json!({"nonce":NONCE})));
-        assert_eq!(calls[1], ("complete".into(),json!({"nonce":NONCE,"claim":CLAIM,"path":"/private/selected/project"})));
+        assert_eq!(calls[1], ("complete".into(),json!({"nonce":NONCE,"claim":CLAIM,"path":CHOSEN})));
         assert_eq!(answer["status"], status);
         assert!(!answer.to_string().contains("private") && !answer.to_string().contains(CLAIM));
     }
@@ -69,7 +71,7 @@ fn late_completion_rejection_is_never_retried_or_rebound() {
         operations.push(operation.to_string());
         if operation == "claim" {Ok(json!({"status":"choosing","mode":"folder","purpose":PURPOSE,"claim":CLAIM}))}
         else {Err("session changed while dialog open")}
-    },|| Ok(Some(PathBuf::from("/private/selected/project"))),NONCE).is_err());
+    },|| Ok(Some(PathBuf::from(CHOSEN))),NONCE).is_err());
     assert_eq!(operations,["claim","complete"]);
 }
 
