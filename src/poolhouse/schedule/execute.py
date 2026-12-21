@@ -10,7 +10,6 @@ import contextlib
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -18,11 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_job_record, paths, schedule_record as record
+from poolhouse import agent_job_record, jobs, paths, schedule_record as record
 from poolhouse.hub import removal
-from poolhouse.platform import start_process
 from poolhouse.schedule import code, who
-from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["STOP_S", "Run", "agent_job", "bench", "receipt", "remove", "stop_agent_job", "unusable"]
 
@@ -36,7 +33,7 @@ STARTED = re.compile(r"^(?:started (\S+) \(pid|(\S+) is already running that tas
 class Run:
     """What the steps of one job are run with."""
 
-    job: dict[str, Any]
+    job: record.Record
     log: Any
     stop: Callable[[], str]
     """Why the step in hand must end now, "" while it may go on."""
@@ -53,14 +50,14 @@ class Run:
 
     @property
     def folder(self) -> Path:
-        return record.folder(self.job["id"])
+        return record.folder(self.job.id)
 
     def command(self, argv: list[str], *, cwd: Path, env: dict[str, str], within: float = 0.0) -> tuple[int, str]:
         """Run ``argv`` with its output in the job's log: ``(exit, why it was stopped)``. With ``within`` it is not stopped
         for the job's sake, only when it runs longer than that many seconds."""
         until = time.monotonic() + within
         stop = self.stop if not within else (lambda: "" if time.monotonic() < until else f"it ran past {within:g} seconds")
-        child = start_process(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT)
+        child = jobs.launch(argv, log=self.log, env=env, cwd=cwd)
         why = ""
         try:
             self.child(child.pid)
@@ -70,7 +67,7 @@ class Run:
                 time.sleep(self.look_s)
         finally:
             if child.poll() is None:
-                kill_process_tree(child.pid, grace_s=60.0)
+                jobs.stop_group(child, grace_s=60.0)
             code_ = child.wait()
             self.child(0)
         return code_, why
@@ -84,16 +81,16 @@ def _ended(code_: int, why: str) -> tuple[str, str]:
 
 def bench(run: Run, step: dict[str, Any]) -> tuple[str, str]:
     """``python -m poolhouse.bench`` with the interpreter, the copy of the code and the input files fixed when it was scheduled."""
-    if why := code.changed(run.job.get("pins") or {}):
+    if why := code.changed(run.job.side.get("pins") or {}):
         return "failed", why
-    held = run.job.get("code") or {}
+    held = run.job.side.get("code") or {}
     copy = run.folder / "code" if held.get("copied") else None
     argv = [held["python"], "-P", "-B", "-m", "poolhouse.bench", *step["argv"]]
     run.say(f"python -m poolhouse.bench {' '.join(step['argv'])}")
     kept = receipt(run, step)
     kept.unlink(missing_ok=True)
     env = {**code.environment(copy), paths.BENCH_RECEIPT_ENV: str(kept)}
-    if run.job["by"].get("sessions"):  # an agent's job takes only what an agent may, and shows no prompt
+    if run.job.by.get("sessions"):  # an agent's job takes only what an agent may, and shows no prompt
         env["POOLHOUSE_NONINTERACTIVE"] = "1"
     return _ended(*run.command(argv, cwd=run.folder / "work", env=env))
 
@@ -140,7 +137,7 @@ def stop_agent_job(run: Run, name: str, cwd: Path | None = None) -> None:
     """End the agent job ``name`` that a step of the job waited for, if it still runs, and stop waiting for it once it is over.
     ``cwd`` is where it was started; the folder the job was added from when not given."""
     if agent_job_record.state_of(name)[0] in agent_job_record.LIVE:
-        added = run.job["by"].get("cwd")
+        added = run.job.by.get("cwd")
         where = cwd or (Path(added) if added and Path(added).is_dir() else run.folder / "work")
         run.command(_own("poolhouse.agent_jobs", "stop", name), cwd=where, env=dict(os.environ), within=STOP_S)
     if agent_job_record.state_of(name)[0] not in agent_job_record.LIVE:
@@ -148,7 +145,7 @@ def stop_agent_job(run: Run, name: str, cwd: Path | None = None) -> None:
 
 
 def _one_agent_job(run: Run, asked: dict[str, Any], model: str, label: str) -> tuple[str, str]:
-    where = Path(asked["project"] or run.job["by"].get("cwd") or run.folder / "work")
+    where = Path(asked["project"] or run.job.by.get("cwd") or run.folder / "work")
     if not where.is_dir():
         return "failed", f"the folder {where} is gone"
     run.say(f"agent job to {model}")
@@ -186,8 +183,8 @@ def agent_job(run: Run, step: dict[str, Any]) -> tuple[str, str]:
     """The step's task to an agent job on each of its models, one after the other, so the two never compute at once; what each came
     to is in the log and in the step's result, to compare. `poolhouse job record NAME` has the rest."""
     asked = step["agent-job"]
-    who.agent_job_gates([step], run.job["by"].get("sessions") or [])
-    outcomes = [_one_agent_job(run, asked, model, f"{asked['name']}-{run.job['id'][-4:]}-{step['n']}-{index}")
+    who.agent_job_gates([step], run.job.by.get("sessions") or [])
+    outcomes = [_one_agent_job(run, asked, model, f"{asked['name']}-{run.job.id[-4:]}-{step['n']}-{index}")
                 for index, model in enumerate(asked["models"], start=1)]
     why = " | ".join(why for _state, why in outcomes)
     return ("ok" if all(state == "ok" for state, _why in outcomes) else "failed"), why
