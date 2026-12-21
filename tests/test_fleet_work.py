@@ -10,7 +10,6 @@ case the thing that went wrong is that a real process really was still running.
 from __future__ import annotations
 
 import json
-import socket
 import sys
 import threading
 import time
@@ -28,12 +27,7 @@ from poolhouse.fleet.remote import Member
 from poolhouse.fleet.work import Unit, run
 from poolhouse.http import Server
 from tests.command_support import any_command
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+from tests.kit.ports import free_port
 
 
 class Box:
@@ -48,7 +42,7 @@ class Box:
         self.files.mkdir(parents=True)
         token = load_or_create_token(root)
         self.runner = JobRunner(root, slots=slots)
-        port = _free_port()
+        port = free_port()
 
         def report() -> dict:
             return {**device_report(lambda: dict(extra or {})), "labels": list(labels),

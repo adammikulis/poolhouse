@@ -1,7 +1,8 @@
 """History separates earned credits, independent reputation and recorded compute usage."""
 
 import pytest
-from test_fleet_ui import Serving
+
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

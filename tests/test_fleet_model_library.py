@@ -11,7 +11,6 @@ from poolhouse.fleet import routes
 from poolhouse.fleet.models import Models
 from poolhouse.fleet.serving import Serving
 
-browser = fleet_page.browser
 daemon = fleet_page.daemon
 joined = fleet_page.joined
 no_release_lookup = fleet_page.no_release_lookup

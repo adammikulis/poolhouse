@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 from browser_expect import expect
 from launch_support import signed
-from test_fleet_ui import Serving
 
 from poolhouse.board import person, place
 from poolhouse.board.client import Client
@@ -18,6 +17,7 @@ from poolhouse.board.jobs import Jobs
 from poolhouse.fleet import extension_routes, project_client
 from poolhouse.fleet.projects import ProjectRegistry, identity
 from poolhouse.workspace import fleet_routes, job_routes
+from tests.kit.daemon import Serving
 
 pytest_plugins = ['node_kit', 'person_kit']
 
