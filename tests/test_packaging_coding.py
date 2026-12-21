@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -14,6 +13,7 @@ from test_packaging_conversations import call, running
 
 from poolhouse.board import person
 from poolhouse.board.client import Client
+from tests.kit.ports import free_port
 
 pytestmark = pytest.mark.slow
 BOARD = "packaging"
@@ -35,9 +35,7 @@ def test_frozen_coding_worker_resumes_cancels_and_revokes_agent(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
     workspace_root = tmp_path / "workspace"
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = free_port()
     environment = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
                    "POOLHOUSE_HOME": str(tmp_path / "home"), "POOLHOUSE_WORKSPACE_HOME": str(workspace_root),
                    "POOLHOUSE_BOARD": BOARD,

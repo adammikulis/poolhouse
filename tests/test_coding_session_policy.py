@@ -95,7 +95,8 @@ def test_old_records_are_refused_without_implicit_policy_adoption(sessions):
 
 def test_guarded_ui_api_round_trips_revision_and_rejects_replayed_changes(tmp_path, governed):  # noqa: F811
     from launch_support import browser, signed
-    from test_fleet_ui import Serving
+
+    from tests.kit.daemon import Serving
 
     served = Serving(tmp_path)
     served.ui.settings.setup_done = True

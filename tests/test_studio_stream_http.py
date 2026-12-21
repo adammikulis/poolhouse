@@ -3,9 +3,9 @@ import time
 
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 
 from poolhouse.fleet import studio_epoch, tls
+from tests.kit.daemon import Serving
 
 
 @pytest.fixture

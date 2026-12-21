@@ -8,14 +8,11 @@ import pytest
 from launch_support import signed
 from local_kit import team  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
-from test_fleet_ui import Serving
-from test_workspace_board_ui import browser
 from test_workspace_local_agent import PICK, sleeper, unconfinable
 
 from poolhouse.fleet import extension_routes
 from poolhouse.workspace import agent_routes, localagent, localmodel, localprofile, localstart
-
-__all__ = ['browser']
+from tests.kit.daemon import Serving
 
 
 @pytest.fixture

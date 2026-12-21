@@ -5,12 +5,13 @@ import contextlib
 import http.client
 import json
 import os
-import socket
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
+
+from tests.kit.ports import free_port
 
 
 @pytest.mark.slow
@@ -26,9 +27,7 @@ def test_frozen_daemon_keeps_graph_conversations_after_restart(tmp_path):
     seeded = conversations.start(title="Saved before packaging", model="saved-model")
     seeded = conversations.append(seeded.id, "user", "Keep my conversation")
     (root / "settings.json").write_text(json.dumps({"setup_done": True}))
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = free_port()
     environment = {**os.environ, "POOLHOUSE_HOME": str(tmp_path / "home"), "PYTHONPATH": "",
                    "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring"}
     with running(Path(binary), root, port, environment, tmp_path / "first.log"):
