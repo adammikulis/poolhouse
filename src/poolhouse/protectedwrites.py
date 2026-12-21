@@ -379,7 +379,7 @@ def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
 
 def _only_source(args: list[str]) -> bool:
     """Whether a find can print nothing but source files. A closed form, since find acts on its words in order and the shell
-    can add more: plain start paths, then only `-name`, `-iname`, `-type`, `-maxdepth` and `-mindepth` pairs of literal
+    can add more: plain start paths, then only `-name`, `-iname`, `-type`, `-maxdepth` and `-mindepth`, each with a literal
     values, every name ending in a source suffix, and `-print` or `-print0` only at the very end."""
     words = args[:-1] if args and args[-1] in ("-print", "-print0") else args
     first = next((i for i, word in enumerate(words) if word.startswith("-")), len(words))
