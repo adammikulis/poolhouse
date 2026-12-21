@@ -105,5 +105,6 @@ called pairing.
 Not scanned: `CHANGELOG.md` (it keeps the names a release had), this file, history and dated notes
 (`HANDOFF.md`, `docs/notes/`, reports and measurements, which record what was true when they were written),
 vendored and third-party files, and the names a cryptographic library gives its own types (the `spake2` crate).
-Ordinary English is not banned: "a pair of values" in code that has nothing to do with membership is allowed,
-and those files are named in the allowlist.
+Ordinary English is not banned: a bare "pair", "pairs" or "paired" counts only beside a device, phone, computer,
+machine, member or pool (`near.pair` in `contracts/glossary-rules.toml`), so "a pair of values" needs no allowance and
+"pair a phone" is refused; "pairing" and "unpair" always count.
