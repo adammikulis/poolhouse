@@ -72,8 +72,8 @@ def test_the_ci_test_shards_require_the_one_python_and_try_the_next_as_an_experi
     shards = ci["jobs"]["shards"]
     chosen = shards["strategy"]["matrix"]["python"]
     nightly = f"3.{int(PYTHON.split('.')[1]) + 1}"
-    assert chosen == ("${{ fromJSON(github.event_name == 'schedule' && "
-                      f"'[\"{PYTHON}\", \"{nightly}\"]' || '[\"{PYTHON}\"]') }}}}"), "the next Python runs nightly only"
+    assert chosen == ("${{ fromJSON(github.event_name == 'workflow_dispatch' && "
+                      f"'[\"{PYTHON}\", \"{nightly}\"]' || '[\"{PYTHON}\"]') }}}}"), "the next Python runs only on a run started by hand"
     assert shards["continue-on-error"] == f"${{{{ matrix.python == '{nightly}' }}}}"
     pinned = [str(step.get("with", {}).get("python-version", ""))
               for name, job in ci["jobs"].items() if name != "shards" for step in job["steps"]]

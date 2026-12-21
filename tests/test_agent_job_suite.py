@@ -47,12 +47,12 @@ def test_a_run_that_outlasts_its_deadline_is_ended_with_a_message_naming_it_and_
     assert nothing_runs("31337"), "the run that outlasted its deadline is ended, not left to run"
 
 
-def test_an_agent_names_its_files_and_the_whole_run_is_the_nightly_jobs(monkeypatch, capsys):
+def test_an_agent_names_its_files_and_the_whole_run_is_the_releases_job(monkeypatch, capsys):
     monkeypatch.setenv("CLAUDECODE", "1")
     assert main([]) == 4
     assert "name the test files" in capsys.readouterr().err
     job = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())["jobs"]["agent-job-suite"]
-    assert job["runs-on"].startswith("macos") and "schedule" in job["if"]
+    assert job["runs-on"].startswith("macos") and "github.event_name != 'schedule'" in job["if"] and "workflow_dispatch" in job["if"]
     run = next(step["run"] for step in job["steps"] if "--deadline" in step.get("run", ""))
     assert 'scripts/ci_shards.py list --shards "$SHARDS" --index ${{ matrix.shard }}' in run
     assert '"${files[@]}"' in run and "--deadline" in run
