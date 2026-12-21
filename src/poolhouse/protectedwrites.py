@@ -380,16 +380,16 @@ def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
 def _only_source(args: list[str]) -> bool:
     """Whether a find can print nothing but source files. A closed form, since find acts on its words in order and the shell
     can add more: plain start paths, then only `-name`, `-iname`, `-type`, `-maxdepth` and `-mindepth`, each with a literal
-    values, every name ending in a source suffix, and `-print` or `-print0` only at the very end."""
+    value, every name ending in a source suffix, and `-print` or `-print0` only at the very end."""
     words = args[:-1] if args and args[-1] in ("-print", "-print0") else args
     first = next((i for i, word in enumerate(words) if word.startswith("-")), len(words))
     starts, tests = words[:first], words[first:]
     if len(tests) % 2 or not all(FIND_START.fullmatch(one) for one in starts):
         return False
-    pairs = list(zip(tests[::2], tests[1::2], strict=True))
-    return any(test in FIND_NAMES for test, _ in pairs) and all(
+    tested = list(zip(tests[::2], tests[1::2], strict=True))
+    return any(test in FIND_NAMES for test, _ in tested) and all(
         (SOURCE_NAME if test in FIND_NAMES else FIND_PLAIN).fullmatch(value) and (test in FIND_NAMES or test in FIND_TESTS)
-        for test, value in pairs)
+        for test, value in tested)
 
 
 FIND_NAMES, FIND_TESTS = ("-name", "-iname"), ("-type", "-maxdepth", "-mindepth")
