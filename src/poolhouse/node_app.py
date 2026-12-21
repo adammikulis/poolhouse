@@ -5,12 +5,8 @@ build of it asks the person again. The bundle built here holds a copy of the ver
 fixed bundle id and a signature whose designated requirement names that id and the signing certificate (`node_signing`), never
 the binary's hash, so rebuilding the binary keeps the permission the person gave.
 
-The node run from the bundle makes itself the program macOS holds responsible for it, whatever started it
-(`app/poolhouse-node/src/own.rs`); without that the permission of its starter applied.
-
-The bundle lives under `~/.poolhouse/apps/`, outside the repository. `BUNDLE_ID` is never changed: a new id is a new app to macOS
+The node run from it makes itself responsible for itself, whatever started it (`own.rs`). The bundle lives under `~/.poolhouse/apps/`, outside the repository. `BUNDLE_ID` is never changed: a new id is a new app to macOS
 and loses every grant.
-
     poolhouse local-network build [--binary PATH] [--icon SVG]     (poolhouse.node_permission)
 """
 
