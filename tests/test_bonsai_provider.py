@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 from conftest import leased
@@ -54,6 +55,8 @@ def archive(path, entries):
 
 @pytest.fixture
 def release(tmp_path, monkeypatch):
+    # the fixture's archive stands for the Apple Silicon runtime, so what it is prepared for is that, on whatever runs the test
+    monkeypatch.setattr(provider, 'platform', SimpleNamespace(system=lambda: 'Darwin', machine=lambda: 'arm64'))
     compressed = archive(tmp_path / 'input.tar.gz', [
         ('llama-server', b'fixture server', None), ('LICENSE', b'fixture licence', None),
         ('libcore.1.dylib', b'fixture library', None), ('libcore.0.dylib', b'', 'libcore.1.dylib'),

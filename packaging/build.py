@@ -168,6 +168,10 @@ def daemon() -> Path:
     run([str(pip), "install", "-q", "--find-links", str(DIST), f"poolhouse[{','.join(frozen_extras())}]"])
 
     built_from(env / ("Scripts" if sys.platform == "win32" else "bin") / ("python.exe" if sys.platform == "win32" else "python"))
+    # the node the bundle carries (poolhouse.spec): an installed bundle holds no source to build one from
+    carried = DIST / "carried" / ("poolhouse-node.exe" if sys.platform == "win32" else "poolhouse-node")
+    carried.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(node(), carried)
     tool = env / ("Scripts" if sys.platform == "win32" else "bin") / "pyinstaller"
     run([str(tool), "--clean", "--noconfirm", "--distpath", str(DIST / "bundle"),
          "--workpath", str(ROOT / ".build-work"), "poolhouse.spec"],

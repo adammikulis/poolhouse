@@ -176,6 +176,27 @@ def test_wsl_runtime_cache_preserves_revision_and_translates_source(tmp_path, ha
     assert wheel.read_bytes() == original
 
 
+def test_wsl_runtime_cache_takes_the_compute_companion_the_wheel_names(tmp_path):
+    import zipfile
+
+    from poolhouse.fleet import compute_artifact
+
+    commit = "a" * 40
+    wheel = tmp_path / "poolhouse-0.2-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("poolhouse-0.2.dist-info/METADATA", "Metadata-Version: 2.1\nName: poolhouse\nVersion: 0.2\n")
+        archive.writestr("poolhouse-0.2.dist-info/RECORD", "")
+        archive.writestr("poolhouse/fleet/built-from", commit)
+    source = tmp_path / "source"   # the committed tree a build reads: no bytecode from earlier tests
+    shutil.copytree(Path(wsl.__file__).resolve().parents[2], source / "src", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    companion = compute_artifact.build(source, wheel, commit)
+    environment = dict(os.environ, PYTHONPATH=str(Path(wsl.__file__).resolve().parents[2]))
+    child = subprocess.run([sys.executable, "-c", wsl._CACHE_RUNTIME, str(wheel), "", str(tmp_path / "runtime")],
+                           capture_output=True, text=True, env=environment, timeout=60)
+    assert child.returncode == 0, child.stderr
+    assert (Path(child.stdout.strip()).parent / companion.name).read_bytes() == companion.read_bytes()
+
+
 def test_wsl_failed_pi_install_reports_error_without_success_marker(monkeypatch, tmp_path):
     _, calls, reads = _prepare_runtime(monkeypatch, tmp_path)
 
