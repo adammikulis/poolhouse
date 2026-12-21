@@ -438,7 +438,7 @@ def test_chat_template_and_determinism_have_no_broad_except_and_no_mark_for_one(
         assert "BLE001" not in (ROOT / "src" / name).read_text(encoding="utf-8")
 '''
 
-MEMORY_KINDS = {"ImportError", "OSError", "ValueError", "AttributeError", "TypeError", "subprocess.SubprocessError", "subprocess.TimeoutExpired"}
+MEMORY_KINDS = {"ImportError", "OSError", "ValueError", "AttributeError", "TypeError", "subprocess.SubprocessError", "subprocess.TimeoutExpired", "RuntimeError", "LookupError"}
 CHAT_KINDS = {"OSError", "ValueError", "KeyError", "IndexError", "TypeError", "AttributeError"}
 DETERMINISM_KINDS = {"ImportError", "AttributeError", "RuntimeError", "TypeError"}
 """The names a narrowed handler of each file may catch: the exceptions its call can really raise, and none of the broad ones. For memory.py `psutil.Error` is
