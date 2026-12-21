@@ -1,4 +1,4 @@
-//! The device certificate: self-signed, made from the device key and nothing else (fixed dates, a serial from the public key), so
+//! The device certificate: self-signed, made from the device key with fixed dates and a serial from the public key, so
 //! the SHA-256 of its DER is the device's identity for as long as the key exists, however often the file is made again.
 //!
 //! The certificate is the device key in an X.509 wrapper (Ed25519), so the board fingerprint
@@ -118,18 +118,19 @@ pub fn load_or_create(dir: &Path, key: &SigningKey) -> Result<Identity> {
 mod tests {
     use super::*;
 
+    /// Pinned, so anything that changes the bytes (a date from the clock, another encoding in the certificate library) fails here:
+    /// it would give every remade certificate a new identity.
     #[test]
-    fn the_same_key_makes_the_same_certificate_each_time() {
+    fn the_certificate_of_a_key_is_always_the_same_bytes() {
         let key = SigningKey::from_bytes(&[7; 32]);
-        let pkcs8 = pkcs8_of(&key).unwrap();
-        let (first, second) = (make(&key, &pkcs8).unwrap(), make(&key, &pkcs8).unwrap());
-        assert_eq!(cert_fingerprint(&first), cert_fingerprint(&second));
+        let der = make(&key, &pkcs8_of(&key).unwrap()).unwrap();
+        assert_eq!(cert_fingerprint(&der), "16cc60f0d6e9f3a7971e6d86366c78b3ab60afa6960846144d0c7d0ddbab54f5");
     }
 
     #[test]
     fn a_lost_certificate_file_comes_back_as_the_same_identity() {
-        let dir = std::env::temp_dir().join(format!("cert-{}", crate::fsutil::random_hex(8).unwrap()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let held = tempfile::tempdir().unwrap();
+        let dir = held.path().to_path_buf();
         let key = SigningKey::from_bytes(&[9; 32]);
         let before = load_or_create(&dir, &key).unwrap().fingerprint();
         std::fs::remove_file(dir.join(FILE)).unwrap();
