@@ -117,9 +117,9 @@ reason = "images"
 # -- "pairing" as ordinary English: a bare pair, pairs or paired is banned only beside a device (glossary-rules.toml, near.pair) --
 
 [[allow]]
-path = ["src/poolhouse/graph/web/components/graph-detail.html", "tests/test_graph_page.py"]
+path = ["src/poolhouse/graph/web/components/graph-detail.html"]
 words = ["pair"]
-reason = "sentences pairing a subject with an object, and each test paired with the edit that makes it fail"
+reason = "sentences pairing a subject with an object"
 
 [[allow]]
 path = ["src/poolhouse/fleet/web/components/chat-preview.html", "tests/test_chat_preview_browser.py"]

@@ -105,7 +105,7 @@ clock from about 145 s to about 109 s on four workers.
 
 | where | what it costs |
 | --- | --- |
-| `test_graph_page.py` (whole module) | launches headless Chromium and drives a real page |
+| `test_graph_page.py`, `test_graph_page_views.py` (whole modules) | launches headless Chromium and drives a real page |
 | `test_fleet_discovery.py` (whole module) | real UDP on a real interface and a real daemon subprocess |
 | `test_fleet_join.py`, `test_fleet_daemon.py`, `test_fleet_serving.py` | health and beacon deadlines waited out for real |
 | `test_no_real_names.py` (the two wrapper tests) | runs the commit hook through `sh`; the in-process `check()` tests are fast and stay in |

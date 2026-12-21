@@ -156,3 +156,9 @@ def test_a_branch_cut_from_an_old_tip_is_told_how_far_behind_it_is(tmp_path: Pat
 @pytest.mark.parametrize("purpose", envcheck.PURPOSES)
 def test_every_purpose_is_known_to_gaps(purpose: str) -> None:
     assert isinstance(envcheck.gaps(purpose, REPO), list)
+
+
+def test_the_tests_package_is_this_checkout_and_not_something_to_install() -> None:
+    """`tests/conftest.py` imports `tests.kit`; a preflight that calls `tests` third-party refuses every interpreter without a package of that name."""
+    found, _ = envcheck.walk(envcheck.ENTRY_FILES["dev"], REPO)
+    assert "tests" not in found, found.get("tests")
