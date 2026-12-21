@@ -31,6 +31,14 @@ def name() -> str:
     return "poolhouse-node.exe" if is_windows() else "poolhouse-node"
 
 
+def cargo() -> str | None:
+    """Rust's ``cargo``, or None where Rust is not installed. A login service or a scheduled job starts with a ``PATH`` that
+    lacks the folder rustup installs into (launchd's is ``/usr/bin:/bin``), so ``$CARGO_HOME/bin`` is looked in too: a
+    device that updates itself has to find the Rust a terminal finds."""
+    home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    return shutil.which("cargo") or shutil.which("cargo", path=str(home / "bin"))
+
+
 def shipped() -> Path | None:
     """The node a frozen bundle carries (packaging/poolhouse.spec), or None where this runs from anything else."""
     if not getattr(sys, "frozen", False):
@@ -66,8 +74,13 @@ def build(source: Path, *, cache: Path | None = None, timeout: float = BUILD_TIM
     workspace = source / "app"
     if not (workspace / "poolhouse-node" / "Cargo.toml").is_file():
         raise NodeBinaryError(f"{source} has no app/poolhouse-node crate")
-    env = {**os.environ, **({"CARGO_TARGET_DIR": str(cache)} if cache else {})}
-    done = subprocess.run(["cargo", "build", "--release", "--locked", "-p", "poolhouse-node"], cwd=workspace,
+    found = cargo()
+    if found is None:
+        raise NodeBinaryError("building the node needs Rust, which is not installed here (https://rustup.rs)")
+    # cargo runs rustc by name, and rustup puts both in one folder
+    env = {**os.environ, "PATH": os.pathsep.join((str(Path(found).parent), os.environ.get("PATH", os.defpath))),
+           **({"CARGO_TARGET_DIR": str(cache)} if cache else {})}
+    done = subprocess.run([found, "build", "--release", "--locked", "-p", "poolhouse-node"], cwd=workspace,
                           capture_output=True, text=True, timeout=timeout, env=env)
     if done.returncode:
         raise NodeBinaryError(f"cargo build failed: {(done.stderr or done.stdout).strip()[-600:]}")
