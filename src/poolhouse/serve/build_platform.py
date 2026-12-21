@@ -17,7 +17,7 @@ from poolhouse import provision, safelaunch
 from poolhouse.serve.binary import child_env, is_windows
 
 __all__ = ["arches_from_source", "arches_in", "can_build_from_source", "cmake_flags", "cmake_program", "copy_flat",
-           "now_iso", "nvidia_available", "recorded_arches", "server_name","verify_libraries", "version_of", "vulkan_available"]
+           "now_iso", "nvidia_available", "recorded_arches", "server_name", "verify_libraries", "version_of", "vulkan_available"]
 
 # `LLM_ARCH_QWEN4EXP, "qwen4exp"` -- every architecture name llama.cpp's own source reads,
 # read straight out of the enum-to-string table rather than kept as a separate list.

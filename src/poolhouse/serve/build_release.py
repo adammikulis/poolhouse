@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from poolhouse import net, safelaunch
+from poolhouse import net
 from poolhouse.files import promote
 from poolhouse.fleet import updates as gh_updates
 from poolhouse.http import ServerError
@@ -23,9 +23,9 @@ from poolhouse.serve.build_paths import BuildFailed, builds_dir, named_dest, slu
 from poolhouse.serve.build_platform import (
     arches_in,
     now_iso,
+    nvidia_available,
     server_name,
     version_of,
-    nvidia_available,
     vulkan_available,
 )
 
