@@ -374,6 +374,17 @@ READS_THE_RECORD = [
     "find ~ ! -name '*.py' | xargs cat",
     "find ~ -name '*.py' , -name key | xargs cat",
     "find ~/.poolhouse -name '*.py' -exec cat {} +",
+    "find ~/.poolhouse -print -name x.py | xargs cat",
+    "find ~/.poolhouse -print0 -name x.py | xargs -0 cat",
+    "find ~/.poolhouse -ls -name x.py | xargs cat",
+    "find ~/.poolhouse -fprint /dev/stdout -name x.py | xargs cat",
+    "cat $(find ~/.poolhouse -print -name x.py)",
+    "find ~/.poolhouse -name '*.py' $(echo -o -print) | xargs cat",
+    "find ~/.poolhouse -name '*.py' $X | xargs cat",
+    "find ~/.poolhouse -name '*.py' {-o,-print} | xargs cat",
+    "find ~/.poolhouse -name $X.py | xargs cat",
+    "find ~/.poolhouse -name $(echo key -o -name x).py | xargs cat",
+    "find ~/.poolhouse $S -name x.py | xargs cat",
 ]
 
 

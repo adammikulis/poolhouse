@@ -378,10 +378,24 @@ def _walks(verb: str, args: list[str], fed: bool = False) -> bool:
 
 
 def _only_source(args: list[str]) -> bool:
-    """Whether every name a find asks for is a source file's, which no key or token is, with no `-o`, `,` or negation."""
-    named = [args[i + 1] for i, word in enumerate(args[:-1]) if word in ("-name", "-iname")]
-    widened = {"-o", "-or", ",", "!", "-not"}.intersection(args)
-    return bool(named) and not widened and all(name.lower().endswith((".c", ".cpp", ".h", ".metal", ".py", ".rs")) for name in named)
+    """Whether a find can print nothing but source files. A closed form, since find acts on its words in order and the shell
+    can add more: plain start paths, then only `-name`, `-iname`, `-type`, `-maxdepth` and `-mindepth` pairs of literal
+    values, every name ending in a source suffix, and `-print` or `-print0` only at the very end."""
+    words = args[:-1] if args and args[-1] in ("-print", "-print0") else args
+    first = next((i for i, word in enumerate(words) if word.startswith("-")), len(words))
+    starts, tests = words[:first], words[first:]
+    if len(tests) % 2 or not all(FIND_START.fullmatch(one) for one in starts):
+        return False
+    pairs = list(zip(tests[::2], tests[1::2], strict=True))
+    return any(test in FIND_NAMES for test, _ in pairs) and all(
+        (SOURCE_NAME if test in FIND_NAMES else FIND_PLAIN).fullmatch(value) and (test in FIND_NAMES or test in FIND_TESTS)
+        for test, value in pairs)
+
+
+FIND_NAMES, FIND_TESTS = ("-name", "-iname"), ("-type", "-maxdepth", "-mindepth")
+FIND_START = re.compile(r"(?!.*SUB)(\$HOME|\$\{HOME\}|~)?[\w./-]*")
+FIND_PLAIN = re.compile(r"[fdl]|\d+")
+SOURCE_NAME = re.compile(r"(?!.*SUB)[\w.*?-]+\.(c|cpp|h|metal|py|rs)")
 
 
 def _folders(verb: str, args: list[str], shell: Shell) -> list[str]:
