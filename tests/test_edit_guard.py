@@ -19,7 +19,11 @@ GUARD = REPO / "scripts" / "hooks" / "claude-edit-guard"
 sys.path.insert(0, str(REPO / "scripts"))
 
 from gates.deep_components import LIMIT as COMPONENT_LIMIT  # noqa: E402
-from gates.deep_files import LIMIT as FILE_LIMIT  # noqa: E402
+from gates.deep_files import (  # noqa: E402
+    LIMIT as FILE_LIMIT,
+    WARN as FILE_WARN,
+    notes as file_notes,
+)
 
 BLOCKED, ALLOWED = 2, 0
 
@@ -264,8 +268,22 @@ def test_a_write_that_crosses_the_line_limit_is_reported(tree, tmp_path):
 
 
 def test_a_file_at_exactly_the_limit_is_written(tree, tmp_path):
-    assert run(write(tree, "exact.py", lines(FILE_LIMIT)),
-               cache=tmp_path / "cache") == (ALLOWED, "")
+    code, said = run(write(tree, "exact.py", lines(FILE_LIMIT)), cache=tmp_path / "cache")
+    assert code == ALLOWED and f"the limit is {FILE_LIMIT}." in said and "over the line limit" not in said
+
+
+def test_a_write_past_the_warning_line_is_warned_of(tree, tmp_path):
+    code, said = run(write(tree, "near.py", lines(FILE_WARN + 1)), cache=tmp_path / "cache")
+    assert code == ALLOWED and f"over {FILE_WARN} is a warning" in said
+
+
+def test_files_past_the_warning_line_are_noted_and_those_over_the_limit_are_not(tmp_path):
+    held = tmp_path / "src" / "poolhouse"
+    held.mkdir(parents=True)
+    for name, count in (("small", FILE_WARN), ("near", FILE_WARN + 1), ("over", FILE_LIMIT + 1)):
+        (held / f"{name}.py").write_text(lines(count), encoding="utf-8")
+    said = "\n".join(file_notes(tmp_path))
+    assert "near.py" in said and "small.py" not in said and "over.py" not in said
 
 
 def test_a_write_that_lengthens_a_file_already_over_the_limit_is_reported(tree, tmp_path):
