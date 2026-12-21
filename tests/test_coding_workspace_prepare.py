@@ -104,3 +104,10 @@ def test_a_git_name_that_would_leave_the_project_is_refused(tmp_path, monkeypatc
     snapshot.root, snapshot.parents = tmp_path, {tmp_path: None}
     with pytest.raises(RuntimeError, match="invalid source pathname"):
         snapshot.path(name)
+
+
+@pytest.mark.parametrize("target", ["..\\outside.txt", "\\Windows\\win.ini", "/etc/passwd", "C:outside.txt"])
+def test_a_link_that_windows_would_follow_out_of_the_project_is_outside(monkeypatch, target):
+    monkeypatch.setattr("poolhouse.activity.source_snapshot.WINDOWS", True)
+    assert not SourceSnapshot._inside(b"link", target)
+    assert SourceSnapshot._inside(b"a/link", "..\\b.txt")

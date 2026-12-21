@@ -688,7 +688,9 @@ class SourceSnapshot:
     @staticmethod
     def _inside(name: bytes, target: str) -> bool:
         """Whether a link at ``name`` to ``target`` is relative and stays in the tree and out of the Git metadata."""
-        if not target or "\0" in target or Path(target).is_absolute():
+        if WINDOWS:   # \ separates there too, and a target that is rooted or names a drive leaves the tree
+            target = target.replace("\\", "/")
+        if not target or "\0" in target or Path(target).is_absolute() or (WINDOWS and (target.startswith("/") or ":" in target)):
             return False
         joined = posixpath.normpath(posixpath.join(posixpath.dirname(os.fsdecode(name)), target))
         return not (joined == ".." or joined.startswith("../") or any(part.lower() == ".git" for part in joined.split("/")))
