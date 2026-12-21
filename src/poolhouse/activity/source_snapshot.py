@@ -516,7 +516,8 @@ class SourceSnapshot:
         """The path of ``name`` under the root. Each distinct parent directory is validated once per snapshot and its identity kept, so a
         directory replaced while the capture runs is found by `_verify_capture` and not paid for again at every file."""
         parts = name.split(b"/")
-        if not name or any(part in (b"", b".", b"..") for part in parts):
+        # Windows also reads \\ as a separator and : as a drive or a stream, so a name holding either could leave the root.
+        if not name or any(part in (b"", b".", b"..") or (WINDOWS and (b"\\" in part or b":" in part)) for part in parts):
             raise RuntimeError("source snapshot: invalid source pathname")
         path = self.root / os.fsdecode(name)
         if path.parent not in self.parents:

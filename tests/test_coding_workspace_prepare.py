@@ -8,7 +8,7 @@ from contextlib import nullcontext
 import pytest
 
 from poolhouse import private_path
-from poolhouse.activity.source_snapshot import git_output
+from poolhouse.activity.source_snapshot import SourceSnapshot, git_output
 from poolhouse.coding_workspace import Workspace
 from tests.coding_storage import private_storage, remove_workspace
 
@@ -95,3 +95,12 @@ def test_a_windows_repository_other_accounts_may_write_is_still_prepared(storage
         assert not private_path.problem(workspace.master)
     finally:
         remove_workspace(workspace.directory)
+
+
+@pytest.mark.parametrize("name", [b"..\\outside.txt", b"a/..\\..\\outside.txt", b"C:outside.txt", b"a.txt:stream", b"../outside.txt"])
+def test_a_git_name_that_would_leave_the_project_is_refused(tmp_path, monkeypatch, name):
+    monkeypatch.setattr("poolhouse.activity.source_snapshot.WINDOWS", True)
+    snapshot = SourceSnapshot.__new__(SourceSnapshot)
+    snapshot.root, snapshot.parents = tmp_path, {tmp_path: None}
+    with pytest.raises(RuntimeError, match="invalid source pathname"):
+        snapshot.path(name)
