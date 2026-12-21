@@ -77,6 +77,7 @@ dependencies {
     implementation(libs.camera.view)
     implementation(libs.zxing.core)
 
+    testImplementation(testFixtures(project(":core")))
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.junit)

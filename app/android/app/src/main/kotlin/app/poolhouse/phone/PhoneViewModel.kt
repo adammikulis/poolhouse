@@ -62,11 +62,11 @@ sealed interface Linking {
     /** Android must be allowed to use the home network before the computer can be reached. */
     data class Permission(val offer: LinkOffer, val name: String) : Linking
 
-    /** Linked: the key's words, to compare with the computer's Phones screen. */
+    /** The computer has proved it knows the code: the key's words, to compare with its Phones screen. Nothing is kept yet. */
     data class Confirm(val link: Link) : Linking
 
-    /** A code was opened while a computer is linked: replacing it is asked first. */
-    data class Replace(val offer: LinkOffer) : Linking
+    /** Asked before anything is done: a link was opened, or the code would replace the linked computer. */
+    data class Ask(val offer: LinkOffer) : Linking
 }
 
 /** Everything of one link: the client, the calls and the store, ended together when the link ends. */
@@ -169,6 +169,8 @@ class PhoneViewModel(application: Application) : AndroidViewModel(application) {
     /** Leaves linking for the app; a reason keeps the choosing screen open to show it. */
     fun cancelLinking(why: String = "") {
         attempt?.cancel()
+        // A link whose words were not said to match was never saved, and its key goes too.
+        if (linking is Linking.Confirm) KeystoreKey.delete()
         linking = if (why.isEmpty()) Linking.Off else Linking.Choosing(why)
     }
 
@@ -176,11 +178,17 @@ class PhoneViewModel(application: Application) : AndroidViewModel(application) {
         notice = ""
     }
 
-    /** A code from the camera or from a link the person opened. */
-    fun opened(text: String) {
-        if (linking is Linking.Working) return
+    /** A `poolhouse://link` address opened from outside the app. Any app or web page can send one, so it only asks. */
+    fun opened(text: String) = offered(text, ask = true)
+
+    /** A code the person read with the app's own camera screen. */
+    fun scanned(text: String) = offered(text, ask = pool != null)
+
+    private fun offered(text: String, ask: Boolean) {
+        // A link being made, or a question already on the screen, is finished first: nothing changes under the person's finger.
+        if (linking is Linking.Working || linking is Linking.Ask || linking is Linking.Confirm) return
         LinkOffer.parse(text).fold(
-            onSuccess = { offer -> if (pool == null) link(offer, defaultName()) else linking = Linking.Replace(offer) },
+            onSuccess = { offer -> if (ask) linking = Linking.Ask(offer) else link(offer, defaultName()) },
             onFailure = { linking = Linking.Choosing(it.message ?: "This is not a Poolhouse link code.") },
         )
     }
@@ -211,9 +219,7 @@ class PhoneViewModel(application: Application) : AndroidViewModel(application) {
                 // A link being replaced stops lending the phone before it is forgotten.
                 if (pool != null) worker?.setEnabled(false)
                 forget()
-                val link = linkPhone(offer, name.ifBlank { defaultName() }, KeystoreKey.create())
-                prefs.link = link
-                Linking.Confirm(link)
+                Linking.Confirm(linkPhone(offer, name.ifBlank { defaultName() }, KeystoreKey.create()))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -223,10 +229,11 @@ class PhoneViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** The person compared the words: the app opens on the computer's conversations. */
+    /** The person says the words match: the link is kept, and the app opens on the computer's conversations. */
     fun confirmed() {
-        val link = prefs.link ?: return cancelLinking()
-        val key = KeystoreKey.existing() ?: return cancelLinking()
+        val link = (linking as? Linking.Confirm)?.link ?: return
+        val key = KeystoreKey.existing() ?: return cancelLinking("The phone lost its new key. Link it again.")
+        prefs.link = link
         pool = session(link, key)
         linking = Linking.Off
         worker?.refresh()

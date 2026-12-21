@@ -23,7 +23,8 @@ private const val READ_MS = 20_000
 
 /**
  * Links this phone to the computer of `offer` (docs/phone-api.md section 2). The link is returned only after the computer has proved
- * it knows the code, so nothing between the two can have taken its place; until then nothing is to be kept.
+ * it knows the code, so nothing between the two can have taken its place. Proving the code does not say whose computer it is: the
+ * caller keeps the link only once the person says its words match.
  */
 suspend fun linkPhone(offer: LinkOffer, name: String, key: PhoneKey, clock: () -> Long = System::currentTimeMillis): Link =
     runInterruptible(Dispatchers.IO) {

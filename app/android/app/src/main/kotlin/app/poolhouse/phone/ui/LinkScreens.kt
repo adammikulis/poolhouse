@@ -114,19 +114,22 @@ fun LinkingScreen(computer: String, onCancel: () -> Unit) {
     }
 }
 
-/** Linked: the words of this phone's key, to be compared with the computer's. */
+/** The words of this phone's key, to be compared with the computer's before the link is kept. */
 @Composable
-fun ConfirmScreen(link: Link, onDone: () -> Unit) {
+fun ConfirmScreen(link: Link, onMatch: () -> Unit, onDiffer: () -> Unit, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
         Mark()
         Spacer(Modifier.height(16.dp))
-        Text("Linked to ${link.computer}", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text("Compare the words", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text("The computer's Phones screen shows these words for this phone. If they differ, remove the phone there.", style = MaterialTheme.typography.bodyLarge,
+        Text("The Phones screen of ${link.computer} shows these words for this phone. It is linked once you say they match.", style = MaterialTheme.typography.bodyLarge,
             color = Pool.colors.muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
         Card { Text(link.words, style = Pool.mono.copy(fontSize = 20.sp, lineHeight = 30.sp), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
         Spacer(Modifier.weight(1f, fill = false).height(32.dp))
-        PrimaryButton("They match", onDone, Modifier.fillMaxWidth(), icon = Icons.Check)
+        PrimaryButton("They match", onMatch, Modifier.fillMaxWidth(), icon = Icons.Check)
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton("They differ", onDiffer, Modifier.fillMaxWidth())
     }
 }

@@ -29,9 +29,11 @@ phone returns it to this home. Joining a pool as a node on its own is not built 
 ## Linking
 
 On the computer open **Phones** (or run `poolhouse phone link`) and scan the code, open its `poolhouse://link` address on the
-phone, or type the computer's address and the 10 characters. The phone's key is made in Android Keystore (StrongBox where there is
-one) and never leaves it; the computer's certificate is pinned; the link is kept only once the computer has proved it knows the
-code. Android 17 asks once for the local network, which the app needs to reach the computer.
+phone, or type the computer's address and the 10 characters. Any app or web page can open such an address, so the app names the
+computer and asks before doing anything with one. The phone's key is made in Android Keystore (StrongBox where there is one) and
+never leaves it; the computer's certificate is pinned. Once the computer has proved it knows the code, the app shows the key's
+words, and it keeps the link only when you say they match the computer's. Android 17 asks once for the local network, which the
+app needs to reach the computer.
 
 The app keeps the link, what you have seen and the theme. It stores no conversation, is excluded from backups, and talks to
 nothing but the linked computer.

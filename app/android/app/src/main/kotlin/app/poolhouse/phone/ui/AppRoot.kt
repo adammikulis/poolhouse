@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.poolhouse.core.link.LinkOffer
 import app.poolhouse.core.store.Connection
 import app.poolhouse.core.store.PoolState
 import app.poolhouse.core.theme.Section
@@ -58,7 +59,7 @@ import kotlinx.coroutines.delay
 fun AppRoot(model: PhoneViewModel) {
     val dark = model.theme.dark
     val pool = model.pool
-    val home = model.linking is Linking.Off || model.linking is Linking.Replace
+    val home = model.linking is Linking.Off || model.linking is Linking.Ask
     val onTabs = home && model.screens.isEmpty()
     val activity = LocalActivity.current as? ComponentActivity
     DisposableEffect(dark, onTabs) {
@@ -86,31 +87,42 @@ fun AppRoot(model: PhoneViewModel) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (val linking = model.linking) {
                         is Linking.Choosing -> LinkScreen(model, linking.error)
-                        is Linking.Scanning -> ScanScreen(onCode = model::opened, onClose = { model.cancelLinking() })
+                        is Linking.Scanning -> ScanScreen(onCode = model::scanned, onClose = { model.cancelLinking() })
                         is Linking.Permission -> {
                             BackHandler { model.cancelLinking() }
                             EmptyState("Allow the home network", "The phone reaches your computer over your home network or Tailscale, and Android asks first.",
                                 action = "Allow", onAction = { network?.invoke() })
                         }
                         is Linking.Working -> LinkingScreen(linking.computer) { model.cancelLinking() }
-                        is Linking.Confirm -> ConfirmScreen(linking.link, model::confirmed)
+                        is Linking.Confirm -> ConfirmScreen(linking.link, onMatch = model::confirmed, onDiffer = {
+                            model.cancelLinking("The words differ, so this phone kept nothing. If the computer's Phones screen lists this phone, remove it there.")
+                        }, onBack = { model.cancelLinking() })
                         // The app itself, with or without a computer.
-                        is Linking.Off, is Linking.Replace -> Home(model)
+                        is Linking.Off, is Linking.Ask -> Home(model)
                     }
                 }
             }
-            val replace = model.linking as? Linking.Replace
-            if (replace != null && pool != null) {
-                AlertDialog(
-                    onDismissRequest = { model.cancelLinking() },
-                    title = { Text("Link another computer?") },
-                    text = { Text("The phone is linked to ${pool.link.computer}. Linking ${replace.offer.computer.ifEmpty { "the new computer" }} replaces that link.") },
-                    confirmButton = { TextButton({ model.link(replace.offer, model.defaultName()) }) { Text("Replace") } },
-                    dismissButton = { TextButton({ model.cancelLinking() }) { Text("Keep") } },
-                )
-            }
+            (model.linking as? Linking.Ask)?.let { ask -> AskDialog(ask.offer, pool?.link?.computer, model) }
         }
     }
+}
+
+/** Asked before an offered code is used: who it names and where, and, when a computer is linked, that its link is replaced. */
+@Composable
+private fun AskDialog(offer: LinkOffer, linked: String?, model: PhoneViewModel) {
+    val computer = "${offer.computer.ifEmpty { "a computer" }} at ${offer.addresses.first()}"
+    AlertDialog(
+        onDismissRequest = { model.cancelLinking() },
+        title = { Text(if (linked == null) "Link this phone?" else "Link another computer?") },
+        text = {
+            Text(
+                if (linked == null) "This link connects the phone to $computer. Link only if your own computer is showing it."
+                else "The phone is linked to $linked. Linking $computer replaces that link.",
+            )
+        },
+        confirmButton = { TextButton({ model.link(offer, model.defaultName()) }) { Text(if (linked == null) "Link" else "Replace") } },
+        dismissButton = { TextButton({ model.cancelLinking() }) { Text(if (linked == null) "Not now" else "Keep") } },
+    )
 }
 
 /**
