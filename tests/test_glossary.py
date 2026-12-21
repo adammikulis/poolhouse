@@ -74,7 +74,7 @@ def test_an_allowed_word_is_only_allowed_where_the_allowlist_says():
     ("a seat in the harness", "seat"), ("peer.rs", "peer"), ("the host board", "board-kind"),
     ("a remote board", "board-kind"), ("the project board", "board-kind"), ("the Dev cluster", "home-pool"),
     ("revoke the device", "revoke"), ("a revoked device", "revoke"),
-    ("pair a phone with the computer", "pair"), ("pairs the device", "pair"), ("the pairing code", "pair"),
+    ("pair a phone with the computer", "pair"), ("pairs the device", "pair"), ("pair it with the app", "pair"), ("the pairing code", "pair"),
     ("pair_device", "pair"),
     ("the activation owner", "update"), ("Activating a fix", "update"), ("the landed, activated result", "update"),
     ("changing or activating a runtime", "update"),

@@ -13,7 +13,7 @@ beside = ["device", "devices", "member", "members", "machine", "machines", "pool
 line = true
 words = ["pair", "pairs", "paired"]
 beside = ["device", "devices", "phone", "phones", "computer", "computers", "machine", "machines", "member", "members",
-          "pool", "pools", "laptop", "laptops", "fingerprint", "fingerprints"]
+          "pool", "pools", "laptop", "laptops", "fingerprint", "fingerprints", "app", "apps"]
 
 [family]
 revoke = ["revoke", "revokes", "revoked", "revoking"]
