@@ -49,7 +49,7 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
     const said=await W.api('/ui/schedule'),found=said.jobs||[];
     this.paint(found);this.paintChecks(said.checks||[]);this.paintReaped(said.reaped||[]);
     for(const [id,card] of this.cards)if(card.about.open)await this.output(id,card);
-    if(this.refused)W.status(this.note,this.refused);else this.note.textContent=found.length?'':'No job is scheduled. Add one with: poolhouse schedule add FILE --at TIME';
+    if(this.refused)W.status(this.note,this.refused);else this.note.textContent=found.length?'':'No job has a schedule yet. Schedule one in a terminal: poolhouse schedule add FILE --at TIME';
    }catch(error){W.status(this.note,error);}
    finally{this.loading=false;}
   }

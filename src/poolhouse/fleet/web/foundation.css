@@ -264,7 +264,7 @@ button.small { margin:0; width:auto; min-height:30px; padding:4px 10px; font-siz
   input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { min-height:var(--target); font-size:16px; }
   input[type=checkbox], input[type=radio] { width:22px; height:22px; }
   label.opt input[type=radio], label.opt input[type=checkbox] { width:22px; height:22px; }
-  details > summary { display:flex; align-items:center; }
+  details > summary { padding-block:11px; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after {animation-duration:.01ms !important;transition-duration:.01ms !important;} }
 

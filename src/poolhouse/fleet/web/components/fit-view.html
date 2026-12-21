@@ -51,8 +51,8 @@
   fit-view .models { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   fit-view .models label {
     display: flex; align-items: center; gap: 6px; cursor: pointer;
-    font-family: var(--mono); font-size:0.857rem; white-space: nowrap;
-    margin: 0; color: var(--text);
+    font-family: var(--mono); font-size:0.857rem; overflow-wrap: anywhere;
+    margin: 0; color: var(--text); min-width: 0; max-width: 100%;
   }
   fit-view .models label.off { opacity: .4; }
   fit-view .models input { accent-color: var(--accent); }
@@ -77,6 +77,11 @@
   fit-view table.fit tbody tr.nofit td { color: var(--dim); }
   fit-view table.fit td.name { display: flex; align-items: center; gap: 7px; font-size:0.857rem; }
   fit-view table.fit .bad { color: var(--bad); }
+  /* a phone: the table scrolls inside itself, never the page, and a model's name keeps a readable column */
+  @media (max-width: 760px) {
+    fit-view table.fit { display: block; overflow-x: auto; }
+    fit-view table.fit td.name { min-width: 180px; }
+  }
   fit-view .stats { display: grid; gap: 12px; margin-top: 18px;
            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
   fit-view .stat { background: var(--bg-raised); border: 1px solid var(--line); border-radius: 9px;
