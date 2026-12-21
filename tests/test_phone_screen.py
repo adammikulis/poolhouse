@@ -183,6 +183,10 @@ def test_a_command_an_agent_runs_cannot_link_remove_or_switch(monkeypatch, capsy
     assert "refused to an agent" in capsys.readouterr().err
 
 
+PIN_OF = [""]
+"""The pin of the listener's certificate, which a signature names."""
+
+
 def _over_the_link(ui, method, path, headers=None, body=None):
     """A request to the phone listener as a webview with the pinned certificate makes it: the status, the headers and the body."""
     context = tls.certificate_context(ui.phones.identity().beacon)
@@ -200,6 +204,7 @@ def test_a_linked_phone_opens_the_whole_app_over_the_pinned_link_and_loses_it_wh
     key = linked(ui.phones.store)
     linked(ui.phones.store, "Tablet")   # still linked once the first is removed, so the listener stays up
     ui.phones.sync()
+    PIN_OF[:] = [ui.phones.identity().fingerprint]
     assert _over_the_link(ui, "GET", "/ui/")[0] == 401   # nobody's session: the listener lends its loopback to no one
     status, result = ui.phones.api.answer(ui.phones.store.phones()[key.phone], key.signed("POST", "/phone/v1/ui-session", {}))
     opening = result["path"]
@@ -215,8 +220,21 @@ def test_a_linked_phone_opens_the_whole_app_over_the_pinned_link_and_loses_it_wh
     status, _headers, body = _over_the_link(ui, "GET", "/ui/phones", session)   # a route only the owner's own session may use
     assert status == 200 and json.loads(body)["phones"][0]["id"] == key.phone
     assert _over_the_link(ui, "GET", "/infer/v1/models", session)[0] == 404   # the app's routes and nothing else
+    signed = _signed_headers(key, "GET", "/ui/phones")
+    status, _headers, body = _over_the_link(ui, "GET", "/ui/phones", signed)   # the app's own request, signed, with no cookie
+    assert status == 200 and json.loads(body)["phones"][0]["id"] == key.phone
+    assert _over_the_link(ui, "GET", "/ui/phones", signed)[0] == 401   # a nonce is spent once
+    forged = {**_signed_headers(key, "GET", "/ui/phones"), "Poolhouse-Signature": key.sign(b"something else")}
+    assert _over_the_link(ui, "GET", "/ui/phones", forged)[0] == 401
     ui.phones.remove(key.phone)
     assert _over_the_link(ui, "GET", "/ui/phones", session)[0] == 401
+    assert _over_the_link(ui, "GET", "/ui/phones", _signed_headers(key, "GET", "/ui/phones"))[0] == 401
+
+
+def _signed_headers(key, method, path, body=None):
+    signed = key.signed(method, path, body, pin=PIN_OF[0])
+    return {"Poolhouse-Phone": signed.phone, "Poolhouse-Time": str(signed.time_ms), "Poolhouse-Nonce": signed.nonce,
+            "Poolhouse-Signature": signed.signature, "X-Poolhouse-UI": "1"}   # the page's own scripts send its header
 
 
 def test_the_terminal_code_draws_the_same_symbol():

@@ -82,7 +82,7 @@ class Signed:
 
     def bytes(self) -> bytes:
         """The bytes the phone signs for this request."""
-        body = hashlib.sha256(self.body.encode()).hexdigest()
+        body = hashlib.sha256(self.body.encode("utf-8", "surrogateescape")).hexdigest()   # a body that is not text keeps its bytes
         return "\n".join((REQUEST_LABEL, self.pin, self.phone, self.method, self.path, str(self.time_ms), self.nonce, body)).encode()
 
 

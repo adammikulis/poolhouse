@@ -26,7 +26,7 @@ from ..framing import HANDSHAKE_S, Limited, LimitedServer, Malformed, read_body
 from ..onboard.lan import in_tailnet
 from .errors import ApiError
 from .link import Linking, TooMany
-from .page import ENTER, Door
+from .page import ENTER, MOST_PAGE_BODY, Door
 
 __all__ = ["PORT", "Gatekeeper", "Listener", "Window", "local_addresses", "ordered", "reachable"]
 
@@ -116,7 +116,7 @@ class Gatekeeper:
         if abs(now - at) > SKEW_MS or at < self.since_ms - 2000:
             raise refused
         try:
-            signed = Signed(self.pin, phone, method, path, at, nonce, body.decode("utf-8"), signature)
+            signed = Signed(self.pin, phone, method, path, at, nonce, body.decode("utf-8", "surrogateescape"), signature)
             found = self.store.signer(signed)
         except (UnicodeDecodeError, Refused) as why:
             raise refused from why
@@ -310,7 +310,14 @@ class Listener:
             _phone, cookie = self.door.enter(path.partition("?")[2])
             return Reply(303, b"", headers=[("Location", "/ui/"), ("Set-Cookie", cookie)])
         if self.door is not None and not route.startswith("/phone/"):
-            status, headers, pieces = self.door.forward(handler)
+            if not self.door.passes(path):
+                raise ApiError(404, "missing", "There is no such request.")
+            if handler.headers.get("Poolhouse-Signature"):   # signed as the phone API is: the app made this request itself
+                body = read_body(handler, MOST_PAGE_BODY)
+                phone, _signed = self.gate.admit(handler.headers, method, path, body)
+                status, headers, pieces = self.door.forward(handler, body, phone.id)
+            else:
+                status, headers, pieces = self.door.forward(handler)
             return Reply(status, b"", "", headers=headers, stream=pieces)
         most = MOST_CHUNK_BODY if route.startswith("/phone/v1/model/requests/") else MOST_BODY
         if route in ("/phone/v1/hello", "/phone/v1/link"):
