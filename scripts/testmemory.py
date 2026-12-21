@@ -12,10 +12,15 @@ import math
 import os
 from pathlib import Path
 
-import psutil
+from poolhouse import files
 
-from poolhouse import files, procscan
-from poolhouse.hub import memory
+try:
+    import psutil
+
+    from poolhouse import procscan
+    from poolhouse.hub import memory
+except ImportError:  # an interpreter with no psutil (a bare build runner): work is admitted without the memory check
+    psutil = procscan = memory = None
 
 MIB, GIB = 1024**2, 1024**3
 HISTORY = "memory.json"
@@ -37,12 +42,14 @@ def _megabytes(name: str) -> int | None:
 def reserve() -> int:
     """Bytes left to the rest of the machine: ``DEV_TEST_MEMORY_RESERVE_MB``, default 2 GiB or a thirty-second of what is installed."""
     named = _megabytes(RESERVE_ENV)
-    return max(2 * GIB, memory.total_memory() // 32) if named is None else named
+    return max(2 * GIB, memory.total_memory() // 32 if memory else 0) if named is None else named
 
 
 def headroom() -> tuple[int, str] | None:
-    """`poolhouse.hub.memory.headroom`; ``DEV_TEST_MEMORY_AVAILABLE_MB`` stands in for it."""
+    """`poolhouse.hub.memory.headroom`; ``DEV_TEST_MEMORY_AVAILABLE_MB`` stands in for it. None without psutil."""
     named = _megabytes(AVAILABLE_ENV)
+    if memory is None:
+        return None
     return (named, AVAILABLE_ENV) if named is not None else memory.headroom()
 
 
@@ -116,6 +123,8 @@ def _bytes_of(process: psutil.Process) -> int:
 def parents() -> dict[int, list[int]]:
     """Each live process's children, from one pass over the process table."""
     found: dict[int, list[int]] = {}
+    if psutil is None:
+        return found
     for pid, parent in psutil._ppid_map().items():  # `children()` builds this same map once per root
         if pid != parent:
             found.setdefault(parent, []).append(pid)
@@ -148,6 +157,8 @@ def measure(holder: int, others: set[int], children: dict[int, list[int]]) -> tu
 
 def descends(holder: int) -> bool:
     """Whether ``holder`` is this process or one below it: a number from another process namespace is measured as nothing."""
+    if psutil is None:
+        return False
     if holder == os.getpid():
         return True
     try:
@@ -159,12 +170,12 @@ def descends(holder: int) -> bool:
 def reap(tree: object, say=lambda text: None) -> list[int]:
     """End each process of ``tree`` (``[pid, start time]`` rows) that still is the process that was seen; the pids ended."""
     seen = []
-    for row in tree if isinstance(tree, list) else []:
+    for row in tree if psutil and isinstance(tree, list) else []:
         with contextlib.suppress(psutil.Error, OSError, ValueError, TypeError, IndexError):
             pid, started = int(row[0]), float(row[1])
             if pid != os.getpid() and procscan.alive(pid, started):
                 seen.append(psutil.Process(pid))
-    ended = [process.pid for process in procscan.end(seen, grace_s=1.0)]
+    ended = [process.pid for process in procscan.end(seen, grace_s=1.0)] if seen else []
     if ended:
         say(f"testslots: ended {len(ended)} process(es) a dead test run left behind: {', '.join(map(str, ended))}")
     return ended

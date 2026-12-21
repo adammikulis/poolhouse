@@ -8,6 +8,7 @@ import os
 import sys
 
 from poolhouse import hub
+from poolhouse.platform import sysctl_number
 
 
 class _MemoryStatus(ctypes.Structure):
@@ -68,12 +69,9 @@ def free_memory() -> int | None:
 
 def _macos_pressure() -> int:
     """The kernel's memory pressure level: 1 normal, 2 warning, 4 critical; 1 when it will not say."""
-    import subprocess
-
     try:
-        got = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True, timeout=5)
-        return int(got.stdout.strip()) if got.returncode == 0 else 1
-    except (OSError, ValueError, subprocess.SubprocessError):
+        return sysctl_number("kern.memorystatus_vm_pressure_level")
+    except (OSError, AttributeError):  # AttributeError: a C library with no sysctlbyname
         return 1
 
 
