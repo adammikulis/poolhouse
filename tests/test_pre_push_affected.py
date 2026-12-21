@@ -260,3 +260,45 @@ def test_the_real_runner_takes_the_tier_and_flags_the_check_runs():
     ok = subprocess.run([*asked, affected_push.TIER, "--help"], capture_output=True, text=True, check=False)
     bad = subprocess.run([*asked, "no-such-tier", "--help"], capture_output=True, text=True, check=False)
     assert ok.returncode == 0 and bad.returncode == 2
+
+
+def part(work: Path, log: Path, *words: str) -> subprocess.CompletedProcess:
+    """``affected_push.py DEV BASE HEAD words...``, as the CI jobs call it."""
+    push = ["0.9dev", git(work, "rev-parse", "origin/0.9dev"), git(work, "rev-parse", "HEAD")]
+    return subprocess.run([sys.executable, str(REPO / "scripts/hooks/affected_push.py"), *push, *words], cwd=work, text=True,
+                          capture_output=True, env={**os.environ, "STUB_LOG": str(log)})
+
+
+def durations(work: Path, seconds: dict[str, float]) -> None:
+    commit(work, "tests/ci-durations.json", json.dumps({"files": seconds}))
+    git(work, "push", "-q", "origin", "0.9dev")
+
+
+def test_the_plan_asks_for_as_many_runners_as_the_recorded_seconds_of_the_selection_need(repo, tmp_path):
+    durations(repo, {"tests/test_untouched.py": 5000.0, "tests/test_other.py": 5000.0})
+    commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 2\n")
+    commit(repo, "src/poolhouse/other.py", "NAME = 'o'\nMORE = 2\n")
+    log = tmp_path / "log"
+    done = part(repo, log, "--plan")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ["count=2", "shards=[1, 2]"], "no more runners than there are files"
+    assert not calls(log), "a plan runs no test"
+
+
+def test_the_parts_of_a_selection_run_every_file_of_it_once(repo, tmp_path):
+    commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 2\n")
+    commit(repo, "src/poolhouse/other.py", "NAME = 'o'\nMORE = 2\n")
+    ran = []
+    for index in (1, 2):
+        log = tmp_path / f"log{index}"
+        done = part(repo, log, "--shard", f"{index}/2")
+        assert done.returncode == 0, done.stderr
+        ran += [word for call in calls(log) for word in call["argv"] if word.startswith("tests/")]
+    assert sorted(ran) == ["tests/test_other.py", "tests/test_untouched.py"]
+
+
+def test_the_part_that_holds_a_broken_test_fails(repo, tmp_path):
+    commit(repo, "src/poolhouse/mod.py", "VALUE = 2\n")
+    commit(repo, "src/poolhouse/other.py", "NAME = 'o'\nMORE = 2\n")
+    codes = [part(repo, tmp_path / f"log{index}", "--shard", f"{index}/2").returncode for index in (1, 2)]
+    assert sorted(codes) == [0, 1]

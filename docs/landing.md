@@ -122,13 +122,13 @@ schedule and manual runs. It is not a condition of development:
 
 | Event | Jobs |
 | --- | --- |
-| Pull request into development | `gates`, `gate-node`, `privacy`, `licenses` (required by the branch's rule, with `lead-review`; `gate-node` once the rule is applied again), `windows` and `affected` (informational); `shards` and `test` report as skipped |
+| Pull request into development | `gates`, `gate-node`, `privacy`, `licenses` (required by the branch's rule, with `lead-review`; `gate-node` once the rule is applied again), `windows`, `affected-plan` and `affected` (informational); `shards` and `test` report as skipped |
 | Push of development (a merged pull request) | `gates`, `gate-node`, `privacy`, `licenses`; a change of only `**.md` and `docs/**` starts none |
 | Pull request into `main`, push of `main` | the whole suite |
 
 The `redteam`, `pool-check` and `release-dry-run` workflows run on pull requests into `main` and their schedules.
-`affected` runs the tests the pull request's changes reach on macOS (`scripts/hooks/affected_push.py`). No rule requires
-it. An agent never runs the whole suite locally; a person's terminal may.
+`affected` runs the tests the pull request's changes reach on macOS (`scripts/hooks/affected_push.py`), on as many runners
+as `affected-plan` gets from the files' recorded seconds, each file on one of them. No rule requires it. An agent never runs the whole suite locally; a person's terminal may.
 
 When explicitly run, `scripts/hooks/pushed` starts `scripts/ci_watch.py SHA` detached for the proposed development commit, on the
 person's machine only (`lan.on_the_persons_machine`), when `gh` is installed. The watcher asks `gh run list --commit SHA
