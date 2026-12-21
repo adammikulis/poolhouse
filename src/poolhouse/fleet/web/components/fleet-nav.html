@@ -13,13 +13,12 @@
     <div class="rail-main">
       <nav class="primary-navigation" id="nav-tabs" aria-label="Main navigation"></nav>
       <div class="rail-tools" role="group" aria-label="Workspace tools">
-      <button class="rail-link" data-color="cyan" id="nav-jobs" type="button" aria-label="Jobs" title="Jobs" hidden><span class="jobs-count" hidden></span></button>
+      <button class="rail-link" data-color="cyan" id="nav-jobs" type="button" aria-label="Training runs" title="Training runs" hidden><span class="jobs-count" hidden></span></button>
       </div>
     </div>
     <div class="rail-utilities">
       <button class="rail-link" data-color="yellow" id="nav-guide" type="button" aria-label="Explore Poolhouse" title="Explore Poolhouse"></button>
       <a class="rail-link" id="nav-settings" href="#settings" aria-label="Settings" title="Settings"></a>
-      <button class="rail-link" id="nav-signout" type="button" aria-label="Sign out" title="Sign out"></button>
     </div>
   </aside>
   <nav class="context-navigation" id="nav-context" aria-label="Workspace pages"></nav>
@@ -32,11 +31,17 @@
 <script>
 (function () {
   const M = window.fleetModel, el = M.el;
+  /** The four places of the app, by what a person does there; Settings is the button below them and holds what configures the
+   *  computer. Every screen is in exactly one group: one way to reach it. On a phone the same groups are the bottom bar.
+   *  Chat is conversations with models; Jobs is the jobs and the agent work on them (model, device, state), with the message
+   *  boards first under Messages;
+   *  Pool is the devices, joining and the models on them; Studio is data, training, evaluation and worlds. */
   const GROUPS = [
-    {id:"conversations", title:"Chats and work", color:"pink", icon:"chat", pages:[["Model chats","chat"],["Team channels","board"],["Jobs","jobs"],["Agent jobs","agent-jobs"],["Scheduled","schedule"],["Projects","projects"],["Tools","tools"],["Graph","knowledge"],["Activity","history"]]},
-    {id:"studio", title:"Studio", color:"orange", icon:"studio", pages:[["Canvas","studio"],["Training","training"],["Gym","gym"],["Evaluation","benchmarks"],["Datasets","data"]]},
-    {id:"models", title:"Models", color:"orange", icon:"models", pages:[["Models","models"]]},
-    {id:"pool", title:"Pool", color:"cyan", icon:"pool", pages:[["Devices","pool"],["Capacity","fit"]]},
+    {id:"conversations", title:"Chat", color:"pink", icon:"chat", pages:[["Chat","chat"]]},
+    {id:"jobs", title:"Jobs", color:"yellow", icon:"work", pages:[["Messages","board"],["Jobs","jobs"],["Agent runs","agent-jobs"],["Scheduled","schedule"]]},
+    {id:"pool", title:"Pool", color:"cyan", icon:"pool", pages:[["Devices","pool"],["Models","models"],["What fits","fit"]]},
+    {id:"studio", title:"Studio", color:"orange", icon:"studio", pages:[["Canvas","studio"],["Data","data"],["Graph","knowledge"],["Training","training"],["Evaluation","benchmarks"],["Worlds","gym"]]},
+    {id:"settings", title:"Settings", color:"pink", icon:"settings", rail:false, pages:[["Settings","settings"],["Projects","projects"],["Tools","tools"],["Activity","history"]]},
   ];
   const ICONS = {
     chat:["M4,5h16v11H9l-5,4V5", "M8,9h8M8,12h5"],
@@ -47,7 +52,6 @@
     settings:["M9,3h6l1,3,3,1,2,5-2,5-3,1-1,3H9l-1-3-3-1-2-5,2-5,3-1,1-3", "M9,12a3,3,0,1,0,6,0,3,3,0,1,0-6,0"],
     explore:["M12,3a9,9,0,1,0,0,18,9,9,0,1,0,0-18", "m15,9-2,4-4,2,2-4,4-2"],
     jobs:["M4,5h16v14H4z", "m9,9,5,3-5,3V9"],
-    exit:["M10,4H4v16h6", "M9,12h12m-5-5,5,5-5,5"],
   };
   function icon(name) {
     const ns="http://www.w3.org/2000/svg", svg=document.createElementNS(ns,"svg");
@@ -57,23 +61,21 @@
   }
   const DEMOS = [
     ["Chat with a model", "chat", "Choose a served model, send a question and watch its response arrive."],
-    ["Bring a team together", "board", "Follow channels, open threads and coordinate people and agents."],
+    ["Bring a team together", "board", "Follow the message boards, open threads and message the agents on them."],
     ["Find the right model", "models", "Browse models, inspect variants and prepare a model for serving."],
     ["Explore connected knowledge", "knowledge", "Inspect graph facts and follow their relationships."],
-    ["Turn plans into work", "jobs", "Inspect job claims, evidence and independent reviews."],
+    ["Turn plans into work", "jobs", "Hand jobs to agents, follow their claims, evidence and reviews."],
     ["Fine-tune a model", "training", "Choose a recipe and dataset, then follow a training run."],
     ["Train in a simulated world", "gym", "Explore an RL scenario, policy controls and recordings."],
     ["Measure model quality", "benchmarks", "Run a benchmark and compare measured results."],
-    ["Explore your pool", "pool", "Inspect connected machines and their available resources."],
+    ["Explore your pool", "pool", "Inspect connected devices, add new ones and see the models on each."],
     ["Prepare your workspace", "settings", "Configure preferences, libraries and advanced options."],
   ];
 
-  const LABELS = { Pool: "nav.pool", Devices: "nav.devices", Projects: "nav.projects" };
+  const LABELS = { Pool: "nav.pool", Devices: "nav.devices", Projects: "nav.projects", Settings: "nav.settings" };
   /** The wording of a rail label: the catalogue's when it has one, else the label as written. */
   const word = (text) => (LABELS[text] ? M.t(LABELS[text]) : text);
   const here = ([, name]) => !!document.querySelector(`${name}-view`);
-  /** The pages of a rail group in its own wording, for a page that shows them beside its own controls (Chat and Team channels have no page bar). */
-  M.workspacePages = (id) => (GROUPS.find((g) => g.id === id)?.pages || []).filter(here).map(([name, key]) => [word(name), key]);
   class FleetNav extends HTMLElement {
     connectedCallback() {
       if (this.wired) return;
@@ -81,12 +83,10 @@
       this.tabs=this.querySelector("#nav-tabs"); this.context=this.querySelector("#nav-context");
       this.guide=this.querySelector("#nav-demo");
       this.querySelector("#nav-guide").append(icon("explore"),el("span",{},"Explore"));
-      this.querySelector("#nav-jobs").prepend(icon("jobs"),el("span",{},"Jobs"));
+      this.querySelector("#nav-jobs").prepend(icon("jobs"),el("span",{},"Training"));
       this.querySelector("#nav-settings").append(icon("settings"),el("span",{"data-t":"nav.settings"},"Settings"));
-      this.querySelector("#nav-signout").append(icon("exit"),el("span",{},"Sign out"));
-      this.querySelector("#nav-settings").onclick=e=>{e.preventDefault();M.go("settings");};
-      this.querySelector("#nav-signout").onclick=M.signOut;
-      this.querySelector("#nav-guide").onclick=()=>{
+      /** The guide to every place; the rail's Explore button opens it, and on a phone (no room in the bar) Settings does. */
+      M.explore=()=>{
         this.querySelector("#demo-slices").replaceChildren(...DEMOS.filter(([,route])=>here(["",route]))
           .map(([title,route,description],index)=>el("button",{class:"demo-slice",type:"button",
             "data-color":GROUPS.find(g=>g.pages.some(([,key])=>key===route))?.color||"pink",
@@ -95,6 +95,7 @@
             el("strong",{},title),el("span",{class:"demo-description"},description))));
         this.guide.showModal();
       };
+      this.querySelector("#nav-guide").onclick=()=>M.explore();
       this.querySelector("#demo-close").onclick=()=>this.guide.close();
       this.jobs=this.querySelector("#nav-jobs");this.jobs.hidden=!document.querySelector("training-view");this.jobs.onclick=()=>M.go("training");
       const skip=document.querySelector(".skip-link");
@@ -112,7 +113,7 @@
         if(!result.ok){this.jobsUnavailable();return;}
         const jobs=result.jobs||[], running=jobs.filter(j=>j.state==="running").length,
           queued=jobs.filter(j=>j.state==="queued").length;
-        const status=`Jobs: ${running} running · ${queued} queued`;
+        const status=`Training runs: ${running} running · ${queued} queued`;
         this.jobs.title=status; this.jobs.setAttribute("aria-label",status); this.jobs.hidden=false;
         const count=this.jobs.querySelector(".jobs-count");
         count.textContent=String(running+queued); count.hidden=running+queued===0;
@@ -120,7 +121,7 @@
       finally { this.refreshing=false; }
     }
     jobsUnavailable() {
-      const status="Jobs: status unavailable";
+      const status="Training runs: status unavailable";
       this.jobs.title=status;this.jobs.setAttribute("aria-label",status);
       this.jobs.querySelector(".jobs-count").hidden=true;
     }
@@ -134,19 +135,23 @@
       this.navigationKey=key;
       const app=document.getElementById("app");
       if(app){app.dataset.workspace=active?.id||"settings";app.dataset.color=active?.color||"pink";}
-      this.tabs.replaceChildren(...groups.map(g=>{
+      this.tabs.replaceChildren(...groups.filter(g=>g.rail!==false).map(g=>{
         const key=this.remembered[g.id]||g.pages.find(here)[1];
         return el("a",{class:`rail-link${active===g?" on":""}`,href:`#${key}`,"data-workspace":g.id,
           "data-color":g.color,"aria-label":word(g.title),"aria-current":active===g?"page":null,title:word(g.title),
-          onclick:e=>{e.preventDefault();M.go(key);}},icon(g.icon),el("span",{},g.id === "conversations" ? "Chats" : word(g.title)));
+          onclick:e=>{e.preventDefault();M.go(key);}},icon(g.icon),el("span",{},word(g.title)));
       }));
-      const settings=this.querySelector("#nav-settings");
-      settings.classList.toggle("on",route==="settings");
-      if(route==="settings")settings.setAttribute("aria-current","page");else settings.removeAttribute("aria-current");
-      this.context.replaceChildren(...(active?.pages.filter(here)||[]).map(([name,key])=>
+      const settings=this.querySelector("#nav-settings"), inSettings=active?.id==="settings";
+      settings.classList.toggle("on",inSettings);
+      settings.href=`#${this.remembered.settings||"settings"}`;
+      settings.onclick=e=>{e.preventDefault();M.go(this.remembered.settings||"settings");};
+      if(inSettings)settings.setAttribute("aria-current","page");else settings.removeAttribute("aria-current");
+      const pages=(active?.pages.filter(here)||[]);
+      this.context.replaceChildren(...pages.map(([name,key])=>
         el("a",{class:`context-link${key===route?" on":""}`,href:`#${key}`,"aria-current":key===route?"page":null,
           onclick:e=>{e.preventDefault();M.go(key);}},word(name))));
-      this.context.hidden=!active || active.id==="models" || (active.id==="conversations" && ["chat","board"].includes(route));
+      // a group of one page needs no page bar
+      this.context.hidden=pages.length<2;
     }
   }
   customElements.define("fleet-nav",FleetNav);
