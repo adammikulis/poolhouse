@@ -18,10 +18,6 @@
     <div class="talk" id="conversation-model">
       <header class="chat-toolbar"><div class="conversation-title"><span class="conversation-avatar" aria-hidden="true">✦</span><div><h1 id="chat-title">New conversation</h1><span class="chat-status" id="chat-status">Model chat</span></div></div>
         <div class="conversation-actions"><button class="ghost" id="preview-toggle" type="button" aria-expanded="false" aria-controls="html-preview">Preview</button><label for="chat-tools"><input type="checkbox" id="chat-tools"> Tools</label><button class="ghost" id="conversation-details" aria-expanded="false" aria-controls="chat-options">Options</button></div></header>
-      <div class="pickrow" id="chat-pickrow" hidden>
-        <span>Model</span><button class="ghost chat-model-current" id="chat-model-button" aria-haspopup="dialog">Choose a model</button>
-        <select id="model" aria-label="Selected model" hidden></select>
-      </div>
       <div class="chat-coding-fields" data-coding hidden>
         <label for="chat-project">Coding project</label><select id="chat-project"><option value="">Choose a project</option></select><button type="button" class="ghost" id="chat-project-browse">Choose a folder…</button><span id="chat-project-note" role="status"></span>
         <div class="chat-coding-pair"><div><label for="chat-harness">Tool runtime</label><select id="chat-harness"></select></div>
@@ -44,13 +40,20 @@
       </details>
       <section class="html-preview" id="html-preview" hidden aria-label="Live HTML preview"><header><strong>Public site preview</strong><label for="preview-output">Site folder</label><select id="preview-output"><option value="public">public/</option><option value="dist">dist/</option><option value="build">build/</option><option value="root">Project root</option></select><span id="preview-status" role="status">Choose a folder containing public site files.</span><button class="ghost" id="preview-refresh" type="button">Refresh</button></header><iframe id="preview-frame" title="Live HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></section>
       <div class="messages" id="chat-messages" aria-label="Chat messages" role="log"></div>
-      <div id="chat-note" role="status"></div>
       <details id="chat-activity" class="aside" hidden><summary>Tool activity and session details</summary><pre id="chat-activity-output"></pre></details>
-      <poolhouse-composer class="askrow" id="chat-askrow" recipient="Message your model" hidden>
-        <textarea id="ask" rows="3" placeholder="Message your model…" aria-label="Message"></textarea>
-        <button id="chat-send" data-composer-send>Send</button><button class="ghost" id="chat-cancel" data-composer-cancel hidden>Stop</button>
-      </poolhouse-composer>
-      <div class="chat-hint">Saved on this machine</div>
+      <div class="composer-dock">
+        <button class="ghost chat-jump" id="chat-jump" type="button" aria-label="Scroll to the latest message" hidden>↓</button>
+        <div id="chat-note" role="status"></div>
+        <div class="pickrow" id="chat-pickrow" hidden>
+          <span class="sr">Model</span><button class="ghost chat-model-current" id="chat-model-button" aria-haspopup="dialog">Choose a model</button>
+          <select id="model" aria-label="Selected model" hidden></select>
+        </div>
+        <poolhouse-composer class="askrow" id="chat-askrow" recipient="Message your model" hidden>
+          <textarea id="ask" rows="1" placeholder="Message your model…" aria-label="Message"></textarea>
+          <button id="chat-send" data-composer-send>Send</button><button class="ghost" id="chat-cancel" data-composer-cancel hidden>Stop</button>
+        </poolhouse-composer>
+        <div class="chat-hint">Saved on this machine</div>
+      </div>
     </div>
     <job-panel></job-panel>
   </main>
@@ -111,7 +114,24 @@
       this.defaultSettings = {};
       this.searchEpoch = 0;
       this.loadEpoch = 0;
-      this.askrow.addEventListener("composer-send", () => this.ask());
+      this.askrow.addEventListener("composer-send", () => this.submit());
+      this.editing = null;
+      this.stick = true;
+      this.jump = this.querySelector("#chat-jump");
+      // follow a streaming reply only while the reader is at the bottom
+      this.list.addEventListener("scroll", () => {
+        this.stick = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 60;
+        this.jump.hidden = this.stick;
+      });
+      this.jump.onclick = () => { this.stick = true; this.follow(); };
+      // the phone's conversation drawer closes on a choice or a tap beside it
+      document.addEventListener("click", (event) => {
+        if (this.box.dataset.sidebar !== "true" || event.target.closest("#conversation-mobile-nav, chat-view dialog")) return;
+        if (!event.target.closest("#conversation-sidebar") || event.target.closest("#chat-list a, #chat-new")) {
+          this.box.dataset.sidebar = "false";
+          this.querySelector("#conversation-mobile-nav").setAttribute("aria-expanded", "false");
+        }
+      });
       this.picker.onchange = () => { if (this.loadingConversation) return; this.modelPicker.selectIntent(); this.updateReadiness(); this.modelPicker.render(); this.saveSettings(); };
       this.temperature.onchange = () => this.saveSettings();
       this.outputTokens = this.querySelector("#chat-output-tokens");
@@ -158,9 +178,11 @@
     }
 
     welcome() {
+      this.editing = null;
+      if (this.jump) this.jump.hidden = true;
       this.list.replaceChildren(el("div", { class: "chat-welcome" },
         el("strong", {}, "Start a conversation"),
-        el("p", {}, "Choose a model above, then ask it anything. Message boards and agents are under Jobs."),
+        el("p", {}, "Choose a model below, then ask it anything."),
         el("div", { class: "chat-starters" }, ...[
           ["Explain a model", "Help me understand this model’s strengths, limitations, and how to evaluate it."],
           ["Plan an experiment", "Help me design a reproducible training experiment. Ask me about the model, data, and success criteria."],
@@ -173,30 +195,6 @@
     renderBody(node, text) {
       M.renderMarkdown(node, text);
     }
-
-    say(role, text, reasoning = "") {
-      const body = el("div", { class: "message-body" });
-      this.renderBody(body, text);
-      const copy = el("button", { class: "ghost copy-message", "aria-label": `Copy ${role} message`,
-        onclick: async () => {
-          try { await navigator.clipboard.writeText(body.dataset.text || text); copy.textContent = "Copied"; }
-          catch { copy.textContent = "Copy unavailable"; }
-        } }, "Copy");
-      const node = el("div", { class: `msg ${role}` },
-        el("span", { class: "speaker" }, role === "user" ? "You" : "Assistant"), body, copy);
-      body.dataset.text = text;
-      if (role === "assistant") {
-        const thoughts = el("details", { class: "model-reasoning" }, el("summary", {}, "Model reasoning"),
-          el("pre", { class: "reasoning-text" }, reasoning));
-        thoughts.hidden = !reasoning;
-        node.prepend(thoughts);
-        node.append(el("span", { class: "reply-activity", role: "status" }));
-      }
-      this.list.append(node);
-      this.list.scrollTop = this.list.scrollHeight;
-      return body;
-    }
-
 
     settings() {
       return { ...this.savedSettings, ...this.coding.settings(), temperature: this.temperature.value === "" ? null : Number(this.temperature.value), max_output_tokens: this.outputTokens.value === "" ? null : Number(this.outputTokens.value) };
@@ -219,6 +217,7 @@
 
     updateReadiness() {
       this.askrow.setAttribute("recipient", `Message ${this.picker.selectedOptions[0]?.textContent || "your model"}`);
+      this.box.dataset.codingChat = String(!!this.coding.active);
       this.send.disabled = (!this.coding.active && this.runtimeReady === false) || !this.picker.value || !!this.picker.selectedOptions[0]?.disabled;
       if (!this.coding.active) M.agentRuntimeAlert(this);
       this.coding.readiness();
@@ -417,7 +416,12 @@
         if (!owned()) return;
         accepted ||= this.coding.accepted;
         if (error.name === "AbortError") this.note.textContent = "Generation stopped.";
-        else this.showError(error.message || "The connection to the model ended.");
+        else {
+          this.showError(error.message || "The connection to the model ended.");
+          const stored = accepted && !this.coding.active;
+          this.note.firstElementChild.append(" ", el("button", { class: "ghost small chat-retry", type: "button",
+            onclick: () => { this.note.replaceChildren(); if (stored) this.regenerate(); else this.submit(); } }, "Retry"));
+        }
         if (reply && !reply.dataset.text) reply.closest(".msg").remove();
         if (!accepted) userBody?.closest(".msg").remove();
         if (error.name !== "AbortError" && prompt === this.promptEpoch && !reply?.dataset.text && !this.input.value) this.input.value = text;
@@ -451,13 +455,13 @@
             reply.textContent = reply.dataset.text;
             reply.classList.remove("markdown");
           }
-          this.list.scrollTop = this.list.scrollHeight;
+          this.follow();
         });
         if (!result.content) throw new Error("The model returned no answer. Try again or choose another model.");
       } finally { activity.textContent = ""; }
     }
   }
-  Object.assign(ChatView.prototype, M.chatDiscovery);
+  Object.assign(ChatView.prototype, M.chatDiscovery, M.chatTurns);
   customElements.define("chat-view", ChatView);
 })();
 </script>

@@ -6,8 +6,21 @@
 .phone-part textarea, .phone-part input { width: 100%; box-sizing: border-box; }
 .phone-part .row { display: block; }
 .phone-part video { max-width: 100%; }
-.phone-part .transcript li { white-space: pre-wrap; }
 #workspace[data-phone="chat"] > chat-view { display: none !important; }
+/* a chat fills the screen above the bottom bar: turns scroll, the composer stays at the bottom */
+.phone-chat { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; height: calc(var(--app-height, 100dvh) - var(--header-height, 0px) - var(--bottom-bar-height, 0px)); }
+.phone-chat .turns { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px 12px; overflow-wrap: anywhere; }
+.phone-chat .turns > .empty { margin: auto; max-width: 320px; text-align: center; color: var(--muted); }
+.phone-chat .turn.user { align-self: flex-end; max-width: 85%; white-space: pre-wrap; padding: 10px 14px; border-radius: 18px 18px 4px 18px; background: color-mix(in srgb, var(--poolhouse-pink) 18%, var(--bg-raised)); }
+.phone-chat .turn.assistant { max-width: 100%; }
+.phone-chat pre { max-width: 100%; overflow: auto; padding: 10px; border-radius: 8px; background: var(--bg); }
+.phone-chat .dock { flex: none; padding: 6px 10px 8px; }
+.phone-chat select { max-width: 100%; margin: 0 0 6px; border-radius: 999px; }
+.phone-chat form { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--line-bright); border-radius: 24px; background: var(--bg-raised); }
+.phone-chat .dock form textarea { flex: 1; width: auto; height: auto; min-width: 0; min-height: 40px; max-height: 35dvh; field-sizing: content; resize: none; border: 0; margin: 0; padding: 9px 0; background: transparent; color: var(--text); }
+.phone-chat .dock form textarea:focus { outline: none; box-shadow: none; }
+.phone-chat form:focus-within { border-color: var(--poolhouse-pink); }
+.phone-chat form button { flex: none; width: auto; margin: 0; border-radius: 20px; }
 </style>
 <script>
 (function () {
@@ -104,47 +117,64 @@
               : model.downloadable ? act(model.stored > 0 ? "Continue download" : `Download ${size(model.bytes)}`, "download") : null,
           model.stored > 0 && !model.download?.running ? act("Delete", "delete_model") : null);
       }));
-    chatTitle.textContent = chosen ? `Chat with ${chosen.title}` : "No model is in use. Choose one under Pool, Models.";
+    const installed = list.models.filter((m) => m.installed);
+    picker.replaceChildren(...(chosen ? [] : [node("option", {value:""}, "Choose a model…")]),
+      ...installed.map((m) => node("option", {value:m.id}, `${m.title} · on this phone`)));
+    picker.value = chosen?.id || "";
+    picker.hidden = !installed.length;
+    hint.textContent = chosen ? "Ask anything. The model answers on this phone."
+      : installed.length ? "Choose a model below to start." : "No model is on this phone yet. Download one under Pool, Models.";
     composer.hidden = !chosen;
     clearTimeout(polling);
     if (list.models.some((m) => m.download?.running)) polling = setTimeout(drawModels, 1000);
   }
 
-  let chat, chatTitle, composer;
+  let chat, picker, hint, composer;
   function buildChat() {
     const turns = [];
-    const transcript = node("ol", {class:"transcript", "aria-live":"polite"});
-    const prompt = node("textarea", {rows:"3", "aria-label":"Message"});
+    hint = node("p", {class:"empty"});
+    const transcript = node("div", {class:"turns", role:"log", "aria-label":"Chat messages"}, hint);
+    const follow = () => { transcript.scrollTop = transcript.scrollHeight; };
+    const prompt = node("textarea", {rows:"1", "aria-label":"Message", placeholder:"Message your model…"});
     const note = status();
     const stop = button("Stop", () => ask("stop_chat").catch(() => {}));
     const send = node("button", {type:"submit"}, "Send");
     stop.hidden = true;
-    chatTitle = node("h2", {}, "Chat");
+    picker = node("select", {"aria-label":"Model", hidden:true});
+    picker.addEventListener("change", () => picker.value &&
+      attempt(note, async () => { await ask("use_model", {id:picker.value}); await drawModels(); }));
     composer = node("form", {hidden:true}, prompt, send, stop);
+    prompt.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault(); if (!send.disabled) composer.requestSubmit();
+    });
     composer.addEventListener("submit", async (event) => {
       event.preventDefault();
       const text = prompt.value.trim();
       if (!text || !chosen) return;
       prompt.value = ""; turns.push({role:"user", text});
-      const reply = node("li", {class:"assistant"});
-      transcript.append(node("li", {class:"user"}, text), reply);
-      send.disabled = true; stop.hidden = false; note.textContent = `Loading ${chosen.title}…`;
+      const reply = node("div", {class:"turn assistant"});
+      const asked = node("div", {class:"turn user"}, text);
+      hint.remove(); transcript.append(asked, reply); follow();
+      send.disabled = picker.disabled = true; stop.hidden = false; note.textContent = `Loading ${chosen.title}…`;
       const channel = new (core().Channel)();
       let written = "";
       channel.onmessage = (part) => {
         if (part.loaded) note.textContent = `Answering on ${part.loaded}…`;
-        if (part.text) { written += part.text; reply.textContent = written; }
+        if (part.text) { written += part.text; reply.textContent = written; follow(); }
       };
       try {
         const done = await ask("chat", {id:chosen.id, turns, channel});
         turns.push({role:"assistant", text:written});
         note.textContent = done.note || "";
+        window.fleetModel.renderMarkdown(reply, written); follow();
       } catch (error) {
-        turns.pop(); reply.remove(); prompt.value = text; note.textContent = String(error);
+        turns.pop(); asked.remove(); reply.remove(); prompt.value = text; note.textContent = String(error);
       }
-      send.disabled = false; stop.hidden = true;
+      send.disabled = picker.disabled = false; stop.hidden = true;
     });
-    chat = node("section", {class:"card phone-part", "aria-label":"Chat on this phone"}, chatTitle, transcript, composer, note);
+    chat = node("section", {class:"phone-chat", "aria-label":"Chat on this phone"}, transcript,
+      node("div", {class:"dock"}, note, picker, composer));
   }
 
   const PARTS = {pool:() => linking, models:() => models, chat:() => chat};
