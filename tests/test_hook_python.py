@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -148,3 +149,11 @@ def test_a_session_start_still_gives_every_shell_its_identity_line_without_a_run
     done = without_cryptography(HOOKS / "claude-session-start", HOOKS_THAT_NEED_THE_BOARD["claude-session-start"], cwd=tmp_path)
     assert done.returncode == 0, done.stderr
     assert "shell_identity" in (folder / "sessionstart-hook-0.sh").read_text()
+
+
+def test_every_claude_hook_that_loads_the_package_picks_an_interpreter_that_has_it():
+    hooks = Path(__file__).resolve().parents[1] / "scripts" / "hooks"
+    loads = re.compile(r"^(?:from poolhouse|import (?:tree_events|tree_watch|workspace_hook)$)", re.MULTILINE)
+    lacking = [each.name for each in hooks.glob("claude-*")
+               if loads.search(text := each.read_text(encoding="utf-8")) and "hook_python." not in text]
+    assert lacking == []

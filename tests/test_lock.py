@@ -166,7 +166,7 @@ def test_somebody_asking_who_holds_a_free_lock_never_refuses_an_attempt_that_doe
         """The asker keeps what it took for a moment, as a process the scheduler set aside would."""
         if threading.current_thread().name == "asker":
             asking.set()
-            time.sleep(0.02)
+            time.sleep(0.3)
         answer(handle)
 
     monkeypatch.setattr(lock, "release", slowly)

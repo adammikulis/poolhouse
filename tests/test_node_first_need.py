@@ -3,7 +3,10 @@ line, never a traceback."""
 
 from __future__ import annotations
 
+import os
 import shutil
+import socket
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,6 +14,8 @@ import pytest
 from poolhouse import (
     device_setup,
     errors,
+    jobs,
+    lock,
     node_binary,
     node_join_check,
     node_launch,
@@ -20,6 +25,7 @@ from poolhouse import (
     runtime,
 )
 from poolhouse.board import client as board_client
+from poolhouse.fleet import daemon, frozen_dispatch, launch
 
 
 @pytest.fixture
@@ -191,3 +197,92 @@ def test_the_join_check_builds_what_device_setup_leaves_to_it(tmp_path, bare):
     state, built, made = bare
     step = node_join_check.step_binary(node_join_check.Check(state=state, port=1, beacon_port=2, wait_s=0, binary=None))
     assert step.ok and len(made) == 1 and node_supervise.pointer(state)["binary"] == str(built)
+
+
+def test_a_bundle_starts_the_node_it_carries_and_takes_the_next_ones_after_an_upgrade(bare, tmp_path, monkeypatch):
+    state, _, made = bare
+    carried = tmp_path / "unpacked" / "node" / node_binary.name()
+    carried.parent.mkdir(parents=True)
+    carried.write_bytes(b"the node of this bundle")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "unpacked"), raising=False)
+    node_launch.provide(state)
+    kept = state / "shipped" / node_binary.name()
+    assert node_supervise.resolve(state) == (kept, node_binary.sha256(carried)) and os.access(kept, os.X_OK)
+    carried.write_bytes(b"the node of the next bundle")
+    node_launch.provide(state)
+    assert node_supervise.resolve(state) == (kept, node_binary.sha256(carried)) and kept.read_bytes() == b"the node of the next bundle"
+    chosen = tmp_path / "chosen-node"
+    chosen.write_bytes(b"a node somebody chose")
+    node_supervise.point(state, chosen, node_binary.sha256(chosen))
+    node_launch.provide(state)
+    assert node_supervise.resolve(state) == (chosen, node_binary.sha256(chosen)) and made == []
+
+
+@pytest.mark.parametrize("carries", [True, False])
+def test_a_bundles_daemon_starts_its_node_once_the_old_builds_state_is_cleared(carries, tmp_path, monkeypatch):
+    order = []
+
+    class Runtime:
+        def __init__(self, options):
+            self.root, self.files_root = tmp_path, tmp_path
+
+        def __getattr__(self, name):
+            return lambda: order.append(name)
+
+    monkeypatch.setattr(daemon, "DaemonRuntime", Runtime)
+    monkeypatch.setattr(daemon, "name_process", lambda _name: None)
+    monkeypatch.setattr(daemon.state_reset, "apply", lambda *_: order.append("reset") or [])
+    monkeypatch.setattr(node_binary, "shipped", lambda: tmp_path / "node" if carries else None)
+    monkeypatch.setattr(node_launch, "ensure_node", lambda: order.append("node"))
+    daemon.serve(daemon.DaemonOptions(start_node=node_launch.start_carried))
+    assert order[:4] == (["configure", "reset", "node", "services"] if carries else ["configure", "reset", "services", "initialize_listener"])
+
+
+def test_a_bundle_with_no_prepared_runtime_runs_its_own_node_supervisor_and_no_other_module(monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(runtime, "available", lambda: None)
+    assert jobs.module_command("poolhouse.node_launch", ["supervise"]) == [sys.executable, "-m", "poolhouse.node_launch", "supervise"]
+    with pytest.raises(OSError, match="standalone runtime"):
+        jobs.module_command("poolhouse.fleet.train_shard", [])
+
+
+def test_the_bundles_own_node_supervisor_unpacks_its_own_copy(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(runtime, "available", lambda: None)
+    for name in ("_PYI_APPLICATION_HOME_DIR", "_PYI_ARCHIVE_FILE", "_MEIPASS2"):
+        monkeypatch.setenv(name, str(tmp_path / "unpacked"))
+    monkeypatch.setattr(jobs, "_start", lambda _command, environment, _out, _disclaimed: started.append(environment) or (1, None))
+    jobs.detach("poolhouse.node_launch", ["supervise"], log=tmp_path / "supervisor.log")
+    (environment,) = started
+    assert environment.get("PYINSTALLER_RESET_ENVIRONMENT") == "1", "a onefile child of its own executable shares the daemon's unpacked files"
+    assert not [name for name in environment if name.startswith(("_PYI_", "_MEIPASS"))]
+
+
+def test_a_node_start_that_waits_too_long_for_another_does_not_end_the_daemon(tmp_path, monkeypatch):
+    def busy():
+        raise lock.Busy("another process holds node-build.lock")
+    monkeypatch.setattr(node_binary, "shipped", lambda: tmp_path / "node")
+    monkeypatch.setattr(node_launch, "ensure_node", busy)
+    assert node_launch.start_carried() == "another process holds node-build.lock"
+
+
+def test_the_bundles_entry_point_hands_its_daemon_the_node_start(monkeypatch):
+    got = []
+
+    def run(_arguments, *, handed):
+        got.append(handed.start_node)
+        return 0
+
+    def start() -> str:
+        return ""
+
+    monkeypatch.setattr(launch, "already_running", lambda _port: None)
+    monkeypatch.setattr(launch, "_open_when_ready", lambda *_args: None)
+    monkeypatch.setattr(daemon, "run", run)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    assert frozen_dispatch.main(["--no-browser", "--port", str(port)], start_node=start) == 0
+    assert got == [start]

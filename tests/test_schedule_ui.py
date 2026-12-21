@@ -12,7 +12,7 @@ import pytest
 from browser_expect import expect
 from test_fleet_ui import Serving
 
-from poolhouse import schedule_record as record
+from poolhouse import caller, schedule_record as record
 
 HOSTILE = "<img src=x onerror=\"document.title='owned'\">"
 
@@ -61,6 +61,13 @@ def test_the_routes_list_show_and_cancel_and_nothing_makes_or_changes_a_job(serv
     assert status == 200 and body["job"]["state"] == "cancelled", body
     assert body["job"]["steps"][0]["state"] == "not run", "an ended job shows no step as still queued"
     assert "the person in the app" in record.load(job)["why"]
+
+
+def test_the_route_lists_each_leftover_process_the_device_stopped(serving):
+    caller.record("process.reap", pid=4242, program="poolhouse.node_launch", why="its owner, process 1, has exited")
+    status, body, _headers = serving.call("/ui/schedule", cookie=signed_in(serving))
+    [row] = body["reaped"]
+    assert status == 200 and (row["pid"], row["program"]) == (4242, "poolhouse.node_launch") and row["at"] and "has exited" in row["why"]
 
 
 def test_a_local_program_with_no_signed_in_window_reads_and_cancels_nothing_in_a_pool_nobody_founded(serving):
@@ -118,6 +125,8 @@ def test_the_page_lists_each_daily_check_with_pass_fail_or_skipped_and_why(servi
             {"name": "app-answers", "flow": "The app answers", "state": "fail", "why": f"a traceback {HOSTILE}", "at": "today 03:11"},
             {"name": "agent-round-trip", "flow": "A local agent job round trip", "state": "skipped", "why": "no model is installed", "at": ""}]
     monkeypatch.setattr(schedule_routes.daily_checks, "report", lambda: rows)
+    stopped = [{"at": "today 04:00", "pid": 4242, "program": "yes", "why": f"its session has ended {HOSTILE}"}]
+    monkeypatch.setattr(schedule_routes.daily_checks, "reaped", lambda: stopped, raising=False)
     with playwright.chromium.launch(headless=True) as browser:
         page = browser.new_page(viewport={"width": 390, "height": 900})
         ticket, _ = serving.ui.sessions.mint_ticket("launch-secret")
@@ -126,6 +135,7 @@ def test_the_page_lists_each_daily_check_with_pass_fail_or_skipped_and_why(servi
         expect(checks).to_contain_text("Free the graphics card: pass")
         expect(checks).to_contain_text("The app answers: fail")
         expect(checks).to_contain_text("A local agent job round trip: skipped · no model is installed")
+        expect(page.locator("schedule-view .schedule-reaped")).to_contain_text("today 04:00 · yes (pid 4242): its session has ended")
         assert page.locator("schedule-view img").count() == 0 and page.title() != "owned"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
