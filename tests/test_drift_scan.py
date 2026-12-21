@@ -128,5 +128,7 @@ def test_delta_counts_lines_since_a_base(tmp_path: Path) -> None:
     assert json.loads(out) == {"base": "base", "added": 0, "removed": 2, "net": -2}
 
 
-def test_skill_runs_the_scan() -> None:
-    assert "scripts/drift_scan.py" in SKILL.read_text(encoding="utf-8")
+def test_skill_runs_the_scan_and_forbids_wrappers() -> None:
+    text = SKILL.read_text(encoding="utf-8")
+    assert "scripts/drift_scan.py" in text
+    assert "One name survives, and nothing of the other." in text

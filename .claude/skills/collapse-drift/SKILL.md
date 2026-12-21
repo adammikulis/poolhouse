@@ -42,6 +42,12 @@ Check each claim that would delete code with one grep for its callers before you
   with AskUserQuestion, one question per choice, recommended option first.
 - **Large**: a whole generated layer nothing reads, or a second stack for one feature. Ask the owner whether it goes.
 
+**One name survives, and nothing of the other.** A collapse leaves no thin pointer, forwarding script or function, stub
+command that runs the survivor, alias (warning or silent), re-export or compatibility path. Pick the survivor, change every
+reference in the same pull request (code, tests, docs, hooks, CI, briefs, messages) and delete the other name. If the
+loser would only forward, it goes; if it does something of its own, that part moves into the survivor. The scan's
+`shims` rows are this rule's leads.
+
 Protections are merged, never weakened: when two copies of a check differ, the survivor keeps the stricter one, and the
 pull request says which.
 
@@ -56,7 +62,8 @@ slice whose collapse shrinks them; what is left is a slice of its own (tests by 
 
 Each slice is a `branch-worker` in its own worktree, with model and effort from `docs/claude-subagents.md` (protocol,
 security or cross-module work at `xhigh`, with a second review for security). Every brief says: one implementation;
-update every caller in the same pull request; no shims, re-exports or compatibility paths; delete the tests of deleted
+update every caller in the same pull request; no thin pointers, wrappers, forwarding scripts, aliases, re-exports or
+compatibility paths, and the old name is deleted; delete the tests of deleted
 code and keep those of kept behaviour; budgets only fall; affected tests through `scripts/test`; report the net
 from `scripts/drift_scan.py --delta origin/<development branch>`. Review each with `scripts/lead-review` and merge on
 green; then rebase the next wave. After each wave, prove it live on the installed setup.
