@@ -77,7 +77,11 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y bubblewrap rustc cargo
+          # the last four are what the desktop app's own crate builds against (the same as release-build.yml installs), for its folder-picker tests
+          sudo apt-get install -y bubblewrap rustc cargo libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          # the runner's Python is writable by every account, which the managed dependency check refuses; a person's is not (as
+          # scripts/ci_macos_python.sh says for macOS)
+          sudo chmod -R go-w /opt/hostedtoolcache/Python
           # Ubuntu restricts unprivileged user namespaces by AppArmor profile, which refuses bubblewrap its box; the
           # runner is given what Poolhouse's installation adds on a person's computer, so the sandbox tests run
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -93,6 +97,7 @@ jobs:
           # CPU torch: 28 tests across backend, graph and recipes need a framework,
           # and without one they fail rather than skip.
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          scripts/ci_android_deps.sh
 
       # poolhouse's own packages are on no index. Without them the environment test
       # can build a venv, install torch, and still not import poolhouse.
@@ -195,6 +200,9 @@ jobs:
           # The CPU index carries no macOS arm64 wheel; the default one is CPU-only here.
           python -m pip install torch
 
+      - name: the library the Android app declares
+        run: scripts/ci_android_deps.sh
+
       - name: build the wheels the environment test installs
         run: python packaging/build.py
 
@@ -295,6 +303,9 @@ jobs:
 
       - name: what an agent's computer already holds
         run: |
+          scripts/ci_android_deps.sh
+          # the runner's JDK is under its home folder, where no fenced run reads; a person's is where macOS looks for one
+          sudo cp -R "${JAVA_HOME_17_arm64%/Contents/Home}" /Library/Java/JavaVirtualMachines/ci-jdk-17.jdk
           python packaging/build.py
           python scripts/testnode.py build
           cargo fetch --locked --manifest-path app/Cargo.toml
@@ -721,6 +732,9 @@ jobs:
           python -m spacy download en_core_web_sm
           python -m playwright install chromium
           python -m pip install torch
+
+      - name: the library the Android app declares
+        run: scripts/ci_android_deps.sh
 
       - name: build the wheels the environment test installs
         run: python packaging/build.py

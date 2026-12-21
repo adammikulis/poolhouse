@@ -99,6 +99,9 @@ def test_offline_app_install_preserves_quarantine_and_opens_poolhouse(tmp_path):
     archive = tmp_path / "demo.zip"
     with zipfile.ZipFile(archive, "w") as zipped:
         zipped.writestr("Poolhouse.app/Contents/MacOS/app", "native")
+        own = zipfile.ZipInfo("Poolhouse.app/Contents/MacOS/poolhouse-headless")
+        own.external_attr = 0o100755 << 16
+        zipped.writestr(own, '#!/bin/sh\nprintf "%s " "$@" >> "$OPEN_LOG.ran"\n')
     tools = tmp_path / "tools"
     tools.mkdir()
     log = tmp_path / "opened"
@@ -120,6 +123,8 @@ def test_offline_app_install_preserves_quarantine_and_opens_poolhouse(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     assert (destination / "Poolhouse.app/Contents/MacOS/app").read_text() == "native"
     assert log.read_text() == str(destination / "Poolhouse.app")
+    # an earlier ml-stack is replaced by the app's own program before the window opens
+    assert Path(f"{log}.ran").read_text() == "-m poolhouse.fleet.autostart replace-ml-stack --start-at-login --next-login "
     assert "xattr" not in (ROOT / "packaging/install.sh").read_text()
 
 
@@ -154,18 +159,38 @@ def test_frozen_collects_wheel_modules_and_dynamic_entrypoints(frozen_collector,
         "poolhouse/__init__.py", "poolhouse/world/__init__.py", "poolhouse/bench/cli.py",
         "poolhouse/ingest/cli.py", "poolhouse/fleet/accelerator.py",
         "poolhouse/ui/assets/index.html", "poolhouse-1.0.dist-info/METADATA",
-        "../bin/poolhouse", "poolhouse/non-module.py",
+        "../bin/poolhouse", "poolhouse/non-module.py", "poolhouse/data/credential-home-dirs.json", "poolhouse/__pycache__/x.pyc",
     ]], entry_points=entries, locate_file=lambda file: ROOT / "src" / str(file))
     monkeypatch.setattr(frozen_collector, "distribution", lambda name: installed)
     datas, modules = frozen_collector.collect_project()
     assert calls == ["poolhouse.device_report", "poolhouse.ui_routes"]
     assert (str(ROOT / "src/poolhouse/fleet/accelerator.py"), "poolhouse/fleet") in datas
+    # a data file a module reads at import (the frozen daemon died without this one) is carried, and compiled files are not
+    assert (str(ROOT / "src/poolhouse/data/credential-home-dirs.json"), "poolhouse/data") in datas
+    assert not any(source.endswith(".pyc") for source, _ in datas)
     assert datas[-2:] == [("plugin-metadata", group) for group in calls]
     assert modules == [
         "plugin_provider.routes", "poolhouse", "poolhouse.bench.cli", "poolhouse.fleet.accelerator",
         "poolhouse.fleet.daemon", "poolhouse.ingest.cli", "poolhouse.workspace.agent_routes",
         "poolhouse.workspace.job_routes", "poolhouse.world",
     ]
+
+
+def test_frozen_leaves_the_build_machines_markers_out(frozen_collector, monkeypatch, tmp_path):
+    from pathlib import PurePosixPath
+    from types import SimpleNamespace
+
+    hooks = type(sys)("PyInstaller.utils.hooks")
+    hooks.collect_entry_point = lambda group: ([], [])
+    monkeypatch.setitem(sys.modules, "PyInstaller.utils.hooks", hooks)
+    files = [PurePosixPath(path) for path in ("poolhouse/data/credential-home-dirs.json", "poolhouse/secretpaths.py",
+                                              "poolhouse/__pycache__/secretpaths.cpython-313.pyc",
+                                              "poolhouse/fleet/built-from", "poolhouse/fleet/source-checkout")]
+    monkeypatch.setattr(frozen_collector, "distribution",
+                        lambda name: SimpleNamespace(files=files, entry_points=[], locate_file=lambda path: ROOT / "src" / str(path)))
+    datas, _ = frozen_collector.collect_project()
+    assert datas == [(str(ROOT / "src/poolhouse/data/credential-home-dirs.json"), "poolhouse/data"),
+                     (str(ROOT / "src/poolhouse/secretpaths.py"), "poolhouse")]
 
 
 def test_frozen_source_claim_git_module_is_available_for_parsing(frozen_collector, monkeypatch, tmp_path):
