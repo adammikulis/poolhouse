@@ -392,9 +392,9 @@ def test_a_command_with_quotes_pipes_lines_and_a_heredoc_finds_its_caller(scene,
     assert who(scene.shell(command, program=found)) == scene.name("rev1")
 
 
-def test_a_resumed_session_that_holds_the_loader_twice_still_runs_a_subagent_as_itself(scene):
-    scene.session_start()
-    assert scene.exports.read_text().count("_poolhouse_caller=") == 2
+def test_a_resumed_session_holds_the_loader_once_and_still_runs_a_subagent_as_itself(scene):
+    scene.session_start("resume")
+    assert scene.exports.read_text().count("_poolhouse_caller=") == 1
     assert scene.shell("true").returncode == 0
     scene.start("rev1")
     assert who(scene.run("rev1", ASK)) == scene.name("rev1")
@@ -869,9 +869,9 @@ def test_a_second_line_never_gives_a_helpers_shell_the_sessions_name_again(scene
 
     scene.session_start("resume")
     own = shell_identity.loader(tmp_path / "hookstate")
-    before, found, after = scene.exports.read_text().rpartition(own)
-    assert found and own in before, "the session holds its line twice"
-    differing = before + shell_identity.loader(tmp_path / "other-state") + after
+    held = scene.exports.read_text()
+    assert held.count(own) == 1, "a second start leaves the line once"
+    differing = "\n".join((own, held, shell_identity.loader(tmp_path / "other-state"))) + "\n"
     says = 'echo "$POOLHOUSE_WORKSPACE_AGENT ${POOLHOUSE_SESSION_ID-unset} ${POOLHOUSE_SESSION_HARNESS-unset}"'
     scene.start("rev1")
     scene.allow("rev1", says)

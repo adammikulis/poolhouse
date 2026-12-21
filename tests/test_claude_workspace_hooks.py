@@ -283,6 +283,36 @@ def test_session_exports_preserve_native_context_without_global_configuration(co
     assert recorded['session'] == 'native-main-1' and recorded['harness'] == 'claude-code'
 
 
+def test_every_session_start_leaves_one_copy_of_each_line_and_heals_a_bloated_file(tmp_path, monkeypatch):
+    """Claude Code puts the file before every command and, on Windows, runs none once it is too long: startup, resume and compaction
+    each added another copy."""
+    monkeypatch.syspath_prepend(str(HOOKS))
+    import shell_identity
+    import workspace_hook
+
+    directory = tmp_path / '.claude' / 'session-env' / 'native-main-1'
+    directory.mkdir(parents=True)
+    target = directory / 'sessionstart-hook-0.sh'
+    monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(tmp_path / '.claude'))
+    monkeypatch.setenv('CLAUDE_ENV_FILE', str(target))
+    monkeypatch.setenv('POOLHOUSE_HOOK_STATE', str(tmp_path / 'state'))
+    current = shell_identity.loader(tmp_path / 'state')
+    older = current.replace('_poolhouse_caller=', '_older_poolhouse_caller=', 1)
+    stale = '[ -n "${POOLHOUSE_SUBAGENT-}" ] || export POOLHOUSE_WORKSPACE_AGENT=before'
+    target.write_bytes('\n'.join(['export OTHER=kept', older, stale, '', older, stale, current, ''] ).encode())
+    target.chmod(0o600)
+    environment = {'POOLHOUSE_SESSION_ID': 'native-main-1', 'POOLHOUSE_WORKSPACE_AGENT': 'agent-now'}
+    for source in ('startup', 'resume', 'compact'):
+        event = {'session_id': 'native-main-1', 'source': source}
+        workspace_hook.persist_line(event)
+        workspace_hook.persist_session(environment, event)
+        assert target.read_text().splitlines() == [
+            'export OTHER=kept', current,
+            '[ -n "${POOLHOUSE_SUBAGENT-}" ] || export POOLHOUSE_SESSION_ID=native-main-1',
+            '[ -n "${POOLHOUSE_SUBAGENT-}" ] || export POOLHOUSE_WORKSPACE_AGENT=agent-now'], source
+    assert [path.name for path in directory.iterdir()] == [target.name]
+
+
 @pytest.mark.redteam
 @pytest.mark.parametrize('unsafe', ['foreign-session', 'symlink'])
 def test_session_exports_refuse_unbound_or_symlinked_files(commands, tmp_path, monkeypatch, unsafe):

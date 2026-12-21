@@ -6,8 +6,10 @@ the secret scanner take hundreds of modules (seconds on a busy machine), and eac
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess
@@ -155,9 +157,15 @@ def session_env_folder(session: str) -> Path:
     return Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude'))) / 'session-env' / session
 
 
-def append_session_env(path: Path, session: str, lines: list[str]) -> None:
-    """Append ``lines`` to ``path``, a shell environment file of ``session``: a private file of this user in that session's
-    directory. Anything else raises."""
+LOADER_LINE = re.compile(r'_poolhouse_caller=')
+"""A caller line (`shell_identity.loader`), of this checkout or any other, interpreter or state folder."""
+
+
+def set_session_env(path: Path, session: str, lines: list[str], stale: re.Pattern[str]) -> None:
+    """Make ``path``, a shell environment file of ``session``, end with ``lines``, each once: blank lines and every line ``stale``
+    finds are taken out, the others stay. The file is a private file of this user in that session's directory; anything else
+    raises. It is replaced whole, so a shell reads the old text or the new one. Claude Code puts the text of these files before
+    each command and, on Windows, runs none once it grows too long, so a start never adds a second copy."""
     parent = session_env_folder(session)
     if Path(session).name != session or session in ('.', '..') or path.parent != parent:
         raise ValueError('CLAUDE_ENV_FILE is not in this native session directory')
@@ -167,23 +175,42 @@ def append_session_env(path: Path, session: str, lines: list[str]) -> None:
         if not stat.S_ISDIR(info.st_mode) or (owner and (info.st_uid != owner() or info.st_mode & 0o022)):
             raise ValueError('native session directory must be owned and not writable by other users')
     descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW) if owner else None
+    target = path.name if owner else str(path)
+    temporary = f'{target}.{os.getpid()}.tmp'
+    flags = getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
     try:
         if path.is_symlink():
             raise ValueError('native session exports must be a private owned regular file')
-        file = os.open(path.name if owner else path, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                       | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0), 0o600, dir_fd=descriptor)
-        with os.fdopen(file, 'a', newline='\n') as output:
-            info = os.fstat(output.fileno())
-            if not stat.S_ISREG(info.st_mode) or (owner and (info.st_uid != owner() or info.st_mode & 0o077)):
-                raise ValueError('native session exports must be a private owned regular file')
-            output.write(''.join(line + '\n' for line in lines))
+        held = ''
+        try:
+            file = os.open(target, os.O_RDONLY | flags, dir_fd=descriptor)
+        except FileNotFoundError:
+            pass
+        else:
+            with os.fdopen(file, encoding='utf-8', errors='surrogateescape', newline='') as source:
+                info = os.fstat(source.fileno())
+                if not stat.S_ISREG(info.st_mode) or (owner and (info.st_uid != owner() or info.st_mode & 0o077)):
+                    raise ValueError('native session exports must be a private owned regular file')
+                held = source.read()
+        kept = [line for line in held.split('\n') if line.strip() and not stale.search(line)]
+        text = ''.join(line + '\n' for line in (*kept, *lines))
+        if text == held:
+            return
+        file = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | flags, 0o600, dir_fd=descriptor)
+        try:
+            with os.fdopen(file, 'w', encoding='utf-8', errors='surrogateescape', newline='') as output:
+                output.write(text)
+            os.replace(temporary, target, src_dir_fd=descriptor, dst_dir_fd=descriptor)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary, dir_fd=descriptor)
     finally:
         if descriptor is not None:
             os.close(descriptor)
 
 
 def persist_line(started: dict) -> None:
-    """Append to the shell environment file the harness offers the line that gives each shell of the session of the start event
+    """Put into the shell environment file the harness offers, once and in place of any older one, the line that gives each shell of the session of the start event
     ``started`` the identity of its caller (`shell_identity.loader`). A start hook calls it before anything that imports the
     package, which an older Python cannot, so the line is there whatever fails next. The line counts as installed at once only
     where the harness reads the file anew (`shell_identity.READ_ANEW`); elsewhere the first shell that runs it says so."""
@@ -194,7 +221,7 @@ def persist_line(started: dict) -> None:
         import hook_state
         import shell_identity
         state = hook_state.state_dir()
-        append_session_env(Path(target), session, [shell_identity.loader(state)])
+        set_session_env(Path(target), session, [shell_identity.loader(state)], LOADER_LINE)
         if started.get('source') in shell_identity.READ_ANEW:
             shell_identity.mark_installed(state, session)
     except (ImportError, OSError, ValueError, AttributeError) as error:
@@ -202,17 +229,18 @@ def persist_line(started: dict) -> None:
 
 
 def persist_session(environment: dict, started: dict) -> None:
-    """Append to the shell environment file the harness offers the exports of ``environment``, which name the session of the
-    start event ``started``. Each applies only in a shell no caller line has made a subagent's, wherever in the file that line
+    """Put into the shell environment file the harness offers, in place of earlier ones, the exports of ``environment``, which
+    name the session of the start event ``started``. Each applies only in a shell no caller line has made a subagent's, wherever in the file that line
     stands."""
     target = os.environ.get('CLAUDE_ENV_FILE')
     session = environment.get('POOLHOUSE_SESSION_ID') or started.get('session_id')
-    lines = [f'[ -n "${{POOLHOUSE_SUBAGENT-}}" ] || export {name}={shlex.quote(environment[name])}'
-             for name in ('POOLHOUSE_SESSION_ID', 'POOLHOUSE_SESSION_HARNESS', 'POOLHOUSE_WORKSPACE_AGENT') if name in environment]
+    names = [name for name in ('POOLHOUSE_SESSION_ID', 'POOLHOUSE_SESSION_HARNESS', 'POOLHOUSE_WORKSPACE_AGENT') if name in environment]
+    lines = [f'[ -n "${{POOLHOUSE_SUBAGENT-}}" ] || export {name}={shlex.quote(environment[name])}' for name in names]
     if not target or not lines or not isinstance(session, str) or not session:
         return
     try:
-        append_session_env(Path(target), session, lines)
+        set_session_env(Path(target), session, lines,
+                        re.compile(rf'^\[ -n "\$\{{POOLHOUSE_SUBAGENT-\}}" \] \|\| export (?:{"|".join(names)})='))
     except (OSError, ValueError, AttributeError) as error:
         warning('SessionStart', error)
 
@@ -239,7 +267,7 @@ def ensure_line(event: dict) -> None:
         if any(shell_identity.holds_line(path.read_text(errors='replace'), state) for path in files):
             return
         target = files[-1] if files else folder / 'sessionstart-hook-9999.sh'
-        append_session_env(target, session, ['', shell_identity.loader(state)])
+        set_session_env(target, session, [shell_identity.loader(state)], LOADER_LINE)
         shell_identity.owe_news(state, session)
     except (ImportError, OSError, ValueError, AttributeError) as error:
         warning('SubagentStart', error)
