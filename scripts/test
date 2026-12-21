@@ -52,6 +52,10 @@ if os.environ.get("POOLHOUSE_TESTS"):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python  # noqa: E402
+
+find_python.rerun(("pytest",))
 
 import envcheck  # stdlib only: it runs before the imports below, which need pytest and numpy
 

@@ -67,8 +67,9 @@ still runs its own checks.
 ## The guards' Python
 
 A hook starts under whatever `python3` its `PATH` finds. What needs the package's dependencies (the release check, and
-the push hook's search for a harness above it) runs under that interpreter when it has them, else under the installed
-runtime's (`scripts/hooks/hook_python.py`). With neither, a push of `main` or a merge that needs the release check is
+the push hook's search for a harness above it) runs under that interpreter when it has them, else under the project's own
+(`.venv`, `.python-version`), else under the installed runtime's (`scripts/hooks/find_python.py`, which the scripts under
+`scripts/` use the same way). With neither, a push of `main` or a merge that needs the release check is
 refused, and the refusal names the interpreter, the modules it lacks and where a runtime was looked for.
 
 ## The push hook

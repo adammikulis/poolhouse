@@ -22,9 +22,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python
 
-import testhistory
-import testselectors
+find_python.rerun()
+
+import testhistory  # noqa: E402
+import testselectors  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 DURATIONS = "tests/ci-durations.json"
