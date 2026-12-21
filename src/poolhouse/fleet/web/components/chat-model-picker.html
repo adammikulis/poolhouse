@@ -352,7 +352,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
         this.channels.textContent = 'Choose a workspace to see its channels.';
         // the empty board says why it is empty and what opens one
         this.team.replaceChildren(M.el('div', {class:'conversation-team-empty'}, M.el('strong', {}, 'No message board open'),
-          M.el('p', {}, 'Each project has its own board. Pick a project in the list to read its board and message its agents, or choose the board on this device for messages that are not shared with your pool. If no project is listed, add one in Settings > Projects.')));
+          M.el('p', {}, 'Message boards belong to a workspace. Choose one under Workspace to read its boards and message its agents, or choose Device-local Board for messages that stay on this device.')));
         return;
       }
       if (id !== 'local' && this.projectRows?.get(id)?.available !== true) {
