@@ -25,6 +25,7 @@ def add_to(built: runtime.Runtime, source: Path, commit: str, *, timeout: float 
     if binary is None:
         stable = runtime.directory() / SOURCE
         shutil.rmtree(stable, ignore_errors=True)
+        shutil.copytree(source / "app", stable / "app")   # all of it: cargo reads the manifest of every workspace member
         for path in node_binary.input_files(source):
             copy = stable / path.relative_to(source)
             copy.parent.mkdir(parents=True, exist_ok=True)
