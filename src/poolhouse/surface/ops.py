@@ -271,5 +271,3 @@ def compare(before: Path, after: Path, lines: int = 2) -> list[Change]:
                                     tofile=f"{after.name}: {name}", lineterm="", n=lines)
         out.append(Change(name, "\n".join(diff)))
     return out
-
-# probe: selects what pull request 474 selected; reverted before review

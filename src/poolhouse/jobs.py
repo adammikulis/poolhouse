@@ -868,5 +868,3 @@ def describe(kind: str = "", *, say: Callable[[str], None] = say, home: Path | N
 
 if __name__ == "__main__":  # pragma: no cover - the entry point is the watcher `run_detached` starts
     raise SystemExit(watch(sys.argv[1:]))
-
-# probe: selects what pull request 474 selected; reverted before review

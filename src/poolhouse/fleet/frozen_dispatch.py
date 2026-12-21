@@ -80,5 +80,3 @@ def main(argv=None, *, start_node=None):
         return 2
     runpy.run_module(module, run_name="__main__", alter_sys=True)
     return 0
-
-# probe: selects what pull request 474 selected; reverted before review

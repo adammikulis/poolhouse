@@ -479,5 +479,3 @@ main = GROUP.run
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-# probe: selects what pull request 474 selected; reverted before review

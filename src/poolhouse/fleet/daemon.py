@@ -694,5 +694,3 @@ def run(argv: list[str] | None = None, *, handed: DaemonOptions | None = None) -
         )
     )
     return 0
-
-# probe: selects what pull request 474 selected; reverted before review
