@@ -15,6 +15,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from .common import keys
+from .wire import scalar_valid
 
 PROFILES = MappingProxyType({
     "authority-descriptor-v1": ("AuthorityDescriptorBody", "descriptor_id", "poolhouse.authority.descriptor.v1\0"),
@@ -92,8 +93,6 @@ def _frame(value: object) -> bytes:
 
 
 def _scalar(row: dict, value: object) -> bool:
-    from poolhouse.api.node_contract._codec import _valid
-
     encoding = row["encoding"]
     if encoding == "bool":
         return type(value) is bool
@@ -101,12 +100,12 @@ def _scalar(row: dict, value: object) -> bool:
         return False
     # Private observation predicates match scripts/node_contract/rust.py VALIDATE.
     if encoding == "audit-token-le32":
-        valid = _valid("hex32", value)
+        valid = scalar_valid("hex32", value)
     elif encoding == "sid-hex":
-        valid = (16 <= len(value) <= 136 and _valid("bytes", value) and value.startswith("01")
+        valid = (16 <= len(value) <= 136 and scalar_valid("bytes", value) and value.startswith("01")
                  and int(value[2:4], 16) <= 15 and len(value) == 16 + int(value[2:4], 16) * 8)
     else:
-        valid = _valid(encoding, value)
+        valid = scalar_valid(encoding, value)
     if not valid:
         return False
     if encoding in {"text", "utf8", "bytes"}:
