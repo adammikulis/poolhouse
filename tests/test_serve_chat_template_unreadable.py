@@ -1,7 +1,12 @@
 """A model's chat template, with the guards that refuse Claude Code lifted."""
 
+import importlib
 import sys
 from pathlib import Path
+
+import pytest
+
+from poolhouse.serve import chat_template
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -45,3 +50,12 @@ def test_the_four_unreadable_ways_give_no_template_and_no_context(tmp_path):
     assert trained_context(empty) == 0
     assert trained_context(random) == 0
     assert trained_context(cut_short) == 0
+
+
+@pytest.mark.parametrize("raised", [TypeError, OverflowError, MemoryError])
+def test_a_header_with_impossible_values_gives_no_context(monkeypatch, raised):
+    def refuses(path):
+        raise raised("a readable header with a bad value")
+
+    monkeypatch.setattr(importlib.import_module("poolhouse.serve.layout"), "layout", refuses)
+    assert chat_template.trained_context("model.gguf") == 0

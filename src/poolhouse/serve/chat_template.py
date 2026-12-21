@@ -67,5 +67,5 @@ def trained_context(model: str | Path) -> int:
         from poolhouse.serve.layout import layout
 
         return int(getattr(layout(Path(model)), "context_length", 0) or 0)
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError, OverflowError, MemoryError):
         return 0
