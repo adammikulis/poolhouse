@@ -8,19 +8,12 @@ import os
 import signal
 import subprocess
 import sys
-import time
 
 import pytest
 
 from poolhouse import jobs
 from poolhouse.lock import Busy
-
-
-def _until(ready, what, seconds=30.0):
-    deadline = time.time() + seconds
-    while not ready():
-        assert time.time() < deadline, f"timed out waiting until {what}"
-        time.sleep(0.02)
+from tests.kit.waiting import wait_until
 
 
 def test_a_process_that_ignores_sigterm_is_asked_and_then_killed_once_the_wait_is_over(tmp_path):
@@ -31,7 +24,7 @@ def test_a_process_that_ignores_sigterm_is_asked_and_then_killed_once_the_wait_i
     ready = tmp_path / "ready"
     child = subprocess.Popen([sys.executable, "-c", deaf, str(ready)], start_new_session=True)
     try:
-        _until(ready.is_file, "the child is ignoring SIGTERM")
+        wait_until(ready.is_file, what="the child is ignoring SIGTERM")
         jobs.stop_group(child.pid, grace_s=1.0)
         child.wait(timeout=10)
         assert jobs.ended(child.pid)
@@ -60,9 +53,9 @@ def test_detach_starts_a_real_child_in_its_own_session_and_stop_group_ends_it(tm
         assert os.getsid(ran.pid) == ran.pid, "a session of its own, owned by no terminal"
         assert not jobs.ended(ran.pid)
 
-        _until(lambda: "awake" in log.read_text(), "the child never wrote to the log")
+        wait_until(lambda: "awake" in log.read_text(), what="the child never wrote to the log")
         jobs.stop_group(ran.pid, grace_s=10.0)
-        _until(lambda: jobs.ended(ran.pid), "the child ended")
+        wait_until(lambda: jobs.ended(ran.pid), what="the child ended")
     finally:
         with contextlib.suppress(OSError):
             os.kill(ran.pid, signal.SIGKILL)

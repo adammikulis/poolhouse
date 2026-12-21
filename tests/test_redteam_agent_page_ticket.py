@@ -16,11 +16,11 @@ from pathlib import Path
 
 import pytest
 from launch_support import redeem
-from test_fleet_ui import Serving
 
 from poolhouse import caller
 from poolhouse.fleet import launch_open
 from poolhouse.fleet.launch_secret import LaunchSecret
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.redteam
 
@@ -52,14 +52,11 @@ else:
 
 
 @pytest.fixture
-def machine(tmp_path):
-    server = Serving(tmp_path / "ui", secure=False)
+def machine(tmp_path, serving_factory):
+    server = serving_factory(tmp_path / 'ui', secure=False)
     server.root = server.files.parent
     server.bare = f"http://127.0.0.1:{server.port}/ui/"
-    try:
-        yield server
-    finally:
-        server.close()
+    return server
 
 
 def minted(machine) -> list[dict]:

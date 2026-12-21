@@ -6,8 +6,9 @@ from browser_expect import expect
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
 from studio_commands import studio_command
 from test_dataset_catalogue import REPO, remote as _remote
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import add, studio_browser as _studio_browser
+
+from tests.kit.daemon import Serving
 
 remote = _remote
 studio_browser = _studio_browser

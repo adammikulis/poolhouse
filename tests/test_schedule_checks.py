@@ -427,7 +427,9 @@ def test_a_job_that_only_has_a_daily_jobs_name_is_not_taken_for_it():
 
 
 def test_the_scheduled_page_route_lists_the_checks_with_their_states(tmp_path, monkeypatch):
-    from test_schedule_ui import Serving, signed_in  # the daemon and its sign-in are real
+    from test_schedule_ui import signed_in  # the daemon and its sign-in are real
+
+    from tests.kit.daemon import Serving
     installed([])
     server = Serving(tmp_path)
     server.ui.settings.setup_done = True

@@ -98,10 +98,9 @@ def test_exact_context_reaches_existing_lease_without_mutating_defaults(model, t
 
 @pytest.fixture
 def app(tmp_path, model, monkeypatch, studio_node):  # noqa: F811
-    from test_fleet_ui import Serving as DaemonServing
-
     from poolhouse.fleet import routes
     from poolhouse.fleet.models import Models
+    from tests.kit.daemon import Serving as DaemonServing
     instance = DaemonServing(tmp_path)
     session = instance.ui.sessions.open('context-owner', 'launch-ticket')
     instance.ui.models = Models([tmp_path], tmp_path)

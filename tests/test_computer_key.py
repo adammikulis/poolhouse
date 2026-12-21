@@ -10,7 +10,6 @@ a typed-yes key), and that a computer that cannot keep the key founds nothing be
 from __future__ import annotations
 
 import hashlib
-import socket
 
 import pytest
 from node_kit import PASSPHRASE, NoKeystore
@@ -27,6 +26,7 @@ from poolhouse.board import (
 )
 from poolhouse.board.founding import Refusal
 from poolhouse.fleet.onboard.signing import UNLOCK_ENV
+from tests.kit.ports import free_port
 
 pytest_plugins = ["node_kit"]
 
@@ -198,9 +198,7 @@ def founded_here(node) -> tuple[board_session.Session, computer_key.ComputerKey]
 
 def listening(node) -> int:
     """Start the node again with its network on at a port of this machine's loopback only; the port."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     node.stop()
     node_launch.ensure_node(node.state, extra=["--listen", f"127.0.0.1:{port}", *wire.PRESENCE])
     return port

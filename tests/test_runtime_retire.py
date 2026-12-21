@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
@@ -24,6 +23,7 @@ from poolhouse import (
     strays,
 )
 from poolhouse.serve import broker_wire
+from tests.kit.ports import free_port
 
 SLEEP = "import time; time.sleep(300)"
 
@@ -40,12 +40,6 @@ def tree(commit: str, verified_at: float) -> Path:
 
 def start(prefix: Path, *words: str) -> subprocess.Popen:
     return subprocess.Popen([str(prefix / "bin" / "python"), "-c", SLEEP, *words], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-
-
-def free_port() -> int:
-    with socket.socket() as taken:
-        taken.bind(("127.0.0.1", 0))
-        return taken.getsockname()[1]
 
 
 def ours(*children: subprocess.Popen) -> list[strays.Row]:
