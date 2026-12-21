@@ -400,3 +400,11 @@ def test_returning_to_development_never_overwrites_an_ignored_file(clone, tmp_pa
     (clone / "local").write_text("mine")
     code, _ = build_update.fast_forward(clone)
     assert code != 0 and (clone / "local").read_text() == "mine"
+
+
+def test_a_feature_branch_is_not_built_with_no_member_ahead_of_it(monkeypatch):
+    monkeypatch.setattr(build_update, "count", lambda commit, checkout: 9 if commit == NEW else 5)
+    monkeypatch.setattr(build_update.devbranch, "development_branch", lambda checkout=None: "feat/unreviewed")
+    calls = Calls(origin=NEW)
+    build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps())
+    assert "ensure" not in calls.log

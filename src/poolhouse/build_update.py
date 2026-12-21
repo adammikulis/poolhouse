@@ -255,6 +255,8 @@ def _origin_target(steps: Steps, held: dict, now: float) -> tuple[int, Result | 
     code, text = steps.fetch(checkout)
     if code:
         return 0, _failed("fetch", text, held, now, 0)
+    if devbranch.development_branch(checkout) != devbranch.configured():   # a feature branch is built only for a member ahead
+        return 0, None
     tip, selected = steps.head(checkout), steps.selected()
     if not runtime.COMMIT.fullmatch(tip) or tip == selected or tip != steps.published(checkout):
         return 0, None
