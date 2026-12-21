@@ -2,7 +2,8 @@
      open, and puts this phone's own parts where the screens show them: linking under Pool, its models under Models and Chat.
      Every other call is refused in words the screens show. Only the phone build carries it (app/android/build.py). -->
 <style>
-.phone-part { margin: 16px; }
+.phone-part { margin: 16px; box-sizing: border-box; min-width: 0; max-width: calc(100% - 32px); }
+.phone-part textarea, .phone-part input { width: 100%; box-sizing: border-box; }
 .phone-part .row { display: block; }
 .phone-part video { max-width: 100%; }
 .phone-part .transcript li { white-space: pre-wrap; }
@@ -14,7 +15,7 @@
   const answers = {
     "/ui/setup": {needs_setup:false, needs_sign_in:false, in_pool:false, group:""},
     "/ui/session": {signed_in:true},
-    "/ui/settings": {name:"This phone", settings:{}, resolved_theme:null},
+    "/ui/settings": {name:"This phone", settings:{}, resolved_theme:{base:"dark"}},
   };
   const own = window.fetch.bind(window);
   window.fetch = async (input, init) => {
