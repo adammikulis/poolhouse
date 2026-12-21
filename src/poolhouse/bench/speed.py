@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import secrets
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 from poolhouse import bench, gate, hub
@@ -48,10 +50,12 @@ _WORDS = ("ledger", "crate", "copper", "harbour", "signal", "quarter", "meadow",
 
 
 def prompt_text(tokens: int, *, seed: int = 0, chars_per_token: float = CHARS_PER_TOKEN,
-                chars: int | None = None) -> str:
+                chars: int | None = None, source: str = "") -> str:
     """A prompt of about ``tokens`` tokens: numbered lines of plain words, different for
     each ``seed`` so two streams never share a prefix. ``chars`` fixes the length outright."""
     wanted = int(chars if chars is not None else max(1, tokens) * chars_per_token)
+    if source:
+        return _from_source(source, seed=seed, wanted=wanted)
     lines = [f"Report {seed}. Read every line and then write a summary of the report."]
     n = 0
     while sum(len(ln) + 1 for ln in lines) < wanted:
@@ -61,6 +65,17 @@ def prompt_text(tokens: int, *, seed: int = 0, chars_per_token: float = CHARS_PE
         n += 1
     text = "\n".join(lines)
     return text[:wanted] if len(text) > wanted else text
+
+
+def _from_source(source: str, *, seed: int, wanted: int) -> str:
+    """The first ``wanted`` characters of ``source`` under a line naming the run, then what is
+    asked of it. A source too short is refused: repeating it would raise what a draft guesses."""
+    head, ask = f"Run {seed}.\n", "\n\nExplain what the text above does and how you would test it."
+    body = max(0, wanted - len(head) - len(ask))
+    if body > len(source):
+        raise ValueError(f"the prompt file holds {len(source)} characters and this cell needs {body}; "
+                         f"give a longer file")
+    return head + source[:body] + ask
 
 
 def count_tokens(client: Any, text: str) -> tuple[int | None, str]:
@@ -85,12 +100,11 @@ def count_tokens(client: Any, text: str) -> tuple[int | None, str]:
     return None, "unknown"
 
 
-def calibrated(client: Any, tokens: int, *, seed: int = 0, tries: int = TRIES,
-               tolerance: float = TOLERANCE) -> tuple[str, int | None, dict[str, Any]]:
+def calibrated(client: Any, tokens: int, *, seed: int = 0, source: str = "") -> tuple[str, int | None, dict[str, Any]]:
     """A prompt measured to ``tokens``: ``(text, measured, built)``.
 
     Built at the first guess, counted by the server, scaled by the miss and counted again
-    until within ``tolerance`` or ``tries`` are spent. ``built`` says how: the method the
+    until within `TOLERANCE` or `TRIES` are spent. ``built`` says how: the method the
     count came from and every ``(chars, tokens)`` step, so the record says what the prompt
     really was rather than what was asked for. ``measured`` is None when the server will
     not count at all, and the text is then the first guess.
@@ -98,17 +112,17 @@ def calibrated(client: Any, tokens: int, *, seed: int = 0, tries: int = TRIES,
     chars = int(tokens * CHARS_PER_TOKEN)
     steps: list[list[int]] = []
     text, measured, how = "", None, "unknown"
-    for _ in range(max(1, tries)):
-        text = prompt_text(tokens, seed=seed, chars=chars)
+    for _ in range(TRIES):
+        text = prompt_text(tokens, seed=seed, chars=chars, source=source)
         measured, how = count_tokens(client, text)
         steps.append([len(text), int(measured) if measured is not None else -1])
         if measured is None or not measured:
             break
-        if abs(measured - tokens) <= tolerance * tokens:
+        if abs(measured - tokens) <= TOLERANCE * tokens:
             break
         chars = max(8, int(chars * tokens / measured))
-    return text, measured, {"method": how, "steps": steps, "tolerance": tolerance,
-                            "how": "numbered lines at a guessed chars-per-token, counted by "
+    return text, measured, {"method": how, "steps": steps, "tolerance": TOLERANCE,
+                            "how": "the start of the prompt file" if source else "numbered lines at a guessed chars-per-token, counted by "
                                    "the server, scaled by the miss and counted again"}
 
 
@@ -141,10 +155,13 @@ def _one(client: Any, text: str, *, generate: int) -> dict[str, Any]:
                             **({"on_delta": arrived} if streamed else {}))
     except ServerError as exc:  # a failed request is a result
         error = f"{type(exc).__name__}: {exc}"[:200]
+    done = time.perf_counter()
     wall = time.time() - began
     timings = timings_of(reply) if reply is not None else {}
     usage = ((getattr(reply, "raw", None) or {}).get("usage") or {}) if reply is not None else {}
     out: dict[str, Any] = {"wall_s": round(wall, 3), "error": error,
+                           "sent_at": started, "done_at": done,
+                           "first_at": started + first[0] if first else None,
                            "generate": int(generate),
                            "completion_tokens": (int(usage["completion_tokens"])
                                                  if usage.get("completion_tokens") is not None
@@ -180,15 +197,37 @@ def _sum(values: Sequence[float | None]) -> float | None:
     return sum(said) if said else None
 
 
-def cell(client: Any, *, tokens: int, streams: int, generate: int,
-         seed: int = 0) -> dict[str, Any]:
-    """One cell: ``streams`` prompts of ``tokens`` each, sent at once, each written to
+def _client_prefill(measured: Sequence[int | None], got: Sequence[Mapping[str, Any]]) -> float | None:
+    """Prompt tokens of the whole cell over the time from the first request sent to the last first piece,
+    on this side's clock; None unless every stream streamed a cold prompt of a known size."""
+    if any(m is None for m in measured) or any(r["first_at"] is None or r["cache_n"] for r in got):
+        return None
+    span = max(r["first_at"] for r in got) - min(r["sent_at"] for r in got)
+    return sum(m for m in measured if m is not None) / span if span > 0 else None
+
+
+def _client_decode(got: Sequence[Mapping[str, Any]]) -> float | None:
+    """Tokens the whole cell wrote over the time from the first piece to the last reply, on this side's
+    clock, so streams an engine serves in turn are not added up as though they ran together."""
+    if any(r["first_at"] is None or r["completion_tokens"] is None for r in got):
+        return None
+    span = max(r["done_at"] for r in got) - min(r["first_at"] for r in got)
+    return (sum(r["completion_tokens"] for r in got) - 1) / span if span > 0 else None
+
+
+def cell(client: Any, size: tuple[int, int], *, generate: int,
+         seed: int = 0, source: str = "") -> dict[str, Any]:
+    """One cell, ``size`` being ``(tokens, streams)``: ``streams`` prompts of ``tokens`` each, sent at once, each written to
     ``generate`` tokens. Every figure is None where the program did not report it."""
+    tokens, streams = size
     prompts = []
     measured = []
     built: dict[str, Any] = {}
     for n in range(streams):
-        text, got, built = calibrated(client, tokens, seed=seed * 64 + n)
+        text, got, built = calibrated(client, tokens, seed=seed * 64 + n, source=source)
+        # counting may have sent this very prompt, as may an earlier run: the timed one gets a first
+        # line of its own, so no server answers it from its cache
+        text = prompt_text(tokens, seed=secrets.randbits(30), chars=len(text), source=source)
         prompts.append(text)
         measured.append(got)
     began = time.time()
@@ -221,6 +260,8 @@ def cell(client: Any, *, tokens: int, streams: int, generate: int,
         # prompt clock where nothing streamed, and the record says which
         "ttft_s": _mean(ttft_each),
         "ttft_from": ttft_from,
+        "prefill_tps_client": _client_prefill(measured, got),
+        "decode_tps_client": _client_decode(got),
         "draft_tokens": _sum([r["draft_n"] for r in got]),
         "draft_taken": _sum([r["draft_n_accepted"] for r in got]),
         "draft_ms": _sum([r["draft_ms"] for r in got]),
@@ -246,6 +287,9 @@ def said(one: Mapping[str, Any]) -> str:
             + (f" ({one['decode_tps_per_stream']:.1f}/stream)" if streams > 1
                and one["decode_tps_per_stream"] is not None else "")
             + (f", ttft {one['ttft_s']:.2f}s" if one["ttft_s"] is not None else "")
+            + (f", on this clock: prefill {one['prefill_tps_client']:.0f}"
+               if one.get("prefill_tps_client") is not None else "")
+            + (f", decode {one['decode_tps_client']:.1f}" if one.get("decode_tps_client") is not None else "")
             + f", {one['wall_s']:.1f}s wall"
             + (f", {one['errors']} failed" if one["errors"] else ""))
 
@@ -261,11 +305,11 @@ def pairs(prompts: Sequence[int], streams: Sequence[int], *, smoke: bool = False
 
 
 def grid(client: Any, cells: Sequence[tuple[int, int]], *, generate: int,
-         log: Callable[[str], None] | None = None) -> list[dict[str, Any]]:
+         log: Callable[[str], None] | None = None, source: str = "") -> list[dict[str, Any]]:
     """Each of ``cells`` measured in turn, each said to ``log``."""
     out = []
     for n, (tokens, width) in enumerate(cells):
-        out.append(cell(client, tokens=tokens, streams=width, generate=generate, seed=n + 1))
+        out.append(cell(client, (tokens, width), generate=generate, seed=n + 1, source=source))
         if log:
             log(said(out[-1]))
     return out
@@ -274,6 +318,11 @@ def grid(client: Any, cells: Sequence[tuple[int, int]], *, generate: int,
 def _ints(text: str, default: Sequence[int]) -> list[int]:
     words = [w.strip() for w in str(text or "").split(",") if w.strip()]
     return [int(w) for w in words] if words else list(default)
+
+
+def _source(args: Any) -> str:
+    named = getattr(args, "prompt_file", "")
+    return Path(named).read_text(encoding="utf-8") if named else ""
 
 
 def add_arguments(sub: Any) -> argparse.ArgumentParser:
@@ -305,6 +354,9 @@ def add_arguments(sub: Any) -> argparse.ArgumentParser:
                      help="appended to every label this measures")
     one.add_argument("--prompts", default=",".join(str(p) for p in PROMPTS), metavar="N,N",
                      help="prompt sizes in tokens (default: %(default)s)")
+    one.add_argument("--prompt-file", default="", metavar="FILE",
+                     help="build prompts from the start of this text (real code or a transcript) "
+                          "instead of numbered lines; it must be longer than the largest prompt")
     one.add_argument("--streams", "--users", default=",".join(str(s) for s in STREAMS),
                      metavar="N,N",
                      help="how many ask at once, per cell (default: %(default)s)")
@@ -358,14 +410,16 @@ def measure_on(args: Any, named: Sequence[tuple[str, str]], *, smoke: bool,
         if smoking_first:
             say("  smoke: one cell first")
             proved = grid(client, pairs(prompts, streams, smoke=True),
-                          generate=args.generate, log=print)
+                          generate=args.generate, log=print,
+                          source=_source(args))
             key = save(args.kept, proved, server=_server_record(url, client), kind=KIND, label=label)
             _proved(read_back(args.kept, [key]), f"{label} smoke")
             keys.append(key)
             say("  smoke: ok")
         cells = grid(client, pairs(prompts, streams, smoke=smoke,
                                    sample=int(getattr(args, "sample", 0) or 0)),
-                     generate=args.generate, log=print)
+                     generate=args.generate, log=print,
+                          source=_source(args))
         keys.append(save(args.kept, cells, server=_server_record(url, client), kind=KIND, label=label))
     return keys
 
@@ -435,7 +489,8 @@ def measure_served(args: Any, *, smoke: bool, smoking_first: bool) -> list[str]:
                 if smoking_first:
                     say("  smoke: one cell first, on this load")
                     proved = grid(client, pairs(prompts, streams, smoke=True),
-                                  generate=args.generate, log=print)
+                                  generate=args.generate, log=print,
+                          source=_source(args))
                     key = save(args.kept, proved, server={**_server_record(server.base_url, client),
                                                         **held_up}, kind=KIND, label=label)
                     _proved(read_back(args.kept, [key]), f"{label} smoke")
@@ -443,7 +498,8 @@ def measure_served(args: Any, *, smoke: bool, smoking_first: bool) -> list[str]:
                     say("  smoke: ok")
                 cells = grid(client, pairs(prompts, streams, smoke=smoke,
                                            sample=int(getattr(args, "sample", 0) or 0)),
-                             generate=args.generate, log=print)
+                             generate=args.generate, log=print,
+                          source=_source(args))
                 keys.append(save(args.kept, cells,
                                  server={**_server_record(server.base_url, client),
                                          **held_up},
@@ -471,6 +527,11 @@ def run(args: Any) -> int:
     if not named and not args.serve:
         warn("error: nothing to measure; pass --on NAME=URL for a server that is already "
              "up, or --serve MODEL to put one up")
+        return 2
+    try:  # a prompt file that cannot serve every cell is said before any model is loaded
+        prompt_text(max(_ints(args.prompts, PROMPTS)), source=_source(args))
+    except (OSError, ValueError) as why:
+        warn(f"error: {why}")
         return 2
     smoke = bool(getattr(args, "smoke", False))
     first = wants_smoke(args)

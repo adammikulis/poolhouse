@@ -149,7 +149,7 @@ def test_the_prompt_is_scaled_until_it_lands_within_tolerance():
 
 def test_a_cell_sends_its_streams_together_and_reads_the_rates_off_the_replies():
     client = _Llama(prefill_tps=1000.0, decode_tps=40.0)
-    got = cell(client, tokens=512, streams=4, generate=256, seed=1)
+    got = cell(client, (512, 4), generate=256, seed=1)
     assert got["streams"] == 4 and got["prompt_tokens"] == 512
     assert client.most_in_flight == 4, "four requests in flight together"
     assert got["prefill_tps"] == pytest.approx(4 * 1000.0, rel=0.05), "read over the cell"
@@ -169,7 +169,7 @@ def test_a_cell_sends_its_streams_together_and_reads_the_rates_off_the_replies()
 
 def test_a_cell_on_a_program_with_no_cache_or_draft_figure_says_none_not_zero():
     client = _Ollama()
-    got = cell(client, tokens=256, streams=2, generate=256, seed=2)
+    got = cell(client, (256, 2), generate=256, seed=2)
     assert got["prefill_tps"] is not None and got["decode_tps"] == pytest.approx(60.0, rel=0.05)
     assert got["cached_tokens"] is None and got["draft_tokens"] is None
     assert got["draft_taken"] is None
@@ -184,12 +184,12 @@ def test_a_reply_that_streamed_nothing_takes_the_server_prompt_clock():
             kw.pop("on_delta", None)
             return super().chat(messages, **kw)
 
-    got = cell(Whole(prefill_tps=1000.0), tokens=512, streams=1, generate=256, seed=1)
+    got = cell(Whole(prefill_tps=1000.0), (512, 1), generate=256, seed=1)
     assert got["ttft_from"] == "prompt_ms" and got["ttft_s"] == pytest.approx(0.524, rel=0.05)
 
 
 def test_a_cell_on_a_program_that_reports_nothing_keeps_the_wall_and_nothing_else():
-    got = cell(_Silent(), tokens=64, streams=1, generate=8)
+    got = cell(_Silent(), (64, 1), generate=8)
     assert got["prefill_tps"] is None and got["decode_tps"] is None and got["ttft_s"] is None
     assert got["ttft_from"] is None and got["prompt_measured"] is None
     assert got["wall_s"] >= 0 and got["errors"] == 0
@@ -368,3 +368,52 @@ def test_show_speed_prints_the_speed_runs_and_the_answering_table_leaves_them_ou
     assert second.split()[2:5] == ["-", "-", "-"], "not measured is a dash"
     table(runs(kept))
     assert "flash-speed" not in capsys.readouterr().out
+
+
+def test_a_prompt_file_is_the_prompt_and_is_never_repeated():
+    source = "def thornfell(crate):\n    return crate + 1\n" * 400
+    text = prompt_text(512, seed=1, source=source)
+    assert source[:1000] in text
+    assert prompt_text(512, seed=2, source=source).splitlines()[0] != text.splitlines()[0]
+    with pytest.raises(ValueError, match="longer file"):
+        prompt_text(512, seed=1, source="short")
+
+
+class _InTurn:
+    """An engine that serves one request at a time: a first piece, then the rest 0.1s later, and no
+    /tokenize, so prompts are counted by sending them."""
+
+    def __init__(self):
+        self.sampling = {}
+        self.turn = threading.Lock()
+        self.sent: list[tuple[str, bool]] = []
+
+    def chat(self, messages, **kw):
+        timed = kw.get("on_delta") is not None
+        self.sent.append((messages[-1]["content"], timed))
+        wrote = 256 if timed else 1
+        with self.turn:
+            if timed:
+                time.sleep(0.05)
+                kw["on_delta"]("content", "a ")
+                time.sleep(0.1)
+        return _Reply({"usage": {"prompt_tokens": len(messages[-1]["content"]) // 4, "completion_tokens": wrote}})
+
+
+def test_streams_served_in_turn_are_not_added_up():
+    one = cell(_InTurn(), (512, 4), generate=256, source="x = 1\n" * 2000)
+    # four streams of 256 tokens over at least 3 x 0.15s + 0.1s
+    assert 500 < one["decode_tps_client"] < 1023 / 0.55
+    # four prompts of about 512 tokens, the last waiting at least 0.5s for its first piece
+    assert 0 < one["prefill_tps_client"] < 2100 / 0.5
+
+
+def test_the_timed_prompt_was_never_sent_before():
+    engine = _InTurn()
+    for _ in range(2):
+        cell(engine, (512, 1), generate=256, seed=1)
+    seen: set[str] = set()
+    for text, timed in engine.sent:
+        first_line = text.splitlines()[0]
+        assert not (timed and first_line in seen)
+        seen.add(first_line)
