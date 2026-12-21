@@ -1,4 +1,4 @@
-use super::{gone_within, healthy, valid_health};
+use super::{answered_while, gone_within, healthy, valid_health, Wait};
 use crate::identity::{self, SECRET_FILE};
 use std::fs;
 use std::io::{Read, Write};
@@ -121,6 +121,48 @@ fn a_process_that_exits_within_the_grace_is_waited_for_not_killed() {
 }
 
 #[test]
+fn a_started_daemon_that_ends_is_not_waited_for() {
+    let started = std::time::Instant::now();
+    let ended = answered_while(|| false, || false, std::time::Duration::from_secs(30), std::time::Duration::from_millis(1));
+    assert_eq!(ended, Wait::Exited);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn a_living_daemon_is_waited_for_past_the_sidecar_wait_until_it_answers() {
+    let asked = std::cell::Cell::new(0);
+    let answered = answered_while(
+        || {
+            asked.set(asked.get() + 1);
+            asked.get() > 5
+        },
+        || true,
+        std::time::Duration::from_secs(5),
+        std::time::Duration::from_millis(1),
+    );
+    assert_eq!(answered, Wait::Answered);
+    let gave_up = answered_while(|| false, || true, std::time::Duration::from_millis(30), std::time::Duration::from_millis(5));
+    assert_eq!(gave_up, Wait::TimedOut);
+    // it answered, then its launcher handed over and ended
+    let handed = std::cell::Cell::new(false);
+    let answered = answered_while(|| handed.get(), || { handed.set(true); false }, std::time::Duration::from_secs(5), std::time::Duration::from_millis(1));
+    assert_eq!(answered, Wait::Answered);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_starts_the_installed_daemon_beside_the_root() {
+    let state = scratch("installed");
+    let root = state.join("traind");
+    fs::create_dir_all(&root).unwrap();
+    assert_eq!(super::installed(&root), None);
+    fs::create_dir_all(state.join("bin")).unwrap();
+    fs::write(state.join("bin").join("poolhouse-traind.exe"), b"").unwrap();
+    assert_eq!(super::installed(&root), Some(state.join("bin").join("poolhouse-traind.exe")));
+    let _ = fs::remove_dir_all(&state);
+}
+
+#[test]
 fn a_process_that_outlives_the_grace_is_reported_still_there() {
     let started = std::time::Instant::now();
     let gone = gone_within(
@@ -131,7 +173,6 @@ fn a_process_that_outlives_the_grace_is_reported_still_there() {
     assert!(!gone && started.elapsed() >= std::time::Duration::from_millis(60));
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_daemon_slow_to_answer_its_first_health_request_is_still_ours() {
     let root = scratch("slow");

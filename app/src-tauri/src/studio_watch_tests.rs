@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 const NONCE: &str = "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn";
 const CLAIM: &str = "cccccccccccccccccccccccccccccccc";
+/// What the OS picker hands back: an absolute path on this platform.
+const CHOSEN: &str = if cfg!(windows) { r"C:\private\original\events.jsonl" } else { "/private/original/events.jsonl" };
 
 #[test]
 fn only_fixed_request_ids_and_urlsafe_nonces_are_accepted() {
@@ -23,10 +25,10 @@ fn only_daemon_mode_and_actual_os_selection_reach_private_completion() {
                else { json!({"status":"complete","source":{"id":"watch:opaque","title":"events.jsonl"}}) })
         }, |asked| {
             assert_eq!(asked, if mode == "file" { Mode::File } else { Mode::Folder });
-            Ok(Some(PathBuf::from("/private/original/events.jsonl")))
+            Ok(Some(PathBuf::from(CHOSEN)))
         }, NONCE).unwrap();
         assert_eq!(calls[0], ("begin".to_string(), json!({"nonce":NONCE})));
-        assert_eq!(calls[1], ("complete".to_string(), json!({"nonce":NONCE,"claim":CLAIM,"path":"/private/original/events.jsonl"})));
+        assert_eq!(calls[1], ("complete".to_string(), json!({"nonce":NONCE,"claim":CLAIM,"path":CHOSEN})));
         assert_eq!(answer, json!({"status":"complete","source":{"id":"watch:opaque","title":"events.jsonl"}}));
         assert!(!answer.to_string().contains("private"));
         assert!(!answer.to_string().contains(CLAIM));

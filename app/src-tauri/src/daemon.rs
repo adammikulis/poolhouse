@@ -12,12 +12,9 @@ use tauri_plugin_shell::ShellExt;
 
 const SIDECAR: &str = "poolhouse-headless";
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-/// How long a daemon that accepted the connection has to answer. On macOS the first `/health` after a start reads the
-/// device, and on a loaded Mac has taken 17 s; giving up sooner starts a second daemon on a port that is already taken.
-#[cfg(target_os = "macos")]
+/// How long a daemon that accepted the connection has to answer: `/health` reads the device first, which on a loaded
+/// Mac has taken 17 s and on a loaded Windows PC 6 s. Giving up sooner starts a second daemon on a port that is taken.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
-#[cfg(not(target_os = "macos"))]
-const ANSWER_TIMEOUT: Duration = CONNECT_TIMEOUT;
 const HEALTH_SECONDS: u64 = 60;
 const HEALTH_BYTES: u64 = 1024 * 1024;
 const STOP_GRACE: Duration = Duration::from_secs(30);
@@ -89,8 +86,90 @@ pub fn wait_for_health(port: u16, root: &Path) -> bool {
     false
 }
 
-/// Start the sidecar daemon on this port and wait for it to answer.
-pub fn start(app: &AppHandle, port: u16, root: &str) -> Result<CommandChild, String> {
+/// How a started daemon's wait ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Wait {
+    Answered,
+    Exited,
+    TimedOut,
+}
+
+/// Poll `answers` until it says yes, the process `running` watches has ended, or `limit` has passed.
+/// A slow cold start is waited for as long as the process lives; one that has ended is not.
+pub(crate) fn answered_while(
+    mut answers: impl FnMut() -> bool,
+    mut running: impl FnMut() -> bool,
+    limit: Duration,
+    poll: Duration,
+) -> Wait {
+    let deadline = Instant::now() + limit;
+    loop {
+        if answers() {
+            return Wait::Answered;
+        }
+        if !running() {
+            // it may have answered just before it handed over and ended
+            return if answers() { Wait::Answered } else { Wait::Exited };
+        }
+        if Instant::now() >= deadline {
+            return Wait::TimedOut;
+        }
+        std::thread::sleep(poll);
+    }
+}
+
+/// Start a daemon on this port and wait for it to answer. On Windows the installed runtime's own
+/// daemon is started when there is one: it is the device's daemon, which the command line, agents
+/// and the logon task share, so it is left running when the window closes and `None` comes back.
+/// Otherwise the sidecar beside the app is started, and handed back for `stop` on exit.
+pub fn start(app: &AppHandle, port: u16, root: &str) -> Result<Option<CommandChild>, String> {
+    #[cfg(windows)]
+    if let Some(program) = installed(Path::new(root)) {
+        let mut child = start_installed(&program, port, root)?;
+        let running = || matches!(child.try_wait(), Ok(None));
+        return match answered_while(|| healthy(port, Path::new(root)), running, INSTALLED_START, Duration::from_millis(250)) {
+            Wait::Answered => Ok(None),
+            Wait::Exited => Err(format!("{} ended without answering on port {port}", program.display())),
+            Wait::TimedOut => Err(format!("{} did not answer on port {port} within {} seconds", program.display(), INSTALLED_START.as_secs())),
+        };
+    }
+    start_sidecar(app, port, root).map(Some)
+}
+
+/// How long a living installed daemon is given to answer: its first start on a device prepares its runtime.
+#[cfg(windows)]
+const INSTALLED_START: Duration = Duration::from_secs(600);
+
+/// The installed runtime's daemon command for this root: `<state>/bin/poolhouse-traind.exe`,
+/// where `root` is `<state>/traind`.
+#[cfg(windows)]
+pub(crate) fn installed(root: &Path) -> Option<std::path::PathBuf> {
+    let program = root.parent()?.join("bin").join(RUNTIME_DAEMON);
+    program.is_file().then_some(program)
+}
+
+#[cfg(windows)]
+const RUNTIME_DAEMON: &str = "poolhouse-traind.exe";
+
+/// Start the installed daemon with no console window. The handle is only watched: dropping it
+/// leaves the process running past this app.
+#[cfg(windows)]
+fn start_installed(program: &Path, port: u16, root: &str) -> Result<std::process::Child, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    Command::new(program)
+        .args(["--port", &port.to_string(), "--root", root])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+        .map_err(|e| format!("could not start {}: {e}", program.display()))
+}
+
+fn start_sidecar(app: &AppHandle, port: u16, root: &str) -> Result<CommandChild, String> {
     let command = app
         .shell()
         .sidecar(SIDECAR)
