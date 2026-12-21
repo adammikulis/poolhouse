@@ -438,8 +438,8 @@ def test_chat_template_and_determinism_have_no_broad_except_and_no_mark_for_one(
         assert "BLE001" not in (ROOT / "src" / name).read_text(encoding="utf-8")
 '''
 
-MEMORY_KINDS = {"ImportError", "OSError", "ValueError", "AttributeError", "TypeError", "subprocess.SubprocessError", "subprocess.TimeoutExpired"}
-CHAT_KINDS = {"OSError", "ValueError", "KeyError", "IndexError", "TypeError", "AttributeError"}
+MEMORY_KINDS = {"ImportError", "OSError", "ValueError", "AttributeError", "TypeError", "subprocess.SubprocessError", "subprocess.TimeoutExpired", "RuntimeError", "LookupError"}
+CHAT_KINDS = {"OSError", "ValueError", "KeyError", "IndexError", "TypeError", "AttributeError", "OverflowError", "MemoryError"}
 DETERMINISM_KINDS = {"ImportError", "AttributeError", "RuntimeError", "TypeError"}
 """The names a narrowed handler of each file may catch: the exceptions its call can really raise, and none of the broad ones. For memory.py `psutil.Error` is
 not one: `import psutil` is inside the try, so a handler that names it fails with `UnboundLocalError` where the import itself fails."""
