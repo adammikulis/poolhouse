@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """Run the test suite one tier at a time.
 
-    scripts/test quick     only the tests a change reaches (needs pytest-testmon)
+    scripts/test quick     only the tests a change reaches; the full suite is CI's
     scripts/test fast      every test not marked slow, gate or heavy
     scripts/test full      every test not marked slow or gate (the whole-tree scans run in `gate`)
     scripts/test slow      only the tests marked slow
     scripts/test all       everything, slow included: what CI runs
     scripts/test gate      the structural checks a merge is gated on (budgets, red-team coverage,
                            command reference, layers, human floors, the net scan, the switch table): a minute or two
-    scripts/test record    build this checkout's testmon map in the foreground (quick starts it
-                           in the background by itself the first time)
     scripts/test ratchet   compare the last full run's wall and CPU time with tests/full-tier-time.json
-    scripts/test TIER --background   admit the run as background (full, slow, record, a bare all/fast and
+    scripts/test TIER --background   admit the run as background (full, slow, a bare all/fast and
                            --redteam runs already are): interactive runs are admitted first
     scripts/test heavy     rewrite tests/heavy-modules.txt from the recorded test durations
     scripts/test submit TIER [PATH...]   start the same run in the background and print its job id
@@ -34,7 +32,6 @@ why, when it cannot tell what a change reaches.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import shutil
@@ -90,10 +87,10 @@ import testslots_policy
 import testslots_runner
 import testtime
 
-from poolhouse import procscan, sandbox
+from poolhouse import sandbox
 from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
-from poolhouse.platform import process_group_kwargs, quit_signals
+from poolhouse.platform import quit_signals
 from poolhouse.activity.gate import Run, read_counts, record_run
 from poolhouse.board.jobs import Jobs
 from poolhouse.workspace import testboard, testruns
@@ -111,13 +108,11 @@ def tree_hash(root: Path) -> str:
 
 
 BASE = development_branch(ROOT)
-DATAFILE = ".testmondata"
 FAST = ["-m", "not slow and not heavy", *(f"--ignore=tests/{name}" for name in (
     "test_spec_decode.py", "test_spec_qwen4.py", "test_spec_qwen4_load.py", "test_spec_serve.py"))]
 HEAVY_FILE = ROOT / "tests" / "heavy-modules.txt"
 FULL: list[str] = []
 TIER_FLAGS = {"fast": FAST, "full": FULL, "slow": ["--slow", "-m", "slow"], "all": ["--slow"], "quick": FULL}
-RECORD_WORKERS = 3
 FOREGROUND = ("quick", "fast", "full", "slow", "all", "gate")
 BUSY_EXIT = 6
 PROJECT_COMMANDS = ("init", "check", "list", "devices")
@@ -325,16 +320,6 @@ def measured(command: list[str], junit: Path, wall: float, load: float) -> None:
     testtime.save(ROOT / testtime.LAST, testtime.Timing(wall, cpu, workers, count, load))
 
 
-def testmon_env() -> dict[str, str]:
-    """The environment a testmon run uses, with its data file inside this checkout."""
-    return {**os.environ, "TESTMON_DATAFILE": str(ROOT / DATAFILE)}
-
-
-def testmon_missing() -> bool:
-    """Whether pytest-testmon cannot be imported by the interpreter the tests run on."""
-    return importlib.util.find_spec("testmon") is None
-
-
 def capped(workers: int, most: int) -> int:
     """``workers`` limited to ``most``, where 0 means auto and stays auto below the cap."""
     return most if workers <= 0 else min(workers, most)
@@ -345,14 +330,10 @@ def clean(status: int) -> int:
     return 0 if status == 5 else status
 
 
-def full_tier_reasons(picked: affected.Selection) -> list[str]:
-    """Why ``quick`` cannot tell what the change reaches and runs the full tier; empty when it can."""
-    why = [f"{p}: {picked.reasons.get(p, 'nothing says which tests it affects')}" for p in picked.unmapped]
-    if testmon_missing():
-        return ["pytest-testmon is not installed (pip install -e '.[test]')", *why]
-    if not (ROOT / DATAFILE).exists() and picked.unmapped:
-        return [f"no {DATAFILE} in this checkout yet and a changed path maps to nothing", *why]
-    return why
+def not_placed(picked: affected.Selection) -> None:
+    """Name each changed path no rule can place: the whole suite for it is CI's to run."""
+    for path in picked.unmapped[:8]:
+        print(f"quick: {path}: {picked.reasons.get(path, 'nothing says which tests it affects')}; CI runs the full suite")
 
 
 def explain(base: str) -> int:
@@ -360,118 +341,38 @@ def explain(base: str) -> int:
     try:
         changed, deleted = affected.changed_since(ROOT, base)
     except (RuntimeError, IndexError) as exc:
-        print(f"quick: cannot diff against {base} ({exc}); quick would run the full tier; nothing was run")
-        return 0
+        print(f"quick: cannot diff against {base} ({exc}); nothing was run")
+        return 2
     if not changed:
         print(f"quick: nothing differs from {base}; nothing was run")
         return 0
     picked = affected.select(ROOT, changed, deleted, base=base)
-    why = full_tier_reasons(picked)
-    for line in why:
-        print(f"quick: {line}")
-    for test, reasons in sorted(picked.why.items()):
-        print(f"quick: {test}  <- {'; '.join(sorted(set(reasons))[:3])}")
-    if why:
-        print("quick: quick would run the full tier; nothing was run")
-    else:
-        mapped = "and every other test whose recorded execution touches a changed line" if (ROOT / DATAFILE).exists() else \
-            f"and build {DATAFILE} in the background"
-        print(f"quick: quick would run the {len(picked.files)} test file(s) importing or naming a changed module, {mapped}; nothing was run")
+    not_placed(picked)
+    for test in affected.runnable(ROOT, picked):
+        print(f"quick: {test}  <- {'; '.join(sorted(set(picked.why.get(test, ['tree-wide guard'])))[:3])}")
+    print(f"quick: quick would run {len(affected.runnable(ROOT, picked))} test file(s); nothing was run")
     return 0
 
 
 def quick(args: argparse.Namespace, rest: list[str]) -> int:
-    """Run the tests a change reaches: testmon's recorded map, plus the import graph.
-
-    Always under xdist: a map recorded with ``-n 0`` and one recorded with workers disagree
-    about the installed packages, and testmon reruns everything when they do.
-    """
-    tier = ["--slow"] if args.slow else FULL
+    """Run the test files the import graph reaches from the change. The full suite is CI's: ``quick`` never widens to it."""
     try:
         changed, deleted = affected.changed_since(ROOT, args.base)
     except (RuntimeError, IndexError) as exc:
-        print(f"quick: cannot diff against {args.base} ({exc}); running the full tier")
-        return run(pytest_command(args.workers, *tier, *rest), tier="quick")
+        print(f"quick: cannot diff against {args.base} ({exc}); name the test files to run")
+        return 2
     if not changed:
         print(f"quick: nothing differs from {args.base}; running nothing")
         return 0
     picked = affected.select(ROOT, changed, deleted, base=args.base)
-    if not (testmon_missing() or (ROOT / DATAFILE).exists() or picked.unmapped):
-        return first_quick(args, picked, tier, rest)
-    why = full_tier_reasons(picked)
-    if why:
-        for line in why[:8]:
-            print(f"quick: {line}")
-        print("quick: running the full tier")
-        record = [] if testmon_missing() else ["--testmon-noselect"]
-        return run(pytest_command(args.workers, *record, *tier, *rest), testmon_env(), "quick")
-    direct = sorted(picked.files)
-    status = 0
-    if direct:
-        print(f"quick: {len(direct)} test file(s) importing or naming a changed module")
-        status = clean(run(pytest_command(capped(args.workers, len(direct)), "--testmon-noselect",
-                                          *tier, *direct, *rest), testmon_env(), "quick"))
-    print("quick: every other test whose recorded execution touches a changed line")
-    return max(status, clean(run(pytest_command(args.workers, "--testmon", *tier, *rest),
-                                 testmon_env(), "quick")))
-
-
-def first_quick(args: argparse.Namespace, picked: affected.Selection, tier: list[str],
-                rest: list[str]) -> int:
-    """The first quick run in a checkout: the test files the import graph reaches now, and the
-    testmon map built in the background so the second run is fast. Nothing waits on the map."""
-    direct = sorted(picked.files)
-    print(f"quick: no {DATAFILE} here yet; running the {len(direct)} test file(s) that import or "
-          "name a changed module, and building the map in the background")
-    start_recording()
+    not_placed(picked)
+    direct = affected.runnable(ROOT, picked)
     if not direct:
+        print("quick: the change reaches no test file; running nothing")
         return 0
-    return clean(run(pytest_command(capped(args.workers, len(direct)), *tier, *direct, *rest),
-                     tier="quick"))
-
-
-def start_recording() -> None:
-    """Start ``scripts/test record`` detached unless one is already running for this checkout."""
-    lock = ROOT / f"{DATAFILE}.building"
-    try:
-        pid = int(lock.read_text(encoding="utf-8").split()[0])
-        if procscan.alive(pid):
-            print(f"quick: the map is already being built (pid {pid})")
-            return
-    except (OSError, ValueError, IndexError):
-        pass
-    log = ROOT / f"{DATAFILE}.log"
-    child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "record"], cwd=ROOT,
-                             stdin=subprocess.DEVNULL, stdout=log.open("ab"), stderr=subprocess.STDOUT,
-                             **process_group_kwargs())
-    lock.write_text(f"{child.pid}\n", encoding="utf-8")
-    print(f"quick: building the map in pid {child.pid}, log {log.name}")
-
-
-def record(args: argparse.Namespace) -> int:
-    """Run the full tier once under testmon into a scratch file and move it into place when done.
-
-    Never leaves a half-written map where ``quick`` looks for one: pytest writes to
-    ``.testmondata.new`` and the rename is the last step.
-    """
-    lock = ROOT / f"{DATAFILE}.building"
-    lock.write_text(f"{os.getpid()}\n", encoding="utf-8")
-    scratch = ROOT / f"{DATAFILE}.new"
-    for stale in ROOT.glob(f"{DATAFILE}.new*"):
-        stale.unlink(missing_ok=True)
-    env = {**os.environ, "TESTMON_DATAFILE": str(scratch)}
-    try:
-        # a few workers on purpose: the map is built behind the person's own quick runs; the broker
-        # admits its collection and every test like any other run's
-        ceiling = args.workers if args.workers > 0 else RECORD_WORKERS
-        status = run(pytest_command(ceiling, "--testmon-noselect", *FULL), env, "record")
-        if scratch.exists():
-            scratch.replace(ROOT / DATAFILE)
-            for extra in ROOT.glob(f"{DATAFILE}.new-*"):
-                extra.replace(ROOT / (DATAFILE + extra.name[len(scratch.name):]))
-        return status
-    finally:
-        lock.unlink(missing_ok=True)
+    print(f"quick: running {len(direct)} test file(s) the change reaches")
+    tier = ["--slow"] if args.slow else FULL
+    return clean(run(pytest_command(capped(args.workers, len(direct)), *tier, *direct, *rest), tier="quick"))
 
 
 def gate_steps(workers: int, rest: list[str]) -> list[tuple[str, list[str]]]:
@@ -750,7 +651,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "record", "ratchet", *JOB_COMMANDS, *PROJECT_COMMANDS])
+    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS, *PROJECT_COMMANDS])
     parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
     parser.add_argument("--allow-increase", action="store_true",
                         help="ratchet --update: record a higher time (refused for an agent)")
@@ -804,9 +705,6 @@ def main(argv: list[str] | None = None) -> int:
             print("ratchet: --allow-increase is refused when CLAUDECODE is set; the owner raises it")
             return 1
         return testtime.check(ROOT, args.update, args.allow_increase)
-    if args.tier == "record":
-        testprelude.begin(args, rest, ROOT)
-        return build_node() or record(args)          # takes its own lease: a nested one would wait on itself
     if args.tier != "gate" and not os.environ.get("DEV_TEST_ID"):
         try:
             testselectors.validate(rest, ROOT)
