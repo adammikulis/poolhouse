@@ -359,6 +359,11 @@ def latest(job: Job) -> Run | None:
     return every[-1] if every else None
 
 
+def _lost(run: Run) -> bool:
+    """Whether the run's local process has ended, also when another process has since taken its number."""
+    return bool(run.pid) and (ended(run.pid) or (bool(run.process_started) and not is_process(run.pid, run.process_started)))
+
+
 def standing(job: Job) -> str:
     """``queued`` before its first run, ``running`` while the latest has no outcome and its process lives (or is not a local
     process), ``unfinished`` when that process ended without an outcome being written (`begin` settles it), else the latest
@@ -368,7 +373,7 @@ def standing(job: Job) -> str:
         return "queued"
     if last.outcome:
         return last.outcome
-    return "unfinished" if last.pid and ended(last.pid) else "running"
+    return "unfinished" if _lost(last) else "running"
 
 
 def write_run(run: Run) -> Run:
@@ -380,7 +385,7 @@ def write_run(run: Run) -> Run:
 def _settle(job: Job) -> None:
     """The latest run, left open by a process that is gone, ends `failed` with the interruption as its reason; the next run resumes."""
     last = latest(job)
-    if last and not last.outcome and last.pid and ended(last.pid):
+    if last and not last.outcome and _lost(last):
         write_run(replace(last, ended=_now(), outcome="failed",
                            reason=f"interruption: process {last.pid} ended without finishing the run"))
 
