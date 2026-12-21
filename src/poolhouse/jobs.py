@@ -588,11 +588,17 @@ def start(command: Sequence[str], *, out: Any, disclaimed: bool = False) -> Deta
     return Detached(pid=pid, log=Path(), command=tuple(str(a) for a in command), started=time.strftime("%FT%T"), process=child)
 
 
+BUNDLE_RUNS = "poolhouse.node_launch"
+"""The module a bundle with no prepared runtime runs itself (`fleet.frozen_dispatch`): its own node's supervisor, which computes nothing."""
+
+
 def module_command(module: str, argv: Sequence[str], *, same_interpreter: bool = False, chosen: Any = None) -> list[str]:
     """The words of ``python -m module argv``: this process's own interpreter with ``same_interpreter`` (a source checkout's code
     on its path, any other isolated), else the selected runtime's."""
     if same_interpreter and getattr(sys, 'frozen', False):
         raise ValueError('This detached task needs a Python compute interpreter')
+    if chosen is None and getattr(sys, 'frozen', False) and module == BUNDLE_RUNS and runtime.available() is None:
+        return [sys.executable, "-m", module, *[str(a) for a in argv]]
     if same_interpreter:
         python, options = sys.executable, ['-B', '-u', *([] if source_checkout() else ['-I'])]
     else:
@@ -615,8 +621,11 @@ def detach(module: str, argv: Sequence[str], *, log: Path, lines: Sequence[str] 
     chosen = None if same_interpreter else runtime.available()
     command = module_command(module, rest, same_interpreter=same_interpreter, chosen=chosen)
     environment = {**os.environ, "PYTHONUNBUFFERED": "1"}
-    if chosen is not None or same_interpreter:
+    itself = getattr(sys, 'frozen', False) and command[0] == sys.executable  # a bundle running its own executable (`BUNDLE_RUNS`)
+    if chosen is not None or same_interpreter or itself:
         environment = runtime.environment(environment)
+    if itself:
+        environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # the child unpacks its own copy: this process's goes when it exits
     if same_interpreter:
         environment = {name: value for name, value in environment.items()
                        if not name.startswith(('PYTHON', 'DYLD_')) and name not in {'LD_PRELOAD', 'LD_AUDIT'}}

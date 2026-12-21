@@ -112,6 +112,9 @@ class DaemonOptions:
     on_paused: str = "stop"
     bench_home: Path | str | None = None
     track: str | None = None
+    start_node: Callable[[], str] | None = None
+    """`poolhouse.node_launch.start_carried`, handed in by a bundle's entry point (`packaging/launcher-headless.py`): it starts the node the
+    bundle carries and says why one did not start. None starts no node here."""
     pool_actions: Any = None
     """The module of pool actions (`poolhouse.api.pool`) the page's pool routes call; the command that starts the daemon hands it in, since a
     machine-layer module may not import the tools layer. None answers every pool action with a refusal."""
@@ -481,6 +484,9 @@ def serve(options: DaemonOptions) -> None:
             return
         if cleared := state_reset.apply(home.home(), home.state("jobs"), home.runner_store(files=runtime.files_root)):
             say(f"the state of the old build is cleared ({', '.join(cleared)}); `poolhouse pool found` founds this device's new pool")
+        # after the reset, which clears the node's folder on a state root without this build's mark
+        if options.start_node is not None and (why := options.start_node()):
+            warn(f"this device's node did not start: {why}")
         runtime.services()
         runtime.initialize_listener()
         runtime.updates()

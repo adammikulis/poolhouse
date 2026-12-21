@@ -33,5 +33,6 @@ def test_the_walk_names_the_device_and_reaches_the_end_of_setup(daemon, open_pag
 
 def test_the_walk_opens_every_screen_of_a_signed_in_machine(joined, open_page):
     page, errors = open_page(joined, cookie=joined.cookie)
-    _smoke().every_screen(page)
+    walk = _smoke()
+    walk.every_screen(page, walk.watch(page))
     assert not errors

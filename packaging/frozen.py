@@ -12,7 +12,11 @@ def collect_project():
     modules = set()
     datas = []
     for file in installed.files or ():
-        if file.parts[0] != "poolhouse" or file.suffix != ".py":
+        if file.parts[0] != "poolhouse" or file.suffix == ".pyc":
+            continue
+        if file.suffix != ".py":
+            # every other file of the wheel: a module reads its data beside itself, and a bundle without one dies at import
+            datas.append((str(installed.locate_file(file)), str(Path(*file.parts[:-1]))))
             continue
         parts = list(file.with_suffix("").parts)
         if parts[-1] == "__init__":

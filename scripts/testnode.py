@@ -265,7 +265,8 @@ def node_folder(cache: Path | None = None) -> Path:
     return (cache or cargo_root()) / FOLDER
 
 
-SCRIPT_WRAPPER = '#!/bin/sh\nexec "$@"\n'
+SCRIPT_WRAPPER = '#!/bin/bash\nexec "$@"\n'
+"""Bash, not ``/bin/sh``: ``dash`` (the ``sh`` of Ubuntu) drops the hyphenated ``CARGO_BIN_EXE_poolhouse-node`` that cargo sets for a test."""
 PROGRAM_WRAPPER = """fn main() {
     let mut arguments = std::env::args_os().skip(1);
     let compiler = arguments.next().expect("cargo names the compiler first");

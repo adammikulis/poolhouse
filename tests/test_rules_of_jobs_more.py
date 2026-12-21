@@ -198,9 +198,10 @@ exec(compile(open(source_file, encoding="utf-8").read(), original, "exec"), modu
 sys.modules[name] = module
 setattr(package, leaf, module)
 import pytest
-raise SystemExit(pytest.main([test_file, "-x", "-q", "-p", "no:cacheprovider"]))
+raise SystemExit(pytest.main([test_file, "-x", "-q", "-p", "no:cacheprovider", "--timeout=20"]))
 '''
-"""What a mutant run does: the changed module takes the real one's place in `sys.modules`, then the new test file is run on it. Exit 1 means a test failed."""
+"""What a mutant run does: the changed module takes the real one's place in `sys.modules`, then the new test file is run on it. Exit 1 means a test failed.
+A change that makes a loop never end fails its test after 20 seconds (the tests take under one), inside the outer test's own limit."""
 
 FLIPS = {ast.Lt: ast.GtE, ast.GtE: ast.Lt, ast.Gt: ast.LtE, ast.LtE: ast.Gt, ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.In: ast.NotIn,
          ast.NotIn: ast.In, ast.Is: ast.IsNot, ast.IsNot: ast.Is}
