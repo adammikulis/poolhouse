@@ -128,7 +128,12 @@ def main(argv: list[str]) -> int:
         lib = _vocabulary.nomenclature()
         lib.Vocabulary(root=new_root)
         if before_at:
-            lib.Vocabulary(root=old_root)
+            try:
+                lib.Vocabulary(root=old_root)
+            except ValueError:
+                # the commit changed the rules' format: count both trees under the new rules
+                for name in POLICY:
+                    (old_root / name).write_text((new_root / name).read_text(encoding="utf-8"), encoding="utf-8")
         if not names:
             return 0
         after = counts(new_root, names)
