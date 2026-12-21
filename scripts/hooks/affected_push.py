@@ -36,9 +36,10 @@ FLAGS = ("--redteam",)
 """The tier and flags the selected files run with: every test of them, the slow ones, the whole-tree scans and the red-team ones too.
 A test marked ``real_model`` needs a served model under a lease, which a push never takes; it is named in a warning instead."""
 FAILED = ("FAILED ", "ERROR ")
-SHARD_SECONDS = 1400
-"""Recorded seconds of tests one CI runner takes: a macOS runner needs about that long to run them, after its setup, inside the job's limit."""
-MOST_SHARDS = 20
+SHARD_SECONDS = 1100
+"""Recorded seconds of tests one CI runner takes. On a macOS runner a part of 1,344 took 40 of the job's 45 minutes when its fixtures built
+the Rust test targets cold (run 50830496381), so a part takes less."""
+MOST_SHARDS = 24
 """The most runners one pull request starts; every test file of the repository fits in them."""
 
 

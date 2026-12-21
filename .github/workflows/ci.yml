@@ -760,6 +760,18 @@ jobs:
       - name: build the wheels the environment test installs
         run: python packaging/build.py
 
+      # The compiled Rust test targets, under the key of the `macos` job's shards: a shard whose tests build them cold loses minutes of its limit.
+      - name: the compiler the Rust tests are built with
+        id: rust
+        run: echo "version=$(rustc --version | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+      - id: cargo-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/test-cargo
+          key: test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('app/Cargo.toml', 'app/Cargo.lock', 'app/poolhouse-node/**', 'app/poolhouse-authority/**', 'app/poolhouse-manifest/**', 'app/src-tauri/**', 'app/native-host/**', 'app/native-service/**', 'contracts/node/**', 'tests/fixtures/phone-approval-vectors.json') }}
+          restore-keys: |
+            test-cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+
       - name: build the node the tests start
         run: |
           binary=$(python scripts/testnode.py build)
@@ -774,6 +786,13 @@ jobs:
         run: >-
           python scripts/hooks/affected_push.py "$GITHUB_BASE_REF" "$(git rev-parse HEAD^1)" "$(git rev-parse HEAD)"
           --shard "${{ matrix.shard }}/${{ needs.affected-plan.outputs.count }}"
+
+      - name: keep the compiled Rust test targets
+        if: always() && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/test-cargo
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   # scripts/hooks/no-real-names and commit-msg, over a pushed range rather than a commit
   # being made, on a machine that always has the [privacy] extra.
