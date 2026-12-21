@@ -8,9 +8,10 @@ import pytest
 from poolhouse.board import credentials
 from poolhouse.private_path import problem
 
-pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows permissions")
+windows = pytest.mark.skipif(os.name != "nt", reason="Windows permissions")
 
 
+@windows
 def test_a_folder_made_with_the_unix_mode_is_narrowed_to_this_account(tmp_path):
     folder = tmp_path / "client"
     folder.mkdir(mode=0o700)
@@ -19,6 +20,7 @@ def test_a_folder_made_with_the_unix_mode_is_narrowed_to_this_account(tmp_path):
     assert problem(folder) == ""
 
 
+@windows
 def test_a_folder_another_account_can_write_is_still_refused(tmp_path):
     folder = tmp_path / "client"
     folder.mkdir()
