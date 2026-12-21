@@ -228,6 +228,20 @@ def _dotted(path: str) -> str | None:
     return name.removesuffix(".__init__")
 
 
+def _absolute(path: str, node: ast.ImportFrom) -> str | None:
+    """The module an import names, with a relative one (``from . import x``) read against the importing file."""
+    if node.level == 0:
+        return node.module
+    package = _dotted(path)
+    if package is None:
+        return None
+    parts = package.split(".")
+    if not path.endswith("__init__.py"):
+        parts = parts[:-1]
+    parts = parts[:len(parts) - (node.level - 1)] if node.level > 1 else parts
+    return ".".join([*parts, node.module] if node.module else parts) or None
+
+
 def shims(trees: dict[str, ast.Module], root: Path) -> list[dict]:
     rows = []
     importers: dict[str, set[str]] = defaultdict(set)
@@ -236,10 +250,12 @@ def shims(trees: dict[str, ast.Module], root: Path) -> list[dict]:
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     importers[alias.name].add(path)
-            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                importers[node.module].add(path)
-                for alias in node.names:
-                    importers[f"{node.module}.{alias.name}"].add(path)
+            elif isinstance(node, ast.ImportFrom):
+                module = _absolute(path, node)
+                if module:
+                    importers[module].add(path)
+                    for alias in node.names:
+                        importers[f"{module}.{alias.name}"].add(path)
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 target = _forwards(node)
