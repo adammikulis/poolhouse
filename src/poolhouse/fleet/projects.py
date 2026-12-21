@@ -259,7 +259,7 @@ class ProjectRegistry:
 
     def joinable(self, identifier: str) -> Path:
         """The folder of a project the person chose or shared, checked as the node may take it now: still its own worktree
-        (`own_worktree`), with git's identity from when it was chosen, in storage only this account writes."""
+        (`own_worktree`), with git's identity from when it was chosen, as `validate_project` takes it."""
         with self.lock:
             project = self.get(identifier)
             root = Path(project.root)

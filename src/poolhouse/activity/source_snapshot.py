@@ -85,18 +85,33 @@ class Capture:
     notes: tuple[tuple[bytes, str], ...] = ()
 
 
+def _identity(path: Path) -> tuple[int, int]:
+    info = path.stat()
+    return info.st_dev, info.st_ino
+
+
+def _clear_of(path: Path, protected: tuple[Path, ...]) -> Path:
+    """``path`` resolved, neither inside a protected root nor holding one, compared by what each folder is as well as by its
+    spelling: a network or bind-mounted spelling of the same folder is that folder."""
+    path = path.resolve(strict=True)
+    held = [root.resolve() for root in protected if root.exists()]
+    inside = {_identity(each) for each in (path, *path.parents)} & {_identity(root) for root in held}
+    holds = _identity(path) in {_identity(each) for root in held for each in (root, *root.parents)}
+    if inside or holds or any(path.is_relative_to(root) or root.is_relative_to(path) for root in held):
+        raise RuntimeError(f"source snapshot: {path} overlaps Poolhouse's own state; choose another folder")
+    return path
+
+
 def validate_project(root: Path, protected: tuple[Path, ...]) -> Path:
-    """A folder a person chose to work in, resolved. Only an overlap with ``protected`` (Poolhouse's own state) is refused: who
-    else can write a person's folder is as it was before Poolhouse, and refusing it would protect nothing they do not already run."""
-    root = root.resolve(strict=True)
-    if any(root.is_relative_to(held.resolve()) or held.resolve().is_relative_to(root) for held in protected):
-        raise RuntimeError(f"source snapshot: {root} overlaps Poolhouse's own state; choose another folder")
-    return root
+    """A folder a person chose to work in, resolved. On Windows only an overlap with Poolhouse's state is refused: a fresh
+    folder there is often writable by other accounts (a sandbox's, the administrators), as it was before Poolhouse. Elsewhere
+    the storage rule still applies."""
+    return _clear_of(root, protected) if os.name == "nt" else validate_storage(root, protected)
 
 
 def validate_storage(base: Path, protected: tuple[Path, ...]) -> Path:
     """A folder Poolhouse keeps its own bytes in: clear of ``protected`` and, up to the drive, not swappable by another account."""
-    base = validate_project(base, protected)
+    base = _clear_of(base, protected)
     identities = {(info.st_dev, info.st_ino) for root in protected if root.exists() for info in (root.stat(),)}
     for parent in (base, *base.parents):
         info = parent.stat()
