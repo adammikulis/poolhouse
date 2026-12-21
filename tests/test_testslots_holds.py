@@ -19,10 +19,13 @@ def test_a_failure_after_the_record_was_published_again_closes_each_lock_descrip
     publish, close, attempt = broker._publish, os.close, broker._attempt
 
     def published(path, record):
-        if not opened:
-            closed.clear()          # a number closed before the first record was published (the request reads the memory history) is another file's
-        opened.append(publish(path, record))
-        return opened[-1]
+        descriptor = publish(path, record)
+        opened.append((descriptor, os.fstat(descriptor).st_ino))    # a descriptor's number is reused; the file it names is not
+        return descriptor
+
+    def closing(descriptor):
+        closed.append((descriptor, os.fstat(descriptor).st_ino))
+        close(descriptor)
 
     def remove_then_attempt(path, me, held, cap, skip):
         path.unlink()
@@ -34,10 +37,10 @@ def test_a_failure_after_the_record_was_published_again_closes_each_lock_descrip
     monkeypatch.setattr(broker, "_publish", published)
     monkeypatch.setattr(broker, "_attempt", remove_then_attempt)
     monkeypatch.setattr(broker, "_own_records", failing)
-    monkeypatch.setattr(broker.os, "close", lambda descriptor: (closed.append(descriptor), close(descriptor))[1])
+    monkeypatch.setattr(broker.os, "close", closing)
     with pytest.raises(RuntimeError, match="the record check failed"), broker.lease(1, 1, say=lambda message: None):
         pass
-    assert len(opened) == 2 and [closed.count(descriptor) for descriptor in opened] == [1, 1]
+    assert len(opened) == 2 and [closed.count(each) for each in opened] == [1, 1]
     assert not list((tmp_path / "slots").glob("*.slot"))
 
 

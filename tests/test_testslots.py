@@ -517,12 +517,16 @@ def test_backfill_uses_idle_capacity_while_the_head_is_young_and_stops_after_two
             process.wait(timeout=5)
 
 
-def test_reserved_capacity_is_configurable_and_owner_budget_overrides_it(monkeypatch):
+def test_reserved_capacity_is_configurable_and_a_budget_setting_cannot_raise_the_machine_wide_one(monkeypatch, tmp_path):
     module = _load()
     monkeypatch.setenv("DEV_TEST_RESERVED_CORES", "4")
     assert module.base_budget(16) == 12
     monkeypatch.setenv("DEV_TEST_BUDGET", "22")
+    monkeypatch.setattr(module, "_cores", lambda: 16)
+    monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "own"))
     assert module.budget() == 22
+    monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(Path.home() / ".cache" / "dev-test-slots"))
+    assert module.budget() == 12
 
 
 def test_worker_configuration_is_admitted_across_concurrent_suites(tmp_path):

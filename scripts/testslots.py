@@ -67,6 +67,8 @@ class WaitExpired(TimeoutError):
 EXPORT_LEASE = contextvars.ContextVar("export_test_lease", default=True)
 CHECK_CANCELLED = contextvars.ContextVar("check_test_cancelled", default=lambda: None)
 NOT_STARTED_STATUS = 75
+HOLDER = contextvars.ContextVar("test_lease_holder", default=None)
+"""The process whose tree does a lease's work, when it is not the one asking (`held_by`)."""
 RUN_AGE = contextvars.ContextVar("test_run_age", default=None)
 """The `RunAge` of the run the caller's leases belong to, or None for a lease on its own; set by `aging`."""
 
@@ -447,7 +449,7 @@ def _request(want: int, minimum: int | None, label: str, run_class: str) -> tupl
     run = RUN_AGE.get()
     record["role"], record["key"] = testmemory.kind_of(label)
     record["unit"], record["measured"] = testmemory.expected(testmemory.load(slots_dir()), record["role"], record["key"])
-    record.update(holder=os.getpid(), used=0, peak=0)
+    record.update(holder=HOLDER.get() or os.getpid(), used=0, peak=0)
     record["run_waited"] = 0.0 if run is None else run.waited
     record["estimate"] = policy.carried(record, record["run_waited"])
     return want, minimum, record
@@ -737,6 +739,8 @@ class Notes:
 
     at: float
     state: tuple | None = None
+    doctored: float | None = None
+    deadline: float = 0.0
 
     def due(self, now: float, state: tuple) -> bool:
         """Whether to say it again: after twenty seconds, or on a changed state after one."""
@@ -746,28 +750,57 @@ class Notes:
         return False
 
 
+def _waiting(path: Path, notes: Notes, say, asked: tuple[int, int, int], seen: tuple[int, list]) -> tuple[int, list]:
+    """One wait's upkeep for the request at ``path``: the queue doctor's pass, the wait limit, and saying why it waits. Returns the
+    permits in use and the runs ahead as now ``seen``."""
+    (minimum, want, cap), (used, ahead), d = asked, seen, path.parent
+    now = time.monotonic()
+    if now - (notes.doctored or now) >= DOCTOR_EVERY_S or notes.doctored is None:
+        if notes.doctored is not None:
+            queue_doctor_pass()
+        notes.doctored = now
+    if now > notes.deadline:
+        why = _why(d, path.name)
+        raise WaitExpired(f"testslots: waited {now - notes.deadline + wait_limit():.0f}s for {minimum} of {cap} workers ({used} in use"
+                          f"{'; ' + why if why else ''}); the wait limit is {wait_limit():.0f} s (DEV_TEST_WAIT_S, default {WAIT_S:.0f}); "
+                          "see `python scripts/testslots.py status`")
+    if now - notes.at >= 1:
+        used, ahead = _view(d, path.name)
+    if notes.due(now, (minimum, want, cap, used, tuple(ahead))):
+        why = _why(d, path.name)
+        say(f"testslots: queued for {minimum}-{want or 'auto'} workers: {used}/{cap} permits in use, "
+            f"{len(ahead)} run(s) ahead{': ' + ', '.join(map(str, ahead)) if ahead else ''}{'; ' + why if why else ''}")
+    return used, ahead
+
+
+@contextlib.contextmanager
+def held_by(pid: int) -> Iterator[None]:
+    """A lease asked for here is for the work of ``pid``'s tree."""
+    token = HOLDER.set(pid)
+    try:
+        yield
+    finally:
+        HOLDER.reset(token)
+
+
 @contextlib.contextmanager
 def lease(want: int, minimum: int | None = None, label: str = "tests", say=lambda m: print(m, file=sys.stderr, flush=True),
-          run_class: str = policy.INTERACTIVE, holder: int | None = None) -> Iterator[Lease]:
+          run_class: str = policy.INTERACTIVE) -> Iterator[Lease]:
     """Acquire a bounded CPU and memory lease (shortest estimated work first, aged requests ahead), released on context exit or
-    process death. ``holder`` is the process whose tree does the work, when it is not this one.
+    process death.
 
     Each pass of admission grants every request that fits, so a waiter looks at its own record, often when it is near the front of
     the queue and rarely when it is not, and runs a pass itself only when it arrives or when none has run for ``REFRESH_S``."""
     _reject_nested()
     want, minimum, me = _request(want, minimum, label, run_class)
-    if holder:
-        me["holder"] = holder
     d = slots_dir()
     path = d / f"{time.time_ns()}-{os.getpid()}-{secrets.token_hex(8)}.slot"
     t0 = time.monotonic()
-    deadline = t0 + wait_limit()
     with _mutex(d):
         held = Held(_publish(path, me))
-    notes = Notes(t0)
+    notes = Notes(t0, deadline=t0 + wait_limit())
     slack = int(me["token"][:4], 16) / 0xFFFF * REFRESH_S
     arriving, used, ahead, granted, cap = True, 0, [], 0, budget()
-    doctored = t0
     try:
         while True:
             CHECK_CANCELLED.get()()
@@ -793,20 +826,7 @@ def lease(want: int, minimum: int | None = None, label: str = "tests", say=lambd
                 if not found.skipped:
                     used, ahead = found.used, found.ahead
                 owned = _own(path)
-            now = time.monotonic()
-            if now - doctored >= DOCTOR_EVERY_S:
-                doctored = now
-                queue_doctor_pass()
-            if now > deadline:
-                raise WaitExpired(f"testslots: waited {now - t0:.0f}s for {minimum} of {cap} workers ({used} in use"
-                                   f"{'; ' + _why(d, path.name) if _why(d, path.name) else ''}); the wait limit is "
-                                   f"{wait_limit():.0f} s (DEV_TEST_WAIT_S, default {WAIT_S:.0f}); see `python scripts/testslots.py status`")
-            if now - notes.at >= 1:
-                used, ahead = _view(d, path.name)
-            if notes.due(now, (minimum, want, cap, used, tuple(ahead))):
-                say(f"testslots: queued for {minimum}-{want or 'auto'} workers: {used}/{cap} permits in use, "
-                    f"{len(ahead)} run(s) ahead{': ' + ', '.join(map(str, ahead)) if ahead else ''}"
-                    f"{'; ' + why if (why := _why(d, path.name)) else ''}")
+            used, ahead = _waiting(path, notes, say, (minimum, want, cap), (used, ahead))
             time.sleep(FAST_S if owned is not None and owned[1] else SLOW_S)
         METER.add(path)
         with _lease_environment(path, me["token"]):

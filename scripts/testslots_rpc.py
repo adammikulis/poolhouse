@@ -247,9 +247,9 @@ class Handler(socketserver.StreamRequestHandler):
         released = False
         try:
             lane = testslots.heavy_lane(str(request.get("label"))) if request.get("heavy") else contextlib.nullcontext()
-            with lane, testslots.aging(server.age), testslots.lease(1, 1, label=str(request.get("label", "pytest")),
-                                                                    say=lambda message: None, run_class=server.run_class,
-                                                                    holder=request["pid"]):
+            with lane, testslots.aging(server.age), testslots.held_by(request["pid"]), testslots.lease(1, 1,
+                                                                    label=str(request.get("label", "pytest")),
+                                                                    say=lambda message: None, run_class=server.run_class):
                 identifier = secrets.token_hex(24)
                 with server.guard:
                     granted = server.fixture_resources(request["label"], request["phase"]) if server.fixture_resources is not None else frozenset()

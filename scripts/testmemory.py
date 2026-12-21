@@ -116,7 +116,7 @@ def _bytes_of(process: psutil.Process) -> int:
 def parents() -> dict[int, list[int]]:
     """Each live process's children, from one pass over the process table."""
     found: dict[int, list[int]] = {}
-    for pid, parent in psutil._ppid_map().items():  # noqa: SLF001 - `children()` builds this same map once per root
+    for pid, parent in psutil._ppid_map().items():  # `children()` builds this same map once per root
         if pid != parent:
             found.setdefault(parent, []).append(pid)
     return found

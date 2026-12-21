@@ -95,7 +95,7 @@ def test_the_peak_of_a_holder_is_measured_and_becomes_the_expectation(broker, tm
     broker.EXPORT_LEASE.set(False)
     child = subprocess.Popen([sys.executable, "-c", "import time; b = bytearray(160 * 1024 * 1024); b[::4096] = b'x' * len(b[::4096]); time.sleep(30)"])
     try:
-        with broker.lease(1, 1, label="tests/learned.py::t", say=quiet, holder=os.getpid()):
+        with broker.lease(1, 1, label="tests/learned.py::t", say=quiet):
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 broker.METER.sample([next((tmp_path / "slots").glob("*.slot"))])
