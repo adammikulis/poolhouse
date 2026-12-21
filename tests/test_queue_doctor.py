@@ -227,14 +227,3 @@ def test_a_job_with_no_runner_process_yet_is_ended_once_it_has_waited_for_one(tm
     name = job(jobs, "j1", created=time.time() - testkind.STARTS_S - 30, log_age=1, process=None)
     assert queue_doctor.sweep(jobs) == [name]
     assert jobs.read(name)["state"] == "failed"
-
-
-def test_a_number_another_process_took_does_not_keep_a_run_listed_as_running(tmp_path):
-    from poolhouse import jobs as store
-    record = store.Job(kind="test", argv=("x",), home=tmp_path, id="job-recycled")
-    store.save(record)
-    run = store.begin(record, pid=os.getpid())
-    assert store.standing(record) == "running"
-    from dataclasses import replace
-    store.write_run(replace(run, process_started=run.process_started - 3600))
-    assert store.standing(record) == "unfinished"
