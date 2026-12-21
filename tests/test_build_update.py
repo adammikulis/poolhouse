@@ -47,7 +47,7 @@ class Calls:
             self.selected = commit
             return 0, ""
 
-        return Steps(fetch=fetch, head=lambda checkout: self.origin, ensure=ensure, rollback=rollback, release=lambda: self.log.append("release") or {"ok": True, "version": "1.2"},
+        return Steps(fetch=fetch, head=lambda checkout: self.origin, published=lambda checkout: self.origin, contains=lambda *a: True, ensure=ensure, rollback=rollback, release=lambda: self.log.append("release") or {"ok": True, "version": "1.2"},
                      selected=lambda: self.selected, now=lambda: self.clock)
 
 
@@ -335,7 +335,8 @@ def test_a_device_follows_origin_with_no_member_ahead_of_it(monkeypatch):
 def test_a_failed_look_at_origin_is_a_failed_update_that_waits_before_it_is_tried_again():
     calls = Calls(fetch_code=1)
     assert build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps()).action == "failed"
-    assert build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps()).action == "current" and calls.log == ["fetch"]
+    assert build_update.update_once(pool=pool(9, theirs=9), steps=calls.steps()).action == "waiting" and calls.log == ["fetch"]
+    assert runtime_store.read_state()["update"]["fails"] == 1
 
 
 def _git(path, *words):
@@ -359,7 +360,7 @@ def clone(tmp_path, monkeypatch):
     _git(checkout, "switch", "-c", "fix/gone")
     (checkout / "a").write_text("2")
     _git(checkout, "commit", "-am", "two")
-    _git(checkout, "push", "origin", "fix/gone")
+    _git(checkout, "push", "-u", "origin", "fix/gone")
     _git(checkout, "push", "origin", "fix/gone:0.3dev")  # merged into development
     _git(checkout, "push", "origin", "--delete", "fix/gone")
     return checkout
@@ -378,3 +379,24 @@ def test_a_checkout_with_unmerged_work_on_a_deleted_branch_stays_put_and_says_wh
     _git(clone, "commit", "-am", "three")
     code, text = build_update.fast_forward(clone)
     assert code != 0 and "lacks" in text and _git(clone, "branch", "--show-current") == "fix/gone"
+
+
+def test_a_new_branch_that_was_never_pushed_stays_checked_out(clone):
+    _git(clone, "switch", "-c", "feature/new-work", "origin/0.3dev", "--no-track")
+    code, text = build_update.fast_forward(clone)
+    assert code != 0 and _git(clone, "branch", "--show-current") == "feature/new-work", text
+
+
+def test_returning_to_development_never_overwrites_an_ignored_file(clone, tmp_path):
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", str(tmp_path / "origin.git"), str(other)], check=True, capture_output=True)
+    for key, value in (("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")):
+        _git(other, "config", key, value)
+    (other / "local").write_text("tracked")
+    _git(other, "add", "local")
+    _git(other, "commit", "-m", "tracks it")
+    _git(other, "push", "origin", "0.3dev")
+    (clone / ".git" / "info" / "exclude").write_text("local\n")
+    (clone / "local").write_text("mine")
+    code, _ = build_update.fast_forward(clone)
+    assert code != 0 and (clone / "local").read_text() == "mine"

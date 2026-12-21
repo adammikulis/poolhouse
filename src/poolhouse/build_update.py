@@ -1,16 +1,11 @@
-"""Keep this device on the newest build its pool runs, and on the newest development code at origin, automatically and without asking.
+"""Keep this device on the newest build its pool runs, and on the newest development code at origin, without asking.
 
-A source checkout also follows its origin's development branch with no member ahead of it, and a checkout left on a branch
-origin has since deleted returns to the development branch when it is clean and holds nothing that branch lacks.
-
-A node advertises its build and learns its members'; one that hears of a newer build is catching up and takes no test
-shard from another device, while its own sessions' work goes on. This brings it current without waiting for that work:
-a held or queued lease is on the node's disk and a model server is the serve broker's, so only a test shard run here
-for another device, which ends with the node, and a runtime build that is already running make it wait. A source
-checkout fast-forwards its development branch from its own origin and runs `runtime ensure` (build, health check, node
-swap, rollback); a release install takes the signed update path. A failed update selects the previous runtime again and
-waits before the same failure is tried again (15 seconds doubling to 5 minutes); a different failure, or a success, ends
-the wait. Every outcome is audited; nothing prompts. `poolhouse runtime pin` turns it off.
+A node that hears of a newer build is catching up and takes no test shard from another device. A source checkout
+fast-forwards its development branch and runs `runtime ensure` (build, health check, node swap, rollback); a release
+install takes the signed update path. A checkout left on a branch origin has deleted returns to the development branch
+when it holds nothing that branch lacks. A held or queued lease survives the restart, so only a test shard run here or a
+running build makes the update wait. A failure rolls back and is tried again after 15 seconds, doubling to 5 minutes.
+Every outcome is audited. `poolhouse runtime pin` turns it off.
 """
 
 from __future__ import annotations
@@ -146,11 +141,17 @@ def fast_forward(checkout: Path) -> tuple[int, str]:
     if not updates.BRANCH.fullmatch(branch) or ".." in branch or branch.endswith((".lock", "/")):
         return 1, f"{branch!r} is not a branch name"
     rc, text = _fetch(checkout, run, url, branch)
-    if rc and "couldn't find remote ref" in text and branch != devbranch.configured():
+    if rc and "couldn't find remote ref" in text and branch != devbranch.configured() and _was_published(run, branch):
         return _return_to_development(checkout, run, url, branch)
     if rc:
         return rc, f"could not fetch {branch}: {text}"
-    return run(["merge", "--ff-only", "FETCH_HEAD"])
+    return run(["merge", "--ff-only", "--no-overwrite-ignore", f"refs/remotes/origin/{branch}"])
+
+
+def _was_published(run: Callable[[list[str]], tuple[int, str]], branch: str) -> bool:
+    """Whether ``branch`` was pushed to origin under its own name: a new branch that was never pushed is a person's work."""
+    rc, merged = run(["config", "--get", f"branch.{branch}.merge"])
+    return not rc and merged == f"refs/heads/{branch}"
 
 
 def _return_to_development(checkout: Path, run: Callable[[list[str]], tuple[int, str]], url: str, gone: str) -> tuple[int, str]:
@@ -160,15 +161,15 @@ def _return_to_development(checkout: Path, run: Callable[[list[str]], tuple[int,
     rc, text = _fetch(checkout, run, url, branch)
     if rc:
         return rc, f"could not fetch {branch}: {text}"
-    rc, dirty = run(["status", "--porcelain"])
+    rc, dirty = run(["status", "--porcelain", "--untracked-files=no"])
     if rc or dirty:
         return 1, f"{checkout} is on {gone}, which origin no longer has, and holds changes; it cannot follow {branch} until they are committed or removed"
     for ref in ("HEAD", f"refs/heads/{branch}"):
         if run(["rev-parse", "--verify", "--quiet", ref])[0]:
             continue  # no local branch of that name yet
-        if run(["merge-base", "--is-ancestor", ref, "FETCH_HEAD"])[0]:
+        if run(["merge-base", "--is-ancestor", ref, f"refs/remotes/origin/{branch}"])[0]:
             return 1, f"{checkout} is on {gone}, which origin no longer has, and {ref} holds commits {branch} lacks"
-    return run(["checkout", "-B", branch, "--track", f"origin/{branch}"])
+    return run(["checkout", "--no-overwrite-ignore", "-B", branch, "--track", f"origin/{branch}"])
 
 
 def rebuild(checkout: Path) -> tuple[int, str]:
@@ -197,6 +198,8 @@ class Steps:
     release: Callable[[], dict] = updates.apply_if_newer
     selected: Callable[[], str] = updates.selected_commit
     head: Callable[[Path], str] = lambda checkout: updates.git_in(checkout)(["rev-parse", "HEAD"])[1]
+    published: Callable[[Path], str] = lambda checkout: updates.git_in(checkout)(["rev-parse", "@{upstream}"])[1]
+    contains: Callable[[Path, str, str], bool] = lambda checkout, older, newer: updates.git_in(checkout)(["merge-base", "--is-ancestor", older, newer])[0] == 0
     now: Callable[[], float] = time.time
 
 
@@ -227,36 +230,37 @@ def update_once(state: Path | None = None, *, steps: Steps | None = None, agent:
     ahead, now = newest(pool), steps.now()
     held = runtime_store.read_state().get("update")
     held = held if isinstance(held, dict) else {}
-    if ahead is not None:
-        target = int(ahead["build_seq"])
-    else:
+    target = int(ahead["build_seq"]) if ahead is not None else 0
+    if now < float(held.get("next_at") or 0):
+        return Result("waiting", f"waiting to try again after {held.get('detail', 'a failed update')}", target)
+    if why := in_the_way(pool):
+        return Result("waiting", f"{why}; the update waits", target)
+    if ahead is None:
         target, failure = _origin_target(steps, held, now)
         if failure is not None:
             return _audit(failure, agent)
         if not target:
             runtime_store.write_state({"update": None})
             return Result("current")
-    if now < float(held.get("next_at") or 0):
-        return Result("waiting", f"waiting to try again after {held.get('detail', 'a failed update')}", target)
-    if why := in_the_way(pool):
-        return Result("waiting", f"{why}; the update waits", target)
     return _audit(_catch_up(steps, target, held, now), agent)
 
 
 def _origin_target(steps: Steps, held: dict, now: float) -> tuple[int, Result | None]:
     """The order of the development branch's tip when origin holds a build newer than the selected runtime (so a device
-    follows the code with no member ahead of it), else 0; a failed look is a failed update."""
+    follows the code with no member ahead of it), else 0; a failed look is a failed update. A checkout with commits of its
+    own is left alone, and so is a selected runtime that is not on the tip's history (a reviewed one, deployed on purpose)."""
     checkout = checkout_of()
-    if checkout is None or now < float(held.get("next_at") or 0):
+    if checkout is None:
         return 0, None
     code, text = steps.fetch(checkout)
     if code:
         return 0, _failed("fetch", text, held, now, 0)
     tip, selected = steps.head(checkout), steps.selected()
-    if not runtime.COMMIT.fullmatch(tip) or tip == selected:
+    if not runtime.COMMIT.fullmatch(tip) or tip == selected or tip != steps.published(checkout):
         return 0, None
-    mine, theirs = count(selected, checkout), count(tip, checkout)
-    return (theirs, None) if theirs > mine else (0, None)
+    if selected and not steps.contains(checkout, selected, tip):
+        return 0, None
+    return count(tip, checkout), None
 
 
 def _failed(stage: str, text: str, held: dict, now: float, target: int) -> Result:
