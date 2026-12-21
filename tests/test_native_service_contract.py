@@ -152,11 +152,10 @@ where S::Native: NativeGraph {{
                for row in errors(result)), result.stderr
 
 
-def test_service_handles_are_not_exported_or_decoded_by_the_public_data_package():
-    from poolhouse.api import node_contract
-
-    for name in ('ServiceScope', 'ActivationAuthorization', 'StartupPending', 'ProtectedAuthenticated'):
-        assert not hasattr(node_contract, name)
+def test_service_handles_are_not_public_contract_types():
+    _, rows, _, _ = load_with_ownership(ROOT / 'contracts/node')
+    exported = {row['name'] for row in rows if row['visibility'] == 'public'}
+    assert not {'ServiceScope', 'ActivationAuthorization', 'StartupPending', 'ProtectedAuthenticated'} & exported
 
 
 

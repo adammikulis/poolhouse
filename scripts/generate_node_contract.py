@@ -14,7 +14,6 @@ from node_contract import (
     native_message,
     native_selection,
     operations,
-    python_package,
     rust,
     service_lifecycle,
     transcript_rust,
@@ -98,7 +97,6 @@ def outputs(root: Path) -> dict[Path, str]:
         root / "app/poolhouse-node/src/contract_native_selection.rs": native_selection.render(meta["native_selection"]),
         root / "patches/codex/generated/native_original_fields.rs": native_message.render_producer(meta["native_message"]),
         root / "app/poolhouse-node/src/contract_operations.rs": operations.render_rust(meta["operations"], digest),
-        root / "src/poolhouse/api/node_operations.py": operations.render_python(meta["operations"], digest),
         root / "app/contracts/node_operations.ts": operations.render_typescript(meta["operations"], digest),
         root / "app/poolhouse-node/src/contract_lifecycle.rs": lifecycle.render(meta["lifecycle"], meta["adapters"])
             + service_lifecycle.render(meta["service_lifecycle"]),
@@ -107,7 +105,6 @@ def outputs(root: Path) -> dict[Path, str]:
     }
     result.update(service_lifecycle.render_passive_outputs(root, meta["service_lifecycle"]))
     result.update(rust.render_modules(root, meta, rows, digest, owners))
-    result.update(python_package.render_package(root, meta, rows, digest))
     return result
 
 
@@ -115,16 +112,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    legacy = ROOT / "src/poolhouse/api/node_contract.py"
-    if legacy.exists() or legacy.is_symlink():
-        parser.exit(1, "former generated flat contract exists; review and remove that known artifact through Git before generation\n")
     generated = outputs(ROOT)
-    package = ROOT / "src/poolhouse/api/node_contract"
-    if package.is_symlink():
-        parser.exit(1, "generated contract package cannot be a symlink\n")
-    for path in [*package.glob("*.py"), *package.glob("*.pyi")]:
-        if path.is_symlink() or path not in generated:
-            parser.exit(1, "unknown or stale generated contract package entry; review it through Git\n")
     rust_types = ROOT / "app/poolhouse-node/src/contract_types"
     for path in generated:
         if path.is_symlink():

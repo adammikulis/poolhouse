@@ -130,3 +130,16 @@ fn a_process_that_outlives_the_grace_is_reported_still_there() {
     );
     assert!(!gone && started.elapsed() >= std::time::Duration::from_millis(60));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_daemon_slow_to_answer_its_first_health_request_is_still_ours() {
+    let root = scratch("slow");
+    write_secret(&root, &SECRET);
+    let answer = proving(SECRET);
+    let port = listening(move |challenge| {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        answer(challenge)
+    });
+    assert!(healthy(port, &root));
+}

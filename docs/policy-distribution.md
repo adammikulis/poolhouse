@@ -44,7 +44,7 @@ specified in a note, not built.
 | 18 | Shared gates once per batch, scaled to the diff | prose | e/b | tree-hash gate record (test-reuse branch) |
 | 19 | No live API/net test without the person's env; no real keystore in tests | `conftest`, markers | b, **hard** | shipped pytest plugin |
 | 20 | A budget only falls; `--allow-increase` refused for agents | `budgets-only-fall`, `test_budgets`, `scripts/budgets` | b, **hard** | packaged ratchet hook, generalised |
-| 21 | Hard size gates 900 / 500 lines | `deep_files`, `deep_components`, edit guard | b | packaged; numbers d, tighten-only |
+| 21 | Hard size gates 1,000 / 500 lines | `deep_files`, `deep_components`, edit guard | b | packaged; numbers d, tighten-only |
 | 22 | Duplicate bodies, mutation survivors, ruff/pyright budgets | `scripts/gates`, `mutate` | b | gate framework shipped; project adds its own |
 | 23 | Layer and wiring tests | `tests/test_layers.py`, `test_wiring.py` | d (framework b) | project layer map; checker shipped |
 | 24 | Edit guard: duplicate function, raw HTTP, docstring >12, params >8 | `claude-edit-guard` | b | packaged; `OWNED` table d |

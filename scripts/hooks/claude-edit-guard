@@ -116,8 +116,13 @@ def too_long(here: str, current: str, proposed: str,
     """Why this write leaves the file over its line limit, empty when it does not."""
     limit, metric = limits[Path(here).suffix]
     was, now = len(current.splitlines()), len(proposed.splitlines())
-    if now <= limit or now <= was:
+    if now <= was:
         return ""
+    if now <= limit:
+        from gates import deep_files
+        if Path(here).suffix != ".py" or now <= deep_files.WARN:
+            return ""
+        return f"{here} would be {now} lines: over {deep_files.WARN} is a warning, and the limit is {limit}."
     if was > limit:
         what = f"{here} is {was} lines and this write leaves it {now}"
     else:
