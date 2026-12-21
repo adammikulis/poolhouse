@@ -305,7 +305,7 @@ reason = "Tailscale status uses this literal key for other devices."
 
 [[retired_allow]]
 path = ["app/poolhouse-node/*", "app/android/*", "app/contracts/*", "app/native-approval/*", "contracts/node/*",
-        "tests/fixtures/phone-founding-vectors.json", "tests/test_android_vectors_agree.py", "src/poolhouse/api/pool.py",
+        "tests/fixtures/phone-founding-vectors.json", "src/poolhouse/api/pool.py",
         "src/poolhouse/api/node_contract/_approval_intent.py", "docs/compromise-containment.md", "docs/design-phone-free-pools.md",
         "docs/pools-and-serving.md", "docs/api.md", "docs/pool-encryption.md", "docs/node-contract.md",
         "tests/test_governed_grants_native.py", "docs/design-pool-keys-and-custody.md", "docs/person-delegation.md",
@@ -315,7 +315,7 @@ reason = "the signed acts `delegate` and `delegate_end` and the documents that d
 
 [[retired_allow]]
 path = ["src/poolhouse/bench/extract.py", "src/poolhouse/ingest/extract.py", "src/poolhouse/fleet/studio_authority.py", "docs/design-test-runner.md",
-        "scripts/redteam_coverage.py", "scripts/prose_extract.py", "docs/litert-lm-gemma4-pin-2026-10-16.md",
+        "scripts/redteam_coverage.py", "scripts/prose_extract.py", "docs/litert-lm-gemma4-pin-2026-10-16.md", "docs/phone-models.md",
         "tests/test_node_contract_training_jobs.py"]
 names = ["delegate"]
 reason = "ordinary English or another library's word: an object that delegates a call, a congress delegate, a LiteRT GPU delegate, a verb in a word list; no agent is meant"

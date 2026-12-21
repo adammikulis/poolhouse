@@ -2,7 +2,7 @@
 
 Direct a Poolhouse computer from a phone: talk to Claude sessions, their subagents, local delegates and other agents as
 conversations; see every device of the pool; follow and cancel work; start delegates and serve models. The app speaks only the
-phone API to the computer it is linked to; that API's contract is `docs/phone-api.md`. The computer's side of it (`src/poolhouse/fleet/phone/`) is not on this branch yet: it is open pull request #111, so
+phone API to the computer it is linked to; that API's contract, `docs/phone-api.md`, comes with the computer's side of it (open pull request #111), which is not on this branch, so
 the app has been run only against its own canned stand-in of a computer (`SampleComputer`), never against a Poolhouse daemon.
 
 ## Without a computer
@@ -21,7 +21,7 @@ phone returns it to this home. Joining a pool as a node on its own is not built 
 - **Pool**: the one switch for this phone (off by default: the phone only directs), then every device with its state, GPU,
   memory, load, slots, models served, version, address and when it was last seen, with a detail screen. The linked computer's
   detail serves and stops models. Pause or resume the pool.
-- **Work**: delegates, jobs and scheduled jobs with their state; a detail screen follows the record or log live and cancels.
+- **Work**: delegates, jobs and schedules with their state; a detail screen follows the record or log live and cancels.
 - **Inbox**: questions waiting for you and the newest notices.
 - **Direct** (the button above the bar): tell an agent, start a delegate on a project, serve or stop a model, pause the pool.
 - **Settings** (the gear): the linked computer and the key words, unlink, light or dark.

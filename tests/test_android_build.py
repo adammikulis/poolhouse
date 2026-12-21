@@ -40,9 +40,9 @@ def test_an_sdk_is_found_only_with_every_package_and_needs_no_licence_file(tmp_p
     with pytest.raises(build.Missing, match="No Android SDK"):
         tools.find_sdk([tmp_path / "nowhere"])
     sdk = sdk_at(tmp_path / "sdk", "platforms/android-36", "build-tools/36.0.0")
-    with pytest.raises(build.Missing, match="platform, build-tools"):
+    with pytest.raises(build.Missing, match="platform, build-tools, platform-tools"):
         tools.find_sdk([sdk])
-    for place in (f"platforms/android-{build.COMPILE_SDK}.0", f"build-tools/{build.BUILD_TOOLS}"):
+    for place in (f"platforms/android-{build.COMPILE_SDK}.0", f"build-tools/{build.BUILD_TOOLS}", "platform-tools"):
         (sdk / place).mkdir(parents=True, exist_ok=True)
         (sdk / place / "package.xml").write_text("<repository/>", encoding="utf-8")
     assert tools.find_sdk([tmp_path / "nowhere", sdk]) == sdk
@@ -127,7 +127,9 @@ def package(tmp_path: Path, name: str, top: str, files: dict[str, bytes], modes:
 def pin_packages(monkeypatch, tmp_path: Path) -> dict[str, tools.Archive]:
     served = {"platform": package(tmp_path, "platform.zip", "android-x", {"source.properties": b"Pkg.Revision=2\n", "android.jar": b"jar"}),
               "build-tools": package(tmp_path, "build-tools.zip", "android-16", {"source.properties": b"Pkg.Revision=36\n", "aapt2": b"aapt"},
-                                     {"aapt2": 0o755})}
+                                     {"aapt2": 0o755}),
+              "platform-tools": package(tmp_path, "platform-tools.zip", "platform-tools", {"source.properties": b"Pkg.Revision=37\n", "adb": b"adb"},
+                                        {"adb": 0o755})}
     monkeypatch.setattr(tools, "PACKAGES", {name: tools.PACKAGES[name]._replace(archives={"any": served[name]}) for name in served})
     return served
 

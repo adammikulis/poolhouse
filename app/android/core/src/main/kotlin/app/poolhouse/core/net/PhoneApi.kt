@@ -18,7 +18,7 @@ import app.poolhouse.core.api.RunPage
 import app.poolhouse.core.api.Runs
 import app.poolhouse.core.api.Said
 import app.poolhouse.core.api.ScheduledDetail
-import app.poolhouse.core.api.ScheduledJobs
+import app.poolhouse.core.api.Schedules
 import app.poolhouse.core.api.SendMessage
 import app.poolhouse.core.api.Sent
 import app.poolhouse.core.api.Sessions
@@ -51,8 +51,8 @@ interface PhoneCalls {
     suspend fun job(id: String): Job
     suspend fun jobLog(id: String): JobLog
     suspend fun stopJob(id: String)
-    suspend fun scheduled(): ScheduledJobs
-    suspend fun scheduledJob(id: String): ScheduledDetail
+    suspend fun scheduled(): Schedules
+    suspend fun scheduledDetail(id: String): ScheduledDetail
     suspend fun cancelScheduled(id: String)
     suspend fun projects(): Projects
     suspend fun startDelegate(start: StartDelegate): Started
@@ -111,9 +111,9 @@ class PhoneApi(private val client: PhoneClient) : PhoneCalls, ComputerLink {
         postEmpty("/jobs/${encode(id)}/stop")
     }
 
-    override suspend fun scheduled() = client.get("/scheduled", ScheduledJobs.serializer())
+    override suspend fun scheduled() = client.get("/scheduled", Schedules.serializer())
 
-    override suspend fun scheduledJob(id: String) = client.get("/scheduled/${encode(id)}", ScheduledDetail.serializer())
+    override suspend fun scheduledDetail(id: String) = client.get("/scheduled/${encode(id)}", ScheduledDetail.serializer())
 
     override suspend fun cancelScheduled(id: String) {
         postEmpty("/scheduled/${encode(id)}/cancel")

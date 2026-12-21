@@ -424,7 +424,7 @@ ciphertext it was given. A push that cannot be delivered is dropped; the request
 ## The friction budget
 
 Steps the person sees, counted by their kind. The numbers are the budget (`contracts/phone-friction.json`);
-`tests/test_phone_friction.py` and the app's `ApprovalFlow` check they do not grow, and a step that is not in the table
+`tests/test_phone_friction.py` checks they do not grow (the app's approval screens, when built, count the same steps), and a step that is not in the table
 is not allowed without a one-line reason in the last column.
 
 **First run, on a computer and a phone (the first phone).**

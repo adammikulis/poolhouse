@@ -87,7 +87,7 @@ fun WorkScreen(model: PhoneViewModel, state: PoolState) {
         TopBar("Work", subtitle = connectionLine(state))
         Chips(WorkFilter.entries, filter, { it.label }, Section.WORK.tint(), { filter = it })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-            val errors = listOf("Delegates" to state.runs.error, "Jobs" to state.jobs.error, "Scheduled jobs" to state.scheduled.error).filter { it.second.isNotEmpty() }
+            val errors = listOf("Delegates" to state.runs.error, "Jobs" to state.jobs.error, "Schedules" to state.scheduled.error).filter { it.second.isNotEmpty() }
             items(errors, key = { "error:${it.first}" }) { (what, why) ->
                 Text("$what: $why", style = MaterialTheme.typography.bodySmall, color = Pool.colors.bad, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             }
@@ -100,9 +100,9 @@ fun WorkScreen(model: PhoneViewModel, state: PoolState) {
                 val noSchedule = filter == WorkFilter.SCHEDULED && state.scheduled.value?.available == false
                 item {
                     when {
-                        noSchedule -> EmptyState("No scheduled jobs yet", "This computer does not have scheduled jobs.")
+                        noSchedule -> EmptyState("Nothing scheduled yet", "This computer does not schedule jobs.")
                         reading -> EmptyState("Reading work", "Waiting for ${state.computer.ifEmpty { "the computer" }}.")
-                        else -> EmptyState("No work", "Delegates, jobs and scheduled jobs appear here.")
+                        else -> EmptyState("No work", "Delegates, jobs and schedules appear here.")
                     }
                 }
             }
@@ -163,7 +163,7 @@ fun WorkDetailScreen(model: PhoneViewModel, pool: PoolSession, state: PoolState,
                         }
                         WorkKind.JOB -> log = pool.api.jobLog(id).log
                         WorkKind.SCHEDULED -> {
-                            val detail = pool.api.scheduledJob(id)
+                            val detail = pool.api.scheduledDetail(id)
                             extra = facts(detail.job)
                             log = detail.log
                         }

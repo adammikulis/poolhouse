@@ -127,9 +127,9 @@ data class Jobs(val jobs: List<Job> = emptyList())
 @Serializable
 data class JobLog(val log: String = "")
 
-/** The computer's own scheduled-job rows: only `id` is promised, so each is read field by field. */
+/** The computer's own schedule rows: only `id` is promised, so each is read field by field. */
 @Serializable
-data class ScheduledJobs(val available: Boolean = false, val jobs: List<JsonObject> = emptyList())
+data class Schedules(val available: Boolean = false, val jobs: List<JsonObject> = emptyList())
 
 @Serializable
 data class ScheduledDetail(val job: JsonObject, val log: String = "")

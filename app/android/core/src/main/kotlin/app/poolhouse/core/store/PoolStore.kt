@@ -11,7 +11,7 @@ import app.poolhouse.core.api.PhoneJson
 import app.poolhouse.core.api.PoolUse
 import app.poolhouse.core.api.Projects
 import app.poolhouse.core.api.Runs
-import app.poolhouse.core.api.ScheduledJobs
+import app.poolhouse.core.api.Schedules
 import app.poolhouse.core.api.Sessions
 import app.poolhouse.core.api.StartDelegate
 import app.poolhouse.core.api.StreamedEvent
@@ -52,7 +52,7 @@ data class PoolState(
     val devices: Loaded<Devices> = Loaded(),
     val models: Loaded<Models> = Loaded(),
     val jobs: Loaded<Jobs> = Loaded(),
-    val scheduled: Loaded<ScheduledJobs> = Loaded(),
+    val scheduled: Loaded<Schedules> = Loaded(),
     val runs: Loaded<Runs> = Loaded(),
     val inbox: Loaded<Inbox> = Loaded(),
     val poolUse: Loaded<PoolUse> = Loaded(),
@@ -381,7 +381,7 @@ class PoolStore(
 
     fun cancelScheduled(id: String) = act("stop:$id", "scheduled") {
         calls.cancelScheduled(id)
-        "Scheduled job cancelled."
+        "Schedule cancelled."
     }
 
     fun startModel(path: String, name: String, context: Int?) = act("model:$path", "models", "devices") {

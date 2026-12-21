@@ -31,7 +31,7 @@ data class WorkRow(
     val state: String,
     val phase: Phase,
     val detail: String,
-    /** When it started, or for a scheduled job when it runs next. */
+    /** When it started, or for a schedule when it runs next. */
     val at: Double?,
     val live: Boolean,
     val cancellable: Boolean,
@@ -62,7 +62,7 @@ fun jobRow(job: Job): WorkRow = WorkRow(
     cancellable = job.cancellable ?: (job.state in LIVE_JOB),
 )
 
-/** A scheduled job's row, or null when it has no id. Only what the computer says is shown. */
+/** A schedule's row, or null when it has no id. Only what the computer says is shown. */
 fun scheduledRow(job: JsonObject): WorkRow? {
     val id = job.text("id").ifEmpty { return null }
     val enabled = (job["enabled"] as? JsonPrimitive)?.booleanOrNull != false
@@ -80,7 +80,7 @@ fun scheduledRow(job: JsonObject): WorkRow? {
     )
 }
 
-/** The fields of a scheduled job's row as name and value, for its screen. */
+/** The fields of a schedule's row as name and value, for its screen. */
 fun facts(row: JsonObject): List<Pair<String, String>> = row.entries.mapNotNull { (name, value) ->
     val said = (value as? JsonPrimitive)?.contentOrNull ?: value.toString()
     if (said.isBlank() || said == "null") null else name.replace('_', ' ').replaceFirstChar { it.uppercase() } to said.take(500)

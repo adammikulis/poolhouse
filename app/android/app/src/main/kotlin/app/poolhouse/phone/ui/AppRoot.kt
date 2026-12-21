@@ -168,7 +168,7 @@ private fun Home(model: PhoneViewModel) {
                     Tab.CHATS -> SessionsScreen(model, state)
                     Tab.POOL -> PoolScreen(model, pool, state)
                     Tab.WORK -> if (state != null) WorkScreen(model, state)
-                        else NeedsComputer(model, "Work", "Delegates, jobs and scheduled jobs run on a computer; link one to follow and cancel them here.")
+                        else NeedsComputer(model, "Work", "Delegates, jobs and schedules run on a computer; link one to follow and cancel them here.")
                     Tab.INBOX -> if (state != null) InboxScreen(model, state)
                         else NeedsComputer(model, "Inbox", "Questions and notices come from a computer's agents; link one to answer them here.")
                 }

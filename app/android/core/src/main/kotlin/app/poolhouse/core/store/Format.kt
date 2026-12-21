@@ -14,7 +14,7 @@ fun ago(at: Double?, nowSeconds: Double): String {
     }
 }
 
-/** The time until `at`, for a scheduled job or a question that runs out: `in 4m`, or `due`. */
+/** The time until `at`, for a schedule or a question that runs out: `in 4m`, or `due`. */
 fun until(at: Double?, nowSeconds: Double): String {
     if (at == null || at <= 0) return ""
     val seconds = (at - nowSeconds).toLong()

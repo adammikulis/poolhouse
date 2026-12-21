@@ -14,7 +14,7 @@ performance are not claimed anywhere.
 ## 0. The five findings that shape the order
 
 1. A phone app exists, and it is native Android, not a web page. It directs the computer it is linked to through
-   the phone API (`app/android/README.md` [D], `docs/phone-api.md`).
+   the phone API (`app/android/README.md` [D]).
 2. No person action can come from a phone today. Every person-session browser route requires the client
    address to be loopback and a Host header that is not a DNS name (`workspace/person_session.py:_validate`
    [V], `fleet/ui.py:host_ok` [V]). That is a deliberate floor, so the
