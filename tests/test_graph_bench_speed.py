@@ -149,7 +149,7 @@ def test_the_prompt_is_scaled_until_it_lands_within_tolerance():
 
 def test_a_cell_sends_its_streams_together_and_reads_the_rates_off_the_replies():
     client = _Llama(prefill_tps=1000.0, decode_tps=40.0)
-    got = cell(client, tokens=512, streams=4, generate=256, seed=1)
+    got = cell(client, (512, 4), generate=256, seed=1)
     assert got["streams"] == 4 and got["prompt_tokens"] == 512
     assert client.most_in_flight == 4, "four requests in flight together"
     assert got["prefill_tps"] == pytest.approx(4 * 1000.0, rel=0.05), "read over the cell"
@@ -169,7 +169,7 @@ def test_a_cell_sends_its_streams_together_and_reads_the_rates_off_the_replies()
 
 def test_a_cell_on_a_program_with_no_cache_or_draft_figure_says_none_not_zero():
     client = _Ollama()
-    got = cell(client, tokens=256, streams=2, generate=256, seed=2)
+    got = cell(client, (256, 2), generate=256, seed=2)
     assert got["prefill_tps"] is not None and got["decode_tps"] == pytest.approx(60.0, rel=0.05)
     assert got["cached_tokens"] is None and got["draft_tokens"] is None
     assert got["draft_taken"] is None
@@ -184,12 +184,12 @@ def test_a_reply_that_streamed_nothing_takes_the_server_prompt_clock():
             kw.pop("on_delta", None)
             return super().chat(messages, **kw)
 
-    got = cell(Whole(prefill_tps=1000.0), tokens=512, streams=1, generate=256, seed=1)
+    got = cell(Whole(prefill_tps=1000.0), (512, 1), generate=256, seed=1)
     assert got["ttft_from"] == "prompt_ms" and got["ttft_s"] == pytest.approx(0.524, rel=0.05)
 
 
 def test_a_cell_on_a_program_that_reports_nothing_keeps_the_wall_and_nothing_else():
-    got = cell(_Silent(), tokens=64, streams=1, generate=8)
+    got = cell(_Silent(), (64, 1), generate=8)
     assert got["prefill_tps"] is None and got["decode_tps"] is None and got["ttft_s"] is None
     assert got["ttft_from"] is None and got["prompt_measured"] is None
     assert got["wall_s"] >= 0 and got["errors"] == 0
@@ -389,6 +389,6 @@ class _Writing(_Llama):
 
 
 def test_a_cell_times_prefill_and_decode_on_its_own_clock():
-    one = cell(_Writing(), tokens=512, streams=1, generate=256, source="x = 1\n" * 2000)
+    one = cell(_Writing(), (512, 1), generate=256, source="x = 1\n" * 2000)
     assert one["prefill_tps_client"] > 0
     assert one["decode_tps_client"] > 0

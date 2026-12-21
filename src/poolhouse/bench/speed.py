@@ -99,12 +99,11 @@ def count_tokens(client: Any, text: str) -> tuple[int | None, str]:
     return None, "unknown"
 
 
-def calibrated(client: Any, tokens: int, *, seed: int = 0, tries: int = TRIES,
-               tolerance: float = TOLERANCE, source: str = "") -> tuple[str, int | None, dict[str, Any]]:
+def calibrated(client: Any, tokens: int, *, seed: int = 0, source: str = "") -> tuple[str, int | None, dict[str, Any]]:
     """A prompt measured to ``tokens``: ``(text, measured, built)``.
 
     Built at the first guess, counted by the server, scaled by the miss and counted again
-    until within ``tolerance`` or ``tries`` are spent. ``built`` says how: the method the
+    until within `TOLERANCE` or `TRIES` are spent. ``built`` says how: the method the
     count came from and every ``(chars, tokens)`` step, so the record says what the prompt
     really was rather than what was asked for. ``measured`` is None when the server will
     not count at all, and the text is then the first guess.
@@ -112,16 +111,16 @@ def calibrated(client: Any, tokens: int, *, seed: int = 0, tries: int = TRIES,
     chars = int(tokens * CHARS_PER_TOKEN)
     steps: list[list[int]] = []
     text, measured, how = "", None, "unknown"
-    for _ in range(max(1, tries)):
+    for _ in range(TRIES):
         text = prompt_text(tokens, seed=seed, chars=chars, source=source)
         measured, how = count_tokens(client, text)
         steps.append([len(text), int(measured) if measured is not None else -1])
         if measured is None or not measured:
             break
-        if abs(measured - tokens) <= tolerance * tokens:
+        if abs(measured - tokens) <= TOLERANCE * tokens:
             break
         chars = max(8, int(chars * tokens / measured))
-    return text, measured, {"method": how, "steps": steps, "tolerance": tolerance,
+    return text, measured, {"method": how, "steps": steps, "tolerance": TOLERANCE,
                             "how": "the start of the prompt file" if source else "numbered lines at a guessed chars-per-token, counted by "
                                    "the server, scaled by the miss and counted again"}
 
@@ -209,10 +208,11 @@ def _client_decode(one: Mapping[str, Any]) -> float | None:
     return max(0, wrote - 1) / (one["wall_s"] - one["ttft_s"])
 
 
-def cell(client: Any, *, tokens: int, streams: int, generate: int,
+def cell(client: Any, size: tuple[int, int], *, generate: int,
          seed: int = 0, source: str = "") -> dict[str, Any]:
-    """One cell: ``streams`` prompts of ``tokens`` each, sent at once, each written to
+    """One cell, ``size`` being ``(tokens, streams)``: ``streams`` prompts of ``tokens`` each, sent at once, each written to
     ``generate`` tokens. Every figure is None where the program did not report it."""
+    tokens, streams = size
     prompts = []
     measured = []
     built: dict[str, Any] = {}
@@ -296,7 +296,7 @@ def grid(client: Any, cells: Sequence[tuple[int, int]], *, generate: int,
     """Each of ``cells`` measured in turn, each said to ``log``."""
     out = []
     for n, (tokens, width) in enumerate(cells):
-        out.append(cell(client, tokens=tokens, streams=width, generate=generate, seed=n + 1, source=source))
+        out.append(cell(client, (tokens, width), generate=generate, seed=n + 1, source=source))
         if log:
             log(said(out[-1]))
     return out
