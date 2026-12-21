@@ -128,7 +128,7 @@ def pending_serves(spec: ServerSpec, entry: Mapping[str, Any]) -> bool:
     held = max(1, int(entry.get("parallel") or 1))
     return (not engine_difference(spec.engine, entry)
             and int(entry.get("context") or 0) // held >= int(spec.context) // max(1, int(spec.parallel or 1))
-            and held >= max(1, int(spec.parallel or 1))
+            and held >= spec.asked_slots
             and bool(entry.get("embedding")) == bool(spec.embedding)
             and bool(entry.get("reranking")) == bool(spec.reranking)
             and not projector.unlike(spec, entry))

@@ -17,6 +17,7 @@ from conftest import write_gguf
 
 from poolhouse.hub.probe import GIB, Gpu, MachineMemory
 from poolhouse.serve import estimate as est, largest, lifecycle_cli, suggest
+from poolhouse.serve.admission import pending_serves
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.fitted import BASELINE, SESSION_MOST, fitted
 
@@ -156,10 +157,11 @@ def test_a_server_spec_asks_for_no_context_of_its_own():
 def test_a_spec_with_no_context_is_fitted_and_one_with_a_context_is_left(tmp_path):
     path = model_file(tmp_path, 4)
     machine = mac(32)
-    spec, said = fitted(ServerSpec(model=str(path)), machine)
+    spec, said = fitted(ServerSpec(model=str(path), embedding=True), machine)
     assert spec.context == suggest.largest_fit(path, machine).context and "tokens a slot" in said
     spec, said = fitted(ServerSpec(model=str(path), parallel=2), machine)
-    assert spec.context == 2 * suggest.largest_fit(path, machine, slots=2).context
+    assert spec.asked_slots == 2
+    assert spec.context == spec.parallel * suggest.largest_fit(path, machine, slots=spec.parallel).context
     kept, said = fitted(ServerSpec(model=str(path), context=1234), machine)
     assert kept.context == 1234 and said == ""
 
@@ -188,7 +190,7 @@ def test_up_with_no_context_serves_the_fit_and_one_given_wins(tmp_path, monkeypa
     for more in ([], ["--context", "32768"]):
         args = COMMANDS.parser().parse_args(["up", str(path), "--no-profile", *more])
         assert lifecycle_cli.cmd_up(args) == 0
-    assert leased[0].context == suggest.largest_fit(path, machine).context > 32768
+    assert leased[0].context // leased[0].parallel == suggest.largest_fit(path, machine).context > 32768
     assert leased[1].context == 32768
 
 
@@ -202,7 +204,7 @@ def test_the_manager_answers_a_context_of_zero_before_anything_reads_it(tmp_path
         lease="", port=1))
     manager = manager_mod.ServerManager(broker=broker)
     manager.lease(ServerSpec(model=str(path)))
-    assert seen[0].context == suggest.largest_fit(path, mac(48)).context > 0
+    assert seen[0].context // seen[0].parallel == suggest.largest_fit(path, mac(48)).context > 0
 
 
 def test_a_spec_never_fitted_tells_the_server_nothing_about_its_context(tmp_path):
@@ -221,3 +223,20 @@ def test_a_machine_with_the_room_holds_the_baseline_split_across_the_slots(tmp_p
         assert (spec.context, spec.parallel) == (BASELINE, slots), said
         assert f"{BASELINE // slots:,} each" in said
         assert BASELINE // slots <= SESSION_MOST
+
+
+def test_a_small_window_gets_spare_slots_up_to_the_baseline_and_no_session_loses_any(tmp_path):
+    path = model_file(tmp_path, 4)
+    spec, said = fitted(ServerSpec(model=str(path)), mac(512))
+    assert (spec.context, spec.parallel, spec.asked_slots) == (BASELINE, BASELINE // TRAINED, 1), said
+    small = mac(16)
+    alone = suggest.largest_fit(path, small).context
+    spec, said = fitted(ServerSpec(model=str(path)), small)
+    assert spec.context // spec.parallel >= min(alone, SESSION_MOST), said
+
+
+def test_a_server_without_the_spare_slots_is_still_the_one_asked_for(tmp_path):
+    spec, _ = fitted(ServerSpec(model=str(model_file(tmp_path, 4))), mac(512))
+    entry = {"context": TRAINED, "parallel": 1, "mmproj": spec.mmproj, "vision": spec.vision}
+    assert pending_serves(spec, entry)
+    assert not pending_serves(replace(spec, spare_slots=0), entry)

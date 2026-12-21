@@ -18,12 +18,14 @@ from poolhouse.serve.mlxref import is_mlx
 from poolhouse.serve.suggest import Suggestion, largest_fit, largest_text_fit
 from poolhouse.units import human_bytes
 
-__all__ = ["BASELINE", "SESSION_MOST", "fit_note", "fitted", "reusing_installed"]
+__all__ = ["BASELINE", "SESSION_MOST", "SLOTS_MOST", "fit_note", "fitted", "reusing_installed"]
 
 BASELINE = 1 << 20
 """Tokens a server holds across all its slots when the machine and the model allow it."""
 SESSION_MOST = BASELINE // 2
-"""The most one slot is given: a session past this loses speed. A server asked for one slot that holds `BASELINE` gets two."""
+"""The most one slot is given: a session past this loses speed. A server whose slot would hold more, or less than `BASELINE`, gets spare slots."""
+SLOTS_MOST = 8
+"""The most slots a fit opens to reach `BASELINE` with a model whose window is small."""
 
 
 def reusing_installed(spec: ServerSpec) -> ServerSpec:
@@ -43,7 +45,7 @@ def fitted(spec: ServerSpec, machine: MachineMemory | None = None) -> tuple[Serv
     """``spec`` with its context answered, and one line saying how (empty when it was given).
 
     The context is `BASELINE` split over the slots asked for (`ServerSpec.parallel`, one unless
-    the caller said more), less where a slot's share is more than the machine holds or the model
+    the caller said more, plus `spare_slots`), less where a slot's share is more than the machine holds or the model
     trained at, at the KV cache type the spec names. No number stands in for one that
     cannot be fitted: a model with no readable window (a GGUF header with no
     ``context_length``, an MLX config with no ``max_position_embeddings``, a model not yet
@@ -58,22 +60,26 @@ def fitted(spec: ServerSpec, machine: MachineMemory | None = None) -> tuple[Serv
     kv = f"{spec.cache_type_k or est.DEFAULT_KV}/{spec.cache_type_v or est.DEFAULT_KV}"
     if is_mlx(spec.model):
         got = mlxfit.largest_fit(spec.model, machine, slots=slots, bits=kvcache.effective(spec).bits)
-        return _shared(spec, got, slots)
+        total = min(got.context * slots, BASELINE, SESSION_MOST * slots)
+        return replace(spec, context=total), fit_note(got, slots)
     path = Path(str(spec.model))
     if not path.is_file():
         raise ValueError(f"no context to fit for {path.name}: it is not a GGUF file on this machine, so its window "
                          "is not known until it is fetched (`poolhouse-models pull`); pass a context")
     head = str(spec.draft or "")
     fit = largest_fit if projector.counted(spec) else largest_text_fit
-    got = fit(path, machine, slots=slots, kv=kv, draft=head if Path(head).is_file() else "")
-    return _shared(spec, got, slots)
-
-
-def _shared(spec: ServerSpec, got: Suggestion, slots: int) -> tuple[ServerSpec, str]:
-    """``spec`` holding the fit of each slot, no slot over `SESSION_MOST` and together no more than `BASELINE`,
-    and the line saying so. MLX weights are decoded one at a time, so they keep their slots."""
-    if slots == 1 and got.context >= BASELINE and not is_mlx(spec.model):
-        spec, slots = replace(spec, parallel=BASELINE // SESSION_MOST), BASELINE // SESSION_MOST
+    draft = head if Path(head).is_file() else ""
+    got = fit(path, machine, slots=slots, kv=kv, draft=draft)
+    each = min(got.context, SESSION_MOST)
+    # Spare slots up to the baseline, only while none costs a session any context. A tree is guessed one
+    # conversation at a time, and an embedding or reranking server holds no conversations.
+    if not (spec.spec_tree or spec.embedding or spec.reranking):
+        for more in range(min(SLOTS_MOST, -(-BASELINE // each)), slots, -1):
+            wider = fit(path, machine, slots=more, kv=kv, draft=draft)
+            if wider.context >= each:
+                spec = replace(spec, parallel=more, spare_slots=more - slots)
+                got, slots = wider, more
+                break
     total = min(got.context * slots, BASELINE, SESSION_MOST * slots)
     if total == got.context * slots:
         return replace(spec, context=total), fit_note(got, slots)

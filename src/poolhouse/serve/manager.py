@@ -277,8 +277,7 @@ class ServerManager(Admitting, Projecting):
                 if escalate:
                     running = self._slots_shortfall(spec)
                     if running is not None:
-                        more = (max(1, int(spec.parallel or 1))
-                                - max(1, int(running.parallel or 1)))
+                        more = spec.asked_slots - max(1, int(running.parallel or 1))
                         return self._escalate(
                             running, Growth(add_slots=more, timeout=resolved_timeout,
                                             anyway=anyway),

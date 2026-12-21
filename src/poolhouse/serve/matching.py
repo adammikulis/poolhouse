@@ -68,12 +68,12 @@ def serving_mismatch(
     if params is None:
         return out
 
-    slots = max(int(spec.parallel or 1), 1)
+    slots = spec.asked_slots
     if params.total_slots is not None and params.total_slots < slots:
         out.append(f"slots: asked for {slots}, serving {params.total_slots}")
 
     # llama-server reports the context of one slot: --ctx-size divided by -np.
-    per_slot = int(spec.context) // slots
+    per_slot = int(spec.context) // max(int(spec.parallel or 1), 1)
     if params.n_ctx is not None and params.n_ctx < per_slot:
         out.append(f"context: asked for {per_slot} per slot, serving {params.n_ctx}")
 
