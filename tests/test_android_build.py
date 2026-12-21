@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import os
 import stat
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -194,3 +195,16 @@ def test_the_pins_cover_every_system_the_build_runs_on_and_name_one_sha_256_each
     every = [*build.tools.JDKS.values(), build.GRADLE, *(a for package in tools.PACKAGES.values() for a in package.archives.values())]
     assert all(len(a.sha256) == 64 and a.url.startswith("https://") for a in every)
     assert len({a.sha256 for a in every}) == len(every)
+
+
+def test_asking_whether_a_download_is_allowed_needs_no_third_party_package():
+    """The build runs on a plain Python (the `android` workflow installs nothing), and asks `poolhouse.provision` first."""
+    blocked = ("import sys\n"
+               "sys.modules['packaging'] = None\n"
+               f"sys.path.insert(0, {str(ROOT / 'src')!r})\n"
+               "from poolhouse import provision\n"
+               "print(repr(provision.download_refusal()))\n")
+    env = {**os.environ, "POOLHOUSE_INSTALL_AT_NEED": "off"}
+    said = subprocess.run([sys.executable, "-c", blocked], env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert said.returncode == 0, said.stderr
+    assert "switched off" in said.stdout
