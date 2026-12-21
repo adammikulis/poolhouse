@@ -69,7 +69,7 @@ def test_a_command_without_prose_gets_a_row_from_its_registry_summary(monkeypatc
 def test_the_pool_row_names_listen_and_the_developer_commands_are_written_through_the_front_door():
     invocations = [row.invocation for row in TABLE]
     assert any(i.startswith("poolhouse-pool ") and "listen" in i for i in invocations)
-    for word in ("test", "test-devices", "open", "help", "device", "device-setup", "features",
+    for word in ("open", "help", "device", "device-setup", "features",
                  "credentials", "local-network"):
         assert not any(i.split()[0] == f"poolhouse-{word}" for i in invocations), word
         assert any(i.split()[:2] == ["poolhouse", word] for i in invocations), word

@@ -128,16 +128,11 @@ def local(root: Path, tier: str, files: list[str]) -> int:
     return subprocess.run([sys.executable, str(root / "scripts" / "test"), tier, *files], cwd=root, check=False).returncode
 
 
-def history(root: Path) -> Path:
-    """Where this project's per-file duration history lives."""
-    return reuse.reuse_base() / testruns.scope(root) / "farm-durations.json"
-
-
 def divide(root: Path, parts: list[Part], files: list[str]) -> list[str]:
     """Give each device (and this machine) a duration-balanced share of ``files``; this machine's share."""
     stay = {name for name in files if shard_split.local_only(root, name)}
     targets = [shard_split.Target("local", 1), *(shard_split.Target(p.name, p.caps["platform"]["cpus"], SETUP_S) for p in parts)]
-    plan = shard_split.split(files, targets, shard_split.load(history(root)), stay)
+    plan = shard_split.split(files, targets, shard_split.load(root), stay)
     for part in parts:
         part.files = plan.get(part.name, [])
     return plan.get("local", [])
@@ -231,6 +226,4 @@ def main(args: argparse.Namespace, rest: list[str], root: Path, command_for: Cal
     run.tree = tree_hash(root)
     for part in parts:
         status = max(status, finish(run, part, part in sending))
-        if part.result:
-            shard_split.record(history(root), part.result)
     return status
