@@ -55,6 +55,8 @@ from .launch_secret import LaunchSecret
 from .measuring import BenchHost, bench_home as bench_home_beside
 from .models import Downloads, Models
 from .pausing import ADOPT_S, adopt_pause, member_pause
+from .phone import PhoneService
+from .phone.page import Page
 from .projects import ProjectRegistry, lan_host, local_candidates
 from .runtime_paths import configure as configure_runtime_paths, default_root
 from .service_pool import default as default_pool
@@ -116,6 +118,8 @@ class DaemonOptions:
     start_node: Callable[[], str] | None = None
     """`poolhouse.node_launch.start_carried`, handed in by a bundle's entry point (`packaging/launcher-headless.py`): it starts the node the
     bundle carries and says why one did not start. None starts no node here."""
+    phone_actions: Any = None
+    """The module of what linked phones call in the tools layer (`poolhouse.cli.phone_actions`), handed in by the command."""
     pool_actions: Any = None
     """The module of pool actions (`poolhouse.api.pool`) the page's pool routes call; the command that starts the daemon hands it in, since a
     machine-layer module may not import the tools layer. None answers every pool action with a refusal."""
@@ -154,6 +158,7 @@ class DaemonRuntime:
         self.bench_home = options.bench_home
         self.track = options.track
         self.pool_actions = options.pool_actions
+        self.phone_actions = options.phone_actions
         self.announcer = options.announcer
         self.compute_service = options.compute_service
         self.member_box = options.member_box
@@ -332,6 +337,8 @@ class DaemonRuntime:
             self.interface.studio_identity = lambda: self.cert
             self.interface.studio_endpoint = lambda: (f"https://127.0.0.1:{self.httpd.server_address[1]}"
                                                        if self.listening != LOOPBACK else None)
+            self.interface.phones = PhoneService(self.interface, self.phone_actions, page=self._page)
+            self.interface.phones.sync()   # listens only when a phone is linked
             if (self.root / "studio.ladybug").exists():
                 initialize_studio(self.interface)
 
@@ -401,6 +408,8 @@ class DaemonRuntime:
 
     def _shutdown_jobs(self):
         self.managed_alignment.close()
+        if phones := getattr(self.interface, "phones", None):
+            phones.close()
         studio = getattr(self.interface, "studio", None)
         if studio is not None:
             studio.close()
@@ -447,6 +456,16 @@ class DaemonRuntime:
             self.cert = tls.identity(identity_directory(self.root), self.name)
             tls.present(self.cert)
         return self.cert
+
+    def _page(self) -> Page | None:
+        """Where this daemon's page answers on loopback, for a linked phone's whole app (`fleet.phone.page`): plain HTTP on a daemon that
+        listens on loopback alone, else TLS pinned to this daemon's own certificate."""
+        if self.httpd is None:
+            return None
+        port = self.httpd.server_address[1]
+        if self.listening in (LOOPBACK, "localhost", "::1"):
+            return Page(port)
+        return Page(port, tls.certificate_context(self.identity().beacon))
 
     def listen(self, address: str) -> LimitedServer:
         """A server on ``address``: a machine-only one speaks plain HTTP, any other TLS."""

@@ -14,6 +14,7 @@ from poolhouse.http import _open
 from poolhouse.media import inline
 
 from . import member_view
+from .phone import relay as phone_relay
 
 __all__ = ["INFER_CHUNK", "INFER_TIMEOUT", "PROXY_CALLS", "PROXY_READS", "InferProxy"]
 
@@ -33,6 +34,8 @@ class InferProxy:
     """The ``/infer`` routes of the daemon's request handler; ``_serving`` is the daemon's `fleet.serving.Serving`, None for none."""
 
     _serving: Any = None
+    _ui: Any = None
+    """The daemon's `fleet.ui.UI`, whose ``phones`` answer a ``phone:`` model; None for none."""
 
     def _proxy(self, body: bytes | None) -> bool:
         """Forward /infer/* to a model server on this machine's loopback.
@@ -57,6 +60,8 @@ class InferProxy:
             return True
         parsed = urllib.parse.urlparse(rest)
         model = urllib.parse.parse_qs(parsed.query).get("poolhouse_model", [""])[0]
+        if model.startswith(phone_relay.PREFIX):
+            return phone_relay.answer(self, getattr(self._ui, "phones", None), parsed.path, model, body or b"")
         port = self._serving.port_for(model)
         if port is None:
             self._send(503, {"error": "no model server is running on this machine"})
