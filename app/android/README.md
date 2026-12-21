@@ -11,8 +11,10 @@ same plugin, streamed back as they arrive. Every request is signed by the phone'
 whose certificate was pinned when the phone was linked, as `docs/phone-api.md` section 3 says; only `/ui/` paths are asked for. The
 computer answers them as its daemon answers a signed-in window (the computer's side is the phone listener, not on this branch).
 
-The computer's pages may ask the phone for nothing but their own requests (`app/src-tauri/capabilities/phone-computer.json`); the
-phone's own page may link, unlink and run the model on the phone (`phone.json`). The webview stays on those two origins.
+The computer's pages may ask the phone for nothing but their own requests; the phone's own page may link, unlink and run the model
+on the phone. Tauri counts both pages as local (`app/src-tauri/capabilities/phone.json`), so the plugin answers each command only
+from the page it belongs to (`PhonePlugin.allowed`). The webview stays on those two origins. On Android 17 the app asks for the
+local network permission the first time it links or reaches the computer.
 
 ## Linking
 

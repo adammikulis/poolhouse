@@ -2,7 +2,10 @@ package app.poolhouse.phone.bridge
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.util.Base64
 import android.webkit.WebView
 import app.poolhouse.core.link.LinkOffer
@@ -39,6 +42,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import kotlin.concurrent.thread
 
@@ -96,6 +101,13 @@ private val RETURNED = setOf("content-type", "cache-control", "content-security-
 
 private const val CHUNK = 64 * 1024
 
+/** Android 17's permission to reach a computer on the home network (and Tailscale's addresses). */
+private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
+
+/** The phone's own page and the linked computer's pages: Tauri counts both as local, so the plugin tells them apart itself. */
+private const val OWN_PAGE = "tauri.localhost"
+private const val COMPUTER_PAGE = "computer.localhost"
+
 /** What every request of a page says: it comes from the Poolhouse page (the computer's listener gives it the phone's own page session). */
 private val PAGE = mapOf("X-Poolhouse-UI" to "1")
 
@@ -145,6 +157,36 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         else -> error.message ?: error.javaClass.simpleName
     }
 
+    /** The host of the page the webview shows now (the only frame that can call the plugin). */
+    private fun pageHost(): String? {
+        val view = webView ?: return null
+        if (Looper.myLooper() == Looper.getMainLooper()) return view.url?.let { Uri.parse(it).host }
+        var host: String? = null
+        val read = CountDownLatch(1)
+        view.post { host = view.url?.let { Uri.parse(it).host }; read.countDown() }
+        read.await(2, TimeUnit.SECONDS)
+        return host
+    }
+
+    /**
+     * Whether the calling page may use a command meant for `host`'s page: linking, unlinking and the model on the phone are the
+     * phone's own page's; the signed requests are the computer's pages'. A page of the computer (which shows what models write)
+     * can never unlink the phone or link it elsewhere.
+     */
+    private fun allowed(invoke: Invoke, host: String): Boolean {
+        if (pageHost() == host) return true
+        invoke.reject("This page may not ask that of the phone.")
+        return false
+    }
+
+    /** Whether Android lets the app reach the local network; when not, it asks the person and the call says to try again. */
+    private fun network(invoke: Invoke): Boolean {
+        if (Build.VERSION.SDK_INT < 37 || activity.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return true
+        activity.runOnUiThread { activity.requestPermissions(arrayOf(LOCAL_NETWORK), 7450) }
+        invoke.reject("Android asks whether Poolhouse may reach devices on your network. Allow it, then try again.")
+        return false
+    }
+
     private fun background(invoke: Invoke, work: suspend () -> JSObject?): Job = scope.launch {
         try {
             invoke.resolve(work())
@@ -165,6 +207,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun link(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
+        if (!network(invoke)) return
         val args = invoke.parseArgs(LinkArgs::class.java)
         background(invoke) {
             val asked = when {
@@ -182,6 +226,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun confirm(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         val keep = invoke.parseArgs(ConfirmArgs::class.java).keep
         val made = pending
         pending = null
@@ -206,6 +251,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun unlink(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         val linked = client
         background(invoke) {
             // The computer forgets the phone first when it can; the phone forgets the computer either way.
@@ -248,6 +294,8 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     /** A page's own `fetch()`: answered with the status and headers, then the body as it arrives, over the channel. */
     @Command
     fun request(invoke: Invoke) {
+        if (!allowed(invoke, COMPUTER_PAGE)) return
+        if (!network(invoke)) return
         val args = invoke.parseArgs(RequestArgs::class.java)
         scope.launch {
             val connection = try {
@@ -283,6 +331,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun cancel(invoke: Invoke) {
+        if (!allowed(invoke, COMPUTER_PAGE)) return
         val id = invoke.parseArgs(IdArgs::class.java).id
         running.remove(id)?.let { open -> thread { runCatching { open.disconnect() } } }
         invoke.resolve()
@@ -290,6 +339,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun models(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         background(invoke) {
             val models = LocalModels.of(activity)
             val room = phoneRoom(activity, models.store.freeSpace())
@@ -317,6 +367,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun download(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         val id = invoke.parseArgs(IdArgs::class.java).id
         if (Catalog.byId(id) == null) return invoke.reject("No such model.")
         DownloadService.start(activity, id)
@@ -325,12 +376,14 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun stopDownload(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         DownloadService.stop()
         invoke.resolve()
     }
 
     @Command
     fun useModel(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         val model = Catalog.byId(invoke.parseArgs(IdArgs::class.java).id) ?: return invoke.reject("No such model.")
         LocalModels.of(activity).choose(model)
         invoke.resolve()
@@ -338,6 +391,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun deleteModel(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         val model = Catalog.byId(invoke.parseArgs(IdArgs::class.java).id) ?: return invoke.reject("No such model.")
         background(invoke) {
             LocalModels.of(activity).delete(model)
@@ -348,6 +402,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     /** A reply of the model on the phone to `turns`, its text sent over the channel as it is written. */
     @Command
     fun chat(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         val args = invoke.parseArgs(ChatArgs::class.java)
         val model = Catalog.byId(args.id) ?: return invoke.reject("No such model.")
         if (chatting != null) return invoke.reject("The model is still answering.")
@@ -380,6 +435,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun stopChat(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
         chatting?.cancel("Stopped.")
         invoke.resolve()
     }
