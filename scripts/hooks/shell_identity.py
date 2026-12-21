@@ -83,7 +83,7 @@ def asked(root: Path) -> str:
 def holds_line(text: str, root: Path) -> bool:
     """Whether ``text``, a shell environment file, holds the `loader` line of this checkout for the records under ``root``, whichever
     interpreter runs it."""
-    return f" {asked(root)}); then " in text
+    return f" {asked(root)}) " in text
 
 
 LOADER = "loader"
@@ -113,17 +113,17 @@ def lines_of(text: str) -> list[str]:
     return text.removesuffix("\n").split("\n") if text else []
 
 
+def holds_block(text: str) -> bool:
+    """Whether ``text``, a shell environment file, holds any line of the hooks' block."""
+    return any(map(part, lines_of(text)))
+
+
 def with_block(text: str, new: list[str]) -> str:
     """``text``, a shell environment file, with one block of the hooks' lines at its end: each of ``new`` replaces every earlier line
     of its part, of each other part the last line stays, and every line of anyone else stays where it is."""
     held = {part(line): line for line in (*lines_of(text), *new) if part(line)}
     block = [held[name] for name in (LOADER, *SESSION_EXPORTS) if name in held]
     return "".join(f"{line}\n" for line in (*(line for line in lines_of(text) if not part(line)), *block))
-
-
-def without_block(text: str) -> str:
-    """``text`` with no line of the hooks' block."""
-    return "".join(f"{line}\n" for line in lines_of(text) if not part(line))
 
 
 def owe_news(root: Path, session: str) -> None:
@@ -146,23 +146,30 @@ SYSTEM_PYTHON = "/usr/bin/python3"
 """The last interpreter the line tries: the one macOS and Linux keep where no upgrade removes it."""
 
 
+def pythons() -> list[str]:
+    """The interpreters the line may run, each by the whole path it has when the line is written: nothing is looked up when a shell
+    runs, so neither its PATH nor its folder names one. The writer's own, then the one it was made from, which an upgrade of the
+    runtime leaves, then `SYSTEM_PYTHON`."""
+    found = (sys.executable, getattr(sys, "_base_executable", ""), SYSTEM_PYTHON)
+    return list(dict.fromkeys(each for each in found if Path(each).is_absolute()))
+
+
 def loader(root: Path) -> str:
     """The one line that names the caller of each shell, for the records under ``root``.
 
-    It picks its interpreter when the shell runs, since an upgrade may remove the one that wrote it: this one, else the `python3` of
-    the shell's PATH, else `SYSTEM_PYTHON` (this file needs only the standard library). A Python that printed nothing and failed never
-    ran it and is passed over; one that printed and failed is not asked again, since it may have taken the record. With none, the
-    shell names nobody and says so. A session whose files hold the line twice asks once: the answer stays in a shell variable named
-    after this checkout and state folder."""
+    It picks its interpreter from `pythons` when the shell runs, since an upgrade may remove the one that wrote it (this file needs
+    only the standard library). Only a run that succeeded and printed something answers: `main` prints before it can take a record, so
+    a Python that printed nothing never ran it and the next is asked, and one that printed and failed may have taken the record, so
+    none is. With no answer the shell names nobody and says so. A session whose files hold the line twice asks once: the answer stays
+    in a shell variable named after this checkout and state folder."""
     program, question = str(Path(__file__).resolve()), asked(root)
     kept = f"_h{hashlib.sha256(question.encode()).hexdigest()[:8]}_poolhouse_caller"
-    pythons = f'{shlex.quote(sys.executable)} "$(command -v python3)" {shlex.quote(SYSTEM_PYTHON)}'
     unrun = shlex.quote("poolhouse: no Python here could name the caller of this shell, so it has no workspace identity; "
                         "restart or clear the session.")
     gone = shlex.quote(f"poolhouse: {program} is missing, so a helper's command in this shell runs as the session that started it; "
                        "restart or clear the session.")
-    ask = (f'_caller={shlex.quote(NOBODY)}; _ran=; for _python in {pythons}; do [ -x "$_python" ] || continue; '
-           f'if _said=$(printf %s "${{ZSH_EXECUTION_STRING-${{BASH_EXECUTION_STRING-}}}}" | "$_python" {question}); then '
+    ask = (f'_caller={shlex.quote(NOBODY)}; _ran=; for _python in {shlex.join(pythons())}; do [ -x "$_python" ] || continue; '
+           f'if _said=$(printf %s "${{ZSH_EXECUTION_STRING-${{BASH_EXECUTION_STRING-}}}}" | "$_python" {question}) && [ -n "$_said" ]; then '
            '_caller=$_said; _ran=1; break; fi; [ -z "$_said" ] || break; done; '
            f'[ -n "$_ran" ] || printf \'%s\\n\' {unrun} >&2; printf %s "$_caller"')
     return (f'if [ -f {shlex.quote(program)} ]; then if [ -z "${{{kept}+held}}" ]; then {kept}=$({ask}); fi; eval "${kept}"; '
@@ -297,13 +304,10 @@ def ran_here(root: Path, session: str) -> None:
 
 
 def main(argv: list[str]) -> int:
+    print(":", end="; ", flush=True)   # before a record can be taken: the `loader` line asks another Python only after silence
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     if session:
-        try:
-            lines = resolve(Path(argv[0]), session, sys.stdin.read(), str(Path.cwd()))
-        except Exception as error:   # a record may be taken already: the answer is nobody, and no other Python is asked
-            lines = nobody(f"its record could not be read: {type(error).__name__}")
-        print(lines)
+        print(resolve(Path(argv[0]), session, sys.stdin.read(), str(Path.cwd())))
         ran_here(Path(argv[0]), session)
     elif not os.environ.get("POOLHOUSE_SUBAGENT"):
         print("poolhouse: this shell names no Claude Code session, so a helper's command in it runs as the session that started it.",

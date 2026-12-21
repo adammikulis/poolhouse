@@ -38,8 +38,10 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   takes: where such a record would leave a caller in doubt, the result Claude Code wrote in the caller's transcript shows the
   call is over (an error at once, any other result after a minute) and the record is dropped. Shells take records one at a time.
 - Each session start replaces that line and the session's exports, so the file holds one block. The line picks its interpreter
-  when the shell runs (the one that wrote it, else the shell's `python3`, else `/usr/bin/python3`), so an upgrade that removes
-  the writer leaves every shell named; where none can run, the shell names nobody and says so. A file an earlier version left
+  when the shell runs from whole paths settled when it was written (the writer, the interpreter it was made from, else
+  `/usr/bin/python3`; never the PATH), so an upgrade that removes the writer leaves every shell named. Only a run that
+  succeeded and printed answers, and the program prints before it can take a record; where none answers, the shell names
+  nobody and says so. A file an earlier version left
   with several blocks is rewritten by the session's next start; Claude Code reads it then, or, after a compaction, once a
   command of the session ends in another directory.
 - A command of a subagent that sets one of those names to a value, another session's name or a token is refused (an empty value,

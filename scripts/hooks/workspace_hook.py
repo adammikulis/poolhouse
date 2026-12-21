@@ -198,19 +198,23 @@ def rewrite_session_env(path: Path, session: str, change: Callable[[str], str]) 
             os.close(descriptor)
 
 
-FALLBACK_ENV = 'sessionstart-hook-9999.sh'
-"""The environment file `ensure_line` makes for a session that has none; it sorts after the harness's own."""
-
-
 def write_block(path: Path, session: str, lines: list[str]) -> None:
-    """Put ``lines`` in the hooks' block of ``path``, a shell environment file of ``session``, in place of the earlier ones."""
+    """Put ``lines`` in the hooks' block of ``path``, a shell environment file of ``session``, and of every other such file of the
+    session that holds a block, in place of the earlier ones. No file loses its block, so two writers at once cannot leave none."""
     import shell_identity
-    rewrite_session_env(path, session, lambda text: shell_identity.with_block(text, lines))
+
+    def change(text: str) -> str:
+        return shell_identity.with_block(text, lines)
+
+    rewrite_session_env(path, session, change)
+    for other in session_env_folder(session).glob('sessionstart-hook-*.sh'):
+        if other != path and shell_identity.holds_block(other.read_text(errors='replace')):
+            rewrite_session_env(other, session, change)
 
 
 def persist_line(started: dict) -> None:
     """Write into the shell environment file the harness offers the line that gives each shell of the session of the start event
-    ``started`` the identity of its caller (`shell_identity.loader`), replacing an earlier one there or in `FALLBACK_ENV`. A start
+    ``started`` the identity of its caller (`shell_identity.loader`), replacing earlier ones (`write_block`). A start
     hook calls it before anything that imports the package, which an older Python cannot, so the line is there whatever fails next.
     The line counts as installed at once only where the harness reads the file anew (`shell_identity.READ_ANEW`); elsewhere the
     first shell that runs it says so."""
@@ -224,9 +228,6 @@ def persist_line(started: dict) -> None:
         write_block(Path(target), session, [shell_identity.loader(state)])
         if started.get('source') in shell_identity.READ_ANEW:
             shell_identity.mark_installed(state, session)
-        fallback = session_env_folder(session) / FALLBACK_ENV
-        if fallback != Path(target) and fallback.is_file():
-            rewrite_session_env(fallback, session, shell_identity.without_block)
     except (ImportError, OSError, ValueError, AttributeError) as error:
         warning('SessionStart', error)
 
@@ -268,7 +269,7 @@ def ensure_line(event: dict) -> None:
         files = sorted(folder.glob('sessionstart-hook-*.sh'), key=lambda path: (len(path.name), path.name))
         if any(shell_identity.holds_line(path.read_text(errors='replace'), state) for path in files):
             return
-        write_block(files[-1] if files else folder / FALLBACK_ENV, session, [shell_identity.loader(state)])
+        write_block(files[-1] if files else folder / 'sessionstart-hook-9999.sh', session, [shell_identity.loader(state)])
         shell_identity.owe_news(state, session)
     except (ImportError, OSError, ValueError, AttributeError) as error:
         warning('SubagentStart', error)

@@ -105,7 +105,7 @@ def test_each_shell_is_given_its_own_caller(python, tree) -> None:
     own = shell("git log -1", tree, python)
     assert own.returncode == 0 and "export POOLHOUSE_SUBAGENT=a39;" in own.stdout, (python, own.stdout, own.stderr[-600:])
     alone = shell("git status", tree, python)
-    assert alone.returncode == 0 and not alone.stdout.strip(), (python, alone.stdout, alone.stderr[-600:])
+    assert alone.returncode == 0 and alone.stdout.split() == [":;"], (python, alone.stdout, alone.stderr[-600:])
 
 
 GUARD_FILES = [*sorted(HOOKS.glob("claude-*")),
