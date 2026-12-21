@@ -32,4 +32,6 @@ def test_a_machine_that_cannot_say_has_no_total(monkeypatch, raised):
         raise raised("no answer")
 
     monkeypatch.setattr(psutil, "virtual_memory", refuses)
+    monkeypatch.setattr(memory, "_windows_memory", lambda: None)   # the other sources would answer before psutil
+    monkeypatch.delattr(memory.os, "sysconf", raising=False)
     assert memory.total_memory() == 0
