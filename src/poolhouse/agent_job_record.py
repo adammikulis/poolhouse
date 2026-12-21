@@ -19,7 +19,7 @@ from collections.abc import Collection, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, jobs, lock, safetext
+from poolhouse import home, jobs, lock, procscan, safetext
 from poolhouse.files import read_json
 from poolhouse.redact.secrets import MARK, env_secrets, redact
 
@@ -119,7 +119,7 @@ def job(name: str) -> jobs.Job | None:
 
 
 def _lives(run: jobs.Run) -> bool:
-    return bool(run.pid and jobs.is_process(run.pid, run.process_started) and not jobs.ended(run.pid))
+    return bool(run.pid and procscan.alive(run.pid, run.process_started, reap=True))
 
 
 def runner(name: str) -> jobs.Run | None:

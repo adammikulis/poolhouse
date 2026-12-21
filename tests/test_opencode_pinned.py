@@ -44,7 +44,7 @@ from poolhouse import (
 )
 from poolhouse.isolation import prompt_watch
 from poolhouse.ownership import cmdline_digest, lease_file
-from poolhouse.serve.process import kill_process_tree, started_at
+from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing import canned
 from poolhouse.testing.registry import record_server
 
@@ -425,7 +425,7 @@ def at_home(release, served, tmp_path, monkeypatch):
     served.api_key = serverkeys.issue(served.port)
     serverkeys.write_key_file(served.port, served.api_key)   # as the start of a leased server does
     serverkeys.bind(served.port, os.getpid())
-    record_server(lease_file(), served.port, model="m.gguf", pid=os.getpid(), started=started_at(os.getpid()), cmdline=cmdline_digest(os.getpid()))
+    record_server(lease_file(), served.port, model="m.gguf", pid=os.getpid(), started=procscan.started_at(os.getpid()), cmdline=cmdline_digest(os.getpid()))
     monkeypatch.setattr(opencode, "alias_of", lambda *_: canned.CANNED_MODEL_ID)
     monkeypatch.setattr(opencode.harnessing, "window_of", lambda _: 32768)
     project = repository(tmp_path / "project").resolve()

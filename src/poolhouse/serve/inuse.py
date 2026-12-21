@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import activity, home
-from poolhouse.serve.process import pid_exists, request_on
+from poolhouse import activity, home, procscan
+from poolhouse.serve.process import request_on
 
 __all__ = ["Asking", "held_by", "held_file", "keyed_elsewhere", "stopped", "why_in_use"]
 
@@ -50,7 +50,7 @@ class Asking:
     known: Mapping[str, tuple[int, str]] = field(default_factory=dict)
     leaving: Collection[str] = ()
     asker: int = 0
-    alive: Callable[[int], bool] = pid_exists
+    alive: Callable[[int], bool] = procscan.alive
 
 
 def held_by(port: int, entry: Mapping[str, Any], state_file: Path, asking: Asking = Asking()) -> str:  # noqa: B008 - frozen
@@ -74,7 +74,7 @@ def why_in_use(port: int, entry: Mapping[str, Any], state_file: Path, asking: As
     if why := held_by(port, entry, state_file, asking):
         return why
     pid = entry.get("pid")
-    if not isinstance(pid, int) or not pid_exists(pid):
+    if not isinstance(pid, int) or not procscan.alive(pid):
         return ""
     busy = requests(pid, port)
     if busy is None:

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import gate, home
+from poolhouse import gate, home, procscan
 from poolhouse.client import Client
 from poolhouse.files import write_json
 from poolhouse.fleet import setup_probe, setup_queue
@@ -21,7 +21,6 @@ from poolhouse.serve import broker_wire
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import started_at
 from poolhouse.testing.canned import (
     CANNED_BODY_HEADER,
     CANNED_HEADER,
@@ -49,7 +48,7 @@ def native_probe(tmp_path, monkeypatch, serve_leases, probe_executable):
     try:
         server = broker_wire._Server(manager.broker)
         path = broker_wire.record_path()
-        write_json(path, {'pid': os.getpid(), 'pid_started': started_at(os.getpid()),
+        write_json(path, {'pid': os.getpid(), 'pid_started': procscan.started_at(os.getpid()),
                          'port': server.server_address[1], 'token': server.token, 'runtime': server.runtime})
         private_file(path)
         thread = threading.Thread(target=server.serve_forever, daemon=True)

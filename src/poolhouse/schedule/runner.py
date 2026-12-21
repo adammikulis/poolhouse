@@ -21,13 +21,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from poolhouse import agent_job_record, caller, runtime, schedule_record as record
-from poolhouse.lock import Busy, only_one, pid_alive
+from poolhouse import agent_job_record, caller, procscan, runtime, schedule_record as record
+from poolhouse.lock import Busy, only_one
 from poolhouse.log import say, warn
 from poolhouse.schedule import checks, execute, notice, spawn, steps, who
 from poolhouse.schedule.device import Device
 from poolhouse.schedule.power import SOON_S, Awake
-from poolhouse.serve.process import kill_process_tree, started_at
+from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["GAP_S", "HANDOVER_BEFORE_S", "LOG_MOST", "POLL_S", "RUNS", "SETTLE_S", "STEP_WAIT_S", "Runner", "World", "following",
            "hold"]
@@ -255,7 +255,7 @@ class Runner:
             self.say(f"step {step['n']} ({step['words']}): {state}" + (f": {why}" if why else ""))
 
     def _child(self, pid: int) -> None:
-        held = {"pid": pid, "started": started_at(pid)} if pid else None
+        held = {"pid": pid, "started": procscan.started_at(pid)} if pid else None
         self.keep(lambda job: job.update(child=held))
 
     def _awaiting(self, name: str) -> None:
@@ -350,7 +350,7 @@ class Runner:
         child, name = job.get("child") or {}, str(job.get("awaiting") or "")
         while True:
             alive = bool(child.get("pid") and child.get("started")
-                         and pid_alive(child["pid"], child["started"], tolerance=1.0))
+                         and procscan.alive(child["pid"], child["started"], tolerance=1.0))
             if not alive and not (name and agent_job_record.state_of(name)[0] in agent_job_record.LIVE):
                 break
             if self._stop():
@@ -445,7 +445,7 @@ def _stopped(signum: int, _frame: Any) -> None:
 
 def _take_up(job: str) -> None:
     """Say in the job's record that this process holds it, and run in the environment the job was scheduled in."""
-    holder = {"pid": os.getpid(), "started": started_at(os.getpid()), "python": sys.executable, "at": time.time()}
+    holder = {"pid": os.getpid(), "started": procscan.started_at(os.getpid()), "python": sys.executable, "at": time.time()}
     try:
         found = record.update(job, lambda kept: kept.update(runner=holder))
     except OSError as why:

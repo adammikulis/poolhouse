@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from poolhouse import core, serverkeys
+from poolhouse import core, procscan, serverkeys
 from poolhouse.client.health import is_healthy
 from poolhouse.files import sha256_file
 from poolhouse.ownership import listens_on, recorded_servers
@@ -25,7 +25,6 @@ from poolhouse.serve.binary import BinaryTampered
 from poolhouse.serve.build_paths import BuildFailed
 from poolhouse.serve.grant import NoGrant
 from poolhouse.serve.policy import LocalPolicy
-from poolhouse.serve.process import pid_exists
 from poolhouse.testing.canned import CANNED_MODEL_ID, canned_binary
 from tests.binary_fetch_guard import no_build_is_made_or_fetched  # noqa: F401  (an autouse fixture)
 
@@ -98,10 +97,10 @@ def test_a_server_is_started_healthy_recorded_and_ended_with_its_handle(current_
         assert is_healthy(server.base_url, timeout=5.0)
         assert server.model_id == CANNED_MODEL_ID
         assert server.base_url == f"http://127.0.0.1:{server.port}" and server.api_key
-        assert pid_exists(server.pid)
+        assert procscan.alive(server.pid)
         record = recorded_servers()[server.port]
         assert record["pid"] == server.pid and record["owner_pid"] > 0 and record["context"] == 2048
-    assert not pid_exists(server.pid)
+    assert not procscan.alive(server.pid)
     assert server.port not in recorded_servers()
     server.close()   # twice is harmless
 
@@ -113,7 +112,7 @@ def test_stop_all_stops_every_server_this_process_started(current_build, model, 
     assert first.port != second.port
     stopped = core.stop_all()
     assert sorted(stopped) == sorted([first.pid, second.pid])
-    assert not pid_exists(first.pid) and not pid_exists(second.pid)
+    assert not procscan.alive(first.pid) and not procscan.alive(second.pid)
     assert recorded_servers() == {}
 
 
@@ -125,7 +124,7 @@ def test_a_start_that_would_overcommit_memory_waits_then_is_refused_and_leaves_n
             core.serve(model, 2048, preflight=False)
         assert list(recorded_servers()) == [first.port]   # the refused start wrote nothing that stays
     with core.serve(model, 2048, preflight=False) as again:   # the memory is back when the first is closed
-        assert pid_exists(again.pid)
+        assert procscan.alive(again.pid)
 
 
 def test_a_model_that_could_never_fit_is_refused_at_once(current_build, model, monkeypatch):

@@ -19,12 +19,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from poolhouse import caller
+from poolhouse import caller, procscan
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import holding, ops, provenance
 from poolhouse.serve.broker import BrokerError
 from poolhouse.serve.matching import model_matches
-from poolhouse.serve.process import pid_exists
 
 __all__ = ["Freed", "free"]
 
@@ -101,7 +100,7 @@ def _said(one: dict[str, Any]) -> str:
     """A lease in words: its id, its holder, and that the holder's process had ended when it has."""
     pid = int(one["pid"])
     return (f"lease {str(one['lease'])[:8]} of pid {pid}" + (f" ({one['label']})" if one.get("label") else "")
-            + ("" if pid_exists(pid) else ", whose process had ended"))
+            + ("" if procscan.alive(pid) else ", whose process had ended"))
 
 
 def free(target: str = "", *, root: Any = None, manager: Any = None, wait_s: float = 30.0) -> list[Freed]:

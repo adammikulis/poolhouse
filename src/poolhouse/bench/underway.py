@@ -22,13 +22,7 @@ from poolhouse import bench, jobs
 from poolhouse.bench.askings import sampling_from
 from poolhouse.bench.keep import _commit
 from poolhouse.client.settings import SAMPLERS, Request
-from poolhouse.serve.process import (  # noqa: F401 - the package's own re-export
-    _locked_by,
-    measuring,
-    measuring_file,
-    measuring_lock_file,
-    pid_exists,
-)
+from poolhouse.serve.process import _locked_by, measuring, measuring_file, measuring_lock_file
 from poolhouse.serve.serving import DEFAULT_CACHE
 
 __all__ = ["MEASURING", "_last_line", "_locked_by", "_named_in", "asking_said", "detach",

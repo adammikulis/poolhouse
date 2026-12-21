@@ -7,14 +7,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poolhouse import activity, files, jobs
+from poolhouse import activity, files, jobs, procscan
 from poolhouse.board import session as sessions
 from poolhouse.board.client import NodeError
 from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.lock import held
-from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.workspace import backlog, job_scheduler, limits, localagent as la
 
 QUEUE_DEPTH = 3
@@ -173,12 +172,12 @@ def start(s: Session, base: Path, name: str) -> int:
 
     def producer(ledger: dict[str, Any]) -> int:
         found = ledger.get("producers", {}).get(key, {})
-        if pid_exists(found.get("producer_pid", 0)) and int(started_at(found["producer_pid"]) or 0) == found.get("producer_started"):
+        if procscan.alive(found.get("producer_pid", 0)) and int(procscan.started_at(found["producer_pid"]) or 0) == found.get("producer_started"):
             return int(found["producer_pid"])
         (la.folder(base) / f"{name}.backlog-stop").unlink(missing_ok=True)
         job = jobs.detach("poolhouse.workspace.issuepump", [name, s.name],
                           log=la.folder(base) / f"{name}.backlog.log")
-        record = {"producer_pid": job.pid, "producer_started": int(started_at(job.pid) or 0), "authority": s.name}
+        record = {"producer_pid": job.pid, "producer_started": int(procscan.started_at(job.pid) or 0), "authority": s.name}
         ledger.setdefault("producers", {})[key] = record
         _status(base, agent, **record, state="starting")
         return int(job.pid)

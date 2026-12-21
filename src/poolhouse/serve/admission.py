@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from poolhouse import hub
+from poolhouse import hub, procscan
 from poolhouse.ownership import same_process
 from poolhouse.serve import kvcache, projector
 from poolhouse.serve.backend import ServerFailed, ServerSpec
@@ -27,7 +27,6 @@ from poolhouse.serve.preflight import (
     read_gguf_header,
     recurrent_state_bytes,
 )
-from poolhouse.serve.process import pid_exists
 from poolhouse.serve.weights import resident_of
 from poolhouse.ui.verdict import THRESHOLDS
 
@@ -119,8 +118,8 @@ def live(entry: Mapping[str, Any]) -> bool:
     server that is not there), or it is a start in progress whose owner exists."""
     pid, owner = entry.get("pid"), entry.get("owner_pid")
     if isinstance(pid, int):
-        return pid_exists(pid) and same_process(dict(entry))
-    return bool(entry.get("pending")) and isinstance(owner, int) and pid_exists(owner)
+        return procscan.alive(pid) and same_process(dict(entry))
+    return bool(entry.get("pending")) and isinstance(owner, int) and procscan.alive(owner)
 
 
 def pending_serves(spec: ServerSpec, entry: Mapping[str, Any]) -> bool:

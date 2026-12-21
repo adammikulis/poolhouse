@@ -28,7 +28,7 @@ from typing import Any
 import psutil
 import pytest
 
-from poolhouse import home, sandbox
+from poolhouse import home, procscan, sandbox
 from poolhouse.serve import process
 
 MARK = "POOLHOUSE_TEST_RUN"
@@ -41,7 +41,7 @@ REFUSED: list[str] = []
 
 _kill = getattr(os.kill, "unguarded", os.kill)
 _killpg = getattr(getattr(os, "killpg", None), "unguarded", getattr(os, "killpg", None))
-_readable = getattr(process.readable, "unguarded", process.readable)
+_readable = getattr(procscan.readable, "unguarded", procscan.readable)
 _whole_machine: list[bool] = []
 
 
@@ -144,7 +144,7 @@ def killpg(group: int, number: int) -> None:
 
 
 def readable(attrs: list[str], **how: Any) -> list[tuple[Any, dict]]:
-    """`poolhouse.serve.process.readable` without the machine's own llama-servers; a test's stand-ins and rows pass."""
+    """`poolhouse.procscan.readable` without the machine's own llama-servers; a test's stand-ins and rows pass."""
     found = _readable(attrs, **how)
     if _whole_machine or "cmdline" not in attrs:
         return found
@@ -174,7 +174,7 @@ def install() -> None:
     os.kill = kill
     if _killpg is not None:
         os.killpg = killpg
-    process.readable = readable
+    procscan.readable = readable
 
 
 install()

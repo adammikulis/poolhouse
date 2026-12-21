@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from poolhouse import jobs
+from poolhouse import jobs, procscan
 from poolhouse.lock import Busy
 
 
@@ -34,7 +34,7 @@ def test_a_process_that_ignores_sigterm_is_asked_and_then_killed_once_the_wait_i
         _until(ready.is_file, "the child is ignoring SIGTERM")
         jobs.stop_group(child.pid, grace_s=1.0)
         child.wait(timeout=10)
-        assert jobs.ended(child.pid)
+        assert not procscan.alive(child.pid, reap=True)
     finally:
         child.kill()
         child.wait(timeout=10)
@@ -58,11 +58,11 @@ def test_detach_starts_a_real_child_in_its_own_session_and_stop_group_ends_it(tm
         header = log.read_text().splitlines()
         assert header[:3] == ["argv: --quietly", f"started: {ran.started}", "commit: 0f1e2d3"]
         assert os.getsid(ran.pid) == ran.pid, "a session of its own, owned by no terminal"
-        assert not jobs.ended(ran.pid)
+        assert procscan.alive(ran.pid, reap=True)
 
         _until(lambda: "awake" in log.read_text(), "the child never wrote to the log")
         jobs.stop_group(ran.pid, grace_s=10.0)
-        _until(lambda: jobs.ended(ran.pid), "the child ended")
+        _until(lambda: not procscan.alive(ran.pid, reap=True), "the child ended")
     finally:
         with contextlib.suppress(OSError):
             os.kill(ran.pid, signal.SIGKILL)

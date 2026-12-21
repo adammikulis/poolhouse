@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from test_sources_pdf import a_textbook
 
-from poolhouse import hub, ingest, jobs
+from poolhouse import hub, ingest, jobs, procscan
 from poolhouse.contracts import grammar_for
 from poolhouse.testing.canned import canned_chat_reply
 
@@ -901,7 +901,7 @@ def test_stop_ends_the_running_job_and_says_so_when_there_is_none(capsys):
     assert "no detached ingest" in capsys.readouterr().out
     job, run = running_ingest()
     assert ingest.stop() == 0
-    assert jobs.standing(job) == "stopped" and jobs.ended(run.pid), "stop waits for it to go"
+    assert jobs.standing(job) == "stopped" and not procscan.alive(run.pid, reap=True), "stop waits for it to go"
     assert "--resume" in capsys.readouterr().out
 
 
@@ -1372,7 +1372,7 @@ def test_stop_ends_a_run_that_ignores_the_ask_once_the_wait_is_over(tmp_path, ca
     job, run = running_ingest(str(ready), code=deaf)
     _until(ready.is_file, "the run is ignoring SIGTERM")
     assert ingest.stop(wait=1.0) == 0
-    assert jobs.ended(run.pid) and jobs.standing(job) == "stopped", "its group is killed, nothing is left holding the store"
+    assert not procscan.alive(run.pid, reap=True) and jobs.standing(job) == "stopped", "its group is killed, nothing is left holding the store"
 
 
 # -- what was read ------------------------------------------------------------------------------

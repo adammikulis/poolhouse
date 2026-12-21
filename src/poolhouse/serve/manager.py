@@ -16,7 +16,7 @@ from typing import Any
 
 import psutil
 
-from poolhouse import leasetable, serverkeys
+from poolhouse import leasetable, procscan, serverkeys
 from poolhouse.client import is_healthy, reported_models
 from poolhouse.client.chat import forget_server
 from poolhouse.client.health import refuses_key, serving_params
@@ -71,12 +71,7 @@ from poolhouse.serve.mlx_tree import MlxTreeBackend
 from poolhouse.serve.mlxref import is_mlx
 from poolhouse.serve.ports import DEFAULT_HOST, free_port, port_is_free, reclaim_port
 from poolhouse.serve.preflight import PreflightFailed
-from poolhouse.serve.process import (
-    kill_process_tree,
-    measuring,
-    pid_exists,
-    self_or_ancestor,
-)
+from poolhouse.serve.process import kill_process_tree, measuring, self_or_ancestor
 from poolhouse.serve.projecting import Projecting
 from poolhouse.serve.slotdump import default_slot_save_path
 from poolhouse.serve.weights import resident_of, scaled_timeout, weight_of
@@ -793,7 +788,7 @@ class ServerManager(Admitting, Projecting):
         if not (limits.servers or limits.slots):
             return ""
         running = sum(1 for port, entry in recorded_servers(self.state_file).items()
-                      if port != spec.port and pid_exists(int(entry.get("pid") or 0)))
+                      if port != spec.port and procscan.alive(int(entry.get("pid") or 0)))
         return limits.refusal(running=running, slots=max(1, int(spec.parallel or 1)))
 
     def reclaim(self, port: int) -> bool:

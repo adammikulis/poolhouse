@@ -36,13 +36,12 @@ from poolhouse import (
     procscan,
     runtime,
     runtime_age,
-    runtime_store,
     schedule_record as record,
 )
 from poolhouse.log import say, warn
 
 __all__ = ["ABANDONED_AFTER_S", "OWNER_FLAG", "QUIET_S", "REAP_AFTER_S", "STRAY_AFTER_S", "WORKING_AFTER_S", "Limits", "Stray", "descendants_alive",
-           "host_refusal", "keep", "left_behind", "older_runtime", "owned_by", "reap", "scan", "stop"]
+           "host_refusal", "keep", "left_behind", "owned_by", "reap", "scan", "stop"]
 
 OWNER_FLAG = "--parent-pid"
 """The argument of a node supervisor that names the process which owns it (`poolhouse.node_supervise.supervise`)."""
@@ -63,8 +62,6 @@ WORKTREES = "/.claude/worktrees/"
 SESSION_VARIABLE = "CLAUDE_CODE_SESSION_ID"
 HARNESS_VARIABLE = "CLAUDE_PID"
 """The process of the coding session that started a command; most commands carry it and not the session's identifier."""
-GRACE_S = 10.0
-"""How long a process asked to stop has to go before it is forced to."""
 HOLDERS = (("poolhouse.schedule.cli", "poolhouse schedule cancel"), ("poolhouse.serve.cli", "poolhouse serve down"))
 """A job's and a lease's own process (``-m MODULE hold ID``), with the command that ends what it holds."""
 HELPERS = ("multiprocessing.resource_tracker", "multiprocessing.forkserver")
@@ -176,23 +173,6 @@ def temporary_areas() -> tuple[Path, ...]:
 def is_temporary(path: Path) -> bool:
     where = Path(os.path.realpath(path))
     return any(where.is_relative_to(area) for area in temporary_areas())
-
-
-def runtime_tree_of(argv: tuple[str, ...], trees: Iterable[Path]) -> Path | None:
-    """The runtime tree the program of ``argv`` runs from, or None when it runs from none."""
-    if not argv:
-        return None
-    program = os.path.normcase(argv[0])
-    for tree in trees:
-        if program.startswith(os.path.normcase(str(tree)) + os.sep):
-            return tree
-    return None
-
-
-def older_runtime(argv: tuple[str, ...], prefix: Path) -> bool:
-    """Whether the program of ``argv`` runs from a runtime tree other than ``prefix``."""
-    tree = runtime_tree_of(argv, runtime_store.trees())
-    return tree is not None and os.path.realpath(tree) != os.path.realpath(prefix)
 
 
 def _age(now: float, started: float) -> str:
@@ -598,12 +578,12 @@ def _left_node(row: Row, node: Stray, look: _Look) -> Stray:
     return replace(node, due=look.now - started >= REAP_AFTER_S and pid not in look.own and look.adrift(row))
 
 
-def _older(row: Row, listed: list[Row], known: tuple[list[Path], Path | None, float], now: float, limits: Limits) -> Stray | None:
+def _older(row: Row, listed: list[Row], known: tuple[Path | None, float], now: float, limits: Limits) -> Stray | None:
     pid, parent, started, argv = row
-    trees, prefix, verified = known
-    tree = runtime_tree_of(argv, trees)
-    if tree is None or prefix is None or os.path.realpath(tree) == os.path.realpath(prefix) or verified <= 0:
+    prefix, verified = known
+    if prefix is None or not runtime_age.older(argv, started, prefix, verified):
         return None
+    tree = runtime_age.tree_of(argv, prefix)
     held = _held(argv)
     working = bool(held) or (parent > 1 and any(each[0] == parent for each in listed)) or any(each[1] == pid for each in listed)
     if now - verified < (limits.held_s if held else limits.working_s if working else limits.older_s):
@@ -612,14 +592,13 @@ def _older(row: Row, listed: list[Row], known: tuple[list[Path], Path | None, fl
                  f"{prefix.parent.name[:7]} was verified {_age(now, verified)} ago", held or _how_to_end(pid, argv), argv, working=working)
 
 
-def scan(*, procs: list[Row] | None = None, now: float | None = None, limits: Limits | None = None, prefix: Path | None = None,
-         trees: list[Path] | None = None) -> list[Stray]:
+def scan(*, procs: list[Row] | None = None, now: float | None = None, limits: Limits | None = None, prefix: Path | None = None) -> list[Stray]:
     """Every process that should not be running (see the module), oldest first. ``procs`` limits it to those processes."""
     listed = rows() if procs is None else procs
     now, limits = time.time() if now is None else now, limits or Limits()
     default = node_health.default_state()   # the device's own node, which is nobody's leftover
     prefix = prefix if prefix is not None else runtime.selection_prefix()
-    known = (runtime_store.trees() if trees is None else trees, prefix, runtime_age.verified_at(prefix) if prefix is not None else 0.0)
+    known = (prefix, runtime_age.verified_at(prefix) if prefix is not None else 0.0)
     look = _Look(listed, now)
     found: dict[int, Stray] = {}
     for row in sorted(listed, key=lambda one: one[2]):
@@ -631,9 +610,9 @@ def scan(*, procs: list[Row] | None = None, now: float | None = None, limits: Li
     return sorted(found.values(), key=lambda each: each.started)   # oldest first: what started another is stopped before it
 
 
-def stop(strays: Iterable[Stray], *, grace_s: float = GRACE_S) -> list[Stray]:
+def stop(strays: Iterable[Stray], *, grace_s: float = procscan.GRACE_S) -> list[Stray]:
     """Ask each stray that is safe to stop to go, and force the ones that do not within ``grace_s``; the ones signalled, each audited."""
-    signalled: list[tuple[Stray, psutil.Process]] = []
+    ready: dict[int, tuple[Stray, psutil.Process]] = {}
     for stray in strays:
         if not stray.safe:
             continue
@@ -643,20 +622,14 @@ def stop(strays: Iterable[Stray], *, grace_s: float = GRACE_S) -> list[Stray]:
                 continue
             if stray.started and abs(process.create_time() - stray.started) > 1.0:   # the pid was taken by another process since the scan
                 continue
-            process.terminate()
         except procscan.UNREADABLE:
             continue
-        signalled.append((stray, process))
+        ready[stray.pid] = stray, process
+    signalled = [ready[process.pid][0] for process in procscan.end([process for _stray, process in ready.values()], grace_s)]
+    for stray in signalled:
         with contextlib.suppress(OSError):   # a log that takes no write does not leave the process running
             caller.record("process.reap", pid=stray.pid, program=_program(stray.argv), why=stray.why)
-    _gone, alive = psutil.wait_procs([process for _stray, process in signalled], timeout=grace_s)
-    for process in alive:
-        try:
-            process.kill()
-        except procscan.UNREADABLE:
-            continue
-    psutil.wait_procs(alive, timeout=grace_s)
-    return [stray for stray, _process in signalled]
+    return signalled
 
 
 def reap(*, procs: list[Row] | None = None, now: float | None = None) -> list[Stray]:
@@ -722,7 +695,7 @@ def _helper(process: psutil.Process) -> bool:
         return False
 
 
-def left_behind(owner: int, *, grace_s: float = GRACE_S) -> list[str]:
+def left_behind(owner: int, *, grace_s: float = procscan.GRACE_S) -> list[str]:
     """Stop what the process ``owner``, a test run that is ending, started and did not end, and say what each was (`procscan.process_line`): the
     processes still running below it, and the node supervisors it owns (`--parent-pid`) with their nodes. One already on its way out is waited
     for."""
@@ -733,15 +706,8 @@ def left_behind(owner: int, *, grace_s: float = GRACE_S) -> list[str]:
         except procscan.UNREADABLE:
             continue
     _gone, running = psutil.wait_procs([each for each in found.values() if not _helper(each)], timeout=procscan.SETTLE_S)
-    said = []
+    said: dict[int, str] = {}
     for each in running:
-        try:
-            said.append(procscan.process_line(each))
-            each.terminate()
-        except procscan.UNREADABLE:
-            continue
-    _gone, alive = psutil.wait_procs(running, timeout=grace_s)
-    for each in alive:
         with contextlib.suppress(*procscan.UNREADABLE):
-            each.kill()
-    return said
+            said[each.pid] = procscan.process_line(each)
+    return [said[each.pid] for each in procscan.end([each for each in running if each.pid in said], grace_s)]

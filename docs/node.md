@@ -1145,7 +1145,7 @@ verify; the binary is `poolhouse-node.exe` on Windows), `node_build` (into a run
   `Local\poolhouse-node-supervisor-stop-<key>` (both open to the current user alone, `poolhouse.win32`). `stop_node`,
   `swap` and `smoke` set them first (the node leaves with exit code 0, the supervisor stops restarting), and only
   terminate a node still running after the wait. Ctrl+C, Ctrl+Break and a console close stop a node run by hand the
-  same way (`SetConsoleCtrlHandler`); the supervisor takes `SIGBREAK` and `SIGINT`. `lock.pid_alive` asks the process
+  same way (`SetConsoleCtrlHandler`); the supervisor takes `SIGBREAK` and `SIGINT`. `procscan.alive` asks the process
   by handle on Windows, because `os.kill(pid, 0)` there is `CTRL_C_EVENT`.
 - **Which processes a stop signals.** `stop_node` reads the pids from `node-run.json` and signals one only when
   `node_supervise.owned` accepts it: an ordinary pid that is not the caller, one of its parents or init; a command line
