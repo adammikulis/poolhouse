@@ -34,7 +34,7 @@ from poolhouse.testing import (
     fake_serve,
     mirrors,
 )
-from poolhouse.testing.fakes import FakeDetector, FakePopen
+from poolhouse.testing.stand_ins import FakeDetector, FakePopen
 from tests.model_pins import pinned
 
 pytest_plugins = ["serve_node"]
@@ -50,10 +50,9 @@ def test_every_fake_mirrors_the_real_signature(label, fake, real):
 
 #: Fakes with nothing to diff. `FakeReport` is a `Report`, checked by ``isinstance``;
 #: `Served` is a value object; the rest stand in for a program rather than a callable, and
-#: are checked by driving the real clients at them below. `FakePopen` and `FakeDetector` stand in for
-#: a standard-library class and a third party's detector, and are driven by the tests that follow.
+#: are checked by driving the real clients at them below.
 NO_SIGNATURE = {"FakeReport", "Served", "Yielding", "FakeLlamaServer", "fake_binary",
-                "fake_llama_binary", "fake_llama_server", "FakePopen", "FakeDetector"}
+                "fake_llama_binary", "fake_llama_server"}
 
 
 def test_every_fake_in_the_module_is_in_the_table():

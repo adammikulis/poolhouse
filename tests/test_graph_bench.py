@@ -4419,7 +4419,7 @@ G = 2 ** 30
 
 def _machine(wired, free, inactive):
     """One reading of the machine around the served process."""
-    return fake_memory(total=128 * G, available=free + inactive, wired=wired, free=free, inactive=inactive)
+    return fake_memory(total=128 * G, available=free + inactive, wired=wired, free=free, inactive=inactive, percent=50.0, used=0)
 
 
 def test_the_sampler_keeps_the_worst_of_a_rising_series(monkeypatch):

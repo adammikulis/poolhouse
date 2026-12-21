@@ -18,6 +18,7 @@ from poolhouse.testing.canned import CANNED_MARKER, CANNED_MODEL_ID, marked
 from poolhouse.walk import ops
 from poolhouse.walk.cli import report
 from poolhouse.walk.ops import FLEET, GRAPH, Stop, Walk
+from tests.kit.ports import free_port
 
 pytest_plugins = ["extras"]
 
@@ -135,12 +136,9 @@ class TestWalkingTheDaemon:
     def test_a_port_with_nothing_on_it_is_refused_rather_than_walked(self, tmp_path,
                                                                      monkeypatch,
                                                                      playwright):
-        import socket
 
         monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            dead = sock.getsockname()[1]
+        dead = free_port()
         with pytest.raises(ops.WalkFailed, match="did not answer"):
             ops.fleet(Walk(page="fleet", base=f"http://127.0.0.1:{dead}",
                            out=tmp_path / "shots", screens=FLEET, timeout_s=5.0),

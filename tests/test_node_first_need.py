@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import socket
 import sys
 from pathlib import Path
 
@@ -26,6 +25,7 @@ from poolhouse import (
 )
 from poolhouse.board import client as board_client
 from poolhouse.fleet import daemon, frozen_dispatch, launch
+from tests.kit.ports import free_port
 
 
 @pytest.fixture
@@ -281,8 +281,6 @@ def test_the_bundles_entry_point_hands_its_daemon_the_node_start(monkeypatch):
     monkeypatch.setattr(launch, "already_running", lambda _port: None)
     monkeypatch.setattr(launch, "_open_when_ready", lambda *_args: None)
     monkeypatch.setattr(daemon, "run", run)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     assert frozen_dispatch.main(["--no-browser", "--port", str(port)], start_node=start) == 0
     assert got == [start]

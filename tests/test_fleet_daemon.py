@@ -494,7 +494,7 @@ def test_slots_let_several_jobs_run_at_once(multi_daemon):
     for i in range(3):
         client.submit([sys.executable, "-c", "import time; time.sleep(3)"], name=f"j{i}")
 
-    wait_until(lambda: runner.status()["free"] == 0, what=runner.status)
+    assert wait_until(lambda: runner.status()["free"] == 0, what=runner.status)
     status = runner.status()
     assert len(status["running"]) == 3
     assert status["slots"] == 3
@@ -515,14 +515,14 @@ def test_stopping_one_job_does_not_kill_its_neighbour(multi_daemon, tmp_path):
     keep = client.submit([sys.executable, "-c", script, str(keep_ready), str(keep_release)], name="keep")
     doomed = client.submit([sys.executable, "-c", script, str(doomed_ready), str(doomed_release)], name="doomed")
     try:
-        wait_until(lambda: keep_ready.exists() and doomed_ready.exists(), what=runner.status)
+        assert wait_until(lambda: keep_ready.exists() and doomed_ready.exists(), what=runner.status)
         assert len(runner.status()["running"]) == 2
         client.stop(doomed["id"])
 
-        wait_until(lambda: client.job(doomed["id"])["state"] == "stopped", what=client.jobs)
+        assert wait_until(lambda: client.job(doomed["id"])["state"] == "stopped", what=client.jobs)
         assert client.job(keep["id"])["state"] == "running"
         keep_release.touch()
-        wait_until(lambda: client.job(keep["id"])["state"] == "done", timeout=15)
+        assert wait_until(lambda: client.job(keep["id"])["state"] == "done", timeout=15)
     finally:
         keep_release.touch()
         doomed_release.touch()

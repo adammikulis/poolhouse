@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse.files import write_json
-from poolhouse.testing.fakes import FakeDetector
+from poolhouse.testing.stand_ins import FakeDetector
 from poolhouse.world import check
 from poolhouse.world.cli import main, read_messages
 from poolhouse.world.emit import mbox, slack_export, teams

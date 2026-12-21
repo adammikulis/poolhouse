@@ -2,10 +2,10 @@
 
 import json
 import os
+import sys
 import time
 from types import SimpleNamespace
 
-import conftest
 import psutil
 import pytest
 
@@ -83,7 +83,7 @@ def test_external_writer_expiry_does_not_fabricate_a_state_write(tmp_path, monke
     clock = [now]
     record = {'writer_pid':12345,'writer_started':now-20,'writer_at':now}
     monkeypatch.setattr(attribution,'ours',lambda entry:False)
-    monkeypatch.setattr(conftest.time,'time',lambda:clock[0])
+    monkeypatch.setattr(time,'time',lambda:clock[0])
     monkeypatch.setattr(psutil,'Process',lambda pid:SimpleNamespace(
         is_running=lambda:live[0],create_time=lambda:now-20,uids=lambda:SimpleNamespace(real=501)))
     path.write_text(json.dumps(record))
@@ -114,7 +114,7 @@ def test_actual_test_writer_mutation_is_not_attributed_to_external_process(tmp_p
     ("fixture-domain\\fixture-user", 501, False),
 ])
 def test_windows_activity_writer_matches_actual_account(monkeypatch, account, user, expected):
-    monkeypatch.setattr(conftest.sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(psutil, "Process", lambda: SimpleNamespace(
         username=lambda: "fixture-domain\\fixture-user"))
     process = SimpleNamespace(username=lambda: account)

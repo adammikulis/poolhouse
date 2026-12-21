@@ -7,12 +7,11 @@ from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real node in a f
     founded_node,
     governed,
 )
-from test_workspace_board_ui import browser
 
 from tests.kit.daemon import no_release_lookup
 
 pytest_plugins = ("testfarm_kit",)  # the `node_binary` fixture
-__all__ = ["browser", "no_release_lookup"]
+__all__ = ["no_release_lookup"]
 
 
 @pytest.fixture

@@ -504,9 +504,9 @@ def fake_process(argv: list[str], rss: int | list[int], *, pid: int = 0, state: 
                                  as_dict=lambda attrs=None, ad_value=None: {k: info.get(k, ad_value) for k in attrs or info})
 
 
-def fake_memory(*, total: int, available: int, wired: int, free: int = 0, inactive: int = 0, percent: float = 50.0, used: int = 0):
-    """What ``psutil.virtual_memory()`` answers, with the fields the readers here use."""
-    return types.SimpleNamespace(total=total, available=available, wired=wired, free=free, inactive=inactive, percent=percent, used=used)
+def fake_memory(*, total: int, available: int, wired: int, **more: float):
+    """What ``psutil.virtual_memory()`` answers, with the fields the readers here use and any ``more`` (free, inactive, percent...)."""
+    return types.SimpleNamespace(total=total, available=available, wired=wired, **more)
 
 
 def fake_psutil(process, machine: list[types.SimpleNamespace]):

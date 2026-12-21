@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.testing.fakes import FakePopen
+from poolhouse.testing.stand_ins import FakePopen
 from tests.kit.waiting import wait_until
 
 REPO = Path(__file__).resolve().parent.parent
@@ -300,7 +300,7 @@ class TestTheDaemonRunsAJobTheWindowsWay:
         runner = jobs_module.JobRunner(tmp_path / "traind")
         try:
             job = runner.submit("checkpointing-loop", ["a-job"], str(tmp_path))
-            wait_until(lambda: runner.jobs[job.id].state == "running")
+            assert wait_until(lambda: runner.jobs[job.id].state == "running")
             assert started[0].get("creationflags") == CREATE_NEW_PROCESS_GROUP
             assert "start_new_session" not in started[0], \
                 "silently ignored on Windows, and it would hide that the group is missing"

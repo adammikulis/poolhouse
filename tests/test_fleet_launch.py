@@ -305,9 +305,7 @@ def _timing_out(monkeypatch):
 
 def test_a_free_port_that_times_out_is_not_held(monkeypatch):
     """Windows retransmits to a closed loopback port for about two seconds before refusing."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     _timing_out(monkeypatch)
     assert launch.port_held(port) is False
 

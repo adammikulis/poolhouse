@@ -340,7 +340,7 @@ def test_dispatch_and_wait_see_done_and_the_job_is_listed_like_any_other(boxes):
     handles = dispatch(jobs, log=said.append)
     assert [h.state for h in handles] == ["preparing", "preparing"], "accepted at once"
     assert all(h.id and h.log for h in handles)
-    wait_until(lambda: roomy.member.job(handles[0].id)["state"] == "running")
+    assert wait_until(lambda: roomy.member.job(handles[0].id)["state"] == "running")
     assert roomy.member.health()["measuring"] is True
     assert roomy.member.health()["busy"] is True, "a measurement holds the GPU"
     listed = {j["id"]: j for j in roomy.member.jobs()}
@@ -369,7 +369,7 @@ def test_a_job_ships_its_graph_and_questions_and_the_member_reads_its_own_copy(b
 
     (handle,) = dispatch({roomy.member: job}, log=lambda _l: None)
 
-    wait_until(lambda: roomy.host.launch.calls)
+    assert wait_until(lambda: roomy.host.launch.calls)
     (line,) = roomy.host.launch.calls
     given = roomy.home / "given" / handle.id
     assert line == ["sweep", "--short", "--serve", "big.gguf",
@@ -378,7 +378,7 @@ def test_a_job_ships_its_graph_and_questions_and_the_member_reads_its_own_copy(b
     assert (given / "graph.json").read_text() == '{"nodes": []}'
     assert (given / "questions.jsonl").read_text() == "q?\n"
     wait([handle], poll_s=0.1, timeout_s=20, log=lambda _l: None)
-    wait_until(lambda: not given.exists(), what="removed once the job ends")
+    assert wait_until(lambda: not given.exists(), what="removed once the job ends")
 
 
 def test_a_member_nobody_answers_for_is_said_and_the_rest_go_on(boxes, tmp_path):
@@ -439,7 +439,7 @@ def test_a_bench_runs_on_this_interpreter_unless_the_app_is_frozen(boxes, monkey
     with pytest.raises(RuntimeError, match="What this machine can train with"):
         bench_python(None)
     accepted = roomy.host.submit(_job("big.gguf"))
-    wait_until(lambda: roomy.runner.jobs[accepted.id].state == "failed")
+    assert wait_until(lambda: roomy.runner.jobs[accepted.id].state == "failed")
     assert accepted.state == "preparing", "the answer is the job as accepted, whatever came after"
     said: list[str] = []
     (failed,) = wait(dispatch({roomy.member: _job("big.gguf")}, log=said.append),
@@ -610,7 +610,7 @@ def test_stopping_a_bench_job_terminates_the_detached_pid(tmp_path):
         assert box.member.job(handle.id)["state"] == "stopped"
         from poolhouse.lock import pid_alive
 
-        wait_until(lambda: not pid_alive(pid), timeout=10, what="the pid should be gone")
+        assert wait_until(lambda: not pid_alive(pid), timeout=10, what="the pid should be gone")
         time.sleep(0.3)
         assert box.member.job(handle.id)["state"] == "stopped", "the watcher must not unsettle it"
     finally:
