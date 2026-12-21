@@ -1,7 +1,7 @@
 {
- "surfaces": 945,
+ "surfaces": 942,
  "by_status": {
-  "covered": 622,
+  "covered": 619,
   "partial": 177,
   "uncovered": 51,
   "n/a": 95,
@@ -37,7 +37,7 @@
    "unmapped": 0
   },
   "egress": {
-   "covered": 87,
+   "covered": 84,
    "partial": 34,
    "uncovered": 0,
    "n/a": 2,
@@ -2276,21 +2276,6 @@
    "note": "an address given with --on that is not shown to be this computer's keyed server is asked nothing, and no proxy of the environment is handed a key"
   },
   {
-   "id": "egress:http.py:_addresses",
-   "kind": "egress",
-   "source": "http.py:_addresses",
-   "trust": "addresses and redirects named by pages, repositories and members",
-   "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "covered",
-   "tests": [
-    "tests/test_net_no_bypass.py",
-    "tests/test_httpguard.py",
-    "tests/test_net_download.py",
-    "tests/test_net_untrusted.py"
-   ],
-   "note": ""
-  },
-  {
    "id": "egress:http.py:_open",
    "kind": "egress",
    "source": "http.py:_open",
@@ -2459,21 +2444,6 @@
    "id": "egress:net/git.py:guarded",
    "kind": "egress",
    "source": "net/git.py:guarded",
-   "trust": "addresses and redirects named by pages, repositories and members",
-   "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "covered",
-   "tests": [
-    "tests/test_net_no_bypass.py",
-    "tests/test_httpguard.py",
-    "tests/test_net_download.py",
-    "tests/test_net_untrusted.py"
-   ],
-   "note": ""
-  },
-  {
-   "id": "egress:net/github_release.py:_fetch",
-   "kind": "egress",
-   "source": "net/github_release.py:_fetch",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "covered",
@@ -2972,23 +2942,6 @@
    "id": "egress:studio/stream_delivery.py:_prepare",
    "kind": "egress",
    "source": "studio/stream_delivery.py:_prepare",
-   "trust": "addresses and redirects named by pages, repositories and members",
-   "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "covered",
-   "tests": [
-    "tests/test_studio_stream_delivery.py::test_any_private_dns_answer_refuses_even_with_ambient_allowlist",
-    "tests/test_studio_stream_delivery.py::test_possible_send_failure_never_tries_second_dns_address",
-    "tests/test_studio_stream_delivery.py::test_forged_or_malformed_receipt_does_not_complete",
-    "tests/test_studio_stream_delivery.py::test_maintained_socket_connects_pinned_ip_with_original_tls_sni_and_host",
-    "tests/test_studio_stream_delivery.py::test_ambiguous_duplicate_receipt_fields_remain_uncertain",
-    "tests/test_studio_stream_delivery.py::test_revocation_before_and_after_possible_send"
-   ],
-   "note": "Registered HTTPS deliveries reject every private DNS answer, pin the actual socket to one public address with the original TLS name, refuse redirects and ambient credentials, and send once. Malformed or ambiguous receipts and possible-send failures remain interrupted, with current authorization checked across the attempt."
-  },
-  {
-   "id": "egress:studio/stream_delivery.py:deliver",
-   "kind": "egress",
-   "source": "studio/stream_delivery.py:deliver",
    "trust": "addresses and redirects named by pages, repositories and members",
    "attacker": "a redirect or address sends the request somewhere the person did not choose",
    "status": "covered",

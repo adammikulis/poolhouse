@@ -16,10 +16,9 @@ from openai.types.completion_usage import CompletionUsage
 
 from poolhouse.client import completion
 from poolhouse.client.sdk import local_client
-from poolhouse.http import ServerError
+from poolhouse.http import MOST_BODY, ServerError
 
 from .chat import ChatError, Target
-from .framing import MOST_BODY
 
 _STOP = object()
 _DONE = b"data: [DONE]\n\n"

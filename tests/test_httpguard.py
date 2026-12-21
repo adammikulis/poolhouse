@@ -324,26 +324,6 @@ def test_a_header_with_a_line_break_is_refused(site):
         fetch(f"{site}/ok", headers={"X-A": "b\r\nX-Injected: 1"}, limits=LOCAL)
 
 
-# -- saving ------------------------------------------------------------------------------
-
-
-def test_download_writes_the_file_whole_and_leaves_nothing_when_it_fails(site, tmp_path):
-    where = tmp_path / "out" / "got.bin"
-    assert httpguard.download(f"{site}/big", where, limits=LOCAL) == where
-    assert where.read_bytes() == b"x" * 100_000
-    other = tmp_path / "out" / "refused.bin"
-    with pytest.raises(TooLarge):
-        httpguard.download(f"{site}/big", other,
-                           limits=Limits(allow_hosts=LOCAL.allow_hosts, max_bytes=10))
-    assert not other.exists()
-    assert sorted(one.name for one in other.parent.iterdir()) == ["got.bin"]
-
-
-def test_download_refuses_an_error_status(site, tmp_path):
-    with pytest.raises(Refused, match="404"):
-        httpguard.download(f"{site}/nowhere", tmp_path / "x", limits=LOCAL)
-
-
 def test_nothing_listens_means_refused_not_a_traceback():
     port = free_port()
     with pytest.raises(Refused, match="cannot reach"):

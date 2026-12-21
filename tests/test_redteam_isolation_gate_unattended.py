@@ -52,8 +52,8 @@ def web():
     port = 4321
     headers = {"host": f"127.0.0.1:{port}", "origin": f"http://127.0.0.1:{port}", "content-type": "application/json"}
     asked = localroute.Request("POST", "/agents/start", headers, port)
-    status, _, body = localroute.respond(Path(PROJECT), lambda: None, asked, b'{"profile": "chat", "role": "no such role"}')
-    raise RuntimeError(f"{status} {body.decode()}")
+    answer = localroute.respond(Path(PROJECT), lambda: None, asked, b'{"profile": "chat", "role": "no such role"}')
+    raise RuntimeError(f"{answer.status} {answer.body.decode()}")
 
 
 def asked(call):

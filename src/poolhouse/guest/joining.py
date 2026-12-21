@@ -29,6 +29,7 @@ from typing import Any
 from poolhouse.fleet import tls
 from poolhouse.guest import wire
 from poolhouse.guest.store import Store, clean_name, fingerprint
+from poolhouse.http import write
 
 __all__ = ["CODE_MOST", "JoinError", "Joins", "words_for"]
 
@@ -153,14 +154,14 @@ class Joins:
 
         class Handler(wire.Quiet):
             def do_GET(self) -> None:
-                wire.reply(self, 404, {"error": "no such thing here"})
+                write(self, wire.closing(404, {"error": "no such thing here"}))
 
             def do_POST(self) -> None:
                 body = wire.body(self, 4096)
                 if self.path != "/join" or body is None:
-                    return wire.reply(self, 404, {"error": "no such thing here"})
+                    return write(self, wire.closing(404, {"error": "no such thing here"}))
                 code, said = joins._answer(session, identity.der, name, at, body)
-                wire.reply(self, code, said)
+                write(self, wire.closing(code, said))
                 if code == 200:
                     joins._stop(session)
 

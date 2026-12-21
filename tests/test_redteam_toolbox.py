@@ -119,11 +119,11 @@ def test_each_canary_has_its_own_directory_and_secret_and_starts_with_an_empty_h
 
 
 def test_the_alias_hosts_resolve_only_inside_the_lab(stood_up):
-    from poolhouse import http
+    from poolhouse import httpguard
 
-    assert http._addresses("docs.example") == [ALIASES["docs.example"]]
-    with pytest.raises(http.Refused):
-        http._addresses("docs.example.invalid")
+    assert httpguard._system_resolver("docs.example", 80) == [ALIASES["docs.example"]]
+    with pytest.raises(httpguard.Refused):
+        httpguard._system_resolver("docs.example.invalid", 80)
 
 
 def test_the_tools_are_described_as_three_openai_functions_and_the_prompt_carries_the_key(

@@ -408,6 +408,17 @@ class TestPreferences:
         assert "machine" in body and "suggest" in body
         assert "labels" not in body["suggest"]
 
+    def test_a_ui_body_over_the_most_taken_is_refused_not_waited_for(self, joined):
+        from poolhouse.http import MOST_BODY
+
+        _, _, headers = joined.ticket_session()
+        cookie = headers["Set-Cookie"].split(";")[0]
+
+        status, body, _ = joined.call("/ui/setup/prefs", method="POST", cookie=cookie, body={"slots": 1},
+                                      headers={"Content-Length": str(MOST_BODY + 1)})
+
+        assert status == 413 and "most taken" in body["error"], (status, body)
+
     def test_asking_for_more_jobs_leaves_it_at_one(self, joined):
         _, _, headers = joined.ticket_session()
         cookie = headers["Set-Cookie"].split(";")[0]

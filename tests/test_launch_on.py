@@ -22,7 +22,7 @@ from test_serve_refused_key import started
 from poolhouse import claude, codex, harnessid, harnessing, home, opencode, pi, serverkeys
 from poolhouse.client.health import reported_models
 from poolhouse.files import read_json, write_json
-from poolhouse.http import Cancellation, build_request, cancel_scope, head_once
+from poolhouse.http import Cancellation, build_request, cancel_scope, request_bytes
 from poolhouse.ownership import cmdline_digest, lease_file
 from poolhouse.serve import backend as be
 from poolhouse.serve.grant import broker_grant
@@ -278,7 +278,7 @@ def test_a_start_on_a_port_a_keyed_server_holds_leaves_that_servers_key(processe
 def test_a_head_request_to_this_computer_goes_through_no_proxy(listeners, proxy):
     server = listeners()
     key = keyed(server.server_port, os.getpid())
-    assert head_once(f"http://127.0.0.1:{server.server_port}/v1/models").status == 200
+    assert request_bytes(f"http://127.0.0.1:{server.server_port}/v1/models", method="HEAD").status == 200
     assert (proxy.heard, server.heard) == ([], [f"Bearer {key}"])
 
 

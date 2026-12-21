@@ -6,6 +6,8 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
+from poolhouse.http import Reply, write
+
 __all__ = ["MAX_BODY", "Guarded", "host_ok", "refusal"]
 
 MAX_BODY = 4 * 1024 * 1024
@@ -72,11 +74,5 @@ class Guarded:
             return False
         code, text = found
         self.close_connection = True
-        self.send_response(code)
-        blob = text.encode()
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Content-Length", str(len(blob)))
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.wfile.write(blob)
+        write(self, Reply(code, text.encode(), {"Connection": "close"}, "text/plain; charset=utf-8"))
         return True

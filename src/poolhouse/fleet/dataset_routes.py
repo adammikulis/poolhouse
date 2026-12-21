@@ -6,6 +6,7 @@ import re
 from urllib.parse import parse_qsl, urlsplit
 
 from poolhouse.graph.guard import MAX_BODY
+from poolhouse.http import Malformed, read_body
 from poolhouse.json_objects import unique_object
 from poolhouse.studio.dataset_samples import preview_digest
 from poolhouse.studio.store import Conflict
@@ -106,11 +107,14 @@ def _imports(handler, action):
     if handler.query:
         raise ValueError('Dataset import commands do not accept query fields.')
     if action == 'preview-imports' and handler.method == 'POST':
-        length = int(handler.header('Content-Length', '0') or 0)
-        if not 0 < length <= MAX_BODY:
+        try:
+            raw = read_body(handler.handler, MAX_BODY)
+        except Malformed as bad:
+            raise ValueError('Choose a dataset import within the record budget.') from bad
+        if not raw:
             raise ValueError('Choose a dataset import within the record budget.')
         try:
-            body = json.loads(handler.handler.rfile.read(length), object_pairs_hook=unique_object)
+            body = json.loads(raw, object_pairs_hook=unique_object)
         except (ValueError, RecursionError):
             raise ValueError('Choose a valid dataset import object.') from None
         run = service.submit_preview(principal, body)

@@ -23,6 +23,7 @@ from poolhouse.fleet import tls
 from poolhouse.guest import wire
 from poolhouse.guest.requests import ROUTES
 from poolhouse.guest.store import Record, Store
+from poolhouse.http import write
 
 __all__ = ["Proxy", "connect"]
 
@@ -95,18 +96,18 @@ class Proxy:
         if (handler.headers.get("Host", "") not in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
                 or handler.headers.get("Origin") is not None
                 or not hmac.compare_digest(sent.encode(), self.token.encode())):
-            return wire.reply(handler, 403, {"error": "this address is for programs given its token"})
+            return write(handler, wire.closing(403, {"error": "this address is for programs given its token"}))
         path = urllib.parse.urlsplit(handler.path).path
         if not (path == "/v1/models" if method == "GET" else path in ROUTES):
-            return wire.reply(handler, 404, {"error": "a guest connection answers model calls only"})
+            return write(handler, wire.closing(404, {"error": "a guest connection answers model calls only"}))
         if method == "POST" and body is None:
-            return wire.reply(handler, 413, {"error": "the request is too large, or does not say its length"})
+            return write(handler, wire.closing(413, {"error": "the request is too large, or does not say its length"}))
         if (record := self._record()) is None:
-            return wire.reply(handler, 403, {"error": "this computer no longer connects to that host"})
+            return write(handler, wire.closing(403, {"error": "this computer no longer connects to that host"}))
         try:
             connection, response = connect(self.store, record, path, body)
         except OSError as why:
-            return wire.reply(handler, 502, {"error": str(why)})
+            return write(handler, wire.closing(502, {"error": str(why)}))
         try:
             handler.send_response(response.status)
             handler.send_header("Content-Type", response.headers.get("Content-Type", "application/json"))   # no other header of theirs
