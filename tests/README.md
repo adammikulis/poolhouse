@@ -269,7 +269,7 @@ Import them like the tests already do: `from conftest import write_gguf`.
 | `threaded_server` | a context manager for a handler *class* on a free port — the eight lines fourteen modules had each written |
 | `write_gguf` | a real, minimal GGUF v3 header in `tmp_path`; refuses a metadata type it cannot write rather than stringifying it |
 | `LLAMA_SERVER_HELP`, `fake_binary` | llama-server's `--help`, and an executable that answers it |
-| `fake_process`, `fake_memory`, `fake_psutil` | one row of `psutil.process_iter` (its resident set may be a series), what `virtual_memory()` answers, and the `psutil` module around a series of them |
+| `fake_process`, `fake_memory` | one row of `psutil.process_iter` (its resident set may be a series), and what `virtual_memory()` answers (`poolhouse.testing.stand_ins.fake_psutil` is the module around a series of them) |
 | `serving`, `serving_factory` (fixtures) | a real daemon (`tests/kit/daemon.py`, `Serving`) closed with its test; the factory takes a path and `Serving`'s options |
 | `canned_servers` (fixture) | `start(model, recorded=lease_file, **held)`: a canned llama-server on a real socket, closed with its test |
 | `browser` (fixture) | headless Chromium for the module, skipped where it will not start |

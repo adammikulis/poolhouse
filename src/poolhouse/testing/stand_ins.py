@@ -1,11 +1,12 @@
-"""Stand-ins for what is not ours: a child process, and a privacy detector."""
+"""Stand-ins for what is not ours: a child process, a privacy detector, and the `psutil` module."""
 
 from __future__ import annotations
 
 import threading
+import types
 from dataclasses import dataclass
 
-__all__ = ["FakeDetector", "FakePopen"]
+__all__ = ["FakeDetector", "FakePopen", "fake_psutil"]
 
 
 class FakePopen:
@@ -53,3 +54,15 @@ class FakeDetector:
     def analyze(self, text: str, language: str) -> list[_Hit]:
         at = text.find(self.person)
         return [_Hit("PERSON", 0.9, at, at + len(self.person))] if at >= 0 else []
+
+
+def fake_psutil(process, machine: list[types.SimpleNamespace]):
+    """The ``psutil`` module as far as a sampler reads it: ``process`` (or none) from ``process_iter``, and ``machine``, the readings
+    ``virtual_memory()`` answers one after another, the last repeated."""
+    read = []
+
+    def virtual_memory():
+        read.append(None)
+        return machine[min(len(read), len(machine)) - 1]
+
+    return types.SimpleNamespace(process_iter=lambda _fields=(): [process] if process is not None else [], virtual_memory=virtual_memory)

@@ -19,7 +19,7 @@ PREFIX = '/ui/setup/prepare'
 
 
 @pytest.fixture
-def preparing(serving, tmp_path, monkeypatch, studio_node):
+def preparing(serving, tmp_path, monkeypatch, studio_node):  # noqa: F811
     root = tmp_path / 'setup-state'
     root.mkdir(mode=0o700)
     serving.ui.root = root

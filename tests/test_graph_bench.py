@@ -12,7 +12,7 @@ from dataclasses import replace
 from typing import ClassVar
 
 import pytest
-from conftest import a_row, fake_memory, fake_process, fake_psutil, json_reply, scored_rows
+from conftest import a_row, fake_memory, fake_process, json_reply, scored_rows
 
 from poolhouse import hub
 from poolhouse.asking import Asking
@@ -26,6 +26,7 @@ from poolhouse.testing.fakes import (
     ScriptedModel,
     fake_serve,
 )
+from poolhouse.testing.stand_ins import fake_psutil
 
 pytestmark = pytest.mark.usefixtures("bench_context_named")
 

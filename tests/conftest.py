@@ -509,18 +509,6 @@ def fake_memory(*, total: int, available: int, wired: int, **more: float):
     return types.SimpleNamespace(total=total, available=available, wired=wired, **more)
 
 
-def fake_psutil(process, machine: list[types.SimpleNamespace]):
-    """The ``psutil`` module as far as a sampler reads it: ``process`` (or none) listed by ``process_iter`` and ``fake_memory`` readings, one more each
-    ``virtual_memory()``, the last repeated."""
-    read = []
-
-    def virtual_memory():
-        read.append(None)
-        return machine[min(len(read), len(machine)) - 1]
-
-    return types.SimpleNamespace(process_iter=lambda _fields=(): [process] if process is not None else [], virtual_memory=virtual_memory)
-
-
 # -- a bench run, without measuring one --------------------------------------------------
 
 def a_row(question: str, *, expected: list[str], shown: list[str], label: str = "tried", **measurement):

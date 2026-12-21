@@ -23,7 +23,7 @@ def test_wait_until_returns_the_first_truthy_answer():
 
 
 def test_wait_until_names_what_never_happened_and_how_long_it_waited():
-    with pytest.raises(AssertionError, match="timed out after 0.05s waiting until the child said hello"):
+    with pytest.raises(AssertionError, match=r"timed out after 0\.05s waiting until the child said hello"):
         wait_until(lambda: False, timeout=0.05, interval=0.01, what="the child said hello")
 
 
