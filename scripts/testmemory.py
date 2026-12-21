@@ -30,6 +30,9 @@ COORDINATOR, WORK, BUILD = "coordinator", "work", "build"
 COORDINATOR_KEY, COLLECTION_KEY = "coordinator", "collection"
 UNMEASURED = {COORDINATOR: 256 * MIB, WORK: 600 * MIB, BUILD: 2 * GIB}
 """Per worker, used only until the first measurement of that kind of work."""
+SHARED_PROGRAMS = frozenset({"adb", "gpg-agent", "llama-server", "mspdbsrv", "sccache", "ssh-agent", "vctip"})
+"""Helpers one run may start and every later one uses: never a run's own to end, and neither is what they start."""
+SHARED_JAVA = ("GradleDaemon", "KotlinCompileDaemon")
 AVAILABLE_ENV = "DEV_TEST_MEMORY_AVAILABLE_MB"
 RESERVE_ENV = "DEV_TEST_MEMORY_RESERVE_MB"
 
@@ -131,27 +134,47 @@ def parents() -> dict[int, list[int]]:
     return found
 
 
+def shared(process: psutil.Process) -> bool:
+    """Whether ``process`` serves more than the run that started it: a build tool's daemon, a model server, or any Poolhouse
+    program (its node and the services started when first needed). Left alive when in doubt: what stays costs only memory."""
+    name = process.name().lower().removesuffix(".exe")
+    if name in SHARED_PROGRAMS or name.startswith("poolhouse"):
+        return True
+    if not name.startswith(("python", "java")):
+        return False
+    argv = process.cmdline()
+    if name.startswith("java"):
+        return any(daemon in word for word in argv for daemon in SHARED_JAVA)
+    module = argv[argv.index("-m") + 1] if "-m" in argv[:-1] else ""
+    script = Path(argv[1]).name if len(argv) > 1 else ""
+    return module.split(".")[0] == "poolhouse" or script.startswith("poolhouse")
+
+
 def measure(holder: int, others: set[int], children: dict[int, list[int]]) -> tuple[int, list[list[float]]]:
     """The bytes the tree of ``holder`` uses, leaving out the trees of the ``others`` leases' holders, and every process of
-    the whole tree below it as ``[pid, start time]``."""
+    the whole tree below it as ``[pid, start time]``. A `shared` helper is in neither, nor is what it started. A process
+    older than the one its parent number names was started by an earlier process of that number: it is not in the tree."""
     used, tree = 0, []
     seen: set[int] = set()
-    pending = [(holder, False)]
+    pending = [(holder, False, 0.0)]
     while pending:
-        pid, excluded = pending.pop()
+        pid, excluded, parent_started = pending.pop()
         if pid in seen:
             continue
         seen.add(pid)
         excluded = excluded or (pid != holder and pid in others)
         try:
             process = psutil.Process(pid)
+            started = process.create_time()
+            if pid != holder and (started < parent_started or shared(process)):
+                continue
             if pid != os.getpid():
-                tree.append([pid, process.create_time()])
+                tree.append([pid, started])
             if not excluded:
                 used += _bytes_of(process)
         except (psutil.Error, OSError):
             continue
-        pending.extend((child, excluded) for child in children.get(pid, ()))
+        pending.extend((child, excluded, started) for child in children.get(pid, ()))
     return used, tree
 
 
@@ -173,8 +196,8 @@ def reap(tree: object, say=lambda text: None) -> list[int]:
     for row in tree if psutil and isinstance(tree, list) else []:
         with contextlib.suppress(psutil.Error, OSError, ValueError, TypeError, IndexError):
             pid, started = int(row[0]), float(row[1])
-            if pid != os.getpid() and procscan.alive(pid, started):
-                seen.append(psutil.Process(pid))
+            if pid != os.getpid() and procscan.alive(pid, started) and not shared(process := psutil.Process(pid)):
+                seen.append(process)
     ended = [process.pid for process in procscan.end(seen, grace_s=1.0)] if seen else []
     if ended:
         say(f"testslots: ended {len(ended)} process(es) a dead test run left behind: {', '.join(map(str, ended))}")

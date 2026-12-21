@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_testslots_storm import broker  # noqa: F401  (fixture)
@@ -183,3 +184,41 @@ def test_the_node_build_gives_cargo_the_jobs_it_was_admitted_for(tmp_path, monke
     with pytest.raises(testnode.BuildError):
         testnode.compile_node(tmp_path, tmp_path / "t", "cargo", 3)
     assert seen["CARGO_BUILD_JOBS"] == "3"
+
+
+class Table:
+    """A process table standing in for psutil's: ``pid: (start time, program name, command line)``."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __call__(self, pid):
+        started, name, argv = self.rows[pid]
+        return SimpleNamespace(pid=pid, create_time=lambda: started, name=lambda: name, cmdline=lambda: argv,
+                               memory_info=lambda: SimpleNamespace(rss=1, private=1))
+
+
+def test_a_child_older_than_its_parent_belongs_to_an_earlier_owner_of_that_number(monkeypatch):
+    table = Table({100: (50.0, "python.exe", []), 101: (60.0, "cl.exe", []), 102: (70.0, "link.exe", []),
+                   200: (10.0, "editor.exe", []), 201: (65.0, "worker.exe", [])})
+    monkeypatch.setattr(testmemory.psutil, "Process", table)
+    used, tree = testmemory.measure(100, set(), {100: [101, 200], 101: [102, 201], 102: [200]})
+    assert sorted(pid for pid, _ in tree) == [100, 101, 102, 201] and used == 4
+
+
+def test_shared_helpers_and_what_they_start_are_neither_measured_nor_ended(monkeypatch):
+    table = Table({100: (50.0, "python.exe", ["python", "scripts/test"]),
+                   101: (60.0, "python.exe", ["python", "-m", "pytest"]),
+                   102: (60.0, "mspdbsrv.exe", []), 103: (60.0, "sccache", []),
+                   104: (60.0, "poolhouse-node.exe", []),
+                   105: (60.0, "python.exe", ["python", "-m", "poolhouse.daemon"]),
+                   106: (60.0, "java.exe", ["java", "org.gradle.launcher.daemon.bootstrap.GradleDaemon"]),
+                   107: (70.0, "worker.exe", [])})
+    monkeypatch.setattr(testmemory.psutil, "Process", table)
+    used, tree = testmemory.measure(100, set(), {100: [101, 102, 103, 104, 105, 106], 105: [107]})
+    assert sorted(pid for pid, _ in tree) == [100, 101] and used == 2
+
+    ended = []
+    monkeypatch.setattr(testmemory.procscan, "alive", lambda pid, started: True)
+    monkeypatch.setattr(testmemory.procscan, "end", lambda processes, grace_s: ended.extend(processes) or processes)
+    assert testmemory.reap([[pid, row[0]] for pid, row in table.rows.items() if pid != 107]) == [100, 101]
