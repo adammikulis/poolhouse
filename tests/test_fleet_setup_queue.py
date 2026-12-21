@@ -3,6 +3,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+from poolhouse import procscan
 from poolhouse.fleet import setup_queue
 from poolhouse.fleet.routes import ModelRoutes, SettingsRoutes
 
@@ -50,7 +51,7 @@ def test_crashed_installer_is_reported_for_retry(tmp_path, monkeypatch):
     jobs = setup_queue.Jobs(tmp_path)
     row = {'id': 'interrupted', 'kind': 'server', 'state': 'installing', 'pid': 987654, 'born': 0, 'created': 1}
     jobs._save(row)
-    monkeypatch.setattr(setup_queue, 'pid_exists', lambda pid: False)
+    monkeypatch.setattr(procscan, 'alive', lambda pid: False)
     recovered = setup_queue.Jobs(tmp_path).all()[0]
     assert recovered['state'] == 'failed'
     assert 'broke off' in recovered['error']

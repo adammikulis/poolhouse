@@ -389,7 +389,8 @@ def test_wire_idle_retire_carries_servers_only_for_a_broker_older_than_the_selec
 
 def test_ensure_asks_the_broker_on_its_socket_to_hand_over_only_when_it_runs_older_code(broker, monkeypatch, tmp_path):
     """`broker_wire.replace_stale` over a real socket, token and ownership check: the broker is this process, so it never
-    exits and the answer is busy; what is checked is that it was asked, and that it handed its server's holders over."""
+    exits and the answer is busy; what is checked is that it was asked, and that it handed its server's holders over. This process
+    runs from the source checkout, which is never older, so its command line is read as that of another runtime's interpreter."""
     import json
     import threading
 
@@ -404,6 +405,9 @@ def test_ensure_asks_the_broker_on_its_socket_to_hand_over_only_when_it_runs_old
     monkeypatch.setattr(runtime, "directory", lambda: root)
     (root / "selected.json").write_text(json.dumps({"prefix": str(prefix)}), encoding="utf-8")
     verified = prefix / "verified.json"
+    other = [str(root / ("b" * 40) / "prefix" / "bin" / "python"), "-m", "poolhouse.serve.broker_wire"]
+    command = psutil.Process.cmdline
+    monkeypatch.setattr(psutil.Process, "cmdline", lambda self: other if self.pid == os.getpid() else command(self))
     monkeypatch.setattr(broker_wire, "HANDOVER_WAIT_S", 0.3)
     _carried(broker)
     server = broker_wire._Server(broker)

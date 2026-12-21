@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from poolhouse import procscan
 from poolhouse.ownership import recorded_servers, same_process
-from poolhouse.serve.process import pid_exists
 
 __all__ = ["already_up", "merge_state", "orphaned"]
 
@@ -16,7 +16,7 @@ def _held(entry: dict) -> bool:
     owner, pid = entry.get("owner_pid"), entry.get("pid")
     if isinstance(pid, int) and owner == pid:
         return same_process(entry)
-    return pid_exists(owner) or same_process(entry)
+    return procscan.alive(owner) or same_process(entry)
 
 
 def merge_state(on_disk: dict, mine: dict, owner_pid: int, *, holder: str = "") -> dict:
@@ -37,7 +37,7 @@ def orphaned(entry: dict, *, strict: bool = False) -> bool:
     """Whether a record's server is running on after the process that leased it has gone."""
     owner, pid = entry.get("owner_pid"), entry.get("pid")
     return (isinstance(owner, int) and isinstance(pid, int) and owner != pid
-            and not pid_exists(owner) and same_process(entry, strict=strict))
+            and not procscan.alive(owner) and same_process(entry, strict=strict))
 
 
 def already_up(model: str, port: int, *, state_file: Path | None = None) -> dict | None:
@@ -50,4 +50,4 @@ def already_up(model: str, port: int, *, state_file: Path | None = None) -> dict
         return None
     if Path(str(entry.get("model") or "")).name != Path(str(model)).name:
         return None
-    return entry if pid_exists(int(entry.get("pid") or 0)) else None
+    return entry if procscan.alive(int(entry.get("pid") or 0)) else None

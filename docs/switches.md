@@ -15,7 +15,7 @@ Classes
 - **C, plain config**: a path, a name, a limit, an address; no safety consequence.
 - **D, opt-in speed-up**: faster when set and off by default. The decision column says why it stays off or why it was turned on.
 
-Counts: A 34, B 39, C 122, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
+Counts: A 34, B 39, C 124, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
 
 ## A: opt-in safety
 
@@ -78,6 +78,7 @@ Not a variable but a switch: `CLAUDECODE`, `POOLHOUSE_AGENT` and `POOLHOUSE_NONI
 | `POOLHOUSE_NODE_PARENT_PID`, `POOLHOUSE_ADMISSION_WAIT_S`, `POOLHOUSE_REQUEST_WAIT_S`, `POOLHOUSE_LEASE_FOR`, `POOLHOUSE_SLOTS`, `POOLHOUSE_LOG_DAYS`, `POOLHOUSE_LOG_FILES`, `POOLHOUSE_LOG_MB`, `POOLHOUSE_MIN_INTERVAL` | the owner process of a started test node (its supervisor stops when that process is gone), waits, reasons and sizes |
 | `POOLHOUSE_CORE_LIMIT_TEST_CHILD` | internal Unix Rust test-child marker in `app/poolhouse-node/src/cli.rs`; the core-limit test sets it on its isolated child to run the zero-core-limit assertion instead of spawning again. Compiled only for tests; not product configuration or a protection bypass |
 | `POOLHOUSE_STATUS_COMMAND` | a JSON list that replaces the command the lead's attention hook runs to read the stuck-run verdict line (`scripts/hooks/stuck_verdict.py`) |
+| `POOLHOUSE_PROJECT`, `POOLHOUSE_PYTHON_RERUN` | `scripts/hooks/find_python.py`: the folder of the project whose `.venv`, `venv` and `.python-version` name the interpreter a script or hook moves to (empty: none; the tests set it); and the mark of a run that was already moved, which is never moved again (set by the finder for the run it starts, removed there at once) |
 | `POOLHOUSE_ATTENTION_WAIT_S` | seconds the event that starts an attention check waits for its answer (4 when unset); a later answer is shown at the next event (`scripts/hooks/claude-lead-attention`) |
 | `POOLHOUSE_HOOK_FAILURES_DEADLINE_S` | seconds `scripts/hooks/claude-hook-failures` may run before it says in the agent's context that it did not finish and exits 0 (5 when unset or not a number); a test sets it to stand for a slow or a hung state folder |
 | `POOLHOUSE_LEAD_ASK_WAIT_S` | seconds an agent job's question waits for its lead's answer, set on the launching command; the project's one request timeout when unset (`poolhouse.lead_bridge`) |

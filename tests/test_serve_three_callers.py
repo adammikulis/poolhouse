@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 from machine_guard import stop_started
 
-from poolhouse import gate, limits
+from poolhouse import gate, limits, procscan
 from poolhouse.http import Options, request_json
 from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import admission, broker_wire
-from poolhouse.serve.process import kill_process_tree, pid_exists
+from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
 from tests.model_pins import pinned
 
@@ -117,7 +117,7 @@ def test_three_callers_three_models_one_broker_holding_every_lease(tmp_path, mac
         assert all("port" in one for one in got), got
         assert len({one["port"] for one in got}) == 3, "three servers, one per model"
         daemon = broker_wire.running()
-        assert daemon and pid_exists(daemon)
+        assert daemon and procscan.alive(daemon)
 
         records = recorded_servers(lease_file())
         assert sorted(records) == sorted(one["port"] for one in got)
@@ -174,7 +174,7 @@ def test_a_second_caller_for_the_same_model_shares_the_server_and_a_dead_one_let
                 break
             time.sleep(0.3)
         assert [h["pid"] for h in held["holders"]] == [second.pid], "the broker dropped the dead holder"
-        assert pid_exists(a["pid"]), "the server stays up for the one that still holds it"
+        assert procscan.alive(a["pid"]), "the server stays up for the one that still holds it"
     finally:
         for proc in (first, second):
             proc.kill()

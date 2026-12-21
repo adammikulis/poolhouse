@@ -13,6 +13,8 @@ import test_release_workflows as workflows
 import testhistory
 import testselectors
 
+from poolhouse.fleet import shard_split
+
 REPO = Path(__file__).resolve().parents[1]
 CASE = '<testcase classname="{name}" name="test_x" time="{seconds}"></testcase>'
 
@@ -24,7 +26,7 @@ def tree(root: Path, files: dict[str, float | None]) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("def test_x():\n    pass\n", encoding="utf-8")
     recorded = {name: seconds for name, seconds in files.items() if seconds is not None}
-    (root / ci_shards.DURATIONS).write_text(json.dumps({"files": recorded}), encoding="utf-8")
+    (root / shard_split.DURATIONS).write_text(json.dumps({"files": recorded}), encoding="utf-8")
     return root
 
 
@@ -46,25 +48,26 @@ def test_every_test_file_is_in_exactly_one_shard(tmp_path):
 def test_the_shards_carry_equal_recorded_time(tmp_path):
     root = tree(tmp_path, {"tests/test_a.py": 100, "tests/test_b.py": 60, "tests/test_c.py": 50,
                            "tests/test_d.py": 40, "tests/test_e.py": 30})
-    totals = [sum(json.loads((root / ci_shards.DURATIONS).read_text())["files"][n] for n in group)
+    totals = [sum(json.loads((root / shard_split.DURATIONS).read_text())["files"][n] for n in group)
               for group in ci_shards.shard_files(root, 2)]
     assert totals == [140, 140]
 
 
 def test_a_file_with_no_record_takes_the_median_of_the_recorded_ones(tmp_path):
-    seconds = ci_shards.weights(["tests/test_a.py", "tests/test_b.py", "tests/test_new.py"],
+    seconds = shard_split.weights(["tests/test_a.py", "tests/test_b.py", "tests/test_new.py"],
                                 {"tests/test_a.py": 10.0, "tests/test_b.py": 30.0})
     assert seconds["tests/test_new.py"] == 20.0
-    assert ci_shards.weights(["tests/test_new.py"], {}) == {"tests/test_new.py": ci_shards.DEFAULT_S}
+    assert shard_split.weights(["tests/test_new.py"], {}) == {"tests/test_new.py": shard_split.DEFAULT_S}
 
 
 def test_the_same_tree_gives_the_same_shards_whatever_order_it_is_listed(tmp_path):
     root = tree(tmp_path, {f"tests/test_{c}.py": 5.0 for c in "abcdef"})
     first = ci_shards.shard_files(root, 3)
     assert ci_shards.shard_files(root, 3) == first
-    shuffled = ci_shards.assign(dict(reversed(list(ci_shards.weights(
-        ci_shards.collected_files(root), ci_shards.load(root / ci_shards.DURATIONS)).items()))), 3)
-    assert shuffled == first
+    names = ci_shards.collected_files(root)
+    targets = [shard_split.Target(str(i), 1) for i in range(3)]
+    shuffled = shard_split.split(list(reversed(names)), targets, shard_split.load(root))
+    assert [shuffled[t.name] for t in targets] == first
 
 
 def test_list_prints_the_files_of_the_shard_asked_for(tmp_path, capsys):
@@ -96,7 +99,7 @@ def test_record_reads_the_per_test_history_into_the_durations_file(tmp_path):
     testhistory.merge(store, root, {"tests/test_a.py::test_one": (2.0, 1.0), "tests/test_a.py::test_two": (0.5, 8.0),
                                     "tests/test_b.py::test_one": (4.0, 1.0), "tests/test_gone.py::test_one": (9.0, 9.0)})
     assert ci_shards.main(["record", "--history", str(store)], root) == 0
-    assert ci_shards.load(root / ci_shards.DURATIONS) == {"tests/test_a.py": 4.0, "tests/test_b.py": 4.0}
+    assert shard_split.load(root) == {"tests/test_a.py": 4.0, "tests/test_b.py": 4.0}
 
 
 def test_record_reads_the_junit_files_of_a_run_into_the_durations_file(tmp_path):
@@ -104,7 +107,7 @@ def test_record_reads_the_junit_files_of_a_run_into_the_durations_file(tmp_path)
     done = junit(tmp_path / "junit.xml", {"tests.test_a": 1.5, "tests.test_a.TestOne": 2.0,
                                           "tests.pool_check.test_rig.TestRig": 6.3, "tests.test_gone": 9.0})
     assert ci_shards.main(["record", "--junit", str(done)], root) == 0
-    assert ci_shards.load(root / ci_shards.DURATIONS) == {"tests/test_a.py": 3.5, "tests/pool_check/test_rig.py": 6.3}
+    assert shard_split.load(root) == {"tests/test_a.py": 3.5, "tests/pool_check/test_rig.py": 6.3}
 
 
 def test_a_file_that_two_junit_files_ran_takes_their_mean(tmp_path):
@@ -112,11 +115,11 @@ def test_a_file_that_two_junit_files_ran_takes_their_mean(tmp_path):
     first = junit(tmp_path / "one.xml", {"tests.test_a": 10.0})
     second = junit(tmp_path / "two.xml", {"tests.test_a": 20.0})
     assert ci_shards.main(["record", "--junit", str(first), str(second)], root) == 0
-    assert ci_shards.load(root / ci_shards.DURATIONS) == {"tests/test_a.py": 15.0}
+    assert shard_split.load(root) == {"tests/test_a.py": 15.0}
 
 
 def test_the_committed_durations_file_assigns_the_real_tree_once():
-    recorded = ci_shards.load(REPO / ci_shards.DURATIONS)
+    recorded = shard_split.load(REPO)
     assert recorded and all(name.startswith("tests/") and seconds >= 0 for name, seconds in recorded.items())
     placed = [name for group in ci_shards.shard_files(REPO, 8) for name in group]
     assert sorted(placed) == ci_shards.collected_files(REPO)
@@ -172,7 +175,7 @@ def test_no_shard_of_the_committed_times_is_longer_than_the_step_that_runs_it(jo
     """Run 49692424684 on macOS: the committed times were a Mac's, 16 shards of them ran 1.15 to 2.4 times that on a runner, and nine of the
     16 ended at the 23-minute cap with files unrun. The times are now the runner's and each job splits them by its own shard count."""
     count = int(workflows.CI["jobs"][job]["env"]["SHARDS"])
-    longest = max(sum(ci_shards.weights(group, ci_shards.load(REPO / ci_shards.DURATIONS)).values())
+    longest = max(sum(shard_split.weights(group, shard_split.load(REPO)).values())
                   for group in ci_shards.shard_files(REPO, count))
     assert longest * 1.15 < 25 * 60, f"a shard of {longest:.0f} s recorded time outlasts the 25-minute step of {job}"
 

@@ -8,13 +8,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poolhouse import activity
+from poolhouse import activity, procscan
 from poolhouse.board.client import NodeError
 from poolhouse.board.jobs import Jobs
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.serve import broker_wire
-from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.workspace import (
     job_authority,
     job_integration,
@@ -96,8 +95,8 @@ def integrate_completed(s: Session, base: Path, worker: str) -> list[dict[str, A
         ident = 'integration-attempt:' + review['review_hash']
         old = next((row for row in task.get('integration_attempts', []) if row['id'] == ident), None)
         if old:
-            live = bool(old.get('owner_pid') and old.get('owner_started') and pid_exists(old['owner_pid'])
-                        and int(started_at(old['owner_pid']) or 0) == old['owner_started'])
+            live = bool(old.get('owner_pid') and old.get('owner_started') and procscan.alive(old['owner_pid'])
+                        and int(procscan.started_at(old['owner_pid']) or 0) == old['owner_started'])
             if old['state'] == 'started' and old['owner'] == s.name and not live:
                 outcome = {'state': 'blocked', 'reason':
                            'The previous integration owner is no longer live; preserve and inspect its candidate before recovery.'}
@@ -107,7 +106,7 @@ def integrate_completed(s: Session, base: Path, worker: str) -> list[dict[str, A
             continue
         jobs.record(task['id'], 'attempt', ident, {'task': task['id'], 'worker': runner.identity, 'owner': s.name,
                                                     'review_hash': review['review_hash'], 'state': 'started', 'started': _now(),
-                                                    'owner_pid': os.getpid(), 'owner_started': int(started_at(os.getpid()) or 0)})
+                                                    'owner_pid': os.getpid(), 'owner_started': int(procscan.started_at(os.getpid()) or 0)})
         try:
             outcome = job_integration.integrate(s, base, task['id'])
         except (NodeError, OSError, ValueError, RuntimeError) as error:

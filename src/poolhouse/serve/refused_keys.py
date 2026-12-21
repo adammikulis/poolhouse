@@ -12,14 +12,14 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from poolhouse import serverkeys
+from poolhouse import procscan, serverkeys
 from poolhouse.client.health import refuses_key
 from poolhouse.ownership import listens_on, recorded_servers, same_process
 from poolhouse.serve import inuse
 from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.matching import model_matches
 from poolhouse.serve.ports import DEFAULT_HOST
-from poolhouse.serve.process import kill_process_tree, pid_exists, request_on
+from poolhouse.serve.process import kill_process_tree, request_on
 
 if TYPE_CHECKING:
     from poolhouse.serve.broker import Broker
@@ -37,7 +37,7 @@ def settle(broker: Broker, spec: ServerSpec, say: Callable[[str], Any]) -> None:
             serves = (bool(entry.get("embedding")) == bool(spec.embedding)
                       and model_matches(str(entry.get("model") or ""), str(spec.model)))
             pid = entry.get("pid")
-            if (not (serves or port == spec.port) or entry.get("pending") or not isinstance(pid, int) or not pid_exists(pid)
+            if (not (serves or port == spec.port) or entry.get("pending") or not isinstance(pid, int) or not procscan.alive(pid)
                     or not refuses_key(f"http://{DEFAULT_HOST}:{port}")):
                 continue
             unshown = serverkeys.unproved(port)
@@ -68,7 +68,7 @@ def _stop(broker: Broker, port: int, entry: dict) -> None:
     """Stop the server on ``port``, which `settle` has shown to be ours and unused, and take it off every record."""
     inuse.stopped(port, entry["pid"], "it refuses this build's key, nothing holds it and no request is on it; a new one replaces it")
     kill_process_tree(int(entry["pid"]))
-    if pid_exists(entry["pid"]):
+    if procscan.alive(entry["pid"]):
         raise ServerFailed(f"port {port}: the server (pid {entry['pid']}) refuses this build's key and did not stop")
     with broker._cond:
         broker.servers.pop(port, None)

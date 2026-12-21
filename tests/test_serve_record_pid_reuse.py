@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import time
 
+from poolhouse import procscan
 from poolhouse.serve import admission, ledger
 from poolhouse.serve.leases import merge_state
 
@@ -29,9 +30,7 @@ def test_recycled_pid_holds_no_memory():
 
 
 def test_the_server_itself_is_live():
-    from poolhouse.serve.process import started_at
-
-    assert admission.live(record(started=started_at(os.getpid())))
+    assert admission.live(record(started=procscan.started_at(os.getpid())))
 
 
 def test_a_record_of_a_server_that_ended_is_dropped_on_the_next_save():

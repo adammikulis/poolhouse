@@ -55,7 +55,7 @@ def cancel(stage: str, cwd: str, name: str, environment: dict) -> list[str]:
             if not mine(spec, name, root):
                 continue
             try:
-                jobs.cancel(job, name)
+                jobs.stop(job, name)
                 stopped.append(job)
             except (OSError, ValueError, KeyError, testkind.Refused) as error:
                 failed.append(f"{job}: {type(error).__name__}: {error}")

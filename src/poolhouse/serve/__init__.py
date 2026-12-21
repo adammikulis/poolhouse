@@ -32,7 +32,7 @@ if TYPE_CHECKING:  # what the names below resolve to, for readers and type check
         server_pids_on_port,
         wait_until_free,
     )
-    from poolhouse.serve.process import kill_pid, kill_process_tree, pid_exists
+    from poolhouse.serve.process import kill_process_tree
     from poolhouse.serve.profile import Profile, profile_for, profiles
     from poolhouse.serve.public import Served, down, status, up
     from poolhouse.serve.serving import Config, Serving, Talking, draft_for, projector_for, slot
@@ -68,12 +68,10 @@ _HOME = {
     "draft_for": ("poolhouse.serve.serving", "draft_for"),
     "find_binary": ("poolhouse.serve.binary", "find_binary"),
     "free_port": ("poolhouse.serve.ports", "free_port"),
-    "kill_pid": ("poolhouse.serve.process", "kill_pid"),
     "kill_process_tree": ("poolhouse.serve.process", "kill_process_tree"),
     "merge_state": ("poolhouse.serve.leases", "merge_state"),
     "model_matches": ("poolhouse.serve.matching", "model_matches"),
     "parse_context": ("poolhouse.serve.contextsize", "parse_context"),
-    "pid_exists": ("poolhouse.serve.process", "pid_exists"),
     "port_is_free": ("poolhouse.serve.ports", "port_is_free"),
     "profile_for": ("poolhouse.serve.profile", "profile_for"),
     "profiles": ("poolhouse.serve.profile", "profiles"),
@@ -120,12 +118,10 @@ __all__ = [
     "draft_for",
     "find_binary",
     "free_port",
-    "kill_pid",
     "kill_process_tree",
     "merge_state",
     "model_matches",
     "parse_context",
-    "pid_exists",
     "port_is_free",
     "profile_for",
     "profiles",

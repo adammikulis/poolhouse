@@ -16,14 +16,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, node_launch, roles
+from poolhouse import home, node_launch, procscan, roles
 from poolhouse.board import credentials, grants
 from poolhouse.board.client import Client
 from poolhouse.board.names import valid_id, valid_name
 from poolhouse.board.session import Agent as Registered, Session
 from poolhouse.chatpolicy import APPROVE_FIRST, PLAN_AND_GO, READ_ONLY
 from poolhouse.files import read_json, write_json
-from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.workspace import localeffort as le
 
 __all__ = ["APPROVE_FIRST", "DEFAULT_ORDERS_FROM", "ORDER_KINDS", "PLAN_AND_GO", "READ_ONLY",
@@ -176,9 +175,9 @@ def names(base: Path) -> list[str]:
 
 def alive(agent: Agent) -> bool:
     """Whether the process recorded for ``agent`` is still the one that was started."""
-    if not pid_exists(agent.pid):
+    if not procscan.alive(agent.pid):
         return False
-    began = started_at(agent.pid)
+    began = procscan.started_at(agent.pid)
     return not (began and agent.process_started and abs(began - agent.process_started) > 5.0)
 
 

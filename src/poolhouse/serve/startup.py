@@ -15,12 +15,11 @@ from types import CodeType, FunctionType
 
 import psutil
 
-from poolhouse import home
+from poolhouse import home, procscan
 from poolhouse.client import chat, families, settings
 from poolhouse.hub.modelfile import scan_gguf
 from poolhouse.ownership import cmdline_digest
 from poolhouse.serve.build_platform import verify_libraries
-from poolhouse.serve.process import started_at
 from poolhouse.serve.tensors import shard_names
 
 
@@ -162,7 +161,7 @@ class Capture:
     def bind(self, process, port: int, backend: str):
         try:
             if self.current():
-                return Receipt(self, process, port, backend, started_at(process.pid), cmdline_digest(process.pid))
+                return Receipt(self, process, port, backend, procscan.started_at(process.pid), cmdline_digest(process.pid))
         except (OSError, ValueError):
             pass
         return None
@@ -268,7 +267,7 @@ class Receipt:
     def current(self) -> bool:
         process = self.process
         if (process.poll() is not None or self.started is None or not self.cmdline
-                or started_at(process.pid) != self.started or cmdline_digest(process.pid) != self.cmdline):
+                or procscan.started_at(process.pid) != self.started or cmdline_digest(process.pid) != self.cmdline):
             return False
         actual = psutil.Process(process.pid)
         if (Path(actual.exe()).resolve() != Path(self.capture.files[0].identity[0])

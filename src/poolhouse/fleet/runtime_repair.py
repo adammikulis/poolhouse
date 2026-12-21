@@ -10,13 +10,12 @@ import threading
 import time
 from pathlib import Path
 
-from poolhouse import agent_dependency, spawned
+from poolhouse import agent_dependency, procscan, spawned
 from poolhouse.http import ServerError
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import warn
 from poolhouse.platform import start_process
 from poolhouse.redact.secrets import env_secrets, redact
-from poolhouse.serve.process import pid_exists, started_at
 
 from . import updates
 from .daemon_control import ControlError, request_replacement
@@ -60,7 +59,7 @@ def _waiting(queue):
 
 def _alive(row):
     pid = row.get("worker_pid")
-    return bool(pid and pid_exists(pid) and started_at(pid) == row.get("worker_born"))
+    return bool(pid and procscan.alive(pid) and procscan.started_at(pid) == row.get("worker_born"))
 
 
 def resume(ui, queue):
@@ -107,7 +106,7 @@ def _prepare(ui, queue):
              "--agent-runtime-job", row["id"]],
             env=runtime_environment(), stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        queue._update(row, worker_pid=process.pid, worker_born=started_at(process.pid))
+        queue._update(row, worker_pid=process.pid, worker_born=procscan.started_at(process.pid))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         queue._update(row, state="failed", error=safe_error(error), note="Agent runtime installation failed")
 

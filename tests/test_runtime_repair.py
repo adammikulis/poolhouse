@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from rail import reach
 
+from poolhouse import procscan
 from poolhouse.fleet import daemon, runtime_repair
 from poolhouse.fleet.initial_setup_routes import InitialSetupRoutes
 from poolhouse.fleet.runtime_repair_routes import RuntimeRepairRoutes
@@ -322,7 +323,7 @@ def test_preparation_launches_fixed_central_protocol_without_credentials(tmp_pat
     monkeypatch.setenv("TEST_ACCESS_TOKEN", "private-worker-credential")
     calls = []
     monkeypatch.setattr(runtime_repair, "start_process", lambda argv, **kwargs: calls.append((argv, kwargs)) or SimpleNamespace(pid=123))
-    monkeypatch.setattr(runtime_repair, "started_at", lambda pid: 11)
+    monkeypatch.setattr(procscan, "started_at", lambda pid: 11)
     runtime_repair._prepare(ui, queue)
     argv, options = calls[0]
     assert argv == [runtime_repair.sys.executable, "-m", "poolhouse.cli.daemon", "--root", str(tmp_path), "--agent-runtime-job", row["id"]]

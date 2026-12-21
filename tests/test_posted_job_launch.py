@@ -8,6 +8,7 @@ import pytest
 from jobboard_kit import board
 from node_kit import node_binary, workspace_node  # noqa: F401
 
+from poolhouse import procscan
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
@@ -43,7 +44,7 @@ def test_existing_nonchild_launch_preserves_identity_configuration_and_caps(audi
     monkeypatch.setattr(localstart.localmodel, 'choose', lambda *_args, **_kw: localmodel.Pick(ref='qwen', name='qwen'))
     monkeypatch.setattr(localstart.lp, 'admit', lambda *_: ('', ''))
     monkeypatch.setattr(localstart.jobs, 'detach', lambda *_args, **_kw: SimpleNamespace(pid=123, log='runtime.log'))
-    monkeypatch.setattr(localstart, 'started_at', lambda _: 10)
+    monkeypatch.setattr(procscan, 'started_at', lambda _: 10)
     monkeypatch.setattr(localstart, '_register', lambda *_: pytest.fail('registered another session'))
     job_launch.start(kit.parent, kit.base, runner.name, task['id'])
     saved = la.load(kit.base, runner.name)

@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import activity, gate
+from poolhouse import activity, gate, procscan
 from poolhouse.client import is_healthy, reported_models, serving_params
 from poolhouse.ownership import recorded_servers
 from poolhouse.scopedflag import bound
@@ -54,7 +54,7 @@ from poolhouse.serve.manager import ASKING, Measuring, ServerManager, Starting
 from poolhouse.serve.matching import model_matches
 from poolhouse.serve.ports import DEFAULT_HOST, free_port, port_is_free
 from poolhouse.serve.preflight import PreflightFailed
-from poolhouse.serve.process import every_server, kill_process_tree, pid_exists
+from poolhouse.serve.process import every_server, kill_process_tree
 from poolhouse.serve.reclaim import busy_now
 
 __all__ = ["Ask", "Broker", "BrokerError", "Grant", "Held", "Waiting"]
@@ -273,7 +273,7 @@ class Broker(BrokerStops, BrokerHolds):
 
     def __init__(self, manager: ServerManager | None = None, *, idle_s: float = IDLE_S,
                  room: Callable[[], int | None] | None = None,
-                 alive: Callable[[int | None], bool] = pid_exists,
+                 alive: Callable[[int | None], bool] = procscan.alive,
                  scan: Callable[[], list[dict]] = every_server) -> None:
         self.manager = manager or ServerManager()
         self.table = self.manager.table

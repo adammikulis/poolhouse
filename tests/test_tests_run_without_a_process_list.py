@@ -5,9 +5,7 @@ from __future__ import annotations
 import psutil
 import pytest
 from node_attribution import run_tree
-from state_attribution import session_tree
-
-from poolhouse.serve import process
+from state_attribution import live_poolhouse_processes, session_tree
 
 
 @pytest.fixture
@@ -24,8 +22,9 @@ def unlisted(monkeypatch):
 
 
 @pytest.mark.usefixtures("unlisted")
-def test_no_process_is_listed_where_the_computer_will_not_list_them():
-    assert process.command_lines() == []
+def test_no_process_is_listed_where_the_computer_will_not_list_them(monkeypatch):
+    monkeypatch.delenv("POOLHOUSE_TEST_OTHER_WRITERS", raising=False)
+    assert live_poolhouse_processes() == []
 
 
 @pytest.mark.usefixtures("unlisted")

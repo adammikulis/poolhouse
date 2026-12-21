@@ -15,9 +15,11 @@
                            --redteam runs already are): interactive runs are admitted first
     scripts/test heavy     rewrite tests/heavy-modules.txt from the recorded test durations
     scripts/test submit TIER [PATH...]   start the same run in the background and print its job id
-    scripts/test status [JOB] | wait JOB [--timeout S] | result JOB | cancel JOB
-    scripts/test TIER [FILE...] --on DEVICE|all [--split]   the same tier on other devices of the pool (docs/test-farm.md);
-                           `poolhouse test-devices` lists them
+    scripts/test status [JOB] | wait JOB [--timeout S] | result JOB | stop JOB
+    scripts/test TIER [FILE...] --on DEVICE|all [--split]   the same tier on other devices of the pool (docs/test-farm.md)
+    scripts/test devices [DEVICE] [--json]   the pool's other devices, whether each takes tests, and their last result here
+    scripts/test init|check|list [--root DIR] [SELECTOR...] [--json]   describe a project's tests in testfarm.toml, validate that
+                           description and list its units (docs/test-execution.md)
 
 A tier run is a background job that the command follows; Ctrl-C cancels it. A run that names test
 files reuses an earlier pass of an unchanged file unless --no-reuse is given (docs/test-reuse.md).
@@ -52,6 +54,10 @@ if os.environ.get("POOLHOUSE_TESTS"):
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python  # noqa: E402
+
+find_python.rerun(("pytest",))
 
 import envcheck  # stdlib only: it runs before the imports below, which need pytest and numpy
 
@@ -84,10 +90,9 @@ import testslots_policy
 import testslots_runner
 import testtime
 
-from poolhouse import sandbox
+from poolhouse import procscan, sandbox
 from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
-from poolhouse.lock import pid_alive
 from poolhouse.platform import process_group_kwargs, quit_signals
 from poolhouse.activity.gate import Run, read_counts, record_run
 from poolhouse.board.jobs import Jobs
@@ -115,7 +120,8 @@ TIER_FLAGS = {"fast": FAST, "full": FULL, "slow": ["--slow", "-m", "slow"], "all
 RECORD_WORKERS = 3
 FOREGROUND = ("quick", "fast", "full", "slow", "all", "gate")
 BUSY_EXIT = 6
-JOB_COMMANDS = ("submit", "status", "wait", "result", "cancel", "subscribe", "_job")
+PROJECT_COMMANDS = ("init", "check", "list", "devices")
+JOB_COMMANDS = ("submit", "status", "wait", "result", "stop", "subscribe", "_job")
 NO_REUSE_COST = ("test: --no-reuse runs every named file again, including the ones with a stored pass, at the full cost of "
                  "their run and its fixed overhead; leave it off except to watch a mutated test fail (docs/test-execution.md)")
 REUSE: dict = {"on": True, "session": None, "agent": {"id": "", "source": "none"}, "events": testboard.Events()}
@@ -429,7 +435,7 @@ def start_recording() -> None:
     lock = ROOT / f"{DATAFILE}.building"
     try:
         pid = int(lock.read_text(encoding="utf-8").split()[0])
-        if pid_alive(pid):
+        if procscan.alive(pid):
             print(f"quick: the map is already being built (pid {pid})")
             return
     except (OSError, ValueError, IndexError):
@@ -556,7 +562,7 @@ def show(job: str, status: dict, spec: dict) -> str:
 
 
 def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> int:
-    """submit, status, wait, result, cancel and the detached runner."""
+    """submit, status, wait, result, stop and the detached runner."""
     jobs, me = jobs_store(), REUSE["agent"].get("id", "")
     try:
         if args.tier == "submit":
@@ -577,8 +583,8 @@ def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> i
                 print(show(job, jobs.state(job), jobs.spec(job)) + followers_note(jobs, job))
             return 0
         job = rest[0] if rest else ""
-        if args.tier == "cancel":
-            print(jobs.cancel(job, me))
+        if args.tier == "stop":
+            print(jobs.stop(job, me))
             return 0
         status = jobs.wait(job, args.timeout, beats=True) if args.tier == "wait" else jobs.state(job)
         if not status:
@@ -729,12 +735,22 @@ def build_node(files: list[str] | None = None) -> int:
     return 0
 
 
+def project_command(args: argparse.Namespace, rest: list[str]) -> int:
+    """init, check, list (a project's testfarm.toml) and devices (the pool's devices that take tests)."""
+    args.select, args.device = rest, rest[0] if rest else "all"
+    if args.tier == "devices":
+        from poolhouse.testfarm import devices
+        return devices.run(args)
+    from poolhouse.testfarm import cli
+    return {"init": cli.init, "check": cli.check, "list": cli.listing}[args.tier](args)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse the tier and run it."""
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "record", "ratchet", *JOB_COMMANDS])
+    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "record", "ratchet", *JOB_COMMANDS, *PROJECT_COMMANDS])
     parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
     parser.add_argument("--allow-increase", action="store_true",
                         help="ratchet --update: record a higher time (refused for an agent)")
@@ -753,11 +769,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--explain", action="store_true", help="quick: say what it would run and why, and run nothing")
     parser.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
     parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
+    parser.add_argument("--root", default=".", help="init/check/list: the project directory")
+    parser.add_argument("--json", action="store_true", help="list/devices: print JSON")
     parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
     args, rest = parser.parse_known_args(argv)
     if args.tier == "quick" and args.explain:
         return explain(args.base)
+    if args.tier in PROJECT_COMMANDS:
+        return project_command(args, rest)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
     REUSE["on"] = not args.no_reuse and "--collect-only" not in rest
     if args.no_reuse and not os.environ.get("DEV_TEST_ID"):

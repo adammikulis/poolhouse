@@ -1,6 +1,6 @@
 """The detached owner of a job of kind test, as its `_job` command is one, for the tests of the job table that need a job that goes on until it is stopped.
 
-A stop (`Jobs.cancel` of the table `scripts/test` opens) is a request to the owner, which ends its work and records ``stopped``; a stand-in that
+A stop (`Jobs.stop` of the table `scripts/test` opens) is a request to the owner, which ends its work and records ``stopped``; a stand-in that
 only sleeps never answers, and the stop waits out the table's ``ENDS_S``. The owner reads its table from ``JOBS_HOME``, which the test sets (the
 folder `Jobs` was given), and finds the job's project in the job's own record.
 """

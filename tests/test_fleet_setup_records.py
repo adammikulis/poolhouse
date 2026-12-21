@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import jobs as runner
+from poolhouse import jobs as runner, procscan
 from poolhouse.fleet import setup_queue
 
 
@@ -66,7 +66,7 @@ def test_an_abandoned_setup_is_a_failed_run_with_an_interruption_and_reads_back_
     row = jobs.prepare(request(), lambda progress: {}, current=lambda: True)
     finished(jobs, row['id'])
     jobs._save({**jobs.get(row['id']), 'state': 'installing', 'stage': 'probe', 'pid': 987654, 'born': 0})
-    monkeypatch.setattr(setup_queue, 'pid_exists', lambda pid: False)
+    monkeypatch.setattr(procscan, 'alive', lambda pid: False)
     reopened = setup_queue.Jobs(tmp_path)
     assert reopened.get(row['id'])['state'] == 'failed' and reopened.get(row['id'])['broke'] is True
     run = stored(tmp_path, row['id'])[1][0]

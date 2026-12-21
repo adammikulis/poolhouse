@@ -12,6 +12,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python  # noqa: E402
+
+find_python.rerun()
+
 import runstatus
 
 if __name__ == "__main__":

@@ -6,8 +6,7 @@ import os
 import shutil
 from pathlib import Path
 
-from poolhouse import node_launch, node_supervise
-from poolhouse.lock import pid_alive
+from poolhouse import node_launch, node_supervise, procscan
 
 OWNER = "owner.pid"
 PREFIX = "ml"
@@ -37,7 +36,7 @@ def reap(base: Path) -> list[Path]:
     reaped = []
     for root in sorted(base.glob(f"{PREFIX}*")):
         pid = owner_of(root)
-        if pid is None or pid == os.getpid() or pid_alive(pid):
+        if pid is None or pid == os.getpid() or procscan.alive(pid):
             continue
         state = root / "node"
         if state.is_dir() and not state.is_symlink() and answers_as_recorded(state):

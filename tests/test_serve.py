@@ -17,6 +17,7 @@ import time
 import pytest
 from conftest import json_reply
 
+from poolhouse import procscan
 from poolhouse.client.health import ServingParams
 from poolhouse.ownership import lease_file
 from poolhouse.serve import (
@@ -29,7 +30,6 @@ from poolhouse.serve import (
     free_port,
     merge_state,
     model_matches,
-    pid_exists,
     port_is_free,
     recorded_servers,
     serving_mismatch,
@@ -218,7 +218,7 @@ class TestProcess:
     def test_a_live_process_exists(self):
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         try:
-            assert pid_exists(proc.pid)
+            assert procscan.alive(proc.pid)
         finally:
             proc.kill()
             proc.wait()
@@ -231,14 +231,14 @@ class TestProcess:
         proc = subprocess.Popen([sys.executable, "-c", "pass"])
         try:
             wait_until_exited(proc.pid)
-            assert not pid_exists(proc.pid)
+            assert not procscan.alive(proc.pid)
         finally:
             proc.wait()
 
     def test_nonsense_pids_are_not_alive(self):
-        assert not pid_exists(0)
-        assert not pid_exists(-1)
-        assert not pid_exists(None)
+        assert not procscan.alive(0)
+        assert not procscan.alive(-1)
+        assert not procscan.alive(None)
 
 
 class TestMergeState:
@@ -962,11 +962,11 @@ def test_already_up_names_the_recorded_server_that_holds_the_same_weights(tmp_pa
     state = tmp_path / "servers.json"
     state.write_text(json.dumps({"8080": {"port": 8080, "pid": 4242, "model": "/models/quince-2b.gguf",
                                           "base_url": "http://127.0.0.1:8080", "slots": 2}}))
-    monkeypatch.setattr("poolhouse.serve.leases.pid_exists", lambda pid: pid == 4242)
+    monkeypatch.setattr("poolhouse.procscan.alive", lambda pid: pid == 4242)
     assert already_up("quince-2b.gguf", 8080, state_file=state)["base_url"] == "http://127.0.0.1:8080"
     assert already_up("ember-1b.gguf", 8080, state_file=state) is None
     assert already_up("quince-2b.gguf", 8081, state_file=state) is None
-    monkeypatch.setattr("poolhouse.serve.leases.pid_exists", lambda pid: False)
+    monkeypatch.setattr("poolhouse.procscan.alive", lambda pid: False)
     assert already_up("quince-2b.gguf", 8080, state_file=state) is None
 
 
@@ -1059,7 +1059,7 @@ class TestTheStartedProcess:
         manager, info = running
         os.kill(info.pid, signal.SIGKILL)
         wait_until_exited(info.pid)
-        assert not pid_exists(info.pid)
+        assert not procscan.alive(info.pid)
         manager._save()
         with pytest.raises(ChildProcessError):
             os.waitpid(info.pid, os.WNOHANG)
