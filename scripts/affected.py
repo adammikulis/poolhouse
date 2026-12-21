@@ -3,7 +3,7 @@
 A module's tests are the test files whose imports lead to it, directly or through other
 modules, and the test files that name it in a string (``import_module``, ``-m`` arguments,
 ``monkeypatch.setattr("poolhouse.x.y", ...)``). A path nothing here can place is reported as
-unmapped and the caller runs everything.
+unmapped; the caller names it and leaves the whole suite to the release run.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ class Selection:
     reasons: dict[str, str] = field(default_factory=dict)
 
     def unmap(self, rel: str, because: str) -> None:
-        """Record a path no rule can place, so the caller runs everything, and say why."""
+        """Record a path no rule can place, and say why."""
         self.unmapped.append(rel)
         self.reasons[rel] = because
 
@@ -463,7 +463,7 @@ def add_command_docs(out: Selection, root: Path, changed: list[str], deleted: fr
 
 def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset(),
            depth: int = DEPTH, base: str = "HEAD") -> Selection:
-    """The test files within ``depth`` imports of ``changed``; ``unmapped`` non-empty means run all.
+    """The test files within ``depth`` imports of ``changed``; ``unmapped`` names the paths no rule places.
 
     Each source's parse is kept between calls in the repository's directory of ``root`` (:func:`memo_path`), named by the
     source's text, so a call parses only what moved; a ``root`` outside a repository keeps nothing.
@@ -523,6 +523,14 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
     add_command_docs(out, root, changed, deleted, tests)
     add_tree_wide(out, root, changed, deleted, tests)
     return out
+
+
+def runnable(root: Path, picked: Selection) -> list[str]:
+    """The test files ``quick`` runs: those the change reaches firmly, and the tree-wide guards where a path maps to nothing."""
+    files = set(picked.files) - picked.loose
+    if picked.unmapped:
+        files.update(f"tests/{g}" for g in GUARDS if (root / "tests" / g).is_file())
+    return sorted(files)
 
 
 def lines(root: Path, *args: str) -> list[str]:

@@ -13,7 +13,7 @@ on:
         type: string
         required: false
         default: ""
-  # 04:30 UTC: the real-model and language-kinds jobs. The whole suite runs only for a release (base or ref `main`) or by hand.
+  # 04:30 UTC, on the default branch: the real-model and language-kinds jobs, and privacy and licenses. The whole suite runs only for a release (base or ref `main`) or by hand.
   schedule:
     - cron: "30 4 * * *"
 
@@ -31,13 +31,13 @@ jobs:
   # the agent and poolhouse-mcp tests start real MCP servers with it.
   #
   # Eight shards of the test files, balanced by tests/ci-durations.json (scripts/ci_shards.py). The
-  # next Python runs on the nightly schedule only; a red there is reported and does not fail the run,
+  # next Python runs only on a run started by hand; a red there is reported and does not fail the run,
   # so a break on the next Python shows early.
   shards:
     name: shard ${{ matrix.shard }} on Python ${{ matrix.python }}
     # The full suite: a pull request into main, the nightly schedule, a dispatch and a push to main. A pull request into a
     # development branch runs the quick checks and `affected` (docs/landing.md).
-    if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
@@ -153,7 +153,7 @@ jobs:
   test:
     name: test (ubuntu-latest, 3.13, --slow)
     needs: shards
-    if: always() && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    if: always() && github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -167,7 +167,7 @@ jobs:
   # (`scripts/ci_shards.py`): a shard is about 10 minutes of setup and a run of its test files that ends in 25. A shard that outlasts that
   # is ended with a message naming it; a test that outlasts 120 seconds fails alone.
   macos:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     name: macos shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
@@ -269,7 +269,7 @@ jobs:
   # fence, scripts/agent_job_suite.py), in the same shards as the `macos` job, since one runner ends the whole suite in no limit. The crates and the
   # node's build are made first, since a fenced run reaches no other computer. A run that outlasts its deadline is ended and the end of its output printed.
   agent-job-suite:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     name: agent-job-suite shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
@@ -427,7 +427,7 @@ jobs:
           retention-days: 14
 
   windows-process:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name != 'schedule' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -450,7 +450,7 @@ jobs:
   # scripts on its own PATH, no network and no model, mirroring what
   # tests/test_packaging_install_runs.py does for install.sh on Linux and macOS.
   windows:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name != 'schedule' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -559,6 +559,7 @@ jobs:
           if (Test-Path $venv) { throw "the venv survived -Uninstall: $venv" }
 
   gates:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -651,6 +652,7 @@ jobs:
   # this runner, and one file starts the node, whose Rust build comes first. tests/test_ci_runs_the_gate.py holds that this job names every file
   # of the local gate and that `gates` names none that starts the node.
   gate-node:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

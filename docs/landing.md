@@ -125,7 +125,7 @@ runs, and never on a schedule. It is not a condition of development:
 | --- | --- |
 | Pull request into development | `gates`, `gate-node`, `privacy`, `licenses` (required by the branch's rule, with `lead-review`; `gate-node` once the rule is applied again), `windows` and `affected` (informational); `shards` and `test` report as skipped |
 | Push of development (a merged pull request) | `gates`, `gate-node`, `privacy`, `licenses`; a change of only `**.md` and `docs/**` starts none |
-| Pull request into `main`, push of `main` | the whole suite |
+| Pull request into `main`, push of `main` | the whole suite; `release.yml` publishes nothing unless this push's run passed |
 
 The `redteam`, `pool-check` and `release-dry-run` workflows run on pull requests into `main` and their schedules.
 `affected` runs the tests the pull request's changes reach on macOS (`scripts/hooks/affected_push.py`). No rule requires

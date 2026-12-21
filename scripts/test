@@ -330,14 +330,6 @@ def clean(status: int) -> int:
     return 0 if status == 5 else status
 
 
-def reached(picked: affected.Selection) -> list[str]:
-    """The test files ``quick`` runs: those the change reaches firmly, and the tree-wide guards where a path maps to nothing."""
-    files = set(picked.files) - picked.loose
-    if picked.unmapped:
-        files.update(f"tests/{g}" for g in affected.GUARDS if (ROOT / "tests" / g).is_file())
-    return sorted(files)
-
-
 def not_placed(picked: affected.Selection) -> None:
     """Name each changed path no rule can place: the whole suite for it is CI's to run."""
     for path in picked.unmapped[:8]:
@@ -356,9 +348,9 @@ def explain(base: str) -> int:
         return 0
     picked = affected.select(ROOT, changed, deleted, base=base)
     not_placed(picked)
-    for test in reached(picked):
+    for test in affected.runnable(ROOT, picked):
         print(f"quick: {test}  <- {'; '.join(sorted(set(picked.why.get(test, ['tree-wide guard'])))[:3])}")
-    print(f"quick: quick would run {len(reached(picked))} test file(s); nothing was run")
+    print(f"quick: quick would run {len(affected.runnable(ROOT, picked))} test file(s); nothing was run")
     return 0
 
 
@@ -374,7 +366,7 @@ def quick(args: argparse.Namespace, rest: list[str]) -> int:
         return 0
     picked = affected.select(ROOT, changed, deleted, base=args.base)
     not_placed(picked)
-    direct = reached(picked)
+    direct = affected.runnable(ROOT, picked)
     if not direct:
         print("quick: the change reaches no test file; running nothing")
         return 0

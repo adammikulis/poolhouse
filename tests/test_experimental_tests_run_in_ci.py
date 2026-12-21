@@ -52,5 +52,5 @@ def test_the_shards_job_takes_no_test_file_out_and_runs_only_for_a_release_or_by
     assert not {"--deselect", "--ignore", "-k", "-m"} & set(after.split()) and "--ignore=" not in after
     assert "workflow_dispatch" in job["strategy"]["matrix"]["python"] and "3.14" in job["strategy"]["matrix"]["python"]
     assert workflows.job_runs("shards", "push", "refs/heads/main")
-    assert not workflows.job_runs("shards", "schedule", "refs/heads/0.3dev")
+    assert not workflows.job_runs("shards", "schedule", "refs/heads/main")
     assert not workflows.job_runs("shards", "pull_request", "refs/pull/1/merge", "0.3dev")

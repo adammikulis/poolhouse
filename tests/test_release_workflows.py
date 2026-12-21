@@ -607,17 +607,19 @@ def job_runs(job, event, ref, base=""):
 
 
 DEV_PULL = ("pull_request", "refs/pull/42/merge", "0.3dev")
-FULL_RUNS = [("pull_request", "refs/pull/42/merge", "main"), ("schedule", "refs/heads/main", ""),
+NIGHTLY = ("schedule", "refs/heads/main", "")   # a schedule runs on the default branch
+FULL_RUNS = [("pull_request", "refs/pull/42/merge", "main"),
              ("workflow_dispatch", "refs/heads/0.3dev", ""), ("push", "refs/heads/main", "")]
 
 
 @pytest.mark.parametrize("job", ["shards", "test"])
-def test_the_full_suite_runs_for_main_the_schedule_and_a_dispatch_and_for_nothing_of_development(job):
+def test_the_full_suite_runs_for_main_and_a_dispatch_and_never_nightly_or_for_development(job):
     """It is slow and may be red: a pull request into a development branch and a push of one never wait for it. A skipped job
     still reports its check, so the check the repository requires is answered."""
     assert all(job_runs(job, *run) for run in FULL_RUNS)
     assert not job_runs(job, *DEV_PULL)
     assert not job_runs(job, "push", "refs/heads/0.3dev")
+    assert not job_runs(job, *NIGHTLY)
 
 
 @pytest.mark.parametrize("job", ["gates", "privacy", "licenses"])
@@ -653,3 +655,14 @@ def test_ci_installs_browser_dependencies_before_the_slow_suites():
         tests = next(i for i, step in enumerate(steps) if step.get("name") == "tests")
         assert browser < tests
         assert "chromium" in steps[browser]["run"]
+
+
+def test_nothing_is_published_unless_the_whole_suite_passed_on_the_commit():
+    release = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml").read_text())
+    jobs = release["jobs"]
+    gate = next(step["run"] for step in jobs["guard"]["steps"] if step.get("name") == "the whole test suite passed on this commit")
+    assert "--workflow ci.yml" in gate and "--branch main --event push" in gate and "exit 1" in gate
+    for name in ("pypi", "publish"):
+        assert "guard" in jobs[name]["needs"] and "needs.guard.result == 'success'" in jobs[name]["if"]
+    for name in ("shards", "test", "macos", "agent-job-suite", "gates", "gate-node", "windows"):
+        assert job_runs(name, "push", "refs/heads/main"), f"{name} does not run for the push the release waits for"
