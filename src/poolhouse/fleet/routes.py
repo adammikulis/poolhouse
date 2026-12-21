@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import mimetypes
 import urllib.parse
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
-from poolhouse.http import Malformed, Reply, json_body, json_reply, read_body, write
+from poolhouse.http import Malformed, Reply, json_reply, read_body, write
 from poolhouse.ui import assets as ui_assets
 
 from . import (
@@ -120,8 +121,11 @@ class Base:
 
     def body(self) -> dict[str, Any]:
         """The request's JSON object, or an empty one. `Malformed` (answered by `routes`) for a body that is over `MOST_BODY`, lies
-        about its length or stalls."""
-        return json_body(read_body(self.handler))
+        about its length or stalls. Any other JSON stays what it is, so a route that wants an object can refuse a list."""
+        try:
+            return json.loads(read_body(self.handler) or b"{}")
+        except ValueError:
+            return {}
 
     def asked(self, name: str, fallback: str = "") -> str:
         """One query parameter."""

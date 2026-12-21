@@ -480,7 +480,7 @@ class Malformed(Exception):
         self.status, self.message = status, message
 
 
-DIGITS = re.compile(r"[0-9]{1,18}")
+DIGITS = re.compile(r"0|[1-9][0-9]{0,17}")
 SLOWEST_BYTES_PER_S = 16 * 1024
 """The pace below which a body is taken to stall, a client sending a request at a trickle to hold a thread."""
 
@@ -488,10 +488,10 @@ SLOWEST_BYTES_PER_S = 16 * 1024
 def declared_length(headers: Any, most: int = MOST_BODY) -> int:
     """The ``Content-Length`` a request declares, 0 when it declares none.
 
-    Refused with 400 unless it is one run of digits (no sign, no spaces, no repeats that
-    disagree) and with 413 above ``most``.
+    Refused with 400 unless it is one plain number (ASCII digits, no sign, no spaces, no leading zeros,
+    no repeats that disagree) and with 413 above ``most``.
     """
-    seen = {value.strip() for value in headers.get_all("Content-Length") or []}
+    seen = set(headers.get_all("Content-Length") or [])
     if not seen:
         return 0
     if len(seen) > 1 or not DIGITS.fullmatch(next(iter(seen))):

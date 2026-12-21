@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import email.message
 import io
 import json
 import subprocess
@@ -89,9 +90,12 @@ def project_tasks(workspace_node, monkeypatch, tmp_path):
 
     def call(suffix="jobs", *, project=PROJECT, method="GET", body=None, **options):
         raw = options.get("raw", json.dumps(body).encode() if body is not None else b"")
-        headers = {"Host": "127.0.0.1:8770", "Cookie": options.get("cookie", cookie_value),
-                   "Origin": options.get("origin", "http://127.0.0.1:8770"), "Content-Type": "application/json",
-                   "Content-Length": str(len(raw)), **options.get("headers", {})}
+        sent = {"Host": "127.0.0.1:8770", "Cookie": options.get("cookie", cookie_value),
+                "Origin": options.get("origin", "http://127.0.0.1:8770"), "Content-Type": "application/json",
+                "Content-Length": str(len(raw)), **options.get("headers", {})}
+        headers = email.message.Message()   # what `http.server` hands a handler: a message, not a dict
+        for name, value in sent.items():
+            headers[name] = value
         codes = []
         handler = SimpleNamespace(path=options.get("path", f"/ui/projects/{project}/{suffix}"), command=method,
                                   client_address=(options.get("ip", "127.0.0.1"), 1000), headers=headers,

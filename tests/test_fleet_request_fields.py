@@ -1,9 +1,10 @@
 """tests/test_fleet_request_fields.py — tests how a fleet route reads its JSON body.
 
-Every test builds the real shape the module reads: a context with `.header(name, default)`
-and a `.handler.rfile`, from `types.SimpleNamespace` and `io.BytesIO`.
+Every test builds the real shape the module reads: a handler with real `.headers` (an `email.message.Message`, as
+`http.server` makes) and a `.rfile`, from `types.SimpleNamespace` and `io.BytesIO`.
 """
 
+import email.message
 import io
 import json
 import types
@@ -16,13 +17,14 @@ BIG_BODY = 10_000_000
 BIG_SELECTION = 64 * 1024
 
 
-def context_with(body: bytes, length=None):
-    """A context whose Content-Length is the body's length unless the test says otherwise."""
-    declared = len(body) if length is None else length
-    header = {"Content-Length": str(declared)}.get
+def context_with(body: bytes, length=None, *, declared=True):
+    """A context whose Content-Length is the body's length unless the test says otherwise (or says it gives none)."""
+    headers = email.message.Message()
+    if declared:
+        headers["Content-Length"] = str(len(body) if length is None else length)
     return types.SimpleNamespace(
-        header=lambda name, default: header(name, default),
-        handler=types.SimpleNamespace(rfile=io.BytesIO(body)),
+        header=lambda name, default: headers.get(name, default),
+        handler=types.SimpleNamespace(headers=headers, rfile=io.BytesIO(body)),
     )
 
 
@@ -87,9 +89,9 @@ def test_object_body_reads_only_Content_Length_bytes_from_the_rfile():
     assert read_all(context) == b"", "exactly Content-Length bytes were taken from the rfile"
 
 
-def test_object_body_reads_the_whole_body_when_the_length_covers_it():
-    context = context_with(b'{"a": 1}', length=12)
-    assert object_body(context) == {"a": 1}
+def test_object_body_refuses_a_body_that_ends_before_its_declared_length():
+    with pytest.raises(ValueError, match="at most 10 MB"):
+        object_body(context_with(b'{"a": 1}', length=12))
 
 
 def test_field_of_the_right_type_returns_the_value():
@@ -183,11 +185,7 @@ def test_exact_body_refuses_a_key_given_twice():
 
 
 def test_exact_body_of_a_header_that_gives_no_Content_Length_reads_the_empty_object():
-    context = types.SimpleNamespace(
-        header=lambda name, default: None,
-        handler=types.SimpleNamespace(rfile=io.BytesIO(b"")),
-    )
-    assert exact_body(context, []) == {}
+    assert exact_body(context_with(b"", declared=False), []) == {}
 
 
 def test_exact_body_of_a_Content_Length_header_that_is_not_a_number_raises_value_error():
@@ -197,6 +195,4 @@ def test_exact_body_of_a_Content_Length_header_that_is_not_a_number_raises_value
 
 
 def test_object_body_of_a_missing_Content_Length_header_reads_the_empty_object():
-    context = context_with(b"")
-    context.header = lambda name, default: None
-    assert object_body(context) == {}
+    assert object_body(context_with(b"", declared=False)) == {}
