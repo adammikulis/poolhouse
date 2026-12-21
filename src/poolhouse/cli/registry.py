@@ -32,8 +32,6 @@ ROUTED: dict[str, str] = {
     "features": "poolhouse.features_cli:main",
     "schedule": "poolhouse.schedule.cli:main",
     "job": "poolhouse.agent_jobs:main",
-    "test": "poolhouse.testfarm.cli:command",
-    "test-devices": "poolhouse.testfarm.devices:command",
 }
 """``word`` -> ``module:attr`` for the commands that run as ``poolhouse <word>`` and have no ``poolhouse-<word>``.
 

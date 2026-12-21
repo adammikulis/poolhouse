@@ -6,14 +6,13 @@
     ci_shards.py record --history [FILE]      write tests/ci-durations.json from the per-test history
     ci_shards.py record --junit FILE...       write it from the junit files of a CI run
 
-A file with no recorded time takes the median of the recorded ones. The shards are the same on
-every machine for one tree and one durations file.
+The division is `poolhouse.fleet.shard_split.split`, the one a split run on the pool's devices uses, from the one durations
+file, `tests/ci-durations.json`. The shards are the same on every machine for one tree and one durations file.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import statistics
 import sys
@@ -26,9 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import testhistory
 import testselectors
 
+from poolhouse.fleet import shard_split
+
 ROOT = Path(__file__).resolve().parents[1]
-DURATIONS = "tests/ci-durations.json"
-DEFAULT_S = 10.0
 CASE = re.compile(r'<testcase\b[^>]*?\bclassname="([^"]*)"[^>]*?\btime="([^"]+)"')
 
 
@@ -42,37 +41,11 @@ def collected_files(root: Path = ROOT) -> list[str]:
                   if not testselectors.marks_every_test_real_model(p))
 
 
-def load(path: Path) -> dict[str, float]:
-    """The recorded seconds per file; empty when the file is missing or unreadable."""
-    try:
-        files = json.loads(path.read_text(encoding="utf-8"))["files"]
-        return {name: float(seconds) for name, seconds in files.items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
-
-
-def weights(files: Sequence[str], recorded: dict[str, float]) -> dict[str, float]:
-    """Seconds for each of ``files``: the recorded value, else the median of the recorded ones."""
-    known = [recorded[name] for name in files if name in recorded]
-    fallback = statistics.median(known) if known else DEFAULT_S
-    return {name: recorded.get(name, fallback) for name in files}
-
-
-def assign(seconds: dict[str, float], shards: int) -> list[list[str]]:
-    """Longest file first, each into the shard with the least time so far."""
-    totals = [0.0] * shards
-    out: list[list[str]] = [[] for _ in range(shards)]
-    for name in sorted(seconds, key=lambda n: (-seconds[n], n)):
-        emptiest = min(range(shards), key=lambda i: (totals[i], i))
-        totals[emptiest] += seconds[name]
-        out[emptiest].append(name)
-    return [sorted(group) for group in out]
-
-
 def shard_files(root: Path, shards: int) -> list[list[str]]:
-    """The shards of this tree, balanced by the committed durations."""
-    files = collected_files(root)
-    return assign(weights(files, load(root / DURATIONS)), shards)
+    """The shards of this tree, balanced by the committed durations: ``shards`` equal targets of one worker."""
+    targets = [shard_split.Target(str(i), 1) for i in range(shards)]
+    plan = shard_split.split(collected_files(root), targets, shard_split.load(root))
+    return [plan[target.name] for target in targets]
 
 
 def from_history(history: Path, root: Path) -> dict[str, float]:
@@ -107,16 +80,10 @@ def from_junit(paths: Sequence[Path], root: Path) -> dict[str, float]:
     return {name: statistics.fmean(values) for name, values in runs.items()}
 
 
-def write(path: Path, seconds: dict[str, float]) -> None:
-    """The durations file: one file per line, sorted, to a tenth of a second."""
-    rows = {name: round(value, 1) for name, value in sorted(seconds.items())}
-    path.write_text(json.dumps({"files": rows}, indent=1) + "\n", encoding="utf-8")
-
-
 def summary(root: Path, shards: int) -> str:
     """Each shard's file count and seconds, and the longest file."""
     files = collected_files(root)
-    seconds = weights(files, load(root / DURATIONS))
+    seconds = shard_split.weights(files, shard_split.load(root))
     lines = [f"shard {i}: {len(group)} files, {sum(seconds[n] for n in group):.0f} s"
              for i, group in enumerate(shard_files(root, shards), 1)]
     longest = max(files, key=lambda n: seconds[n], default="")
@@ -142,8 +109,8 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
             found = from_junit(args.junit, root)
         else:
             found = from_history(Path(args.history) if args.history else testhistory.history_path(root), root)
-        write(root / DURATIONS, found)
-        print(f"{len(found)} files recorded in {DURATIONS}")
+        shard_split.write(root, found)
+        print(f"{len(found)} files recorded in {shard_split.DURATIONS}")
         return 0
     if args.shards < 1 or (args.command == "list" and not 1 <= args.index <= args.shards):
         ap.error("--index runs from 1 to --shards")

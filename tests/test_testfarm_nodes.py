@@ -33,7 +33,7 @@ from testkit import on_device
 
 from poolhouse import node_launch
 from poolhouse.board import place, session as board_session
-from poolhouse.fleet import shard_split, shard_tree
+from poolhouse.fleet import shard_tree
 from poolhouse.testfarm import consent, devices
 from poolhouse.testfarm.client import ShardError, Shards, choose
 
@@ -74,7 +74,7 @@ def test_a_device_of_the_pool_takes_tests_with_nothing_turned_on_and_is_listed_s
     assert not (b.state / "shards.json").exists(), "nobody turned anything on"
     assert go(fp, tree, ["tests/test_a.py"]) == 0
     capsys.readouterr()
-    assert devices.command(["--json"]) == 0
+    assert devices.run(argparse.Namespace(device="all", json=True)) == 0
     (row,) = json.loads(capsys.readouterr().out)
     assert row["caps"]["accepts"] is True and row["fingerprint"] == fp
 
@@ -90,7 +90,7 @@ def test_the_device_list_says_how_each_member_is_reached_by_real_nodes(pool, cap
     a, _b, _shards, _tree = pool
     a.call("sync_now", token=a.token)
     assert member(a)["reach"] == "direct" and member(a)["reach_hint"] == ""
-    assert devices.command(["--json"]) == 0
+    assert devices.run(argparse.Namespace(device="all", json=True)) == 0
     (row,) = json.loads(capsys.readouterr().out)
     assert (row["reach"], row["reach_hint"]) == ("direct", "")
 
@@ -274,15 +274,13 @@ def test_a_device_that_cannot_be_reached_is_an_error_not_a_hang(pool, capsys):
     assert "does not take tests: did not answer" in capsys.readouterr().err
 
 
-def test_split_gives_this_machine_and_the_device_a_share_each_and_learns_durations(pool, monkeypatch, capsys):
+def test_split_gives_this_machine_and_the_device_a_share_each(pool, monkeypatch, capsys):
     a, b, _shards, tree = pool
     fp = member(a)["fingerprint"]
     (tree / "tests" / "test_mac.py").write_text("import sys\nONLY = sys.platform == 'darwin'\n", encoding="utf-8")
     kept = []
     monkeypatch.setattr(on_device, "local", lambda root, tier, files: kept.append(files) or 0)
-    history = on_device.history(tree)
     args = argparse.Namespace(tier="all", on=fp, split=True, base="main", timeout=300.0)
     assert on_device.main(args, ["tests/test_a.py", "tests/test_mac.py"], tree, lambda t, f: [], True) == 0
     assert kept == [["tests/test_mac.py"]], "a file that names darwin stays here"
     assert "1 passed" in capsys.readouterr().out and jobs_on(b) == 1
-    assert "tests/test_a.py" in shard_split.load(history), "what the device measured is kept for the next split"

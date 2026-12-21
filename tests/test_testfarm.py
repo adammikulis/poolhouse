@@ -191,6 +191,22 @@ def test_split_weights_by_workers():
     assert len(plan["far"]) > len(plan["local"])
 
 
+def test_a_split_names_every_target_and_puts_every_file_in_exactly_one(tmp_path):
+    """CI's shards are this split over equal targets: a shard that gets nothing is still a (empty) shard, and no file is dropped or doubled."""
+    files = [f"tests/test_{c}.py" for c in "abc"]
+    plan = shard_split.split(files, [shard_split.Target(str(i), 1) for i in range(5)], {"tests/test_a.py": 9.0})
+    assert list(plan) == ["0", "1", "2", "3", "4"]
+    assert sorted(name for part in plan.values() for name in part) == files
+    assert [len(plan[str(i)]) for i in range(5)] == [1, 1, 1, 0, 0]
+
+
+def test_the_durations_file_is_written_and_read_back_by_the_one_splitter(tmp_path):
+    (tmp_path / "tests").mkdir()
+    assert shard_split.load(tmp_path) == {}
+    shard_split.write(tmp_path, {"tests/test_b.py": 2.04, "tests/test_a.py": 1.0})
+    assert shard_split.load(tmp_path) == {"tests/test_a.py": 1.0, "tests/test_b.py": 2.0}
+
+
 # -- the record and the report ------------------------------------------------
 
 DEVICE = {"name": "win-box", "fingerprint": "a" * 64}
@@ -378,13 +394,6 @@ def test_the_node_is_started_with_the_interpreter_and_checkout_the_shards_run_on
     words = node_supervise.shard_places()
     assert words[0] == "--shard-python" and words[1] == sys.executable
     assert words[2] == "--shard-repo" and Path(words[3]) == ROOT and (Path(words[3]) / "src/poolhouse/fleet/shard_exec.py").is_file()
-
-
-def test_test_devices_help_names_its_arguments(capsys):
-    with pytest.raises(SystemExit) as left:
-        devices.command(["--help"])
-    out = capsys.readouterr().out
-    assert left.value.code == 0 and "usage: poolhouse test devices" in out and "device" in out and "--json" in out
 
 
 def regular(tmp_path, name="junit.xml", text="<testsuite/>"):

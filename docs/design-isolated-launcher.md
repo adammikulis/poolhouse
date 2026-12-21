@@ -24,7 +24,7 @@ this document was written; the commands are in section 5.6), **PREDICTED** (from
 check the slice that needs it runs first; until it has run, the design reads the worse case). Devices used: this Mac (macOS 26.6,
 build 25G70, Apple M4 Max, `/usr/bin/sandbox-exec` present) and a Linux VM that is **not** the WSL device (Docker Desktop's kernel
 7.0.14-linuxkit, Ubuntu 24.04 userland, bubblewrap 0.9.0, Landlock ABI 8). The WSL device and the Windows PC were not reachable
-(`poolhouse test devices`: this pool has no other active device), so every WSL and Windows statement is PREDICTED or PROBE.
+(`scripts/test devices`: this pool has no other active device), so every WSL and Windows statement is PREDICTED or PROBE.
 
 Read first: AGENTS.md sections 1 and 2 ("Attack first", "Never a fake model", "A number comes from a source", "Reporting a problem":
 redesign, not patch), `docs/agent-sandbox.md`, `docs/sandbox.md`, `docs/harnesses.md`, `docs/compromised-agents.md` 2.1,
