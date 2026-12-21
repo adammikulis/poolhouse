@@ -368,3 +368,27 @@ def test_show_speed_prints_the_speed_runs_and_the_answering_table_leaves_them_ou
     assert second.split()[2:5] == ["-", "-", "-"], "not measured is a dash"
     table(runs(kept))
     assert "flash-speed" not in capsys.readouterr().out
+
+
+def test_a_prompt_file_is_the_prompt_and_is_never_repeated():
+    source = "def thornfell(crate):\n    return crate + 1\n" * 400
+    text = prompt_text(512, seed=1, source=source)
+    assert source[:1000] in text
+    assert prompt_text(512, seed=2, source=source).splitlines()[0] != text.splitlines()[0]
+    with pytest.raises(ValueError, match="longer file"):
+        prompt_text(512, seed=1, source="short")
+
+
+class _Writing(_Llama):
+    """A llama-server that takes time between its first piece and its last."""
+
+    def chat(self, messages, **kw):
+        reply = super().chat(messages, **kw)
+        time.sleep(0.05)
+        return reply
+
+
+def test_a_cell_times_prefill_and_decode_on_its_own_clock():
+    one = cell(_Writing(), tokens=512, streams=1, generate=256, source="x = 1\n" * 2000)
+    assert one["prefill_tps_client"] > 0
+    assert one["decode_tps_client"] > 0
