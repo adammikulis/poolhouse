@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import plistlib
 import os
+import plistlib
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -83,9 +83,13 @@ def _sub(parent: ET.Element, tag: str, text: str = "") -> ET.Element:
 
 
 def _account(user: str) -> str:
-    """The account a task names: DOMAIN\\user on Windows, where a bare name can be read as a local or a domain one."""
-    domain = os.environ.get("USERDOMAIN", "")
-    return f"{domain}\\{user}" if domain and user and "\\" not in user else user
+    """The account a task names, DOMAIN\\user as Windows itself reports it: the environment is not read, so a task prepared in one
+    shell matches when it is verified from another. ``user`` as given on another platform."""
+    if os.name != "nt" or not user:
+        return user
+    import win32api
+
+    return win32api.GetUserNameEx(2)  # NameSamCompatible
 
 
 def _task(role: Role, user: str) -> bytes:

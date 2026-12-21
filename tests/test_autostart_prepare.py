@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import plistlib
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ from autostart_support import environment, launchers, staged, write_launcher
 
 from poolhouse import home, runtime_identity
 from poolhouse.files import sha256_file
-from poolhouse.fleet import autostart, autostart_manifest as manifest_mod
+from poolhouse.fleet import autostart, autostart_manifest as manifest_mod, autostart_units
 from poolhouse.fleet.autostart_manifest import ManifestError, launcher_problem, parse
 from poolhouse.fleet.autostart_prepare import PrepareError, Spec, prepare
 
@@ -243,3 +244,10 @@ def test_a_mac_with_no_poolhouse_executable_keeps_starting_its_units_as_it_alway
     mac = staged(tmp_path, roles=("pool-daemon",), platform="darwin").manifest
     plist = plistlib.loads((staged_dir(mac) / mac.roles[0].units[0].name).read_bytes())
     assert plist["ProgramArguments"] == list(mac.roles[0].argv), "a unit is never pointed at an executable nothing built"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the account name is Windows'")
+def test_the_task_account_is_windows_own_and_not_the_environments(monkeypatch):
+    monkeypatch.setenv("USERDOMAIN", "WORKGROUP")
+    named = autostart_units._account("someone")
+    assert "\\" in named and not named.startswith("WORKGROUP\\")
