@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -19,7 +20,7 @@ import pytest
 from reservation_kit import Wire
 
 from poolhouse import caller, schedule_record as record
-from poolhouse.schedule import device as device_module, execute, notice, runner
+from poolhouse.schedule import device as device_module, execute, notice, runner, who
 from poolhouse.schedule.device import Device
 from poolhouse.serve import broker_holds, gpu
 from poolhouse.serve.broker import Broker
@@ -290,6 +291,28 @@ def test_a_waiting_job_keeps_its_process_for_a_runtime_without_schedules_and_clo
         return looked[-1]
 
     assert drive(made, broker, clock, selection=selection) == "done"
+
+
+def test_a_waiting_jobs_process_ends_by_itself_once_its_record_is_gone(device_broker):
+    broker, _process = device_broker
+    clock = Clock()
+    made = job([bench(1, REPORT)], at=clock.now + 3600, latest=clock.now + 7200)
+    sleep = clock.sleep
+
+    def removed(seconds: float) -> None:
+        (record.folder(made["id"]) / "schedule.json").unlink(missing_ok=True)
+        sleep(seconds)
+
+    clock.sleep = removed
+    assert drive(made, broker, clock) == "gone"
+    assert "its record is gone" in record.log_tail(made["id"])
+
+
+def test_a_process_started_for_a_job_with_no_record_ends_at_once_and_makes_nothing(monkeypatch):
+    made = job([bench(1, REPORT)], at=time.time() + 3600, latest=time.time() + 7200)
+    shutil.rmtree(record.folder(made["id"]))
+    monkeypatch.setattr(who, "refused_here", lambda: "")
+    assert runner.hold(made["id"]) == 0 and not record.folder(made["id"]).exists()
 
 
 def full_disk(monkeypatch, refused) -> list[str]:

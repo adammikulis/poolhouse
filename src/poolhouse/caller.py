@@ -87,6 +87,24 @@ def audit_rows() -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line] if path.exists() else []
 
 
+def recent(event: str, most: int, *, tail: int = 1 << 20) -> list[dict[str, Any]]:
+    """The newest ``most`` records of ``event`` in the last ``tail`` bytes of the audit log, oldest first."""
+    path = home.guarded("authority-audit.jsonl")
+    try:
+        with path.open("rb") as handle:
+            handle.seek(max(0, path.stat().st_size - tail))
+            lines = handle.read().decode("utf-8", "replace").splitlines()
+    except FileNotFoundError:
+        return []
+    found = []
+    for line in lines:
+        if f'"{event}"' in line:
+            with contextlib.suppress(ValueError):   # the first line of a tail may be cut short
+                if (row := json.loads(line)).get("event") == event:
+                    found.append(row)
+    return found[-most:]
+
+
 def refuse_agent(action: str, why: str, env: Mapping[str, str] | None = None, *, attested: str = "") -> None:
     """Raise `AgentRefused` at once, with ``why``, when an agent runs ``action`` or when this process runs inside a confinement; the refusal
     is audited. ``attested`` names an agent the node found in this process's ancestry, which an environment without a marker does not hide. Otherwise record that it ran. What the operating system says of the process decides the second case (`sandbox.confined`):

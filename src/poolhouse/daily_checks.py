@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from poolhouse import schedule_record as record
+from poolhouse import caller, schedule_record as record
 
-__all__ = ["DEFINITIONS", "FEATURE", "OFF", "WHO", "job_name", "names_in", "report"]
+__all__ = ["DEFINITIONS", "FEATURE", "OFF", "WHO", "job_name", "names_in", "reaped", "report"]
 
 FEATURE = "daily-checks"
 """The feature (`poolhouse.features`) that is on until the owner turns it off: the device installs the daily jobs only while it is on."""
@@ -37,6 +37,12 @@ def job_name(job: str) -> str:
 def names_in(job: str) -> list[str]:
     """The checks the shipped file ``job`` holds, in order."""
     return [name for name, _flow, held, _alone in DEFINITIONS if held == job]
+
+
+def reaped(most: int = 20, *, since: float = 0.0) -> list[dict[str, Any]]:
+    """The leftover processes the device stopped since ``since`` (`poolhouse.strays`), newest first: when, its pid and program, and why."""
+    return [{"at": record.when(row["at"]), "pid": row.get("pid"), "program": str(row.get("program") or ""), "why": str(row.get("why") or "")}
+            for row in reversed(caller.recent("process.reap", most)) if row["at"] >= since]
 
 
 def report() -> list[dict[str, Any]]:

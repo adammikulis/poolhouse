@@ -14,10 +14,12 @@ from __future__ import annotations
 import json
 import sys
 
+import hook_python
 import tree_events
 
 
 def main() -> int:
+    hook_python.ensure("PostToolUse")
     try:
         event = json.load(sys.stdin)
         if isinstance(event, dict):

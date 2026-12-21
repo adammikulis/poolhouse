@@ -1,15 +1,14 @@
-//! The device certificate: self-signed, made from the device key, valid ten years, so the SHA-256
-//! of its DER is the device's identity for as long as the device exists.
+//! The device certificate: self-signed, made from the device key with fixed dates and a serial from the public key, so
+//! the SHA-256 of its DER is the device's identity for as long as the key exists, however often the file is made again.
 //!
 //! The certificate is the device key in an X.509 wrapper (Ed25519), so the board fingerprint
 //! (hash of the public key) can always be read back out of a certificate a peer showed.
 
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::pkcs8::EncodePrivateKey;
 use ed25519_dalek::SigningKey;
-use rcgen::{date_time_ymd, CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ED25519};
+use rcgen::{date_time_ymd, CertificateParams, DistinguishedName, DnType, KeyPair, SerialNumber, PKCS_ED25519};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use x509_parser::prelude::{FromDer, X509Certificate};
 
@@ -17,7 +16,6 @@ use crate::error::{Error, Result};
 use crate::fsutil::{sha256_hex, write_atomic};
 
 pub const FILE: &str = "device.cert";
-const TEN_YEARS_S: i64 = 10 * 365 * 24 * 3600 + 3 * 24 * 3600;
 
 /// The fingerprint of a certificate: SHA-256 of its DER, as lower-case hex.
 pub fn cert_fingerprint(der: &[u8]) -> String {
@@ -66,10 +64,6 @@ impl Identity {
     }
 }
 
-fn now_s() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
-}
-
 /// The calendar date of a day count since 1970-01-01 (proleptic Gregorian).
 pub(crate) fn civil(days: i64) -> (i32, u8, u8) {
     let z = days + 719_468;
@@ -94,13 +88,12 @@ fn make(key: &SigningKey, pkcs8: &[u8]) -> Result<Vec<u8>> {
     let mut name = DistinguishedName::new();
     name.push(DnType::CommonName, "poolhouse-node");
     params.distinguished_name = name;
-    let now = now_s();
-    let ymd = |s: i64| {
-        let (y, m, d) = civil(s.div_euclid(86_400));
-        date_time_ymd(y, m, d)
-    };
-    params.not_before = ymd(now - 24 * 3600);
-    params.not_after = ymd(now + TEN_YEARS_S);
+    // The certificate is a function of the key alone: fixed dates and a serial taken from the public key, so the same key makes the
+    // same certificate every time. Peers pin the certificate's fingerprint, so one made again (the file lost, a state directory
+    // rebuilt) must not become a stranger to a pool that knows the device.
+    params.not_before = date_time_ymd(2026, 1, 1);
+    params.not_after = date_time_ymd(2126, 1, 1);
+    params.serial_number = Some(SerialNumber::from_slice(&key.verifying_key().as_bytes()[..16]));
     let cert = params.self_signed(&pair).map_err(|e| Error::Invalid(format!("certificate: {e}")))?;
     debug_assert!(board_fingerprint(cert.der()).is_ok_and(|f| f == crate::device::fingerprint(key)));
     Ok(cert.der().to_vec())
@@ -119,4 +112,30 @@ pub fn load_or_create(dir: &Path, key: &SigningKey) -> Result<Identity> {
     let der = make(key, &pkcs8)?;
     write_atomic(&path, &der)?;
     Ok(Identity { der, pkcs8 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Pinned, so anything that changes the bytes (a date from the clock, another encoding in the certificate library) fails here:
+    /// it would give every remade certificate a new identity.
+    #[test]
+    fn the_certificate_of_a_key_is_always_the_same_bytes() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let der = make(&key, &pkcs8_of(&key).unwrap()).unwrap();
+        assert_eq!(cert_fingerprint(&der), "16cc60f0d6e9f3a7971e6d86366c78b3ab60afa6960846144d0c7d0ddbab54f5");
+    }
+
+    #[test]
+    fn a_lost_certificate_file_comes_back_as_the_same_identity() {
+        let held = tempfile::tempdir().unwrap();
+        let dir = held.path().to_path_buf();
+        let key = SigningKey::from_bytes(&[9; 32]);
+        let before = load_or_create(&dir, &key).unwrap().fingerprint();
+        std::fs::remove_file(dir.join(FILE)).unwrap();
+        assert_eq!(load_or_create(&dir, &key).unwrap().fingerprint(), before);
+        let other = load_or_create(&dir, &SigningKey::from_bytes(&[10; 32])).unwrap().fingerprint();
+        assert_ne!(other, before);
+    }
 }

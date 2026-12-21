@@ -141,8 +141,16 @@ class Runner:
             finally:
                 self.awake.release()
 
+    def _gone(self) -> bool:
+        """Whether the job's record is no longer there, which leaves this process nothing to wait for or to run."""
+        if found := record.recordless(record.folder(self.job)):
+            self.say("its record is gone, so there is nothing left to run: this process ends")
+        return found
+
     def _once(self) -> str:
         """One run of the job, or what is left of one: what `run` returns, or ``waiting`` when the job goes on to another."""
+        if self._gone():
+            return "gone"
         job = self.read()
         if job["state"] in record.ENDED:
             self._notice(job)
@@ -156,6 +164,8 @@ class Runner:
 
     def _wait(self) -> str:
         while True:
+            if self._gone():
+                return "gone"
             job = self.read()
             if job["state"] in record.ENDED:
                 self._notice(job)
@@ -177,7 +187,8 @@ class Runner:
                 self.world.sleep(min(POLL_S, early))
                 continue
             self.awake.hold("waiting")
-            if not (why := self.device.take(alone=any(steps.alone(step) for step in job["steps"]))):
+            alone = any(steps.alone(step) for step in job["steps"])
+            if not (why := self.device.take(alone=alone) if steps.waits_for_device(job["steps"]) else ""):
                 outcome, why = self._begin()
                 if outcome:
                     return outcome
@@ -220,7 +231,7 @@ class Runner:
             self.device.give_back()
             return self._end("cancelled", f"cancelled by {job['cancel']['by']}"), ""
         self._audit("schedule.run", scheduled_by=job["by"].get("who", ""), agent=job["by"].get("agent", ""))
-        self.say("the device is free: starting")
+        self.say("starting")
         return "running", ""
 
     # -- running ---------------------------------------------------------------------------
@@ -456,12 +467,18 @@ def hold(job: str) -> int:
         return 1
     signal.signal(signal.SIGTERM, _stopped)
     while True:
+        if record.recordless(record.folder(job)):   # before the lock, which would make the folder again
+            say(f"the record of {job} is gone, so its process ends")
+            return 0
         try:
             with only_one(record.folder(job) / record.RUNNER_LOCK, wait=False, note="job with a schedule", announce=say):
                 _take_up(job)
                 outcome = Runner(job).run()
         except Busy:
             say(f"another process holds {job}")
+            return 0
+        except record.Refused as why:   # gone or no longer to be trusted since it was looked at: nothing is left to hold
+            say(f"the process of {job} ends: {why}")
             return 0
         except OSError as why:  # a full disk, say: the job keeps its process, which looks again
             warn(f"the process of {job} could not go on, and tries again: {why}")

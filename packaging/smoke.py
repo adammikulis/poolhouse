@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Error, Page, Response, sync_playwright
 
 from poolhouse.fleet.launch_open import ticket_url
 
@@ -36,12 +36,47 @@ def first_run(page: Page, name: str) -> None:
     page.wait_for_selector("#app:not([hidden])")
 
 
-def every_screen(page: Page) -> None:
-    """Goes to each screen by its route and waits for it to show."""
+def watch(page: Page) -> set:
+    """The requests ``page`` has asked and not been answered, kept current from now on. A long poll (``.../wait?...``) stays open by design and
+    is never one of them."""
+    asked: set = set()
+    page.on("request", lambda request: None if "/wait?" in request.url else asked.add(request))
+    page.on("requestfinished", lambda request: asked.discard(request))
+    page.on("requestfailed", lambda request: asked.discard(request))
+    return asked
+
+
+def settle(page: Page, asked: set, polls: int = 200) -> None:
+    """Waits until the page has had every answer for half a second."""
+    quiet = 0
+    for _ in range(polls):
+        page.wait_for_timeout(100)
+        quiet = 0 if asked else quiet + 1
+        if quiet == 5:
+            return
+    raise AssertionError(f"the page never settled: {sorted(request.url for request in asked)}")
+
+
+def refused(response: Response) -> bool:
+    """Whether an answer is a failure of the page. Two are states it draws: 501, a feature not in this build, and a 403 that says the person
+    has not joined the workspace yet, which is where a first run that deferred everything stands."""
+    if response.status < 400 or response.status == 501:
+        return False
+    if response.status != 403:
+        return True
+    try:
+        answer = response.json()
+    except (ValueError, Error):
+        return True
+    return not (isinstance(answer, dict) and answer.get("person_setup_required") is True)
+
+
+def every_screen(page: Page, asked: set) -> None:
+    """Goes to each screen by its route and waits for it to show and for what it asked to be answered."""
     for route in SCREENS:
         page.evaluate("route => { location.hash = route; }", route)
         page.wait_for_selector(f"#{route}:not([hidden])")
-        page.wait_for_load_state("networkidle")
+        settle(page, asked)
 
 
 def main() -> int:
@@ -60,13 +95,12 @@ def main() -> int:
         page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
         page.on("console", lambda m: errors.append(f"console: {m.text}")
                 if m.type == "error" and "Failed to load resource" not in m.text else None)
-        # 501 is the daemon saying a feature is not in this build, which the page draws
-        page.on("response", lambda r: errors.append(f"{r.status} {r.url}")
-                if r.status >= 400 and r.status != 501 else None)
+        page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if refused(r) else None)
+        asked = watch(page)
         try:
             page.goto(url)
             first_run(page, "ci-runner")
-            every_screen(page)
+            every_screen(page, asked)
         finally:
             if args.screenshot:
                 page.screenshot(path=args.screenshot, full_page=True)
