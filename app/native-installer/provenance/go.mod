@@ -6,11 +6,11 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.3.0
 	github.com/in-toto/attestation v1.1.2
 	github.com/sigstore/protobuf-specs v0.5.0
-	github.com/sigstore/sigstore v1.10.0
+	github.com/sigstore/sigstore v1.10.4
 	github.com/sigstore/sigstore-go v1.1.4
 	github.com/theupdateframework/go-tuf/v2 v2.3.0
 	golang.org/x/sys v0.38.0
-	google.golang.org/protobuf v1.36.10
+	google.golang.org/protobuf v1.36.11
 )
 
 require (
