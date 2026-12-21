@@ -1,8 +1,7 @@
 """The node's words for a dial macOS refuses, and the addresses its permission check sends to (Rust unit tests)."""
 import pytest
-from native_cargo import native_node_units, native_targets_built  # noqa: F401 (fixtures)
-
 import testunits
+from native_cargo import native_node_units, native_targets_built  # noqa: F401 (fixtures)
 
 NATIVE_TARGETS = (testunits.LIB,)
 
