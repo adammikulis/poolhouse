@@ -8,10 +8,10 @@ import time
 import psutil
 import pytest
 
+from poolhouse import procscan
 from poolhouse.ownership import cmdline_digest, same_process
 from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, free_port
 from poolhouse.serve.leases import orphaned
-from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.testing.canned import canned_binary
 
 pytest_plugins = ["serve_node"]
@@ -32,7 +32,7 @@ def _record(proc, port, *, owner, started=True, cmdline=True):
     entry = {"port": port, "pid": proc.pid, "owner_pid": owner, "model": "m.gguf",
              "backend": "llama-server"}
     if started:
-        entry["started"] = started_at(proc.pid)
+        entry["started"] = procscan.started_at(proc.pid)
     if cmdline:
         entry["cmdline"] = cmdline_digest(proc.pid)
     return entry
@@ -109,7 +109,7 @@ def test_the_next_start_stops_a_verified_orphan_on_another_port(tmp_path, childr
         assert orphan.poll() is not None, "verified, so stopped"
         assert stranger.poll() is None, "its record could not prove it, so it was left alone"
         assert any("orphaned server" in line and "9001" in line for line in told)
-        assert pid_exists(info.pid)
+        assert procscan.alive(info.pid)
     finally:
         manager.release(info)
 

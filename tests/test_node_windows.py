@@ -21,11 +21,11 @@ from pathlib import Path
 import pytest
 
 from poolhouse import (
-    lock,
     node_binary,
     node_health,
     node_launch,
     node_supervise,
+    procscan,
     runtime,
     win32,
 )
@@ -139,7 +139,7 @@ def test_a_process_probe_on_windows_never_sends_a_signal(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(win32, "process_alive", lambda pid: sent.append(pid) or True)
     monkeypatch.setattr("os.kill", lambda *a: pytest.fail("os.kill(pid, 0) is CTRL_C_EVENT on Windows"))
-    assert lock.pid_alive(1234) and sent == [1234]
+    assert procscan.alive(1234) and sent == [1234]
 
 
 # -- the real node ------------------------------------------------------------------------

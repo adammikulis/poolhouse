@@ -23,14 +23,13 @@ from test_serve_down import (  # noqa: F401  (fixtures)
     weights,
 )
 
-from poolhouse import caller, leasetable
+from poolhouse import caller, leasetable, procscan
 from poolhouse.fleet import serving_routes, ui as ui_module
 from poolhouse.fleet.serving import Hosting, Serving
 from poolhouse.fleet.ui import UI
 from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import cli, freeing, holding, provenance
 from poolhouse.serve.broker import Ask
-from poolhouse.serve.process import pid_exists, started_at
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
@@ -71,7 +70,7 @@ def test_down_frees_a_lease_only_the_live_broker_holds(held, machine, sleeper, c
     said = capsys.readouterr().out
     assert f"freed lease {grant.lease[:8]} of pid {sleeper.pid} (the app)" in said
     assert f"stopped http://127.0.0.1:{grant.port} (pid {pid})" in said
-    assert not pid_exists(pid) and servers(machine) == []
+    assert not procscan.alive(pid) and servers(machine) == []
     assert grant.port not in recorded_servers(lease_file())
 
 
@@ -87,7 +86,7 @@ def test_down_frees_the_lease_of_a_holder_that_has_ended(held, machine, sleeper,
 
     said = capsys.readouterr().out
     assert f"freed lease {grant.lease[:8]} of pid {sleeper.pid} (the app), whose process had ended" in said
-    assert not pid_exists(pid) and servers(machine) == []
+    assert not procscan.alive(pid) and servers(machine) == []
 
 
 def test_an_agent_leaves_a_server_a_live_holder_uses_and_says_who(held, machine, sleeper, agent, capsys):
@@ -98,7 +97,7 @@ def test_an_agent_leaves_a_server_a_live_holder_uses_and_says_who(held, machine,
 
     said = capsys.readouterr()
     assert f"lease {grant.lease} of pid {sleeper.pid} (the app)" in said.out + said.err
-    assert pid_exists(pid) and servers(machine) == [grant.port]
+    assert procscan.alive(pid) and servers(machine) == [grant.port]
 
 
 def test_a_person_frees_a_server_a_live_holder_uses_and_the_holder_is_named(held, machine, sleeper, capsys):
@@ -107,7 +106,7 @@ def test_a_person_frees_a_server_a_live_holder_uses_and_the_holder_is_named(held
     assert cli.main(["down", str(grant.port)]) == 0
 
     assert f"freed lease {grant.lease[:8]} of pid {sleeper.pid} (the app)" in capsys.readouterr().out
-    assert not pid_exists(pid) and servers(machine) == []
+    assert not procscan.alive(pid) and servers(machine) == []
 
 
 def test_a_bare_down_frees_every_server_of_the_machine_and_no_other_lease(  # noqa: PLR0913
@@ -128,7 +127,7 @@ def test_a_bare_down_frees_every_server_of_the_machine_and_no_other_lease(  # no
 
     said = capsys.readouterr().out
     assert said.count("freed lease") == 2 and "an embedder" in said and "the app" in said
-    assert not any(pid_exists(pid) for pid in pids) and servers(machine) == []
+    assert not any(procscan.alive(pid) for pid in pids) and servers(machine) == []
     left = {one["id"]: one for one in table.listing()["leases"]}
     assert left[elsewhere["id"]]["state"] == "held", "a lease of the lease table that is no server of this machine is not touched"
 
@@ -148,7 +147,7 @@ def test_down_names_what_is_not_held_instead_of_freeing_everything(held, machine
     assert cli.main(["down", "no-such-model"]) == 1
 
     assert "no lease held for no-such-model" in capsys.readouterr().out
-    assert pid_exists(pid) and servers(machine) == [grant.port]
+    assert procscan.alive(pid) and servers(machine) == [grant.port]
 
 
 def the_app(tmp_path, manager):
@@ -166,7 +165,7 @@ def test_the_apps_stop_frees_a_server_the_app_never_started(tmp_path, held, mach
     freed = page.stop_serving(grant.port)
 
     assert any(f"lease {grant.lease[:8]} of pid {sleeper.pid} (the app)" in line for line in freed)
-    assert not pid_exists(pid) and servers(machine) == []
+    assert not procscan.alive(pid) and servers(machine) == []
     assert beacon.all() == []
 
 
@@ -182,7 +181,7 @@ def test_the_apps_free_the_card_button_asks_for_no_port_and_hears_what_was_freed
     [(code, body)] = sent
     assert code == 200 and body["running"] == []
     assert any(f"lease {grant.lease[:8]}" in line for line in body["freed"]), json.dumps(body)
-    assert not pid_exists(pid) and servers(machine) == []
+    assert not procscan.alive(pid) and servers(machine) == []
 
 
 def test_a_bare_down_leaves_a_server_poolhouse_did_not_start_and_says_so(of_the_broker, machine, sleeper, capsys):
@@ -197,7 +196,7 @@ def test_a_bare_down_leaves_a_server_poolhouse_did_not_start_and_says_so(of_the_
 
     said = capsys.readouterr()
     assert "poolhouse does not stop it" in said.out and "error" not in said.err
-    assert pid_exists(sleeper.pid)
+    assert procscan.alive(sleeper.pid)
 
 
 def test_the_apps_stop_frees_a_server_held_through_the_apps_own_broker(tmp_path, machine, sleeper, monkeypatch):
@@ -210,13 +209,13 @@ def test_the_apps_stop_frees_a_server_held_through_the_apps_own_broker(tmp_path,
     freed = page.stop_serving(grant.port)
 
     assert any(f"lease {grant.lease[:8]} of pid {sleeper.pid} (the app)" in line for line in freed), freed
-    assert not pid_exists(pid) and servers(machine) == []
+    assert not procscan.alive(pid) and servers(machine) == []
 
 
 def a_hold(holder, grant, model, *, asked_by):
     """The record `poolhouse-serve up` leaves for a holder that is another process of its own: ready, on ``grant``'s server."""
     hold = holding.Hold(id="beef0123", shape="s", model=str(model), context=4096, parallel=1, status="ready", pid=holder.pid,
-                        started=started_at(holder.pid), port=grant.port, lease=grant.lease, why=asked_by)
+                        started=procscan.started_at(holder.pid), port=grant.port, lease=grant.lease, why=asked_by)
     holding.hold_dir().mkdir(parents=True, exist_ok=True)
     holding._write(hold)
     return hold
@@ -236,7 +235,7 @@ def test_an_agents_bare_down_never_signals_the_holder_of_a_hold_it_did_not_take(
     said = capsys.readouterr()
     assert "beef0123" in said.out and str(sleeper.pid) in said.out and "an agent's down leaves it" in said.out
     assert sleeper.poll() is None, "the holder of somebody else's lease was signalled"
-    assert pid_exists(pid) and servers(machine) == [grant.port]
+    assert procscan.alive(pid) and servers(machine) == [grant.port]
     assert [one.id for one in holding.holds()] == ["beef0123"]
 
 
@@ -254,7 +253,7 @@ def test_the_apps_request_waits_a_bounded_time_for_a_holder_that_will_not_end(
     page.stop_serving(0)
 
     assert time.monotonic() - began < 8, "the request waited for the holder as long as `holding.down` would"
-    assert not pid_exists(pid) and servers(machine) == [], "the server is freed whether or not its holder ended"
+    assert not procscan.alive(pid) and servers(machine) == [], "the server is freed whether or not its holder ended"
 
 
 def test_an_agents_down_releases_a_hold_it_took_in_another_command(  # noqa: PLR0913
@@ -269,7 +268,7 @@ def test_an_agents_down_releases_a_hold_it_took_in_another_command(  # noqa: PLR
     assert cli.main(["down", "Qwen3.8-27B"]) == 0
 
     assert "released lease beef0123" in capsys.readouterr().out
-    assert sleeper.wait(timeout=10) is not None and not pid_exists(pid) and servers(machine) == []
+    assert sleeper.wait(timeout=10) is not None and not procscan.alive(pid) and servers(machine) == []
 
 
 def lease_claimed(manager, model, holder, claim, label="agent job"):
@@ -301,7 +300,7 @@ def test_an_agents_down_frees_the_server_its_own_task_holds(  # noqa: PLR0913
 
     said = capsys.readouterr().out
     assert f"freed lease {grant.lease[:8]} of pid {sleeper.pid} (agent job)" in said
-    assert not pid_exists(pid) and servers(machine) == []
+    assert not procscan.alive(pid) and servers(machine) == []
 
 
 def test_an_agents_down_leaves_the_server_another_agents_task_holds(  # noqa: PLR0913
@@ -316,4 +315,4 @@ def test_an_agents_down_leaves_the_server_another_agents_task_holds(  # noqa: PL
 
     said = capsys.readouterr()
     assert f"lease {grant.lease} of pid {sleeper.pid} (agent job)" in said.out + said.err
-    assert pid_exists(pid) and servers(machine) == [grant.port] and sleeper.poll() is None
+    assert procscan.alive(pid) and servers(machine) == [grant.port] and sleeper.poll() is None

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import home, maintenance
+from poolhouse import home, maintenance, procscan
 from poolhouse.fleet import compute_artifact as artifact, managed_alignment as alignment
 from poolhouse.fleet.environment import Environment
 from poolhouse.fleet.wheel_provenance import stamp, write_wheel
@@ -174,12 +174,12 @@ def test_broker_ack_must_be_followed_by_actual_process_generation_exit(monkeypat
     monkeypatch.setattr(alignment.broker_wire, '_answering', lambda: record)
     calls = []
     monkeypatch.setattr(alignment.broker_wire, '_send', lambda *a, **k: calls.append(a) or {'ok': True, 'retiring': True})
-    monkeypatch.setattr(alignment, 'pid_exists', lambda pid: True)
-    monkeypatch.setattr(alignment, 'started_at', lambda pid: 123.0)
+    monkeypatch.setattr(procscan, 'alive', lambda pid: True)
+    monkeypatch.setattr(procscan, 'started_at', lambda pid: 123.0)
     assert not alignment.broker_idle()
     assert not alignment.broker_idle()
     assert len(calls) == 1
-    monkeypatch.setattr(alignment, 'started_at', lambda pid: 124.0)
+    monkeypatch.setattr(procscan, 'started_at', lambda pid: 124.0)
     monkeypatch.setattr(alignment.broker_wire, '_record', dict)
     assert alignment.broker_idle()
 
@@ -225,7 +225,7 @@ def test_real_loopback_broker_retirement_supplies_connected_caller_proof(tmp_pat
     broker = Broker(manager=SimpleNamespace(table=table, state_file=tmp_path / 'servers.json'), scan=lambda: [])
     monkeypatch.setattr(broker_wire.broker_runtime, 'snapshot', dict)
     server = broker_wire._Server(broker)
-    record = {'pid': os.getpid(), 'pid_started': alignment.started_at(os.getpid()),
+    record = {'pid': os.getpid(), 'pid_started': alignment.procscan.started_at(os.getpid()),
               'port': server.server_address[1], 'token': server.token}
     monkeypatch.setattr(broker_wire, '_record', lambda: record)
     thread = threading.Thread(target=server.serve_forever)
@@ -268,7 +268,7 @@ def test_uncertain_owned_managed_process_is_not_assumed_idle(tmp_path, monkeypat
         process.info = dict(process.info, cmdline=None)
     if fault == 'unknown-owner':
         process.info['username'] = None
-    monkeypatch.setattr(alignment.processes, 'readable', lambda *a, **k: [(process, process.info)])
+    monkeypatch.setattr(alignment.procscan, 'readable', lambda *a, **k: [(process, process.info)])
     assert alignment.managed_busy([SimpleNamespace(python=python)])
 
 

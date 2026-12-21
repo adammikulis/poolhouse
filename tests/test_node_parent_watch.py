@@ -9,8 +9,7 @@ import time
 
 import psutil
 
-from poolhouse import node_launch, node_supervise
-from poolhouse.lock import pid_alive
+from poolhouse import node_launch, node_supervise, procscan
 
 
 def exited_unreaped():
@@ -30,11 +29,11 @@ def sleeper():
 def test_a_process_that_exited_and_was_not_waited_for_is_not_alive():
     zombie = exited_unreaped()
     try:
-        assert pid_alive(zombie.pid) is False
+        assert procscan.alive(zombie.pid) is False
         assert node_supervise._until_parent_gone(lambda: False, zombie.pid)() is True
     finally:
         zombie.wait()
-    assert pid_alive(os.getpid()) is True
+    assert procscan.alive(os.getpid()) is True
 
 
 def test_a_supervisor_stops_when_the_process_that_owns_its_node_has_exited():

@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 from test_serve_refused_key import started
 
-from poolhouse import claude, codex, harnessid, harnessing, home, opencode, pi, serverkeys
+from poolhouse import claude, codex, harnessid, harnessing, home, opencode, pi, procscan, serverkeys
 from poolhouse.client.health import reported_models
 from poolhouse.files import read_json, write_json
 from poolhouse.http import Cancellation, build_request, cancel_scope, head_once
@@ -28,7 +28,6 @@ from poolhouse.serve import backend as be
 from poolhouse.serve.grant import broker_grant
 from poolhouse.serve.policy import LocalPolicy
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import started_at
 from poolhouse.testing.registry import record_server
 
 CANNED = "canned-model"
@@ -96,7 +95,7 @@ def keyed(port: int, pid: int, **record) -> str:
     """A key of this computer for ``port`` bound to ``pid``, and the lease record of that process serving it."""
     key = serverkeys.issue(port)
     serverkeys.bind(port, pid)
-    record_server(lease_file(), port, **{"model": "m.gguf", "pid": pid, "owner_pid": pid, "started": started_at(pid),
+    record_server(lease_file(), port, **{"model": "m.gguf", "pid": pid, "owner_pid": pid, "started": procscan.started_at(pid),
                                          "cmdline": cmdline_digest(pid), **record})
     return key
 
@@ -107,7 +106,7 @@ def ours(processes, tmp_path):
     key = serverkeys.issue(port)
     up = started(processes, tmp_path / "qwen.gguf", key, port)
     serverkeys.bind(port, up.process.pid)
-    record_server(lease_file(), port, model="qwen.gguf", pid=up.process.pid, owner_pid=up.process.pid, started=started_at(up.process.pid),
+    record_server(lease_file(), port, model="qwen.gguf", pid=up.process.pid, owner_pid=up.process.pid, started=procscan.started_at(up.process.pid),
                   cmdline=cmdline_digest(up.process.pid))
     return port, key
 
@@ -172,7 +171,7 @@ def test_a_server_whose_key_this_computer_does_not_hold_is_refused_with_why(proc
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{port}.key").write_text("the-key-an-earlier-build-gave-it\n", encoding="utf-8")
     write_json(home.state("server-keys.json"), {str(port): {"pid": up.process.pid}})
-    record_server(lease_file(), port, model="qwen.gguf", pid=up.process.pid, owner_pid=up.process.pid, started=started_at(up.process.pid),
+    record_server(lease_file(), port, model="qwen.gguf", pid=up.process.pid, owner_pid=up.process.pid, started=procscan.started_at(up.process.pid),
                   cmdline=cmdline_digest(up.process.pid))
     status, said, ran = launched(f"http://127.0.0.1:{port}")
     assert status == 2 and ran == [], said

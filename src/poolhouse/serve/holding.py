@@ -26,7 +26,7 @@ from concurrent.futures import Future, wait
 from pathlib import Path
 from typing import Any
 
-from poolhouse import errors, home, hub, jobs, spawned
+from poolhouse import errors, home, hub, jobs, procscan, spawned
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import only_one
 from poolhouse.ownership import recorded_servers
@@ -37,7 +37,6 @@ from poolhouse.serve.broker import Ask, BrokerError
 from poolhouse.serve.broker_wire import spec_to_json
 from poolhouse.serve.matching import model_matches
 from poolhouse.serve.ports import port_is_free
-from poolhouse.serve.process import kill_pid, pid_exists, started_at
 from poolhouse.serve.reclaim import busy_now
 from poolhouse.tolerant import known_only
 from poolhouse.units import human_bytes
@@ -101,9 +100,9 @@ class Hold:
 
     def alive(self) -> bool:
         """Whether the process that holds this is the one that started it."""
-        if not self.pid or not pid_exists(self.pid):
+        if not self.pid or not procscan.alive(self.pid):
             return False
-        began = started_at(self.pid)
+        began = procscan.started_at(self.pid)
         return not self.started or (began is not None
                                     and abs(began - self.started) <= START_TOLERANCE_S)
 
@@ -350,7 +349,7 @@ def _hold(hold_id: str, *, manager: Any,
     _STOPS[hold_id] = stop
     busy = busy or busy_now
     hold.pid = os.getpid()
-    hold.started = started_at(hold.pid) or time.time()
+    hold.started = procscan.started_at(hold.pid) or time.time()
     hold.status = "queued"
     _write(hold)
     spec = dict(request["spec"])
@@ -424,7 +423,7 @@ def _server_gone(manager: Any, port: int) -> bool:
     """Whether the server recorded on ``port`` has died, so there is nothing to hold."""
     entry = recorded_servers(manager.state_file).get(port)
     pid = entry.get("pid") if entry else None
-    return isinstance(pid, int) and not pid_exists(pid)
+    return isinstance(pid, int) and not procscan.alive(pid)
 
 
 def _refused(why: str) -> str:
@@ -456,7 +455,7 @@ def down(holds_: list[Hold], *, manager: Any, wait_s: float = 30.0) -> list[tupl
         elif one.pid and one.alive():   # signalled only while its number is still the holder's
             with contextlib.suppress(OSError):
                 if unstarted and not unstarted[1]:
-                    kill_pid(one.pid)   # a holder waiting in the queue catches a polite stop and goes on waiting; ending leaves it
+                    procscan.end([one.pid], grace_s=1.0)   # a holder waiting in the queue catches a polite stop and goes on waiting; ending leaves it
                 else:
                     stop_pid(one.pid)
         deadline = time.monotonic() + (0.0 if unstarted and unstarted[1] else wait_s)   # a load is not waited for

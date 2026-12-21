@@ -96,7 +96,7 @@ def test_a_lease_past_the_server_limit_never_starts_a_process(tmp_path, monkeypa
     state.write_text(json.dumps({
         "8100": {"port": 8100, "pid": 4242, "model": "one.gguf", "owner_pid": 4242},
     }))
-    monkeypatch.setattr("poolhouse.serve.manager.pid_exists", lambda pid: True)
+    monkeypatch.setattr("poolhouse.procscan.alive", lambda pid: True)
     started: list = []
 
     class Backend:

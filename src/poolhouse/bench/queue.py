@@ -44,10 +44,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import bench, joblines
+from poolhouse import bench, joblines, procscan
 from poolhouse.log import say
 from poolhouse.platform import end_child
-from poolhouse.serve.process import pid_exists
 
 #: what a summary line looks like, so the log can be read by eye and by `grep`
 SUMMARY = "=== {clock} step {n}/{total}: {words} -- {state} ({seconds:.0f}s)"
@@ -210,7 +209,7 @@ def queue_status() -> str:
     tally = (f"{sum(1 for s in done if s['state'] == 'ok')} ok, "
              f"{sum(1 for s in done if s['state'] == 'failed')} failed, "
              f"{sum(1 for s in done if s['state'] == 'skipped')} skipped")
-    if held.get("ended") or not pid_exists(held.get("pid")):
+    if held.get("ended") or not procscan.alive(held.get("pid")):
         return (f"queue: {held.get('file', '?')} -- ended {held.get('ended', 'without a word')}; "
                 f"{len(steps)} step(s), {tally}")
     running = next((s for s in steps if s.get("state") == "running"), None)

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
+    "UNKNOWN_EXIT",
     "detached_kwargs",
     "end_child",
     "exit_said",
@@ -41,6 +42,8 @@ CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x000
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CTRL_BREAK_EVENT = getattr(signal, "CTRL_BREAK_EVENT", 1)
 PR_SET_NAME = 15
+UNKNOWN_EXIT = 1 << 30
+"""What a child's exit code is taken to be for a process that is gone when the way it ended was not seen (`exit_said`)."""
 
 
 def is_windows() -> bool:
@@ -168,9 +171,11 @@ def stop_pid(pid: int) -> str:
 
 def exit_said(returncode: int | None) -> str:
     """What a child's ``returncode`` means in words: ``exited with status 3``, ``killed by
-    SIGKILL`` (POSIX reports a signal death as ``-N``), or ``still running``."""
+    SIGKILL`` (POSIX reports a signal death as ``-N``), ``still running``, or `UNKNOWN_EXIT`'s ``how it ended was not seen``."""
     if returncode is None:
         return "still running"
+    if returncode == UNKNOWN_EXIT:
+        return "how it ended was not seen"
     if returncode < 0:
         try:
             return f"killed by {signal.Signals(-returncode).name}"

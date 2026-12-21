@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import gate, limits
+from poolhouse import gate, limits, procscan
 from poolhouse.http import Server
 from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import admission, unmanaged
@@ -26,7 +26,6 @@ from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Broker
 from poolhouse.serve.manager import ServerManager, stop_all_servers
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import pid_exists
 from poolhouse.testing.canned import Canned, CannedServer
 from poolhouse.testing.fakes import FakeBackend
 
@@ -267,7 +266,7 @@ def test_an_adopted_server_that_dies_is_dropped_from_the_registry(served, tmp_pa
     process.kill()
     process.wait()
     deadline = time.monotonic() + 5
-    while pid_exists(process.pid) and time.monotonic() < deadline:
+    while procscan.alive(process.pid) and time.monotonic() < deadline:
         time.sleep(0.05)
     manager._save()
     assert fake.port not in recorded_servers(tmp_path / "servers.json")

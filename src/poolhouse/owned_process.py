@@ -9,9 +9,7 @@ import sys
 import threading
 import time
 
-from poolhouse import darwin_group, owned_windows, platform
-
-GRACE_S = 10  # The test runner's grace period for a process to stop after SIGTERM.
+from poolhouse import darwin_group, owned_windows, platform, procscan
 
 
 class Run:
@@ -63,7 +61,7 @@ class Run:
                 return
             if self.poll() is None:
                 self._signal(signal.SIGTERM)
-                deadline = time.monotonic() + GRACE_S
+                deadline = time.monotonic() + procscan.GRACE_S
                 while self.poll() is None and time.monotonic() < deadline:
                     time.sleep(.02)
             self.close()

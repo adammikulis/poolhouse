@@ -10,7 +10,7 @@ import daemon_guard
 import psutil
 import pytest
 
-from poolhouse import jobs, node_launch
+from poolhouse import jobs, node_launch, procscan
 
 
 def test_a_released_supervisor_is_waited_for_before_reporting_a_leak(monkeypatch, tmp_path):
@@ -157,11 +157,11 @@ def check_job_descendant(tmp_path, monkeypatch, *, stop):
             descendant = psutil.Process(int(marker.read_text()))
             if stop:
                 jobs.stop_group(ran.pid, grace_s=5)
-                while not jobs.ended(ran.pid) or live_process(descendant):   # the leader reaped, as a run's watcher reaps it, and the group gone
+                while procscan.alive(ran.pid, reap=True) or live_process(descendant):   # the leader reaped, as a run's watcher reaps it, and the group gone
                     assert time.monotonic() < deadline
                     time.sleep(.01)
             else:
-                while not jobs.ended(ran.pid):
+                while procscan.alive(ran.pid, reap=True):
                     assert time.monotonic() < deadline
                     time.sleep(.01)
         deadline = time.monotonic() + 5

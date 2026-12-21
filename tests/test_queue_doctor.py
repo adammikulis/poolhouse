@@ -175,7 +175,7 @@ def test_the_pass_survives_a_broken_jobs_folder(monkeypatch, tmp_path):
 
 
 def test_doctor_startup_never_scans_host_processes(tmp_path, monkeypatch):
-    from poolhouse.serve import process as processes
+    from poolhouse import procscan
 
     class StaleNode:
         pid = 81234
@@ -192,7 +192,7 @@ def test_doctor_startup_never_scans_host_processes(tmp_path, monkeypatch):
     row = {"pid": StaleNode.pid, "cmdline": ["/tmp/pytest-of-someone/run/poolhouse-node", "run", "--state", "/tmp/state"],
            "create_time": 1.0}
     monkeypatch.setattr(queue_doctor, "jobs_of", lambda root: testkind.Jobs("project", tmp_path / "store"))
-    monkeypatch.setattr(processes, "readable", lambda *args, **kwargs: [(StaleNode(), row)])
+    monkeypatch.setattr(procscan, "readable", lambda *args, **kwargs: [(StaleNode(), row)])
     assert queue_doctor.check(tmp_path) == []
 
 
