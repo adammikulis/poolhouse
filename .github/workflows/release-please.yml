@@ -87,6 +87,7 @@ jobs:
     needs: propose
     if: needs.propose.outputs.released == 'true'
     permissions:
+      actions: read
       contents: write
       id-token: write
     uses: ./.github/workflows/release.yml

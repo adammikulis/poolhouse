@@ -28,7 +28,11 @@ jobs:
   guard:
     if: inputs.tag != '' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # It waits for the CI run of the same push, whose shards take well over an hour together.
+    timeout-minutes: 350
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +47,24 @@ jobs:
           test "$tagged" = "$head" || { echo "tag $TAG is $tagged, not the checked-out $head"; exit 1; }
           git merge-base --is-ancestor "$head" origin/main \
             || { echo "$head is not an ancestor of main"; exit 1; }
+      # Nothing is published unless the whole suite passed: the `ci` run of the push that put this commit on main. A run of
+      # development skips the suite and still succeeds, and a run started by hand can narrow it, so neither counts. To retry a red
+      # run, re-run its failed jobs and then this one.
+      - name: the whole test suite passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(git rev-parse HEAD)
+          while true; do
+            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$head" --branch main --event push \
+                     --json status,conclusion)
+            if jq -e 'any(.[]; .conclusion == "success")' <<<"$runs" >/dev/null; then exit 0; fi
+            if jq -e 'length > 0 and all(.[]; .status == "completed")' <<<"$runs" >/dev/null; then
+              echo "the ci run of $head on main did not pass, so nothing is released"; exit 1
+            fi
+            echo "waiting for the ci run of $head on main"
+            sleep 60
+          done
 
   # Trusted publishing: the action mints an OIDC token from `id-token: write` and PyPI
   # matches it against the publisher registered for this workflow filename and the
@@ -215,5 +237,8 @@ jobs:
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
+          # release-please leaves the release a draft, which installers and updaters do not see. It is shown here, after the
+          # tests passed and with its downloads.
+          draft: false
           files: artifacts/**/*
           body: ${{ steps.notes.outputs.body }}${{ steps.downloads.outputs.body }}

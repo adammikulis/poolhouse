@@ -83,7 +83,7 @@ not for the hook.
 
 The hook does not run tests, builds, Python/data scans, board review queries, worktree scans or CI watchers. Run focused
 tests for the change separately; CI runs the quick checks on pull requests into development and broader suites on pull
-requests into main, main and nightly schedules.
+requests into main and on main.
 
 `python scripts/hooks/affected_push.py` remains an explicit affected-test check when useful. It is not invoked by
 Git's push hook; the CI job `affected` runs it on a pull request into development. Existing pre-commit checks and the
@@ -118,14 +118,14 @@ after each sync that waited for a pushed commit (`--sha`) to reach `origin`.
 
 ## The CI run
 
-The whole suite runs on GitHub, in the `ci` workflow, for pull requests into `main`, pushes of `main`, the nightly
-schedule and manual runs. It is not a condition of development:
+The whole suite runs on GitHub, in the `ci` workflow, for pull requests into `main`, pushes of `main` and manual
+runs, and never on a schedule. It is not a condition of development:
 
 | Event | Jobs |
 | --- | --- |
 | Pull request into development | `gates`, `gate-node`, `privacy`, `licenses` (required by the branch's rule, with `lead-review`; `gate-node` once the rule is applied again), `windows` and `affected` (informational); `shards` and `test` report as skipped |
 | Push of development (a merged pull request) | `gates`, `gate-node`, `privacy`, `licenses`; a change of only `**.md` and `docs/**` starts none |
-| Pull request into `main`, push of `main` | the whole suite |
+| Pull request into `main`, push of `main` | the whole suite; `release.yml` publishes nothing unless this push's run passed |
 
 The `redteam`, `pool-check` and `release-dry-run` workflows run on pull requests into `main` and their schedules.
 `affected` runs the tests the pull request's changes reach on macOS (`scripts/hooks/affected_push.py`). No rule requires

@@ -185,15 +185,15 @@ python scripts/test all tests/<affected-file>.py -n 1
 Agents test their own changes through `scripts/test`, which defaults to one worker and uses
 shared broker admission. Explicit `-n 0` requests an automatic pool; explicit worker ceilings
 remain effective. The main agent runs shared structural/security gates once per consolidated
-integration batch before publication. The full suite runs on GitHub for pull requests into `main`, `main` and nightly (docs/landing.md, "The CI run"); an agent never runs it.
+integration batch before publication. The full suite runs on GitHub only for a release: pull requests into `main`, `main` and runs started by hand (docs/landing.md, "The CI run"); an agent never runs it.
 
 | tier | what it runs | about |
 |---|---|---|
-| `scripts/test quick` | the tests a change reaches (import graph, then testmon's map) | under a minute for one module |
+| `scripts/test quick` | the tests a change reaches (import graph); never the whole suite | under a minute for one module |
 | `scripts/test gate` | the structural checks a merge is gated on: budgets, red-team coverage, command reference, layers, the human-floor tests | a minute |
 | `scripts/test fast` | everything not marked `slow` or `heavy` | |
 | `scripts/test full` | everything not marked `slow`; writes its wall and CPU time for the ratchet | 3 minutes on an idle 16-core machine |
-| `scripts/test all` | slow included: what CI runs | |
+| `scripts/test all` | slow included: what CI runs for a release | |
 | `scripts/test ratchet` | compares the last `full` run with `tests/full-tier-time.json` (10 % tolerance) | |
 
 ### Which script when
@@ -209,17 +209,12 @@ integration batch before publication. The full suite runs on GitHub for pull req
 | `scripts/sync-dev` | in a plain clone (a VS Code task, cron, a timer): fetch and fast-forward the current checkout when it is the development branch and clean |
 | `scripts/primary_sync.py` | fast-forward the primary checkout of a worktree layout to `origin/<dev>`; the push hook and `scripts/worktrees sweep` start it |
 
-The main agent owns `quick`; its cold-map recording and fallback can start full runs.
 Workers use explicit affected selectors: the files they changed and the files `scripts/affected.py` selects for their diff.
 The push hook runs that selection (`scripts/test all FILES --redteam`, reuse on) and refuses the push while a selected test is red
 (docs/landing.md, "The push hook"); `python scripts/hooks/affected_push.py` runs the same check on `HEAD` before pushing. A
 selected file whose tree already passed is `reused from <id>`, so the check costs the files not yet run; a push that has to
-run many files can outlast a tool's default timeout, so give the push the long timeout or run it in the background. `quick` needs a per-checkout testmon map (`.testmondata`, not committed). The first `quick` in a
-checkout runs the test files the import graph reaches and starts `scripts/test record` detached
-(three workers, a lock file, a log in `.testmondata.log`); the map is written to a scratch file and
-moved into place when the run ends, so the second `quick` is fast and never sees half a map. A
-change to something no module maps (`pyproject.toml`, `tests/conftest.py`, ...) still runs the full
-tier.
+run many files can outlast a tool's default timeout, so give the push the long timeout or run it in the background.
+The whole suite runs only for a release, on GitHub: a path `quick` cannot place is named and left to it.
 
 `tests/full-tier-time.json` is the full tier's wall time (at a worker count) and the sum of every
 test's own time. A later run more than 10 % over either fails `scripts/test ratchet`; wall time is
