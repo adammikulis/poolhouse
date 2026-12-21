@@ -495,6 +495,13 @@ the same line otherwise, planned, dispatched, waited for and gathered into `--ke
 shown; a device on another commit is refused before anything is dispatched.
 
 
+## Speed on real text, and across engines
+
+`speed` builds its prompts from numbered lines of plain words, which a draft guesses well. `--prompt-file FILE` builds them
+from the start of that text (real code, a transcript) instead. A file shorter than the largest prompt is refused, not
+repeated. Each cell also keeps `prefill_tps_client` and `decode_tps_client`, timed on the benchmark's own clock from the first
+streamed piece, so engines that report no timings, or time different spans, compare.
+
 ## Context and thinking levels
 
 Both vary with the memory a model leaves and with how long it is let to think, so each is its
