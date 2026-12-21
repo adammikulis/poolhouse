@@ -217,6 +217,26 @@ def test_a_script_that_needs_what_no_python_has_goes_on(checkout, tmp_path):
     assert done.stdout.strip() == "False", done.stderr
 
 
+def test_what_a_hook_needs_beyond_the_dependencies_is_asked_of_each_candidate_and_the_runtime_that_lacks_it_is_not_chosen(checkout, tmp_path):
+    """The commit hook reads names with presidio, which the installed runtime does not have: handing it the runtime's Python made every
+    commit refuse with "presidio is not installed"."""
+    python = project_python(checkout, tmp_path)
+    site = Path(subprocess.run([str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True,
+                               capture_output=True, check=True).stdout.strip())
+    (site / "only_the_project_has_this.py").write_text("")
+    installed_runtime(tmp_path / "home")
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import find_python; "
+            "print(find_python.capable(('only_the_project_has_this',)), find_python.capable(('only_nobody_has_this',)))")
+    done = subprocess.run([str(bare_python(tmp_path / "bare")), "-c", code, str(HOOKS)], text=True, capture_output=True, timeout=120,
+                          check=False, cwd=tmp_path)
+    assert done.stdout.split() == [str(python), "None"], done.stderr
+
+
+@pytest.mark.parametrize("name", ["pre-commit", "commit-msg"])
+def test_the_commit_hooks_ask_for_a_python_that_has_presidio(name):
+    assert 'find_python.capable(("presidio_analyzer",))' in (HOOKS / name).read_text(encoding="utf-8")
+
+
 def test_a_run_that_was_moved_is_not_moved_again_and_does_not_hand_the_mark_on(checkout, tmp_path):
     project_python(checkout, tmp_path)
     probe = script(checkout, "import os\nprint(f'moved={find_python.rerun()} marked={find_python.AGAIN in os.environ}')\n")

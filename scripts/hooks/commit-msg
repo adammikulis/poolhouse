@@ -18,10 +18,11 @@ while [ -L "$self" ]; do
     esac
 done
 here=$(cd "$(dirname "$self")" && pwd)
-# The checks import the package, so they run under a Python that has its dependencies (find_python.py) when there is one.
+# The checks import the package and read names with presidio, so they run under a Python that has both (find_python.py) when there is one:
+# the installed runtime has the first only.
 if [ -z "${PYTHON-}" ]; then
     PYTHON=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import find_python
-sys.stdout.write(str(find_python.capable() or ""))' "$here" </dev/null) && [ -n "$PYTHON" ] || PYTHON=python3
+sys.stdout.write(str(find_python.capable(("presidio_analyzer",)) or ""))' "$here" </dev/null) && [ -n "$PYTHON" ] || PYTHON=python3
     export PYTHON
 fi
 PY="$PYTHON"
