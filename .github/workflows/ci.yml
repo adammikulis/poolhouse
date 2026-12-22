@@ -88,7 +88,7 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
-          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install "$(grep -oE '^claude-agent-sdk==[0-9.]+' src/poolhouse/requirements.lock)"
           # the store, the Hub client and the page reader: 150 tests build a real store,
           # and a title read without trafilatura is a different title
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
@@ -192,7 +192,7 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
-          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install "$(grep -oE '^claude-agent-sdk==[0-9.]+' src/poolhouse/requirements.lock)"
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
           python -m playwright install chromium
@@ -291,7 +291,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
-          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install "$(grep -oE '^claude-agent-sdk==[0-9.]+' src/poolhouse/requirements.lock)"
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
           python -m playwright install chromium
@@ -724,7 +724,7 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
-          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install "$(grep -oE '^claude-agent-sdk==[0-9.]+' src/poolhouse/requirements.lock)"
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update,redteam]"
           python -m spacy download en_core_web_sm
           python -m playwright install chromium
