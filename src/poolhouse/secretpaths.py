@@ -18,10 +18,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import home
+from poolhouse import home, pathlook
 
-__all__ = ["ABSOLUTE", "HOME_DIRS", "NAMES", "STATE_NAMES", "SUFFIXES", "TOO_LARGE", "WEAK", "Hit", "beyond", "exists", "expanded", "find_hit", "glob_hit",
-           "holds_home_dir", "holds_secrets", "inside_home", "is_dir", "path_hit", "sensitive_path", "tree_hit"]
+__all__ = ["ABSOLUTE", "HOME_DIRS", "NAMES", "STATE_NAMES", "SUFFIXES", "TOO_LARGE", "WEAK", "Hit", "beyond", "expanded", "find_hit", "glob_hit",
+           "holds_home_dir", "holds_secrets", "inside_home", "path_hit", "sensitive_path", "tree_hit"]
 
 HOME_DIRS = tuple(json.loads(importlib.resources.files("poolhouse").joinpath("data", "credential-home-dirs.json").read_text(encoding="utf-8")))
 """Folders of credentials, matched as a run of names anywhere in a path."""
@@ -63,22 +63,6 @@ class Hit:
 
     rule: str
     path: Path
-
-
-def is_dir(path: Path) -> bool:
-    """Whether ``path`` is a folder; a name the file system refuses is not."""
-    try:
-        return path.is_dir()
-    except (OSError, ValueError):
-        return False
-
-
-def exists(path: Path) -> bool:
-    """Whether ``path`` exists; a name the file system refuses does not."""
-    try:
-        return path.exists()
-    except (OSError, ValueError):
-        return False
 
 
 def expanded(text: str) -> str:
@@ -143,13 +127,10 @@ def path_hit(text: str, base: str = "") -> Hit | None:
     path = _normal(text, base)
     if path is None:
         return None
-    try:
-        real = Path(os.path.realpath(path))
-    except (OSError, ValueError):
-        real = path
-    if real != path and (found := _rule(real, is_dir(real))):
+    real = Path(pathlook.real(path))
+    if real != path and (found := _rule(real, pathlook.is_dir(real))):
         return Hit(found, real)
-    rule = _rule(path, is_dir(path))
+    rule = _rule(path, pathlook.is_dir(path))
     return Hit(rule, path) if rule else None
 
 
@@ -263,7 +244,7 @@ def holds_home_dir(path: Path) -> str:
     user = home.user_home()
     for entry in HOME_DIRS:
         folder = user / entry
-        if not exists(folder):
+        if not pathlook.exists(folder):
             continue
         for form in dict.fromkeys((folder, folder.resolve())):
             for around in (form, *form.parents):
