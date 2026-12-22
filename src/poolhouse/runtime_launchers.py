@@ -182,6 +182,9 @@ def _put_back(target: Path, kept: Path | None) -> None:
     """Undo one change of `replace_files`: `kept` holds what `target` was, None when there was nothing. Tried again while the file is held."""
     for attempt in range(1, _PUT_BACK_TRIES + 1):
         try:
+            if kept is not None and target.exists() and kept.samefile(target):
+                kept.unlink()   # never replaced: the two names are one file, and renaming one onto the other does nothing
+                return
             if os.name == "nt" and target.exists():
                 promote(target, _aside(target, _SPENT))   # the new one may be running by now, which forbids deleting it but not renaming it
             if kept is not None:

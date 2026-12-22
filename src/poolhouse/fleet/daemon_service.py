@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import re
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,9 +26,9 @@ from typing import NamedTuple
 
 from poolhouse import spawned
 
-from . import autostart_ledger
+from . import autostart_ledger, autostart_units
 from .autostart_backends import Backend, backend_for, run
-from .autostart_manifest import DAEMON_PORT, ROLE_INFO
+from .autostart_manifest import DAEMON_PORT, ROLE_INFO, ManifestError, parse_role
 from .runtime_paths import default_root
 
 __all__ = ["Replaced", "Service", "Timing", "hand_back", "installed", "started_by_unit", "unit_for"]
@@ -76,6 +77,26 @@ class Service:
             return found.group(1).strip() == "running" if found else None
         result = self._last_result()
         return None if result is None else result == TASK_RUNNING
+
+    def allow_battery(self) -> bool:
+        """Register a Windows task that still stops, or will not start, on battery again, from the install ledger's role with both
+        settings off; whether it did. A task a person disabled is left as it is."""
+        if self.backend.platform != "win32":
+            return False
+        code, out = self.backend.runner(["schtasks", "/Query", "/TN", self.label, "/XML"])
+        task = out.replace("\x00", "")
+        if (code != 0 or "<Task" not in task or all(f"<{name}>false</{name}>" in task for name in autostart_units.BATTERY_SETTINGS)
+                or re.search(r"<Settings>(?:(?!</Settings>).)*<Enabled>false</Enabled>", task, re.DOTALL)):
+            return False
+        try:
+            row = autostart_ledger.read()["installed"][ROLE]
+            role = parse_role(row["role"])
+            unit = autostart_units.render(role, "win32", row["scope"], "current")["task"]   # any user name: the current account's
+            with tempfile.TemporaryDirectory(prefix="poolhouse-task-") as folder:
+                (Path(folder) / role.units[0].name).write_bytes(unit)
+                return self.backend.runner(self.backend.load(role, Path(folder))[0])[0] == 0
+        except (KeyError, TypeError, ManifestError, OSError):
+            return False
 
     def stopped_on_purpose(self) -> bool:
         """Whether a person ended the unit, which nothing automatic undoes. Windows only: a launchd job a person stops is unloaded, which

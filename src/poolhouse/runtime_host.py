@@ -127,9 +127,11 @@ def keep_running(port: int, root: Path, *, seams: Seams | None = None) -> str:
         return ""
     try:
         with only_one(daemon_control.claim_path(root, port), wait=False, note="starting the host"):
+            # first, and whether or not the host runs: a task that stops on battery also ends with a person's result
+            fixed = service.allow_battery()
             if health(port) is not None or held(port):
-                return ""
-            if service.stopped_on_purpose():
+                return f"host         {service.label} now runs on battery too" if fixed else ""
+            if not fixed and service.stopped_on_purpose():
                 return f"host         {service.label} was ended by hand, so it is left stopped; `poolhouse runtime restart-host` starts it"
             said = "asked" if service.start() else "could not ask"
     except Busy:

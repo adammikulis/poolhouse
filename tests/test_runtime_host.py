@@ -243,6 +243,9 @@ class Unit:
     def stopped_on_purpose(self) -> bool:
         return self.ended
 
+    def allow_battery(self) -> bool:
+        return False
+
     def start(self) -> bool:
         self.started += 1
         return True

@@ -7,11 +7,12 @@ No service is touched: the manager is a recording stand-in for `launchctl` and `
 import argparse
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
-from poolhouse import spawned
-from poolhouse.fleet import autostart_ledger, daemon_service, handover, launch
+from poolhouse import runtime_host, spawned
+from poolhouse.fleet import autostart_ledger, autostart_units, daemon_service, handover, launch
 from poolhouse.fleet.autostart_backends import backend_for
 from poolhouse.fleet.daemon_service import Replaced
 from poolhouse.fleet.runtime_paths import default_root
@@ -323,3 +324,54 @@ def test_a_timeout_is_a_timeout_and_an_exit_is_an_exit():
     with pytest.raises(spawned.StartFailed) as ended:
         daemon_service.hand_back(service_on(Manager(crashes=True), timing=clock()[0]), lambda: None)
     assert ended.value.kind == "exited"
+
+
+class Task:
+    """PLUMBING ONLY: stands in for schtasks holding one registered task, and keeps what was registered."""
+
+    def __init__(self, settings="", result="1"):
+        self.settings, self.result, self.registered = settings, result, []
+
+    def __call__(self, argv):
+        if "/Create" in argv:
+            self.registered.append(Path(argv[argv.index("/XML") + 1]).read_bytes().decode("utf-16"))
+            self.settings, self.result = "".join(f"<{name}>false</{name}>" for name in autostart_units.BATTERY_SETTINGS), "267011"
+        if "/XML" in argv and "/Query" in argv:
+            return 0, f"<Task><Settings>{self.settings}</Settings></Task>"
+        if "/V" in argv:
+            return 0, f'"HOST","x","N/A","Ready","Interactive","N/A","{self.result}"'
+        return 0, ""
+
+
+def registered_task(manager):
+    """The daemon's task as an install recorded it, with ``manager`` standing for the scheduler."""
+    ledger = autostart_ledger.read()
+    ledger["installed"]["pool-daemon"] = {"scope": "user", "platform": "win32", "role": {
+        "role": "pool-daemon", "label": LABEL, "argv": [LAUNCHER, "--port=8770"], "environment": {}, "workdir": "/w",
+        "restart": {"burst": 5, "interval_s": 300}, "logs": {}, "health": {},
+        "units": [{"kind": "task", "name": f"{LABEL}.xml", "destination": f"task:{LABEL}", "sha256": "0" * 64}]}}
+    autostart_ledger.write(ledger)
+    return service_on(manager, "win32")
+
+
+def test_a_registered_task_that_stops_on_battery_is_registered_again_without_that():
+    scheduler = Task(settings="<StartWhenAvailable>true</StartWhenAvailable>")
+    service = registered_task(scheduler)
+    assert service.allow_battery() and not service.allow_battery()
+    [task] = scheduler.registered
+    assert all(f"{name}>false<" in task for name in ("DisallowStartIfOnBatteries", "StopIfGoingOnBatteries"))
+    assert LAUNCHER in task
+
+
+def test_a_task_a_person_disabled_is_not_registered_again():
+    scheduler = Task(settings="<Enabled>false</Enabled>")
+    assert not registered_task(scheduler).allow_battery() and scheduler.registered == []
+
+
+def test_a_host_the_battery_stopped_is_started_and_the_one_a_person_ended_is_not(tmp_path):
+    for scheduler, started in ((Task(result="267014"), True),
+                               (Task("".join(f"<{name}>false</{name}>" for name in autostart_units.BATTERY_SETTINGS), "267014"), False)):
+        service = registered_task(scheduler)
+        seams = runtime_host.Seams(health=lambda _port: None, held=lambda _port: False, unit=lambda _port, _root, it=service: it)
+        said = runtime_host.keep_running(8770, tmp_path, seams=seams)
+        assert ("to start it" in said) is started, said
