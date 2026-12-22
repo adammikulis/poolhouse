@@ -6,16 +6,26 @@ What cannot be told is judged as reaching the path. Standard library only: `prot
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 import shlex
 from collections.abc import Mapping
 from pathlib import Path
 
-KEPT = re.compile(r"\.poolhouse/(person|node/client|node/person|authority|schedule/)", re.I)
+_spec = importlib.util.spec_from_file_location("_poolhouse_protectedstate", Path(__file__).with_name("protectedstate.py"))
+state = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(state)
+
+SECRET = "(?:" + "|".join(map(re.escape, state.SECRETS)) + r")(?![\w-])"
+"""A secret of the state folder (`protectedstate.SECRETS`) as a pattern, from the folder down."""
+KEPT = re.compile(r"\.poolhouse/(" + SECRET + r"|authority|schedule/)", re.I)
 MENTION = re.compile(r"\.git/hooks|" + KEPT.pattern, re.I)
-"""What code run from a shell may not reach: git's hooks, the owner's keys, the session tokens, the authority registry and stored jobs. Code that only
-names git's settings or a guard's file runs (a test or a document does); writing those by redirect, copy, edit in place or `git config`
-is refused."""
+"""What code run from a shell may not reach: git's hooks, the state folder's keys, tokens and sign-in secrets, the authority registry and
+stored jobs. Code that only names git's settings or a guard's file runs (a test or a document does); writing those by redirect, copy,
+edit in place or `git config` is refused."""
+PLACED = re.compile(r"(^|/)\.poolhouse/" + SECRET + r"(/|$)", re.I)
+HOLDERS = tuple(sorted({name.rsplit("/", 1)[0] for name in state.SECRETS if "/" in name}))
+"""The folders under the state folder that hold a secret: reading one of them whole reads it."""
 SCRIPT_BYTES = 65536
 PROSE_VERBS = frozenset({"gh", "git", "poolhouse-workspace", "lead-review"})
 PROSE_FLAGS = frozenset({"--body", "--title", "--note", "--notes", "--subject", "--message"})
@@ -33,6 +43,13 @@ QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\$`])*\"")
 """A quoted word that runs nothing."""
 REACHES_OUT = frozenset({"__builtins__", "__import__", "eval", "exec", "globals", "redirect_stdout", "setattr", "stdout", "vars"})
 """Names through which Python code can make `print` or a docstring mean something else, or send what is printed elsewhere."""
+
+
+def in_secret(path: str, roots: list[str]) -> bool:
+    """Whether ``path`` lies in a secret of the account's state folder or of one of ``roots``, case-folded state folders."""
+    low = path.casefold()
+    places = (f"{root}/{name}" for root in roots for name in state.SECRETS)
+    return bool(PLACED.search(path)) or any(low == place or low.startswith(place + "/") for place in places)
 
 
 def flatten(command: str) -> str:

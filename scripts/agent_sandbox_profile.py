@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from poolhouse import protectedstate
 
 BOARD = "127.0.0.1:8770"
 
@@ -26,19 +31,13 @@ SCRUBBED_ENV = (
     "GIT_SSH_COMMAND", "GIT_ASKPASS", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "BASH_ENV", "ENV",
 )
 
-STATE_DENY_READ = (
-    "node/client", "node/person", "node/hook-credentials", "hooks", "workspace/local-agents", "keystore", "server-keys.json", "server-keys.d", "engine-runs", "pool.key.old", "pool.json",
-    "credentials.endpoint", "credentials.toml.bak", "onboard",
-)
-"""`node/client` holds a token file and a `.parent` file for each session and its read cursors; `node/person` is the person key's custody."""
+STATE_DENY_READ = (*(name for name in protectedstate.SECRETS if name not in protectedstate.HOOK_READ), *protectedstate.SANDBOX_ONLY)
 STATE_ALLOW_READ: tuple[str, ...] = ()
 STATE_ALLOW_WRITE = (
     "workspace", "logs", "activity", "holds", "hook-diagnostics",
     "broker.lock", "broker-leases.json", "servers.json", "servers.lock", "servers.admission.lock",
 )
-STATE_DENY_WRITE = (
-    "node/client", "node/person", "node/hook-credentials", "workspace/local-agents", "keystore", "runtimes", "hooks", "gate", "guard", "machine-id",
-)
+STATE_DENY_WRITE = (*STATE_DENY_READ, *protectedstate.HOOK_READ, "authority.json", "runtimes", "gate", "guard", "machine-id")
 HOME_DENY_READ = (".ssh", ".aws", ".gnupg", ".config/gh", ".netrc", ".git-credentials", ".docker/config.json",
                   ".npmrc", ".pypirc")
 HOME_DENY_WRITE = (

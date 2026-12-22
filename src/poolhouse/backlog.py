@@ -66,7 +66,7 @@ WRITE_TOKENS = 2_000
 CHECK_TOKENS = 20_000
 WORK_TOKENS = 20_000
 GUARD_CODE = ("scripts/", "src/poolhouse/guard/", "src/poolhouse/isolation/", "src/poolhouse/sandbox/", "src/poolhouse/keystore",
-              "src/poolhouse/credentials/", "src/poolhouse/protectedwrites.py", "src/poolhouse/worktreerules.py", "src/poolhouse/pathlook.py",
+              "src/poolhouse/credentials/", "src/poolhouse/protectedwrites.py", "src/poolhouse/protectedstate.py", "src/poolhouse/worktreerules.py", "src/poolhouse/pathlook.py",
               "src/poolhouse/harnesspolicy.py", "src/poolhouse/authority", "src/poolhouse/runtime", "src/poolhouse/fleet/runtime_",
               "src/poolhouse/backlog", "src/poolhouse/agent_job", "src/poolhouse/activity/", "src/poolhouse/testing/", "src/poolhouse/testfarm/",
               "src/poolhouse/test_cli.py", "src/poolhouse/testentry.py",
