@@ -5,10 +5,16 @@ glossary and the switch table) when a path they scan changed, and the tree-wide 
 pushing checkout, so a file whose tree already passed is reused and the broker admits the rest. A test that fails is run again on a
 checkout of the commit the push is measured from: one that fails there too was red before this push and is named, not held against
 it. A selection or a run that cannot be made refuses the push with its cause; nothing passes because the check could not run.
+
+CI runs the selection on several runners: ``--plan`` says how many from the files' recorded seconds (``tests/ci-durations.json``),
+and ``--shard I/N`` runs the I-th of N parts. Every part selects the same files and ``ci_shards.assign`` puts each in one part.
 """
 
 from __future__ import annotations
 
+import argparse
+import json
+import math
 import os
 import subprocess
 import sys
@@ -18,6 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parents[1] / "src")]
 import affected  # noqa: E402
+import ci_shards  # noqa: E402
 import sealed_git as lg  # noqa: E402
 import testselectors  # noqa: E402
 
@@ -29,6 +36,11 @@ FLAGS = ("--redteam",)
 """The tier and flags the selected files run with: every test of them, the slow ones, the whole-tree scans and the red-team ones too.
 A test marked ``real_model`` needs a served model under a lease, which a push never takes; it is named in a warning instead."""
 FAILED = ("FAILED ", "ERROR ")
+SHARD_SECONDS = 1100
+"""Recorded seconds of tests one CI runner takes. On a macOS runner a part of 1,344 took 40 of the job's 45 minutes when its fixtures built
+the Rust test targets cold (run 50830496381), so a part takes less."""
+MOST_SHARDS = 24
+"""The most runners one pull request starts; every test file of the repository fits in them."""
 
 
 def say(text: str) -> None:
@@ -172,6 +184,22 @@ def rerun(files: list[str]) -> str:
     return " ".join(["scripts/test", TIER, *files, *FLAGS])
 
 
+def recorded_seconds(root: Path, files: list[str]) -> dict[str, float]:
+    """The seconds ``tests/ci-durations.json`` records for each of ``files`` (the median for a file it lacks)."""
+    return ci_shards.weights(files, ci_shards.load(root / ci_shards.DURATIONS))
+
+
+def shard_count(root: Path, files: list[str]) -> int:
+    """How many runners ``files`` take: one per ``SHARD_SECONDS`` of recorded time, at least one and never more than there are files."""
+    wanted = math.ceil(sum(recorded_seconds(root, files).values()) / SHARD_SECONDS)
+    return max(1, min(wanted, MOST_SHARDS, len(files)))
+
+
+def shard_of(root: Path, files: list[str], index: int, count: int) -> list[str]:
+    """Part ``index`` (from 1) of ``files`` split into ``count`` parts of about equal recorded time; each file is in exactly one."""
+    return ci_shards.assign(recorded_seconds(root, files), count)[index - 1]
+
+
 def refuse(why: str, again: str = "") -> int:
     """Say that the push is refused, why, and the command that tries again; the return value is the hook's failure."""
     say(f"refused: {why}")
@@ -180,8 +208,24 @@ def refuse(why: str, again: str = "") -> int:
     return 1
 
 
-def check(dev: str, base: str, tip: str) -> int:
-    """0 when every test the push can break passes; 1, with the reason on stderr, when one fails or the check cannot be made."""
+def plan(dev: str, base: str, tip: str) -> int:
+    """Print ``count`` and ``shards``, the CI matrix that runs the selection, as ``GITHUB_OUTPUT`` lines; 1 when it cannot be selected."""
+    root = lg.toplevel(Path.cwd())
+    try:
+        files = selected(root, dev, base, tip)[0]
+    except (RuntimeError, OSError, ValueError, SyntaxError, KeyError, ImportError) as exc:
+        return refuse(f"the tests this push can break could not be selected ({type(exc).__name__}: {exc})")
+    count = shard_count(root, files)
+    say(f"{len(files)} test file(s), {sum(recorded_seconds(root, files).values()):.0f} recorded seconds, on {count} runner(s)")
+    print(f"count={count}")
+    print(f"shards={json.dumps(list(range(1, count + 1)))}")
+    return 0
+
+
+def check(dev: str, base: str, tip: str, part: tuple[int, int] = (1, 1)) -> int:
+    """0 when every test the push can break passes; 1, with the reason on stderr, when one fails or the check cannot be made.
+
+    ``part`` is ``(index, count)``: only that part of the selection runs (``shard_of``)."""
     root = lg.toplevel(Path.cwd())
     try:
         head = lg.out(root, "rev-parse", "HEAD")
@@ -196,6 +240,10 @@ def check(dev: str, base: str, tip: str) -> int:
         return refuse(f"the tests this push can break could not be selected ({type(exc).__name__}: {exc})", "python scripts/hooks/affected_push.py")
     for note in notes:
         say(f"warning: {note}")
+    if part[1] > 1:
+        total = len(files)
+        files = shard_of(root, files, *part)
+        say(f"part {part[0]} of {part[1]}: {len(files)} of the {total} selected test file(s)")
     if not files:
         return 0
     if not (root / RUNNER).is_file():
@@ -226,15 +274,35 @@ def check(dev: str, base: str, tip: str) -> int:
     return refuse("the push breaks the tests above", rerun(failing_files(new) or files))
 
 
-def before_pushing() -> int:
+def before_pushing(part: tuple[int, int] = (1, 1)) -> int:
     """The check of HEAD against ``origin/<dev>``, as the push hook would run it."""
     from poolhouse.devbranch import development_branch
     root = lg.toplevel(Path.cwd())
     dev = development_branch(root)
-    return check(dev, lg.out(root, "rev-parse", f"origin/{dev}"), lg.out(root, "rev-parse", "HEAD"))
+    return check(dev, lg.out(root, "rev-parse", f"origin/{dev}"), lg.out(root, "rev-parse", "HEAD"), part)
+
+
+def part_of(text: str) -> tuple[int, int]:
+    """``I/N`` as ``(I, N)``, with I from 1 to N."""
+    index, _, count = text.partition("/")
+    if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
+        raise argparse.ArgumentTypeError(f"{text!r} is not I/N with I from 1 to N")
+    return int(index), int(count)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("push", nargs="*", metavar="DEV BASE TIP", help="none: HEAD against origin/<dev>")
+    how = ap.add_mutually_exclusive_group()
+    how.add_argument("--plan", action="store_true", help="say how many runners the selection takes, and run nothing")
+    how.add_argument("--shard", type=part_of, default=(1, 1), metavar="I/N", help="run the I-th of N parts of the selection")
+    args = ap.parse_args(argv)
+    if len(args.push) not in (0, 3) or (args.plan and not args.push):
+        ap.error("name DEV BASE TIP, all three or none (--plan needs them)")
+    if args.plan:
+        return plan(*args.push)
+    return check(*args.push, part=args.shard) if args.push else before_pushing(args.shard)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (1, 4):
-        raise SystemExit("usage: affected_push.py [DEV BASE TIP]   (no arguments: HEAD against origin/<dev>)")
-    raise SystemExit(check(*sys.argv[1:]) if len(sys.argv) == 4 else before_pushing())
+    raise SystemExit(main())

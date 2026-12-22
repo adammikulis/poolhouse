@@ -641,6 +641,18 @@ def test_the_affected_tests_run_the_selection_of_the_pull_requests_changes_on_ma
     assert 'affected_push.py "$GITHUB_BASE_REF"' in run and "HEAD^1" in run
 
 
+def test_the_affected_tests_run_on_the_runners_the_plan_asks_for():
+    planner, job = CI["jobs"]["affected-plan"], CI["jobs"]["affected"]
+    assert job["needs"] == "affected-plan" and job["if"] == planner["if"]
+    asks = next(s for s in planner["steps"] if "--plan" in str(s.get("run", "")))
+    assert asks["run"].strip().endswith('--plan >> "$GITHUB_OUTPUT"')
+    assert planner["outputs"] == {name: "${{ steps." + asks["id"] + ".outputs." + name + " }}" for name in ("count", "shards")}
+    assert job["strategy"]["matrix"] == {"shard": "${{ fromJSON(needs.affected-plan.outputs.shards) }}"}
+    assert job["strategy"]["fail-fast"] is False
+    run = next(s["run"] for s in job["steps"] if "affected_push.py" in str(s.get("run", "")))
+    assert '--shard "${{ matrix.shard }}/${{ needs.affected-plan.outputs.count }}"' in run
+
+
 @pytest.mark.parametrize("name", ["redteam.yml", "pool-check.yml", "release-dry-run.yml"])
 def test_a_long_workflow_waits_for_a_pull_request_into_main(name):
     assert read(name)["on"]["pull_request"]["branches"] == ["main"]

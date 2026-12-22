@@ -206,7 +206,8 @@ def test_the_macos_run_has_the_same_timeout_and_uploads_its_junit_file_of_each_s
     assert [u["with"]["name"] for u in uploads] == ["junit-macos-${{ matrix.shard }}"]
 
 
-def test_the_macos_shards_restore_the_compiled_rust_targets_before_they_build_anything():
+@pytest.mark.parametrize(("job", "testing"), [("macos", "tests"), ("affected", "the tests the pull request reaches")])
+def test_the_macos_shards_restore_the_compiled_rust_targets_before_they_build_anything(job, testing):
     """Run 48980940052: each shard compiled its own native test targets cold (120 to 750 s in a fixture, and a hang to the step limit in shard 14).
     The cache action saves only for a job that passed and no macOS shard had, so the shards restore it first and save it after the tests, pass or fail."""
     def steps_of(job, action):
@@ -214,14 +215,14 @@ def test_the_macos_shards_restore_the_compiled_rust_targets_before_they_build_an
         found = [i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith(action)]
         assert len(found) == 1, (job, action)
         return steps, found[0]
-    steps, at = steps_of("macos", "actions/cache/restore@")
+    steps, at = steps_of(job, "actions/cache/restore@")
     held = steps[at]["with"]
     assert held["path"] == "~/.cache/test-cargo"
     assert at < next(i for i, step in enumerate(steps) if step.get("name") == "build the node the tests start")
-    assert at < next(i for i, step in enumerate(steps) if step.get("name") == "tests")
-    kept_steps, kept_at = steps_of("macos", "actions/cache/save@")
+    assert at < next(i for i, step in enumerate(steps) if step.get("name") == testing)
+    kept_steps, kept_at = steps_of(job, "actions/cache/save@")
     kept = kept_steps[kept_at]
-    assert kept["with"]["path"] == held["path"] and kept_at > next(i for i, step in enumerate(steps) if step.get("name") == "tests")
+    assert kept["with"]["path"] == held["path"] and kept_at > next(i for i, step in enumerate(steps) if step.get("name") == testing)
     assert kept["with"]["key"] == "${{ steps." + steps[at]["id"] + ".outputs.cache-primary-key }}", "it saves under the key it looked for"
     assert str(kept["if"]).startswith("always()"), "after a failed test step too: the targets are what the next run lacks"
     gate_steps, gate_at = steps_of("gate-node", "actions/cache@")
