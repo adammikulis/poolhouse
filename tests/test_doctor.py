@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import time
+import venv
 from pathlib import Path
 
 import pytest
@@ -97,10 +98,18 @@ def test_hooks_not_installed_is_named_with_the_installer_as_the_fix(tmp_path):
     assert (found.fix, found.cwd) == (["sh", "scripts/install-hooks.sh"], str(repo))
 
 
-def test_the_offered_fix_installs_them_and_the_next_look_is_good(tmp_path):
+def test_the_offered_fix_installs_them_and_the_next_look_is_good(tmp_path, monkeypatch):
+    """The fix runs where ``python3`` is a new Python with none of the packages the preflight asks for: it takes the project's own."""
     repo = make_repo(tmp_path / "quenlow")
+    shutil.copy(REPO / "scripts" / "hooks" / "find_python.py", repo / "scripts" / "hooks" / "find_python.py")
+    (repo / ".venv").symlink_to(sys.prefix, target_is_directory=True)
+    venv.create(tmp_path / "bare", symlinks=True)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bare' / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("PYTHON", raising=False)
+    monkeypatch.delenv("POOLHOUSE_PROJECT", raising=False)
     found = hooks_of(repo)
-    subprocess.run(found.fix, cwd=found.cwd, check=True, capture_output=True)
+    done = subprocess.run(found.fix, cwd=found.cwd, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
     found = hooks_of(repo)
     assert found.good
     assert found.said == "installed, from scripts/hooks"

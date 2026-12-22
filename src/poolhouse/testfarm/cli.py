@@ -10,7 +10,6 @@ from pathlib import Path
 from poolhouse import home
 from poolhouse.command import Group, flag, option
 from poolhouse.log import say, warn
-from poolhouse.testfarm import devices
 from poolhouse.testfarm.core import project, select, state
 from poolhouse.testfarm.model import ConfigError, exitcodes, ids
 
@@ -82,11 +81,8 @@ def listing(args: argparse.Namespace) -> int:
 
 
 COMMANDS = Group("poolhouse test", "Describe a project's tests to the runner, and see which devices of the pool take them.")
-"""The words of `poolhouse test` that need no runner in the project (`poolhouse.test_cli`)."""
+"""The words of `poolhouse test` that need no runner in the project; `poolhouse.test_cli` adds `devices`, which reads the pool's board."""
 _ROOT = flag("--root", default=".", help="the project directory")
 COMMANDS.add("init", init, help="write a testfarm.toml to fill in", options=(_ROOT,))
 COMMANDS.add("check", check, help="validate the project's testfarm.toml and run its LIST", options=(_ROOT,))
 COMMANDS.add("list", listing, help="the units LIST gives", options=(_ROOT, option("json"), flag("select", nargs="*")))
-COMMANDS.add("devices", devices.run, help="the pool's devices and whether each takes tests",
-             options=(option("json"), flag("device", nargs="?", default="all")))
-WORDS = tuple(each.name for each in COMMANDS.commands)

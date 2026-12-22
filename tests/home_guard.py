@@ -51,11 +51,10 @@ def service_files(account: Path) -> dict[str, tuple[int, int]]:
     found = {}
     for folder in SERVICES:
         try:
-            with os.scandir(account / folder) as entries:
-                for entry in entries:
-                    if "poolhouse" in entry.name:
-                        held = entry.stat(follow_symlinks=False)
-                        found[entry.path] = (held.st_mtime_ns, held.st_size)
+            for entry in (account / folder).iterdir():
+                if "poolhouse" in entry.name:
+                    held = entry.lstat()
+                    found[str(entry)] = (held.st_mtime_ns, held.st_size)
         except OSError:
             continue
     return found

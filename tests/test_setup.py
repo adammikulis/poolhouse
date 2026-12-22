@@ -18,6 +18,9 @@ import pytest
 from poolhouse.checks import Finding
 from poolhouse.setup import BEHAVIOURS, explain, look, main
 from tests.kit.ports import free_port
+from tests.kit.setup_port import setup_asks_a_free_port  # noqa: F401  (a fixture)
+
+pytestmark = pytest.mark.usefixtures("setup_asks_a_free_port")
 
 
 def test_it_reports_rather_than_changes(capsys):

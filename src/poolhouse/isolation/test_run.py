@@ -46,8 +46,6 @@ ENTRY = "scripts/test"
 OWN = ("poolhouse", "test")
 """The test command of a project that carries `RUNNER`: the copy's own runner, started as `poolhouse.test_cli` starts it."""
 RUNNER = testentry.RUNNER.as_posix()
-STARTS = ("python3", "-m", "poolhouse.cli", "test")
-"""What runs `OWN` in a copy: the fence's Python over the copy's ``src`` (`test_fence.environment` sets ``PYTHONPATH``)."""
 OUTPUT = 64_000
 """The characters of a run's output that are handed back: its end, where every test runner prints its summary."""
 MOST_WORDS, MOST_CHARS = 4096, 200_000
@@ -506,7 +504,10 @@ class Runs:
         if words[0] != ENTRY:
             if not (copy / RUNNER).is_file():
                 raise ValueError(f"`{' '.join(OWN)}` runs outside the box only where the project carries {RUNNER}")
-            words = [*STARTS, *_asked(words)]
+            # a copy that holds the package runs it on its own environment's Python (first on the fence's ``PATH``); any other copy has
+            # no such package there, so the launcher's Python and package run it
+            words = testentry.command(*_asked(words), python="python3" if testentry.carries(copy) else "")
+            env = testentry.environment(copy, env)
         argv = test_fence.wrapped(words, fence, self.marker) if sys.platform == "darwin" else words
         env["DEV_TEST_WRITE_DENY"] = "0"   # the fence denies more already, and the run's own state is what is left to write
         process = platform.start_process(argv, cwd=copy, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
