@@ -30,7 +30,7 @@ from .daemon_service import Replaced, Service, hand_back, unit_for
 from .handover import claim, finish
 from .onboard.lan import can_bind, primary_ip
 from .runtime_paths import default_root
-from .updates import state
+from .updates import checkout_here, state
 from .wsl import (
     WSLError,
     authenticated_health as wsl_authenticated_health,
@@ -115,7 +115,7 @@ def wait_for_health(port: int = HTTP_PORT, *, seconds: float = 20.0,
     return None
 
 
-def last_screen(name: str, *, track: str = "", port: int = HTTP_PORT) -> list[str]:
+def last_screen(name: str, *, port: int = HTTP_PORT) -> list[str]:
     """The lines an installer ends on: what this machine runs, and how to open its page."""
     said = state()
     version = said["version"] or "?"
@@ -133,7 +133,7 @@ def last_screen(name: str, *, track: str = "", port: int = HTTP_PORT) -> list[st
                 "              poolhouse-pool status           -- shows the pool this machine is in"]
     return [*lines,
             f"  open        {url}",
-            f"  updates     {'follows ' + track if track else 'releases'}, "
+            f"  updates     {'follows its source checkout' if checkout_here() else 'releases'}, "
             "whenever nothing is running here",
             "",
             "  next        poolhouse-pool status    -- other devices in the pool"]

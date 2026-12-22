@@ -475,24 +475,24 @@ def _():
     import threading as th
     import time as clock
 
-    from poolhouse.fleet import updates
+    from poolhouse.fleet import releases
 
     tried = th.Event()
-    real = updates.apply_if_newer
-    updates.apply_if_newer = lambda: (tried.set(), {"installed": False})[1]
+    real = releases.apply_if_newer
+    releases.apply_if_newer = lambda **kwargs: (tried.set(), {"installed": False})[1]
     try:
-        updates.watch(wanted=lambda: True, idle=lambda: False,
-                      every_s=0.02, first_after_s=0.0)
+        releases.watch(wanted=lambda: True, idle=lambda: False,
+                       every=0.02, first_after_s=0.0)
         clock.sleep(0.4)
         assert not tried.is_set(), "it updated while a job was running"
 
         ran = th.Event()
-        updates.apply_if_newer = lambda: (ran.set(), {"installed": False})[1]
-        updates.watch(wanted=lambda: True, idle=lambda: True,
-                      every_s=0.02, first_after_s=0.0)
+        releases.apply_if_newer = lambda **kwargs: (ran.set(), {"installed": False})[1]
+        releases.watch(wanted=lambda: True, idle=lambda: True,
+                       every=0.02, first_after_s=0.0)
         assert ran.wait(3.0), "it never checked on an idle machine"
     finally:
-        updates.apply_if_newer = real
+        releases.apply_if_newer = real
     return "left alone while busy, checked when idle"
 
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from poolhouse import net
 from poolhouse.files import promote
-from poolhouse.fleet import updates as gh_updates
+from poolhouse.fleet import releases as gh_releases
 from poolhouse.http import ServerError
 from poolhouse.log import say
 from poolhouse.safenames import Unsafe, unpack
@@ -162,12 +162,12 @@ def build_from_release(args) -> tuple[Path, str]:
             say(f"downloading {match} from {tag}")
             with tempfile.TemporaryDirectory(prefix="poolhouse-llama-release-") as tmp:
                 tmp_path = Path(tmp)
-                archive = gh_updates.download(assets[match], tmp_path, pinned=not newest)
+                archive = gh_releases.download(assets[match], tmp_path, pinned=not newest)
                 extra = None
                 companion = _cudart_companion(match, assets)
                 if companion is not None:
                     say(f"downloading {companion['name']} (CUDA runtime)")
-                    extra = gh_updates.download(companion, tmp_path, pinned=not newest)
+                    extra = gh_releases.download(companion, tmp_path, pinned=not newest)
                 say("installing")
                 binary = _release_install(dest, archive, extra=extra)
 
@@ -210,7 +210,7 @@ def build_from_release_named(args) -> tuple[Path, str]:
             say(f"downloading {match} from {tag}")
             with tempfile.TemporaryDirectory(prefix="poolhouse-llama-release-") as tmp:
                 tmp_path = Path(tmp)
-                archive = gh_updates.download(assets[match], tmp_path)
+                archive = gh_releases.download(assets[match], tmp_path)
                 say("installing")
                 binary = _release_install(dest, archive)
 

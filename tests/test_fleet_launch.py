@@ -58,10 +58,10 @@ def test_with_a_daemon_answering_it_names_the_page_and_the_pool_the_node_is_in(d
         found(a)
         monkeypatch.setenv("POOLHOUSE_HOME", str(a.root))
         name = a.call("pool_status")["governance"]["name"]
-        lines = launch.last_screen("box", track="main", port=daemon)
+        lines = launch.last_screen("box", port=daemon)
     assert f"  open        http://127.0.0.1:{daemon}/ui/" in lines
     assert f"  pool     {name}" in lines
-    assert "  updates     follows main, whenever nothing is running here" in lines
+    assert "  updates     follows its source checkout, whenever nothing is running here" in lines
     assert not [line for line in lines if "starts it and opens" in line]
 
 

@@ -1,15 +1,20 @@
-"""Git commit primitives for runtime source admission."""
+"""The one way local git is run, and the commit primitives of runtime source admission. Git against a remote host under the network
+policy is `poolhouse.net.git`."""
 
 from __future__ import annotations
 
+import ctypes
+import ntpath
 import os
 import re
 import subprocess
 import sys
-from collections.abc import Iterator, Mapping
+import tempfile
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from poolhouse import safelaunch
 from poolhouse.lock import Busy, held_by, only_one
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -26,12 +31,48 @@ class DeployError(RuntimeError):
     """A runtime source, build or selection step failed."""
 
 
-def environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Return the environment for literal, local runtime Git operations."""
-    env = {name: value for name, value in (os.environ if source is None else source).items()
-           if not name.startswith(("GIT_", "DYLD_", "LD_"))}
-    return {**env, "PATH": os.defpath, "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull,
-            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+KEPT = ("GIT_AUTHOR_", "GIT_COMMITTER_", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_SSH", "GIT_ASKPASS", "GIT_SSL_CA", "GIT_SSL_CERT", "GIT_SSL_KEY")
+"""The inherited GIT_ variables that say who the account is, what its settings are and how it reaches a remote: the only ones
+`environment(account=True)` keeps, so none that selects a repository, an index or an object store."""
+TRANSPORTS = "file:https:ssh:git"
+"""The transports of work on a person's repository that reaches its remotes, itself or in a hook it runs; `ext::` and the like start
+programs the address names."""
+
+
+def environment(*, account: bool = False, protocols: str = "") -> dict[str, str]:
+    """What local git runs in: no replacement objects or grafts, no optional locks, no prompt, and no transport but ``protocols``.
+
+    Closed unless ``account``: a fixed PATH, no system or global configuration, nothing inherited. With ``account`` it is this
+    account's environment and configuration (identity, excludes, line endings, safe directories, credential helpers), for work on a
+    person's checkout, less every DYLD_, LD_ and GIT_ variable except `KEPT`."""
+    if account:
+        env = {name: value for name, value in os.environ.items()
+               if name.startswith(KEPT) or not name.startswith(("GIT_", "DYLD_", "LD_"))}
+    else:
+        env = {"PATH": os.defpath, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        if sys.platform == "win32":
+            windows = _windows_directory()
+            env.update(SYSTEMROOT=windows, WINDIR=windows, PATH=ntpath.join(windows, "System32") + ";" + windows,
+                       TEMP=tempfile.gettempdir(), TMP=tempfile.gettempdir())
+    return {**env, "GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull, "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": protocols}
+
+
+def _windows_directory() -> str:
+    """Obtain the Windows system directory from the OS, not the inherited environment."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    function = kernel.GetWindowsDirectoryW
+    function.argtypes = [ctypes.POINTER(ctypes.c_wchar), ctypes.c_uint]
+    function.restype = ctypes.c_uint
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = function(buffer, len(buffer))
+    if not length or length >= len(buffer):
+        raise OSError(ctypes.get_last_error(), "could not determine the Windows directory")
+    value = buffer.value
+    if not ntpath.isabs(value) or not ntpath.splitdrive(value)[0]:
+        raise ValueError("invalid Windows directory")
+    return value
 
 
 def object_view(checkout: Path, directory: Path, *, branch: str = "runtime-source") -> None:
@@ -44,19 +85,68 @@ def object_view(checkout: Path, directory: Path, *, branch: str = "runtime-sourc
 
 
 def program() -> str:
-    """The git a call runs: Apple's own where the machine has it, not the `/usr/bin/git` shim. The shim asks the developer tools' selector for
-    every call, and where that selector may not write its cache (a fenced test run) each ask takes over a second, which a supervisor's
-    admission of a runtime repeats until the cutover it waits on is long past."""
-    return str(APPLE_GIT) if sys.platform == "darwin" and APPLE_GIT.is_file() else "git"
+    """The git a call runs: Apple's own where the machine has it, not the `/usr/bin/git` shim, else the one on PATH and never one in
+    the current directory; empty when there is none. The shim asks the developer tools' selector for every call, and where that selector
+    may not write its cache (a fenced test run) each ask takes over a second, which a supervisor's admission of a runtime repeats until
+    the cutover it waits on is long past."""
+    if sys.platform == "darwin" and APPLE_GIT.is_file():
+        return str(APPLE_GIT)
+    return safelaunch.which("git") or ""
 
 
-def git(checkout: Path, *words: str, check: bool = True) -> str:
-    """Run git in a checkout and return stdout."""
-    done = subprocess.run([program(), "-c", "core.fsmonitor=false", "-C", str(checkout), *words], capture_output=True, text=True, timeout=60, env=environment())
-    if check and done.returncode:
-        raise DeployError(f"git {words[0]} failed: {(done.stderr or done.stdout).strip()[:300]}")
-    return done.stdout.strip() if done.returncode == 0 else ""
+def command(checkout: Path | str | None, words: Sequence[str], *, hooks: bool = False, image: str = "") -> list[str]:
+    """The argv of a local git call: no filesystem monitor, no hooks unless ``hooks``, and no notice on stderr that the graft file
+    `environment` names is deprecated. ``checkout`` None runs in the caller's directory; ``image`` names a git the caller has verified
+    itself. With no git to run, the first word is empty, never the bare name a ``PATH`` entry like ``.`` could supply."""
+    return [image or program(), "-c", "core.fsmonitor=false", "-c", "advice.graftFileDeprecated=false",
+            *([] if hooks else ["-c", f"core.hooksPath={os.devnull}"]),
+            *([] if checkout is None else ["-C", str(checkout)]), *words]
 
+
+def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None = None, timeout: float | None = 60.0, hooks: bool = False,
+        image: str = "", input: bytes | None = None,
+        decode: tuple[str, str] | None = ("utf-8", "replace")) -> subprocess.CompletedProcess:
+    """Run git and return what came of it; it never raises for git. A stall past ``timeout`` seconds is status 124 and a git that
+    could not be started is status 127, each saying so on stderr. Without ``env`` git runs closed (`environment`). Output is
+    text decoded as ``decode`` (encoding, errors) says, or bytes when it is None."""
+    argv = command(checkout, words, hooks=hooks, image=image)
+    empty = b"" if decode is None else ""
+    if not argv[0]:
+        said = "git is not installed"
+        return subprocess.CompletedProcess(argv, 127, empty, said.encode() if decode is None else said)
+    how: dict = {} if decode is None else {"text": True, "encoding": decode[0], "errors": decode[1]}
+    how.update({"stdin": subprocess.DEVNULL} if input is None else {"input": input})
+    try:
+        return subprocess.run(argv, env=environment() if env is None else dict(env), capture_output=True, timeout=timeout,
+                              check=False, **how)
+    except subprocess.TimeoutExpired:
+        code, said = 124, f"git {_verb(words)} did not answer in {timeout:g} seconds"
+    except OSError as why:
+        code, said = 127, f"git could not be started: {why}"
+    return subprocess.CompletedProcess(argv, code, empty, said.encode() if decode is None else said)
+
+
+def _verb(words: Sequence[str]) -> str:
+    """The git command among ``words``, past any leading options."""
+    rest = iter(words)
+    for word in rest:
+        if word == "-c":
+            next(rest, "")
+        elif not word.startswith("-"):
+            return word
+    return ""
+
+
+def git(checkout: Path | str | None, *words: str, check: bool = True, strip: bool = True, **options) -> str:
+    """Standard output of `run`, stripped unless ``strip`` is False. A failure is `DeployError`, or '' when ``check`` is False."""
+    done = run(checkout, *words, **options)
+    if done.returncode == 0:
+        return done.stdout.strip() if strip else done.stdout
+    if check:
+        said = done.stderr or done.stdout
+        said = said.decode(errors="replace") if isinstance(said, bytes) else said
+        raise DeployError(f"git {_verb(words)} failed (exit {done.returncode}): {said.strip()[-500:]}")
+    return ""
 
 
 def common_dir(path: Path) -> Path:

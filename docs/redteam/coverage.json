@@ -1,10 +1,10 @@
 {
- "surfaces": 946,
+ "surfaces": 908,
  "by_status": {
-  "covered": 622,
-  "partial": 177,
+  "covered": 598,
+  "partial": 164,
   "uncovered": 51,
-  "n/a": 96,
+  "n/a": 95,
   "unmapped": 0
  },
  "by_kind": {
@@ -100,10 +100,10 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 124,
-   "partial": 70,
+   "covered": 100,
+   "partial": 57,
    "uncovered": 0,
-   "n/a": 3,
+   "n/a": 2,
    "unmapped": 0
   }
  },
@@ -10828,64 +10828,6 @@
    "note": ""
   },
   {
-   "id": "spawn:activity/gate.py:_own_store",
-   "kind": "spawn",
-   "source": "activity/gate.py:_own_store",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:activity/gate.py:_pin_nested.said",
-   "kind": "spawn",
-   "source": "activity/gate.py:_pin_nested.said",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:activity/gate.py:_seed_index",
-   "kind": "spawn",
-   "source": "activity/gate.py:_seed_index",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "n/a",
-   "tests": [],
-   "note": "fixed git argv over the checkout poolhouse test is run in, in a throwaway index; no model, member or file name reaches it"
-  },
-  {
-   "id": "spawn:activity/gate.py:_written",
-   "kind": "spawn",
-   "source": "activity/gate.py:_written",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:agent_job_candidate.py:_run_git",
-   "kind": "spawn",
-   "source": "agent_job_candidate.py:_run_git",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
    "id": "spawn:app_bundle.py:tool",
    "kind": "spawn",
    "source": "app_bundle.py:tool",
@@ -10896,18 +10838,6 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:backlog_keep.py:code",
-   "kind": "spawn",
-   "source": "backlog_keep.py:code",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_backlog.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument"
-   ],
-   "note": "a fixed git rev-parse argv with a timeout; the source checkout folder is the one value of git -C, and what git prints is only compared"
   },
   {
    "id": "spawn:backlog_keep.py:reexec",
@@ -10935,31 +10865,6 @@
    "note": "git, gh and the project's scripts start from argument lists with no shell, no input and a time limit; job titles and review notes are single arguments"
   },
   {
-   "id": "spawn:backlog_run.py:landed_as",
-   "kind": "spawn",
-   "source": "backlog_run.py:landed_as",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_backlog.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_job_as_landed",
-    "tests/test_redteam_backlog.py::test_a_job_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing"
-   ],
-   "note": "git show reads the full name of the remote-tracking ref, which a local branch or tag cannot shadow; bytes that are no text are not the job file"
-  },
-  {
-   "id": "spawn:bench/keep.py:_commit.git",
-   "kind": "spawn",
-   "source": "bench/keep.py:_commit.git",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
    "id": "spawn:bench/queue.py:run_step",
    "kind": "spawn",
    "source": "bench/queue.py:run_step",
@@ -10981,30 +10886,6 @@
    "status": "n/a",
    "tests": [],
    "note": "The system snapshot runs a fixed list of probes (sysctl, pmset, vm_stat, system_profiler, ps) with a constant argv, a short timeout and no shell; no model, member, browser or file text reaches an argument, and the output is parsed to numbers and basenames"
-  },
-  {
-   "id": "spawn:bench/tree.py:_keep",
-   "kind": "spawn",
-   "source": "bench/tree.py:_keep",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:board/place.py:_git",
-   "kind": "spawn",
-   "source": "board/place.py:_git",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_board_client.py::test_a_directory_named_like_an_option_or_a_command_is_only_a_path_to_git"
-   ],
-   "note": "the repository path is a value of git -C, never an option or a shell word; a hostile directory name resolves to no board"
   },
   {
    "id": "spawn:branches.py:delete_remote",
@@ -11035,32 +10916,6 @@
     "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"
    ],
    "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
-  },
-  {
-   "id": "spawn:build_update.py:_fetch",
-   "kind": "spawn",
-   "source": "build_update.py:_fetch",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_build_update.py::test_a_hostile_origin_address_or_branch_name_never_reaches_git",
-    "tests/test_build_update.py::test_a_hostile_build_id_is_never_passed_to_the_node_or_to_git"
-   ],
-   "note": "the argv is fixed; the origin address and branch name are checked before git sees them, a commit must be 40 hex characters, and what a member reports about its build is only ever shown"
-  },
-  {
-   "id": "spawn:build_update.py:count",
-   "kind": "spawn",
-   "source": "build_update.py:count",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_build_update.py::test_a_hostile_origin_address_or_branch_name_never_reaches_git",
-    "tests/test_build_update.py::test_a_hostile_build_id_is_never_passed_to_the_node_or_to_git"
-   ],
-   "note": "the argv is fixed; the origin address and branch name are checked before git sees them, a commit must be 40 hex characters, and what a member reports about its build is only ever shown"
   },
   {
    "id": "spawn:build_update.py:rebuild",
@@ -11184,18 +11039,6 @@
    "id": "spawn:doctor.py:_answers_help",
    "kind": "spawn",
    "source": "doctor.py:_answers_help",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:doctor.py:_git",
-   "kind": "spawn",
-   "source": "doctor.py:_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -11531,18 +11374,6 @@
    "note": ""
   },
   {
-   "id": "spawn:fleet/measuring.py:installed_commit.git",
-   "kind": "spawn",
-   "source": "fleet/measuring.py:installed_commit.git",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
    "id": "spawn:fleet/onboard/ssh.py:real_run",
    "kind": "spawn",
    "source": "fleet/onboard/ssh.py:real_run",
@@ -11652,7 +11483,7 @@
     "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
     "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
     "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-    "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
+    "tests/test_redteam_runtime_deploy.py::test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
    ],
    "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
   },
@@ -11667,42 +11498,6 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:fleet/shard_run.py:checkout",
-   "kind": "spawn",
-   "source": "fleet/shard_run.py:checkout",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_testfarm.py::test_a_job_that_breaks_a_rule_is_refused_and_nothing_runs",
-    "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
-    "tests/test_testfarm.py::test_an_archive_that_inflates_past_the_limit_is_refused_before_it_is_read",
-    "tests/test_testfarm.py::test_no_agent_marker_and_no_credential_reaches_the_runner",
-    "tests/test_redteam_test_shards.py::test_a_device_a_person_let_in_is_taken_and_one_put_out_of_the_pool_asks_nothing",
-    "tests/test_redteam_test_shards.py::test_a_member_that_is_not_joined_is_refused_before_anything_is_read",
-    "tests/test_testfarm.py::test_the_consent_command_line_refuses_what_it_cannot_read",
-    "tests/test_testfarm_nodes.py::test_a_tree_that_escapes_its_folder_is_refused_by_the_executor_on_the_device",
-    "tests/test_testfarm_nodes.py::test_cancel_ends_the_run_and_gives_its_slots_back",
-    "tests/test_shard_resource_caps.py::test_a_run_that_starts_more_processes_than_it_may_is_ended_and_says_so",
-    "tests/test_testfarm_nodes.py::test_at_most_two_run_at_once_and_a_third_is_told_to_wait",
-    "tests/test_shard_limits.py::test_a_runner_that_floods_its_output_is_cancelled"
-   ],
-   "note": "the argv is built by the receiving executor from the test runner, the tier and validated file names; the sender supplies no argv, environment or working directory, a refused job starts nothing, and the node (app/poolhouse-node/tests/shard.rs) refuses a sender that is not a pool member, a device with shards off, and every malformed request before the executor exists"
-  },
-  {
-   "id": "spawn:fleet/shard_tree.py:tracked_paths",
-   "kind": "spawn",
-   "source": "fleet/shard_tree.py:tracked_paths",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
-    "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent"
-   ],
-   "note": "lists the sender's own checkout with a fixed argv; the receiving side never runs it"
   },
   {
    "id": "spawn:fleet/telemetry.py:_run",
@@ -11727,50 +11522,6 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:fleet/updates.py:commit_age_s",
-   "kind": "spawn",
-   "source": "fleet/updates.py:commit_age_s",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:fleet/updates.py:git_in.run",
-   "kind": "spawn",
-   "source": "fleet/updates.py:git_in.run",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:fleet/updates.py:pip_install",
-   "kind": "spawn",
-   "source": "fleet/updates.py:pip_install",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_redteam_runtime_deploy.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
-    "tests/test_redteam_runtime_deploy.py::test_a_ref_that_looks_like_an_option_or_a_command_names_no_commit",
-    "tests/test_redteam_runtime_deploy.py::test_forward_hands_hostile_arguments_to_the_selected_interpreter_unchanged",
-    "tests/test_redteam_runtime_deploy.py::test_rerun_hands_a_hostile_script_path_and_arguments_to_the_isolated_selected_interpreter",
-    "tests/test_redteam_runtime_deploy.py::test_rerun_executes_nothing_when_already_isolated_or_nothing_is_selected",
-    "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
-    "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
-    "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-    "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
-   ],
-   "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
   },
   {
    "id": "spawn:fleet/updates.py:relaunch.go",
@@ -11849,20 +11600,6 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:gitstate.py:run",
-   "kind": "spawn",
-   "source": "gitstate.py:run",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_trees.py::test_a_tree_named_like_an_option_or_a_command_is_only_a_path_to_git",
-    "tests/test_redteam_trees.py::test_a_hostile_root_is_only_a_path_and_runs_nothing",
-    "tests/test_redteam_trees.py::test_a_stalled_git_is_an_error_not_a_hang"
-   ],
-   "note": "a worktree path is the value of git -C, never an option or a shell word; a hostile directory name is one argument, a missing one is a refusal and a stalled git is an error, not a hang"
-  },
-  {
    "id": "spawn:gym/catalog.py:probe",
    "kind": "spawn",
    "source": "gym/catalog.py:probe",
@@ -11913,54 +11650,6 @@
    "note": "actual subprocess receives hostile arguments only inside JSON and closes malformed native control streams"
   },
   {
-   "id": "spawn:hookcheck.py:_entries",
-   "kind": "spawn",
-   "source": "hookcheck.py:_entries",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_runtime_trust.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
-    "tests/test_runtime_trust.py::test_a_ref_that_is_an_option_or_a_command_names_no_commit",
-    "tests/test_runtime_trust.py::test_a_forged_state_root_naming_a_hostile_clone_is_ignored_by_an_agent",
-    "tests/test_runtime_trust.py::test_an_agent_cannot_name_another_repository",
-    "tests/test_hookcheck.py::test_a_malformed_repository_config_is_a_problem_and_not_a_crash",
-    "tests/test_hookcheck.py::test_a_config_value_with_a_newline_and_shell_punctuation_is_reported_and_its_repair_is_inert",
-    "tests/test_hookcheck.py::test_a_repository_path_with_shell_punctuation_is_inspected_and_repaired_as_one_argument"
-   ],
-   "note": "git runs with an argument list; hostile paths, refs and settings stay one argument or inert data, and no repair or fix goes through a shell"
-  },
-  {
-   "id": "spawn:hookcheck.py:_git",
-   "kind": "spawn",
-   "source": "hookcheck.py:_git",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_runtime_trust.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
-    "tests/test_runtime_trust.py::test_a_ref_that_is_an_option_or_a_command_names_no_commit",
-    "tests/test_runtime_trust.py::test_a_forged_state_root_naming_a_hostile_clone_is_ignored_by_an_agent",
-    "tests/test_runtime_trust.py::test_an_agent_cannot_name_another_repository",
-    "tests/test_hookcheck.py::test_a_malformed_repository_config_is_a_problem_and_not_a_crash",
-    "tests/test_hookcheck.py::test_a_config_value_with_a_newline_and_shell_punctuation_is_reported_and_its_repair_is_inert",
-    "tests/test_hookcheck.py::test_a_repository_path_with_shell_punctuation_is_inspected_and_repaired_as_one_argument"
-   ],
-   "note": "git runs with an argument list; hostile paths, refs and settings stay one argument or inert data, and no repair or fix goes through a shell"
-  },
-  {
-   "id": "spawn:hookcheck.py:inert",
-   "kind": "spawn",
-   "source": "hookcheck.py:inert",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
    "id": "spawn:hub/memory.py:machine_room",
    "kind": "spawn",
    "source": "hub/memory.py:machine_room",
@@ -11976,18 +11665,6 @@
    "id": "spawn:hub/probe.py:_run",
    "kind": "spawn",
    "source": "hub/probe.py:_run",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
-   "id": "spawn:isolation/history.py:_git",
-   "kind": "spawn",
-   "source": "isolation/history.py:_git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "partial",
@@ -12066,60 +11743,6 @@
    "id": "spawn:isolation/test_run.py:Runs._copy",
    "kind": "spawn",
    "source": "isolation/test_run.py:Runs._copy",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed",
-    "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted",
-    "tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them",
-    "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through",
-    "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy",
-    "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher",
-    "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"
-   ],
-   "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
-  },
-  {
-   "id": "spawn:isolation/test_run.py:_given_back",
-   "kind": "spawn",
-   "source": "isolation/test_run.py:_given_back",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed",
-    "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted",
-    "tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them",
-    "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through",
-    "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy",
-    "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher",
-    "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"
-   ],
-   "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
-  },
-  {
-   "id": "spawn:isolation/test_run.py:_listed",
-   "kind": "spawn",
-   "source": "isolation/test_run.py:_listed",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_isolation_test_reads.py::test_no_run_reads_a_secret_file_of_the_project_that_nobody_committed",
-    "tests/test_isolation_test_run.py::test_no_run_makes_the_folder_of_a_later_one_so_the_launcher_starts_nothing_a_run_planted",
-    "tests/test_isolation_test_run.py::test_a_stage_whose_repository_settings_start_a_program_gives_the_launcher_none_of_them",
-    "tests/test_isolation_test_run.py::test_a_copys_repository_settings_file_that_is_a_link_is_never_written_through",
-    "tests/test_isolation_test_run.py::test_a_committed_file_the_stage_was_not_given_is_written_back_but_never_through_a_link_out_of_the_copy",
-    "tests/test_isolation_test_run.py::test_a_run_is_on_a_copy_with_a_home_of_its_own_and_only_the_named_variables_of_the_launcher",
-    "tests/test_isolation_test_run.py::test_only_the_projects_test_entry_point_runs"
-   ],
-   "note": "cp and git run with fixed argument lists in a run's folder no run has written yet; git reads the copy's index and objects through a git folder of the launcher's own, with no system, global or repository setting and no lazy fetch, and nothing is written through a link out of the copy."
-  },
-  {
-   "id": "spawn:isolation/test_run.py:_named",
-   "kind": "spawn",
-   "source": "isolation/test_run.py:_named",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
@@ -12572,55 +12195,6 @@
    "note": "The only process started is the environment's own interpreter running ensurepip with a fixed argument list. What is installed is what the project declares for an extra, at the releases and digests of the project's lock, never a name from input and never poolhouse from an index; a system interpreter is refused, and variables that move the destination or the module path are removed."
   },
   {
-   "id": "spawn:redact/added.py:_renamed_from",
-   "kind": "spawn",
-   "source": "redact/added.py:_renamed_from",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_hooks_rename_aware.py::test_a_hostile_renamed_path_reaches_git_as_one_argument",
-    "tests/test_hooks_rename_aware.py::test_many_renames_are_read_in_one_pass_and_each_is_paired"
-   ],
-   "note": "git is spawned with argv only and no shell; the diff is read as NUL-separated fields, so an option-shaped, spaced, quoted, newline or command-shaped path is one literal field and a rename count only lengthens the loop"
-  },
-  {
-   "id": "spawn:redact/added.py:added_lines",
-   "kind": "spawn",
-   "source": "redact/added.py:added_lines",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_no_real_names.py::test_a_revision_that_is_an_option_is_refused_and_a_hostile_path_reaches_git_as_one_argument"
-   ],
-   "note": "a hostile path stays one literal git argument and a revision that is an option is refused before git runs"
-  },
-  {
-   "id": "spawn:redact/benign.py:documented",
-   "kind": "spawn",
-   "source": "redact/benign.py:documented",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_no_real_names.py::test_a_phrase_shaped_like_a_git_option_or_a_pathspec_is_only_searched_for"
-   ],
-   "note": "the phrase is one fixed-string argv element after -e with no shell; option-shaped or shell-shaped text only fails to match and writes nothing"
-  },
-  {
-   "id": "spawn:redact/hook.py:_git",
-   "kind": "spawn",
-   "source": "redact/hook.py:_git",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
-  },
-  {
    "id": "spawn:runtime.py:forward",
    "kind": "spawn",
    "source": "runtime.py:forward",
@@ -12636,7 +12210,7 @@
     "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
     "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
     "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-    "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
+    "tests/test_redteam_runtime_deploy.py::test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
    ],
    "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
   },
@@ -12656,7 +12230,7 @@
     "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
     "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
     "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-    "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
+    "tests/test_redteam_runtime_deploy.py::test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
    ],
    "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
   },
@@ -12676,7 +12250,7 @@
     "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
     "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
     "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-    "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
+    "tests/test_redteam_runtime_deploy.py::test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
    ],
    "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
   },
@@ -12696,29 +12270,47 @@
     "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
     "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
     "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-    "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
+    "tests/test_redteam_runtime_deploy.py::test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
    ],
    "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
   },
   {
-   "id": "spawn:runtime_git.py:git",
+   "id": "spawn:runtime_git.py:run",
    "kind": "spawn",
-   "source": "runtime_git.py:git",
+   "source": "runtime_git.py:run",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
-    "tests/test_redteam_runtime_deploy.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
-    "tests/test_redteam_runtime_deploy.py::test_a_ref_that_looks_like_an_option_or_a_command_names_no_commit",
-    "tests/test_redteam_runtime_deploy.py::test_forward_hands_hostile_arguments_to_the_selected_interpreter_unchanged",
-    "tests/test_redteam_runtime_deploy.py::test_rerun_hands_a_hostile_script_path_and_arguments_to_the_isolated_selected_interpreter",
-    "tests/test_redteam_runtime_deploy.py::test_rerun_executes_nothing_when_already_isolated_or_nothing_is_selected",
-    "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
-    "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
-    "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-    "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
+    "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
+    "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent",
+    "tests/test_no_real_names.py::test_a_phrase_shaped_like_a_git_option_or_a_pathspec_is_only_searched_for",
+    "tests/test_redteam_board_client.py::test_a_directory_named_like_an_option_or_a_command_is_only_a_path_to_git",
+    "tests/test_workspace_backlog.py::test_repository_infers_github_origin_as_argument_vector",
+    "tests/test_workspace_backlog.py::test_repository_rejects_traversal_owner_in_origin",
+    "tests/test_runtime_trust.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
+    "tests/test_runtime_trust.py::test_a_ref_that_is_an_option_or_a_command_names_no_commit",
+    "tests/test_runtime_trust.py::test_a_forged_state_root_naming_a_hostile_clone_is_ignored_by_an_agent",
+    "tests/test_runtime_trust.py::test_an_agent_cannot_name_another_repository",
+    "tests/test_hookcheck.py::test_a_malformed_repository_config_is_a_problem_and_not_a_crash",
+    "tests/test_hookcheck.py::test_a_config_value_with_a_newline_and_shell_punctuation_is_reported_and_its_repair_is_inert",
+    "tests/test_hookcheck.py::test_a_repository_path_with_shell_punctuation_is_inspected_and_repaired_as_one_argument",
+    "tests/test_no_real_names.py::test_a_revision_that_is_an_option_is_refused_and_a_hostile_path_reaches_git_as_one_argument",
+    "tests/test_hooks_rename_aware.py::test_a_hostile_renamed_path_reaches_git_as_one_argument",
+    "tests/test_hooks_rename_aware.py::test_many_renames_are_read_in_one_pass_and_each_is_paired",
+    "tests/test_trees.py::test_a_tree_named_like_an_option_or_a_command_is_only_a_path_to_git",
+    "tests/test_redteam_trees.py::test_a_hostile_root_is_only_a_path_and_runs_nothing",
+    "tests/test_redteam_trees.py::test_a_stalled_git_is_an_error_not_a_hang",
+    "tests/test_release_check.py::test_a_checkout_with_uncommitted_changes_is_refused_even_with_an_accept",
+    "tests/test_release_check.py::test_the_commit_with_a_standing_independent_accept_may_be_merged",
+    "tests/test_redteam_backlog.py::test_a_hostile_source_checkout_folder_reaches_git_as_one_argument",
+    "tests/test_redteam_backlog.py::test_a_local_branch_or_tag_named_like_origins_does_not_pass_a_changed_job_as_landed",
+    "tests/test_redteam_backlog.py::test_a_job_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing",
+    "tests/test_runtime_git.py::test_the_closed_environment_inherits_nothing_and_allows_no_transport",
+    "tests/test_runtime_git.py::test_a_call_runs_no_hook_of_the_repository",
+    "tests/test_runtime_git.py::test_a_git_that_does_not_answer_is_a_result_and_a_named_error"
    ],
-   "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
+   "note": "Every local git call is this one argv run: the checkout is the value of git -C and each word one argument, with no shell; no filesystem monitor or hook of the repository unless the caller asks for hooks; a closed environment with no transport unless the caller names the account or a protocol; a stall or a git that cannot start is a result, not a hang"
   },
   {
    "id": "spawn:runtime_identity.py:_probe",
@@ -12760,27 +12352,9 @@
     "tests/test_redteam_runtime_deploy.py::test_a_state_root_with_shell_punctuation_still_builds_verifies_and_installs_launchers",
     "tests/test_redteam_runtime_deploy.py::test_the_smoke_runs_hooks_from_a_source_path_with_punctuation_as_one_argument",
     "tests/test_redteam_runtime_deploy.py::test_the_launcher_directory_with_shell_punctuation_is_one_path",
-    "tests/test_redteam_runtime_deploy.py::test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
+    "tests/test_redteam_runtime_deploy.py::test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument"
    ],
    "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
-  },
-  {
-   "id": "spawn:runtime_trust.py:_git",
-   "kind": "spawn",
-   "source": "runtime_trust.py:_git",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_runtime_trust.py::test_a_checkout_path_with_shell_punctuation_reaches_git_as_one_argument",
-    "tests/test_runtime_trust.py::test_a_ref_that_is_an_option_or_a_command_names_no_commit",
-    "tests/test_runtime_trust.py::test_a_forged_state_root_naming_a_hostile_clone_is_ignored_by_an_agent",
-    "tests/test_runtime_trust.py::test_an_agent_cannot_name_another_repository",
-    "tests/test_hookcheck.py::test_a_malformed_repository_config_is_a_problem_and_not_a_crash",
-    "tests/test_hookcheck.py::test_a_config_value_with_a_newline_and_shell_punctuation_is_reported_and_its_repair_is_inert",
-    "tests/test_hookcheck.py::test_a_repository_path_with_shell_punctuation_is_inspected_and_repaired_as_one_argument"
-   ],
-   "note": "git runs with an argument list; hostile paths, refs and settings stay one argument or inert data, and no repair or fix goes through a shell"
   },
   {
    "id": "spawn:sandbox/bubblewrap.py:_probe",
@@ -12826,20 +12400,6 @@
    "id": "spawn:schedule/code.py:check_bench",
    "kind": "spawn",
    "source": "schedule/code.py:check_bench",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_schedule.py::test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job",
-    "tests/test_schedule.py::test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled",
-    "tests/test_schedule.py::test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_this_account_alone"
-   ],
-   "note": "The parser of the chosen code reads a job's bench lines on standard input and a line naming a program or code to run is refused with no job left; git gets the checkout as one argument and no shell."
-  },
-  {
-   "id": "spawn:schedule/code.py:revision.git",
-   "kind": "spawn",
-   "source": "schedule/code.py:revision.git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
@@ -13250,19 +12810,6 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:workspace/backlog.py:repository",
-   "kind": "spawn",
-   "source": "workspace/backlog.py:repository",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_workspace_backlog.py::test_repository_infers_github_origin_as_argument_vector",
-    "tests/test_workspace_backlog.py::test_repository_rejects_traversal_owner_in_origin"
-   ],
-   "note": "Origin URLs are read with a fixed argv, timeout and checkout directory; hostile URL syntax does not become a repository"
-  },
-  {
    "id": "spawn:workspace/codex_hooks.py:run",
    "kind": "spawn",
    "source": "workspace/codex_hooks.py:run",
@@ -13274,22 +12821,6 @@
     "tests/test_codex_lifecycle.py::test_stopped_daemon_warns_quickly_and_does_not_block_or_restart"
    ],
    "note": "Native event JSON travels on stdin; launcher-bound names remain individual argv values, no shell runs, worker time is bounded, notices remain advisory and completion failures block."
-  },
-  {
-   "id": "spawn:workspace/github_release.py:_read",
-   "kind": "spawn",
-   "source": "workspace/github_release.py:_read",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_agent_prerelease_publication.py::test_clean_git_view_ignores_hostile_source_configuration",
-    "tests/test_agent_prerelease_publication.py::test_source_reads_ignore_forged_replacement_commit",
-    "tests/test_agent_prerelease_publication.py::test_hook_refusal_prevents_mint_and_push",
-    "tests/test_agent_prerelease_publication.py::test_remote_race_prevents_mint_and_push",
-    "tests/test_agent_prerelease_publication.py::test_matching_checked_push_has_one_private_mint"
-   ],
-   "note": "source Git reads discard configuration and replacement refs; actual maintained hook execution precedes private mint and fixed-target push, and hook refusal or a remote race prevents both"
   },
   {
    "id": "spawn:workspace/github_release.py:push_development",
@@ -13320,37 +12851,9 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:workspace/integration_git.py:ancestor",
-   "kind": "spawn",
-   "source": "workspace/integration_git.py:ancestor",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-    "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
-   ],
-   "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
-  },
-  {
    "id": "spawn:workspace/integration_git.py:gates",
    "kind": "spawn",
    "source": "workspace/integration_git.py:gates",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
-    "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
-   ],
-   "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
-  },
-  {
-   "id": "spawn:workspace/integration_git.py:git",
-   "kind": "spawn",
-   "source": "workspace/integration_git.py:git",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
@@ -13374,19 +12877,6 @@
     "tests/test_redteam_board_client.py::test_a_members_note_cannot_choose_the_command_a_verification_records"
    ],
    "note": "a note's command runs as an argument vector the owner allow-listed, with no shell; shell syntax and off-list commands do not run, and the recorded command is the note's own"
-  },
-  {
-   "id": "spawn:workspace/release_check.py:_git",
-   "kind": "spawn",
-   "source": "workspace/release_check.py:_git",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_release_check.py::test_a_checkout_with_uncommitted_changes_is_refused_even_with_an_accept",
-    "tests/test_release_check.py::test_the_commit_with_a_standing_independent_accept_may_be_merged"
-   ],
-   "note": "fixed git argument vectors with a timeout read the commit and the dirtiness a merge into a protected branch is judged on; a failure to read is a refusal"
   },
   {
    "id": "spawn:workspace/release_check.py:pull_request",

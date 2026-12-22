@@ -217,34 +217,18 @@ measurement and a memory measurement for a model nobody has scored. `--apply` se
 plan: each placed device's daemon runs its model with those slots (`POST /serve`), and what
 each is serving afterwards is printed. `--json` is the same as data.
 
-### Following main
+### Keeping current
 
-A machine that is a git checkout with an editable install can follow a branch instead of
-waiting for a release:
+A release install asks once a day for a newer release and installs it when the signature holds (`docs/release.md`); *install
+updates automatically* in Settings turns it off. A machine that runs from a git checkout follows its development branch: it
+fast-forwards from the checkout's own origin and never any other merge (a checkout holding commits origin does not have is
+reported and left alone, because resetting somebody's work in progress at three in the morning is unforgivable), then
+`poolhouse runtime ensure` builds, checks and selects the commit, and a running daemon restarts onto the selected runtime by
+itself. `poolhouse runtime pin` leaves a device as it is.
 
-```
-poolhouse-traind --persist --track main
-```
-
-Every five minutes it asks `git ls-remote` for the head of `main`, and when it has moved it
-fetches it and checks the tip commit's signature against the release key (`docs/release.md`);
-an unsigned commit, or one signed by another key, is not pulled. Then `git merge --ff-only
-FETCH_HEAD` (never any other merge -- a checkout holding commits `main` does not have is
-reported and left alone, because resetting somebody's work in progress at three in the
-morning is unforgivable), `pip install -e .` only if `pyproject.toml` or a lock file moved,
-and then a restart -- `launchctl kickstart` or `systemctl restart` where a login service is
-installed, a re-exec where there is not. A pull that fails changes nothing, so the daemon
-keeps running the code it started with and says so on the next `poolhouse-pool status`.
-
-Neither this nor the release update ever interrupts work: both wait for no job running, no
-benchmark measuring (the same lock `python -m poolhouse.bench status` reads, so a run started at the
-keyboard counts) and no model loaded. A machine part way through a sweep is left alone
-until it is not, however new the code is.
-
-What this is: **it runs a signed commit minutes after it is pushed**, with no review between
-the signature and the machine. `--track off` goes back to releases, and it is off unless asked
-for. It is remembered in the daemon's settings, so it is asked for once and
-survives a reboot.
+Neither ever interrupts work: an update waits for no job running and no benchmark measuring (the same lock
+`python -m poolhouse.bench status` reads, so a run started at the keyboard counts). A machine part way through a sweep is left
+alone until it is not, however new the code is.
 
 **Who can reach it.** The daemon listens on TCP 8770 and nothing else. It listens on this machine alone
 until `--lan`, `--host ADDRESS` or `--setup-from-lan` says otherwise. A request from another machine

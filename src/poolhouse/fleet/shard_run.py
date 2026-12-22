@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from poolhouse import files, testentry
+from poolhouse import files, runtime_git, testentry
 from poolhouse.credentials import child_environment
 from poolhouse.owned_process import start
 
@@ -32,8 +32,8 @@ ESCAPED = ("[a process of the run left its process group and still holds the run
 MOST_LOG = 64 << 20
 """The output a runner may write before it is cancelled: a runaway test must not fill the disk."""
 RESULT = "result.json"
-COMMIT = ["git", "-c", "user.name=shard", "-c", "user.email=shard@localhost", "-c", "core.autocrlf=false",
-          "-c", "core.safecrlf=false", "commit", "-q", "-m", "shard"]
+QUIET = ("-c", "core.autocrlf=false", "-c", "core.safecrlf=false")
+COMMIT = ("-c", "user.name=shard", "-c", "user.email=shard@localhost", *QUIET, "commit", "-q", "-m", "shard")
 DROPPED = ("DEV_TEST_ID", "DEV_TEST_AGENT", "DEV_TEST_PYTEST_ENDPOINT", "DEV_TEST_PYTEST_TOKEN",
            "DEV_TEST_REMOTE_BROKER", "CLAUDECODE", "AI_AGENT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ATTENDED",
            "CODEX_THREAD_ID", "CODEX_SESSION_ID", "POOLHOUSE_AGENT", "POOLHOUSE_BOARD", "POOLHOUSE_HOME",
@@ -69,9 +69,9 @@ def environment(base: Path) -> dict[str, str]:
 def checkout(data: bytes, digest: str, tree: Path) -> None:
     """Unpack the verified tree and give it a git history of one commit, as the runner expects."""
     shard_tree.unpack(data, digest, tree)
-    quiet = ["git", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
-    for step in ([*quiet, "init", "-q"], [*quiet, "add", "--all"], COMMIT):
-        subprocess.run(step, cwd=tree, check=True, capture_output=True, env=environment(tree.parent))
+    env = environment(tree.parent)
+    for step in ((*QUIET, "init", "-q"), (*QUIET, "add", "--all"), COMMIT):
+        runtime_git.git(tree, *step, env=env, timeout=600)
 
 
 def cpu_seconds() -> float:
@@ -205,7 +205,7 @@ def run_shard(shard: dict, data: bytes, folder: Path,
                                   (box.temp,) if box else ()))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, runtime_git.DeployError, subprocess.SubprocessError) as exc:
         result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)), "state": "failed"}
     finally:
         output = member_watch.tail(log)  # before the file goes: the decoy check reads what the run printed

@@ -38,20 +38,6 @@ _SHIPPED = ("scripts/hooks", "services/hooks")
 _STAMP = re.compile(r"(\d{8}T\d{6})\.log$")
 
 
-def _git(repo: Path, *args: str, strip: bool = True) -> str:
-    """``git args`` in ``repo``; '' when git refuses, since every caller treats that as
-    'no answer' rather than an error. ``strip=False`` keeps the leading space a porcelain
-    status line carries -- stripped, ``" M note.txt"`` reads as ``"ote.txt"``."""
-    try:
-        words, env = hookcheck.inert(repo)
-        got = subprocess.run([*words, *args], capture_output=True, text=True, timeout=30, env=env)
-    except Exception:  # noqa: BLE001
-        return ""
-    if got.returncode != 0:
-        return ""
-    return got.stdout.strip() if strip else got.stdout
-
-
 CHECKOUTS = "POOLHOUSE_CHECKOUTS"
 """The environment variable listing the checkouts to look at, `os.pathsep`-separated."""
 
@@ -63,7 +49,7 @@ def repositories(given: list[str] | None = None) -> list[Path]:
     wanted = [Path(p).expanduser().absolute() for p in given or listed]
     out: list[Path] = []
     for one in wanted:
-        if not given and not (one.is_dir() and _git(one, "rev-parse", "--show-toplevel")):
+        if not given and not (one.is_dir() and hookcheck.look(one, "rev-parse", "--show-toplevel")):
             continue
         if one.resolve() not in [p.resolve() for p in out]:
             out.append(one)
@@ -96,7 +82,7 @@ def hooks_of(repo: Path) -> Finding | None:
         return None
     if shipped == hookcheck.SCRIPTS:
         return _running_hooks(repo)
-    common = _git(repo, "rev-parse", "--git-common-dir")
+    common = hookcheck.look(repo, "rev-parse", "--git-common-dir") or ""
     hooks = Path(common) if Path(common).is_absolute() else repo / common
     missing = [h for h in HOOKS if (repo / shipped / h).exists() and not _installed(hooks / "hooks" / h, shipped)]
     installer = repo / "scripts" / "install-hooks.sh"
@@ -130,7 +116,7 @@ def _running_hooks(repo: Path) -> Finding:
 
 def status_of(repo: Path) -> Finding:
     """Clean, or what is not."""
-    lines = [ln for ln in _git(repo, "status", "--porcelain", "--ignore-submodules=all", strip=False).splitlines()
+    lines = [ln for ln in (hookcheck.look(repo, "status", "--porcelain", "--ignore-submodules=all", strip=False) or "").splitlines()
              if ln.strip()]
     paths = [ln[3:].strip() for ln in lines]
     shown = ", ".join(paths[:6]) + (f" ... ({len(paths)} in all)" if len(paths) > 6 else "")
@@ -140,12 +126,12 @@ def status_of(repo: Path) -> Finding:
 
 def ahead_of(repo: Path) -> Finding:
     """How far the branch is past its upstream. A note: nothing here pushes."""
-    branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD") or "?"
-    upstream = _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    branch = hookcheck.look(repo, "rev-parse", "--abbrev-ref", "HEAD") or "?"
+    upstream = hookcheck.look(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}") or ""
     if not upstream:
         return Finding(name=f"{repo.name}: branch", good=True,
                        said=f"{branch}, no upstream to compare with")
-    count = _git(repo, "rev-list", "--count", "@{u}..HEAD")
+    count = hookcheck.look(repo, "rev-list", "--count", "@{u}..HEAD") or ""
     ahead = int(count) if count.isdigit() else 0
     return Finding(
         name=f"{repo.name}: branch", good=True,
@@ -157,7 +143,7 @@ def ahead_of(repo: Path) -> Finding:
 
 def worktrees_of(repo: Path) -> list[Finding]:
     """Every other worktree of this repository, and how far behind HEAD its pin is."""
-    text = _git(repo, "worktree", "list", "--porcelain")
+    text = hookcheck.look(repo, "worktree", "list", "--porcelain") or ""
     if not text:
         return []
     blocks = [b for b in text.split("\n\n") if b.strip()]
@@ -165,7 +151,7 @@ def worktrees_of(repo: Path) -> list[Finding]:
     for block in blocks[1:]:              # the first is this checkout itself
         fields = dict(ln.split(" ", 1) for ln in block.splitlines() if " " in ln)
         where, commit = fields.get("worktree", "?"), fields.get("HEAD", "")
-        behind = _git(repo, "rev-list", "--count", f"{commit}..HEAD") if commit else ""
+        behind = (hookcheck.look(repo, "rev-list", "--count", f"{commit}..HEAD") or "") if commit else ""
         n = int(behind) if behind.isdigit() else 0
         out.append(Finding(
             name=f"{repo.name}: worktree {Path(where).name}", good=True,
@@ -336,7 +322,7 @@ def look_checkouts(repos: list[Path] | None = None, *, bench_home: Path | None =
     out: list[Finding] = []
     repos = repositories(None) if repos is None else repos
     for repo in repos:
-        if not _git(repo, "rev-parse", "--show-toplevel"):
+        if not hookcheck.look(repo, "rev-parse", "--show-toplevel"):
             out.append(Finding(name=f"{repo.name}: repository", good=False,
                                said=f"{repo} is not a git repository"))
             continue
