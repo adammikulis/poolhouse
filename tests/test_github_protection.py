@@ -198,7 +198,7 @@ def test_codeowners_rules_cover_the_paths_that_decide_what_the_gates_accept(gp):
     for path in ("scripts/hooks/pre-push", "scripts/gates/ruff.py", "budgets.json",
                  "src/poolhouse/fleet/signing.py", "src/poolhouse/guard/x.py",
                  "src/poolhouse/workspace/harness_ancestry.py", ".github/workflows/ci.yml",
-                 "scripts/sealed_git.py", "scripts/primary_sync.py", "scripts/ci_watch.py", "scripts/test", "pyproject.toml",
+                 "scripts/sealed_git.py", "scripts/primary_sync.py", "scripts/ci_watch.py", "scripts/testrun.py", "src/poolhouse/test_cli.py", "pyproject.toml",
                  ".claude/settings.json"):
         rule, owners = gp.owners_of(path, rules)
         assert rule != "*" and owners, path

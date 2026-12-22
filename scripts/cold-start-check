@@ -42,7 +42,7 @@ STEPS = {
     "budgets": ["scripts/budgets"],
     "redteam": ["scripts/redteam_coverage.py", "--check"],
     "reference": ["scripts/reference", "--check"],
-    "gate": ["scripts/test", "gate"],
+    "gate": ["-P", "-m", "poolhouse.cli", "test", "gate"],
     "notices": ["scripts/notices.py", "--check"],
     "wheel": ["-m", "pip", "wheel", ".", "--no-deps", "--wheel-dir", "{tmp}/wheels"],
     "hooks": [],

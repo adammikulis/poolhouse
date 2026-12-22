@@ -20,6 +20,8 @@ import testoptions  # noqa: E402
 import testscope  # noqa: E402
 from test_activity_gate import script  # noqa: E402
 
+from poolhouse import testentry  # noqa: E402
+
 LINE = "the whole suite runs only for a release, on GitHub; name the test files your change affects"
 MARKERS = testscope.AGENT_MARKERS
 GIT = ["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid"]
@@ -56,8 +58,8 @@ def environment(tmp_path: Path, marker: str = "") -> dict[str, str]:
 
 
 def scripts_test(tmp_path: Path, repo: Path, marker: str, *arguments: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(repo / "scripts" / "test"), *arguments], cwd=repo,
-                          env=environment(tmp_path, marker), capture_output=True, text=True, timeout=300)
+    return subprocess.run(testentry.command(*arguments), cwd=repo,
+                          env=testentry.environment(repo, environment(tmp_path, marker)), capture_output=True, text=True, timeout=300)
 
 
 def queued(tmp_path: Path) -> list[Path]:
@@ -119,8 +121,8 @@ def table(tmp_path, scratch, monkeypatch):
 
 
 def submit(table, argv):
-    jobs, script, root = table
-    job = jobs.submit(argv, {"id": "worker"}, root, script, {})
+    jobs, _, root = table
+    job = jobs.submit(argv, {"id": "worker"}, root, {})
     assert jobs.stop(job, "worker") == f"job {job} stopped"
     return job
 
@@ -185,7 +187,7 @@ def test_the_broker_admits_named_files_whose_worker_count_it_fills_in(tmp_path, 
 
 
 def test_a_confined_run_named_through_the_runner_loads_no_installed_plugins(monkeypatch):
-    """``scripts/test all <file> --confine``: the runner takes ``--confine`` out of the words before the rule reads them."""
+    """``poolhouse test all <file> --confine``: the runner takes ``--confine`` out of the words before the rule reads them."""
     class Checked(Exception):
         pass
 

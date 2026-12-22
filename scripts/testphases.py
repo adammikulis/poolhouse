@@ -1,8 +1,8 @@
 """Where a pytest run's wall time went: collection, session setup, tests and teardown.
 
-Loaded into every ``scripts/test`` run as a pytest plugin. It only reads the reports pytest
+Loaded into every ``poolhouse test`` run as a pytest plugin. It only reads the reports pytest
 already makes, so it adds no work to the run; the controller writes the phases to the file
-named by ``PHASES_ENV`` and ``scripts/test`` prints them after the run.
+named by ``PHASES_ENV`` and ``poolhouse test`` prints them after the run.
 
 * collection: from the plugin loading to the first test starting (worker start and collection).
 * setup, tests, teardown: all reports from the worker with the longest total reported work.
@@ -136,7 +136,7 @@ class Recorder:
                     row["queued"] += waited
 
     def pytest_sessionfinish(self, session) -> None:
-        """Write the phases to the file ``scripts/test`` reads."""
+        """Write the phases to the file ``poolhouse test`` reads."""
         worker = max(self.workers, key=lambda name: sum(self.workers[name][phase]
                      for phase in ("setup", "call", "teardown")), default="main")
         row = self.workers.get(worker, {})

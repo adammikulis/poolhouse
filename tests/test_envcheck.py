@@ -92,7 +92,7 @@ def test_the_gates_job_installs_the_pytest_plugin_pyproject_asks_for() -> None:
 def small_checkout(tmp_path: Path, conftest: str, python: str = ">=3.12") -> Path:
     (tmp_path / "scripts" / "gates").mkdir(parents=True)
     (tmp_path / "tests").mkdir()
-    (tmp_path / "scripts" / "test").write_text("import sys\n")
+    (tmp_path / "scripts" / "testrun.py").write_text("import sys\n")
     (tmp_path / "scripts" / "gates" / "pinned.txt").write_text("# none\n")
     (tmp_path / "tests" / "conftest.py").write_text(conftest)
     (tmp_path / "pyproject.toml").write_text(
@@ -127,8 +127,8 @@ def test_a_requirement_older_than_asked_names_the_version_that_is_there(tmp_path
 
 
 def test_scripts_test_stops_with_the_fix_before_importing_what_is_missing() -> None:
-    hide_numpy = ("import sys, runpy; sys.modules['numpy'] = None; sys.argv = ['scripts/test', 'fast']; "
-                  "runpy.run_path('scripts/test', run_name='__main__')")
+    hide_numpy = ("import sys; sys.modules['numpy'] = None; from poolhouse import test_cli; test_cli._ready = lambda *_: True; "
+                  "raise SystemExit(test_cli.run(['fast']))")
     done = subprocess.run([sys.executable, "-c", hide_numpy], cwd=REPO, capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 1
     assert "numpy" in done.stderr and "pip install" in done.stderr and "Traceback" not in done.stderr

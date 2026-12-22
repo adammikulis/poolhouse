@@ -19,7 +19,7 @@ LINKS = "scripts/prose_links.toml"
 VERDICTS = ("enforced", "partly")
 DECISIONS = ("keep", "encode", "delete")
 SURFACES = ("scripts/hooks/*", "scripts/gates/*", "scripts/lead-review", "scripts/dev-branch-rule",
-            "scripts/github-protection*", "scripts/test", ".github/workflows/*", ".claude/settings.json",
+            "scripts/github-protection*", "scripts/testrun.py", "src/poolhouse/test_cli.py", "src/poolhouse/testentry.py", ".github/workflows/*", ".claude/settings.json",
             ".codex/config.toml", "src/poolhouse/worktreerules.py", "src/poolhouse/protectedwrites.py",
             "src/poolhouse/harnesshook.py", "src/poolhouse/guard/*.py", "tests/*.py", "*.py", "*.rs", "*.sh", "*.ps1",
             "*.js", "*.ts", "contracts/*", "budgets.json", "pyproject.toml", "scripts/*")

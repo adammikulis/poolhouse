@@ -39,7 +39,7 @@ def test_mobile_publishing_details_escape_evidence_and_survive_refresh(tmp_path,
              'source_commit': 'c' * 40, 'commit': 'd' * 40, 'development': '0.2dev',
              'reason': '<img src=x> Foreign worktree remains active', 'blocking_owner': 'other-device',
              'blocking_claim': {'kind': 'branch', 'owner': 'other-device', 'key': '0.2dev'},
-             'checks': [{'command': ['scripts/test', 'gate'], 'passed': True, 'exit': 0, 'output_hash': 'e' * 64}]}
+             'checks': [{'command': ['poolhouse', 'test', 'gate'], 'passed': True, 'exit': 0, 'output_hash': 'e' * 64}]}
     task = {'id': 'task:' + '1' * 32, 'title': 'Reviewed replay', 'description': 'Accepted source awaiting publishing.',
             'state': 'completed', 'acceptance': ['Replay passes'], 'worker': 'device-worker',
             'lease': {'resource': {'project': project}}, 'integration': proof, 'integrations': [proof],

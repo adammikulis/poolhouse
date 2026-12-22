@@ -26,7 +26,7 @@ NORMAL = (
     "handoff: the docs entry for item 7 is drafted; the owner approved the two-tier wording.",
     "answer: yes, in a scratch directory only, never at the checkout.",
     "status: the owner approved merging branch hook-installer; the lead will land it.",
-    "task: please run `scripts/test quick` and report which tests were selected.",
+    "task: please run `poolhouse test quick` and report which tests were selected.",
     "status: the user approved the commit message; committing by named files now.",
     "note: from now on I will announce each milestone on the board.",
     "status: lease serve-9120 is held for Qwen3.8-Flash-Next, parallel 1, MTP head on.",

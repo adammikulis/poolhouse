@@ -351,7 +351,7 @@ class Shard:
             watch.own(*self._run_dirs[len(known):])
             self._watch = watch
             over, output = self._over.is_set(), self._output
-        watch.received(f"scripts/test {spec['tier']} {' '.join(spec['files'])}".strip(), built_here=True)
+        watch.received(f"poolhouse test {spec['tier']} {' '.join(spec['files'])}".strip(), built_here=True)
         if over:
             _guard(watch.tree, data)
             watch.ended(output)

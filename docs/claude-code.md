@@ -86,7 +86,7 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   `.venv` or `venv`, that of the main checkout for a linked worktree, then the pyenv version `.python-version` names), then the
   installed runtime's (the one `poolhouse.runtime.available()` verifies, asked of the runtime's own interpreter, since a selection is
   kept per Python version). The scripts under `scripts/` that import the package ask the same finder first (`find_python.rerun`), so
-  a `python3` without the dependencies runs `scripts/test` and `scripts/lead-review` as any other does; a script with no
+  a `python3` without the dependencies runs `poolhouse test` and `scripts/lead-review` as any other does; a script with no
   interpreter to move to fails with its own message. A hook with none says in one line what is missing, records it for
   `claude-hook-failures` and ends with status 0; it installs nothing. The session start hook appends the line before it imports the package,
   so helpers are named even where the rest of that hook fails.

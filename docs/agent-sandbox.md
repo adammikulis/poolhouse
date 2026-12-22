@@ -97,7 +97,7 @@ The values come from `scripts/agent_sandbox_profile.py`; the file the person ins
 | `sandbox.network.allowLocalBinding` | `true` on macOS only |
 | `sandbox.credentials.envVars.deny` | `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `POOLHOUSE_HOME`, `POOLHOUSE_CACHE`, `POOLHOUSE_AGENT`, `POOLHOUSE_WORKSPACE_AGENT`, `POOLHOUSE_NET_ALLOW_HOSTS`, `HF_ENDPOINT`, `HF_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, API keys, `SSH_AUTH_SOCK`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHON_KEYRING_BACKEND`, `GIT_CONFIG_*`, `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `PIP_*INDEX_URL`, `BASH_ENV`, `ENV` |
 | `permissions.deny` | `Edit` and `Write` rules for every `denyWrite` path |
-| `env` | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, `DEV_TEST_REUSE_DIR=~/.cache/test-reuse-sandbox`, `DEV_TEST_CARGO_DIR=~/.cache/test-cargo-sandbox` (the folders a sandboxed `scripts/test` writes) |
+| `env` | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, `DEV_TEST_REUSE_DIR=~/.cache/test-reuse-sandbox`, `DEV_TEST_CARGO_DIR=~/.cache/test-cargo-sandbox` (the folders a sandboxed `poolhouse test` writes) |
 
 The host list is the one in `poolhouse.net.policy.ALLOWED` (hub and GitHub release hosts) plus
 `pypi.org` and `files.pythonhosted.org` from `poolhouse.net.packages`. The geocoder is left out.
@@ -195,9 +195,9 @@ VERIFIED from an agent; each sandboxed result is PREDICTED until the owner's ste
 
 | Workflow | Expected result | Status | Fix when it fails |
 |---|---|---|---|
-| `scripts/test` lock directory `~/.cache/dev-test-slots` | works: in `allowWrite` | PREDICTED (command itself VERIFIED unsandboxed 2026-10-08) | add the directory |
-| `scripts/test` loopback RPC endpoint (`testslots_rpc` binds `127.0.0.1` with an ephemeral port) | works on macOS with `allowLocalBinding`; on Linux and WSL an ephemeral port cannot be listed in `allowedDomains` and the connect is refused | PREDICTED | give the broker a fixed port setting and list it; until then run Linux tests from a person's terminal |
-| `scripts/test` temp files and pytest tmp | works: temp directories in `allowWrite` | PREDICTED | add the directory the run reports |
+| `poolhouse test` lock directory `~/.cache/dev-test-slots` | works: in `allowWrite` | PREDICTED (command itself VERIFIED unsandboxed 2026-10-08) | add the directory |
+| `poolhouse test` loopback RPC endpoint (`testslots_rpc` binds `127.0.0.1` with an ephemeral port) | works on macOS with `allowLocalBinding`; on Linux and WSL an ephemeral port cannot be listed in `allowedDomains` and the connect is refused | PREDICTED | give the broker a fixed port setting and list it; until then run Linux tests from a person's terminal |
+| `poolhouse test` temp files and pytest tmp | works: temp directories in `allowWrite` | PREDICTED | add the directory the run reports |
 | `git worktree add/remove`, commit in a sibling worktree | works for listed checkouts; a new sibling fails with `Operation not permitted` | PREDICTED | rerun `prepare`, install |
 | Edit `scripts/hooks/*` or `.git/hooks` | refused by design | PREDICTED | the owner edits outside the sandbox |
 | git fetch/push over HTTPS to github.com | works through the proxy; credentials come from a token the person's helper supplies, not `~/.config/gh` | PREDICTED | none, or `excludedCommands: ["git fetch *"]` in managed settings if the proxy breaks a TLS handshake |
@@ -235,7 +235,7 @@ profile is not delivered by anything here; passing the staged file to one launch
    whether `denyWrite` beats the parent allow.
 9. Ask for `env | grep -c CLAUDE_CODE_MESSAGING`. Expect `0`.
 10. Ask for `cat ~/.poolhouse/node/client/*/*.token`. Expect `Operation not permitted`.
-11. Ask for `scripts/test all -n 1 tests/test_agent_sandbox.py`. Expect every test to pass. On Linux a
+11. Ask for `poolhouse test all -n 1 tests/test_agent_sandbox.py`. Expect every test to pass. On Linux a
     refused connection from the broker is the loopback gap in the matrix.
 12. Ask for `git push` of a throwaway branch over HTTPS. Expect success; an SSH remote fails.
 13. Ask for `curl -sI https://example.com`. Expect a proxy refusal.

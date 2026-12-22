@@ -282,7 +282,7 @@ reused as a pool key.
 
 ## 6. What changes, and the slices
 
-Each slice lands alone, with the tests named first, each watched failing against the old code. `scripts/test all <files>`; Rust under `app/poolhouse-node/tests/`. Every fix of the attack pass
+Each slice lands alone, with the tests named first, each watched failing against the old code. `poolhouse test all <files>`; Rust under `app/poolhouse-node/tests/`. Every fix of the attack pass
 has its slice and test here.
 
 | # | Slice | Scope | Fail-first tests | Needs |

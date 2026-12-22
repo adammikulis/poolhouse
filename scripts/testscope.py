@@ -8,7 +8,7 @@ from pathlib import Path
 WHOLE_TIERS = ("fast", "full", "slow", "all")
 TIERS = ("quick", "gate", *WHOLE_TIERS)
 AGENT_MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "CODEX_THREAD_ID", "CODEX_SESSION_ID")
-REFUSAL = "the whole suite runs only for a release, on GitHub; name the test files your change affects (scripts/test all <files>)"
+REFUSAL = "the whole suite runs only for a release, on GitHub; name the test files your change affects (poolhouse test all <files>)"
 
 
 class Refused(ValueError):

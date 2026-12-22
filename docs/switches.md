@@ -15,7 +15,7 @@ Classes
 - **C, plain config**: a path, a name, a limit, an address; no safety consequence.
 - **D, opt-in speed-up**: faster when set and off by default. The decision column says why it stays off or why it was turned on.
 
-Counts: A 34, B 39, C 124, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
+Counts: A 34, B 39, C 125, D 6 (a variable name counts once, a row naming no variable counts once; a name is in one class only).
 
 ## A: opt-in safety
 
@@ -59,7 +59,7 @@ Counts: A 34, B 39, C 124, D 6 (a variable name counts once, a row naming no var
 | `POOLHOUSE_LIVE_API`, `POOLHOUSE_LIVE_NET`, `POOLHOUSE_LAN_TESTS` | `poolhouse.testing.live`, `poolhouse.lan` | the marked tests skip | a person at the machine | **`lan_network` tests skip under an agent marker**; the other two are documented "do not set" | no | kept; `POOLHOUSE_LAN_TESTS=1` also lets a person's own run listen on the LAN (`lan.allowed`), never under an agent marker |
 | `POOLHOUSE_NET`, `POOLHOUSE_TEST_SSHD`, `POOLHOUSE_POOL_CHECK` | tests and the `scripts/pool-check` rig only | the marked tests skip | a person | its own process | no | kept |
 | `POOLHOUSE_TEST_GGUF` | `tests/real_model.py` only | the chat model pinned there is read from the Hugging Face cache | a person | its own process | no | kept; a file named here that is missing fails the test, never skips it |
-| `POOLHOUSE_TESTS` | `scripts/test`, set by `isolation.confinement` in an editing box | `scripts/test` runs here | the launcher, in the box's environment | its own box | no | kept; the launcher runs the command outside the box on a copy of the stage (`isolation.test_run`), and only for a session that edits |
+| `POOLHOUSE_TESTS` | `poolhouse test`, set by `isolation.confinement` in an editing box | `poolhouse test` runs here | the launcher, in the box's environment | its own box | no | kept; the launcher runs the command outside the box on a copy of the stage (`isolation.test_run`), and only for a session that edits |
 | `POOLHOUSE_NESTED_SANDBOX` | `sandbox.confinement.sandbox_exec`, set by `isolation.test_fence` in a fenced test run | the system's `sandbox-exec` applies every profile | the launcher, in the run's environment | its own run | no | kept; read only in a sandbox that allows by default, naming a program the process cannot write: it applies the profile with the fence's refusals |
 | `POOLHOUSE_TEST_TMP_TAG` | `isolation.test_site`, the run's `sitecustomize`, set by `isolation.test_fence` | names in the temporary folders are made as `tempfile` makes them | the launcher, in the run's environment | its own run | no | kept; a fenced run writes only tagged names in the shared temporary folders |
 | `POOLHOUSE_TEST_OPENCODE` | `tests/test_opencode_pinned.py` only | the release kept under the account's state root is run | a person | its own process | no | kept |
@@ -79,6 +79,7 @@ Not a variable but a switch: `CLAUDECODE`, `POOLHOUSE_AGENT` and `POOLHOUSE_NONI
 | `POOLHOUSE_CORE_LIMIT_TEST_CHILD` | internal Unix Rust test-child marker in `app/poolhouse-node/src/main.rs`; the core-limit test sets it on its isolated child to run the zero-core-limit assertion instead of spawning again. Compiled only for tests; not product configuration or a protection bypass |
 | `POOLHOUSE_STATUS_COMMAND` | a JSON list that replaces the command the lead's attention hook runs to read the stuck-run verdict line (`scripts/hooks/stuck_verdict.py`) |
 | `POOLHOUSE_PROJECT`, `POOLHOUSE_PYTHON_RERUN` | `scripts/hooks/find_python.py`: the folder of the project whose `.venv`, `venv` and `.python-version` name the interpreter a script or hook moves to (empty: none; the tests set it); and the mark of a run that was already moved, which is never moved again (set by the finder for the run it starts, removed there at once) |
+| `POOLHOUSE_TEST_MOVED` | `poolhouse.test_cli`: the mark of a process started to run a checkout's runner under its interpreter and its `src`, which is never moved again (set by the command for the process it starts, removed there at once) |
 | `POOLHOUSE_ATTENTION_WAIT_S` | seconds the event that starts an attention check waits for its answer (4 when unset); a later answer is shown at the next event (`scripts/hooks/claude-lead-attention`) |
 | `POOLHOUSE_HOOK_FAILURES_DEADLINE_S` | seconds `scripts/hooks/claude-hook-failures` may run before it says in the agent's context that it did not finish and exits 0 (5 when unset or not a number); a test sets it to stand for a slow or a hung state folder |
 | `POOLHOUSE_LEAD_ASK_WAIT_S` | seconds an agent job's question waits for its lead's answer, set on the launching command; the project's one request timeout when unset (`poolhouse.lead_bridge`) |
@@ -104,8 +105,8 @@ with no measurement says so and stays off.
 
 | Switch | Where | Now | Measured gain | Risk if on by default | Decision |
 | --- | --- | --- | --- | --- | --- |
-| `scripts/test quick` (testmon map) | `scripts/test` | opt-in tier; `full` is the default | none recorded for `quick`; the `full` idle baseline is 183 s wall (`tests/full-tier-time.json`) | `quick` never runs the whole suite; a path it cannot place is named and left to the release run | stays opt-in: no number to justify it |
-| `scripts/test TIER --on DEVICE\|all --split` | `docs/test-farm.md` | opt-in | `docs/test-farm.md` says no speed-up has been measured on real machines | a second device in the loop | stays opt-in: unmeasured |
+| `poolhouse test quick` (testmon map) | `poolhouse test` | opt-in tier; `full` is the default | none recorded for `quick`; the `full` idle baseline is 183 s wall (`tests/full-tier-time.json`) | `quick` never runs the whole suite; a path it cannot place is named and left to the release run | stays opt-in: no number to justify it |
+| `poolhouse test TIER --on DEVICE\|all --split` | `docs/test-farm.md` | opt-in | `docs/test-farm.md` says no speed-up has been measured on real machines | a second device in the loop | stays opt-in: unmeasured |
 | CI `cache: pip` and a cargo target cache | `.github/workflows/ci.yml` | none (only `redteam.yml` caches pip) | not measurable off CI | a cache written by one run is read by another; the workflows pin every action by SHA and none of the cache actions' SHAs can be checked offline | not changed: needs a CI run to measure and a pinned SHA to verify |
 | `--cache-reuse 256` and `--no-warmup` on `poolhouse-serve up` | `serve/backend.py::_cache_argv` | off for `up`; on in `bench`, `harness`, `ingest`, `localloop` | no number recorded; `ServerSpec` says a benchmark otherwise reprocesses its preamble "twenty or thirty times a run" | a changed server shape for every lease | stays: re-measure under a GPU lease first (not available here) |
 | `up --plan auto` and the placement-fitted context | `docs/serving.md`, "plan" | opt-in; `up` serves the largest fit | the table in `docs/serving.md` is estimated; a real `--n-cpu-moe` load is listed as unverified | a plan that overcommits a machine's memory | stays: needs the GPU lease |

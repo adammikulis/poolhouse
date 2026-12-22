@@ -40,7 +40,7 @@ specified in a note, not built.
 | 14 | Landing queue: <10 commits/branch, <=20 behind, ~10 worktrees, finish before starting | prose | b (numbers d) | `policy check landing` (reads git; tighten-only numbers) |
 | 15 | Merged worktree removed; cleanup checks | `pushed` hook, `worktree_lifecycle` | b | packaged |
 | 16 | Hook failures are incidents; installed-hook smoke after cutover | `hook_diagnostics`, `doctor hooks`, prose | a/e | code + `policy selftest` |
-| 17 | Scoped tests through the broker; workers run no full or shared suite | `scripts/test`, `testslots`; worker rule is prose | b | shipped runner; worker-tier refusal is new |
+| 17 | Scoped tests through the broker; workers run no full or shared suite | `poolhouse test`, `testslots`; worker rule is prose | b | shipped runner; worker-tier refusal is new |
 | 18 | Shared gates once per batch, scaled to the diff | prose | e/b | tree-hash gate record (test-reuse branch) |
 | 19 | No live API/net test without the person's env; no real keystore in tests | `conftest`, markers | b, **hard** | shipped pytest plugin |
 | 20 | A budget only falls; `--allow-increase` refused for agents | `budgets-only-fall`, `test_budgets`, `scripts/budgets` | b, **hard** | packaged ratchet hook, generalised |
@@ -238,7 +238,7 @@ hard rule to a red-team test. No parameter, variable or config key reaches
 | `pre-commit`, `commit-msg`, `pre-push` | `install` writes shims into the git hooks dir (`export PYTHON=...; exec poolhouse-policy hook NAME`) | `sync` | `check` hashes them; CI runs the same checks, so a skipped local hook is caught there |
 | ratchet (`budgets-only-fall`, generalised to policy file and `--against REV`) | pre-commit chain and CI | with the wheel | CI `--against $BASE` |
 | gates framework (`budgets`, size, duplicates, layers) | wheel; project supplies `budgets.json`, layer map | with the wheel | `policy check` runs the project's registered gates in `--fast` mode |
-| test runner/broker (`scripts/test`, `testslots`) | wheel entry point; project supplies selectors | with the wheel | the pytest plugin refuses an unbrokered run when an agent marker is set |
+| test runner/broker (`poolhouse test`, `testslots`) | wheel entry point; project supplies selectors | with the wheel | the pytest plugin refuses an unbrokered run when an agent marker is set |
 | harness adapters | claude-code: settings entries; codex: the managed block pattern in `agent_hooks.py` (`BEGIN`/`END`); local models: in-process call of `policy.check_bash` / `check_edit` in the `poolhouse job` tool loop | `sync` | `check` prints a per-harness coverage table (which events are guarded, which are not) |
 
 `poolhouse-doctor policy check` (CI-safe, no network, no `~/.poolhouse` writes) does, in order:

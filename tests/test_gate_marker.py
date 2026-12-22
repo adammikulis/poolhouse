@@ -1,4 +1,4 @@
-"""Whole-tree scans carry the `gate` marker: `scripts/test gate` runs them, full and fast do not."""
+"""Whole-tree scans carry the `gate` marker: `poolhouse test gate` runs them, full and fast do not."""
 
 from __future__ import annotations
 
@@ -28,6 +28,6 @@ def test_the_gate_and_the_everything_tier_collect_it(option):
 
 
 def test_the_gate_step_asks_for_the_scans():
-    runner = (REPO / "scripts" / "test").read_text(encoding="utf-8")
+    runner = (REPO / "scripts" / "testrun.py").read_text(encoding="utf-8")
     steps = runner[runner.index("def gate_steps"):runner.index("STALE_HINTS")]
     assert '"--gate"' in steps and "tests/test_no_data_files.py" in steps and "tests/test_affected_scripts.py" in steps

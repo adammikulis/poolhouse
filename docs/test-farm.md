@@ -1,15 +1,15 @@
 # Test farm
 
-`scripts/test TIER [FILE...] --on DEVICE` runs the tests on another device of the pool, so an agent on the Mac
+`poolhouse test TIER [FILE...] --on DEVICE` runs the tests on another device of the pool, so an agent on the Mac
 tests Windows, WSL, Linux or another Mac without anyone at that device. It is the entry point the local tiers
 use: same tier names, same printed lines, same content-keyed reuse, and `--on all` runs it on every other device.
 
 ```
-scripts/test all tests/test_x.py --on "Windows PC"     those files on one device (name or fingerprint)
-scripts/test quick --on all                            the files the change reaches, on every other device
-scripts/test gate --on wsl-box                         the structural checks there
-scripts/test full --on all --split                     (a person) divide the list between this machine and the devices
-scripts/test devices                                     the devices: platform, free slots out of two, last result
+poolhouse test all tests/test_x.py --on "Windows PC"     those files on one device (name or fingerprint)
+poolhouse test quick --on all                            the files the change reaches, on every other device
+poolhouse test gate --on wsl-box                         the structural checks there
+poolhouse test full --on all --split                     (a person) divide the list between this machine and the devices
+poolhouse test devices                                     the devices: platform, free slots out of two, last result
 ```
 
 `--split` divides the files by the seconds per file in `tests/ci-durations.json`, the file CI's shards are balanced by, with
@@ -58,7 +58,7 @@ The receiver selects the interpreter and command. Results are read as regular fi
 | ask what they take | the Mac's node to each device | `shard_caps`: accepts or why not, platform (a WSL Linux says `wsl`), free slots |
 | reuse | the Mac | a file that passed on that device with this content, platform and tier is not sent |
 | pack and upload | the Mac to the device | the working tree as a gzip tar (uncommitted edits travel), 256 KiB at a time, over the node's TLS |
-| run | the device | its node checks the digest, takes CPU slots from its lease service, starts the executor on the device's own Python 3.13 and checkout, which unpacks the tree into a scratch checkout and runs `scripts/test TIER --no-reuse` there |
+| run | the device | its node checks the digest, takes CPU slots from its lease service, starts the executor on the device's own Python 3.13 and checkout, which unpacks the tree into a scratch checkout and runs `poolhouse test TIER --no-reuse` there |
 | result | the device to the Mac | per-file counts, failing node ids with messages, platform, wall and CPU seconds, an output tail |
 | record | the Mac | the printed lines, the per-device ledger, and a `test-result device=NAME ...` message on the board |
 
@@ -75,7 +75,7 @@ op. The local API has two methods: `shard_call` (a registered session asks one o
   member gets "no such shard" for its status and its cancel.
 - The job: `id` (32 hex), `tree_sha256`, `size`, `tier` (`all fast full gate slow`), `files` (0 to 200 names, each
   `tests/NAME.py`, none for the gate) and `timeout_s` (1 to 3600). Any other field (argv, env, cwd) is refused.
-  The executor builds the only command it runs: `python scripts/test TIER --no-reuse --junitxml=OWN FILE...`.
+  The executor builds the only command it runs: `poolhouse test TIER --no-reuse --junitxml=OWN FILE...`.
 - The tree: tracked and untracked-not-ignored files under `src tests scripts contracts patches packaging docs app`
   and top-level files. Limits: 24 MiB packed, 256 MiB unpacked, 20000 members; plain files only, no links, no `..`,
   no absolute, hidden, backslash or drive paths; a gzip stream that inflates past the limit is refused before a
@@ -96,7 +96,7 @@ op. The local API has two methods: `shard_call` (a registered session asks one o
 - Per-device results: the reuse key holds the device's fingerprint, its platform (`wsl` included), Python and the
   tier besides the file's content key, so a pass on Windows never satisfies macOS or WSL. Only a run that ended
   with pytest's exit 0 or 1 records passes, and only for files with passes and no failures. The ledger is
-  `remote-results.json` in the project's reuse folder; `scripts/test devices` reads the last result from it.
+  `remote-results.json` in the project's reuse folder; `poolhouse test devices` reads the last result from it.
 - Retired: the member HTTP route (`/workspace/v1/test-shards`), `Settings.test_shards` and
   `fleet/shard_consent.py`. There is one remote path.
 
@@ -136,7 +136,7 @@ grant and no consent step, an open joiner and a removed member are refused, `off
 that is off takes none) and `app/poolhouse-node/tests/shard.rs` (two real devices, TLS on loopback, a shell stub for the interpreter): the
 modes, membership and revocation, a forged requester, every malformed request, ordering and size of an
 upload, the lease, two at once, cancel killing a grandchild. `tests/test_testfarm.py` (the executor as the node
-starts it, over a real git tree whose `scripts/test` is a stub: hostile trees and jobs, the environment, the
+starts it, over a real git tree whose `poolhouse test` is a stub: hostile trees and jobs, the environment, the
 ledger keys, the report, the command line) and `tests/test_testfarm_nodes.py` (two node processes on loopback
 ports, no beacon, no multicast, with a real executor: consent, a run, reuse, a failure, the gate, an escaping
 tree, cancel, the two-at-once cap, devices by name and fingerprint) cover the Python side.
