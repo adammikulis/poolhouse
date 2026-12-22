@@ -274,6 +274,23 @@ def test_the_fast_forward_takes_new_commits_of_the_development_branch_from_the_o
     runtime_deploy.admit(clone, _git(clone, "rev-parse", "HEAD"))
 
 
+def test_the_hooks_of_a_merge_can_reach_an_https_or_ssh_origin(tmp_path, monkeypatch):
+    monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+    clone, other = _repos(tmp_path)
+    seen = tmp_path / "hook-environment"
+    hook = clone / ".git" / "hooks" / "post-merge"
+    hook.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$GIT_ALLOW_PROTOCOL\" \"$GIT_SSH_COMMAND\" > '{seen.as_posix()}'\n", newline="\n")
+    hook.chmod(0o755)
+    (other / "b").write_text("2")
+    _git(other, "add", "b")
+    _git(other, "commit", "-q", "-m", "two")
+    _git(other, "push", "-q", "origin", "dev")
+    assert build_update.fast_forward(clone)[0] == 0
+    allowed, command = seen.read_text().splitlines()
+    assert {"https", "ssh"} <= set(allowed.split(":")) and command == "ssh -o BatchMode=yes"
+
+
 def test_the_fast_forward_never_merges_a_diverged_checkout_or_leaves_the_development_branch(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
     clone, other = _repos(tmp_path)

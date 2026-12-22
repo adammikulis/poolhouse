@@ -22,7 +22,7 @@ class GateFailed(Denied):
 
 def _run(root: Path, *arguments: str, timeout: float = 120, binary: bool = False) -> subprocess.CompletedProcess:
     """Git on the person's repository: their configuration, credentials and hooks; a push says an agent makes it."""
-    env = runtime_git.environment(account=True, protocols="file:https:ssh:git")
+    env = runtime_git.environment(account=True, protocols=runtime_git.TRANSPORTS)
     if arguments[0] == 'push':
         env['CLAUDECODE'] = '1'
     return runtime_git.run(root, *arguments, env=env, timeout=timeout, hooks=True, decode=None if binary else ("utf-8", "replace"))

@@ -31,8 +31,13 @@ class DeployError(RuntimeError):
     """A runtime source, build or selection step failed."""
 
 
-KEPT = ("GIT_AUTHOR_", "GIT_COMMITTER_", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
-"""The inherited GIT_ variables that say who the account is and where its settings are: the only ones `environment(account=True)` keeps."""
+KEPT = ("GIT_AUTHOR_", "GIT_COMMITTER_", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_SSH", "GIT_ASKPASS", "GIT_SSL_CA", "GIT_SSL_CERT", "GIT_SSL_KEY")
+"""The inherited GIT_ variables that say who the account is, what its settings are and how it reaches a remote: the only ones
+`environment(account=True)` keeps, so none that selects a repository, an index or an object store."""
+TRANSPORTS = "file:https:ssh:git"
+"""The transports of work on a person's repository that reaches its remotes, itself or in a hook it runs; `ext::` and the like start
+programs the address names."""
 
 
 def environment(*, account: bool = False, protocols: str = "") -> dict[str, str]:

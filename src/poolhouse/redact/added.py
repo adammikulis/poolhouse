@@ -20,8 +20,12 @@ scripts/hooks/renames.py uses, so every check reads the same pairs. A copy is ne
 
 def read(root: str | None, *args: str) -> subprocess.CompletedProcess:
     """git as the hook that is running sees it: in its environment (a partial commit names its own index there) and with no time
-    limit, since a check that saw nothing would pass. ``root`` "" or None is the current directory."""
-    return runtime_git.run(root or None, *args, env=os.environ, timeout=None)
+    limit, since a check that saw nothing would pass; a git that cannot be run raises for the same reason. ``root`` "" or None is the
+    current directory."""
+    done = runtime_git.run(root or None, *args, env=os.environ, timeout=None)
+    if done.returncode in (124, 127):
+        raise RuntimeError(done.stderr.strip())
+    return done
 
 
 def _renamed_from(root: str | None, span: list[str], path: str) -> list[str]:

@@ -35,13 +35,16 @@ def test_the_closed_environment_inherits_nothing_and_allows_no_transport(monkeyp
     assert env["GIT_ALLOW_PROTOCOL"] == "" and env["GIT_TERMINAL_PROMPT"] == "0"
 
 
-def test_the_account_environment_keeps_who_the_account_is_and_drops_what_selects_a_repository(monkeypatch):
+def test_the_account_environment_keeps_how_the_account_reaches_git_and_drops_what_selects_a_repository(monkeypatch):
     monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
-    monkeypatch.setenv("GIT_DIR", "synthetic")
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    reaches = {"GIT_SSH_COMMAND": "s", "GIT_ASKPASS": "a", "GIT_SSL_CAINFO": "c", "GIT_CONFIG_COUNT": "1",
+               "GIT_CONFIG_KEY_0": "http.proxy", "GIT_CONFIG_VALUE_0": ""}
+    selects = {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_CONFIG_PARAMETERS"}
+    for name, value in (*reaches.items(), *((name, "synthetic") for name in selects)):
+        monkeypatch.setenv(name, value)
     env = runtime_git.environment(account=True, protocols="file")
     assert env["GIT_AUTHOR_NAME"] == "t" and env["GIT_ALLOW_PROTOCOL"] == "file"
-    assert not {"GIT_DIR", "GIT_CONFIG_COUNT"} & env.keys()
+    assert {name: env.get(name) for name in reaches} == reaches and not selects & env.keys()
 
 
 def test_a_call_runs_no_hook_of_the_repository(repo, tmp_path):

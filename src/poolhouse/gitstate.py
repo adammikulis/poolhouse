@@ -21,7 +21,7 @@ REBUILDABLE = ("dist/*", "build/*", "packaging/build/*", ".build-venv/*", ".buil
 def git(root: Path | str, *args: str, strip: bool = True) -> str:
     """`runtime_git.git` on a person's checkout: this account's git configuration (its excludes, line endings and safe folders), 20 seconds,
     and file names read as the file system holds them, whatever the code page; a failure or a stall is a RuntimeError."""
-    return runtime_git.git(root, *args, env=runtime_git.environment(account=True, protocols="file:https:ssh:git"), timeout=20,
+    return runtime_git.git(root, *args, env=runtime_git.environment(account=True, protocols=runtime_git.TRANSPORTS), timeout=20,
                            strip=strip, decode=(sys.getfilesystemencoding(), "surrogateescape"))
 
 

@@ -125,7 +125,8 @@ def in_the_way(pool: dict) -> str:
 
 def _local(checkout: Path, *words: str) -> tuple[int, str]:
     """``(exit status, output)`` of git in the checkout as this account runs it, with its hooks: a failed command says why on stderr."""
-    done = runtime_git.run(checkout, *words, env=runtime_git.environment(account=True, protocols="file"), hooks=True, timeout=GIT_TIMEOUT)
+    done = runtime_git.run(checkout, *words, env=runtime_git.environment(account=True, protocols=runtime_git.TRANSPORTS), hooks=True,
+                           timeout=GIT_TIMEOUT)
     return done.returncode, f"{done.stdout}{done.stderr}".strip()
 
 
