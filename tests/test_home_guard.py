@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import home_guard
+import pytest
 
 from poolhouse import home
 
@@ -21,6 +22,18 @@ def test_a_test_that_moves_home_moves_it_for_every_reader(tmp_path, monkeypatch)
     assert Path.home() == tmp_path and Path("~/x").expanduser() == tmp_path / "x"
     if os.name == "nt":
         assert Path(os.environ["APPDATA"]).is_relative_to(tmp_path) and Path(os.environ["LOCALAPPDATA"]).is_relative_to(tmp_path)
+
+
+def test_moving_home_leaves_the_installed_toolchains_where_they_were(tmp_path):
+    with pytest.MonkeyPatch.context() as mp:
+        for name in ("RUSTUP_HOME", "CARGO_HOME", "UV_CACHE_DIR"):
+            mp.delenv(name, raising=False)
+        mp.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+        home_guard.move_home(mp, tmp_path / "away")
+        found = [os.environ.get(name) for name in ("RUSTUP_HOME", "CARGO_HOME", "UV_CACHE_DIR")]
+    account = home.account_home()
+    assert found == ([str(account / ".rustup"), str(account / ".cargo"), str(tmp_path / "local" / "uv" / "cache")]
+                     if os.name == "nt" else [None, None, None])
 
 
 def test_the_account_s_roots_do_not_follow_the_home_variables(tmp_path, monkeypatch):
