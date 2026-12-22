@@ -37,6 +37,7 @@ current = [
   "poolhouse features",
   "poolhouse schedule",
   "poolhouse job",
+  "poolhouse test",
 ]
 
 retired = ["poolhouse-delegate", "poolhouse-cluster", "poolhouse-agent", "poolhouse-jobs"]
