@@ -8,8 +8,8 @@
 Sections, each ranked and cut to ``--top``:
 
 - ``over`` and ``near``: hand-written files over, or within 15 percent of, their limit (the ``deep-files`` limit for
-  Python and Rust, ``deep-components`` for HTML, JavaScript and CSS). A file whose first line says it is generated is
-  left out.
+  Python and Rust, ``deep-components`` for HTML, JavaScript and CSS). The Rust that
+  ``scripts/generate_node_contract.py`` writes is left out.
 - ``names``: a top-level function or class written under one name in several modules with similar bodies, counted
   over every copy (``free_port`` in fifteen test files is one helper written fifteen times).
 - ``similar``: groups of functions, of any size, whose normalised bodies are near each other (Jaccard of token
@@ -47,13 +47,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.gates import deep_components, deep_files, duplicates
+from scripts.gates._util import generated
 
 ROOTS = ("src/poolhouse", "scripts", "tests", "app")
 CODE = {".py": deep_files.LIMIT, ".rs": deep_files.LIMIT,
         ".html": deep_components.LIMIT, ".js": deep_components.LIMIT, ".css": deep_components.LIMIT}
 NEAR = 0.85
 SKIP_PARTS = {"node_modules", "target", "dist", "build", "__pycache__", ".venv", "fixtures"}
-GENERATED = re.compile(r"\b(generated|do not edit)\b", re.IGNORECASE)
 PROTOCOL = {"main", "run", "describe", "find", "scan", "setup", "teardown", "fixture", "command", "cli", "parse_args",
             "build_parser", "register", "route", "handle", "apply", "check", "Finding", "Config", "Error", "State",
             "Options", "Result", "Request", "Response", "Handler"}
@@ -87,19 +87,15 @@ def code_files(root: Path) -> Iterator[Path]:
                 yield path
 
 
-def generated(text: str) -> bool:
-    head = text.split("\n", 2)[:2]
-    return any(GENERATED.search(line) for line in head)
-
-
 def sizes(root: Path) -> tuple[list[dict], list[dict]]:
     over, near = [], []
     for path in code_files(root):
         text = path.read_text(encoding="utf-8", errors="replace")
-        if generated(text):
+        where = path.relative_to(root).as_posix()
+        if generated(where, text):
             continue
         lines, limit = len(text.splitlines()), CODE[path.suffix]
-        row = {"path": path.relative_to(root).as_posix(), "lines": lines, "limit": limit}
+        row = {"path": where, "lines": lines, "limit": limit}
         if lines > limit:
             over.append(row)
         elif lines >= limit * NEAR:
@@ -113,8 +109,6 @@ def modules(root: Path) -> dict[str, ast.Module]:
         if path.suffix != ".py":
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        if generated(text):
-            continue
         try:
             out[path.relative_to(root).as_posix()] = ast.parse(text)
         except SyntaxError:
