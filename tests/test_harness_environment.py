@@ -59,6 +59,14 @@ SHARED = [
 ]
 
 
+UNREAD = [   # paths that cannot be looked at: an unreadable folder, a NUL byte, half a character, a name too long
+    "git worktree add {shut}", "git worktree add {shut}/new", "git -C {shut} worktree add new", "cd {shut} && make",
+    "env -C {shut}/sub make", "cd /tmp/a\x00b && make", "git -C /tmp/a\x00b worktree add new",
+    "cd ~a\x00b && make", "cd ~\ud800 && make", "cd ~a\x00/x && make", "pushd /tmp/\ud800 && make",
+    "git worktree add /tmp/" + "a" * 300 + " && make",
+]
+
+
 def _folders(world, text):
     """``text`` with the folders it names made: ``own`` as `mktemp -d` makes one, ``plain`` as `mkdir` does, and ones others can write."""
     modes = {"own": 0o700, "plain": 0o755, "open": 0o777, "sticky": 0o1777, "group": 0o775, "open/mine": 0o700}
@@ -171,3 +179,26 @@ def test_code_does_not_run_from_a_folder_others_can_write(world, command):
 def test_a_script_in_a_scratch_folder_is_judged_as_one_in_the_project_is(world, role):
     moved = bash(world, role, _folders(world, "cd {own} && python3 script.py"))
     assert (moved.action, moved.reason) == (bash(world, role, "python3 script.py").action, bash(world, role, "python3 script.py").reason)
+
+
+@pytest.fixture
+def shut(world):
+    """A folder its own account cannot look into."""
+    folder = world.tmp / "shut"
+    (folder / "sub").mkdir(parents=True)
+    folder.chmod(0)
+    yield folder
+    folder.chmod(0o700)
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("before", UNREAD)
+def test_a_path_that_cannot_be_looked_at_leaves_the_command_after_it_judged(world, shut, before):
+    got = bash(world, "guarded", before.replace("{shut}", str(shut)) + " ; git push --force origin main")
+    assert got.label == "destructive" and stops(got), got
+
+
+@pytest.mark.parametrize("before", ["git worktree add /tmp/a\x00b", "git worktree add {shut}/new"])
+def test_a_path_that_cannot_be_looked_at_does_not_take_the_project_out_of_reach(world, shut, before):
+    got = bash(world, "guarded", f"{before.replace('{shut}', str(shut))} ; cd {world.proj} && make test")
+    assert not stops(got), got

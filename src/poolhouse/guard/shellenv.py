@@ -105,7 +105,12 @@ def _added(argv: Sequence[str], here: str, roots: Sequence[str]) -> str:
     while words and words[0].startswith("-"):
         words = words[2 if words[0] in ADD_VALUES else 1:]
     made = folder(words[0], here) if words else ""
-    return "" if made and Path(made).is_dir() and any(Path(made).iterdir()) else made
+    try:
+        return "" if made and any(Path(made).iterdir()) else made
+    except FileNotFoundError:   # git makes it
+        return made
+    except (OSError, ValueError):   # a file, a folder that cannot be looked into or no path at all
+        return ""
 
 
 def follow(argv: Sequence[str], trail: Trail, roots: Sequence[str], alone: bool = False, maybe: bool = False) -> Trail:
@@ -157,18 +162,22 @@ def _shared(top: Path, claimed: bool = False) -> Path | None:
 
 def inside(where: str, roots: Sequence[str], added: Sequence[str] = ()) -> bool:
     """Whether ``where`` is the project's: under a root or a worktree the line ``added``, or in a linked worktree (or the primary
-    checkout) of a repository a root is a checkout of. Links are followed; "" is not the project's, and without roots every folder is."""
+    checkout) of a repository a root is a checkout of. Links are followed; "" and a path that cannot be looked at are not the
+    project's, and without roots every folder is."""
     if not roots:
         return True
     if not where:
         return False
-    here = Path(os.path.realpath(where))
-    bases = [Path(os.path.realpath(home.expand(root))) for root in roots]
-    if any(here == base or base in here.parents for base in [*bases, *(Path(os.path.realpath(one)) for one in added)]):
-        return True
-    top = next((at for at in (here, *here.parents) if (at / ".git").exists()), None)
-    shared = _shared(top, claimed=True) if top else None
-    return shared is not None and shared in [_shared(base) for base in bases]
+    try:
+        here = Path(os.path.realpath(where))
+        bases = [Path(os.path.realpath(home.expand(root))) for root in roots]
+        if any(here == base or base in here.parents for base in [*bases, *(Path(os.path.realpath(one)) for one in added)]):
+            return True
+        top = next((at for at in (here, *here.parents) if (at / ".git").exists()), None)
+        shared = _shared(top, claimed=True) if top else None
+        return shared is not None and shared in [_shared(base) for base in bases]
+    except (OSError, ValueError):
+        return False
 
 
 def _keeps(info: os.stat_result) -> bool:
@@ -178,18 +187,19 @@ def _keeps(info: os.stat_result) -> bool:
 
 def own_temporary(where: str) -> bool:
     """Whether ``where`` is a temporary folder that this account alone writes, as a session's scratch folder and one ``mktemp`` makes
-    are. One that is not there yet is judged by the folder it will be made in: in a sticky one (``/tmp``) it will be this account's."""
-    here = Path(os.path.realpath(where))
+    are. One that is not there yet is judged by the folder it will be made in: in a sticky one (``/tmp``) it will be this account's.
+    A path that cannot be looked at is none."""
     shared = () if os.name == "nt" else ("/tmp", "/var/tmp", "/var/folders")  # noqa: S108 - compared with, never written
-    named = [tempfile.gettempdir(), *shared]
-    if not any(here == root or root in here.parents for root in (Path(os.path.realpath(one)) for one in named)):
-        return False
-    if os.name == "nt":   # the temporary folder is the user's own, and owners and modes say nothing there
-        return True
     try:
+        here = Path(os.path.realpath(where))
+        named = [tempfile.gettempdir(), *shared]
+        if not any(here == root or root in here.parents for root in (Path(os.path.realpath(one)) for one in named)):
+            return False
+        if os.name == "nt":   # the temporary folder is the user's own, and owners and modes say nothing there
+            return True
         made = next(at for at in (here, *here.parents) if at.exists())
         info = made.stat()
         mine = info.st_uid == os.getuid() and not info.st_mode & 0o022
         return (mine or (made != here and bool(info.st_mode & stat.S_ISVTX))) and all(_keeps(above.stat()) for above in made.parents)
-    except OSError:
+    except (OSError, ValueError):
         return False
