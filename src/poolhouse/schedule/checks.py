@@ -22,7 +22,7 @@ from typing import Any
 import psutil
 
 from poolhouse import daily_checks, home, procscan, runtime_store
-from poolhouse.fleet import launch
+from poolhouse.fleet import autostart, autostart_prepare, launch
 from poolhouse.hub import discover
 from poolhouse.platform import start_process
 from poolhouse.schedule import device, execute, local_compute, stale_processes
@@ -59,8 +59,6 @@ SENTINEL = "poolhouse-daily-check-sentinel"
 HOST_WAIT_S = 90.0
 """How long a host that has not yet followed an update is given to: it follows when nothing is running."""
 LOG_BYTES = 4 * 1024 * 1024
-START_LINE = re.compile(r"^  device \{", re.MULTILINE)
-"""The line the daemon prints once it has started: what follows it in the log is since start."""
 TRACEBACK = re.compile(r"^Traceback \(most recent call last\):\n(?:[ \t].*\n)*(\S.*)$", re.MULTILINE)
 CHILD = (
     "import subprocess, sys, time\n"
@@ -141,7 +139,7 @@ def host_runtime(*, selected: str | None = None, health: Callable[[], Mapping[st
     chosen = (runtime_store.selection().get("commit") if selected is None else selected) or ""
     if not chosen:
         return "skipped", "no installed runtime is selected: this host runs from a source checkout"
-    ask = health or (lambda: launch.already_running(launch.HTTP_PORT))
+    ask = health or (lambda: launch.host_on(launch.HTTP_PORT)[0])
     deadline = time.monotonic() + wait_s
     while True:
         said = ask()
@@ -159,24 +157,46 @@ def host_runtime(*, selected: str | None = None, health: Callable[[], Mapping[st
 
 # -- the app answers on its port and its log has no traceback since it started ------------------------------------------------
 
+def _daemon_logs() -> tuple[Path, ...]:
+    """The files a host of this device can be writing: one for each of the two installers of its login unit."""
+    return autostart_prepare.role_log("pool-daemon"), autostart.daemon_log(home.home())
+
+
+def _since_start(where: Path, host: str) -> str | None:
+    """What ``where`` holds after the line the host ``host`` (its `launcher_control`) printed once it had started, or None when
+    the last `LOG_BYTES` of it hold no such line."""
+    with where.open("rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        handle.seek(max(0, handle.tell() - LOG_BYTES))
+        text = handle.read().decode("utf-8", "replace")
+    starts = list(re.finditer(rf'^  device \{{.*"launcher_control": "{re.escape(host)}".*$', text, re.MULTILINE))
+    return text[starts[-1].end():] if starts else None
+
+
 def app_answers(*, health: Callable[[], Mapping[str, Any] | None] | None = None, log: Path | None = None) -> Result:
-    """The app answers on its port, and the daemon's log holds no traceback after the line it printed when it started."""
-    if (health or (lambda: launch.already_running(launch.HTTP_PORT)))() is None:
+    """The app answers on its port, and the log of the host that answers holds no traceback after that host's start line. The line
+    names the host, so what an earlier or another one left in a log is not held against it."""
+    said = (health or (lambda: launch.host_on(launch.HTTP_PORT)[0]))()
+    if said is None:
         return "failed", f"nothing answers on port {launch.HTTP_PORT}"
-    where = log or home.home() / "traind.log"
-    try:
-        with where.open("rb") as handle:
-            handle.seek(0, os.SEEK_END)
-            handle.seek(max(0, handle.tell() - LOG_BYTES))
-            text = handle.read().decode("utf-8", "replace")
-    except OSError:
-        return "skipped", f"it answers; there is no daemon log at {where} to read (the host was not started by autostart)"
-    starts = list(START_LINE.finditer(text))
-    if not starts:
-        return "skipped", f"it answers; the start line is not in the last {LOG_BYTES >> 20} MiB of {where}"
-    if found := TRACEBACK.search(text, starts[-1].end()):
-        return "failed", f"it answers, and its log holds a traceback after the start: {found[1][:200]}"
-    return "ok", "it answers and its log holds no traceback since it started"
+    logs = (log,) if log else _daemon_logs()
+    read = []
+    for where in logs:
+        try:
+            since = _since_start(where, str(said.get("launcher_control") or ""))
+        except OSError:
+            continue
+        read.append(where)
+        if since is None:
+            continue
+        if found := TRACEBACK.search(since):
+            return "failed", f"it answers, and its log holds a traceback after the start: {found[1][:200]}"
+        return "ok", "it answers and its log holds no traceback since it started"
+    if not read:
+        return "skipped", (f"it answers; there is no daemon log at {' or '.join(map(str, logs))} to read "
+                           "(the host was not started by autostart)")
+    return "skipped", (f"it answers; the start line of the host that answers is not in the last {LOG_BYTES >> 20} MiB of "
+                       f"{' or '.join(map(str, read))}")
 
 
 # -- an ordinary test run signals no process outside itself -------------------------------------------------------------------

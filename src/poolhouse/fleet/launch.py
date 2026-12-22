@@ -39,7 +39,7 @@ from .wsl import (
     start,
 )
 
-__all__ = ["already_running", "last_screen", "main", "wait_for_health"]
+__all__ = ["already_running", "host_on", "last_screen", "main", "wait_for_health"]
 
 HTTP_PORT = 8770
 
@@ -89,6 +89,17 @@ def _held_health(port: int) -> dict[str, Any] | None:
 def already_running(port: int = HTTP_PORT) -> dict[str, Any] | None:
     """A healthy daemon already on this port, or None."""
     return _health(port)
+
+
+def host_on(port: int = HTTP_PORT) -> tuple[dict[str, Any] | None, bool]:
+    """What the daemon on ``port`` says about itself, and whether something holds the port. A held port that stays silent at first is
+    asked again patiently: a loaded daemon is slow, not absent."""
+    said = already_running(port)
+    if said is not None:
+        return said, True
+    if not port_held(port):
+        return None, False
+    return _held_health(port), True
 
 
 def wait_for_health(port: int = HTTP_PORT, *, seconds: float = 20.0,
@@ -251,14 +262,12 @@ def _daemon_arguments(known: argparse.Namespace, rest: list[str]) -> list[str]:
 
 def _settle(known: argparse.Namespace, rest: list[str], release: Callable[[], None]) -> int | None:
     """What the launcher does about the daemon already on the port: an exit status when that settles it, None when none runs."""
-    running = already_running(known.port)
-    if running is None and port_held(known.port):
-        running = _held_health(known.port)
-        if running is None:
-            warn(f"Something holds port {known.port} and did not answer /health; not starting a second daemon. Retry shortly.")
-            return 1
+    running, held = host_on(known.port)
     if running is None:
-        return None
+        if not held:
+            return None
+        warn(f"Something holds port {known.port} and did not answer /health; not starting a second daemon. Retry shortly.")
+        return 1
     if known.restart:
         expected = str(state().get("commit") or "")
         return _replace(known, rest, running, expected, release)
