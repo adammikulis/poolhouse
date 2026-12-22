@@ -56,6 +56,19 @@ def open_read(path: str, flags: int) -> int:
     return fd
 
 
+ERROR_SHARING_VIOLATION = 32
+
+
+def held_open(path: Path) -> bool:
+    """Whether a process holds the file open in a way that forbids renaming, replacing or deleting it."""
+    handle = _create(str(path.absolute()), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None,
+                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None)
+    if handle == INVALID_HANDLE_VALUE:
+        return ctypes.get_last_error() == ERROR_SHARING_VIOLATION
+    _close(handle)
+    return False
+
+
 def replace(source: Path, target: Path) -> None:
     """Replace a path while existing readers retain their open file snapshots."""
     handle = _create(str(source.absolute()), DELETE,
