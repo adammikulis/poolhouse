@@ -30,18 +30,14 @@ def model(tmp_path):
 
 @pytest.fixture
 def recording_manager():
-    """A manager that records the spec it is asked to lease and returns a lease with a port."""
+    """A manager whose broker records the spec it is asked to lease and returns a lease with a port."""
     recorded = []
 
-    class Manager:
-        def lease(self, spec, **_kwargs):
-            recorded.append(spec)
-            return SimpleNamespace(port=23456)
+    def take(spec, **_kwargs):
+        recorded.append(spec)
+        return SimpleNamespace(port=23456)
 
-        def release(self, _lease):
-            pass
-
-    return Manager(), recorded
+    return SimpleNamespace(broker=SimpleNamespace(take=take, drop=lambda _lease: None)), recorded
 
 
 def test_an_engine_start_leases_a_spec_with_only_the_engine_and_sizes(model, recording_manager, tmp_path):
@@ -94,8 +90,8 @@ def test_hosting_start_with_an_engine_skips_fitting(model, tmp_path, monkeypatch
     monkeypatch.setattr(serving.Hosting, 'fits_in', tracking_fits_in)
     
     # a stand-in manager, so no real node is reached
-    mock_manager = SimpleNamespace(lease=lambda spec, **_kw: SimpleNamespace(port=23456),
-                                   release=lambda _lease: None)
+    mock_manager = SimpleNamespace(broker=SimpleNamespace(take=lambda spec, **_kw: SimpleNamespace(port=23456),
+                                                          drop=lambda _lease: None))
     monkeypatch.setattr(serving, 'ServerManager', lambda **_kw: mock_manager)
     
     registry = SimpleNamespace(live=lambda **_kwargs: [], unregister=lambda _port: None,
@@ -115,8 +111,8 @@ def test_a_llamacpp_start_after_an_engine_start_makes_its_manager_with_ensure_se
                         lambda root: ensure_called.append(root) or '/fake/binary')
     
     # Mock ServerManager for the engine start
-    mock_engine_manager = SimpleNamespace(lease=lambda spec, **_kw: SimpleNamespace(port=23456),
-                                          release=lambda _lease: None)
+    mock_engine_manager = SimpleNamespace(broker=SimpleNamespace(take=lambda spec, **_kw: SimpleNamespace(port=23456),
+                                                                 drop=lambda _lease: None))
     monkeypatch.setattr(serving, 'ServerManager', lambda **_kw: mock_engine_manager)
     
     registry = SimpleNamespace(live=lambda **_kwargs: [], unregister=lambda _port: None,
@@ -210,7 +206,7 @@ def test_a_start_request_with_no_engine_is_the_same(model, tmp_path, monkeypatch
     monkeypatch.setattr(serving, 'machine_memory', lambda: None)
     monkeypatch.setattr('poolhouse.fleet.llama.ensure_server', lambda root: '/fake/binary')
     
-    manager = SimpleNamespace(lease=lambda spec, **_kw: SimpleNamespace(port=23456))
+    manager = SimpleNamespace(broker=SimpleNamespace(take=lambda spec, **_kw: SimpleNamespace(port=23456)))
     settings = serving.ServeSettings(context=4096)  # No engine
     serving.start_model(tmp_path, model, settings=settings, manager=manager)
     

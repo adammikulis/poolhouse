@@ -88,7 +88,7 @@ def test_a_lease_after_an_update_takes_the_previous_builds_server_as_it_stands(t
     if held_by == "a live session":
         held(manager.state_file, up, {"lease-of-a-live-session": [session.pid, "a claude session"]})
     told: list[str] = []
-    info = manager.lease(asked(model), say=told.append)
+    info = manager.broker.take(asked(model), say=told.append)
     assert (info.port, info.adopted) == (up.port, True) and not backend.started and up.process.poll() is None, told
     assert not [line for line in told if "refuses" in line], told
 
@@ -146,5 +146,5 @@ def test_a_held_server_whose_old_key_cannot_be_proved_fails_the_launch_with_why(
     entries[str(up.port)]["at"] += 600
     write_json(index(), entries)
     with pytest.raises(ServerFailed, match="did not start between"):
-        manager.lease(asked(model, up.port))
+        manager.broker.take(asked(model, up.port))
     assert up.process.poll() is None

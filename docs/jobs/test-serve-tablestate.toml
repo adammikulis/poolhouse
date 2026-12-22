@@ -5,7 +5,7 @@ prompt = """
 Problem. src/poolhouse/serve/tablestate.py (93 lines) is what `poolhouse-serve status` says of a served model's lookup table: `_within` (line 33)
 counts the bytes of a range that a set of runs covers, once where they overlap; `measure` (line 61) reads the table's tensors off the GGUF header and
 measures what the server maps and what is in memory, each as a number or as a reason it was not measured; `lines` (line 83) words that for the
-screen. serve/status_cli.py and serve/ops.py use it. No test names the module (`git grep -w tablestate tests` finds nothing): tests/test_serve_table_status.py
+screen. serve/status_cli.py uses it. No test names the module (`git grep -w tablestate tests` finds nothing): tests/test_serve_table_status.py
 reaches it only through `status` on one served model, so the overlap and rounding cases of `_within` and `lines` and the `None` returns of `measure` are
 untested.
 

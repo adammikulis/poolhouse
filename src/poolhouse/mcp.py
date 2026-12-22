@@ -38,11 +38,14 @@ from typing import Any, TextIO
 
 from poolhouse.agent import Compaction, Counter, Spill, Transcript, compact, model_summarizer
 from poolhouse.client import Client
+from poolhouse.command import Refused
 from poolhouse.decide import router
 from poolhouse.home import state
 from poolhouse.log import say
 from poolhouse.optional import held, module
-from poolhouse.serve import ops, quant_guard
+from poolhouse.ownership import lease_file, recorded_servers
+from poolhouse.serve import freeing, quant_guard, status_cli
+from poolhouse.serve.ports import base_url_for
 from poolhouse.tool_schema import _JSON_TYPES, schema_of
 from poolhouse.workspace import tools as workspace_tools
 
@@ -148,7 +151,7 @@ def _confined(path: str) -> Path:
 
 def _local_server(url: str) -> str:
     """``url`` when it is the address of a server this machine's broker holds, else ``ValueError``."""
-    held = {ops.base_url_for(port).rstrip("/") for port in ops.recorded_servers(ops.lease_file())}
+    held = {base_url_for(port).rstrip("/") for port in recorded_servers(lease_file())}
     if url.rstrip("/") not in held:
         raise ValueError(f"{url!r} is not a server this machine is serving")
     return url
@@ -193,12 +196,12 @@ def checked(fn: Callable[..., Any], arguments: dict[str, Any]) -> None:
 def serve_status(port: int = 8080) -> list[dict[str, Any]]:
     """What is serving on this machine: every recorded server and ``port``, each with its
     model, context, slots, lease and lookup table -- what ``poolhouse-serve status`` prints."""
-    records = ops.recorded_servers(ops.lease_file())
+    records = recorded_servers(lease_file())
     found = []
     for one in sorted({*records, int(port)}):
-        snapshot = ops.look(one, records)
+        snapshot = status_cli.look(one, records)
         if snapshot is not None:
-            found.append(_plain(ops.with_table(snapshot, records)))
+            found.append(_plain(status_cli.with_table(snapshot, records)))
     return found
 
 
@@ -234,8 +237,8 @@ def serve_down(port: int = 8080) -> dict[str, Any]:
     """Stop the server this machine started on ``port`` (``poolhouse-serve down``); says
     whether a process was still running, and why it would not act when it would not."""
     try:
-        stopped, fleet = ops.down(int(port))
-    except ops.Refused as no:
+        stopped, fleet = freeing.down(int(port))
+    except Refused as no:
         return {"port": int(port), "stopped": False, "why": [line.strip() for line in no.lines
                                                              if line.strip()]}
     return {"port": stopped.port, "base_url": stopped.base_url, "pid": stopped.pid,

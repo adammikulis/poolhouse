@@ -153,7 +153,7 @@ live holder, no request is on it, and what cannot be read counts as use. `down P
 person stops it; run by an agent, a server others hold is left running. Every stop is written
 to the activity log with who asked and why: `poolhouse-log tail --kind model.stop`.
 `poolhouse-claude`, `poolhouse job` and `agent start` take their servers through the
-same broker. The low-level start (`ServerManager`, `LlamaServerBackend.start`) needs a
+same broker. The low-level start (`LlamaServerBackend.start`) needs a
 `Lease`, and a `Lease` cannot be made outside the broker's grant (`poolhouse.serve.grant`):
 calling it by hand raises `NoGrant`. `tests/test_serve_no_bypass.py`, the hard
 `server-starts` gate in `scripts/budgets` and the bash guard (`scripts/hooks/claude-bash-guard`
@@ -178,11 +178,9 @@ and leaves an adopted server alone on exit. It only stops what it started.
 `poolhouse.fleet` prints nothing, opens no socket and writes no file. State goes under
 `POOLHOUSE_HOME` (default `~/.poolhouse`) and the cache under `POOLHOUSE_CACHE`; set both
 before the first call to keep everything inside a directory the program owns. `ServerManager`
-reports through the `poolhouse.serve` loggers, or through the `say=` callback `lease` takes. A
-`ServerManager` is a context manager: `with ServerManager() as manager:` stops every server
-it started when the block ends and leaves adopted ones running, and `manager.close()` does
-the same. A manager is safe
-to call from several threads (one lock per port).
+reports through the `poolhouse.serve` loggers, or through the `say=` callback a lease takes.
+`manager.broker.stop_all()` stops every server this process started and leaves adopted ones
+running. A manager is safe to call from several threads (one lock per port).
 
 A server a `ServerManager` starts stops when the program that started it ends: at exit, on
 SIGTERM, SIGINT and SIGHUP (the handler a program already had still runs first), and, when the
@@ -190,7 +188,7 @@ program is killed outright, through a small watchdog process that stops the serv
 its host is gone. Nothing is registered at import; the first server a process starts installs
 the exit hook and the handlers. `ServerManager(stop_on_exit=False)` leaves the servers running,
 and `poolhouse-serve up` does that itself, since it exits and the server is meant to stay. The
-first lease a manager makes also stops every server on the machine whose leasing process has
+first lease a manager's broker makes also stops every server on the machine whose leasing process has
 gone, but only one whose record proves the pid is still that server (its start time and a
 digest of its command line). Server logs under `POOLHOUSE_HOME/logs` are kept to 60 files, 256 MB
 and 30 days across every port (`POOLHOUSE_LOG_FILES`, `POOLHOUSE_LOG_MB`, `POOLHOUSE_LOG_DAYS`;
@@ -270,7 +268,7 @@ says:
 
 | recorded | from |
 |---|---|
-| reason | `poolhouse-serve up MODEL --for 'text'`; the `--for` of `poolhouse-claude`, `poolhouse-codex`, `poolhouse-chat` and `poolhouse-workspace agent start`; `$POOLHOUSE_LEASE_FOR` (which leads the reason when the caller also gives one); the reason an in-repo caller passes (`broker_wire.lease(..., reason=)`, `ServerManager.lease(..., reason=)`, `serve(..., reason=)`). A lease with none reads `(no reason given)`. |
+| reason | `poolhouse-serve up MODEL --for 'text'`; the `--for` of `poolhouse-claude`, `poolhouse-codex`, `poolhouse-chat` and `poolhouse-workspace agent start`; `$POOLHOUSE_LEASE_FOR` (which leads the reason when the caller also gives one); the reason an in-repo caller passes (`broker_wire.lease(..., reason=)`, `manager.broker.take(..., reason=)`, `serve(..., reason=)`). A lease with none reads `(no reason given)`. |
 | requester | the workspace agent name (`$POOLHOUSE_WORKSPACE_AGENT`) when one is set, else the program that took the lease |
 | process | the connecting pid and its start time, and the command lines of it and up to three parents, with tokens, keys and `--password`-style values masked |
 | place | the working directory and the git worktree and branch it sits in |
@@ -340,7 +338,7 @@ shows a `WARNING` line for the server while it runs. Linux, Windows, CPU-only le
 (`n_gpu_layers` 0) and engines other than llama.cpp are never affected.
 
 `POOLHOUSE_IQ=block|warn|off` (default `warn`) and `poolhouse-serve up --iq block|warn|off`
-set the mode, and `iq=` on `ServerManager.lease` and `serve` does the same for one lease.
+set the mode, and `iq=` on `broker.take` and `serve` does the same for one lease.
 `block` refuses with `BlockedQuant` (`up` exits 3); `off` gives no warning and records nothing.
 
 **Evidence, and its limits.** Qwen3.8-Flash-Next answering `plain` with thinking on and no
@@ -360,7 +358,7 @@ that settles it.
 `general.file_type` is an IQ type, or IQ tensors hold more than half of the weight bytes over
 all shards. One IQ tensor does not make a file IQ: an unsloth `UD-Q4_K_XL` carries an IQ4_NL
 lookup table of about a quarter of its bytes. The file name decides only for a model that is
-not a file here yet (`hf:` references). The check runs in `ServerManager._start_server`, which
+not a file here yet (`hf:` references). The check runs in the broker's `Launcher.start`, which
 every lease passes (`lease`, `serve`, `up`, the Broker's `start` and ask paths, bench, fleet,
 ingest, the guard judge).
 
@@ -600,7 +598,7 @@ it generates, so what was learnt answering one question can speculate the next.
 ### Multi-token prediction
 
 A model is served with multi-token prediction (`--spec-type draft-mtp`) whenever it has a
-prediction layer and the build can use it, through `ServerManager.lease`, `serve()`, the
+prediction layer and the build can use it, through `broker.take`, `serve()`, the
 Broker and `poolhouse-serve up` alike. The lease says what it did: `ServerInfo.mtp` is
 `embedded`, a head's file name, or empty, `ServerInfo.mtp_note` is the one-line reason, the
 lease record keeps both, and `poolhouse-serve status` prints the head with the share of

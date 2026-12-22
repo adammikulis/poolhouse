@@ -121,7 +121,7 @@ def test_a_lease_on_mlx_weights_starts_the_tree_server_and_it_answers(weights: P
     manager = ServerManager(state_file=cache_home / "servers.json")
     spec = ServerSpec(model=str(weights), port=free_port(), context=512, draft="ngram",
                       spec_draft_max=8)
-    info = manager.lease(spec, timeout=180.0, roam=False, anyway=True)
+    info = manager.broker.take(spec, timeout=180.0, roam=False, anyway=True)
     try:
         assert info.backend == "mlx-tree"
         reply = Client(info.base_url,
@@ -129,4 +129,4 @@ def test_a_lease_on_mlx_weights_starts_the_tree_server_and_it_answers(weights: P
         assert reply.content.strip() == expected_text(weights, 16)
         assert reply.raw["timings"]["verify_n"] >= 1
     finally:
-        manager.release(info)
+        manager.broker.drop(info)

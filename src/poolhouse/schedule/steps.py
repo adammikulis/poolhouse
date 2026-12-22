@@ -1,15 +1,14 @@
 """What a job with a schedule may run, read from its file. Four kinds of Poolhouse's own commands, and no shell.
 
-A job file has the lines of a bench queue (`poolhouse.joblines`): one command each, ``#`` comments, ``set`` and ``${NAME}``
-(expanded when the job is scheduled), and ``smoke:`` whose failure skips the ``then:`` under it. A line is
+A job file is a job of kind `sequence` (`poolhouse.jobfile.Sequence`): TOML with a ``title`` and its ``steps``, one line each.
+A ``smoke:`` step's failure skips the ``then:`` step under it. A step is
 
     [bench] SUBCOMMAND ...                    one ``python -m poolhouse.bench`` measurement or report
     agent-job --model M --model N --task T     the same task to each model's agent job, one after the other
     remove-model hf:owner/repo/file.gguf      ``poolhouse-models remove``, run only when every step before it passed
     check NAME                                one of the daily checks of the core flows (`poolhouse.schedule.checks`)
 
-A bench line of a queue file works unchanged. One that names a program or code to run, or that would leave the job's process, is
-refused (`CODE_FLAGS`).
+A bench step that names a program or code to run, or that would leave the job's process, is refused (`CODE_FLAGS`).
 """
 
 from __future__ import annotations
@@ -18,11 +17,12 @@ import argparse
 import contextlib
 import io
 import re
+import shlex
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from poolhouse import joblines
+from poolhouse import jobfile
 from poolhouse.home import expand
 from poolhouse.schedule import checks
 
@@ -46,7 +46,7 @@ WORDS = 6
 
 class _Quiet(argparse.ArgumentParser):
     def error(self, message: str) -> None:
-        raise joblines.LineError(message)
+        raise ValueError(message)
 
 
 def _agent_job_parser() -> argparse.ArgumentParser:
@@ -67,68 +67,70 @@ def _agent_job(argv: list[str], base: Path) -> dict[str, Any]:
     with contextlib.redirect_stderr(io.StringIO()):
         args = _agent_job_parser().parse_args(argv)
     if bool(args.task) == bool(args.task_file):
-        raise joblines.LineError("an agent job step has one task: --task TEXT or --task-file FILE")
+        raise ValueError("an agent job step has one task: --task TEXT or --task-file FILE")
     task = args.task
     if args.task_file:
         found = expand(args.task_file)
         try:
             task = (found if found.is_absolute() else base / found).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as why:
-            raise joblines.LineError(f"the task file {args.task_file} cannot be read: {why}") from why
+            raise ValueError(f"the task file {args.task_file} cannot be read: {why}") from why
     if not task.strip():
-        raise joblines.LineError("the agent job's task is empty")
+        raise ValueError("the agent job's task is empty")
     if bad := [model for model in args.model if not MODEL.fullmatch(model)]:
-        raise joblines.LineError(f"{bad[0]!r} is not a model's name or file")
+        raise ValueError(f"{bad[0]!r} is not a model's name or file")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", args.name) or (args.kind and not re.fullmatch(r"[a-z-]{1,30}", args.kind)):
-        raise joblines.LineError("--name and --kind are short words of small letters, digits and hyphens")
+        raise ValueError("--name and --kind are short words of small letters, digits and hyphens")
     if args.hours is not None and args.hours <= 0:
-        raise joblines.LineError("--hours is more than 0")
+        raise ValueError("--hours is more than 0")
     project = ""
     if args.project:
         found = expand(args.project)
         found = found if found.is_absolute() else base / found
         if not found.is_dir():
-            raise joblines.LineError(f"--project {args.project} is not a folder")
+            raise ValueError(f"--project {args.project} is not a folder")
         project = str(found.resolve())
     return {"models": args.model, "task": task, "project": project, "edit": args.edit, "kind": args.kind, "name": args.name,
             "no_review": args.no_review, "hours": args.hours}
 
 
 def parse(text: str, *, base: Path) -> list[dict[str, Any]]:
-    """The steps of a job file, in order; `joblines.LineError` naming the line of the first that may not be run. Bench lines are
-    judged afterwards, by the parser of the code that runs them (`judge`). Relative paths are read from ``base``."""
+    """The steps of a job file, in order; ValueError naming the step of the first that may not be run. Bench steps are judged
+    afterwards, by the parser of the code that runs them (`judge`). Relative paths are read from ``base``."""
     out: list[dict[str, Any]] = []
-    for line in joblines.read_lines(text):
-        kind, argv = "bench", line.argv
-        if argv[0] in ("agent-job", "remove-model", "check"):
-            kind, argv = argv[0], argv[1:]
-        elif argv[0] == "bench":
-            argv = argv[1:]
-        said = " ".join(line.argv[:WORDS])
-        step: dict[str, Any] = {"n": len(out) + 1, "line": line.number, "kind": kind, "role": line.kind,
-                                "words": said if len(said) <= 72 else said[:69] + "..."}
+    lines = enumerate((line.strip() for line in jobfile.read("file", text, jobfile.Sequence, kind="sequence").steps), 1)
+    for number, role, line in jobfile.paired(lines, "step"):
         try:
+            words = shlex.split(line, comments=True)
+            if not words:
+                raise ValueError("nothing to run")
+            kind, argv = "bench", words
+            if words[0] in ("agent-job", "remove-model", "check"):
+                kind, argv = words[0], words[1:]
+            elif words[0] == "bench":
+                argv = words[1:]
+            said = " ".join(words[:WORDS])
+            step: dict[str, Any] = {"n": number, "kind": kind, "role": role, "words": said if len(said) <= 72 else said[:69] + "..."}
             if kind == "bench":
                 if not argv or argv[0] not in BENCH:
-                    raise joblines.LineError(f"a job runs {', '.join(BENCH)} of the bench, `agent-job`, `check` and `remove-model`, "
-                                             f"and nothing else: not {' '.join(line.argv[:2])!r}")
+                    raise ValueError(f"a job runs {', '.join(BENCH)} of the bench, `agent-job`, `check` and `remove-model`, "
+                                     f"and nothing else: not {' '.join(words[:2])!r}")
                 step["argv"] = argv
             elif kind == "agent-job":
                 step["agent-job"] = _agent_job(argv, base)
             elif kind == "check":
                 if len(argv) != 1 or argv[0] not in checks.names():
-                    raise joblines.LineError(f"check takes one name of {', '.join(checks.names())}")
+                    raise ValueError(f"check takes one name of {', '.join(checks.names())}")
                 step["check"] = argv[0]
             else:
                 if len(argv) != 1 or not REF.fullmatch(argv[0]) or ".." in argv[0]:
-                    raise joblines.LineError("remove-model takes one hf:owner/repo/file.gguf")
+                    raise ValueError("remove-model takes one hf:owner/repo/file.gguf")
                 step["ref"] = argv[0]
-        except joblines.LineError as why:
-            text_ = str(why)
-            raise joblines.LineError(text_ if text_.startswith("line ") else f"line {line.number}: {text_}") from None
+        except ValueError as why:
+            raise ValueError(f"step {number}: {why}") from None
         out.append(step)
     if not out:
-        raise joblines.LineError("the job file names nothing to run")
+        raise ValueError("the job file names nothing to run")
     return out
 
 
@@ -145,12 +147,12 @@ def waits_for_device(found: list[dict[str, Any]]) -> bool:
 def judge(step: dict[str, Any], read: dict[str, Any]) -> list[str]:
     """Refuse a bench step the parser or the rules of a job do not take, and say in ``step`` whether it measures (`MEASURES`);
     the values among its words that may name input files."""
-    where = f"line {step['line']}"
+    where = f"step {step['n']}"
     if error := read.get("error"):
-        raise joblines.LineError(f"{where}: python -m poolhouse.bench {' '.join(step['argv'])}\n  {error}")
+        raise ValueError(f"{where}: python -m poolhouse.bench {' '.join(step['argv'])}\n  {error}")
     values = read["values"]
     if used := [flag for name, flag in CODE_FLAGS.items() if values.get(name)]:
-        raise joblines.LineError(f"{where}: a scheduled bench line takes no {', '.join(used)}: it names something to run, or "
+        raise ValueError(f"{where}: a scheduled bench step takes no {', '.join(used)}: it names something to run, or "
                                  f"leaves the job, and a job runs Poolhouse's own commands alone")
     word = step["argv"][0]
     step["measures"] = word in MEASURES or (word == "quants" and values.get("action") in QUANTS_MEASURES)

@@ -14,10 +14,11 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import commands_use
 
 from poolhouse import hub
 from poolhouse.ownership import lease_file
-from poolhouse.serve import cli, holding, lease_cli, lease_history, ops, provenance
+from poolhouse.serve import cli, holding, lease_cli, lease_history, provenance
 from poolhouse.serve.backend import LlamaServerBackend
 from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.manager import ServerManager
@@ -220,14 +221,14 @@ def machine(tmp_path, monkeypatch):
             made["m"] = m
         return made["m"]
 
-    monkeypatch.setattr(ops, "manager_for", manager_for)
+    commands_use(monkeypatch, manager_for)
     monkeypatch.setattr(hub, "room", lambda: 65536 * MIB)
     monkeypatch.setattr(hub, "total_memory", lambda: 64 * 1024 * MIB)
     yield manager_for
     for hold in holding.holds():
         holding.down([hold], manager=manager_for(), wait_s=20)
     if "m" in made:
-        made["m"].stop_all()
+        made["m"].broker.stop_all()
 
 
 def test_up_for_names_the_reason_and_a_second_up_is_listed_as_another_user(
@@ -289,8 +290,9 @@ def _unreasoned_lease_lines(text):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        leases = (isinstance(func, ast.Attribute) and func.attr == 'lease'
-                  and isinstance(func.value, ast.Name) and func.value.id in ('broker_wire', 'manager'))
+        leases = isinstance(func, ast.Attribute) and (
+            (func.attr == 'lease' and isinstance(func.value, ast.Name) and func.value.id == 'broker_wire')
+            or (func.attr in ('take', 'leased') and ast.unparse(func.value).split('.')[-1] == 'broker'))
         serves = (isinstance(func, ast.Name) and func.id in aliases) or ast.unparse(func) == 'poolhouse.serve.serve'
         if (leases or serves) and 'reason' not in {keyword.arg for keyword in node.keywords}:
             missing.append(node.lineno)
@@ -302,13 +304,14 @@ def test_reason_inventory_follows_imported_alias_not_local_serve_entrypoint():
     assert _unreasoned_lease_lines(good) == []
     assert _unreasoned_lease_lines(good.replace(", reason='camera perception'", '')) == [3]
     assert _unreasoned_lease_lines("from poolhouse.serve import serve as another_alias\nanother_alias('model')") == [2]
+    assert _unreasoned_lease_lines("manager.broker.take(spec)\nself.broker.leased(spec, reason='r')") == [1]
 
 
 def test_every_lease_the_source_takes_gives_a_reason():
     root = Path(__file__).resolve().parents[1] / 'src' / 'poolhouse'
     missing = []
     for path in sorted(root.rglob('*.py')):
-        if path.name in ('manager.py', 'broker.py', 'broker_wire.py', 'fakes.py'):
+        if path.name in ('manager.py', 'broker.py', 'broker_leasing.py', 'broker_wire.py', 'fakes.py'):
             continue
         missing.extend(f'{path.relative_to(root)}:{line}' for line in _unreasoned_lease_lines(path.read_text()))
     assert not missing, 'a lease with no reason= at ' + ', '.join(missing)

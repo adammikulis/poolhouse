@@ -11,7 +11,7 @@ import time
 import pytest
 from browser_expect import expect
 
-from poolhouse import caller, schedule_record as record
+from poolhouse import caller, jobs, schedule_record as record
 
 HOSTILE = "<img src=x onerror=\"document.title='owned'\">"
 
@@ -23,13 +23,12 @@ def signed_in(serving) -> str:
 
 def waiting() -> str:
     now = time.time()
-    steps = [{"n": 1, "line": 1, "kind": "bench", "role": "step", "words": f"quants speed {HOSTILE}", "argv": ["quants"]}]
-    job = record.create({"name": "night", "at": now + 3600, "latest": now + 7200, "max_hours": 1.0, "created": now,
-                         "steps": steps, "by": {"who": "user tester", "board": "", "agent": "claude-lead", "cwd": "/"},
-                         "code": {}, "pins": {}, "child": None})
-    record.update(job["id"], lambda kept: kept.update(why=f"port 8080 is in use {HOSTILE}"))
-    (record.folder(job["id"]) / "log").write_text(f"waiting {HOSTILE}\n", encoding="utf-8")
-    return job["id"]
+    steps = [{"n": 1, "kind": "bench", "role": "step", "words": f"quants speed {HOSTILE}", "argv": ["quants"]}]
+    job = record.create({"max_hours": 1.0, "steps": steps, "by": {"who": "user tester", "board": "", "agent": "claude-lead", "cwd": "/"},
+                         "code": {}, "pins": {}}, name="night", times=(now + 3600, now + 7200, 0.0))
+    record.update(job.id, lambda side: side.update(why=f"port 8080 is in use {HOSTILE}"))
+    (record.folder(job.id) / "log").write_text(f"waiting {HOSTILE}\n", encoding="utf-8")
+    return job.id
 
 
 @pytest.fixture
@@ -53,12 +52,12 @@ def test_the_routes_list_show_and_cancel_and_nothing_makes_or_changes_a_job(serv
                          ("DELETE", f"/ui/schedule/{job}")):
         status, body, _headers = serving.call(path, method=method, body={"steps": []}, cookie=window)
         assert status in (404, 405), (method, path, status, body)
-    assert [one["id"] for one in record.jobs()] == [job] and record.load(job)["state"] == "waiting"
+    assert [one.id for one in record.jobs()] == [job] and record.load(job).state == "waiting"
     assert serving.call("/ui/schedule/s-20260101-00000000", cookie=window)[0] == 404
     status, body, _headers = serving.call(f"/ui/schedule/{job}/cancel", method="POST", body={}, cookie=window)
-    assert status == 200 and body["job"]["state"] == "cancelled", body
+    assert status == 200 and body["job"]["state"] == "stopped", body
     assert body["job"]["steps"][0]["state"] == "not run", "an ended job shows no step as still queued"
-    assert "the person in the app" in record.load(job)["why"]
+    assert "the person in the app" in record.load(job).why
 
 
 def test_the_route_lists_each_leftover_process_the_device_stopped(serving):
@@ -75,7 +74,7 @@ def test_a_local_program_with_no_signed_in_window_reads_and_cancels_nothing_in_a
     for cookie in ("", "poolhouse_ui=made-up"):
         status, body, _headers = serving.call(cancel, method="POST", body={}, cookie=cookie)
         assert status == 403 and "poolhouse open" in body["error"] and "poolhouse schedule cancel" in body["error"], (status, body)
-    assert record.load(job)["state"] == "waiting" and record.load(job)["cancel"] is None
+    assert record.load(job).state == "waiting" and not record.load(job).side.get("cancel")
     for path in ("/ui/schedule", f"/ui/schedule/{job}"):
         status, body, _headers = serving.call(path)
         assert status == 403 and "jobs" not in body and "output" not in body, (status, body)
@@ -94,7 +93,7 @@ def test_the_routes_keep_the_pages_own_checks_and_answer_no_other_computer_or_pa
         assert status == 403, (status, body)
     monkeypatch.setattr(serving.ui, "founded", lambda: True)
     assert serving.call("/ui/schedule")[0] == 401 and serving.call(cancel, method="POST", body={})[0] == 401
-    assert record.load(job)["state"] == "waiting"
+    assert record.load(job).state == "waiting"
     cookie = serving.ticket_session()[2]["Set-Cookie"].split(";")[0]
     assert serving.call("/ui/schedule", cookie=cookie)[0] == 200
 
@@ -102,8 +101,9 @@ def test_the_routes_keep_the_pages_own_checks_and_answer_no_other_computer_or_pa
 @pytest.mark.slow
 def test_the_page_says_how_often_a_job_repeats_and_how_its_last_run_ended(serving, playwright):
     job = waiting()
-    record.update(job, lambda kept: kept.update(every=7200.0, runs=[{"state": "failed", "why": f"exit 1 {HOSTILE}", "at": 1.0,
-                                                                     "started": 1.0, "ended": 2.0, "results": {}}]))
+    found = record.need(job)
+    record.reschedule(job, found.at, found.latest, 7200.0)
+    jobs.never_ran(record.need(job).job, "failed", f"exit 1 {HOSTILE}", due=1.0, now=2.0)
     with playwright.chromium.launch(headless=True) as browser:
         page = browser.new_page(viewport={"width": 390, "height": 900})
         ticket, _ = serving.ui.sessions.mint_ticket("launch-secret")
@@ -162,4 +162,4 @@ def test_the_page_shows_when_a_job_starts_why_it_waits_and_cancels_it(serving, p
         if kept := os.environ.get("POOLHOUSE_SCREENSHOTS"):
             page.screenshot(path=f"{kept}/scheduled-{width}.png", full_page=True)
         assert not errors, errors
-    assert record.load(job)["state"] == "cancelled"
+    assert record.load(job).state == "stopped"

@@ -70,7 +70,7 @@ def test_two_guests_keep_their_own_conversations_and_nothing_is_written(real, tm
         assert engine.active() == [b_there.id]
     finally:
         gateway.close()
-        manager.close()
+        manager.broker.stop_all()
     roots = {tmp_path, home.home(), home.cache(), Path(tempfile.gettempdir()) / "poolhouse"}
     files = [p for root in roots if root.is_dir() for p in root.rglob("*") if p.is_file() and not p.is_symlink()]
     assert files and [str(p) for p in files if MARKER.encode() in p.read_bytes()] == []

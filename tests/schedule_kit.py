@@ -7,8 +7,21 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import agent_job_record
+from poolhouse import agent_job_record, jobfile, jobs, schedule_record as record
 from poolhouse.schedule import execute
+
+
+def sequence(text: str) -> str:
+    """A job file of kind `sequence` whose steps are the lines of ``text``."""
+    return jobfile.render(jobfile.Sequence("night", "night", tuple(line for line in text.splitlines() if line.strip())))
+
+
+def ended(job: str, outcome: str = "done", **kept: object) -> None:
+    """A run of the job ``job`` ends ``outcome``, as its process writes it, and ``kept`` is kept beside the job."""
+    found = record.need(job)
+    jobs.finish(jobs.begin(found.job, due=found.at), outcome)
+    if kept:
+        record.update(job, lambda side: side.update(kept))
 
 
 @pytest.fixture

@@ -18,6 +18,7 @@ import pytest
 from poolhouse import home
 from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.escalation import EscalationRefused
+from poolhouse.serve.events import Caller, Growth
 from poolhouse.serve.manager import ServerManager
 from poolhouse.testing.canned import Canned, CannedServer, marked
 from poolhouse.testing.fakes import FakeBackend
@@ -81,6 +82,11 @@ def write_fit(model: str, *, per_token: int, per_seq: int = 0, room: int = 10**1
         json.dump([row], f)
 
 
+
+def escalate(manager, current, *, on_event=None, **growth):
+    """Grow ``current`` through ``manager``'s broker, as `poolhouse-serve escalate` does."""
+    return manager.broker.escalate(current, Growth(**growth), Caller(on_event=on_event, say=manager.say))
+
 class TestGrow:
     def test_grows_when_the_fit_record_says_it_fits(self, serving, tmp_path):
         write_fit(MODEL, per_token=10, per_seq=0, room=10**9)
@@ -91,7 +97,7 @@ class TestGrow:
 
         current = ServerSpec(model=MODEL, port=instance.port, context=65536, parallel=1,
                              slot_save_path="slots")
-        info = manager.escalate(current, add_slots=1, room=10**9)
+        info = escalate(manager, current, add_slots=1, room=10**9)
 
         assert info.pid == 90001
         assert backend.started and backend.started[0].parallel == 2
@@ -109,7 +115,7 @@ class TestGrow:
                              slot_save_path="slots")
 
         seen: list[str] = []
-        manager.escalate(current, add_slots=1, room=10**9,
+        escalate(manager, current, add_slots=1, room=10**9,
                         on_event=lambda e: seen.append(e["event"]))
 
         assert seen == ["escalating", "saving", "stopping", "loading", "ready",
@@ -123,7 +129,7 @@ class TestGrow:
         current = ServerSpec(model=MODEL, port=instance.port, context=65536, parallel=1,
                              slot_save_path="slots")
 
-        info = manager.escalate(current, add_slots=1, room=10**9)
+        info = escalate(manager, current, add_slots=1, room=10**9)
         assert info.port == instance.port
 
 
@@ -138,7 +144,7 @@ class TestSplit:
         current = ServerSpec(model=MODEL, port=instance.port, context=131072, parallel=2,
                              slot_save_path="slots")
 
-        info = manager.escalate(current, add_slots=1, room=1)
+        info = escalate(manager, current, add_slots=1, room=1)
 
         assert backend.started[0].parallel == 3
         assert backend.started[0].context == 131072, "the total is unchanged, only split finer"
@@ -156,7 +162,7 @@ class TestSplit:
         current = ServerSpec(model=MODEL, port=instance.port, context=65536, parallel=1,
                              slot_save_path="slots")
 
-        info = manager.escalate(current, add_slots=1)
+        info = escalate(manager, current, add_slots=1)
 
         assert backend.started[0].parallel == 2
         assert backend.started[0].context == 65536, "split, not grown, with nothing measured"
@@ -174,7 +180,7 @@ class TestSummarize:
                              slot_save_path="slots")
 
         seen: list[dict] = []
-        info = manager.escalate(current, add_slots=1, room=1, on_event=seen.append)
+        info = escalate(manager, current, add_slots=1, room=1, on_event=seen.append)
 
         assert backend.started[0].parallel == 2
         assert instance.saved == [(0, instance.saved[0][1])], "the full cache is still saved"
@@ -199,7 +205,7 @@ class TestSummarize:
                              slot_save_path="slots")
 
         seen: list[dict] = []
-        manager.escalate(current, add_slots=1, room=1, on_event=seen.append)
+        escalate(manager, current, add_slots=1, room=1, on_event=seen.append)
 
         from poolhouse.serve.escalation import SUMMARY_SUFFIX
 
@@ -220,7 +226,7 @@ class TestSummarize:
                              slot_save_path="slots")
 
         with pytest.raises(EscalationRefused, match="cache is kept at"):
-            manager.escalate(current, add_slots=1, room=1)
+            escalate(manager, current, add_slots=1, room=1)
         assert instance.saved, ("the cache was saved before the failed summary, "
                                 "and is not lost")
 
@@ -232,7 +238,7 @@ class TestPreconditions:
         current = ServerSpec(model=MODEL, port=instance.port, context=65536, parallel=1)
 
         with pytest.raises(ServerFailed, match="slot-save-path"):
-            manager.escalate(current, add_slots=1)
+            escalate(manager, current, add_slots=1)
 
     def test_a_restore_failure_is_surfaced_not_swallowed(self, serving, tmp_path):
         write_fit(MODEL, per_token=10, per_seq=0, room=10**9)
@@ -245,9 +251,9 @@ class TestPreconditions:
                              slot_save_path="slots")
 
         with pytest.raises(ServerFailed, match="could not restore slot 0"):
-            manager.escalate(current, add_slots=1, room=10**9)
+            escalate(manager, current, add_slots=1, room=10**9)
 
-        assert manager._recorded_pid(instance.port) is not None, (
+        assert manager.recorded_pid(instance.port) is not None, (
             "the relaunched server is recorded even though a restore failed -- a "
             "healthy process this manager forgot it started is the bug the pending "
             "lease exists to rule out")
@@ -263,7 +269,7 @@ class TestLeaseEscalatesOnItsOwn:
 
         wanted = ServerSpec(model=MODEL, port=instance.port, context=131072, parallel=2,
                             slot_save_path="slots")
-        info = manager.lease(wanted, escalate=True)
+        info = manager.broker.take(wanted, escalate=True)
 
         assert backend.started and backend.started[0].parallel == 2
 
@@ -274,7 +280,7 @@ class TestLeaseEscalatesOnItsOwn:
 
         wanted = ServerSpec(model=MODEL, port=instance.port, context=131072, parallel=2)
         with pytest.raises(ServerFailed, match="slots: asked for 2, serving 1"):
-            manager.lease(wanted, roam=False)
+            manager.broker.take(wanted, roam=False)
 
     def test_a_server_of_another_engine_is_not_grown(self, serving, tmp_path):
         """Growing relaunches with the engine asked for, so a server of another engine has nothing to escalate."""
@@ -288,7 +294,7 @@ class TestLeaseEscalatesOnItsOwn:
 
         wanted = ServerSpec(model=MODEL, port=instance.port, context=65536, parallel=2, slot_save_path="slots")
         with pytest.raises(ServerFailed, match=r"engine: llama\.cpp was asked for and the server runs strata"):
-            manager.lease(wanted, escalate=True, roam=False)
+            manager.broker.take(wanted, escalate=True, roam=False)
 
         assert not backend.started and not instance.saved, "the other engine's server is left as it is"
 
@@ -300,6 +306,6 @@ class TestLeaseEscalatesOnItsOwn:
         manager = ServerManager(backend, state_file=tmp_path / "servers.json")
 
         wanted = ServerSpec(model=MODEL, port=instance.port, context=65536, parallel=2)
-        manager.lease(wanted, escalate=True)
+        manager.broker.take(wanted, escalate=True)
 
         assert backend.started[0].slot_save_path

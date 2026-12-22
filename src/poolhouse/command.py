@@ -19,8 +19,16 @@ from typing import Any
 from poolhouse.log import warn
 from poolhouse.redact.secrets import env_secrets, redact
 
-__all__ = ["SHARED", "Borrowed", "Command", "Group", "Option", "Options", "flag",
+__all__ = ["SHARED", "Borrowed", "Command", "Group", "Option", "Options", "Refused", "flag",
            "option"]
+
+
+class Refused(Exception):
+    """A command that will not act, and the lines saying why; the first is the error."""
+
+    def __init__(self, *lines: str) -> None:
+        super().__init__(lines[0] if lines else "")
+        self.lines = tuple(lines)
 
 
 @dataclass(frozen=True, slots=True)
