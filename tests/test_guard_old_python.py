@@ -114,7 +114,7 @@ GUARD_FILES = [*sorted(HOOKS.glob("claude-*")),
                                            "child_watch.py", "stuck_verdict.py", "merge_history.py",
                                            "find_python.py")),
                *(ROOT / "src" / "poolhouse" / name for name in ("worktreerules.py", "protectedwrites.py", "protectedmentions.py",
-                                                               "shellcalls.py")),
+                                                               "shellcalls.py", "shellprefix.py")),
                *(ROOT / "scripts" / "gates" / name for name in ("__init__.py", "_util.py", "_perfile.py", "duplicates.py",
                                                                 "deep_files.py", "deep_components.py"))]
 """The files a hook loads by path, before any version of Python is checked."""

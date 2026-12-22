@@ -5,6 +5,7 @@ from collections import Counter
 import pytest
 from browser_expect import expect
 
+from poolhouse import node_health
 from tests.kit.daemon import Serving
 
 pytest_plugins = ['node_kit']
@@ -181,14 +182,13 @@ def node_tasks(tmp_path, monkeypatch, workspace_node):
     the node: ``(server, node, checkout, project)``."""
     from types import SimpleNamespace
 
-    from poolhouse import node_launch
     from poolhouse.board import place
     from poolhouse.fleet import extension_routes, project_client
     from poolhouse.fleet.projects import ProjectRegistry, identity
     from poolhouse.net import git
     from poolhouse.workspace import fleet_routes, job_routes
 
-    monkeypatch.setattr(node_launch, 'default_state', lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, 'default_state', lambda: workspace_node.state)
     monkeypatch.delenv('POOLHOUSE_BOARD')
     entries = [SimpleNamespace(name='jobs', load=lambda: job_routes.route),
                SimpleNamespace(name='board', load=lambda: fleet_routes.route)]

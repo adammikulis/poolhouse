@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import founding
 from poolhouse.board.client import Client
 from poolhouse.command import flag
@@ -37,7 +37,7 @@ def _refused(refused: founding.Refusal, as_json: bool) -> int:
 def command(args: argparse.Namespace) -> int:
     """Found the pool; the exit status (0 founded or already there, 3 when it cannot be founded yet, with the reason and what to do next)."""
     try:
-        made = founding.found_here(Client(node_launch.default_state()), args.name, args.policy)
+        made = founding.found_here(Client(node_health.default_state()), args.name, args.policy)
     except founding.Refusal as refused:
         return _refused(refused, bool(args.json))
     say(json.dumps({"founded": not made.already, "say": made.say(), "pool": made.pool, "name": made.name}) if args.json else made.say())

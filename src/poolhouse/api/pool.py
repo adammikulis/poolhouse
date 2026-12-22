@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import psutil
 
-from poolhouse import errors, hub, node_join, node_launch, node_pool
+from poolhouse import errors, hub, node_health, node_join, node_launch, node_pool
 from poolhouse.api import _node
 from poolhouse.board import computer_key, founding, person_key
 from poolhouse.board.client import Client, NodeError
@@ -205,7 +205,7 @@ def listen(*, agreed: bool = False) -> Pool:
     """
     if not agreed:
         raise errors.Error("turning the network on changes what this machine exposes: pass agreed=True to do it")
-    node_join.join(node_launch.default_state())
+    node_join.join(node_health.default_state())
     return status()
 
 
@@ -325,7 +325,7 @@ def found(name: str | None = None, policy: str = "secure", *, admin: founding.Ad
     names another key, another computer's, that signs instead. A device that is in a founded pool says so and changes nothing. Raises `Refusal` (an `ph.Denied`) whose message is one
     sentence an agent passes on, with ``needs``, ``where`` and ``then`` for what to do next.
     """
-    state = node_launch.default_state()
+    state = node_health.default_state()
     node_launch.ensure_node(state)
     made = founding.found_here(Client(state), name, policy, admin=admin, person=_node.person_session())
     return Founding(status(), made.already, made.say())
@@ -338,7 +338,7 @@ def remove(device: str) -> Member:
         names = ", ".join(m.name for m in members()) or "none"
         raise errors.Error(f"{'no' if not found else 'two'} member is called {device!r} (members: {names})")
     try:
-        founding.govern(Client(node_launch.default_state()), "remove", {"fingerprint": found[0].fingerprint})
+        founding.govern(Client(node_health.default_state()), "remove", {"fingerprint": found[0].fingerprint})
     except founding.NoComputerKey:
         _node.call("member_remove", {"fingerprint": found[0].fingerprint}, token=_node.session().token)
     return next(m for m in members(include_removed=True) if m.fingerprint == found[0].fingerprint)
@@ -371,7 +371,7 @@ def renew() -> Member:
     signs it at once and it takes effect after the pool's wait. Until then a window is still opened with a ticket (`add_device`). The signer of a pool
     an agent founded does not expire, so there is nothing to renew and no key of this computer to sign it: `NoComputerKey`. Raises `Refusal`."""
     this = next(m for m in members() if m.this_device)
-    founding.govern(Client(node_launch.default_state()), "delegate", {"fingerprint": this.fingerprint})
+    founding.govern(Client(node_health.default_state()), "delegate", {"fingerprint": this.fingerprint})
     return this
 
 

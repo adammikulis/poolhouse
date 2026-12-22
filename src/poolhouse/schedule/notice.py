@@ -6,7 +6,7 @@ message is data like any other, nothing waits on an answer, and one that cannot 
 
 from __future__ import annotations
 
-from poolhouse import daily_checks, jobs, node_launch, schedule_record as record
+from poolhouse import daily_checks, jobs, node_health, schedule_record as record
 from poolhouse.board import session as sessions
 from poolhouse.board.client import Client, NodeError
 from poolhouse.errors import Denied
@@ -42,7 +42,7 @@ def send(job: record.Record, run: jobs.Run | None = None, next_due: float = 0.0,
     if not board and by.get("who") == daily_checks.WHO:
         return ""   # the device's own daily check has nobody to write to: the Scheduled page lists what each came to
     try:
-        node = client or Client(node_launch.default_state())
+        node = client or Client(node_health.default_state())
         if not board:
             return "no board is known for whoever scheduled it"
         made = sessions.register(node, board, sessions.Native("script", "python", SENDER))

@@ -12,7 +12,13 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import IO, Any
 
-from poolhouse import agent_job_memory, agent_job_record, files, lead_bridge, node_launch
+from poolhouse import (
+    agent_job_memory,
+    agent_job_record,
+    files,
+    lead_bridge,
+    node_health,
+)
 from poolhouse.board.client import NodeError
 from poolhouse.errors import Denied
 from poolhouse.isolation import client, session_verbs
@@ -23,7 +29,7 @@ __all__ = ["news", "run"]
 
 def _bridge(board: str, lead: str, name: str, cursor: Mapping[str, int] | None = None) -> lead_bridge.Bridge:
     """AgentJob ``name``'s own session on ``board`` as its two ways to ``lead``."""
-    mine = HarnessSession(name, board=board, state=node_launch.default_state())
+    mine = HarnessSession(name, board=board, state=node_health.default_state())
     return lead_bridge.Bridge(mine.session(), lead, name, lambda said, detail="": agent_job_record.set_phase(name, said, detail), cursor)
 
 

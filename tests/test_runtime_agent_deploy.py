@@ -18,7 +18,7 @@ from test_runtime_deploy import agent, board_world, builder, commit, world  # no
 from poolhouse import (
     authority,
     jobs,
-    node_launch,
+    node_health,
     runtime_cli,
     runtime_deploy,
     runtime_store,
@@ -58,7 +58,7 @@ def board_lead(board_world, agent, workspace_node, lead, monkeypatch):  # noqa: 
     """`lead` on a board whose agent the node knows: a marked process that names its session in the environment alone.
 
     The board (and with it the state root the node's folder gives) comes first: `lead` records the source checkout under it."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     return lead
 
 

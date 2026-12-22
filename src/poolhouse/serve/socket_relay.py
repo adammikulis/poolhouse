@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from poolhouse.platform import launch
+from poolhouse.platform import start_grouped
 
 __all__ = ["arguments", "supervise"]
 
@@ -82,7 +82,7 @@ def supervise(argv: list[str] | None = None) -> int:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.bind(("127.0.0.1", int(port)))
             listener.listen(32)
-            child = launch(command)
+            child = start_grouped(command)
 
             def stop(_number: int, _frame: object) -> None:
                 stopping.set()

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import caller, jobs, node_launch, runtime, schedule_record as record
+from poolhouse import caller, jobs, node_health, runtime, schedule_record as record
 from poolhouse.board import place
 from poolhouse.board.client import Client, NodeError
 from poolhouse.command import Group, flag, option
@@ -116,7 +116,7 @@ def _told(identity: Mapping[str, Any], notify: str, cwd: Path) -> tuple[str, str
     if found:
         return found["board"], agent
     try:
-        return place.at_path(Client(node_launch.default_state()), cwd), agent
+        return place.at_path(Client(node_health.default_state()), cwd), agent
     except (Denied, NodeError, OSError, ValueError):
         return "", agent
 

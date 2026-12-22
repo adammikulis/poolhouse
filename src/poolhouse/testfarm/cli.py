@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
+import sys
 from pathlib import Path
 
 from poolhouse import home
 from poolhouse.command import Group, flag, option
 from poolhouse.log import say, warn
-from poolhouse.testfarm.core import project, select, state
+from poolhouse.testfarm.core import project, select
 from poolhouse.testfarm.model import ConfigError, exitcodes, ids
 
 SKELETON = """schema = 1
@@ -28,9 +30,20 @@ timeout = 600
 """What `init` writes: the two commands every project gives, for the person to replace with its own."""
 
 
+def state_dir(account_home: Path) -> Path:
+    """The runner's state directory for the account whose home directory is ``account_home``; the directory is not made."""
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA") or account_home / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = account_home / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_STATE_HOME") or account_home / ".local" / "state")
+    return base / "poolhouse-testfarm"
+
+
 def state_location() -> Path:
     """The runner's state directory; it is never inside the pool's home, and a pool home that contains it is an error."""
-    where = state.state_dir(home.user_home())
+    where = state_dir(home.user_home())
     if where.is_relative_to(home.state()) or home.state().is_relative_to(where):
         raise ConfigError(f"the runner's state location {where} is under the pool's home {home.state()}; the pool's home holds secrets "
                           "the runner's children must not reach, so move one of them")

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse.fleet import wsl
-from poolhouse.platform import launch
+from poolhouse.platform import start_grouped
 from poolhouse.sandbox import run
 from poolhouse.sandbox.backend import SandboxUnavailable
 from poolhouse.sandbox.bubblewrap import Bubblewrap
@@ -43,7 +43,7 @@ def test_owned_process_preserves_hostile_arguments_without_a_shell(tmp_path):
     payload = f"; touch {marker}; $(touch {marker}) `touch {marker}`\n"
     output = tmp_path / "arguments.json"
     script = "import json,pathlib,sys; pathlib.Path(sys.argv[1]).write_text(json.dumps(sys.argv[2:]))"
-    child = launch([sys.executable, "-c", script, str(output), payload])
+    child = start_grouped([sys.executable, "-c", script, str(output), payload])
     assert child.wait(timeout=10) == 0
     assert json.loads(output.read_text()) == [payload]
     assert not marker.exists()
@@ -278,7 +278,7 @@ def test_wsl_start_preserves_service_setup_and_closes_owned_resources(monkeypatc
     monkeypatch.setattr(wsl.wsl_ui, "LocalUIBridge", LocalUI)
     monkeypatch.setattr(wsl, "_bridge", lambda *args: bridge)
     monkeypatch.setattr(wsl, "command", lambda *args: ["wsl.exe", "--exec", *args])
-    monkeypatch.setattr(wsl, "launch", owned_launch)
+    monkeypatch.setattr(wsl, "start_grouped", owned_launch)
     monkeypatch.setattr(wsl.windows_firewall, "check", lambda: events.append("firewall"))
     monkeypatch.setattr(wsl.subprocess, "run", unexpected_process)
     monkeypatch.delenv("POOLHOUSE_HOME", raising=False)

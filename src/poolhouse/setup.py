@@ -19,8 +19,8 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
-from poolhouse import home, provision, runtime_identity
-from poolhouse.checks import Finding, checkout, show, tilde
+from poolhouse import home, paths, provision, runtime_identity
+from poolhouse.checks import Finding, show, tilde
 from poolhouse.fleet.onboard.lan import can_bind
 from poolhouse.installed import standard
 from poolhouse.log import say
@@ -317,7 +317,7 @@ def _scripts() -> list[str]:
     with contextlib.suppress(PackageNotFoundError):
         names |= {one.name for one in distribution("poolhouse").entry_points
                   if one.group == "console_scripts"}
-    where = checkout()
+    where = paths.source_checkout()
     if where is not None:
         with contextlib.suppress(OSError, tomllib.TOMLDecodeError):
             table = tomllib.loads((where / "pyproject.toml").read_text(encoding="utf-8"))

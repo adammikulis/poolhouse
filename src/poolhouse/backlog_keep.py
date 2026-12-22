@@ -25,7 +25,7 @@ from poolhouse import (
     files,
     hub,
     modelid,
-    node_launch,
+    node_health,
     paths,
     runtime,
     runtime_git,
@@ -93,7 +93,7 @@ def runner_session(release: dict[str, Any], root: Path, cache: dict[str, session
     board = str(release.get("board") or "")
     if board in cache:
         return cache[board]
-    client = Client(node_launch.default_state())
+    client = Client(node_health.default_state())
     native = sessions.Native("", HARNESS, f"{HARNESS}-{hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]}")
     made = sessions.register(client, board or place.at_path(client, root), native)
     cache[board] = sessions.Session(client, made.board, made.token, made.name)

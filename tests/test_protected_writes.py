@@ -470,6 +470,23 @@ def test_every_refusal_is_automatic_and_says_it_is_refused_to_an_agent_and_asks_
     assert not re.search(r"a person|person's|person at|person record|terminal|approval|approve", reason, re.I), (command, reason)
 
 
+THROUGH_ENV = [
+    "env -u FOO rm .git/hooks/pre-push",
+    "env -C . rm .git/hooks/pre-push",
+    "env -C .git rm hooks/pre-push",
+    "env -S 'rm .git/hooks/pre-push'",
+    "env -iS 'FOO=1 rm .git/hooks/pre-push'",
+    "env -u FOO git config core.hooksPath /tmp/x",
+    "env -u FOO gh repo delete a/b --yes",
+    "FOO+=1 rm .git/hooks/pre-push",
+]
+
+
+@pytest.mark.parametrize("command", THROUGH_ENV)
+def test_a_command_that_env_starts_is_read_like_any_other(command, tree):
+    assert why(command, tree)
+
+
 def test_reading_a_command_line_costs_milliseconds(tree):
     import time
     commands = ["git status --short", "poolhouse test all tests/test_authority.py --no-reuse",

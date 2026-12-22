@@ -19,7 +19,7 @@ import pytest
 import sealed_git
 from git_world import AGENT_PUSH, DEV, ROOT, World, git
 
-from poolhouse import node_launch
+from poolhouse import node_health, node_launch
 from poolhouse.board import client, place, session
 from poolhouse.workspace import landing
 
@@ -252,7 +252,7 @@ class HungNode:
 
 def test_a_node_that_does_not_answer_holds_the_push_check_for_its_timeout_and_starts_no_node(world, hook, monkeypatch, capsys):
     hung, started, result = HungNode(), [], []
-    monkeypatch.setattr(node_launch, "default_state", lambda: hung.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: hung.state)
     monkeypatch.delenv(session.SUBAGENT_ENV, raising=False)
     monkeypatch.delenv(session.AGENT_ENV, raising=False)
     monkeypatch.setenv(session.TOKEN_ENV, "a-token-the-hung-node-never-reads")

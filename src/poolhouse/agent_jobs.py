@@ -35,7 +35,7 @@ from poolhouse import (
     keeping,
     lead_bridge,
     lock,
-    node_launch,
+    node_health,
 )
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client, NodeError
@@ -124,7 +124,7 @@ def start(args: argparse.Namespace) -> int:
     source = str(harnessing.check_project(args.project)) if args.project or edit else ""   # an editing agent works on the project this runs in by default
     if before is not None and Path(source).resolve() != Path(before.source).resolve():
         raise ValueError(f"{before.name} worked on {before.source}, not on {source}: a run continues its work in the same project")
-    client = Client(node_launch.default_state())
+    client = Client(node_health.default_state())
     board = place.at_path(client, Path.cwd())
     caller = harnessid.launcher(client, board, args.parent)
     lead = caller.name
@@ -479,7 +479,7 @@ def stop(args: argparse.Namespace) -> int:
     if not agent_job_record.graded(rec.name)["run"].get("state"):   # a runner that ended wrote its own
         agent_job_record.keep(rec.name, run={"state": agent_job_record.ended_as(rec.name), "ended": time.time()})
     with contextlib.suppress(Denied, NodeError, ValueError, OSError):
-        harnessid.launcher(Client(node_launch.default_state()), rec.board, rec.lead).retire(rec.name)
+        harnessid.launcher(Client(node_health.default_state()), rec.board, rec.lead).retire(rec.name)
     if rec.branch:   # a runner that ended settled its own; one that is gone left it
         _state, said, _kept = agent_job_tree.settled(rec, "stopped")
         if said:
@@ -520,7 +520,7 @@ def grade(args: argparse.Namespace, command: Callable[[Sequence[str]], int]) -> 
     held = agent_job_grade.record(args.name)
     if agent_job_record.load(args.name) and agent_job_record.state_of(args.name)[0] in LIVE:
         raise ValueError(f"{args.name} is still running; grade it when it has ended")
-    client = Client(node_launch.default_state())
+    client = Client(node_health.default_state())
     board = str(held["run"].get("board") or place.at_path(client, Path.cwd()))
     own = _own(client, board)   # asked first: naming a grader may register the session this command runs in again
     grader = harnessid.launcher(client, board, args.parent)

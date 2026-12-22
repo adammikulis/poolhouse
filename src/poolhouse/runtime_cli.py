@@ -25,6 +25,7 @@ from poolhouse import (
     build_update,
     caller,
     jobs,
+    node_health,
     node_launch,
     node_pool,
     runtime,
@@ -330,7 +331,7 @@ def _own_session(cwd: Path | None) -> None:
     (`board.session.revive`) before its authority is read, so a pin never asks a person for a session the harness still runs. A session
     that cannot be (a subagent, one retired for cause) is left to `authority.require`, which says so."""
     try:
-        board_session.connect(cwd=cwd, client=Client(node_launch.default_state(), autostart=False)).whoami()
+        board_session.connect(cwd=cwd, client=Client(node_health.default_state(), autostart=False)).whoami()
     except (NodeError, OSError, ValueError):
         return
 

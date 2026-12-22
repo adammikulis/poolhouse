@@ -15,7 +15,7 @@ def test_the_bundle_id_is_fixed():
 
 
 def test_info_plist_carries_the_identity_and_the_prompt_keys():
-    plist = plistlib.loads(plistlib.dumps(node_app.info_plist("abc123")))
+    plist = plistlib.loads(plistlib.dumps(node_app.BUNDLE.info_plist("abc123")))
     assert plist["CFBundleIdentifier"] == "app.poolhouse.node"
     assert plist["CFBundleName"] == "Poolhouse"
     assert plist["CFBundleExecutable"] == "poolhouse-node"
@@ -23,11 +23,11 @@ def test_info_plist_carries_the_identity_and_the_prompt_keys():
     assert plist["NSLocalNetworkUsageDescription"] == "Poolhouse finds and joins your other devices on this network."
     assert plist["NSBonjourServices"] == ["_poolhouse._tcp"]
     assert plist["CFBundleIconFile"] == "Poolhouse"
-    assert "CFBundleIconFile" not in node_app.info_plist(icon=False)
+    assert "CFBundleIconFile" not in node_app.BUNDLE.info_plist(icon=False)
 
 
 def test_requirement_names_the_id_and_the_certificate_never_a_cdhash():
-    text = node_app.requirement(SHA1)
+    text = node_app.BUNDLE.requirement(SHA1)
     assert text == f'designated => identifier "app.poolhouse.node" and certificate leaf = H"{SHA1.lower()}"'
     assert "cdhash" not in text
     assert node_app.ad_hoc_requirement() == 'designated => identifier "app.poolhouse.node"'
@@ -46,10 +46,10 @@ def test_only_a_lan_start_on_macos_goes_through_the_bundle(monkeypatch):
 
 
 def test_sign_command_uses_the_identifier_and_requirement():
-    argv = node_signing.sign_command(Path("/x/P.app"), "app.poolhouse.node", node_app.requirement(SHA1))
+    argv = node_signing.sign_command(Path("/x/P.app"), "app.poolhouse.node", node_app.BUNDLE.requirement(SHA1))
     assert argv[:4] == ["codesign", "--force", "--sign", "Poolhouse Local Signing"]
     assert argv[4:6] == ["--identifier", "app.poolhouse.node"]
-    assert f"-r={node_app.requirement(SHA1)}" in argv
+    assert f"-r={node_app.BUNDLE.requirement(SHA1)}" in argv
     assert node_signing.sign_command(Path("/x/P.app"), "i", "r", identity="-")[3] == "-"
 
 
@@ -100,7 +100,7 @@ def test_the_supervisor_runs_the_bundle_for_a_lan_start_and_the_bare_binary_othe
 
 def test_a_hostile_path_is_one_argument_in_every_command_line_the_app_builds():
     hostile = "/x/$(touch pwned); `id` | rm -rf y/Poolhouse.app"
-    sign = node_signing.sign_command(Path(hostile), "app.poolhouse.node", node_app.requirement(SHA1))
+    sign = node_signing.sign_command(Path(hostile), "app.poolhouse.node", node_app.BUNDLE.requirement(SHA1))
     assert sign[-1] == hostile and len(sign) == 9
     probe = node_permission.probe_command(Path(hostile), Path(hostile + ".json"), 5, ["192.168.2.1; id"])
     assert probe[4] == hostile and probe[8] == "5" and probe[10] == hostile + ".json" and probe[-1] == "192.168.2.1; id"

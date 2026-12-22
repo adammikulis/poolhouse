@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import platform
 import re
 import shutil
 import sys
@@ -11,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from poolhouse import net, provision, safelaunch
+from poolhouse import net, platform as host, provision, safelaunch
 from poolhouse.hub.probe import machine_memory
 from poolhouse.lock import only_one
 from poolhouse.safenames import Unsafe, unpack
@@ -49,8 +48,7 @@ def find_server(vendor: Path | str) -> Path | None:
 
 
 def _tokens() -> tuple[str, ...]:
-    machine = platform.machine().lower()
-    arm = machine in ("arm64", "aarch64")
+    arm = host.arch() == "arm64"
     if sys.platform == "darwin":
         return ("macos-arm64",) if arm else ("macos-x64",)
     if sys.platform == "win32":

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from poolhouse import authority, caller, node_launch, runtime_cli
+from poolhouse import authority, caller, node_health, runtime_cli
 from poolhouse.board import client as board_client, credentials, session as board_session
 
 pytest_plugins = ["node_kit"]
@@ -72,7 +72,7 @@ def test_the_lead_whose_token_is_gone_is_authenticated_again_for_a_delegated_com
     monkeypatch.setenv("POOLHOUSE_SESSION_ID", lead.session)
     monkeypatch.setenv("POOLHOUSE_SESSION_HARNESS", "claude-code")
     monkeypatch.setenv(authority.AGENT_ENV, lead.name)
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     credentials.forget(workspace_node.state, workspace_node.board, lead.name)
     assert runtime_cli._gated("pin") == authority.DELEGATED
     assert authority.current_agent().name == lead.name

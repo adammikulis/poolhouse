@@ -1,7 +1,7 @@
 {
- "surfaces": 908,
+ "surfaces": 907,
  "by_status": {
-  "covered": 598,
+  "covered": 597,
   "partial": 164,
   "uncovered": 51,
   "n/a": 95,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 100,
+   "covered": 99,
    "partial": 57,
    "uncovered": 0,
    "n/a": 2,
@@ -12088,20 +12088,6 @@
     "tests/test_keystore_hosts.py::test_whoami_output_that_is_not_a_sid_is_never_handed_to_icacls"
    ],
    "note": "icacls and whoami start from fixed argument lists; a directory name with shell punctuation is one argument and output that is not a SID is never passed on"
-  },
-  {
-   "id": "spawn:platform.py:launch",
-   "kind": "spawn",
-   "source": "platform.py:launch",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_wsl_backend.py::test_owned_process_preserves_hostile_arguments_without_a_shell",
-    "tests/test_wsl_backend.py::test_wsl_read_preserves_hostile_text_and_unicode",
-    "tests/test_wsl_backend.py::test_wsl_installer_uses_cached_wheel_without_source_checkout"
-   ],
-   "note": "shell metacharacters remain argv values; the WSL installer wheel path is one pip argument"
   },
   {
    "id": "spawn:platform.py:open_path",

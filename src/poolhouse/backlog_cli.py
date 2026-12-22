@@ -28,7 +28,7 @@ from poolhouse import (
     caller,
     harnessid,
     isolation,
-    node_launch,
+    node_health,
 )
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client
@@ -150,7 +150,7 @@ def _release(root: Path, args: argparse.Namespace) -> int:
     numbers = {backlog_run.tier_number(row) for row in backlog.pending(root) if row.paused} - {""}
     if unknown := [each for each in args.tier if each not in numbers]:
         raise ValueError(f"no paused tier {', '.join(unknown)}; the paused ones are {', '.join(sorted(numbers)) or 'none'}")
-    client = Client(node_launch.default_state())
+    client = Client(node_health.default_state())
     board = place.at_path(client, root)
     lead = harnessid.launcher(client, board, args.parent).name
     if agent_job_record.load(lead) is not None:
@@ -249,7 +249,7 @@ def _gone(root: Path, ident: str, number: str, call: backlog_land.Run) -> int:
 
 def _me(root: Path) -> str:
     """The name of the live session this command runs in, never registered again; Denied for a backlog runner's own session, which lands nothing."""
-    client = Client(node_launch.default_state())
+    client = Client(node_health.default_state())
     with sessions.only_existing():
         found = sessions.connect(board=place.at_path(client, root), client=client).whoami()
     if found.harness == backlog_keep.HARNESS:
@@ -271,7 +271,7 @@ def _answer(root: Path, args: argparse.Namespace) -> int:
     rec = agent_job_record.load(name) if each.state == "running" and name else None
     if rec is None:
         raise ValueError(f"{args.spec} is {each.state}: only a running job's agent is answered")
-    client = Client(node_launch.default_state())
+    client = Client(node_health.default_state())
     with sessions.only_existing():
         me = sessions.connect(board=rec.board, client=client).whoami()
         if me.retired or me.parent or me.harness == backlog_keep.HARNESS:
