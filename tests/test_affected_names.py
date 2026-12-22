@@ -1,0 +1,223 @@
+"""A test reached only through a test helper runs when it writes a name the change reaches, and whenever names cannot say.
+
+Each case is a small repository with a real base commit, so what changed comes from real ``git`` output.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+
+import affected  # noqa: E402
+
+KIT = """import time
+
+import pytest
+
+LIMIT = 3
+'How far `read` and `screen` go: prose after a definition runs nothing.'
+
+
+def read(leader):
+    return leader
+
+
+def terminal(leader):
+    return read(leader) + 1
+
+
+def other():
+    return 2
+
+
+@pytest.fixture
+def reader():
+    return read(1)
+
+
+@pytest.fixture
+def quiet():
+    return 0
+
+
+class Node:
+    def start(self):
+        return 1
+
+    def screen(self):
+        return 2
+
+
+class Handler(dict):
+    def format(self):
+        return "x"
+"""
+
+HOME = """ROOT = "r"
+
+
+def expand(path):
+    return path
+
+
+def state():
+    return 1
+"""
+
+USES = """from poolhouse import home
+
+
+def make():
+    return home.expand("x")
+
+
+def plain():
+    return 1
+"""
+
+FILES = {
+    "tests/__init__.py": "",
+    "tests/conftest.py": "",
+    "tests/kit.py": KIT,
+    "tests/chain_kit.py": "import kit\n\n\ndef chained():\n    return kit.terminal(1)\n\n\ndef unchained():\n    return 1\n",
+    "tests/test_reads.py": "from kit import read\n\n\ndef test_it():\n    assert read(1)\n",
+    "tests/test_terminal.py": "import kit\n\n\ndef test_it():\n    assert kit.terminal(1)\n",
+    "tests/test_other.py": "from kit import other\n\n\ndef test_it():\n    assert other()\n",
+    "tests/test_limit.py": "import kit\n\n\ndef test_it():\n    assert kit.LIMIT\n",
+    "tests/test_screen.py": "from kit import Node\n\n\ndef test_it():\n    assert Node().screen()\n",
+    "tests/test_start.py": "from kit import Node\n\n\ndef test_it():\n    assert Node().start()\n",
+    "tests/test_handler.py": "from kit import Handler\n\n\ndef test_it():\n    assert Handler()\n",
+    "tests/test_chained.py": "from chain_kit import chained\n\n\ndef test_it():\n    assert chained()\n",
+    "tests/test_unchained.py": "from chain_kit import unchained\n\n\ndef test_it():\n    assert unchained()\n",
+    "tests/test_plugin_reader.py": "pytest_plugins = ['kit']\n\n\ndef test_it(reader):\n    assert reader\n",
+    "tests/test_plugin_quiet.py": "pytest_plugins = ['kit']\n\n\ndef test_it(quiet):\n    assert quiet == 0\n",
+    "src/poolhouse/__init__.py": "",
+    "src/poolhouse/home.py": HOME,
+    "tests/uses_kit.py": USES,
+    "tests/test_direct.py": "from poolhouse import home\n\n\ndef test_it():\n    assert home.state()\n",
+    "tests/test_make.py": "from uses_kit import make\n\n\ndef test_it():\n    assert make()\n",
+    "tests/test_plain.py": "from uses_kit import plain\n\n\ndef test_it():\n    assert plain()\n",
+}
+
+KIT_USERS = {f"tests/test_{name}.py" for name in ("reads", "terminal", "other", "limit", "screen", "start", "handler", "chained", "unchained",
+                                                  "plugin_reader", "plugin_quiet")}
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-c", "user.email=t@t.invalid", "-c", "user.name=t", *args], cwd=root, check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    for rel, text in FILES.items():
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "base")
+    return tmp_path
+
+
+def edit(root: Path, rel: str, old: str, new: str) -> None:
+    text = (root / rel).read_text(encoding="utf-8")
+    assert old in text
+    (root / rel).write_text(text.replace(old, new), encoding="utf-8")
+
+
+def chosen(root: Path, *changed: str) -> set[str]:
+    return {name for name in affected.select(root, list(changed)).files if name in FILES}
+
+
+def test_a_changed_helper_function_selects_only_the_tests_that_reach_its_name(repo) -> None:
+    edit(repo, "tests/kit.py", "return leader", "return leader + 0")
+    assert chosen(repo, "tests/kit.py") == {"tests/test_reads.py", "tests/test_terminal.py", "tests/test_chained.py",
+                                            "tests/test_plugin_reader.py"}    # it asks by name for the fixture that reads
+
+
+def test_a_changed_method_selects_the_tests_that_call_it_and_a_changed_constant_its_readers(repo) -> None:
+    edit(repo, "tests/kit.py", "return 2\n\n\nclass Handler", "return 3\n\n\nclass Handler")
+    assert chosen(repo, "tests/kit.py") == {"tests/test_screen.py"}
+    edit(repo, "tests/kit.py", "LIMIT = 3", "LIMIT = 4")
+    assert chosen(repo, "tests/kit.py") == {"tests/test_screen.py", "tests/test_limit.py"}
+
+
+def test_a_method_of_a_class_with_a_base_selects_every_user_of_the_class(repo) -> None:
+    edit(repo, "tests/kit.py", 'return "x"', 'return "y"')
+    assert chosen(repo, "tests/kit.py") == {"tests/test_handler.py"}
+
+
+@pytest.mark.parametrize("old,new", [
+    ("LIMIT = 3\n", "LIMIT = 3\nprint(read(1))\n"),                                                    # runs on import
+    ("def other():", "@register\ndef other():"),                                                       # a decorator that may register
+    ("def other():", "import pytest\n\n\n@pytest.fixture(autouse=True)\ndef other():"),                  # reaches tests that never name it
+    ("def other():", "def pytest_configure():"),                                                       # a hook pytest calls
+], ids=["module-statement", "decorator", "autouse-fixture", "pytest-hook"])
+def test_a_change_no_name_can_bound_keeps_every_test_of_the_helper(repo, old, new) -> None:
+    edit(repo, "tests/kit.py", old, new)
+    assert chosen(repo, "tests/kit.py") == KIT_USERS
+
+
+def test_a_test_that_hands_the_helper_on_or_stars_it_is_kept(repo) -> None:
+    (repo / "tests/test_limit.py").write_text("import kit\n\n\ndef test_it():\n    assert getattr(kit, 're' + 'ad')(1)\n",
+                                              encoding="utf-8")
+    (repo / "tests/test_start.py").write_text("from kit import *\n\n\ndef test_it():\n    assert True\n", encoding="utf-8")
+    (repo / "tests/test_other.py").write_text("def test_it():\n    assert __import__('tests.kit')\n", encoding="utf-8")
+    (repo / "tests/test_plugin_quiet.py").write_text("pytest_plugins = ['kit']\n\n\ndef test_it(request):\n"
+                                                     "    assert request.getfixturevalue('qui' + 'et') == 0\n", encoding="utf-8")
+    git(repo, "commit", "-qam", "users that write no name")
+    edit(repo, "tests/kit.py", "return leader", "return leader + 0")
+    assert {"tests/test_limit.py", "tests/test_start.py", "tests/test_other.py",
+            "tests/test_plugin_quiet.py"} <= chosen(repo, "tests/kit.py")
+
+
+def test_without_a_base_to_compare_every_test_of_the_helper_is_kept(repo) -> None:
+    assert chosen(repo, "tests/kit.py") == KIT_USERS
+
+
+def test_a_source_change_reaches_through_a_helper_only_the_tests_that_use_what_uses_it(repo) -> None:
+    edit(repo, "src/poolhouse/home.py", "return path", "return path or ''")
+    assert chosen(repo, "src/poolhouse/home.py") == {"tests/test_direct.py", "tests/test_make.py"}
+
+
+@pytest.mark.parametrize("old,new", [
+    ('ROOT = "r"', 'ROOT = "s"'),                                   # read when the module is imported
+    ("def state():", "import json\n\n\ndef state():"),              # a new import can fail every importer
+], ids=["constant", "import"])
+def test_a_source_change_that_alters_what_importing_it_does_keeps_every_test_behind_the_helper(repo, old, new) -> None:
+    edit(repo, "src/poolhouse/home.py", old, new)
+    assert {"tests/test_make.py", "tests/test_plain.py", "tests/test_direct.py"} <= chosen(repo, "src/poolhouse/home.py")
+
+
+def test_a_helper_that_runs_the_changed_module_on_import_keeps_every_test_behind_it(repo) -> None:
+    edit(repo, "tests/uses_kit.py", "def make():", "home.expand('x')\n\n\ndef make():")
+    git(repo, "commit", "-qam", "runs on import")
+    edit(repo, "src/poolhouse/home.py", "return path", "return path or ''")
+    assert {"tests/test_make.py", "tests/test_plain.py"} <= chosen(repo, "src/poolhouse/home.py")
+
+
+def test_a_changed_helper_of_the_real_tree_keeps_every_test_that_imports_the_changed_name() -> None:
+    """An oracle built another way: for each definition of the widest real helper, the tests that import that name from it."""
+    import ast
+
+    import affected_symbols
+
+    source = (REPO / "tests/node_kit.py").read_text(encoding="utf-8")
+    defined = [n.name for n in ast.parse(source).body if isinstance(n, ast.FunctionDef | ast.ClassDef)]
+    users: dict[str, set[Path]] = {}
+    for path in sorted((REPO / "tests").glob("test_*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.module == "node_kit":
+                for alias in node.names:
+                    users.setdefault(alias.name, set()).add(path)
+    assert set(users) & set(defined), "no test imports a definition of node_kit: the oracle checks nothing"
+    for name, paths in users.items():
+        if name in defined:
+            missed = [p.name for p in paths if name not in affected_symbols.written_in(p.read_text(encoding="utf-8"))]
+            assert not missed, f"{name}: {missed}"

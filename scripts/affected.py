@@ -2,13 +2,15 @@
 
 A module's tests are the test files whose imports lead to it, directly or through other
 modules, and the test files that name it in a string (``import_module``, ``-m`` arguments,
-``monkeypatch.setattr("poolhouse.x.y", ...)``). A path nothing here can place is reported as
-unmapped; the caller names it and leaves the whole suite to the release run.
+``monkeypatch.setattr("poolhouse.x.y", ...)``). Where only a test helper leads there, the test
+must also write a name the change reaches (``affected_symbols``). A path nothing here can place is
+reported as unmapped; the caller names it and leaves the whole suite to the release run.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import os
@@ -17,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import affected_rules as rules
+import affected_symbols as symbols
 import testprocess
 
 PACKAGE_ROOTS = (("src", "poolhouse"), ("scripts", "gates"))
@@ -47,6 +50,8 @@ class Selection:
     ignored: list[str] = field(default_factory=list)
     reasons: dict[str, str] = field(default_factory=dict)
     changed: list[str] = field(default_factory=list)
+    unreached: set[str] = field(default_factory=set)
+    """Test files a helper leads to that run nothing a changed path's names reach."""
 
     def unmap(self, rel: str, because: str) -> None:
         """Record a path no rule can place, and say why."""
@@ -208,6 +213,19 @@ def resolved(raw: Raw, module: str, known: dict[str, str], forwards: dict[tuple[
     return found
 
 
+def bound_from(source: str, helper: str, module: str, known: dict[str, str], forwards: dict[tuple[str, str], str]) -> set[str]:
+    """The names the imports of the test helper ``helper`` bind from ``module``, and the module's own last name."""
+    out = {module.rsplit(".", 1)[-1]}
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            out |= {a.asname for a in node.names if a.asname and resolve(a.name, known) == module}
+        elif isinstance(node, ast.ImportFrom):
+            base = absolute(node, helper, False)
+            out |= {a.asname or a.name for a in node.names
+                    if resolve(f"{base}.{a.name}", known) == module or forwarded(base, a.name, forwards) == module}
+    return out
+
+
 def references(source: str, module: str, is_package: bool, known: dict[str, str],
                forwards: dict[tuple[str, str], str] | None = None) -> set[str]:
     """The modules in ``known`` that ``source`` imports or names in a string."""
@@ -318,17 +336,22 @@ def test_files(root: Path) -> list[str]:
     return sorted(p.relative_to(root).as_posix() for p in (root / "tests").glob("test_*.py"))
 
 
+def runs_a_chosen_module(node: ast.AST) -> bool:
+    """Whether this node reads the console-script table or imports a module whose name is computed."""
+    if isinstance(node, ast.Subscript):
+        return bool(SCRIPT_TABLE.search(ast.unparse(node)))
+    return (isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("import_module", "__import__"))
+            and bool(node.args) and not isinstance(node.args[0], ast.Constant))
+
+
 def dynamic_tests(root: Path, tests: list[str]) -> list[str]:
-    """Test files that import a module chosen at run time or read the console-script table."""
+    """Test files that import a module chosen at run time or read the console-script table, in code and not in a string's text."""
     out = []
     for rel in tests:
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
         if not (SCRIPT_TABLE.search(text) or "import_module" in text or "__import__" in text):
             continue                              # only these can import a module chosen at run time
-        if SCRIPT_TABLE.search(text) or any(
-                isinstance(n, ast.Call) and ast.unparse(n.func).endswith(("import_module", "__import__"))
-                and n.args and not isinstance(n.args[0], ast.Constant)
-                for n in ast.walk(ast.parse(text))):
+        if any(map(runs_a_chosen_module, ast.walk(ast.parse(text)))):
             out.append(rel)
     return out
 
@@ -351,6 +374,34 @@ def package_dir_modules(rel: str, known: dict[str, str]) -> set[str]:
     """Modules that live beside a non-Python file under a package root."""
     folder = Path(rel).parent.as_posix() + "/"
     return {name for name, path in known.items() if path.startswith(folder)}
+
+
+@dataclass
+class Importers:
+    """The tests that import a changed module, and what a test helper between them and it carries."""
+
+    reverse: dict[str, set[str]]
+    tests: list[str]
+    depth: int
+    helpers: symbols.Helpers
+
+    def add(self, out: Selection, rel: str, module: str, narrow: bool = True) -> None:
+        """Select the tests that import ``module``; of those only a test helper leads to, ``narrow`` keeps the ones that run a change."""
+        hit = reach({module}, self.reverse, self.depth)
+        if narrow and self.depth == DEPTH:
+            idle = self.helpers.unreached(module, hit)
+            out.unreached.update(f"tests/{name[6:]}.py" for name in idle)
+            hit -= idle
+        for dependant in sorted(hit):
+            if dependant.startswith("tests.") and f"tests/{dependant[6:]}.py" in self.tests:
+                out.add(f"tests/{dependant[6:]}.py", f"{rel} -> {module}")
+
+
+def helpers_of(root: Path, known: dict[str, str], reverse: dict[str, set[str]], base: str) -> symbols.Helpers:
+    """What a change since ``base`` reaches through this checkout's test helpers."""
+    forwards = functools.cache(lambda: reexports(root, known))
+    return symbols.Helpers(root, known, reverse, symbols.text_before(root, base),
+                           lambda source, helper, module: bound_from(source, helper, module, known, forwards()))
 
 
 def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, reverse: dict[str, set[str]],
@@ -480,6 +531,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
     tests = test_files(root)
     reverse, raws = reverse_graph(root, known, memo_path(root))
     scripts = None
+    importers = Importers(reverse, tests, depth, helpers_of(root, known, reverse, base))
     for rel in changed:
         name = Path(rel).name
         module = module_of(rel)
@@ -506,14 +558,9 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
                 scripts = rules.ReferenceIndex(rules.corpus(root))
             add_script_tests(out, scripts, rel, reverse, tests)
             if module:
-                for dependant in sorted(reach({module}, reverse, depth)):
-                    if dependant.startswith("tests.") and f"tests/{dependant[6:]}.py" in tests:
-                        out.add(f"tests/{dependant[6:]}.py", f"{rel} -> {module}")
+                importers.add(out, rel, module, narrow=False)
         elif module:
-            hit = reach({module}, reverse, depth)
-            for dependant in sorted(hit):
-                if dependant.startswith("tests.") and f"tests/{dependant[6:]}.py" in tests:
-                    out.add(f"tests/{dependant[6:]}.py", f"{rel} -> {module}")
+            importers.add(out, rel, module)
         elif rel.startswith(("src/poolhouse/", "scripts/gates/")):
             near = package_dir_modules(rel, known)
             for dependant in sorted(reach(near, reverse, depth)):
