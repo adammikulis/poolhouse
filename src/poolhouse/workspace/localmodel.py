@@ -92,7 +92,7 @@ def fetch_hint(*, search: bool = True) -> str:
         one = row.choice.candidate
         if not row.installed and not FLASH_NEXT.search(f"{one.name} {row.ref}") \
                 and QWEN.search(one.name) and row.choice.verdict in FITS:
-            return f"poolhouse models fetch {row.ref}"
+            return f"poolhouse models pull {row.ref}"
     return find
 
 

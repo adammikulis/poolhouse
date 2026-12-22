@@ -63,10 +63,10 @@ EXAMPLES: dict[str, tuple[tuple[str, str], ...]] = {
                       'models_files(repo="unsloth/Qwen3.8-Flash-Next-GGUF")'),
                      ("show me the files, drafts included",
                       'models_files(repo="unsloth/quince-2b-GGUF")')),
-    "models_fetch": (("download the Q4_K_M quince",
-                      'models_fetch(reference="hf:unsloth/quince-2b-GGUF/quince-2b-Q4_K_M.gguf")'),
+    "models_pull": (("download the Q4_K_M quince",
+                      'models_pull(reference="hf:unsloth/quince-2b-GGUF/quince-2b-Q4_K_M.gguf")'),
                      ("get the flash-next head too",
-                      'models_fetch(reference="hf:unsloth/Qwen3.8-Flash-Next-GGUF/'
+                      'models_pull(reference="hf:unsloth/Qwen3.8-Flash-Next-GGUF/'
                       'MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf")')),
     "bench_run": (("run benchmarks with qwen3.8-flash-next",
                    'ask_user(question="Full hundred questions (~45 min) or a sample of 10 '

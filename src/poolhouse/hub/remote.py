@@ -279,7 +279,8 @@ class Repo:
 @dataclass(frozen=True, slots=True)
 class Filters:
     """What a search keeps: repositories with a build of at most ``max_bytes`` (0 for any),
-    of ``quant`` (``Q4_K_M``), from ``owner``, and not gated unless ``gated``."""
+    of ``quant`` (``Q4_K_M``), from ``owner``, and not gated unless ``gated``. ``prefer`` names the
+    publishers ranked first, best first; ``gguf=False`` keeps every kind of repository and lists no files."""
 
     max_bytes: int = 0
     quant: str = ""
@@ -287,6 +288,8 @@ class Filters:
     gated: bool = True
     limit: int = 20
     files: bool = True
+    prefer: tuple[str, ...] = ()
+    gguf: bool = True
 
 
 def _keep(repo: Repo, want: Filters) -> Repo | None:
@@ -294,7 +297,7 @@ def _keep(repo: Repo, want: Filters) -> Repo | None:
         return None
     if repo.gated and not want.gated:
         return None
-    if not want.files:
+    if not (want.files and want.gguf):
         return repo
     kept = tuple(
         f for f in repo.files
@@ -306,23 +309,30 @@ def _keep(repo: Repo, want: Filters) -> Repo | None:
 
 
 def search(query: str, filters: Filters | None = None) -> list[Repo]:
-    """GGUF repositories matching ``query``, most downloaded first, with their files.
+    """Repositories matching ``query``, GGUF ones unless ``Filters(gguf=False)``: the publishers of ``prefer`` first, then the most downloaded,
+    with their files.
 
-    A repository with no file that passes the filters is left out. Each result costs one
-    listing request; ``Filters(files=False)`` skips them.
+    The Hub's own relevance ordering puts whatever is popular first, which for a new model is usually somebody's remix rather than the
+    release; ranking by publisher fixes that without saying which repository is "official". Ranking never admits a repository:
+    `admission` does. A GGUF repository with no file that passes the filters is left out. Each result costs one listing request;
+    ``Filters(files=False)`` skips them.
     """
     want = filters or Filters()
     auth = token()
-    params = urllib.parse.urlencode({"search": query, "filter": "gguf", "sort": "downloads",
-                                     "direction": "-1", "limit": str(max(want.limit * 2, 10))})
-    got = _get(f"{endpoint()}/api/models?{params}", auth=auth, repo="search")
+    params = {"search": query, "sort": "downloads", "direction": "-1",
+              "limit": str(max(want.limit * 2, 100 if want.prefer else 10)), **({"filter": "gguf"} if want.gguf else {})}
+    got = _get(f"{endpoint()}/api/models?{urllib.parse.urlencode(params)}", auth=auth, repo="search")
+    rows = [row for row in got if isinstance(row, dict) and "id" in row] if isinstance(got, list) else []
+
+    def rank(row: dict) -> tuple[int, int]:
+        owner = str(row["id"]).split("/")[0]
+        return (want.prefer.index(owner) if owner in want.prefer else len(want.prefer), -int(row.get("downloads") or 0))
+
     out: list[Repo] = []
-    for row in got if isinstance(got, list) else ():
-        if not isinstance(row, dict) or "id" not in row:
-            continue
+    for row in sorted(rows, key=rank):
         repo = Repo(str(row["id"]), int(row.get("downloads") or 0), int(row.get("likes") or 0),
                     bool(row.get("gated")), pipeline=str(row.get("pipeline_tag") or ""))
-        if want.files:
+        if want.files and want.gguf:
             try:
                 repo = replace(repo, files=tuple(listing(repo.id, "main", auth)))
             except RemoteError:
@@ -352,10 +362,3 @@ def text_file(repo: str, path: str, revision: str = "main") -> str:
     if got.status >= 400:
         raise NotFound(f"{repo} has no {path}")
     return clean_text(got.body.decode("utf-8", "replace"))[0]
-
-
-def models(term: str, limit: int = 100) -> list[dict[str, object]]:
-    """The raw model rows of a Hub search for ``term`` (id, downloads, likes)."""
-    params = urllib.parse.urlencode({"search": term, "limit": str(limit)})
-    got = _get(f"{endpoint()}/api/models?{params}", auth=token(), repo="search")
-    return [row for row in got if isinstance(row, dict) and "id" in row] if isinstance(got, list) else []

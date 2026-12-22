@@ -128,8 +128,17 @@ def test_a_pause_cannot_be_fanned_out_without_a_credential_for_the_row(tmp_path)
     assert "no credential" in answers[0].said
 
 
-@pytest.mark.parametrize("span,minutes", [("2h 30m", 150), ("45s", 0.75), ("soon", None), ("", None)])
+@pytest.mark.parametrize("span,minutes", [("2h 30m", 150), ("45s", 0.75), ("1d", 1440), ("2 days 1h", 2940), ("2h30m", 150), ("1d12h", 2160), ("30", None),
+                                          ("1w", None), ("soon", None), ("", None)])
 def test_the_length_of_the_pause_is_read_the_way_every_duration_is(span, minutes):
     from poolhouse.fleet.pausing import minutes_of
 
     assert minutes_of(span) == minutes
+
+
+def test_a_resume_that_busy_hours_still_hold_is_not_reported_as_taking_work():
+    from poolhouse.fleet.pausing import until
+
+    held = {"paused": False, "available": False, "unavailable_because": "busy mon-fri 09:00-17:00"}
+    assert until(held) == "still not taking work: busy mon-fri 09:00-17:00"
+    assert until({"paused": False, "available": True}) == "taking work again"

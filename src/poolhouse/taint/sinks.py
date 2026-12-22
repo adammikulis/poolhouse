@@ -121,7 +121,7 @@ def poolhouse_tools() -> Sinks:
         serve_down=Sink(Capability.FLEET, {"port": _port()}, result="local"),
         serve_escalate=Sink(Capability.FLEET, {"port": _port(), "add": Arg(low=1, high=16)},
                             result="local"),
-        models_fetch=Sink(Capability.EGRESS, result="local"),
+        models_pull=Sink(Capability.EGRESS, result="local"),
         fleet_join=Sink(Capability.CREDENTIAL, result="local"),
         speech_say=Sink(Capability.WRITE, result="local"),
         world_make=Sink(Capability.WRITE, {"size": Arg(pattern=r"small|medium|large"),

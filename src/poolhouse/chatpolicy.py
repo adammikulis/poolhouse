@@ -38,7 +38,7 @@ ACTING: dict[str, str] = {
     "serve_up": "start a model server (takes GPU and memory)",
     "serve_down": "stop a running model server",
     "serve_escalate": "give a running server more slots (takes more memory)",
-    "models_fetch": "start a download into the model cache",
+    "models_pull": "start a download into the model cache",
     "bench_run": "start a benchmark (a long job on the GPU)",
     "bench_standard": "start the standard benchmark sets (a long job on the GPU)",
     "bench_speed": "start a speed measurement (a long job on the GPU)",

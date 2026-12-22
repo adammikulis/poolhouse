@@ -19,9 +19,10 @@ print(pick.verdict, pick.context, pick.lease())       # lease() are ServerSpec k
 print(estimate.estimate(path, context=16384).breakdown)  # bytes per part, for a meter
 ```
 
-`poolhouse models` (or `poolhouse models`) has the same as commands, each with `--json`:
-`list`, `where`, `info`, `which`, `fit`, `suggest`, `pull`, `snapshot`, `search`, `recommend`,
-`machine`. `snapshot OWNER/REPO --repo-type model|dataset --revision REF` downloads a public
+`poolhouse models` has the same as commands, each with `--json`:
+`list`, `where`, `info`, `which`, `fit`, `find`, `pull`, `recommend`, `machine`. `recommend` ranks models for this
+machine and `recommend MODEL` prints the settings that suit one. `pull --snapshot OWNER/REPO --repo-type model|dataset
+--revision REF` downloads a public
 Hub snapshot into the standard Hugging Face cache, outside the repository. It does not read a
 Hugging Face token and excludes pickle-based weight files. A model repository is asked about as a pull is (the
 publisher, the Hub, the name and the digests: "Publisher trust" below), and each model file it keeps is pinned with its
@@ -30,7 +31,7 @@ publisher and commit; a model file in a dataset is pinned as waiting for a perso
 For example:
 
 ```sh
-poolhouse models snapshot StrandsAgents/strands-decider-2B-hobson-v21 \
+poolhouse models pull --snapshot StrandsAgents/strands-decider-2B-hobson-v21 \
   --revision 2b52a6235c1b8306bbfa30b00b9d4b74b63a39f5 --json
 ```
 
@@ -217,10 +218,10 @@ daemon is told; the changes in the served repositories are said where the load i
 
 `poolhouse models list` and the app's Models view show each until the file is fetched.
 
-A draft head is fetched as any model file is: by `poolhouse models fetch`, or by a server start that uses it. A mainline
+A draft head is fetched as any model file is: by `poolhouse models pull`, or by a server start that uses it. A mainline
 llama.cpp server about to start with a held `unsloth/*` head asks whether that file was replaced and fetches the new one
 (`serve.drafthead`); a held `qwen4exp` head it cannot load (its draft block has compress ratio 0) is fetched the same way,
-as an agent's pull. The old copy stays on disk, so a running server keeps it. `poolhouse models updates --off` stops the
+as an agent's pull. The old copy stays on disk, so a running server keeps it. `poolhouse models check --off` stops the
 asking and these fetches. Nothing is fetched when Poolhouse is upgraded.
 
 A start never depends on the newest copy (`serve.draftstart`). If it cannot be had or the server will not start with it,
@@ -228,7 +229,7 @@ the file asked for and then the other held copies are tried; after those, a borr
 the lease named no build or binary), and last the model without drafting, said loudly. Each head is chosen and verified
 before it is used, and the lease record names the file served. Each distinct change is announced once on
 one workspace (the daemon's preferred project, else the first one present); with none, the next check offers it again. The first
-check reports the held files that are stale already. `poolhouse models updates` shows the findings, `--now` checks at once without
+check reports the held files that are stale already. `poolhouse models check` shows the findings, `--now` checks at once without
 posting, and `--off` stops the daily check and hides its findings (`--on` resumes). The switch and the cache are
 `<state>/hub/uploads.json`.
 

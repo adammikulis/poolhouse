@@ -17,7 +17,7 @@ from poolhouse.interventions import Base, Call, Context, Deny, Proceed, Verdict
 __all__ = ["SENSITIVE", "Limits", "ToolPolicyRail", "check_arguments", "tool_schemas"]
 
 SENSITIVE = frozenset({
-    "serve_up", "serve_down", "serve_escalate", "models_fetch", "fleet_join", "speech_say",
+    "serve_up", "serve_down", "serve_escalate", "models_pull", "fleet_join", "speech_say",
     "world_make", "bench_run", "bench_standard", "bench_speed", "bench_compare", "bench_animate",
 })
 """Tools that start processes, write files or download."""

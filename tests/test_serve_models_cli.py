@@ -51,20 +51,36 @@ def test_where_lists_every_folder_with_whether_it_is_there(machine, capsys):
     assert all(r["present"] for r in rows)
 
 
-def test_snapshot_downloads_a_revisioned_repo_into_the_standard_hub_cache(capsys, monkeypatch,
-                                                                          tmp_path):
+def test_pull_snapshot_downloads_a_revisioned_repo_into_the_standard_hub_cache(capsys, monkeypatch,
+                                                                               tmp_path):
     seen = []
     monkeypatch.setattr(hf_cache, "fetch", lambda repo, **kw: seen.append((repo, kw))
                         or tmp_path / "snapshot")
 
-    code, out = run(capsys, "snapshot", "Cloudflare/clef-flash", "--repo-type", "model",
+    code, out = run(capsys, "pull", "--snapshot", "Cloudflare/clef-flash", "--repo-type", "model",
                     "--revision", "commit", "--json")
 
     assert code == 0
     assert seen == [("Cloudflare/clef-flash", {"repo_type": "model", "revision": "commit"})]
-    assert json.loads(out) == {"repo": "Cloudflare/clef-flash", "repo_type": "model",
-                               "requested_revision": "commit", "resolved_revision": "snapshot",
-                               "path": str(tmp_path / "snapshot")}
+    assert json.loads(out) == [{"repo": "Cloudflare/clef-flash", "repo_type": "model",
+                                "requested_revision": "commit", "resolved_revision": "snapshot",
+                                "path": str(tmp_path / "snapshot")}]
+    assert models_cli.run(["pull", "--repo-type", "dataset", "a/b"]) == 2
+    assert models_cli.run(["pull", "--snapshot", "a/b", "--dest", str(tmp_path)]) == 2
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize("verb", ["search", "fetch", "snapshot", "suggest", "updates"])
+def test_each_job_has_one_verb(verb, capsys):
+    with pytest.raises(SystemExit):
+        models_cli.run([verb, "x"])
+    assert "invalid choice" in capsys.readouterr().err
+
+
+def test_which_names_the_model_it_is_asked_about(machine, capsys):
+    with pytest.raises(SystemExit):
+        models_cli.run(["which"])
+    assert "model" in capsys.readouterr().err
 
 
 def test_which_says_where_a_reference_would_come_from(machine, capsys):
@@ -105,8 +121,8 @@ def test_fit_without_a_context_costs_what_up_would_serve(machine, capsys):
     assert json.loads(out)["context"] == served > 0
 
 
-def test_suggest_prints_settings_and_reasons(machine, capsys):
-    _, out = run(capsys, "suggest", "thing-Q4_K_M.gguf", "--goal", "chat")
+def test_recommend_with_a_model_prints_settings_and_reasons(machine, capsys):
+    _, out = run(capsys, "recommend", "thing-Q4_K_M.gguf", "--goal", "chat")
     assert "kv q8_0" in out and "context " in out and "alternative" in out
     assert "-> green" in out and "KV cache q8_0" in out
 

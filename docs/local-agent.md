@@ -17,7 +17,7 @@ a link, `/agents?session=...`, that sets the browser session cookie the start an
 
 1. **Model.** `auto` is the highest-ranked already-downloaded Qwen model that fits the requested
    context on this machine; Flash-Next is never chosen. With none downloaded it prints the one command
-   that fetches one (`poolhouse models fetch REF`, or the `find` that locates it) and downloads nothing.
+   that fetches one (`poolhouse models pull REF`, or the `find` that locates it) and downloads nothing.
    A model rated red for this machine's memory is refused in one line with the smaller downloaded
    choice to pass as `--model`.
 2. **Identity.** The agent's record is named `local-` and the model's short name (or `--name`). The node registers

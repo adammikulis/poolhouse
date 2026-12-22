@@ -190,7 +190,7 @@ threat model and what is not built are in `docs/onboarding.md`.
 conversations at once:
 
 ```
-poolhouse pool plan --users 36 --context 16384
+poolhouse serve plan --users 36 --context 16384
 DEVICE             MODEL                                            SLOTS  CONTEXT     USED     ROOM
 studio           Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf    31    16384   109.9G   110.0G
 larch            gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf                   5    16384     5.7G    24.0G
@@ -209,7 +209,7 @@ machine with room for the best model at one slot and a smaller one at six gives 
 a smaller model:
 
 ```
-poolhouse pool plan --users 36 --context 16384 --prefer slots
+poolhouse serve plan --users 36 --context 16384 --prefer slots
 ```
 
 A user who gets no slot is counted, with every device's reason; so is a model with no memory
@@ -257,7 +257,7 @@ claude mcp add poolhouse -- poolhouse-mcp
 
 or in a project's `.mcp.json`: `{"mcpServers": {"poolhouse": {"command": "poolhouse-mcp"}}}`.
 The tools are `serve_status`, `serve_up`, `serve_down`, `models_find`, `models_files`,
-`models_fetch`, `bench_run`, `bench_status`, `bench_history`, `bench_show`, `fleet_members`,
+`models_pull`, `bench_run`, `bench_status`, `bench_history`, `bench_show`, `fleet_members`,
 `world_make`, `setup_look` and `doctor`; a model load, a download and a
 measurement never block the call -- each returns a log path and a pid, and `bench_status`
 follows it. Joining a pool is a command a person runs (`poolhouse pool join`), never an MCP tool. With `pip install 'poolhouse[mcp]'` the SDK's server is used; without it the

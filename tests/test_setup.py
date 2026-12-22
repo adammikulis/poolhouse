@@ -446,7 +446,7 @@ def test_the_gguf_finding_only_counts_gguf_files(monkeypatch, tmp_path):
     monkeypatch.setattr("poolhouse.hub.default_roots", lambda root: [mine, tmp_path / "absent"])
     found = {f.name: f for f in setup.look()}
     assert not found["a GGUF on disk"].good
-    assert found["a GGUF on disk"].fix == ["poolhouse", "models", "fetch", "hf:owner/repo/file.gguf"]
+    assert found["a GGUF on disk"].fix == ["poolhouse", "models", "pull", "hf:owner/repo/file.gguf"]
 
     (mine / "small-Q4_K_M.gguf").write_bytes(b"y")
     found = {f.name: f for f in setup.look()}
@@ -625,3 +625,12 @@ def test_a_checkout_with_no_installed_metadata_reads_its_pyproject(monkeypatch, 
     monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     monkeypatch.setattr(setup, "distribution", not_installed)
     assert setup._scripts() == ["poolhouse-newthing"]
+
+
+@pytest.mark.parametrize("flags", [["--checkouts"], ["--repo", "x"], ["--bench-home", "x"]])
+def test_the_checkouts_are_doctors_and_setup_does_not_take_them(flags, capsys):
+    import poolhouse.setup as setup
+
+    with pytest.raises(SystemExit):
+        setup.main(flags)
+    assert "unrecognized arguments" in capsys.readouterr().err

@@ -1,4 +1,5 @@
 """What a model card asks for, read out of prose -- and out of the file itself."""
+import json
 import struct
 
 import pytest
@@ -527,3 +528,19 @@ def test_an_iq_build_is_marked_as_the_slow_choice_on_a_mac_only():
     assert not iq_on_metal("thing-UD-Q4_K_XL", platform="darwin")
     assert not iq_on_metal("thing-UD-IQ4_XS", platform="linux")
     assert not iq_on_metal("thing-UD-IQ4_XS", platform="win32")
+
+
+def test_find_ranks_the_known_publishers_first_and_lists_each_repository_s_builds(monkeypatch, capsys):
+    from poolhouse.serve import models_cli
+
+    small, large = gguf(100), gguf(4000)
+    repos = {"maker/thing-GGUF": {"thing-Q4_K_M.gguf": large}, "unsloth/thing-GGUF": {"thing-Q4_K_M.gguf": small, "thing-BF16.gguf": large}}
+    with fake_hub(repos) as server:
+        server.point(monkeypatch)
+        assert models_cli.run(["find", "thing"]) == 0
+        said = capsys.readouterr().out
+        assert said.index("unsloth/thing-GGUF") < said.index("maker/thing-GGUF")
+        assert "thing-BF16.gguf" in said and "poolhouse models files unsloth/thing-GGUF" in said
+        assert models_cli.run(["find", "thing", "--prefer", "", "--max-size", str(2000 / 1e9), "--json"]) == 0
+        got = json.loads(capsys.readouterr().out)
+    assert [(one["id"], [build["build"] for build in one["builds"]]) for one in got] == [("unsloth/thing-GGUF", ["thing-Q4_K_M.gguf"])]
