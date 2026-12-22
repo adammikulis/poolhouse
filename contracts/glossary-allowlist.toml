@@ -376,7 +376,7 @@ path = ["src/poolhouse/fleet/web/*", "src/poolhouse/fleet/page.py", "examples/rb
         "tests/test_page_shell_browser.py", "tests/test_poolhouse_shots.py", "tests/test_rbmk_app.py",
         "tests/test_rbmk_room_2d.py", "tests/test_schedule_ui.py", "tests/test_setup_preparation_browser.py",
         "tests/test_startup_model_page.py", "tests/test_studio_*browser.py", "tests/test_vocabulary_browser.py",
-        "tests/test_fleet_daemon.py"]
+        "tests/test_fleet_daemon.py", "tests/test_fleet_device_report.py"]
 names = ["card"]
 reason = "a card of a page: a panel of the app's web components and styles, a machine's, a member's or a scenario's card, the first-run card, a room's card of the RBMK example; or a card of a video; never a job"
 

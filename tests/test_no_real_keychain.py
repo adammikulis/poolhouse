@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import real_keystore_classes
+from tests.kit.keystore_guards import real_keystore_classes
 
 
 def test_the_real_keystore_backends_refuse_inside_a_test():

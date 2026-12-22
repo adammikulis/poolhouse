@@ -20,8 +20,7 @@ import pytest
 from poolhouse.fleet.serving import Serving
 from poolhouse.http import MOST_BODY, build_request
 from poolhouse.isolation import Lease, ModelBridge, model_bridge
-from tests.test_fleet_serving import Running
-from tests.test_redteam_isolation_bridge import (
+from tests.kit.bridge import (
     ALIAS,
     BODY,
     KEY,
@@ -34,6 +33,7 @@ from tests.test_redteam_isolation_bridge import (
     talk,
     until,
 )
+from tests.test_fleet_serving import Running
 
 
 class Canary:

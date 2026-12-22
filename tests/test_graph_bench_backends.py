@@ -12,10 +12,10 @@ import types
 from typing import ClassVar
 
 import pytest
-from conftest import a_row
 
 from poolhouse.bench import runs, save, table
 from poolhouse.client import Request, Transport
+from tests.kit.bench import a_row
 
 pytestmark = pytest.mark.usefixtures("bench_context_named")
 G = 2**30

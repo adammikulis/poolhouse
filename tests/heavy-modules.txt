@@ -4,13 +4,16 @@ test_budgets.py
 test_client.py
 test_doctor.py
 test_fleet_bench.py
+test_fleet_bench_sweep.py
 test_fleet_chat.py
 test_fleet_daemon.py
+test_fleet_device_report.py
 test_fleet_join.py
 test_fleet_plan.py
 test_fleet_serving.py
 test_fleet_ui.py
 test_fleet_ui_fit.py
+test_fleet_ui_updates.py
 test_fleet_work.py
 test_gates_mutation.py
 test_graph_bench.py
@@ -25,6 +28,8 @@ test_graph_tidy.py
 test_graph_tidy_judge.py
 test_ingest.py
 test_ingest_ask.py
+test_ingest_fold.py
+test_ingest_scoring.py
 test_ingest_sources.py
 test_no_data_files.py
 test_pre_push.py

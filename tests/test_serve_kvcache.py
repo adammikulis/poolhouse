@@ -10,7 +10,7 @@ import argparse
 from dataclasses import replace
 
 import pytest
-from conftest import fake_binary, write_gguf
+from conftest import fake_binary
 
 from poolhouse.serve import admission, cli, holding, kvcache, lifecycle_cli
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
@@ -21,6 +21,7 @@ from poolhouse.serve.preflight import draft_kv_estimate_bytes
 from poolhouse.serve.profile import Profile
 from poolhouse.testing.canned import Canned, CannedServer
 from poolhouse.testing.registry import record_server
+from tests.kit.gguf import write_gguf
 
 pytestmark = pytest.mark.usefixtures("named_context")
 META = {"general.architecture": "llama", "llama.block_count": 8,

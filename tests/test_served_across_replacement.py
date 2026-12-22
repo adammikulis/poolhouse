@@ -11,7 +11,6 @@ from dataclasses import replace
 
 import pytest
 from booted_daemon import booted_daemon
-from conftest import write_gguf
 
 from poolhouse import procscan
 from poolhouse.fleet.daemon import load_or_create_token
@@ -24,6 +23,7 @@ from poolhouse.serve import LlamaServerBackend, ServerManager, exit_guard, free_
 from poolhouse.serve.broker import Broker
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
+from tests.kit.gguf import write_gguf
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")

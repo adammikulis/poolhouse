@@ -11,7 +11,6 @@ import socket
 import time
 
 import pytest
-from conftest import commands_use
 
 from poolhouse import (
     agent_job_passes,
@@ -27,6 +26,7 @@ from poolhouse.serve.backend import LlamaServerBackend, ServerFailed
 from poolhouse.serve.broker import Broker
 from poolhouse.serve.manager import ServerManager, serve
 from poolhouse.testing.canned import canned_binary
+from tests.kit.context import commands_use
 
 pytest_plugins = ["serve_node"]
 

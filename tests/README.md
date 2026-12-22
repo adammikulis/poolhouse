@@ -252,7 +252,7 @@ and checks the cached run reports the regression.
 
 ## The shared fakes, in `conftest.py`
 
-Import them like the tests already do: `from conftest import write_gguf`.
+Import them like the tests already do: `from tests.kit.gguf import write_gguf`.
 
 | name | what it is |
 | --- | --- |

@@ -21,7 +21,6 @@ Every header here is written to a real GGUF file and read back by the estimator.
 from __future__ import annotations
 
 import pytest
-from conftest import write_gguf
 from plan_fixtures import Q8_0, sized, write_shard
 
 from poolhouse.serve import estimate as est, wired
@@ -29,6 +28,7 @@ from poolhouse.serve.admission import estimate_bytes
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.mtp import KIND
 from poolhouse.serve.preflight import _kv_estimate_bytes, recurrent_state_bytes
+from tests.kit.gguf import write_gguf
 
 GIB = 1024**3
 TOKENS = 1_048_576

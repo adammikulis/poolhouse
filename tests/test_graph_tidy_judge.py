@@ -114,7 +114,7 @@ def test_excerpts_window_around_every_mention_and_fall_back_to_the_start():
 
 
 def test_sources_come_from_memory_first_and_the_source_second(tmp_path):
-    from tests.test_ingest import a_part_read_source
+    from tests.kit.ingest import a_part_read_source
 
     store = a_part_read_source(tmp_path)
     text_of = ingest.sources_for(store, texts={"velthorne-open-texts:1:1.1": "in memory"})
@@ -124,7 +124,7 @@ def test_sources_come_from_memory_first_and_the_source_second(tmp_path):
 
 def test_the_run_tidies_each_source_on_the_way_out_with_its_own_model(
         tmp_path, server, monkeypatch, capsys):
-    from tests.test_ingest import a_reading
+    from tests.kit.ingest import a_reading
 
     source, instance, _ = a_reading(tmp_path, server)
     seen = {}
@@ -676,7 +676,7 @@ def test_a_verdict_is_found_again_when_the_rebuild_gave_the_node_another_id(tmp_
 
 
 def test_a_re_fold_from_the_reads_keeps_what_the_hygiene_pass_settled(tmp_path):
-    from tests.test_ingest import a_part_read_source, a_read, said
+    from tests.kit.ingest import a_part_read_source, a_read, said
 
     store = a_part_read_source(tmp_path, rows=[
         a_read("velthorne-open-texts:1:1.1", extracted=said(

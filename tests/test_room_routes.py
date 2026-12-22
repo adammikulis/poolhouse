@@ -8,10 +8,10 @@ from __future__ import annotations
 import platform
 
 import pytest
-from conftest import write_gguf
 from test_wired import dense
 
 from poolhouse.serve import wired
+from tests.kit.gguf import write_gguf
 
 
 @pytest.fixture(autouse=True)

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import hub, ingest, jobs
-from tests.test_ingest import a_reading, running_ingest
+from tests.kit.ingest import a_reading, running_ingest
 
 
 def test_an_unreachable_server_is_not_the_units_attempt(tmp_path):

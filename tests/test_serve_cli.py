@@ -13,13 +13,7 @@ import os
 from dataclasses import replace
 
 import pytest
-from conftest import (
-    LLAMA_SERVER_HELP,
-    fake_binary,
-    fake_memory,
-    fake_process,
-    write_gguf,
-)
+from conftest import LLAMA_SERVER_HELP, fake_binary
 
 from poolhouse import hub
 from poolhouse.client import is_healthy
@@ -35,8 +29,9 @@ from poolhouse.serve import (
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.testing import FakePreflight
 from tests.kit.broker_asks import asked_of_broker, no_manager
+from tests.kit.gguf import write_gguf
 from tests.kit.ports import free_port
-from tests.kit.procs import ended, executable, sleeping
+from tests.kit.procs import ended, executable, fake_memory, fake_process, sleeping
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")

@@ -82,7 +82,7 @@ def call_site() -> str:
 def internet(address: object, family: int) -> bool:
     """Whether ``address`` is on this machine's network beyond loopback (the wildcard, a LAN address, multicast, broadcast).
 
-    A public host is left to `_no_public_network` in ``conftest.py``, which says why and honours ``live_net``."""
+    A public host is left to `_no_public_network` in ``tests/kit/net_guards.py``, which says why and honours ``live_net``."""
     return (family in (socket.AF_INET, socket.AF_INET6) and isinstance(address, tuple) and bool(address)
             and not loopback(address[0]) and not live.outside(address[0]))
 

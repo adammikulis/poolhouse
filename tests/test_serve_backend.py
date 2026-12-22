@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import leased, write_gguf
+from conftest import leased
 
 from poolhouse.serve import backend
 from poolhouse.serve.backend import (
@@ -27,6 +27,7 @@ from poolhouse.serve.backend import (
 from poolhouse.serve.contextsize import parse_context, trained_context
 from poolhouse.serve.emitted import emitted_flags
 from poolhouse.testing.fakes import fake_binary
+from tests.kit.gguf import write_gguf
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")

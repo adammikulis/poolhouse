@@ -4,11 +4,10 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse import hub
 from poolhouse.serve.layout import Layout, _ranges, layout, render
-from tests.kit.gguf import F16, IQ4_NL, Q4_K, with_tensors
+from tests.kit.gguf import F16, IQ4_NL, Q4_K, with_tensors, write_gguf
 
 
 def gemma_shaped(tmp_path):

@@ -14,7 +14,7 @@ from __future__ import annotations
 import subprocess
 
 import pytest
-from conftest import LLAMA_SERVER_HELP, fake_binary, write_gguf
+from conftest import LLAMA_SERVER_HELP, fake_binary
 
 import poolhouse.serve.preflight as preflight
 from poolhouse.serve import backend as backend_module
@@ -23,6 +23,7 @@ from poolhouse.serve.preflight import Preflight, PreflightFailed, read_gguf_head
 from poolhouse.serve.tensors import shard_names
 from poolhouse.testing.canned import canned_binary
 from tests.conftest import leased
+from tests.kit.gguf import write_gguf
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")

@@ -9,7 +9,6 @@ from dataclasses import asdict, dataclass
 from typing import ClassVar
 
 import pytest
-from conftest import a_row, scored_rows
 
 import poolhouse.bench as bench
 import poolhouse.hub as hub
@@ -47,7 +46,7 @@ from poolhouse.bench.score import COSTS
 from poolhouse.graph.community import QUESTIONS, graph
 from poolhouse.graph.store import GraphStore
 from poolhouse.testing.fakes import fake_serve
-from tests.kit.bench import iris, offline_serving, preflight_ok, tiny_store
+from tests.kit.bench import a_row, iris, offline_serving, preflight_ok, scored_rows, tiny_store
 
 pytestmark = pytest.mark.usefixtures("bench_context_named")
 

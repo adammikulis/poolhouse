@@ -1,5 +1,5 @@
 {
-  "ad-hoc-fakes": 47,
+  "ad-hoc-fakes": 46,
   "argument-parsers": 23,
   "atomic-writes": 0,
   "broad-excepts": 136,
@@ -23,7 +23,7 @@
   "retired-words": 0,
   "ruff-blind-except": 14,
   "ruff-bugbear": 9,
-  "ruff-other": 269,
+  "ruff-other": 267,
   "ruff-security": 29,
   "subprocess-spawns": 3,
   "unversioned-records": 0,

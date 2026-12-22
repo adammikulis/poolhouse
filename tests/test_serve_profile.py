@@ -15,7 +15,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse import bench
 from poolhouse.asking import Asking
@@ -41,6 +40,7 @@ from poolhouse.serve.profile import (
     said,
 )
 from tests.kit.broker_asks import asked_of_broker, no_manager
+from tests.kit.gguf import write_gguf
 
 pytestmark = pytest.mark.usefixtures("named_context")
 MODEL = "thornfield-8B-UD-Q4_K_XL.gguf"

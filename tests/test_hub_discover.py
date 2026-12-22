@@ -8,10 +8,10 @@ import shutil
 from pathlib import Path
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse import hub
 from poolhouse.hub import header, places, scan
+from tests.kit.gguf import write_gguf
 
 META = {"general.architecture": "llama", "general.name": "Tiny", "general.size_label": "7B",
         "general.file_type": 15, "llama.context_length": 4096, "llama.block_count": 32,

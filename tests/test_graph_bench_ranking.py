@@ -8,7 +8,6 @@ import socket
 from dataclasses import asdict
 
 import pytest
-from conftest import scored_rows
 
 import poolhouse.bench as bench
 from poolhouse.asking import Asking
@@ -50,7 +49,7 @@ from poolhouse.bench.measure import found
 from poolhouse.bench.ops import Refused, _shipped, _stripped, newest
 from poolhouse.graph.store import GraphStore
 from poolhouse.home import machine_id
-from tests.kit.bench import TINY, Scripted, iris, tiny_store
+from tests.kit.bench import TINY, Scripted, iris, scored_rows, tiny_store
 
 pytestmark = pytest.mark.usefixtures("bench_context_named")
 
