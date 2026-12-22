@@ -13,7 +13,7 @@ import unicodedata
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
-from poolhouse import secretpaths
+from poolhouse import pathlook, secretpaths
 from poolhouse.guard import autoexec, fetchexec, gitcmds, secretcmds, urlscan
 from poolhouse.guard.harm import Finding, resolve
 from poolhouse.guard.shellscan import has_expansion
@@ -176,7 +176,7 @@ def _runnable(dest: str, roots: Sequence[str]) -> bool:
     if not dest or dest == "-":
         return False
     full = resolve(dest, roots)
-    executable = secretpaths.exists(full) and os.access(full, os.X_OK) and not secretpaths.is_dir(full)
+    executable = pathlook.exists(full) and os.access(full, os.X_OK) and not pathlook.is_dir(full)
     return (path.suffix.lower() not in INERT or bool({p.lower() for p in path.parts[:-1]} & BUILD_FOLDERS)
             or bool(autoexec.path_reason(dest, roots)) or executable)
 
@@ -272,7 +272,7 @@ def _word_hit(word: str, base: str, code: bool) -> secretpaths.Hit | None:
             return secretpaths.path_hit(word, base) if word.startswith(("/", "~", "./", "../")) else None
         return next((h for t in re.findall(r"[^\s'\"(),;=]+", word) if (h := secretpaths.holds_secrets(t, base))), None)
     hit = secretpaths.holds_secrets(word, base)
-    if hit and hit.rule in secretpaths.WEAK and _bare(word) and not secretpaths.exists(hit.path):
+    if hit and hit.rule in secretpaths.WEAK and _bare(word) and not pathlook.exists(hit.path):
         return None
     return hit
 
@@ -293,7 +293,7 @@ def _trees(name: str, args: list[str], roots: Sequence[str], deep: bool = True) 
     found = []
     for word in words:
         full = resolve(secretpaths.expanded(word), roots)
-        if not secretpaths.is_dir(full):
+        if not pathlook.is_dir(full):
             continue
         if secretpaths.inside_home(full) and secretpaths.beyond(full, roots):
             found.append(Finding(D, "searches or copies the whole home folder, where credentials are kept", forbidden=True))
@@ -309,7 +309,7 @@ def _safe_find(args: list[str], roots: Sequence[str]) -> bool:
     if names:
         return not any(secretpaths.find_hit(n) for n in names)
     starts = list(args[:next((i for i, a in enumerate(args) if a.startswith(("-", "(", "!"))), len(args))]) or ["."]
-    return not any(secretpaths.tree_hit(resolve(s, roots)) for s in starts if secretpaths.is_dir(resolve(s, roots)))
+    return not any(secretpaths.tree_hit(resolve(s, roots)) for s in starts if pathlook.is_dir(resolve(s, roots)))
 
 
 def _safe_feeder(feeder: Sequence[str], roots: Sequence[str]) -> bool:
