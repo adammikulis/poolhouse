@@ -92,8 +92,8 @@ def program() -> str:
 def command(checkout: Path | str | None, words: Sequence[str], *, hooks: bool = False, image: str = "") -> list[str]:
     """The argv of a local git call: no filesystem monitor, no hooks unless ``hooks``, and no notice on stderr that the graft file
     `environment` names is deprecated. ``checkout`` None runs in the caller's directory; ``image`` names a git the caller has verified
-    itself."""
-    return [image or program() or "git", "-c", "core.fsmonitor=false", "-c", "advice.graftFileDeprecated=false",
+    itself. With no git to run, the first word is empty, never the bare name a ``PATH`` entry like ``.`` could supply."""
+    return [image or program(), "-c", "core.fsmonitor=false", "-c", "advice.graftFileDeprecated=false",
             *([] if hooks else ["-c", f"core.hooksPath={os.devnull}"]),
             *([] if checkout is None else ["-C", str(checkout)]), *words]
 
@@ -105,6 +105,10 @@ def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None 
     could not be started is status 127, each saying so on stderr. Without ``env`` git runs closed (`environment`). Output is
     text decoded as ``decode`` (encoding, errors) says, or bytes when it is None."""
     argv = command(checkout, words, hooks=hooks, image=image)
+    empty = b"" if decode is None else ""
+    if not argv[0]:
+        said = "git is not installed"
+        return subprocess.CompletedProcess(argv, 127, empty, said.encode() if decode is None else said)
     how: dict = {} if decode is None else {"text": True, "encoding": decode[0], "errors": decode[1]}
     how.update({"stdin": subprocess.DEVNULL} if input is None else {"input": input})
     try:
@@ -114,7 +118,6 @@ def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None 
         code, said = 124, f"git {_verb(words)} did not answer in {timeout:g} seconds"
     except OSError as why:
         code, said = 127, f"git could not be started: {why}"
-    empty = b"" if decode is None else ""
     return subprocess.CompletedProcess(argv, code, empty, said.encode() if decode is None else said)
 
 
