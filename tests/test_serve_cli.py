@@ -27,7 +27,15 @@ from conftest import (
 from poolhouse import hub
 from poolhouse.client import is_healthy
 from poolhouse.client.counters import Speculative
-from poolhouse.serve import cli, holding, lifecycle_cli, ops
+from poolhouse.fleet.serving import beacon
+from poolhouse.serve import (
+    broker_leasing,
+    cli,
+    holding,
+    lifecycle_cli,
+    manager as manager_module,
+    status_cli,
+)
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.ports import free_port
 from poolhouse.testing import FakePreflight
@@ -41,9 +49,8 @@ MODEL = "tinyfixture-4B-Q4_K_M.gguf"
 @pytest.fixture
 def state(tmp_path, monkeypatch):
     """Point the CLI at a lease file of its own."""
-    path = tmp_path / "servers.json"
-    monkeypatch.setattr(ops, "lease_file", lambda: path)
-    return path
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
+    return tmp_path / "servers.json"
 
 
 @pytest.fixture
@@ -364,7 +371,7 @@ class TestTellingTheFleet:
         instance = serving()
         assert cli.main(["up", MODEL, "--port", str(instance.port), "--root", str(root)]) == 0
         assert not root.exists()
-        assert ops.beacon(str(root)) is None
+        assert beacon(str(root)) is None
 
 
 def test_a_draft_is_passed_through_and_auto_asks_the_one_chooser(monkeypatch, tmp_path, capsys):
@@ -373,7 +380,7 @@ def test_a_draft_is_passed_through_and_auto_asks_the_one_chooser(monkeypatch, tm
     import huggingface_hub
 
     import poolhouse.hub as hub
-    from poolhouse.serve.ops import drafted
+    from poolhouse.serve.resolving import drafted
 
     hub._DRAFT_NOTES.clear()
     shelves = {"maker/thing-GGUF": [("weights.gguf", 4_000_000_000),
@@ -407,7 +414,7 @@ def test_up_withholds_a_fork_only_head_from_mainline_and_says_why(monkeypatch, t
     and prints the chooser's reason with the README's own sentence under it. Mutation: pass
     `borrows=True` in `cmd_up` -- the head is served and the load fails at the far end."""
     import poolhouse.hub as hub
-    from poolhouse.serve import cli, ops
+    from poolhouse.serve import cli
     from poolhouse.testing.fakehub import FakeHub
 
     hub._DRAFT_NOTES.clear()
@@ -421,7 +428,7 @@ def test_up_withholds_a_fork_only_head_from_mainline_and_says_why(monkeypatch, t
     preflight = FakePreflight()
     monkeypatch.setattr("poolhouse.serve.preflight.Preflight", preflight)
     monkeypatch.setattr("poolhouse.hub.room", lambda: 0)
-    monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
     binary = tmp_path / "current" / "llama-server"
     binary.parent.mkdir()
     binary.write_text("#!/bin/sh\necho usage: llama-server\n")
@@ -441,7 +448,7 @@ def test_up_withholds_a_fork_only_head_from_mainline_and_says_why(monkeypatch, t
 def test_auto_finds_the_draft_head_lying_beside_a_local_model(tmp_path):
     """A cached repository puts the mtp- head in the model's own directory, so a local path
     resolves by looking rather than by asking the Hub about a file already on the disk."""
-    from poolhouse.serve.ops import drafted
+    from poolhouse.serve.resolving import drafted
 
     where = tmp_path / "snapshots" / "abc123"
     where.mkdir(parents=True)
@@ -463,7 +470,7 @@ def test_a_head_is_found_across_revisions_of_the_same_repository(tmp_path):
     fetched today land in different ones, so "beside the weights" finds nothing -- which is
     what happened: `--draft auto` reported no head for a model that ships three, and would
     have run a whole experiment unaccelerated without saying so."""
-    from poolhouse.serve.ops import drafted
+    from poolhouse.serve.resolving import drafted
 
     snaps = tmp_path / "models--maker--thing-GGUF" / "snapshots"
     old = snaps / "aaaaaaaa" / "UD-IQ4_XS"
@@ -486,7 +493,7 @@ def test_a_head_named_for_its_method_is_found_and_says_which_kind(tmp_path):
     """`mtp-` and `eagle3-` are both draft heads; a rule knowing only one reported no draft
     for gpt-oss, which ships two EAGLE3 heads and no mtp- file."""
     from poolhouse.hub import spec_for
-    from poolhouse.serve.ops import drafted
+    from poolhouse.serve.resolving import drafted
 
     where = tmp_path / "m"
     where.mkdir()
@@ -533,7 +540,7 @@ def test_up_refuses_a_flag_the_build_lacks_before_loading(tmp_path, monkeypatch,
     from poolhouse.serve import backend
     from poolhouse.serve.backend import flags_of
 
-    monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+    monkeypatch.setattr(manager_module, "lease_file", lambda: tmp_path / "servers.json")
     monkeypatch.setattr(backend, "_HELP", {})
     binary = tmp_path / "llama-server"
     binary.write_text("#!/bin/sh\nif [ \"$1\" = --help ]; then cat <<'HELP'\n"
@@ -577,13 +584,13 @@ class TestPreflightOnly:
     def test_a_passing_preflight_exits_zero_and_never_leases(self, tmp_path, monkeypatch, capsys):
         import poolhouse.setup as setup_module
 
-        monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         monkeypatch.setattr(setup_module, "_arches", lambda binary: {"llama"})
 
-        def lease(self, spec, *, timeout=None, roam=True, **kw):
+        def lease(self, spec, **kw):
             raise AssertionError("--preflight-only must never lease a server")
 
-        monkeypatch.setattr(ops.ServerManager, "lease", lease)
+        monkeypatch.setattr(broker_leasing.Leasing, "take", lease)
 
         gguf = write_gguf(tmp_path / MODEL, {
             "general.architecture": "llama", "llama.block_count": 32,
@@ -601,7 +608,7 @@ class TestPreflightOnly:
         monkeypatch.setattr("poolhouse.serve.preflight.source_dir", lambda: tmp_path / "no-src")
         import poolhouse.setup as setup_module
 
-        monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         monkeypatch.setattr(setup_module, "_arches", lambda binary: {"gemma4"})  # not llama
 
         gguf = write_gguf(tmp_path / MODEL, {
@@ -650,7 +657,7 @@ class TestResolveModel:
         import poolhouse.hub as hub_module
         import poolhouse.setup as setup_module
 
-        monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         cache = tmp_path / "hub"
         snapshot = cache / "models--maker--thing-GGUF" / "snapshots" / "abc123"
         snapshot.mkdir(parents=True)
@@ -666,10 +673,10 @@ class TestResolveModel:
                           + LLAMA_SERVER_HELP + "HELP\nfi\nexit 0\n")
         binary.chmod(0o755)
 
-        def lease(self, spec, *, timeout=None, roam=True, **kw):
+        def lease(self, spec, **kw):
             raise AssertionError("--preflight-only must never lease a server")
 
-        monkeypatch.setattr(ops.ServerManager, "lease", lease)
+        monkeypatch.setattr(broker_leasing.Leasing, "take", lease)
 
         code = cli.main(["up", MODEL, "--binary", str(binary), "--preflight-only",
                          "--port", str(free_port())])
@@ -692,7 +699,7 @@ class TestBuildFlag:
         """
         from poolhouse.serve import backend as backend_module
 
-        monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         calls: list[dict] = []
 
         class Spy(backend_module.LlamaServerBackend):
@@ -700,12 +707,13 @@ class TestBuildFlag:
                 calls.append(dict(kw))
                 super().__init__(**kw)
 
-        monkeypatch.setattr(backend_module, "LlamaServerBackend", Spy)
+        for module in (backend_module, manager_module):
+            monkeypatch.setattr(module, "LlamaServerBackend", Spy)
 
-        def lease(self, spec, *, timeout=None, roam=True, **kw):
+        def lease(self, spec, **kw):
             raise AssertionError("this fixture only records how the backend was built")
 
-        monkeypatch.setattr(ops.ServerManager, "lease", lease)
+        monkeypatch.setattr(broker_leasing.Leasing, "take", lease)
 
         gguf = tmp_path / MODEL
         gguf.write_bytes(b"GGUF" + b"\x00" * 64)
@@ -798,7 +806,7 @@ class TestStatusDrafting:
                            draft="/heads/mtp-tinyfixture-Q8_0.gguf",
                            spec_type="draft-mtp", draft_max=4)
         record(state, instance.port, pid=4242, owner_pid=os.getpid())
-        monkeypatch.setattr(ops, "every_server", lambda: [instance.record(pid=4242)])
+        monkeypatch.setattr(status_cli, "every_server", lambda: [instance.record(pid=4242)])
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
 
@@ -811,7 +819,7 @@ class TestStatusDrafting:
                                                             capsys):
         instance = serving(counted=Speculative())
         record(state, instance.port, pid=4242, owner_pid=os.getpid())
-        monkeypatch.setattr(ops, "every_server", lambda: [instance.record(pid=4242)])
+        monkeypatch.setattr(status_cli, "every_server", lambda: [instance.record(pid=4242)])
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
 
@@ -824,7 +832,7 @@ class TestStatusDrafting:
         instance = serving(metrics=False, draft="/heads/mtp-tinyfixture-Q8_0.gguf",
                            spec_type="draft-mtp")
         record(state, instance.port, pid=4242, owner_pid=os.getpid())
-        monkeypatch.setattr(ops, "every_server", lambda: [instance.record(pid=4242)])
+        monkeypatch.setattr(status_cli, "every_server", lambda: [instance.record(pid=4242)])
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
 
@@ -837,7 +845,7 @@ class TestStatusDrafting:
         instance = serving(counted=Speculative(),
                            draft="/heads/mtp-tinyfixture-Q8_0.gguf")
         record(state, instance.port, pid=4242, owner_pid=os.getpid())
-        monkeypatch.setattr(ops, "every_server", lambda: [instance.record(pid=4242)])
+        monkeypatch.setattr(status_cli, "every_server", lambda: [instance.record(pid=4242)])
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
 
@@ -869,7 +877,7 @@ def test_status_every_lists_each_llama_server_and_says_which_nobody_leased(monke
              fake_process(["/usr/bin/python3", "-m", "something"], 5, pid=13),
              fake_process(["llama-server"], 0, pid=14, state=psutil.STATUS_ZOMBIE)]
     monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: fakes)
-    monkeypatch.setattr(ops, "recorded_servers",
+    monkeypatch.setattr(status_cli, "recorded_servers",
                         lambda path: {8082: {"pid": 12}, 8083: {"pid": 15}, 8084: {"pid": 16}})
     assert cli.main(["status", "--every"]) == 0
     out = capsys.readouterr().out
@@ -893,11 +901,11 @@ def test_status_reports_a_foreign_server_and_leaves_it_alone(state, serving, mon
     """A server answering health checks that this machine never recorded is named foreign,
     with its pid -- never judged for adopting or starting over it (the backend now never
     kills one it did not start; `ports.reclaim_port`)."""
-    from poolhouse.serve import cli, ops
+    from poolhouse.serve import cli
 
     instance = serving(served_path="/models/foreign-model.gguf", recorded=False)
     instance.refuse["/props"] = 404
-    monkeypatch.setattr(ops, "server_pids_on_port", lambda port: [9911] if port == instance.port
+    monkeypatch.setattr(status_cli, "server_pids_on_port", lambda port: [9911] if port == instance.port
                         else [])
 
     assert cli.main(["status", "--port", str(instance.port)]) == 0
@@ -914,14 +922,14 @@ def test_status_reports_a_foreign_server_and_leaves_it_alone(state, serving, mon
 
 
 def test_status_every_json_carries_the_foreign_list(monkeypatch, capsys):
-    from poolhouse.serve import cli, ops
+    from poolhouse.serve import cli
 
     fakes = [fake_process(["/opt/homebrew/bin/llama-server", "--port", "8081", "-m",
                            "/models/embeddinggemma-300M-Q8_0.gguf"], 1 * 2**30, pid=11),
              fake_process(["/x/current/llama-server", "-m", "/models/thing-UD-Q4_K_XL.gguf",
                            "--port", "8082"], 60 * 2**30, pid=12)]
     monkeypatch.setattr("psutil.process_iter", lambda attrs=None: fakes)
-    monkeypatch.setattr(ops, "recorded_servers", lambda path: {8082: {"pid": 12}})
+    monkeypatch.setattr(status_cli, "recorded_servers", lambda path: {8082: {"pid": 12}})
     assert cli.main(["status", "--every", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["foreign"] == [{"port": 8081, "pid": 11}]
@@ -930,6 +938,8 @@ def test_status_every_json_carries_the_foreign_list(monkeypatch, capsys):
 def test_machine_memory_splits_the_servers_from_everything_else(monkeypatch):
     import psutil
 
+    from poolhouse.serve.process import machine_memory
+
     G = 2**30
     monkeypatch.setattr(psutil, "virtual_memory",
                         lambda: fake_memory(total=128 * G, available=17 * G, wired=67 * G))
@@ -937,7 +947,7 @@ def test_machine_memory_splits_the_servers_from_everything_else(monkeypatch):
         fake_process(["/x/llama-server", "--port", "8099"], 73 * G),
         fake_process(["/Applications/Browser.app/Contents/MacOS/Browser"], 2 * G),
         fake_process(["/usr/bin/editor"], 1 * G)])
-    got = ops.machine_memory()
+    got = machine_memory()
     assert got["total"] == 128 * G and got["used"] == 111 * G and got["wired"] == 67 * G
     assert got["servers"] == 73 * G and got["others"] == 3 * G
     assert got["largest"] == ["Browser 2.0G", "editor 1.0G"]
@@ -956,7 +966,7 @@ def test_up_kv_stores_the_cache_as_asked(tmp_path, monkeypatch):
 
     import types
 
-    monkeypatch.setattr(ops, "ServerManager", Manager)
+    monkeypatch.setattr(lifecycle_cli, "manager_for", lambda *a, **k: Manager())
     asking(monkeypatch, seen, leave=True)
     monkeypatch.setattr(hub_module, "hub_cache", lambda: tmp_path)
     model = tmp_path / "tiny.gguf"
@@ -990,7 +1000,7 @@ def test_up_draft_kv_reaches_the_spec_as_the_heads_own_cache(tmp_path, monkeypat
         def __init__(self, *a, **k):
             self.backend = types.SimpleNamespace(binary=None)
 
-    monkeypatch.setattr(ops, "ServerManager", Manager)
+    monkeypatch.setattr(lifecycle_cli, "manager_for", lambda *a, **k: Manager())
     asking(monkeypatch, seen, leave=True)
     monkeypatch.setattr(hub_module, "hub_cache", lambda: tmp_path)
     model = tmp_path / "tiny.gguf"

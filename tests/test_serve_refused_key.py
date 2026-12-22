@@ -118,7 +118,7 @@ def test_a_refused_server_nothing_live_holds_is_replaced_and_said_in_one_line(tm
     model = weights(tmp_path, "qwen.gguf", 1)
     old = earlier(processes, manager.state_file, model)
     told: list[str] = []
-    info = manager.lease(asked(model, old.port if on_its_port else 0), say=told.append)
+    info = manager.broker.take(asked(model, old.port if on_its_port else 0), say=told.append)
     assert old.process.wait(timeout=10) is not None
     assert not info.adopted and len(backend.started) == 1
     assert serving_params(info.base_url) is not None
@@ -135,7 +135,7 @@ def test_the_server_whose_key_this_build_holds_is_shared_while_the_refused_one_g
     current = started(processes, model, key, port)
     serverkeys.bind(port, current.process.pid)
     recorded(manager.state_file, current, model)
-    info = manager.lease(asked(model))
+    info = manager.broker.take(asked(model))
     assert (info.port, info.adopted) == (current.port, True) and not backend.started
     assert old.process.wait(timeout=10) is not None
 
@@ -152,7 +152,7 @@ def test_a_refused_server_something_live_holds_fails_the_launch_naming_the_lease
         old = earlier(processes, manager.state_file, model, owner_pid=session.pid, lease="lease-of-a-live-session")
         held(manager.state_file, old, {})
     with pytest.raises(ServerFailed) as refused:
-        manager.lease(asked(model))
+        manager.broker.take(asked(model))
     said = str(refused.value)
     assert "lease-of-a-live-session" in said and f"pid {session.pid}" in said and "key" in said and str(old.port) in said
     assert old.process.poll() is None and not backend.started
@@ -163,7 +163,7 @@ def test_a_refused_server_with_a_request_on_it_is_left_running_and_the_launch_fa
     old = earlier(processes, manager.state_file, model)
     with socket.create_connection(("127.0.0.1", old.port), timeout=5):
         with pytest.raises(ServerFailed, match="a request is in progress"):
-            manager.lease(asked(model))
+            manager.broker.take(asked(model))
         assert old.process.poll() is None and not backend.started
 
 
@@ -171,7 +171,7 @@ def test_a_refused_server_with_a_request_on_it_is_left_running_and_the_launch_fa
 def test_a_refused_server_the_broker_does_not_own_is_neither_stopped_nor_shared(tmp_path, backend, manager, processes, record):
     model = weights(tmp_path, "qwen.gguf", 1)
     old = earlier(processes, manager.state_file, model, **record)
-    info = manager.lease(asked(model, old.port))
+    info = manager.broker.take(asked(model, old.port))
     assert info.port != old.port and not info.adopted and len(backend.started) == 1
     assert old.process.poll() is None
 
@@ -184,7 +184,7 @@ def test_another_models_refused_server_on_the_asked_port_is_served_beside_never_
     gone.wait()
     old = earlier(processes, manager.state_file, other, **({"owner_pid": gone.pid} if starter_gone else {}))
     held(manager.state_file, old, {"lease-of-a-live-session": [session.pid, "a claude session"]})
-    info = manager.lease(asked(model, old.port))
+    info = manager.broker.take(asked(model, old.port))
     assert info.port != old.port and not info.adopted and old.process.poll() is None
 
 

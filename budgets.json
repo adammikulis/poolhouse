@@ -11,7 +11,7 @@
   "http-servers": 2,
   "install-instructions": 9,
   "job-types": 1,
-  "local-imports": 366,
+  "local-imports": 361,
   "long-docstrings": 72,
   "long-functions": 2,
   "module-skips": 10,
@@ -23,12 +23,12 @@
   "retired-words": 0,
   "ruff-blind-except": 14,
   "ruff-bugbear": 9,
-  "ruff-other": 275,
+  "ruff-other": 272,
   "ruff-security": 29,
   "subprocess-spawns": 3,
   "unversioned-records": 0,
   "urlopen-calls": 1,
-  "wide-signatures": 27,
+  "wide-signatures": 26,
   "floors-only-rise": {
     "tests-collected": 6587
   },

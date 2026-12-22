@@ -121,7 +121,7 @@ carry the same label.
 A kind is a label and nothing else: a `decision` model is still loaded only through a Broker
 lease, and admission and the memory fit treat it like any other model of its size.
 
-Serving reuses what is installed: `ServerManager.lease` replaces an `hf:owner/repo/file`
+Serving reuses what is installed: a lease replaces an `hf:owner/repo/file`
 model, projector or draft that `installed_for` finds with the file, and `hub.located` resolves a
 name such as `llama3:latest` to its Ollama blob.
 
