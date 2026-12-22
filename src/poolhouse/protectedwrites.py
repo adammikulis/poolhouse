@@ -27,6 +27,9 @@ GUARDS = re.compile(r"(^|/)(" + "|".join(GUARD_PATHS) + ")$", re.I)
 REGISTRY = re.compile(r"(^|/)" + GUARD_PATHS[-1] + "$", re.I)
 SECRETS = re.compile(r"(^|/)\.poolhouse/(person|node/client|node/person)(/|$)", re.I)
 HELD = tuple(tuple(path.split("/")) for path in (".git/hooks/pre-push", ".git/config", ".config/git/config", ".gitconfig"))
+_spec = importlib.util.spec_from_file_location("_poolhouse_pathlook", Path(__file__).with_name("pathlook.py"))
+pathlook = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pathlook)
 _spec = importlib.util.spec_from_file_location("_poolhouse_protectedmentions", Path(__file__).with_name("protectedmentions.py"))
 mentions = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mentions)
@@ -290,7 +293,7 @@ class Shell:
         """Change the working folder as `cd` does: a step up (`..`) is taken in the name by default and, with ``physical``
         (`cd -P`), in the folder a link leads to."""
         target = self.here / self.home(folder)
-        self.here = Path(os.path.realpath(target) if physical else os.path.normpath(target))
+        self.here = Path(pathlook.real(target) if physical else os.path.normpath(target))
 
     def home(self, word: str) -> str:
         """``word`` with a leading `~` and the variables set so far expanded."""
@@ -305,7 +308,7 @@ class Shell:
         for one in _braces(self.home(word)):
             # the kernel follows a link before it takes a `..`, so the place is found from the name as written, not the collapsed one
             joined = os.path.normpath(self.here / one)
-            real = os.path.realpath(self.here / one)
+            real = pathlook.real(self.here / one)
             out += [joined, real]
             if re.search(r"[*?\[]", one):
                 out += [*self.matches(joined), *self.matches(real)]
@@ -321,7 +324,7 @@ class Shell:
             found = []
         roots = [self.here, *self.here.parents]
         guards = [os.path.normpath(root / "/".join(held)) for root in roots for held in HELD]
-        return [*found, *map(os.path.realpath, found), *(g for g in guards if _fits(g, pattern))]
+        return [*found, *map(pathlook.real, found), *(g for g in guards if _fits(g, pattern))]
 
     def hits(self, words: list[str], test: Callable[[str], bool]) -> str:
         """The first of ``words`` that names a path for which ``test`` holds, else an empty string."""
@@ -336,8 +339,7 @@ class Shell:
         """The files a copy of ``sources`` to ``dest`` writes: ``dest`` itself, or a file of each name inside a folder."""
         out: list[str] = []
         for place in self.paths(dest):
-            inside = os.path.lexists(place) and Path(place).is_dir()  # `lexists` is False for a name too long, which `is_dir` raises on
-            out += [f"{place}/{Path(s).name}" for s in sources] if inside else [place]
+            out += [f"{place}/{Path(s).name}" for s in sources] if pathlook.is_dir(place) else [place]
         return out
 
     def lands_on(self, sources: list[str], dests: list[str]) -> str:
@@ -901,7 +903,7 @@ def _places(text: str, here: Path, environ: Mapping[str, str]) -> list[str]:
     raw = _raw(text, here, environ)
     if len(text) > MOST_PATH or "\n" in text or "\0" in text:
         return [os.path.normpath(raw)]
-    return [os.path.normpath(raw), os.path.realpath(raw)]
+    return [os.path.normpath(raw), pathlook.real(raw)]
 
 
 def _reaches_secrets(text: str, here: Path, environ: Mapping[str, str]) -> bool:
