@@ -17,6 +17,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from poolhouse import runtime, windows_private
+from poolhouse.files import promote
 from poolhouse.log import warn
 
 
@@ -138,9 +139,9 @@ def _sweep(directory: Path) -> None:
 def _put_back(target: Path, kept: Path | None) -> None:
     """Undo one change of `replace_files`: `kept` holds what `target` was, None when there was nothing."""
     if os.name == "nt" and target.exists():
-        target.rename(_aside(target))   # the new one may be running by now, which forbids deleting it but not renaming it
+        promote(target, _aside(target))   # the new one may be running by now, which forbids deleting it but not renaming it
     if kept is not None:
-        kept.replace(target)
+        promote(kept, target)
     else:
         target.unlink(missing_ok=True)
 
@@ -151,25 +152,25 @@ def replace_files(changes: Mapping[Path, Path | None]) -> None:
     Windows refuses to overwrite or delete the image of a running process (the host runs `poolhouse-traind.exe`) and allows renaming
     it, so there the old file is moved aside first. Elsewhere it is linked aside, and the name is never absent."""
     done: list[tuple[Path, Path | None]] = []
+    complete = False
     try:
         for target, staged in changes.items():
             kept = None
             if target.exists():
                 kept = _aside(target)
-                (os.rename if os.name == "nt" else os.link)(target, kept)
+                (promote if os.name == "nt" else os.link)(target, kept)
             done.append((target, kept))
             if staged is None:
                 target.unlink(missing_ok=True)
             else:
-                staged.replace(target)
-    except BaseException:
-        for target, kept in reversed(done):
+                promote(staged, target)
+        complete = True
+    finally:
+        for target, kept in [] if complete else reversed(done):
             try:
                 _put_back(target, kept)
             except OSError as why:
                 warn(f"could not put the launcher {target.name} back: {why}")
-        raise
-    finally:
         for directory in {target.parent for target in changes}:
             _sweep(directory)
 

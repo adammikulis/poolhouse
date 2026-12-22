@@ -131,14 +131,14 @@ def test_a_failed_deploy_puts_back_a_launcher_that_is_running(running_command):
 
 def test_an_install_that_fails_partway_leaves_every_launcher_as_it_was(commands, monkeypatch):
     before = {each: each.read_bytes() for each in commands}
-    real = os.replace
+    real = runtime_launchers.promote
 
     def refuse(source, target):
         if Path(target) == commands[1] and Path(source).suffix == ".tmp":
             raise PermissionError("held by another program")
         real(source, target)
 
-    monkeypatch.setattr(os, "replace", refuse)
+    monkeypatch.setattr(runtime_launchers, "promote", refuse)
     with pytest.raises(PermissionError, match="held"):
         runtime_launchers.install(commands[0].parent)
     assert {each: each.read_bytes() for each in commands} == before
