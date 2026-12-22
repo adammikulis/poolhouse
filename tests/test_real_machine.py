@@ -154,7 +154,9 @@ NO_PROMPT = {
     "protectedwrites.py": "the shell-command classifier of the guard: names the interpreters whose inline code it reads, starts nothing",
     "sentinel/member_work.py": "patterns and command names the sentinel judges a member's work by, read as text and started never",
 }
-CALL = re.compile(r"""osascript|\[\s*["']security["']\s*,|(?<![-\w])security\s+(?:find|add|import|delete|unlock|list|cms|dump|authorizationdb)\b"""
+# The macOS tool spells these subcommands with a hyphen (`find-certificate`, `unlock-keychain`), so a message naming
+# `poolhouse security unlock` is not one of them.
+CALL = re.compile(r"""osascript|\[\s*["']security["']\s*,|(?<![-\w])security\s+(?:(?:find|add|delete|unlock|list|dump)-|(?:import|cms|authorizationdb)\b)"""
                   r"""|authtrampoline|administrator privileges|AuthorizationExecute|AuthorizationCreate|SecKeychain|SecItem""")
 
 
@@ -249,6 +251,32 @@ def test_the_command_classification_dictionary_does_not_start_a_process():
 ])
 def test_real_calls_and_escaping_classification_data_remain_visible(extra):
     assert calls_machine(CLASSIFICATION + "\n" + extra)
+
+
+@pytest.mark.parametrize("source", [
+    "subprocess.run('security find-generic-password -s name', shell=True)",
+    "os.system('security add-trusted-cert cert.pem')",
+    "os.system('security delete-keychain x')",
+    "os.system('security unlock-keychain x')",
+    "os.system('security list-keychains')",
+    "os.system('security dump-keychain')",
+    "os.system('security import bundle.p12')",
+    "os.system('security cms -D -i profile')",
+    "os.system('security authorizationdb read system.preferences')",
+    "subprocess.run(['security', 'unlock-keychain'])",
+    "subprocess.run(['osascript', '-e', script])",
+])
+def test_the_macos_tools_are_found_in_shell_text_and_argument_lists(source):
+    assert calls_machine(source)
+
+
+@pytest.mark.parametrize("source", [
+    "UNLOCK_COMMAND = 'poolhouse security unlock'",
+    '"""A service reads it only after a person ran ``poolhouse security unlock``."""',
+    "HINT = 'see `poolhouse security add` or `poolhouse security list`'",
+])
+def test_a_message_naming_a_poolhouse_security_command_is_not_a_call(source):
+    assert not calls_machine(source)
 
 
 def test_a_parse_failure_keeps_the_machine_call_visible():
