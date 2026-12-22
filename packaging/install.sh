@@ -13,7 +13,7 @@
 #   --uninstall takes it off, and leaves the model cache alone
 #
 # Every step past the install is a poolhouse command, not shell: `poolhouse serve build`,
-# `poolhouse setup`, `poolhouse models fetch`, `poolhouse pool join`, `poolhouse doctor`.
+# `poolhouse setup`, `poolhouse models pull`, `poolhouse pool join`, `poolhouse doctor`.
 # Nothing here reimplements what one of those already does.
 #
 # Answer every prompt with the environment and it runs unattended (a machine with no
@@ -334,7 +334,7 @@ install_system() {
 
 # The model this install will fetch, and the build its measured profile names -- decided
 # once, before the build and the fetch, so both agree. Sets PICK (the model and its draft
-# head, as `poolhouse models fetch` and `poolhouse serve build` take them), CHOSEN_BUILD (the
+# head, as `poolhouse models pull` and `poolhouse serve build` take them), CHOSEN_BUILD (the
 # named build the profile wants, "" for the managed one), WANT and ROOM.
 choose_model() {
   WANT="$MODELS"
@@ -395,10 +395,10 @@ fetch_models() {
     return 0
   fi
   say "fetching $PICK into the one cache on this machine"
-  # `poolhouse models fetch` checks every download's sha256 and refuses a mismatch.
+  # `poolhouse models pull` checks every download's sha256 and refuses a mismatch.
   # shellcheck disable=SC2086
-  "$BIN/poolhouse" models fetch $PICK \
-    || say "  the fetch did not finish; 'poolhouse models fetch' retries"
+  "$BIN/poolhouse" models pull $PICK \
+    || say "  the pull did not finish; 'poolhouse models pull' retries"
 }
 
 join_fleet() {

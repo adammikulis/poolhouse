@@ -549,17 +549,17 @@ class TestBuildFlag:
         assert calls[0].get("build") == "unsloth"
 
 
-class TestModelsFetch:
-    def test_fetch_downloads_and_prints_each_reference(self, monkeypatch, capsys):
+class TestModelsPull:
+    def test_pull_downloads_and_prints_each_reference(self, monkeypatch, capsys):
         import struct
 
-        import poolhouse.hub as hub
+        from poolhouse.serve import models_cli
         from poolhouse.testing.fakehub import fake_hub
 
         body = b"GGUF" + struct.pack("<IQQ", 3, 0, 0) + b"\0" * 40
         with fake_hub({"maker/thing-GGUF": {"thing-Q4_K_M.gguf": body}}) as server:
             server.point(monkeypatch)
-            assert hub.main(["fetch", "hf:maker/thing-GGUF/thing-Q4_K_M.gguf"]) == 0
+            assert models_cli.run(["pull", "hf:maker/thing-GGUF/thing-Q4_K_M.gguf"]) == 0
         assert "thing-Q4_K_M.gguf" in capsys.readouterr().out
 
 

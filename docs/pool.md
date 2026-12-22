@@ -81,7 +81,7 @@ What runs today:
   cannot take a lease on this one.
 - Which device serves what is announced in the daemon's device report (`serving` list) and visible in
   `poolhouse pool status` (`fleet/chat.py:targets` reads it [V]).
-- `poolhouse pool plan --users N --context C [--apply]` picks a model per device and, with `--apply`,
+- `poolhouse serve plan --users N --context C [--apply]` picks a model per device and, with `--apply`,
   calls `POST /serve` on each daemon (`docs/fleet.md` "Placing users" [D]).
 - A conversation reaches a model held by another device through `<device>/infer/v1/chat/completions`, which the
   device's daemon forwards to its own loopback server (`fleet/chat.py:targets`, `fleet/api.py` `/infer` [V]).
@@ -150,7 +150,7 @@ Rank is by how much of the goal a missing item blocks, first item first.
 
 1. **Routing is chat-only and by announcement.** `targets()` lists device models and sends chat to the device's
    `/infer` [V]. Missing: routing for coding harnesses, a "run this on whichever device holds model X or has room"
-   decision, and failure fallback. `poolhouse pool plan` computes placement but a person runs it [D].
+   decision, and failure fallback. `poolhouse serve plan --users` computes placement but a person runs it [D].
 2. **No lease broker reachable per device.** `broker_wire` is loopback [V]. A remote request to load a model
    today is `POST /serve` from `plan --apply` [D]; it should be a lease with reason and requester under the
    caller's own identity, taken through the target's broker, so the target's queue and history stay the one

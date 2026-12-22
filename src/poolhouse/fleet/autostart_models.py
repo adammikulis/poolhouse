@@ -45,7 +45,7 @@ def choose_model(room_bytes: int, *, want: str = "auto",
     ``small``), ``none`` picks nothing, ``auto`` takes the ranking as it stands.
 
     Returns the model, the draft head beside it and the build it needs, which is what
-    ``poolhouse models fetch`` and ``poolhouse serve build`` take -- or None when nothing
+    ``poolhouse models pull`` and ``poolhouse serve build`` take -- or None when nothing
     measured fits, which is an answer: the caller says so rather than fetching a model the
     machine cannot load.
     """

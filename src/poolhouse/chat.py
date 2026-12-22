@@ -188,7 +188,7 @@ def default_model() -> tuple[str, str]:
     for an agent among those already downloaded, a mixture-of-experts first. The
     reference is empty, and ``why`` says what to pull, when nothing suitable is here."""
     pull = (f"no model is downloaded for this: pull the mixture-of-experts {modelid.STANDARD_MODEL} with "
-            f"`poolhouse models find {modelid.STANDARD_MODEL}` then `poolhouse models fetch <hf: reference>`")
+            f"`poolhouse models find {modelid.STANDARD_MODEL}` then `poolhouse models pull <hf: reference>`")
     try:
         have = [r for r in suggest.recommend(goal="agent") if r.installed]
     except OSError:

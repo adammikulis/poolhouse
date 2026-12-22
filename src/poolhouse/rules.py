@@ -80,7 +80,7 @@ def describe(rule: Rule) -> str:
 
 def blocked_reason(call_name: str, arguments: Mapping[str, Any]) -> str:
     """Why an always rule cannot cover this call; empty when it can."""
-    if call_name == "models_fetch":
+    if call_name == "models_pull":
         return "no always rule covers a download: its size is not known before it starts"
     if _outside_state(dict(arguments)):
         return "it names a path outside poolhouse's state"

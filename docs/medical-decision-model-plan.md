@@ -28,11 +28,11 @@ The model and dataset files stay in the Hugging Face cache. Fine-tuned weights a
 files stay in the Poolhouse state/cache directories and are not committed.
 
 ```bash
-poolhouse models snapshot openlifescienceai/medmcqa --repo-type dataset --revision 91c6572c454088bf71b679ad90aa8dffcd0d5868
-poolhouse models snapshot Qwen/Qwen3.5-2B-Base --revision b1485b2fa6dfa1287294f269f5fb618e03d52d7c
-poolhouse models snapshot StrandsAgents/strands-decider-2B-hobson-v19 --revision bb282d786bc251fd4e3068de3ada9ddbb38127cd
-poolhouse models snapshot Cloudflare/clef-flash --revision 17f0b0ad64efb65d273590632833508766b2aae6
-poolhouse models snapshot convaiinnovations/laya-typed-decisions --revision e929ae5cf69bc34259cd2f95c9e91145b818b1f0
+poolhouse models pull --snapshot openlifescienceai/medmcqa --repo-type dataset --revision 91c6572c454088bf71b679ad90aa8dffcd0d5868
+poolhouse models pull --snapshot Qwen/Qwen3.5-2B-Base --revision b1485b2fa6dfa1287294f269f5fb618e03d52d7c
+poolhouse models pull --snapshot StrandsAgents/strands-decider-2B-hobson-v19 --revision bb282d786bc251fd4e3068de3ada9ddbb38127cd
+poolhouse models pull --snapshot Cloudflare/clef-flash --revision 17f0b0ad64efb65d273590632833508766b2aae6
+poolhouse models pull --snapshot convaiinnovations/laya-typed-decisions --revision e929ae5cf69bc34259cd2f95c9e91145b818b1f0
 ```
 
 The converted case files stay outside the Git checkout. Windows-prepared files are
