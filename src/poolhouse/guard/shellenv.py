@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 import re
+import stat
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -18,7 +20,7 @@ from poolhouse import home
 from poolhouse.guard.harm import Finding
 from poolhouse.guard.shellscan import has_expansion, has_glob
 
-__all__ = ["Trail", "findings", "folder", "follow", "inside", "parted"]
+__all__ = ["Trail", "findings", "folder", "follow", "inside", "own_temporary", "parted"]
 
 LOADER_VARS = frozenset({
     "PATH", "BASH_ENV", "ENV", "IFS", "CDPATH", "PROMPT_COMMAND", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "NODE_OPTIONS",
@@ -167,3 +169,27 @@ def inside(where: str, roots: Sequence[str], added: Sequence[str] = ()) -> bool:
     top = next((at for at in (here, *here.parents) if (at / ".git").exists()), None)
     shared = _shared(top, claimed=True) if top else None
     return shared is not None and shared in [_shared(base) for base in bases]
+
+
+def _keeps(info: os.stat_result) -> bool:
+    """Whether a folder with ``info`` keeps other accounts from replacing what this one has in it."""
+    return info.st_uid in (0, os.getuid()) and not (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)
+
+
+def own_temporary(where: str) -> bool:
+    """Whether ``where`` is a temporary folder that this account alone writes, as a session's scratch folder and one ``mktemp`` makes
+    are. One that is not there yet is judged by the folder it will be made in: in a sticky one (``/tmp``) it will be this account's."""
+    here = Path(os.path.realpath(where))
+    shared = () if os.name == "nt" else ("/tmp", "/var/tmp", "/var/folders")  # noqa: S108 - compared with, never written
+    named = [tempfile.gettempdir(), *shared]
+    if not any(here == root or root in here.parents for root in (Path(os.path.realpath(one)) for one in named)):
+        return False
+    if os.name == "nt":   # the temporary folder is the user's own, and owners and modes say nothing there
+        return True
+    try:
+        made = next(at for at in (here, *here.parents) if at.exists())
+        info = made.stat()
+        mine = info.st_uid == os.getuid() and not info.st_mode & 0o022
+        return (mine or (made != here and bool(info.st_mode & stat.S_ISVTX))) and all(_keeps(above.stat()) for above in made.parents)
+    except OSError:
+        return False

@@ -598,8 +598,9 @@ def _outside_code(argv: list[str], classified: list[Finding], ctx: Ctx) -> list[
     name = _base(argv[0]).lower()
     runs = name in FOLDER_CODE or ("/" in argv[0] and not argv[0].startswith("/"))
     acts = worst(classified) != S or set(argv) & {"--collect-only", "--co"}
-    if runs and acts and not shellenv.inside(ctx.trail.folder, ctx.roots, ctx.trail.added):
-        return [Finding(U, f"{name} would run code from a folder outside the project")]
+    there = ctx.trail.folder
+    if runs and acts and not (shellenv.inside(there, ctx.roots, ctx.trail.added) or shellenv.own_temporary(there)):
+        return [Finding(U, f"{name} would run code from a folder outside the project (a temporary folder only you can write is allowed)")]
     return []
 
 
@@ -635,8 +636,10 @@ def _classify(argv: list[str], ctx: Ctx) -> list[Finding]:
         return [Finding(S, f"{name} only reads")]
     if name in REVERSIBLE_CMDS:
         paths = [a for a in args if not a.startswith("-")]
-        extra = [Finding(D, f"{name} writes into a protected directory")] if any(
-            protected(p) and outside(p, ctx.roots) for p in paths if "/" in p) else []
+        held = [p for p in paths if "/" in p and protected(p) and outside(p, ctx.roots)]
+        if name in ("cd", "pushd"):   # `/var/folders` holds each account's own temporary folder, as `mktemp` prints it
+            held = [p for p in held if not (p.startswith("/") and shellenv.own_temporary(p))]
+        extra = [Finding(D, f"{name} writes into a protected directory")] if held else []
         return [Finding(R, f"{name} changes files in the project"), *extra]
     return [Finding(U, f"{name} is a program the classifier does not know")]
 
