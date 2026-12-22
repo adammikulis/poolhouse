@@ -18,7 +18,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from poolhouse import errors, keystore, lock
+from poolhouse import errors, keystore, lock, pathlook
 from poolhouse.board import person_key, presence
 from poolhouse.board.client import Client, Denied
 from poolhouse.fleet.onboard.signing import KeyStoreError, SigningKeys
@@ -123,10 +123,12 @@ class PoolKeys:
 
     def find(self, listed: set[str]) -> ComputerKey | None:
         """The key of this computer whose fingerprint (SHA-256 of its public half) a charter lists, if any."""
-        if not self.directory.is_dir():
+        try:
+            held = sorted(self.directory.iterdir())
+        except OSError:  # no key was made here, or this process may not read them (a sandboxed command)
             return None
-        for directory in sorted(self.directory.iterdir()):
-            if not (directory / "signing.json").is_file():
+        for directory in held:
+            if not pathlook.is_file(directory / "signing.json"):
                 continue
             key = ComputerKey(self._keys(directory), self.client, self.token)
             try:

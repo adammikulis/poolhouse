@@ -109,8 +109,9 @@ def state_entry(relative: str) -> str:
 
 def _state(path: Path) -> str:
     for root in {home.home(), home.user_home() / home.DEFAULT_NAME}:
-        if root in path.parents and (name := state_entry("/".join(path.relative_to(root).parts))):
-            return f"{root.name}/{name}"
+        for form in (root, Path(pathlook.real(root))):
+            if form in path.parents and (name := state_entry("/".join(path.relative_to(form).parts))):
+                return f"{root.name}/{name}"
     return ""
 
 
