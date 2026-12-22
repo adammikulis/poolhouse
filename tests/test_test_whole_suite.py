@@ -18,6 +18,7 @@ sys.path.insert(0, str(SCRIPTS))
 import testkind  # noqa: E402
 import testoptions  # noqa: E402
 import testscope  # noqa: E402
+from test_activity_gate import script  # noqa: E402
 
 LINE = "the whole suite runs only for a release, on GitHub; name the test files your change affects"
 MARKERS = testscope.AGENT_MARKERS
@@ -169,6 +170,44 @@ def test_the_broker_never_admits_every_test_file_from_an_agent(tmp_path, scratch
     assert result.returncode == 4
     assert LINE in result.stderr
     assert queued(tmp_path) == []
+
+
+@pytest.mark.parametrize("words", [["-n", "{workers}", "tests"], ["-n", "{workers}", *named(40)], ["-n", "many", "tests"]])
+def test_the_broker_reads_the_command_it_will_fill_in_and_never_admits_one_it_cannot_read(tmp_path, scratch, words):
+    result = broker_pytest(tmp_path, scratch, "CLAUDECODE", *words)
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert LINE in result.stderr
+    assert queued(tmp_path) == []
+
+
+def test_the_broker_admits_named_files_whose_worker_count_it_fills_in(tmp_path, scratch):
+    assert broker_pytest(tmp_path, scratch, "CLAUDECODE", "-n", "{workers}", *named(2)).returncode == 0
+
+
+def test_a_confined_run_named_through_the_runner_loads_no_installed_plugins(monkeypatch):
+    """``scripts/test all <file> --confine``: the runner takes ``--confine`` out of the words before the rule reads them."""
+    class Checked(Exception):
+        pass
+
+    def stop(*_):
+        raise Checked      # the rule has read the command line; nothing is queued or run
+
+    runner, read, parse = script(), [], testoptions.parse_arguments
+
+    def recording(arguments):
+        read.append(os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD"))
+        return parse(arguments)
+
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.delenv("DEV_TEST_CONFINE", raising=False)
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+    monkeypatch.setattr(testoptions, "parse_arguments", recording)
+    monkeypatch.setattr(runner.testselectors, "relative", stop)
+    testoptions._known_positional.cache_clear()
+    with pytest.raises(Checked):
+        runner.main(["all", "tests/test_test_whole_suite.py", "--confine"])
+    testoptions._known_positional.cache_clear()
+    assert read == ["1"]
 
 
 def test_the_broker_admits_thirty_nine_files_from_an_agent_and_every_file_from_a_person(tmp_path, scratch):

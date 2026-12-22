@@ -679,7 +679,8 @@ def main(argv: list[str] | None = None) -> int:
         return explain(args.base)
     if args.tier in PROJECT_COMMANDS:
         return project_command(args, rest)
-    if refusal := testscope.tier_refusal([args.tier, *rest], ROOT):   # argparse's own tier, however the options were ordered
+    words = [args.tier, *(["--confine"] if args.confine else []), *rest]   # argparse's own tier, however the options were ordered
+    if refusal := testscope.tier_refusal(words, ROOT):
         print(f"test: {refusal}", file=sys.stderr)
         return 4
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file

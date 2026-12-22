@@ -36,7 +36,7 @@ def _positional(arguments: tuple[str, ...]) -> tuple[tuple[str, ...], bool]:
 
 
 @functools.cache
-def _known_positional(arguments: tuple[str, ...], confined: bool) -> tuple[str, ...]:
+def _known_positional(arguments: tuple[str, ...], confined: bool) -> tuple[str, ...] | None:
     import pytest
 
     with pytest.MonkeyPatch.context() as patch:
@@ -47,17 +47,18 @@ def _known_positional(arguments: tuple[str, ...], confined: bool) -> tuple[str, 
         # pytest offers no public way to read a command line that holds options it does not know
         return tuple(config._parser.parse_known_args(list(arguments)).file_or_dir)
     except (pytest.UsageError, SystemExit, ValueError):
-        return ()
+        return None
     finally:
         config._ensure_unconfigure()
 
 
-def known_positional(arguments: list[str]) -> list[str]:
+def known_positional(arguments: list[str]) -> list[str] | None:
     """The words pytest's parser reads as paths in a command line that may hold the runner's own options; no option's value is one.
 
-    A command line pytest cannot read names nothing."""
+    None for a command line pytest cannot read: what it would run is not known."""
     confined = "--confine" in arguments or os.environ.get("DEV_TEST_CONFINE") == "1"
-    return list(_known_positional(tuple(arguments), confined))
+    found = _known_positional(tuple(arguments), confined)
+    return None if found is None else list(found)
 
 
 def positional(arguments: list[str]) -> list[str]:

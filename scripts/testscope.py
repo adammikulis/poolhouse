@@ -21,14 +21,18 @@ def agent_marked(env: Mapping[str, str] | None = None) -> bool:
     return any(env.get(name) for name in AGENT_MARKERS)
 
 
-def named_files(words: list[str], root: Path) -> set[str]:
+def named_files(words: list[str], root: Path) -> set[str] | None:
     """The test files the pytest words name: a file or node id counts as its file, a directory as every test file under it.
 
-    Which words are paths is pytest's parser's to say, so no option and no option's value is a name, nor is a file that holds no tests."""
+    Which words are paths is pytest's parser's to say, so no option and no option's value is a name, nor is a file that holds no tests.
+    None when the parser cannot read the words."""
     import testoptions
 
+    paths = testoptions.known_positional(words)
+    if paths is None:
+        return None
     found: set[str] = set()
-    for word in testoptions.known_positional(words):
+    for word in paths:
         path = root / word.split("::", 1)[0]
         if path.is_file() and (path.match("test_*.py") or path.match("*_test.py")):
             found.add(str(path.resolve()))
@@ -38,9 +42,10 @@ def named_files(words: list[str], root: Path) -> set[str]:
 
 
 def selects_whole_suite(words: list[str], root: Path) -> bool:
-    """Whether the files the words name include every test file under ``root/tests``."""
+    """Whether the files the words name include every test file under ``root/tests``; words that cannot be read may, so they do."""
     suite = {str(item.resolve()) for item in (root / "tests").rglob("test_*.py")}
-    return bool(suite) and suite <= named_files(words, root)
+    named = named_files(words, root)
+    return bool(suite) and (named is None or suite <= named)
 
 
 def tier_refusal(argv: list[str], root: Path, env: Mapping[str, str] | None = None) -> str:
