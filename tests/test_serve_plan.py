@@ -330,7 +330,7 @@ class TestUpPlanAuto:
 
 class TestPlanCommand:
     def test_the_command_prints_a_plan_and_json(self, model, capsys):
-        args = argparse.Namespace(model=str(model), vram=12.0, ram=64.0, unified=None,
+        args = argparse.Namespace(model=str(model), users=None, vram=12.0, ram=64.0, unified=None,
                                   disk_read=3.0, ram_gbps=50.0, vram_gbps=300.0,
                                   context=CONTEXT, parallel=1, cache_type_k="q8_0", cache_type_v="q8_0",
                                   compute=2.0, ubatch=512, tflops=20.0, json=True)
@@ -339,7 +339,7 @@ class TestPlanCommand:
         assert '"spec_fields"' in out and '"measured": false' in out
 
     def test_a_refusal_is_exit_two(self, model):
-        args = argparse.Namespace(model=str(model), vram=4.0, ram=64.0, unified=None,
+        args = argparse.Namespace(model=str(model), users=None, vram=4.0, ram=64.0, unified=None,
                                   disk_read=3.0, ram_gbps=50.0, vram_gbps=300.0,
                                   context=CONTEXT, parallel=1, cache_type_k="q8_0", cache_type_v="q8_0",
                                   compute=2.0, ubatch=512, tflops=20.0, json=False)

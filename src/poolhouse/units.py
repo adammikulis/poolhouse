@@ -6,7 +6,7 @@ import re
 
 __all__ = ["human_bytes", "parse_duration", "span"]
 
-_DURATION = re.compile(r"(\d{1,12}(?:\.\d{1,12})?)\s*(d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)\b")
+_DURATION = re.compile(r"(\d{1,12}(?:\.\d{1,12})?)\s*(d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)(?![a-z])")
 
 
 def human_bytes(size: float) -> str:
