@@ -9,7 +9,8 @@ import pytest
 from node_kit import NoKeystore, enrol_as_phone_key
 
 import poolhouse as ph
-from poolhouse import keystore
+from poolhouse import cli, keystore, pool_cli
+from poolhouse.api import _node
 from poolhouse.board import founding
 from poolhouse.fleet.onboard.manifest import Signer
 
@@ -75,3 +76,26 @@ def test_a_change_waiting_for_signers_does_not_ask_for_a_phone():
     said = _missing({"mode": "governed", "waiting_for_signers": waiting})
     assert "phone" not in said and "approvals from the keys that govern it" in said, said
     assert _missing({"mode": "governed", "waiting_for_signers": []}) == ""
+
+
+def test_pool_found_needs_no_name_and_says_one_sentence(workspace_node, capsys):
+    assert pool_cli.main(["found"]) == 0
+    said = capsys.readouterr().out
+    assert "now in the pool " in said and not said.lstrip().startswith("{") and ph.pool.status().name
+
+
+def test_pool_trust_is_the_persons_own_session_and_nobody_elses(workspace_node, monkeypatch, capsys):
+    ph.pool.found("home")
+    this = next(m for m in ph.pool.members() if m.this_device)
+    assert pool_cli.main(["trust", this.name]) == 1
+    assert "this device's own entries always count" in capsys.readouterr().out, "the person's session reaches the node's own checks"
+    monkeypatch.setattr(_node, "person_session", lambda: None)
+    assert pool_cli.main(["trust", "b" * 64, "--revoke"]) == 1
+    assert "Only the person's own session" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("verb", ["pool", "device-trust"])
+def test_membership_is_not_a_workspace_command(verb, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["workspace", verb])
+    assert "invalid choice" in capsys.readouterr().err

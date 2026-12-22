@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import psutil
 
-from poolhouse import errors, hub, node_health, node_join, node_launch, node_pool
+from poolhouse import caller, errors, hub, node_health, node_join, node_launch, node_pool
 from poolhouse.api import _node
 from poolhouse.board import computer_key, founding, person_key
 from poolhouse.board.client import Client, NodeError
@@ -44,6 +44,7 @@ __all__ = [
     "renew",
     "share",
     "status",
+    "trust",
 ]
 Refusal = founding.Refusal
 """A call that could not go on: ``str`` is one sentence to pass on; ``needs`` (`approval`, `device`, `time`, `none`), ``where`` (what is missing,
@@ -327,7 +328,8 @@ def found(name: str | None = None, policy: str = "secure", *, admin: founding.Ad
     """
     state = node_health.default_state()
     node_launch.ensure_node(state)
-    made = founding.found_here(Client(state), name, policy, admin=admin, person=_node.person_session())
+    person = None if caller.marked() else _node.person_session()  # an agent founds as its own session, never with the person's secret
+    made = founding.found_here(Client(state), name, policy, admin=admin, person=person)
     return Founding(status(), made.already, made.say())
 
 
@@ -364,6 +366,17 @@ def share(device: str, shared: bool = True, *, board: str = "") -> Member:
     except NodeError as err:
         raise founding.Refusal(str(err).removeprefix("denied: "), needs="none", then="ask-owner") from None
     return next(m for m in members() if m.fingerprint == this[0].fingerprint)
+
+
+def trust(device: str, trusted: bool = True) -> dict[str, object]:
+    """Count the jobs and grants of another device of the pool, by name or certificate fingerprint, or with ``trusted=False`` stop.
+
+    Authority is this device's own until this says otherwise, and only the person's own session changes it: the node refuses any other at
+    once and records the change on the board."""
+    found = [m for m in members(include_removed=not trusted) if device in (m.name, m.fingerprint)]
+    if len(found) > 1:
+        raise errors.Error(f"two members are called {device!r}: name one by its fingerprint")
+    return dict(_node.session().call("device_trust", device=found[0].fingerprint if found else device, trusted=trusted))
 
 
 def renew() -> Member:

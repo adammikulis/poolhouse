@@ -21,12 +21,13 @@ def parser() -> argparse.ArgumentParser:
     """Return the parser for pool membership operations."""
     root = argparse.ArgumentParser(prog="poolhouse pool", description=__doc__)
     commands = root.add_subparsers(dest="cmd", required=True)
-    for name in ("status", "members", "found", "add-device", "join", "listen", "remove", "leave"):
+    for name in ("status", "members", "found", "add-device", "join", "listen", "remove", "trust", "leave"):
         command = commands.add_parser(name)
         command.add_argument("--json", action="store_true", help="print the structured node result")
         if name == "found":
-            command.add_argument("name")
-            command.add_argument("--policy", choices=("open", "secure"), default="secure")
+            command.add_argument("name", nargs="?", default=None, help="the pool's name (default: this computer's)")
+            command.add_argument("--policy", choices=("open", "secure"), default="secure",
+                                 help="secure: devices join with a code (default); open: devices on this network can join without one")
         elif name == "add-device":
             command.add_argument("--ttl", type=int, default=300, help="seconds the join code remains valid")
         elif name == "join":
@@ -36,6 +37,9 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--fingerprint", default="", help="the signed beacon's fingerprint for an open pool")
         elif name == "remove":
             command.add_argument("device")
+        elif name == "trust":
+            command.add_argument("device", help="a member's name or fingerprint")
+            command.add_argument("--revoke", action="store_true", help="stop counting this device's jobs and grants")
         elif name == "members":
             command.add_argument("--include-removed", action="store_true")
     compute_cli.add_commands(commands)
@@ -68,6 +72,8 @@ def execute(args: argparse.Namespace) -> Any:
             return pool.listen(agreed=True)
         case "remove":
             return pool.remove(args.device)
+        case "trust":
+            return pool.trust(args.device, not args.revoke)
         case "leave":
             return pool.leave()
         case _:
@@ -97,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
             result.update(needs=exc.needs, where=exc.where, then=exc.then)
         say(json.dumps(result) if args.json else str(exc))
         return 1
-    say(json.dumps(result, indent=None if args.json else 2))
+    say(result["say"] if args.cmd == "found" and not args.json else json.dumps(result, indent=None if args.json else 2))
     return 0
 
 
