@@ -21,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ACCOUNT = testnode.account()
 RUN_S = 600
 """Seconds one call may run its processes."""
-CASES = {"attestation": ("phone::attest", 10), "socket": ("sys::unix::tests", 2), "replacement": ("log::replacement_tests", 2)}
+CASES = {"attestation": ("phone::attest", 10), "socket": ("sys::unix::tests", 2), "replacement": ("log::replacement_tests", 2),
+         "localnet": ("localnet::tests", 4), "probe": ("probe::tests", 3), "reach": ("reach::tests", 1)}
 
 
 def communicate(process, deadline):

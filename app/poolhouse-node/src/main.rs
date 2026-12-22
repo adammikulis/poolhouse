@@ -220,8 +220,8 @@ fn run(state: &Path, args: &[String]) -> Result<(), String> {
 /// has no terminal), else to stdout.
 fn probe(args: &[String]) -> Result<String, String> {
     let seconds = flag(args, "--seconds").map(|n| n.parse::<u64>().map_err(|e| format!("--seconds: {e}"))).transpose()?.unwrap_or(10);
-    let peers = args.windows(2).filter(|w| w[0] == "--peer").map(|w| w[1].parse::<Ipv4Addr>().map_err(|e| format!("--peer {}: {e}", w[1]))).collect::<Result<Vec<_>, _>>()?;
-    let found = poolhouse_node::probe::run(seconds, &peers).map_err(|e| e.to_string());
+    let members = poolhouse_node::probe::members(args)?;
+    let found = poolhouse_node::probe::run(seconds, &members).map_err(|e| e.to_string());
     match (flag(args, "--out"), found) {
         (Some(file), found) => {
             let text = found.unwrap_or_else(|e| json!({"error": e})).to_string();

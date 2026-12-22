@@ -40,6 +40,7 @@ pub mod lineage;
 #[allow(dead_code)] // Dormant until independently reviewed native provenance can issue sealed proofs.
 mod lifecycle;
 pub mod links;
+pub mod localnet;
 pub mod log;
 pub mod logbounds;
 pub mod mail;

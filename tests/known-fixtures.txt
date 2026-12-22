@@ -365,3 +365,6 @@ Base Color
 Emission Color
 Emission Strength
 Creates BufferGeometries
+
+# made-up program name in the Local Network tests; no person
+Example Editor

@@ -5,6 +5,7 @@
 //! and no connection is open. `self`: this device.
 
 use crate::facts::PeerFacts;
+use crate::localnet;
 
 /// The fix for a WSL2 device in NAT mode, which no other device can dial.
 pub const WSL_NAT_HINT: &str = "this device looks like WSL2 behind NAT: set networkingMode=mirrored in .wslconfig and run wsl --shutdown, or run `python -m poolhouse.device_setup` on it";
@@ -24,7 +25,9 @@ pub fn of(is_self: bool, facts: Option<&PeerFacts>) -> (&'static str, String) {
         return ("direct", String::new());
     }
     let reach = if f.channel { "channel" } else { "none" };
-    let hint = if f.network == "wsl-nat" {
+    let hint = if let Some(at) = f.last_error.find(localnet::MARK) {
+        f.last_error[at..].to_string()
+    } else if f.network == "wsl-nat" {
         WSL_NAT_HINT.to_string()
     } else if f.channel {
         CHANNEL_HINT.to_string()
@@ -34,4 +37,15 @@ pub fn of(is_self: bool, facts: Option<&PeerFacts>) -> (&'static str, String) {
         NONE_HINT.to_string()
     };
     (reach, hint)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_local_network_is_the_fix_even_over_a_channel() {
+        let facts = PeerFacts { channel: true, fails: 1, last_error: format!("io: No route to host (os error 65). {}: turn it on", localnet::MARK), ..PeerFacts::default() };
+        assert_eq!(of(false, Some(&facts)), ("channel", format!("{}: turn it on", localnet::MARK)));
+    }
 }
