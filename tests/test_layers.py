@@ -32,7 +32,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
               "lock", "ownership", "log", "loopback_window", "pinned", "provision", "native_libs", "macauth", "maintenance", "maintenance_windows", "sealing",
               "markup", "sandbox",
               "branches", "backlog_ledger", "deciders", "agent_job_record","agent_job_testrun", "desktop", "devbranch", "leftovers", "media", "messages", "net", "node_health", "node_pool", "optional", "paths", "platform", "safenames", "redact", "sentinel",
-              "real_machine", "records", "caller", "private_path", "private_counters", "process_facts", "procscan", "protectedmentions", "protectedwrites", "safelaunch", "safetext", "scopedflag", "secretpaths", "shellcalls",
+              "real_machine", "records", "caller", "private_path", "private_counters", "process_facts", "procscan", "protectedmentions", "protectedwrites", "safelaunch", "safetext", "scopedflag", "secretpaths", "shellcalls", "shellprefix",
               "schedule_record", "serverkeys", "spawned",
               "studio_launch", "testentry", "subscribers", "taint", "telemetry", "tool_schema", "trees", "ui", "unix_socket", "units", "win32", "windows_private", "worktreerules")),
     ("model", ("client", "decide", "hub", "spec", "speech")),

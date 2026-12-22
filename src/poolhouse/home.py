@@ -76,10 +76,11 @@ def account_home() -> Path:
 
 
 def expand(path: str | Path) -> Path:
-    """A path somebody named, with a leading ``~`` resolved; ``~name`` of an account that does not exist stays as written."""
+    """A path somebody named, with a leading ``~`` resolved; ``~name`` of an account that does not exist, or that is no name at
+    all (a NUL byte, half a character), stays as written."""
     try:
         return Path(path).expanduser()
-    except RuntimeError:
+    except (RuntimeError, ValueError):
         return Path(path)
 
 

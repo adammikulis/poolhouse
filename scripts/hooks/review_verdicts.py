@@ -62,16 +62,6 @@ def literal(text: str) -> str:
     return "".join(out)
 
 
-def split_strings(args: list[str]) -> list[str]:
-    """The command `env -S` splits out of its string and the words after it."""
-    for i, a in enumerate(args):
-        if a in ("-S", "--split-string"):
-            return [" ".join(args[i + 1:])]
-        if attached := re.fullmatch(r"(?:-S|--split-string=)(.+)", a, re.S):
-            return [" ".join([attached[1], *args[i + 1:]])]
-    return []
-
-
 def pairs(words: list[str]) -> list[tuple[str, str]]:
     """Each word with the one after it. The standard library's way to say this is newer than the Python macOS ships."""
     return [(words[i], words[i + 1]) for i in range(len(words) - 1)]
@@ -115,8 +105,8 @@ def handed(words: list[str], reader) -> list[str]:
             out.append(reader._shell_code(args))
         elif program == "eval":
             out.append(" ".join(args))
-        elif program == "env":
-            out += split_strings(args)
+        elif program == "env" and (started := reader.shellprefix.unwrap("env", args)).split:
+            out.append(shlex.join(started.rest))
     first = program_of(words, reader)
     program, args = (name(first[0]), first[1:]) if first else ("", [])
     if program in STRING_RUNNERS:
