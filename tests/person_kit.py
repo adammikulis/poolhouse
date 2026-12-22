@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 from launch_support import signed
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import person, place, session as board_session
 from poolhouse.fleet import extension_routes
 from poolhouse.fleet.board_routes import BoardRoutes
@@ -33,7 +33,7 @@ def install_tasks_extension(monkeypatch) -> None:
 @pytest.fixture
 def tasks_ui(workspace_node, monkeypatch, tmp_path):
     """A signed-in daemon serving ``/ui/jobs`` for the node's board, and the node: ``(server, node)``."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     install_tasks_extension(monkeypatch)
     server = signed(Serving(tmp_path))
     try:
@@ -72,7 +72,7 @@ def _repo(where: Path) -> Path:
 def project_tasks(workspace_node, monkeypatch, tmp_path):
     """A signed-in person, two projects (two git checkouts the node holds, so two boards) and ``call(path, project=,
     method=, body=)`` to the project task route; ``(call, node, projects)``."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.delenv("POOLHOUSE_BOARD")
     projects = {ident: SimpleNamespace(name=name, root=str(_repo(tmp_path / name)))
                 for ident, name in ((PROJECT, "experiment"), (OTHER, "other"))}

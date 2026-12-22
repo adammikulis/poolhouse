@@ -17,12 +17,12 @@ from typing import Any
 
 __all__ = [
     "UNKNOWN_EXIT",
+    "arch",
     "detached_kwargs",
     "end_child",
     "exit_said",
     "is_apple_silicon",
     "is_windows",
-    "launch",
     "name_process",
     "on_quit",
     "private_dir",
@@ -31,6 +31,8 @@ __all__ = [
     "quit_signals",
     "quitting",
     "reap_in_background",
+    "shared_libraries",
+    "start_grouped",
     "start_process",
     "stop_gently",
     "stop_pid",
@@ -59,6 +61,12 @@ def is_windows() -> bool:
     return _platform.system() == "Windows"
 
 
+def arch() -> str:
+    """This processor as release assets name it: ``arm64``, ``x64``, or '' for any other. Read when asked."""
+    machine = _platform.machine().lower()
+    return "arm64" if machine in ("arm64", "aarch64") else "x64" if machine in ("x86_64", "amd64") else ""
+
+
 def is_apple_silicon() -> bool:
     """Read when asked: a Mac with an arm64 CPU, the machines llama.cpp's Metal backend runs on."""
     return _platform.system() == "Darwin" and _platform.machine() == "arm64"
@@ -77,12 +85,16 @@ def name_process(name: str) -> bool:
         return False
 
 
+def shared_libraries(executable: str | Sequence[str], inspect: Callable[[list[str]], tuple[int, str]]) -> list[str]:
+    """Return non-system absolute install names reported by the platform loader inspector."""
+    selected = [executable] if isinstance(executable, str) else list(executable)
+    query = ["otool", "-L", *selected] if _platform.system() == "Darwin" else ["ldd", *selected]
+    _code, out = inspect(query)
+    found = re.findall(r"(?:=>\s+|^\s+)(/\S+)", out, re.M)
+    return [path for path in found if not path.startswith(("/usr/lib", "/System", "/lib"))]
+
+
 # -- starting and stopping a child -----------------------------------------------------
-def launch(argv: Sequence[str], *, stdin: int | None = None) -> subprocess.Popen[bytes]:
-    """Start an owned child process with the requested input handle."""
-    return subprocess.Popen(argv, stdin=stdin)
-
-
 def start_process(argv, **kwargs):
     """Start a child in its own platform process group."""
     return subprocess.Popen(argv, **process_group_kwargs(), **kwargs)

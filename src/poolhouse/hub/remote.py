@@ -262,6 +262,8 @@ class Repo:
     likes: int = 0
     gated: bool = False
     files: tuple[RemoteFile, ...] = ()
+    pipeline: str = ""
+    """What the Hub files it under (``text-generation``, ``feature-extraction``), '' when it says nothing."""
 
     def builds(self) -> list[tuple[str, int, int, str]]:
         """``(build, total bytes, shards, quantisation)`` per build, largest first."""
@@ -319,7 +321,7 @@ def search(query: str, filters: Filters | None = None) -> list[Repo]:
         if not isinstance(row, dict) or "id" not in row:
             continue
         repo = Repo(str(row["id"]), int(row.get("downloads") or 0), int(row.get("likes") or 0),
-                    bool(row.get("gated")))
+                    bool(row.get("gated")), pipeline=str(row.get("pipeline_tag") or ""))
         if want.files:
             try:
                 repo = replace(repo, files=tuple(listing(repo.id, "main", auth)))

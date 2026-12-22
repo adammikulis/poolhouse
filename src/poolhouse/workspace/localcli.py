@@ -7,7 +7,7 @@ import os
 import time
 from pathlib import Path
 
-from poolhouse import authority, caller as terminal, isolation, node_launch, roles
+from poolhouse import authority, caller as terminal, isolation, node_health, roles
 from poolhouse.board import person, person_key, place, session as sessions
 from poolhouse.board.client import Client, Denied
 from poolhouse.log import say, warn
@@ -61,7 +61,7 @@ def _wait(base: Path, name: str, seconds: float) -> int:
 def _session(args: argparse.Namespace) -> sessions.Session:
     """The registered native Codex caller, an explicitly selected session, or the person on the board of its project.
     Native lookup never creates a project or falls back to a person."""
-    state = node_launch.default_state()
+    state = node_health.default_state()
     if os.environ.get("CODEX_THREAD_ID", "").strip():
         client = Client(state, autostart=False)
         board = args.board or str(client.call("project_resolve", path=str(Path(args.project or ".").resolve()))["board"])

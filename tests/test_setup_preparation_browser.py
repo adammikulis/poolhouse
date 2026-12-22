@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from test_fleet_bootstrap import no_release_lookup
 
-from poolhouse import home, node_launch
+from poolhouse import home, node_health
 from poolhouse.fleet import setup_preparation, startup_models
 from poolhouse.fleet.conversations import Conversations
 from poolhouse.fleet.models import Models
@@ -26,8 +26,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.redteam]
 @pytest.fixture
 def ready_device(tmp_path, monkeypatch, native_probe, lease_node):
     node = lease_node.resolve()
-    monkeypatch.setattr(node_launch, 'default_state', lambda: node)
-    assert node_launch.default_state() == lease_node.resolve() and not node.is_symlink()
+    monkeypatch.setattr(node_health, 'default_state', lambda: node)
+    assert node_health.default_state() == lease_node.resolve() and not node.is_symlink()
     with ExitStack() as resources:
         account = resources.enter_context(tempfile.TemporaryDirectory(prefix='poolhouse-setup-account-'))
         device = Serving(tmp_path / 'device', secure=False)

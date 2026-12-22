@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board.jobs import Jobs
 
 MODEL = "qwen"
@@ -20,7 +20,7 @@ def model_lease(node, who, model=MODEL):
 @pytest.fixture
 def board(workspace_node, monkeypatch):
     """The team, its tasks of one spec, and an allocation of the worker's model for the first."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     node = workspace_node
     kit = SimpleNamespace(node=node, lead=node.member("lead"), other=node.member("other"))
     node.allow(kit.lead, "job_authority")

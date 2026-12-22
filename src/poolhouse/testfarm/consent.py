@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import sys
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import person, person_key, session as board_session
 from poolhouse.board.client import Client, NodeError
 from poolhouse.log import say
@@ -26,7 +26,7 @@ USAGE = "usage: python -m poolhouse.testfarm.consent off | on | status [--json]"
 
 def switch(action: str, client: Client | None = None) -> dict:
     """Apply ``action`` through this device's node; what the node now holds. The switch is the device's, so it needs no project."""
-    state = node_launch.default_state()
+    state = node_health.default_state()
     session = board_session.device(client or Client(state, person=person_key.provider(state, acting=person.acting(state))))
     params: dict = {"mode": action} if action in ("on", "off") else {}
     return session.client.call("shard_consent", "", session.token, **params)

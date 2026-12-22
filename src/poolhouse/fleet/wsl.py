@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from poolhouse.log import say, warn
-from poolhouse.platform import end_child, launch
+from poolhouse.platform import end_child, start_grouped
 
 from . import launch_health, runtime_wheel, windows_firewall, wsl_network, wsl_ui
 from .onboard.lan import primary_ip
@@ -264,7 +264,7 @@ def start(argv: list[str], *, executable: str | None = None) -> int:
     if bridge:
         environment.append(wsl_network.ENV + "=" + bridge.config)
     try:
-        process = launch(command("env", *environment, executable,
+        process = start_grouped(command("env", *environment, executable,
                                  "-m", "poolhouse.cli.wsl_daemon", *arguments), stdin=subprocess.PIPE)
         try:
             return process.wait()

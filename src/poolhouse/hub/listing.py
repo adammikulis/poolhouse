@@ -113,17 +113,6 @@ def beside(repo: str, prefix: str, *, best: bool = False,
     return ""
 
 
-def mmproj_for(repo: str) -> str:
-    """The vision projector shipped with a model, most precise first, or ''.
-
-    Without one a multimodal model serves as a text model and says nothing about why an
-    image was ignored -- which is the whole failure, since nothing errors. And a quantised
-    projector is a false economy: it is a fraction of the weights and carries all of the
-    seeing, so the precise one is taken whatever the model's own quantisation is.
-    """
-    return beside(repo, "mmproj-", best=True)
-
-
 def builds(repo: str, *, ending: str = ".gguf") -> list[tuple[str, int, int]]:
     """What a repository offers, one row per build rather than per file.
 

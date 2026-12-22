@@ -28,7 +28,6 @@ from poolhouse import (
     agent_job_record,
     agent_job_tree,
     backlog,
-    backlog_board,
     backlog_check,
     backlog_keep,
     backlog_land,
@@ -38,7 +37,7 @@ from poolhouse import (
     lock,
     runtime_git,
 )
-from poolhouse.board import session as sessions
+from poolhouse.board import public, session as sessions
 from poolhouse.client import counters
 from poolhouse.errors import Error
 from poolhouse.ownership import recorded_servers
@@ -124,6 +123,26 @@ def rest(seconds: float, pid: int = 0) -> None:
     time.sleep(seconds)
 
 
+TITLE = 200
+CRITERION = 500
+DESCRIPTION = 20000
+"""The bounds the board puts on a work request."""
+
+
+def source_key(spec: backlog.Spec) -> str:
+    """The name under which a job is posted, one request a job."""
+    return f"backlog:{spec.id}"
+
+
+def post_job(session: sessions.Session, release: dict[str, Any], root: Path, spec: backlog.Spec) -> dict[str, str]:
+    """Post ``spec`` to the board of ``session`` and say whose it is: ``job`` (the board's id for it), ``requester`` (the lead that released the
+    runner) and ``claimant`` (the session that works it)."""
+    made = public.Board(session).submit_job(
+        spec.title[:TITLE], [f"`{spec.check}` passes on the work, and the work stays within {', '.join(spec.write)}"[:CRITERION]],
+        description=f"{backlog.FOLDER}/{spec.id}.toml in {root.name}: {spec.row}"[:DESCRIPTION], source_key=source_key(spec))
+    return {"job": made.ref, "requester": str(release.get("lead") or ""), "claimant": str(session.named)}
+
+
 @dataclass(slots=True)
 class Host:
     """What the runner asks of this computer, and how it starts and stops an agent (`poolhouse job`'s own command line)."""
@@ -152,7 +171,7 @@ class Host:
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
     """Tells each live lead, once, what waits for one (`backlog_keep.Teller`)."""
     post: Callable[[Path, backlog.Spec], dict[str, str]] = dataclasses.field(default=None)   # type: ignore[assignment]
-    """Posts a job to the board of the release, as the runner's own session (`backlog_board.post`): its board request, requester and claimant."""
+    """Posts a job to the board of the release, as the runner's own session (`post_job`): its board request, requester and claimant."""
     clock: Callable[[], float] = time.time
     """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`backlog_ledger.saw_others`)."""
     sleep: Callable[[float, int], None] = rest
@@ -177,7 +196,7 @@ class Host:
         if self.post is None:
             def post(root: Path, spec: backlog.Spec) -> dict[str, str]:
                 release = backlog_ledger.read(root)["release"]
-                return backlog_board.post(self.session(release, root), release, root, spec)
+                return post_job(self.session(release, root), release, root, spec)
 
             self.post = post
         self.started = self.started or self.code()

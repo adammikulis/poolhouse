@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import platform
 import shlex
 import shutil
 import subprocess
@@ -23,7 +22,7 @@ from typing import Any
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from poolhouse import home, maintenance, net, pinned, provision, safelaunch
+from poolhouse import home, maintenance, net, pinned, platform as host, provision, safelaunch
 from poolhouse.files import promote
 from poolhouse.http import ServerError
 from poolhouse.httpguard import Refused
@@ -212,8 +211,7 @@ class Environment:
         return found if found.exists() else None
 
     def _asset_name(self) -> str:
-        machine = platform.machine().lower()
-        arch = "aarch64" if machine in ("arm64", "aarch64") else "x86_64"
+        arch = "aarch64" if host.arch() == "arm64" else "x86_64"
         target = {"darwin": "apple-darwin",
                   "win32": "pc-windows-msvc"}.get(sys.platform, "unknown-linux-gnu")
         return f"-{arch}-{target}-install_only_stripped"

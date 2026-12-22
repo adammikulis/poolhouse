@@ -15,7 +15,6 @@ from test_backlog_run import Computer
 from poolhouse import (
     agent_job_record,
     backlog,
-    backlog_board,
     backlog_keep,
     backlog_ledger,
     backlog_run,
@@ -50,12 +49,12 @@ def on_the_board(runner):
 def test_a_job_is_posted_to_the_board_with_its_lead_as_requester_and_the_runner_as_claimant(released):
     _node, lead, root, made, runner = released
     [found] = [each for each in backlog.load(root)[0] if each.id == "junk-job"]
-    posted = backlog_board.post(runner, made, root, found)
+    posted = backlog_run.post_job(runner, made, root, found)
     assert posted["requester"] == lead.name and posted["claimant"] == runner.named != lead.name
     [row] = on_the_board(runner)
     assert row.ref == posted["job"] and row.created_by == runner.named and row.title == found.title and row.state == "queued"
     assert found.check in row.acceptance[0], "the board says what the work is checked by"
-    assert backlog_board.post(runner, made, root, found)["job"] == posted["job"], "a second post names the same request"
+    assert backlog_run.post_job(runner, made, root, found)["job"] == posted["job"], "a second post names the same request"
     assert len(on_the_board(runner)) == 1
 
 

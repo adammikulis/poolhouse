@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import net
+from poolhouse import net, platform as host
 from poolhouse.files import promote
 from poolhouse.http import ServerError, ServerUnreachable
 from poolhouse.httpguard import Refused
@@ -87,10 +87,7 @@ def _parse(version: str) -> tuple[int, ...]:
 
 def platform_key() -> str:
     """The asset name fragment for this machine."""
-    import platform
-
-    machine = platform.machine().lower()
-    arch = "arm64" if machine in ("arm64", "aarch64") else "x86_64"
+    arch = "arm64" if host.arch() == "arm64" else "x86_64"
     if sys.platform == "darwin":
         return f"macos-{arch}"
     if sys.platform == "win32":

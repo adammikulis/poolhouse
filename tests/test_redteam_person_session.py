@@ -17,7 +17,7 @@ import pytest
 from launch_support import browser, hand_typed, redeem, sign_in, ticket
 from test_redteam_automatic_floor import audit, run_command
 
-from poolhouse import home, node_launch
+from poolhouse import home, node_health
 from poolhouse.board import person, session as sessions
 from poolhouse.fleet import session as session_module
 from poolhouse.fleet.launch_secret import HEADER, LaunchSecret
@@ -32,7 +32,7 @@ pytest_plugins = ["node_kit"]
 
 @pytest.fixture
 def window(tmp_path, monkeypatch, workspace_node, serving_factory):
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.delenv("POOLHOUSE_BOARD")
     checkout = tmp_path / "experiment"
     checkout.mkdir()

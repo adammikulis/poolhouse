@@ -6,7 +6,7 @@ import json
 import threading
 from pathlib import Path
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import person as board_person
 from poolhouse.workspace import boardroute, chat
 from tests.activity_support import entries, person, ring
@@ -17,7 +17,7 @@ SECRET_TEXT = "the-body-of-the-post-7f3a"
 
 
 def test_a_post_from_the_page_is_recorded_with_its_board_and_size_and_never_its_body(workspace_node, monkeypatch, person):
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     session = board_person.session(Path.cwd(), workspace_node.client)
     port = 9
     req = boardroute.Request("POST", "/board/post", {"host": f"127.0.0.1:{port}", "origin": f"http://127.0.0.1:{port}",

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import errors, node_health, node_launch
+from poolhouse import errors, node_health
 from poolhouse.board import session as board_session
 from poolhouse.board.client import NodeError
 from poolhouse.fleet import shard_tree
@@ -29,7 +29,7 @@ class ShardError(RuntimeError, errors.Error):
 def pool_devices(state: Path | None = None) -> list[dict]:
     """The other active devices of this node's pool: name, fingerprint, address, whether connected."""
     try:
-        pool = node_health.call(state or node_launch.default_state(), "pool_status")
+        pool = node_health.call(state or node_health.default_state(), "pool_status")
     except (OSError, ValueError) as exc:
         raise ShardError(f"no node answers on this device ({exc}); start it with `python -m poolhouse.device_setup`") from None
     return [{"name": m.get("name") or m["fingerprint"][:12], "fingerprint": m["fingerprint"], "addr": m.get("addr") or "",

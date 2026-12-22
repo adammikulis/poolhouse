@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import subprocess
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from poolhouse import authority
 from poolhouse.board import session as board_session
 from poolhouse.board.client import Denied, NodeError
 from poolhouse.caller import AgentRefused
+from poolhouse.node_health import exchange
 
 pytest_plugins = ["node_kit"]
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,8 +46,9 @@ def test_no_field_of_a_request_names_who_is_sending(family):
         for value in (node.lead.name, node.second.name):
             in_fields = refused(node.client.call, "post", node.board, node.first.token, kind="message", fields={**note, key: value})
             in_params = refused(node.client.call, "post", node.board, node.first.token, kind="message", fields=note, **{key: value})
-            in_envelope = node.client._exchange({"v": 1, "id": 1, "method": "post", "board": node.board, "token": node.first.token,
-                                                 "params": {"kind": "message", "fields": note}, key: value})
+            in_envelope = json.loads(exchange(node.client.state, json.dumps({
+                "v": 1, "id": 1, "method": "post", "board": node.board, "token": node.first.token,
+                "params": {"kind": "message", "fields": note}, key: value}).encode()))
             assert in_fields.code == in_params.code == "denied", (key, value)
             assert in_envelope["ok"] is False and in_envelope["error"]["code"] in ("denied", "invalid"), (key, value)
     node.session(node.first).post(node.bob.name, "note", "real")

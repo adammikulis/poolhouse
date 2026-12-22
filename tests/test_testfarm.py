@@ -22,7 +22,7 @@ import pytest
 from testfarm_tree import MARKERS, make_tree
 from testkit import on_device
 
-from poolhouse import features, node_supervise
+from poolhouse import features, node_health, node_supervise
 from poolhouse.fleet import (
     shard_box,
     shard_exec,
@@ -363,7 +363,7 @@ class RecordingNode:
 def asked(monkeypatch):
     node = RecordingNode()
     monkeypatch.setattr(consent.board_session, "device", lambda client=None: node)
-    monkeypatch.setattr(consent.node_launch, "default_state", lambda: Path())
+    monkeypatch.setattr(node_health, "default_state", lambda: Path())
     monkeypatch.setattr(consent.person, "acting", lambda state: None)
     monkeypatch.setattr(consent.person_key, "provider", lambda state, acting=None: None)
     monkeypatch.setattr(consent, "Client", lambda state, person=None: None)
