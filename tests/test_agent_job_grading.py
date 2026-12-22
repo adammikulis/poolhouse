@@ -25,7 +25,6 @@ from poolhouse import (
     agent_job_resume,
     agent_job_review,
     agent_job_run,
-    agent_jobs,
     harness,
     job_cli,
     lead_bridge,

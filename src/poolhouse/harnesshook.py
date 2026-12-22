@@ -1,19 +1,12 @@
-"""The PreToolUse and PostToolUse hook of a session a launcher starts: Claude Code, Codex and the OpenCode of an agent.
+"""The PreToolUse and PostToolUse hook of a session a launcher starts: Claude Code, Codex and, with ``--agent-job NAME``, an agent's OpenCode.
 
-``python -m poolhouse.harnesshook pre --permissions PROFILE --execution-mode MODE --agent AGENT --root DIR --protect PATH`` reads
-one hook event on stdin and writes the decision as JSON: the destructive-action classifier and
-the role decide, at once: a call is allowed or denied with the reason, and nothing waits for anyone.
-``post`` runs ``poolhouse-workspace nudge`` and passes what it prints on as context. The role,
-agent and paths are on the command line the launcher wrote, never read from the environment or
-from the call. A real denial blocks a call. The hook's own failure allows it and is logged, except where a downloaded file could
-then run unnoticed or the call names a launcher file. Notification failures produce diagnostics.
+``python -m poolhouse.harnesshook pre --permissions PROFILE --execution-mode MODE --agent AGENT --root DIR --protect PATH`` reads one hook event
+on stdin and writes the decision as JSON: the destructive-action classifier and the role decide at once, and nothing waits for anyone. ``post``
+runs ``poolhouse-workspace nudge`` and passes what it prints on as context. The role, agent and paths are on the command line the launcher wrote,
+never read from the environment or the call. A real denial blocks a call. The hook's own failure allows it and is logged, except where a
+downloaded file could then run unnoticed or the call names a launcher file. Notification failures produce diagnostics.
 
-``python -m poolhouse.harnesshook --agent-job NAME --tier T --root R --home H --state S --scratch D --calls C [--board B --lead L] EVENT`` is the
-hook of the agent NAME (`poolhouse.agent_job_passes`), whose plugin adds the event last. Before a tool call it applies the deterministic blocks
-(`poolhouse.guard.unboxed`) and, in every tier below `yolo`, the classifier under that tier; the answer is allow or deny at once. After a call, a
-pass that reaches its lead is answered with what the lead sent since. Each event is appended to the calls the agent's runner reads, and one of a
-command that runs tests with what names the folder's files before it runs. A failure to judge exits 2, which the plugin that asks treats as a
-refusal; the lead's messages and the files' name stop nothing where they cannot be had.
+An agent's hook is another judge behind the same entry (`_agent_job`): the deterministic blocks, its lead's messages and the runner's records.
 """
 
 from __future__ import annotations
@@ -53,6 +46,11 @@ from poolhouse.interventions import Call
 from poolhouse.keystore import ENV_NONINTERACTIVE
 from poolhouse.serve.process import kill_process_tree
 
+if __name__ != "__main__" or sys.argv[1:2] == ["--agent-job"]:   # a session's hook runs before every tool call and loads only what it uses
+    from poolhouse import agent_job_candidate, agent_job_record, agent_job_testrun, lead_mcp
+    from poolhouse.board.client import NodeError
+    from poolhouse.guard import unboxed
+
 __all__ = ["FAILURES", "Rail", "confined_post", "confined_pre", "judge", "nudge", "post", "pre", "run"]
 
 CLEANUP_RESERVE_S = 1.5
@@ -64,6 +62,7 @@ HOOK_EVENTS = {"pre": "PreToolUse", "post": "PostToolUse", "stop": "Stop"}
 KEPT = ("tool_name", "tool_input", "tool_use_id", "loaded")
 """What of an agent's event is written to the calls its runner reads."""
 AGENT_JOB = "--agent-job"
+"""The first word of an agent's hook."""
 
 
 def _answer(event: str, action: str, reason: str) -> dict[str, Any]:
@@ -221,8 +220,6 @@ def stop(rail: Rail) -> dict[str, Any]:
 
 def judge(tier: str, ground: Any, name: str, args: dict[str, Any]) -> str:
     """Why an agent of ``tier`` may not make this call on ``ground`` (`guard.unboxed.Ground`), empty when it may."""
-    from poolhouse.guard import unboxed
-
     if why := unboxed.refusal(name, args, ground):
         return why
     if tier == coding_policy.YOLO:
@@ -236,8 +233,6 @@ def judge(tier: str, ground: Any, name: str, args: dict[str, Any]) -> str:
 def _files(root: str, payload: dict[str, Any]) -> str:
     """What names the files of ``root`` as a command that runs tests is about to find them; empty for any other call, and where that cannot be
     told, which stops nothing."""
-    from poolhouse import agent_job_candidate, agent_job_testrun
-
     asked = payload.get("tool_input")
     command = str(asked.get("command") or "") if payload.get("tool_name") == "Bash" and isinstance(asked, dict) else ""
     if not agent_job_testrun.read(command, "", None):
@@ -250,9 +245,6 @@ def _files(root: str, payload: dict[str, Any]) -> str:
 
 def _news(given: dict[str, str]) -> dict[str, Any]:
     """The answer that hands the agent what its lead sent since the last call; empty where there is nothing or it cannot be read now."""
-    from poolhouse import agent_job_record, lead_mcp
-    from poolhouse.board.client import NodeError
-
     try:
         said = lead_mcp.news(given["--board"], given["--lead"], given[AGENT_JOB])
     except (Denied, NodeError, OSError, RuntimeError, ValueError, KeyError) as why:
@@ -267,15 +259,16 @@ def _news(given: dict[str, str]) -> dict[str, Any]:
 
 
 def _agent_job(words: Sequence[str], stdin: IO[str] | None, stdout: IO[str] | None) -> int:
-    """Answer one event of an agent's hook: ``words`` are its ``--name value`` pairs and then the event. 0 when it was answered and recorded."""
+    """Answer one event of an agent's hook (`agent_job_passes`): ``words`` are ``--agent-job NAME --tier T --root R --home H --state S --scratch D
+    --calls C [--board B --lead L]`` and then the event, which its plugin adds. Before a call: the deterministic blocks (`guard.unboxed`) and, below
+    `yolo`, the classifier under the tier. After one, with ``--lead``: what the lead sent since. Every event is appended to the calls the runner reads,
+    one of a command that runs tests with what names the folder's files. 0 when answered and recorded; 2, a refusal to the plugin, when not."""
     try:
         given, event = dict(zip(words[:-1:2], words[1:-1:2], strict=True)), words[-1]
         os.environ.update(HOME=given["--home"], POOLHOUSE_HOME=given["--state"])   # the rules read the user's own places, not the agent's home
         payload = safetext.utf8(json.loads((stdin or sys.stdin).read() or "{}"))
         said: dict[str, Any] = {}
         if event == "pre":
-            from poolhouse.guard import unboxed
-
             ground = unboxed.Ground(given["--root"], given["--home"], given["--state"], given["--scratch"])
             asked = payload.get("tool_input")
             why = judge(given["--tier"], ground, str(payload.get("tool_name", "")), asked if isinstance(asked, dict) else {})

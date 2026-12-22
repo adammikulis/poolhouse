@@ -18,7 +18,6 @@ from test_backlog_run import Computer, ended, release
 from poolhouse import (
     agent_job_grade,
     agent_job_record,
-    agent_jobs,
     backlog_cli,
     backlog_land,
     backlog_ledger,

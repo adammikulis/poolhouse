@@ -30,7 +30,6 @@ from poolhouse import (
     agent_job_resume,
     agent_job_run,
     agent_job_stream,
-    agent_jobs,
     harnesshook,
     job_cli,
     lead_bridge,

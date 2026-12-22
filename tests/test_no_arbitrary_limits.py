@@ -16,7 +16,6 @@ from schedule_kit import sequence
 from poolhouse import (
     agent_job_record,
     agent_job_review as review,
-    agent_jobs as agents,
     backlog,
     backlog_keep,
     backlog_run,

@@ -1,20 +1,12 @@
-"""``poolhouse job``: hand a task to a local coding agent on the model this machine serves and read what it sends back; and queue, run and
-stop the jobs of the one store (`poolhouse.jobs`), an agent's among them.
+"""``poolhouse job``: every verb, on the jobs of the one store (`poolhouse.jobs`), a local coding agent's among them.
 
     ask PROMPT     start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
-    add [--kind K] -- COMMAND...     list     start JOB [--wait]     grade NAME VERDICT --critique TEXT [--check "RUN => SAW"]     record NAME     summary
+    add [--kind K] -- COMMAND...     list     start JOB [--wait]     grade NAME VERDICT --critique TEXT     record NAME     summary
 
-This module has every verb. ``status``, ``wait``, ``follow``, ``result`` and ``stop`` take a job by its name: an agent's is answered by
-`AGENT` (`poolhouse.agent_jobs`, which also has the options only an agent takes) and every other by `COMMAND`, which names a job by its id or
-its kind (the newest job of that kind, or the running one for ``wait`` and ``stop``). A started command job runs under a watcher of its own
-(`jobs.run_detached`), which starts the argv in a process group of its own and writes how the run ended, so the job outlives the terminal that
-started it and ``stop`` ends the group as one unit.
-
-The agent is OpenCode, a subagent of the session that starts it, `read-only` unless the lead asks for more, and it runs on the folder itself as
-this account's other agent sessions do, with no sandbox. One that edits a git project works on a worktree and branch of its own, which keeps what
-it changed however the run ends and which a later run goes on from (``--continue``). Before delivery a fresh reviewer on the same model tries to
-prove the work wrong. Every run keeps a grading record and a record of each thing it did, which ``follow`` and the web page's Agents view read.
-Nothing waits on a person: a refusal says why (docs/harnesses.md).
+``status``, ``wait``, ``follow``, ``result`` and ``stop`` take a job by name: an agent's is answered by `AGENT` (`poolhouse.agent_jobs`, which
+also has the options only an agent takes) and every other by `COMMAND`, by its id or its kind (the newest job of that kind, or the running one for
+``wait`` and ``stop``). A started command job runs under a watcher of its own (`jobs.run_detached`), in a process group of its own, so it outlives
+the terminal that started it and ``stop`` ends it as one unit. An agent runs on the folder itself with no sandbox (docs/harnesses.md).
 """
 
 from __future__ import annotations

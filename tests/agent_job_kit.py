@@ -14,7 +14,16 @@ import psutil
 import pytest
 from harness_kit import checkouts
 
-from poolhouse import agent_job_record, agent_job_run, agent_jobs, caller, job_cli, jobs, node_launch, procscan
+from poolhouse import (
+    agent_job_record,
+    agent_job_run,
+    agent_jobs,
+    caller,
+    job_cli,
+    jobs,
+    node_launch,
+    procscan,
+)
 from poolhouse.board import place, session
 
 STAND_IN = "import time; time.sleep(300)"

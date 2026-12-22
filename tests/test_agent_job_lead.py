@@ -17,7 +17,6 @@ from poolhouse import (
     agent_job_passes,
     agent_job_record,
     agent_job_steer,
-    agent_jobs,
     job_cli,
     lead_bridge,
 )

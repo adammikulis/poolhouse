@@ -31,7 +31,6 @@ from poolhouse import (
     agent_job_record,
     agent_job_resume,
     agent_job_run,
-    agent_jobs,
     backlog,
     backlog_check,
     backlog_keep,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import test_agent_job_review as review
 
-from poolhouse import agent_job_record, agent_jobs, job_cli
+from poolhouse import agent_job_record, job_cli
 
 pytest_plugins = ["node_kit", "agent_job_kit"]
 checked, ran = review.checked, review.ran
