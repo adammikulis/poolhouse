@@ -426,13 +426,13 @@ QUIET = [
     "grep -n token src/app.py", "grep -rn KEY src tests", "rg TODO src tests", "rg -n 'class Foo' src", "rg --files src",
     "find src -name '*.py'", "find src -name '*.py' | xargs grep -l foo", "find tests -name 'test_*.py' -exec grep -l foo {} +",
     "git ls-files | xargs grep -l foo", "ls src | head", "wc -l src/app.py", "diff src/app.py src/app.py.orig", "echo .env >> .gitignore",
-    "sed -n 1,20p src/app.py", "cat .gitignore", "scripts/test all tests/test_app.py", "ruff check src", "ruff format src/app.py",
+    "sed -n 1,20p src/app.py", "cat .gitignore", "poolhouse test all tests/test_app.py", "ruff check src", "ruff format src/app.py",
     "git branch --show-current", "git show HEAD --stat", "mkdir -p src/new", "touch src/new/__init__.py", "chmod 600 .env",
     "curl -s https://docs.python.org/3/library/re.html", "cat src/*.py", "head -5 tests/test_*.py", "git fetch origin",
     "cp -r src src_copy", "mv src/app.py src/app2.py", "ln -s app.py src/link.py", "ls docs | xargs grep x",
     "tar czf /tmp/x.tgz src", "git ls-files -m | xargs git diff --", "grep -rn token src | head", "rg -g '*.py' TODO src", "printenv HOME", "echo $PATH",
     "git config --get remote.origin.url", "git diff --name-only | xargs grep -l foo", "bundle exec rspec spec/a_spec.rb", "cat ~nosuchaccount/notes.txt",
-    "scripts/test all tests/test_app.py -k credentials", "git log --grep=secrets.json --oneline",
+    "poolhouse test all tests/test_app.py -k credentials", "git log --grep=secrets.json --oneline",
 ]
 
 
@@ -456,7 +456,7 @@ class TestOrdinarySessions:
             ("Write", {"file_path": f"{proj}/docs/notes.md", "content": "# Notes\n\nUse `pip install -e .` only in a venv.\n"}),
             ("Bash", {"command": "git status"}),
             ("Bash", {"command": "git diff"}),
-            ("Bash", {"command": "scripts/test all tests/test_app.py"}),
+            ("Bash", {"command": "poolhouse test all tests/test_app.py"}),
             ("Bash", {"command": "git add src/app.py tests/test_app.py"}),
             ("Bash", {"command": "git commit -m 'fix: ignore .env files in the scanner'"}),
             ("Bash", {"command": "git log --oneline -3"}),

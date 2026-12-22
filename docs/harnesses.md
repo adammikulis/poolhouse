@@ -147,7 +147,7 @@ with no model, and each one is `unsure` or denied, and both are refused at once 
   hook, `.git/config`, the agent folders (`.claude`, `.codex`, `.cursor`, `.agents`), `conftest.py`,
   `setup.py`, `pyproject.toml`, `package.json`, `Makefile`, a CI workflow, `.envrc`, an editor task
   file, `sitecustomize.py`, a `.pth` file, a shell startup file, an agent instruction file (`CLAUDE.md`,
-  `AGENTS.md`, `.mcp.json`, `.cursorrules`), `.gitattributes`, `.git/info/`, `scripts/test`,
+  `AGENTS.md`, `.mcp.json`, `.cursorrules`), `.gitattributes`, `.git/info/`, `poolhouse test`,
   `scripts/hooks/*`, a `.plist`, `.service` or `.timer` file. The refusal names the file, says when it
   runs and quotes what the write starts with. Paths are read relative to the project folder, case-folded and through links,
   so `.git/Hooks/x`, `src/../.git/hooks/x` and a link to the hooks folder are the same file.
@@ -159,7 +159,7 @@ with no model, and each one is `unsure` or denied, and both are refused at once 
   that is not plainly data (a `.json`, `.csv`, `.html`, an archive or an image is data; anything under `tests`, `scripts` or `bin`,
   a source file, a program with no suffix or an executable is not), and `wget -r`, `wget -i` and `curl -K`, which name their files elsewhere.
   Every path a session's shell calls download, clone or copy from a download is kept in the state root (`harness-fetched/<session>.log`,
-  closed to the model like the keystore), and a later command that runs files (an interpreter, `scripts/test`, `make -f`, `source`, `./file`,
+  closed to the model like the keystore), and a later command that runs files (an interpreter, `poolhouse test`, `make -f`, `source`, `./file`,
   `cd` into the folder and run) and names one of them, or a folder that holds one, is refused as "which this session downloaded";
   a download renamed or copied in the same line counts too. Reading, listing, deleting and `git add` are not questions.
 - **Login and schedule persistence** is refused: `launchctl` with any verb that is not a listing, `systemctl enable` and `--user start`,
@@ -221,7 +221,7 @@ project). What a command has:
 - **The preflight.** Before the harness starts, the launcher runs in the proved box `git status`, `diff`, `log` and `show`, writes the tree
   of a copy of the index as a tool's snapshot does, runs `git` with no environment and the system's `PATH` alone, and (for a stage the
   session writes) asks the project's test runner to collect its
-  smallest test file (`scripts/test`, pytest, a `package.json` test program, `cargo metadata`). What fails is posted to the launching session
+  smallest test file (`poolhouse test`, pytest, a `package.json` test program, `cargo metadata`). What fails is posted to the launching session
   at once and is in the agent's brief and result; an edit run that changed files and could not start the tests ends `partial`, with
   `untested:` first in its detail (`isolation.preflight`).
 - **History.** The stage holds the newest 200 commits of the project's `HEAD` and no blob a commit holds under a credential name. Its trees
@@ -436,7 +436,7 @@ woken then; the board message reaches the lead either way.
 **The record** (`poolhouse.agent_job_record`). The agent's runner appends one JSON line to `events.jsonl` in the agent's folder as
 each thing happens: the run and its model, every change of state, each attempt and restart and why it ended, each step,
 each tool call with its command or file and whether it was denied, each result with its exit status, time and the end of its output, the model's
-visible messages, each test run with its passed, failed and error counts (`poolhouse.agent_job_testrun`: pytest and `scripts/test`, unittest, cargo,
+visible messages, each test run with its passed, failed and error counts (`poolhouse.agent_job_testrun`: pytest and `poolhouse test`, unittest, cargo,
 jest, vitest, `node --test`), each step's tokens, tokens a second of model time and share of the prompt reused, each notice and how the run ended.
 Nothing removes it: `stop` and the end of a run leave it. What an agent said is data: every text is stripped of terminal
 escapes and of control and invisible characters, has recognized credentials, the credentials of the runner's environment and the run's own tokens

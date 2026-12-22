@@ -176,33 +176,36 @@ login.
 ## Testing
 
 `scripts/preflight` says what a machine still lacks for a job and the command that installs it
-(`scripts/test` runs it first); [environment.md](environment.md) is the table.
+(`poolhouse test` runs it first); [environment.md](environment.md) is the table.
 
 ```
-python scripts/test all tests/<affected-file>.py -n 1
+poolhouse test all tests/<affected-file>.py -n 1
 ```
 
-Agents test their own changes through `scripts/test`, which defaults to one worker and uses
+`poolhouse test` is the one way to run tests: it runs the runner of the checkout you are in (`scripts/testrun.py`, which has no entry of
+its own) over that checkout's `src`. Where no installed `poolhouse` has the command, type `PYTHONPATH=src python -m poolhouse.cli test`.
+
+Agents test their own changes through `poolhouse test`, which defaults to one worker and uses
 shared broker admission. Explicit `-n 0` requests an automatic pool; explicit worker ceilings
 remain effective. The main agent runs shared structural/security gates once per consolidated
 integration batch before publication. The full suite runs on GitHub only for a release: pull requests into `main`, `main` and runs started by hand (docs/landing.md, "The CI run"); an agent never runs it.
 
 | tier | what it runs | about |
 |---|---|---|
-| `scripts/test quick` | the tests a change reaches (import graph); never the whole suite | under a minute for one module |
-| `scripts/test gate` | the structural checks a merge is gated on: budgets, red-team coverage, command reference, layers, the human-floor tests | a minute |
-| `scripts/test fast` | everything not marked `slow` or `heavy` | |
-| `scripts/test full` | everything not marked `slow`; writes its wall and CPU time for the ratchet | 3 minutes on an idle 16-core machine |
-| `scripts/test all` | slow included: what CI runs for a release | |
-| `scripts/test ratchet` | compares the last `full` run with `tests/full-tier-time.json` (10 % tolerance) | |
+| `poolhouse test quick` | the tests a change reaches (import graph); never the whole suite | under a minute for one module |
+| `poolhouse test gate` | the structural checks a merge is gated on: budgets, red-team coverage, command reference, layers, the human-floor tests | a minute |
+| `poolhouse test fast` | everything not marked `slow` or `heavy` | |
+| `poolhouse test full` | everything not marked `slow`; writes its wall and CPU time for the ratchet | 3 minutes on an idle 16-core machine |
+| `poolhouse test all` | slow included: what CI runs for a release | |
+| `poolhouse test ratchet` | compares the last `full` run with `tests/full-tier-time.json` (10 % tolerance) | |
 
 ### Which script when
 
 | script | use it to |
 |---|---|
-| `scripts/test` | run tests: affected files (`scripts/test all tests/<file>.py`), a tier (`quick`, `gate`, `fast`, `full`), or `ratchet`; it runs `preflight` first |
-| `scripts/gaterun.py` | not a command: the library `scripts/test gate` uses to run the gate steps in parallel lanes |
-| `scripts/mutation-check-quick` | check, in a throwaway worktree, that `scripts/test quick` fails when a function in a named module is mutated; it writes into `src/` |
+| `poolhouse test` | run tests: affected files (`poolhouse test all tests/<file>.py`), a tier (`quick`, `gate`, `fast`, `full`), or `ratchet`; it runs `preflight` first |
+| `scripts/gaterun.py` | not a command: the library `poolhouse test gate` uses to run the gate steps in parallel lanes |
+| `scripts/mutation-check-quick` | check, in a throwaway worktree, that `poolhouse test quick` fails when a function in a named module is mutated; it writes into `src/` |
 | `scripts/preflight` | learn what this machine lacks for a purpose (`dev`, `gate`, `build`, `runtime`) and the command that closes the gap |
 | `scripts/prose_to_code.py` | list the agent guidance that is still prose, what enforces each sentence and what changed since the last run; the `/prose-to-code` skill runs it and judges the open ones |
 | `scripts/status` | learn whether anything is stuck: the verdict, the test broker, the queued test runs and GitHub runs of the development branch |
@@ -210,15 +213,15 @@ integration batch before publication. The full suite runs on GitHub only for a r
 | `scripts/primary_sync.py` | fast-forward the primary checkout of a worktree layout to `origin/<dev>`; the push hook and `scripts/worktrees sweep` start it |
 
 Workers use explicit affected selectors: the files they changed and the files `scripts/affected.py` selects for their diff.
-The push hook runs that selection (`scripts/test all FILES --redteam`, reuse on) and refuses the push while a selected test is red
+The push hook runs that selection (`poolhouse test all FILES --redteam`, reuse on) and refuses the push while a selected test is red
 (docs/landing.md, "The push hook"); `python scripts/hooks/affected_push.py` runs the same check on `HEAD` before pushing. A
 selected file whose tree already passed is `reused from <id>`, so the check costs the files not yet run; a push that has to
 run many files can outlast a tool's default timeout, so give the push the long timeout or run it in the background.
 The whole suite runs only for a release, on GitHub: a path `quick` cannot place is named and left to it.
 
 `tests/full-tier-time.json` is the full tier's wall time (at a worker count) and the sum of every
-test's own time. A later run more than 10 % over either fails `scripts/test ratchet`; wall time is
-compared only at the same or a higher worker count. `scripts/test ratchet --update` records a
+test's own time. A later run more than 10 % over either fails `poolhouse test ratchet`; wall time is
+compared only at the same or a higher worker count. `poolhouse test ratchet --update` records a
 lower time and refuses a higher one (`--allow-increase` is the owner's, refused for an agent). Where
 the time went, and the causes already fixed: `docs/experiments/test-durations.md`.
 
@@ -252,7 +255,7 @@ a multicast group a router quietly drops: a fake socket reproduces none of those
 A test of what a model says, decides, ranks or calls runs a real one. `tests/real_model.py` is the harness: a test asks
 the `real` fixture for a use (`chat`, `decide`, `judge`, `tool_calling`, `embedding`, `rerank`, `vision`, `other`) and gets
 the smallest pinned GGUF for it on a llama-server leased through the broker, never started by hand. Run these tests with
-`--real-model` (`scripts/test all tests/test_serve_real_llama.py --real-model`); nothing in them skips: a missing model
+`--real-model` (`poolhouse test all tests/test_serve_real_llama.py --real-model`); nothing in them skips: a missing model
 fails the test and names the `poolhouse-models fetch` command, a missing llama-server names `poolhouse-serve llama-cpp
 update`, and a machine without the Apple GPU a test needs says so. The nightly `real-model` job in `.github/workflows/ci.yml`
 runs the CPU-sized ones on a hosted runner. Detail: tests/README.md, "Real models".

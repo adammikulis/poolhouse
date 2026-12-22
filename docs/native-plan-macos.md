@@ -276,7 +276,7 @@ For mixed files or common dependency changes, supply a focused patch/request to 
 edits the file; no concurrent lockfile, schema, common installer, or common shell changes.
 
 Work in your own branch/worktree from current development. Fetch/merge and read inbox at every checkpoint. Write
-independent attacks before security changes, obtain non-author review, run named affected scripts/test selectors,
+independent attacks before security changes, obtain non-author review, run named affected poolhouse test selectors,
 commit named files, fetch/merge, and push completed batches yourself to 0.3dev. Never push main/tags, force, overwrite
 another checkout, or leave publication to the owner. Clean up your completed tree after verified landing. Record
 proofs against exact commits; opening a window or a successful request is not completion.
@@ -366,7 +366,7 @@ Preserve jobs/checkpoints/assets/attribution without auto-running archived jobs 
 ## Installed evidence and joint acceptance
 
 Extend affected selectors for macOS Rust/native helpers, generated contracts, packaging, and clients. Use named
-scripts/test selectors through maintained admission; never repeatedly run the whole suite, raise budgets/timeouts,
+poolhouse test selectors through maintained admission; never repeatedly run the whole suite, raise budgets/timeouts,
 or weaken a check. Investigate failures before retries; measure queue/build/fixture/execution/teardown separately.
 Run attack tests on the parent and mutate critical checks. Independent reviewers attack committed security batches
 and installed builds, covering cloning, forged discovery, endpoint substitution, root/key replacement, fatigue,

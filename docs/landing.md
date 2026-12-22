@@ -4,7 +4,7 @@ Work lands on the development branch by GitHub pull request; there is no landing
 one the primary checkout is on (`POOLHOUSE_DEV_BRANCH` overrides it) and never `main`.
 
 1. **Prepare.** In the branch's own worktree beside the primary checkout: `git fetch origin`, merge `origin/<dev>`, run the
-   change's focused tests with explicit `scripts/test` selectors, and commit by named files. Avoid repeated unaffected checks.
+   change's focused tests with explicit `poolhouse test` selectors, and commit by named files. Avoid repeated unaffected checks.
 2. **Open a pull request.** `git push origin HEAD` (plain, never forced), then `gh pr create --base <dev>`. The
    commit-msg hook writes an `Author-agent: <name>` line into each agent's commit message, and review reads the authors
    from those (and from any such line in the description). The author never merges it.

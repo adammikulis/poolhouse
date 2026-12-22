@@ -134,12 +134,20 @@ def parents() -> dict[int, list[int]]:
     return found
 
 
+def runs_tests(argv: list[str]) -> bool:
+    """Whether the command line is `poolhouse test`: a run's own runner, though the program is Poolhouse's."""
+    return any(Path(word).name.removesuffix(".exe") in ("poolhouse", "poolhouse.cli") and argv[at + 1 : at + 2] == ["test"]
+               for at, word in enumerate(argv[:5]))
+
+
 def shared(process: psutil.Process) -> bool:
     """Whether ``process`` serves more than the run that started it: a build tool's daemon, a model server, or any Poolhouse
-    program (its node and the services started when first needed). Left alive when in doubt: what stays costs only memory."""
+    program but `poolhouse test` (its node and the services started when first needed). Left alive when in doubt: what stays costs only memory."""
     name = process.name().lower().removesuffix(".exe")
-    if name in SHARED_PROGRAMS or name.startswith("poolhouse"):
+    if name in SHARED_PROGRAMS:
         return True
+    if name.startswith("poolhouse"):
+        return not runs_tests(process.cmdline())
     if not name.startswith(("python", "java")):
         return False
     argv = process.cmdline()
@@ -147,7 +155,7 @@ def shared(process: psutil.Process) -> bool:
         return any(daemon in word for word in argv for daemon in SHARED_JAVA)
     module = argv[argv.index("-m") + 1] if "-m" in argv[:-1] else ""
     script = Path(argv[1]).name if len(argv) > 1 else ""
-    return module.split(".")[0] == "poolhouse" or script.startswith("poolhouse")
+    return (module.split(".")[0] == "poolhouse" or script.startswith("poolhouse")) and not runs_tests(argv)
 
 
 def measure(holder: int, others: set[int], children: dict[int, list[int]]) -> tuple[int, list[list[float]]]:

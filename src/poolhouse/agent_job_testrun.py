@@ -12,7 +12,7 @@ __all__ = ["job", "polling", "read", "runs"]
 COMMAND = re.compile(
     r"(?:\A|[;&|(\n])[ \t]*(?:[A-Za-z_]\w*=(?:'[^']*'|\"[^\"]*\"|\S*)\s+)*(?:(?:timeout|nice|env|time)\s+(?:-?\w+\s+)*?)?"
     r"(?:(?:\S*/)?(?:python[\d.]*|py)\s+(?:-[A-Za-z]\s+)*-m\s+|(?:uv|poetry|pdm|hatch)\s+run\s+|(?:npx|bunx)\s+)?"
-    r"(?:\S*/)?(?:scripts/test|pytest|py\.test|tox|nox|unittest|ctest|jest|vitest|mocha|cargo\s+(?:\+\S+\s+)?(?:test|nextest)|go\s+test|"
+    r"(?:\S*/)?(?:scripts/test|poolhouse(?:\.cli)?[ \t]+test|pytest|py\.test|tox|nox|unittest|ctest|jest|vitest|mocha|cargo\s+(?:\+\S+\s+)?(?:test|nextest)|go\s+test|"
     r"node\s+--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test[\w:-]*|make\s+(?:test|check)\w*)(?![\w./-])")
 """A shell line that runs a test program: its name stands where a command starts, so a line that only reads or searches for one is none."""
 PYTEST = re.compile(r"^[= ]*((?:\d+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?|rerun)(?:, )?)+|no tests ran)"
@@ -30,11 +30,12 @@ SETUP = re.compile(r"Operation not permitted|Permission denied|Read-only file sy
                    r"not a git repository|dubious ownership|index\.lock|\bsandbox|\b(?:EPERM|EACCES|EROFS|ECONNREFUSED)\b")
 """What a line says when the setup, not the work, is what failed."""
 JOB_ID = r"\d{8}-\d{6}-[0-9a-f]{4}"
-JOB_COMMAND = re.compile(rf"(?:^|[;&|(\n])[ \t]*(?:\S*/)?scripts/test[ \t]+(submit|wait|result|status)\b(?:[ \t]+[\"']?({JOB_ID}))?")
-"""A `scripts/test` line about a background job: its verb, and the job it names (a submit names none: it prints one). Its text and `RUNNING`'s are
+JOB_COMMAND = re.compile(rf"(?:^|[;&|(\n])[ \t]*(?:[A-Za-z_]\w*=\S*[ \t]+)*(?:(?:\S*/)?python[\d.]*[ \t]+(?:-P[ \t]+)?-m[ \t]+|(?:\S*/)?)"
+                         rf"poolhouse(?:\.cli)?[ \t]+test[ \t]+(submit|wait|result|status)\b(?:[ \t]+[\"']?({JOB_ID}))?")
+"""A `poolhouse test` line about a background job: its verb, and the job it names (a submit names none: it prints one). Its text and `RUNNING`'s are
 read by OpenCode's plugin too (`opencode.plugin`), so both stay in what JavaScript reads the same."""
 RUNNING = re.compile(rf"^{JOB_ID}[ \t]+(?:queued|running)\b", re.MULTILINE)
-"""How `scripts/test wait` and `status` say that a job has not ended."""
+"""How `poolhouse test wait` and `status` say that a job has not ended."""
 WORDS = {"passed": "passed", "failed": "failed", "error": "errors", "errors": "errors", "skipped": "skipped"}
 SAID = 200
 LINE, OUTPUT = 4000, 32_000
