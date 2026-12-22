@@ -64,8 +64,7 @@ def _resume(args: argparse.Namespace) -> int:
     if args.all:
         return _every(args, resume=True)
     out = _member(args).availability("resume")
-    _one(args, out, "taking work again" if out["available"]
-         else f"still not taking work: {out['unavailable_because']}")
+    _one(args, out, until(out))
     return 0
 
 

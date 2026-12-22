@@ -128,8 +128,7 @@ def test_serve_up_has_no_port_and_no_escalate_and_extra_cannot_smuggle_them(spaw
 
 def test_a_reference_that_starts_with_a_dash_is_not_an_option(tmp_path, spawned):
     answer = mcp.call("models_pull", {"reference": "--bogus-flag"})
-    argv = spawned.commands[0] if spawned.commands else []
-    assert answer["isError"] or "--" in argv[argv.index("fetch") + 1:-1]
+    assert answer["isError"] and not spawned.commands
 
 
 def calls_in(fn) -> set[str]:
