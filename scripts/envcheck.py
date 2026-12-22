@@ -60,10 +60,9 @@ def pyproject(root: Path = ROOT) -> dict:
 
 
 def local_module(root: Path, here: Path, dotted: str) -> Path | None:
-    """The file in this checkout that ``import dotted`` binds: under src/, at the checkout root or in tests/ (tests/conftest.py puts
-    both on the path), beside the importing file, or in scripts/ or scripts/hooks/."""
+    """The file in this checkout that ``import dotted`` binds: under src/, beside the importing file, at the root, or in tests/, scripts/ or scripts/hooks/."""
     parts = dotted.split(".")
-    for base in (root / "src", root, root / "tests", here.parent, root / "scripts", root / "scripts" / "hooks"):
+    for base in (root / "src", here.parent, root, root / "tests", root / "scripts", root / "scripts" / "hooks"):
         for candidate in (base.joinpath(*parts).with_suffix(".py"), base.joinpath(*parts, "__init__.py"), base.joinpath(*parts)):
             if candidate.is_file():
                 return candidate

@@ -104,7 +104,7 @@ with no measurement says so and stays off.
 
 | Switch | Where | Now | Measured gain | Risk if on by default | Decision |
 | --- | --- | --- | --- | --- | --- |
-| `scripts/test quick` (testmon map) | `scripts/test` | opt-in tier; `full` is the default | none recorded for `quick`; the `full` idle baseline is 183 s wall (`tests/full-tier-time.json`) | `quick` runs the full tier when it cannot tell what a change reaches | stays opt-in: no number to justify it |
+| `scripts/test quick` (testmon map) | `scripts/test` | opt-in tier; `full` is the default | none recorded for `quick`; the `full` idle baseline is 183 s wall (`tests/full-tier-time.json`) | `quick` never runs the whole suite; a path it cannot place is named and left to the release run | stays opt-in: no number to justify it |
 | `scripts/test TIER --on DEVICE\|all --split` | `docs/test-farm.md` | opt-in | `docs/test-farm.md` says no speed-up has been measured on real machines | a second device in the loop | stays opt-in: unmeasured |
 | CI `cache: pip` and a cargo target cache | `.github/workflows/ci.yml` | none (only `redteam.yml` caches pip) | not measurable off CI | a cache written by one run is read by another; the workflows pin every action by SHA and none of the cache actions' SHAs can be checked offline | not changed: needs a CI run to measure and a pinned SHA to verify |
 | `--cache-reuse 256` and `--no-warmup` on `poolhouse-serve up` | `serve/backend.py::_cache_argv` | off for `up`; on in `bench`, `harness`, `ingest`, `localloop` | no number recorded; `ServerSpec` says a benchmark otherwise reprocesses its preamble "twenty or thirty times a run" | a changed server shape for every lease | stays: re-measure under a GPU lease first (not available here) |

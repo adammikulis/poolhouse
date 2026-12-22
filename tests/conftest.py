@@ -100,6 +100,7 @@ from environ_guard import (  # noqa: E402,F401  (autouse fixtures)
 )
 from machine_guard import installed_ports, signals_refused  # noqa: E402,F401  (an autouse fixture)
 from network_guard import nothing_beyond_loopback  # noqa: E402,F401  (an autouse fixture)
+from schtasks_guard import scheduled_tasks_unchanged  # noqa: E402,F401  (an autouse fixture)
 from signal_guard import signal_handlers_are_restored  # noqa: E402,F401  (an autouse fixture)
 from system_guard import no_system_probes  # noqa: E402,F401  (an autouse fixture)
 from testoptions import pytest_addoption  # noqa: E402,F401  (the suite's tier options)
@@ -995,6 +996,7 @@ def _real_home(tmp_path_factory):
         mp.setenv("POOLHOUSE_HOME", str(away / ".poolhouse"))
         mp.setenv("POOLHOUSE_CACHE", str(away / ".cache" / "poolhouse"))
         mp.setenv("DEV_TEST_REUSE_DIR", str(away / ".cache" / "test-reuse"))
+        mp.setenv("DEV_TEST_MEMORY_AVAILABLE_MB", "65536")   # the tests that lease permits in their own folders do not wait on this machine's memory
         if os.environ.get(live.LAN_TESTS) != "1":
             mp.setenv("POOLHOUSE_NODE_LAN", "off")  # belt only: `poolhouse.lan` already keeps a node off the network under a moved home or pytest
         yield real

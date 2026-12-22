@@ -46,6 +46,14 @@ UNKNOWN_EXIT = 1 << 30
 """What a child's exit code is taken to be for a process that is gone when the way it ended was not seen (`exit_said`)."""
 
 
+def sysctl_number(name: str) -> int:
+    """The integer the macOS or BSD kernel gives for ``name``, asked in this process; `OSError` when it cannot be read."""
+    value, size = ctypes.c_int64(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int64))
+    if ctypes.CDLL(None, use_errno=True).sysctlbyname(name.encode(), ctypes.byref(value), ctypes.byref(size), None, 0) != 0:
+        raise OSError(ctypes.get_errno(), f"the system value {name} cannot be read")
+    return value.value
+
+
 def is_windows() -> bool:
     """Read when asked, never cached, so a test can say otherwise."""
     return _platform.system() == "Windows"

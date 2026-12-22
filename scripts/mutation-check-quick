@@ -7,7 +7,7 @@ For each module, one function is mutated (an operator from scripts/gates/_mutati
 is written into this checkout, and `scripts/test quick --base HEAD` runs. A passing quick run is
 checked against the test files that name the module; if those fail, quick missed a mutation a
 test would have caught. Run it in a throwaway worktree: it writes into src/ and needs a clean
-tree and a `.testmondata` already recorded by a `quick` run.
+tree.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import json
 import random
-import shutil
 import subprocess
 import sys
 import time
@@ -26,21 +25,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gates import _mutation
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / ".testmondata"
-KEPT = ROOT / ".testmondata.verify"
 
 
 def sh(*args: str) -> tuple[int, str]:
     """Run a command in the checkout and return its status and output."""
     done = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False)
     return done.returncode, done.stdout + done.stderr
-
-
-def reset_data() -> None:
-    """Put the recorded map back as it was before any mutation."""
-    for suffix in ("-wal", "-shm"):
-        DATA.with_name(DATA.name + suffix).unlink(missing_ok=True)
-    shutil.copy2(KEPT, DATA)
 
 
 def failures(output: str) -> list[str]:
@@ -54,7 +44,6 @@ def attempt(target: _mutation.Target, rnd: random.Random, workers: int) -> dict:
     source = path.read_text(encoding="utf-8")
     mutant = rnd.choice(_mutation.mutants(source, target))
     covering = _mutation.covering_tests(ROOT, target, 4)
-    reset_data()
     path.write_text(mutant.source, encoding="utf-8")
     began = time.time()
     try:
@@ -64,13 +53,11 @@ def attempt(target: _mutation.Target, rnd: random.Random, workers: int) -> dict:
                "quick_status": status, "quick_failed": failures(output)[:5],
                "seconds": round(time.time() - began)}
         if status == 0:
-            reset_data()
             ref_status, ref_output = sh(sys.executable, "-m", "pytest", "-q", "-n", str(workers),
                                         "-p", "no:cacheprovider", *covering)
             row |= {"naming_tests_status": ref_status, "naming_tests_failed": failures(ref_output)[:5]}
     finally:
         path.write_text(source, encoding="utf-8")
-        reset_data()
     return row
 
 
@@ -83,9 +70,6 @@ def main() -> int:
     args = parser.parse_args()
     if sh("git", "status", "--porcelain")[1].strip():
         raise SystemExit("mutation-check-quick: the tree has uncommitted changes; use a clean worktree")
-    if not DATA.exists():
-        raise SystemExit("mutation-check-quick: no .testmondata; run `scripts/test quick` once first")
-    shutil.copy2(DATA, KEPT)
     pool = _mutation.candidates(ROOT)
     missed = 0
     for module in args.modules:

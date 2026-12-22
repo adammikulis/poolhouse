@@ -18,13 +18,6 @@ import testnode
 PACKAGE = "poolhouse-node"
 LIB = "lib"
 """The name that stands for the unit tests of the crate's library in a list of targets."""
-JOBS_DIVISOR = 4
-"""A build takes a quarter of the cores; the tests it serves each run on one."""
-
-
-def jobs() -> str:
-    """The compiler processes one build may run at once."""
-    return str(max(1, (os.cpu_count() or 1) // JOBS_DIVISOR))
 
 
 def build_argv(cargo: str, targets: list[str]) -> list[str]:
@@ -62,7 +55,7 @@ def build(cargo: str, work: Path, targets: list[str], execute: Callable[[list[st
     The workspace products this build used are touched, so the pruning of idle products (``testartifacts``) leaves them be.
     """
     testnode.fetch(cargo, work, environment)
-    output = execute(build_argv(cargo, targets), work, {**environment, "CARGO_BUILD_JOBS": jobs()})
+    output = execute(build_argv(cargo, targets), work, {**environment, "CARGO_BUILD_JOBS": str(testnode.build_jobs())})
     made = executables(output, targets)
     touch(output, work)
     return made
