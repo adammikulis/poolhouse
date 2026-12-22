@@ -18,7 +18,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,6 +74,8 @@ class Plan:
     automatic_from: tuple[str, ...] | None = None
     boundary_wait_s: float = 0.0
     queue_s: float = 0.0
+    release: Callable[[Path, str], AbstractContextManager] = lambda _directory, _commit: nullcontext()
+    """Held around the swap of the installed launchers, with their directory and the new commit: frees one a running host holds."""
 
 
 class Superseded(DeployError):
@@ -194,29 +196,31 @@ def switch(chosen: runtime.Runtime, plan: Plan) -> None:
             runtime.verify(chosen)
             if runtime_launchers.entrypoints(chosen) != runtime_bridges.declared(plan.checkout, chosen.commit):
                 raise DeployError("runtime command metadata does not match the reviewed source")
-        original = _snapshot(plan.launchers)
-        bridges = runtime_bridges.snapshot(expected)
-        published = False
-        try:
-            runtime_identity.adopt(chosen)
-            if plan.launchers is not None:
-                if plan.launchers == runtime_launchers.directory():
-                    runtime.plain(plan.launchers)
-                    plan.launchers.mkdir(mode=0o700, parents=True, exist_ok=True)
-                    runtime.protect(plan.launchers)  # on Windows the mode above is not enough: it grants the system and administrators too
-                    runtime._owned(plan.launchers)
-                runtime_launchers.install(plan.launchers, chosen, follow_selection=plan.launchers == runtime_launchers.directory())
-            runtime_bridges.install(expected, bridges)
-            _automatic(plan)
-            runtime.publish(chosen)
-            published = True
-            _record(plan)
-        finally:
-            if not published:
-                try:
-                    _restore(plan.launchers, original)
-                finally:
-                    runtime_bridges.restore(bridges, expected)
+        installed = plan.launchers is not None and plan.launchers == runtime_launchers.directory()
+        with plan.release(plan.launchers, chosen.commit) if installed else nullcontext():
+            original = _snapshot(plan.launchers)
+            bridges = runtime_bridges.snapshot(expected)
+            published = False
+            try:
+                runtime_identity.adopt(chosen)
+                if plan.launchers is not None:
+                    if plan.launchers == runtime_launchers.directory():
+                        runtime.plain(plan.launchers)
+                        plan.launchers.mkdir(mode=0o700, parents=True, exist_ok=True)
+                        runtime.protect(plan.launchers)  # on Windows the mode above is not enough: it grants the system and administrators too
+                        runtime._owned(plan.launchers)
+                    runtime_launchers.install(plan.launchers, chosen, follow_selection=plan.launchers == runtime_launchers.directory())
+                runtime_bridges.install(expected, bridges)
+                _automatic(plan)
+                runtime.publish(chosen)
+                published = True
+                _record(plan)
+            finally:
+                if not published:
+                    try:
+                        _restore(plan.launchers, original)
+                    finally:
+                        runtime_bridges.restore(bridges, expected)
 
 
 def _snapshot(directory: Path | None) -> dict[Path, tuple[bytes, int]]:
