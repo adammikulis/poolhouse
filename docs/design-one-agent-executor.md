@@ -104,3 +104,75 @@ Each passes its affected tests. After 3 and after 6, run live on macOS: a `job s
 on native Windows a `job start`.
 
 ## Attack pass
+
+Advice, by a session other than the author's (agent-abe5b9), from reading the code at 0.3dev `d1201dddd`; nothing was run.
+
+### The claims checked
+
+- **`integrate_completed` lands with no pull request: true.** `job_scheduler.integrate_completed` calls `job_integration.integrate` without
+  `publish`, so `publish` runs `git merge --ff-only` in the primary checkout, then `finish` removes the source worktree and branch and completes
+  the job. The pull-request branch needs `publish_requested`, which no caller in `src` passes. It pushes nothing, so it is not a direct push,
+  but it violates "work lands on development by pull request": development takes unpushed commits with no pull request, `lead-review` or
+  required check, and they ride in the next pull request cut from that checkout. Its triggers are `issuepump.step` and `job_scheduler.watch`.
+- **A backlog job can run twice: true, and worse.** `post_job` names no assignee and no capability, and `_ready` takes such a job for any
+  profile, including a read-only one. The runner never claims or completes the board job, so it stays `queued` after the backlog job has
+  landed. Naming the runner's session as assignee stops another parent's worker (`_ready` and the node's `eligible`). `submit` refuses a
+  changed specification under an old `source_key`, so jobs already posted need that handled.
+- **Lead and self-grade: true.** The node's `review` refuses only `t.worker`; `self_grade` walks the graders' parents.
+- **Boxing work from another device is policy**, not only this note's choice ([agent-policy.md](agent-policy.md), section 3: "Work another
+  device sends stays boxed"). For issue text, [AGENTS.md](../AGENTS.md) keeps protections on unattended agents reading outside content; the box
+  is how this note meets that.
+
+### Findings, most severe first
+
+1. **High, today: another device can get code into the primary checkout.** `_ready` takes an unassigned job whoever made it, and
+   `authorize(parent_may=True)` needs only the worker's parent. The fold (`jobs/fold.rs`) applies a trusted device's `review` entry with no
+   check of the sender's hand in the job (the `hand` and worker checks are in `calls.rs`, on the writing node only). So a compromised member can
+   post a job, let a local worker do it, write its own accept with its own passing checks, and `integrate_completed` fast-forwards it, after
+   running the candidate's tests unboxed (`integration_git.gates`). Do not wait for pull request 4: stop the fast-forward first. The fold also
+   applies a foreign `assign`, `scope`, `ready` and `complete`; pull request 1's review rule must be in the fold, and `scope` must not be
+   accepted from another device.
+2. **High: submitting a board job becomes starting an unsandboxed agent.** `Jobs.submit` needs membership only: no `require_attended`, no
+   `workspace.agents`. An unattended or injected agent on this computer posts an unassigned job and a registered worker runs it under the
+   blocks, against "an unattended agent starts, queues and grades nothing". The allocation runs in the attended parent, so gating there does not
+   judge the poster. Refuse submit, `ready` and `scope` from an unattended session in the node, or run unboxed only a job whose maker is the
+   worker's parent or a session that passed the start gate.
+3. **High: "another device posted it" cannot box issue text.** `issuepump` submits with the local parent's own session, so an issue job is local
+   in origin. Its only mark is a `source_key` the poster chooses. Pull request 1 needs a node-held mark set by what the submitter is allowed to
+   claim, and it must default to boxed: box unless the node can tell the job is this device's own and not outside content. The same holds for
+   a local job quoting a foreign job, message or page.
+4. **High: one record, branch and folder per worker, many jobs.** `agent_job_tree.made`, the grade record, `result.json`, the steering outbox
+   and `follow` are keyed by the run's name. A worker runs many jobs: its second job continues `agent/<worker>` with the first job's unreviewed
+   (perhaps boxed) commits, and `backlog_land.note` can use the first job's `correct` grade to land the second. Key all of them by job and
+   allocation, never by worker.
+5. **High: landing a board job is not defined enough to be safe.** `backlog_land` needs a ledger entry with `accepted_by`, a job file and a
+   graded record. A board job has no `write` list or `check`, so `backlog_check` (one commit, only the job's paths, `GUARD_CODE`) never runs on
+   it. State which local record lets it land (the lead's own grade of the exact commit, never a replicated board review or `job_scope`, which
+   the worker itself may rewrite), apply `GUARD_CODE` to it, and make `advance` refuse to merge when no review was recorded ("opens with no
+   recorded review" must never be followed by a merge).
+6. **High: "the lead is the session that made it" gives the poster the orders.** The lead is the one session the brief says the agent takes
+   orders from, and `_leads` lets it grade and land. For a job from another device or an issue, the lead must be the allocating parent; the
+   poster's words stay data. (A foreign steering message is safe today: its sender is `name@dN`, so it cannot match the lead's name.)
+7. **High, the slot replacement: an idle worker would starve every run.** `job_worker.run` takes the `model_slot` when it starts and holds it
+   while waiting for work, and `job_assign` requires a held slot lease. With one slot and every run taking the lease, one idle registered
+   worker blocks every `job start`, backlog job and schedule for as long as it lives. Take the slot after allocation (which changes the node's
+   `assign` and `grant_live`), or have the run function hold it only while it runs.
+8. **Medium, the slot count.** `parallel` is what the caller asks, not a capacity: the node must read the slot count from the served server, or a
+   caller raises it at will. The lease key is the exact model string while the tickets use `model_matches`, so two spellings of one model
+   get two pools and over-admit. A queued lease is ordered by estimate and age (`sort_key`), not by start time, and lapses when not polled.
+9. **Medium: a field of the job must not set the tier.** The table says the tier is "a field of the job". `limits` takes only `model`,
+   `max_wall_s` and `max_retries` today; keep it so. The tier comes from the worker's role and the job's origin, never from the poster, who
+   could otherwise ask for `yolo`.
+10. **Medium: boxed work pushed automatically.** Pull request 5 puts board jobs on `agent_job_tree` branches, which are pushed to origin however
+    the run ends, with the account's credentials. Say that a boxed job's branch is not pushed until a lead has graded it.
+11. **Medium: `GUARD_CODE` misses what the design relies on.** `src/poolhouse/agent_job` and the two added `workspace/` prefixes do not cover
+    `harnesshook.py` (the blocks), `opencode.py` (the plugin that asks the hook), `lead_bridge.py` (the owner label), `job_cli.py` (the start
+    gate) or `app/poolhouse-node/` (review, claim and lease rules).
+12. **Low.** `agent_jobs.steer` has no `require_attended`, so an unattended agent can send a running agent text (labelled as data). The node lets
+    more than "the job's maker or the worker's parent" change a job: the worker, assignees, reviewers and the verifier too (`hand`), so a worker
+    can resume, rescope or complete its own job.
+
+### Order
+
+Fix 1 now, on its own. Land pull request 4's deletion of the fast-forward before pull request 3 makes any board job unsandboxed; 2 to 6 are
+conditions of pull request 3, and 7 and 8 of pull requests 1 and 2.
