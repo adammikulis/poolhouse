@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import codex_install, harnessing, opencode_install, provision, web
+from poolhouse import codex_install, harnessing, pinned_tool, provision, web
 from poolhouse.datasheet import tooling
 from poolhouse.decide import router
 from poolhouse.fleet import environment as environments, releases as fleet_releases
@@ -169,7 +169,7 @@ def test_codex_is_fetched_once_at_its_pinned_release_and_digest(switched_on, mon
         kept.append((url, want, sha256))
         target.write_text(MARKED)
 
-    monkeypatch.setattr(opencode_install, "keep", keep)
+    monkeypatch.setattr(pinned_tool, "keep", keep)
     monkeypatch.setattr(codex_install.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(codex_install.platform, "machine", lambda: "arm64")
     monkeypatch.setattr(harnessing.shutil, "which", lambda name: None)
@@ -185,8 +185,8 @@ def test_codex_switched_off_is_not_fetched_and_pi_is_not_one_poolhouse_installs(
     monkeypatch.setattr(codex_install.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(codex_install.platform, "machine", lambda: "arm64")
     monkeypatch.setattr(harnessing.shutil, "which", lambda name: None)
-    monkeypatch.setattr(opencode_install, "keep", lambda *a, **k: pytest.fail("downloaded"))
-    with pytest.raises(opencode_install.InstallFailed, match=provision.SWITCH):
+    monkeypatch.setattr(pinned_tool, "keep", lambda *a, **k: pytest.fail("downloaded"))
+    with pytest.raises(pinned_tool.InstallFailed, match=provision.SWITCH):
         harnessing.installed_binary("codex")
     assert harnessing.installed_binary("pi") == "" and not harnessing.installable("pi")
 
@@ -237,7 +237,7 @@ def test_only_a_rendering_that_was_asked_for_may_install_or_download(switched_on
 
 def test_a_pinned_digest_is_what_the_download_is_held_to(monkeypatch, tmp_path):
     release = {"assets": [{"name": "a.tar.gz", "digest": "sha256:" + "0" * 64}]}
-    monkeypatch.setattr(opencode_install.net, "default", lambda: SimpleNamespace(json=lambda url, ask: release))
+    monkeypatch.setattr(pinned_tool.net, "default", lambda: SimpleNamespace(json=lambda url, ask: release))
     held = []
 
     def download(asset, into, **how):
@@ -245,8 +245,8 @@ def test_a_pinned_digest_is_what_the_download_is_held_to(monkeypatch, tmp_path):
         raise fleet_releases.UpdateError("stopped before any bytes: plumbing only")
 
     monkeypatch.setattr(fleet_releases, "download", download)
-    with pytest.raises(opencode_install.InstallFailed):
-        opencode_install.keep("https://api.github.com/x", "a.tar.gz", "a", tmp_path / "a", sha256="1" * 64)
+    with pytest.raises(pinned_tool.InstallFailed):
+        pinned_tool.keep("https://api.github.com/x", "a.tar.gz", "a", tmp_path / "a", sha256="1" * 64)
     assert held == ["sha256:" + "1" * 64]
 
 

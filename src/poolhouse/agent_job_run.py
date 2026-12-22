@@ -28,7 +28,7 @@ from poolhouse import (
     agent_job_tree,
     harness,
     lead_bridge,
-    node_launch,
+    node_health,
     safetext,
 )
 from poolhouse.board import credentials
@@ -110,7 +110,7 @@ def run(name: str) -> int:
         say(f"no agent {name}")
         return 2
     signal.signal(signal.SIGTERM, _end)
-    node = Client(node_launch.default_state())
+    node = Client(node_health.default_state())
     lead = Session(node, rec.board, credentials.load(node.state, rec.board, rec.lead), rec.lead)
     mine = HarnessSession(name, board=rec.board, minted=True, base=limits.root(), parent=lead, state=node.state,
                           native=Native(*rec.native, inherit_model=rec.inherit_model))

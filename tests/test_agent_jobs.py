@@ -37,7 +37,7 @@ from poolhouse import (
     jobs,
     lead_bridge,
     opencode,
-    opencode_install,
+    pinned_tool,
     procscan,
 )
 from poolhouse.ownership import lease_file
@@ -325,7 +325,7 @@ def test_a_binary_that_cannot_be_fetched_is_a_failed_result_not_a_process_that_e
     node, lead, _project = lead_node
 
     def ended(rec, bridge, mine):
-        raise opencode_install.InstallFailed("could not reach the release: Connection refused (ECONNREFUSED)")
+        raise pinned_tool.InstallFailed("could not reach the release: Connection refused (ECONNREFUSED)")
 
     monkeypatch.setattr(agent_job_run, "converse", ended)
     started("--task", "anything")

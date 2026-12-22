@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from poolhouse import paths
 from poolhouse.activity import source_snapshot
 from poolhouse.files import read_json, write_json, writing
 from poolhouse.home import DEFAULT_NAME
@@ -27,9 +28,8 @@ from .wsl_network import ENV as BRIDGE_ENV
 
 def local_candidates() -> tuple[Path, ...]:
     """Return local checkout candidates including installed source provenance."""
-    paths = (Path(__file__).resolve().parents[3], Path.cwd())
-    recorded = runtime_wheel.source_checkout()
-    return (*paths, recorded) if recorded is not None else paths
+    found = (paths.source_checkout(), Path.cwd(), runtime_wheel.source_checkout())
+    return tuple(one for one in found if one is not None)
 
 
 def local_root(value: str) -> Path:

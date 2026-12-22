@@ -8,7 +8,7 @@ import re
 import pytest
 from jobboard_kit import board as _board_fixture
 
-from poolhouse import authority, caller, chatpolicy, keystore, node_launch
+from poolhouse import authority, caller, chatpolicy, keystore, node_health
 from poolhouse.caller import AgentRefused
 from poolhouse.errors import Denied
 from poolhouse.files import write_json
@@ -38,7 +38,7 @@ def registry(monkeypatch, tmp_path):
 @pytest.fixture
 def authenticated(workspace_node, monkeypatch):
     actor = workspace_node.member("lead")
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", actor.name)
     monkeypatch.setenv("CLAUDECODE", "1")
     return actor

@@ -48,6 +48,7 @@ from poolhouse import (
     lead_mcp,
     opencode,
     opencode_install,
+    pinned_tool,
     runtime,
     serverkeys,
 )
@@ -261,7 +262,7 @@ def converse(rec: agent_job_record.AgentJob, bridge: Any, mine: Any, say: Callab
     when something outside the task broke it off, and the work self-checked when the record asks for it. A run that fails, reaches its limit or runs
     without the plugin that asks the hook is ended; what it changed before that stays in the folder. A stop raises `agent_job_stream.Stopped` with
     what the run had come to. ``mine`` is the agent's own session."""
-    binary = harnessing.binary_for("opencode", pinned=True) or opencode_install.ensure()
+    binary = harnessing.binary_for("opencode", pinned=True) or pinned_tool.ensure(opencode_install.tool())
     agent_job_record.set_phase(rec.name, "loading", rec.model)
     only_up = {"adopt_only": True} if rec.spec else {}   # a job's agent never starts a server, at its start or when it is broken off
     taken = agent_job_resume.Model(lambda: leased(rec.model, say, **only_up), lambda model: told(rec, mine, model))

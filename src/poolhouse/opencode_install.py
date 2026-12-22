@@ -1,30 +1,19 @@
-"""The OpenCode binary a launch needs, at the one pinned release: ``poolhouse-opencode`` and ``poolhouse job`` take no install step.
+"""The OpenCode a launch runs, at the one pinned release, with the ripgrep it needs: data for `poolhouse.pinned_tool`, which fetches it.
 
-A launch runs the copy this module keeps under the state root for the pinned tag (``tools/opencode/<VERSION>/bin/opencode``) and no other: an
-``opencode`` on PATH never stands in for it, and a later pin names another folder, so it takes effect at the next launch. ripgrep, which OpenCode's
-search tools run and would otherwise download from inside the confinement (where there is no network), is kept beside it at its own pinned release,
-so the one folder a session may read and run holds both. Both are fetched through the same net pipeline `poolhouse-serve build` uses
-(`fleet.releases.download`: the asset is checked against the sha256 recorded in `PINNED`, format-checked and scanned, and refused when none is
-recorded), unpacked with `safenames.unpack` and kept read-only to everything but this user. Nothing is run to install them and nothing is asked of
-a person.
+A launch runs the copy kept under the state root for the pinned tag (``tools/opencode/<VERSION>/bin/opencode``) and no other: an ``opencode``
+on PATH never stands in for it, and a later pin names another folder, so it takes effect at the next launch. ripgrep, which OpenCode's search
+tools run and would otherwise download from inside the confinement (where there is no network), is kept beside it at its own pinned release,
+so the one folder a session may read and run holds both.
 """
 
 from __future__ import annotations
 
 import platform
-import shutil
-import stat
-import tempfile
 from pathlib import Path
 
-from poolhouse import files, home, net, provision
-from poolhouse.fleet import releases
-from poolhouse.http import ServerError
-from poolhouse.lock import only_one
-from poolhouse.log import say
-from poolhouse.safenames import Unsafe, unpack
+from poolhouse import home, pinned_tool, platform as host
 
-__all__ = ["PINNED", "REPO", "RIPGREP", "VERSION", "InstallFailed", "asset_name", "ensure", "keep", "kept", "ripgrep_asset_name"]
+__all__ = ["PINNED", "REPO", "RIPGREP", "VERSION", "asset_name", "kept", "ripgrep_asset_name", "tool"]
 
 REPO = "anomalyco/opencode"
 """The project's releases (the former sst/opencode, which redirects here)."""
@@ -61,22 +50,16 @@ PINNED = {
 """The sha256 of each asset fetched, per release tag and asset name: a download that does not match, or has no row, is not installed."""
 RELEASE = f"https://api.github.com/repos/{REPO}/releases/tags/"
 RIPGREP_RELEASE = "https://api.github.com/repos/BurntSushi/ripgrep/releases/tags/"
-WAIT_S = 1800.0
 RIPGREP_TARGETS = {("darwin", "arm64"): "aarch64-apple-darwin.tar.gz", ("darwin", "x64"): "x86_64-apple-darwin.tar.gz",
                    ("linux", "arm64"): "aarch64-unknown-linux-gnu.tar.gz", ("linux", "x64"): "x86_64-unknown-linux-musl.tar.gz",
                    ("windows", "arm64"): "aarch64-pc-windows-msvc.zip", ("windows", "x64"): "x86_64-pc-windows-msvc.zip"}
 
 
-class InstallFailed(RuntimeError):
-    """The binary could not be fetched; the message names why."""
-
-
 def _machine() -> tuple[str, str]:
     system = {"Darwin": "darwin", "Linux": "linux", "Windows": "windows"}.get(platform.system(), "")
-    machine = platform.machine().lower()
-    arch = "arm64" if machine in ("arm64", "aarch64") else "x64" if machine in ("x86_64", "amd64") else ""
+    arch = host.arch()
     if not system or not arch:
-        raise InstallFailed(f"no OpenCode release is built for {platform.system()} {platform.machine()}")
+        raise pinned_tool.InstallFailed(f"no OpenCode release is built for {platform.system()} {platform.machine()}")
     return system, arch
 
 
@@ -109,50 +92,18 @@ def kept() -> str:
     return str(found) if found.is_file() and (_folder() / _name("rg")).is_file() else ""
 
 
-def ensure() -> str:
-    """The pinned binary, fetched first when it is not kept. `InstallFailed` names why a fetch did not complete."""
-    if binary := kept():
-        return binary
-    if refused := provision.download_refusal():
-        raise InstallFailed(f"OpenCode was not downloaded: {refused}")
-    root().mkdir(parents=True, exist_ok=True)
-    with only_one(root() / "fetch.lock", wait=True, timeout=WAIT_S, note="fetching OpenCode"):
-        if binary := kept():
-            return binary
-        wanted = ((RELEASE, VERSION, asset_name(), "opencode"), (RIPGREP_RELEASE, RIPGREP, ripgrep_asset_name(), "rg"))
-        for feed, tag, asset, program in wanted:
-            keep(f"{feed}{tag}", asset, _name(program), _folder() / _name(program), sha256=_pinned(tag, asset))
-        return kept()
-
-
 def _pinned(tag: str, asset: str) -> str:
     if found := PINNED.get((tag, asset)):
         return found
-    raise InstallFailed(f"no sha256 is pinned for {asset} of {tag}, so it is not downloaded")
+    raise pinned_tool.InstallFailed(f"no sha256 is pinned for {asset} of {tag}, so it is not downloaded")
 
 
-def keep(url: str, want: str, member: str, target: Path, *, sha256: str) -> None:
-    """Keep the file ``member`` of the asset ``want``, of the GitHub release at ``url``, as ``target``. The download is held to
-    ``sha256``, the digest recorded here, never to the one the release reports. `InstallFailed` names why it was not."""
-    try:
-        release = net.default().json(url, net.Ask(purpose="tool releases", tries=3, headers={"Accept": "application/vnd.github+json"}))
-    except (ServerError, OSError, ValueError) as why:
-        raise InstallFailed(f"could not reach the release {url}: {why}") from None
-    asset = next((a for a in (release.get("assets") or [] if isinstance(release, dict) else []) if a.get("name") == want), None)
-    if asset is None:
-        raise InstallFailed(f"the release {url} carries no {want}")
-    asset = {**asset, "digest": f"sha256:{sha256}"}
-    say(f"fetching {want}")
-    with tempfile.TemporaryDirectory(prefix="poolhouse-tool-") as scratch:
-        try:
-            archive = releases.download(asset, scratch, pinned=True)
-            staging = Path(scratch) / "unpacked"
-            unpack(archive, staging)
-        except (releases.UpdateError, Unsafe) as why:
-            raise InstallFailed(f"{want} was not installed: {why}") from None
-        found = next((p for p in staging.rglob(member) if p.is_file()), None)
-        if found is None:
-            raise InstallFailed(f"{want} holds no {member}")
-        with files.writing(target, suffix=".part") as part:   # whole or absent: a kept tool is asked for without the lock
-            shutil.copy2(found, part)
-            part.chmod(stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+def _programs() -> list[pinned_tool.Program]:
+    wanted = ((RELEASE, VERSION, asset_name(), "opencode"), (RIPGREP_RELEASE, RIPGREP, ripgrep_asset_name(), "rg"))
+    return [pinned_tool.Program(f"{feed}{tag}", asset, _name(program), _folder() / _name(program), _pinned(tag, asset))
+            for feed, tag, asset, program in wanted]
+
+
+def tool() -> pinned_tool.Tool:
+    """OpenCode as this machine fetches it (`pinned_tool.ensure`)."""
+    return pinned_tool.Tool("OpenCode", VERSION, root() / "fetch.lock", kept, _programs)

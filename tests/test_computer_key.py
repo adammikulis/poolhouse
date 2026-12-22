@@ -16,7 +16,7 @@ from node_kit import PASSPHRASE, NoKeystore
 from pool_check import wire
 
 import poolhouse as ph
-from poolhouse import keystore, node_launch
+from poolhouse import keystore, node_health, node_launch
 from poolhouse.api import _node
 from poolhouse.board import (
     client as board_client,
@@ -186,7 +186,7 @@ def test_a_ticket_is_good_for_the_session_it_was_given_to_alone(workspace_node):
 def mine(workspace_node, monkeypatch):
     """The test's node is this device's node for `ph.pool`, and the account has no keystore (the passphrase of the environment keeps the key): the pool is
     one a file-held key approves, which this node's own signer may admit devices for without a keystore of its own."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.setattr(keystore, "default", NoKeystore)
     return workspace_node
 

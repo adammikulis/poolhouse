@@ -21,7 +21,7 @@ from poolhouse import (
     caller,
     job_cli,
     jobs,
-    node_launch,
+    node_health,
     procscan,
 )
 from poolhouse.board import place, session
@@ -41,7 +41,7 @@ def lead_node(workspace_node, tmp_path, monkeypatch):
     workspace_node.board = place.resolve(workspace_node.client, project)
     lead = workspace_node.member("lead-main")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", lead.session)
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.delenv("POOLHOUSE_AUTHORITY_FLOOR", raising=False)
     monkeypatch.chdir(project)
     return workspace_node, lead, project

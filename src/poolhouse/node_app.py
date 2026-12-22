@@ -13,7 +13,6 @@ and loses every grant. A new build is launched once through Launch Services (`re
 
 from __future__ import annotations
 
-import plistlib
 import shutil
 import subprocess
 import sys
@@ -21,13 +20,13 @@ import tempfile
 from pathlib import Path
 
 from poolhouse import app_bundle, node_binary, node_signing, runtime
-from poolhouse.app_bundle import ICON_SVG, NAME, AppError, apps_directory, icns
-from poolhouse.files import read_json, write_json
+from poolhouse.app_bundle import ICON_SVG, NAME, SOURCE_RECORD, AppError, apps_directory
+from poolhouse.files import read_json
 from poolhouse.log import say, warn
 
 BUNDLE_ID = "app.poolhouse.node"
 EXECUTABLE = "poolhouse-node"
-SOURCE_RECORD = "source.json"
+BUNDLE = app_bundle.Bundle(BUNDLE_ID, EXECUTABLE)
 REGISTER_S = 12
 """How long the launch that makes macOS know a new build lets the probe run: it stops a few seconds after it hears itself."""
 SLACK_S = 20.0
@@ -40,17 +39,7 @@ def bundle_path() -> Path:
 
 def executable_path(bundle: Path | None = None) -> Path:
     """The executable inside a bundle: the node binary, signed under the bundle's identity."""
-    return (bundle or bundle_path()) / "Contents" / "MacOS" / EXECUTABLE
-
-
-def info_plist(version: str = "0", *, icon: bool = True) -> dict:
-    """The node bundle's Info.plist as a dict."""
-    return app_bundle.info_plist(BUNDLE_ID, EXECUTABLE, version, icon=icon)
-
-
-def requirement(certificate_sha1: str) -> str:
-    """The designated requirement: this bundle id, signed by this certificate. It names no cdhash, so a rebuilt binary still satisfies it."""
-    return f'designated => identifier "{BUNDLE_ID}" and certificate leaf = H"{certificate_sha1.lower()}"'
+    return BUNDLE.executable_in(bundle or bundle_path())
 
 
 def ad_hoc_requirement() -> str:
@@ -83,7 +72,7 @@ def build(binary: Path, *, icon: Path | None = None, bundle: Path | None = None)
     shutil.rmtree(staging.parent, ignore_errors=True)
     sha = _assemble(staging, binary, icon or (ICON_SVG if ICON_SVG.is_file() else None))
     try:
-        signing = node_signing.sign(staging, BUNDLE_ID, requirement, ad_hoc_requirement())
+        signing = node_signing.sign(staging, BUNDLE_ID, BUNDLE.requirement, ad_hoc_requirement())
         shutil.rmtree(bundle, ignore_errors=True)
         shutil.copytree(staging, bundle, symlinks=True)
     finally:
@@ -97,13 +86,9 @@ def _assemble(bundle: Path, binary: Path, icon: Path | None) -> str:
     executable.parent.mkdir(parents=True)
     shutil.copyfile(binary, executable)
     executable.chmod(0o755)
-    resources = bundle / "Contents" / "Resources"
-    resources.mkdir()
-    has_icon = icon is not None and icns(icon, resources / f"{NAME}.icns")
     version = str(read_json(binary.parent / node_binary.RECORD, {}).get("commit", "0"))[:12] or "0"
-    (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info_plist(version, icon=has_icon)))
     sha = node_binary.sha256(binary)
-    write_json(resources / SOURCE_RECORD, {"sha256": sha})
+    BUNDLE.describe(bundle, version, icon, {"sha256": sha})
     return sha
 
 

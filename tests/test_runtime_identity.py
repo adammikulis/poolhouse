@@ -101,14 +101,14 @@ def test_the_identity_is_poolhouse_with_an_id_of_its_own_beside_the_nodes():
 
 
 def test_the_bundle_describes_itself_as_poolhouse():
-    plist = runtime_identity.info_plist("abc123")
+    plist = runtime_identity.BUNDLE.info_plist("abc123")
     assert plist["CFBundleIdentifier"] == "app.poolhouse.runtime" and plist["CFBundleExecutable"] == "Poolhouse"
     assert plist["CFBundleName"] == plist["CFBundleDisplayName"] == "Poolhouse" and plist["LSUIElement"] is True
     assert plist["NSLocalNetworkUsageDescription"] == "Poolhouse finds and joins your other devices on this network."
 
 
 def test_the_requirement_names_the_id_and_the_certificate_never_a_cdhash():
-    text = runtime_identity.requirement(SHA1)
+    text = runtime_identity.BUNDLE.requirement(SHA1)
     assert text == f'designated => identifier "app.poolhouse.runtime" and certificate leaf = H"{SHA1.lower()}"'
     assert runtime_identity.stable_requirement(text)
     assert not runtime_identity.stable_requirement('designated => cdhash H"ab"')
@@ -470,7 +470,7 @@ def test_a_bundle_signed_with_another_certificate_than_this_macs_is_not_the_pool
     runtime_identity.executable_path().write_bytes(b"x")
     monkeypatch.setattr(runtime_identity, "signature_problem", lambda path: "")
     monkeypatch.setattr(runtime_identity, "applies", lambda: True)
-    monkeypatch.setattr(runtime_identity, "requirement_of", lambda path: runtime_identity.requirement("a" * 40))
+    monkeypatch.setattr(runtime_identity, "requirement_of", lambda path: runtime_identity.BUNDLE.requirement("a" * 40))
     monkeypatch.setattr(node_signing, "certificate_sha1", lambda: "a" * 40)
     assert runtime_identity.bundle_problem() == "", bundle
     monkeypatch.setattr(node_signing, "certificate_sha1", lambda: "b" * 40)
