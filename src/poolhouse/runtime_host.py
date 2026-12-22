@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from typing import NamedTuple
 
 from poolhouse import jobs, runtime, runtime_identity, runtime_launchers, spawned
 from poolhouse.fleet import daemon_control, daemon_service, handover, launch
+from poolhouse.fleet.autostart_manifest import ROLE_INFO
 from poolhouse.http import ServerError
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import warn
@@ -25,6 +27,8 @@ from poolhouse.runtime_deploy import Outcome
 RESTART_WAIT_S = handover.START_WAIT_S
 POLL_S = 0.5
 HEALTH_TRIES = 3
+LEAVING_S = 60.0
+HOST_LAUNCHER = f"{ROLE_INFO[daemon_service.ROLE]['launcher']}.exe"
 """A loaded machine can miss one answer; nothing is declared not running on a single miss."""
 OLD_HOST = ("this host predates graceful replacement and cannot be restarted from here: "
             "quit and reopen Poolhouse once; every later deploy restarts it by itself")
@@ -32,6 +36,11 @@ OLD_HOST = ("this host predates graceful replacement and cannot be restarted fro
 
 def _detach(module: str, argv: Sequence[str], *, log: Path) -> spawned.Child:
     return spawned.child_of(jobs.detach(module, argv, log=log, disclaimed=True))
+
+
+def _guard(argv: Sequence[str]) -> None:
+    """Run `revive` in a process of its own, on this interpreter and source: the selected runtime may be older than this code."""
+    jobs.detach("poolhouse.runtime_host", argv, log=runtime.directory() / "restart.log", same_interpreter=True, disclaimed=True)
 
 
 def _health(port: int) -> dict | None:
@@ -120,43 +129,82 @@ class Seams(NamedTuple):
     held: Callable[[int], bool] = launch.port_held
     unit: Callable[[int, Path], daemon_service.Service | None] = daemon_service.installed
     stop: Callable[..., dict] = daemon_control.request_replacement
+    guard: Callable[[Sequence[str]], None] = _guard
+
+
+def _bring_up(port: int, root: Path, seams: Seams) -> bool:
+    """Start the host of ``root`` and see it answer: through its unit, which is asked again while it does not, else directly."""
+    if seams.health(port) is not None or seams.held(port):
+        return True
+    service = seams.unit(port, root)
+    if service is not None:
+        try:
+            if daemon_service.hand_back(service, lambda: seams.health(port)) is not None:
+                return True
+        except spawned.StartFailed as why:
+            warn(str(why))
+            if why.kind == "timeout":
+                return False   # it runs and may still answer; a second host would be worse
+    child = seams.spawn("poolhouse.cli.daemon", ["--port", str(port), "--root", str(root)],
+                        log=runtime.directory() / "restart.log")
+    deadline = time.monotonic() + RESTART_WAIT_S
+    while seams.health(port) is None:
+        if (child is not None and child.poll() is not None) or time.monotonic() >= deadline:
+            warn(f"NOTHING answers on port {port}; see {runtime.directory() / 'restart.log'}")
+            return False
+        time.sleep(POLL_S)
+    return True
+
+
+def revive(port: int, root: Path, directory: Path, stopping: str, *, seams: Seams | None = None) -> bool:
+    """What is left to do when a swap that stopped the host was itself killed: once its claim is free, put back a missing launcher,
+    give the host of generation ``stopping`` time to leave, and start one unless it stayed or a successor already answers."""
+    seams = seams or Seams()
+    with handover.claim(root, port):
+        runtime_launchers.repair(directory)
+        deadline = time.monotonic() + LEAVING_S
+        while time.monotonic() < deadline:
+            said = seams.health(port)
+            if (said or {}).get("launcher_control") != stopping and (said is not None or not seams.held(port)):
+                break
+            time.sleep(POLL_S)
+        return _bring_up(port, root, seams)
 
 
 @contextmanager
 def released(port: int, root: Path, directory: Path, commit: str, *, seams: Seams | None = None) -> Iterator[None]:
-    """Around a launcher swap: a host that holds a launcher of ``directory`` open is stopped at its job-preserving boundary for
-    the swap and started again afterwards, whether or not the swap worked. A Windows host that has read its own launcher's
-    metadata holds it until it exits. Any other case changes nothing, and the swap reports what it cannot replace."""
+    """Around a launcher swap: a host that holds its own launcher in ``directory`` open is stopped at its job-preserving boundary
+    for the swap, and seen to answer again afterwards, whether or not the swap worked; `revive` does that when this process is
+    killed. A Windows host of an earlier build holds the file until it exits. With any other launcher held the swap fails
+    whatever the host does, so nothing is stopped and the swap reports it."""
     seams = seams or Seams()
-    running = seams.health(port) if runtime_launchers.held(directory) else None
+    held = runtime_launchers.held(directory)
+    running = seams.health(port) if held == [HOST_LAUNCHER] else None
     if running is None or not daemon_control.owns(root, port, running):
+        if held:
+            warn(f"held open by a running process: {', '.join(held)}")
         yield
         return
-    service = seams.unit(port, root)
     with handover.claim(root, port):
+        seams.guard([str(port), str(root), str(directory), str(running.get("launcher_control"))])
         try:
             try:
                 seams.stop(root, port, running, commit, restart="preserve")
             except (daemon_control.ControlError, ServerError, OSError, ValueError) as why:
-                warn(f"the running host holds a launcher open and could not be stopped: {why}")
+                warn(f"the running host holds its launcher open and could not be stopped: {why}")
             else:
                 deadline = time.monotonic() + RESTART_WAIT_S   # its port frees first, its processes and their handles a moment later
                 while (seams.held(port) or runtime_launchers.held(directory)) and time.monotonic() < deadline:
                     time.sleep(POLL_S)
             yield
         finally:
-            if seams.health(port) is None and not seams.held(port):
-                if service is None:
-                    seams.spawn("poolhouse.fleet.launch", ["--no-browser", "--port", str(port), "--root", str(root)],
-                                log=runtime.directory() / "restart.log")
-                elif not service.start():
-                    warn(f"could not ask {service.label} to start the host again")
+            _bring_up(port, root, seams)
 
 
 def keep_running(port: int, root: Path, *, seams: Seams | None = None) -> str:
     """Have the service manager start the installed host of ``root`` when nothing answers or holds ``port``; what was done, in a
     line, or "" when it runs or none is installed. A logon unit fires only at logon, so a host that stopped stays stopped without this."""
-    _spawn, health, held, unit, _stop = seams or Seams()
+    _spawn, health, held, unit = (seams or Seams())[:4]
     service = unit(port, root)
     if service is None:
         return ""
@@ -202,7 +250,7 @@ def restart(port: int, root: Path, *, wait_s: float = RESTART_WAIT_S, force: boo
     chosen = runtime.available()
     if chosen is None:
         return Outcome("failed", detail="no verified runtime is selected; run `poolhouse runtime ensure` first")
-    spawn, health, held, unit, _stop = seams or Seams()
+    spawn, health, held, unit = (seams or Seams())[:4]
     running = health(port)
     if running is None and held(port):
         return Outcome("failed", chosen.commit, f"something holds port {port} and did not answer /health; retry shortly")
@@ -230,3 +278,8 @@ def restart(port: int, root: Path, *, wait_s: float = RESTART_WAIT_S, force: boo
     if confirmed:
         return Outcome("restarted", chosen.commit, "; ".join(filter(None, [f"the host on port {port} runs it", runtime_identity.unbound_note(chosen, f"{runtime_launchers.directory() / 'poolhouse'} runtime ensure")])))
     return Outcome("failed", chosen.commit, f"the host on port {port} still runs its previous generation or has not confirmed the selected runtime after {wait_s:.0f}s; see restart.log; {_standing(port, health(port))}")
+
+
+if __name__ == "__main__":
+    _port, _root, _directory, _stopping = sys.argv[1:]
+    raise SystemExit(0 if revive(int(_port), Path(_root), Path(_directory), _stopping) else 1)

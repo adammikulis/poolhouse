@@ -190,3 +190,23 @@ def test_a_process_that_was_killed_is_reported_as_killed_not_as_ended(tmp_path, 
         time.sleep(0.05)
     code = child.poll()
     assert code is not None and exit_said(code) == "killed by SIGKILL"
+
+
+def test_a_host_is_brought_up_when_the_process_that_stopped_it_for_a_swap_is_killed(world):
+    """The real guard process: it waits for the claim of the swap, and starts a real daemon once the swap's process is gone."""
+    code = ("import sys, time; from pathlib import Path; from poolhouse import runtime_host; from poolhouse.fleet import handover\n"
+            "root, port, bin_ = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3]\n"
+            "with handover.claim(root, port):\n"
+            "    runtime_host._guard([str(port), str(root), bin_, 'a' * 32]); print('claimed', flush=True); time.sleep(600)\n")
+    swap = subprocess.Popen([sys.executable, "-c", code, str(world.root), str(world.port), str(world.base / "bin")],
+                            env=world.env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert swap.stdout.readline().strip() == "claimed"
+        assert world.answering() is None, "nothing is started while the swap still holds the claim"
+    finally:
+        swap.kill()
+        swap.wait(timeout=30)
+    deadline = time.monotonic() + UP_S
+    while world.answering() is None and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert world.answering() is not None
