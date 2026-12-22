@@ -160,9 +160,6 @@ function Install-App {
         else { Copy-Item -Path (Join-Path $tmp "out\*") -Destination $dest -Recurse -Force }
         Show-PathHint $dest
         Open-Firewall
-        # The window gives its daemon a minute, and on Windows an earlier ml-stack goes only once WSL is ready: do both here.
-        $own = Join-Path $dest "poolhouse-headless.exe"
-        if (Test-Path $own) { Replace-MlStack $own "--start-at-login", "--next-login" }
         Write-Host ""
         Write-Host "Installed to $dest"
         Write-Host "Open poolhouse to name this device."
@@ -287,14 +284,6 @@ function Install-Dev {
     Open-Firewall
 }
 
-# -- an earlier ml-stack -------------------------------------------------------
-# ml-stack is the earlier name of this program. Its daemon holds the same port and may start at
-# login, so an install of it is removed; models and the files somebody made stay.
-function Replace-MlStack($runs, [string[]]$more) {
-    & $runs -m poolhouse.fleet.autostart replace-ml-stack @more
-    if ($LASTEXITCODE -ne 0) { Write-Host "  ml-stack was not removed; starting poolhouse removes it" }
-}
-
 # -- per machine: at startup, as the user who installed it --------------------
 function Install-System {
     Step "per machine"
@@ -308,7 +297,6 @@ administrator and run:
     $who = "$env:USERDOMAIN\$env:USERNAME"
     $home_dir = $env:USERPROFILE
     Write-Host "the task will run at startup as $who ($home_dir)"
-    Replace-MlStack (Join-Path $script:bin "python.exe")
     # The models already on this disk. Running as the installing user means the service
     # opens that cache where it is -- nothing moved, linked or downloaded twice.
     $cacheArgs = if ($AdoptCache -or $env:POOLHOUSE_ADOPT_CACHE -eq "yes") { "--adopt" } else { "--same-user" }
@@ -433,7 +421,6 @@ switch ($mode) {
 }
 
 if ($mode -ne "app") {
-    if ($mode -ne "system") { Replace-MlStack (Join-Path $script:bin "python.exe") "--start-at-login" }
     Build-Llama
     Fetch-Models
     Join-Fleet

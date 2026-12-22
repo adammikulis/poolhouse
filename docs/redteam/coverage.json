@@ -1,7 +1,7 @@
 {
- "surfaces": 907,
+ "surfaces": 906,
  "by_status": {
-  "covered": 598,
+  "covered": 597,
   "partial": 164,
   "uncovered": 51,
   "n/a": 94,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 100,
+   "covered": 99,
    "partial": 57,
    "uncovered": 0,
    "n/a": 2,
@@ -11424,18 +11424,6 @@
     "tests/test_project_registration.py::test_windows_drive_path_is_not_translated_outside_wsl"
    ],
    "note": "WSL drive paths reach a fixed literal argument vector; bounded absolute paths and authenticated local Dev admission are checked before translation, and mismatched Git identities cannot persist"
-  },
-  {
-   "id": "spawn:fleet/remove_ml_stack.py:_run",
-   "kind": "spawn",
-   "source": "fleet/remove_ml_stack.py:_run",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_remove_ml_stack.py::test_a_command_reaches_its_program_as_one_argument_each_and_a_missing_program_is_a_failure"
-   ],
-   "note": "the removal's commands are argument lists with no shell, built from fixed words and paths of the earlier install; hostile characters in an argument reach the program as one literal element, and a program that cannot start is a failure"
   },
   {
    "id": "spawn:fleet/runtime_candidates.py:_verify",

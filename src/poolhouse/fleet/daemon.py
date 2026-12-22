@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, lan as lan_policy, macauth, runtime_identity, sentinel, state_reset
+from poolhouse import home, lan as lan_policy, macauth, runtime_identity, sentinel
 from poolhouse.files import write_text
 from poolhouse.fleet.onboard.devices import Devices
 from poolhouse.fleet.onboard.lan import primary_ip
@@ -37,7 +37,6 @@ from . import (
     autostart_guard,
     managed_alignment,
     releases,
-    remove_ml_stack,
     runtime_repair,
     tls,
     updates as updating,
@@ -461,10 +460,6 @@ def serve(options: DaemonOptions) -> None:
         if not sole:
             say("another poolhouse-traind already runs from this root; exiting")
             return
-        remove_ml_stack.remove()
-        if cleared := state_reset.apply(home.home(), home.state("jobs"), home.runner_store(files=runtime.files_root)):
-            say(f"the state of the old build is cleared ({', '.join(cleared)}); `poolhouse pool found` founds this device's new pool")
-        # after the reset, which clears the node's folder on a state root without this build's mark
         if options.start_node is not None and (why := options.start_node()):
             warn(f"this device's node did not start: {why}")
         runtime.services()

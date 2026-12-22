@@ -1,7 +1,6 @@
 # Every folder poolhouse keeps under its state root (`~/.poolhouse`), read from the literal first part of each
 # `home.state("...")` and `home.guarded("...")` under src/poolhouse. tests/test_state_folders.py holds this file equal to that
-# scan. `retired = true`: the one-job rename removes the folder at the install-time reset (docs/design-job-rename.md); once no code names it
-# (`via = []`) the entry stays only for that reset.
+# scan.
 
 [[folder]]
 name = "activity"
@@ -44,12 +43,6 @@ concept = "the lock that makes the host broker one per device"
 via = ["state"]
 
 [[folder]]
-name = "cards"
-concept = "the board's cards ledger: the work items and their states (retired: the backlog ledger replaces it)"
-via = []
-retired = true
-
-[[folder]]
 name = "backlog"
 concept = "the backlog runner's ledger: the hold, the release and what became of each job file's runs"
 via = ["state"]
@@ -83,18 +76,6 @@ via = ["state"]
 name = "decide"
 concept = "the decide library's registry and local model files"
 via = ["state"]
-
-[[folder]]
-name = "delegate-queue"
-concept = "the queue of agent work waiting for a slot (retired by J5; the line is now `jobs/.queue`)"
-via = []
-retired = true
-
-[[folder]]
-name = "delegates"
-concept = "one folder per agent: its record, grading and result (retired by J5; each is now a job of kind `agent` in `jobs`)"
-via = []
-retired = true
 
 [[folder]]
 name = "engine-runs"

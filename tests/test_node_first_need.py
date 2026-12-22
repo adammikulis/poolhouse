@@ -237,7 +237,7 @@ def test_a_bundle_starts_the_node_it_carries_and_takes_the_next_ones_after_an_up
 
 
 @pytest.mark.parametrize("carries", [True, False])
-def test_a_bundles_daemon_starts_its_node_once_the_old_builds_state_is_cleared(carries, tmp_path, monkeypatch):
+def test_a_bundles_daemon_starts_its_node_before_its_services(carries, tmp_path, monkeypatch):
     order = []
 
     class Runtime:
@@ -249,11 +249,10 @@ def test_a_bundles_daemon_starts_its_node_once_the_old_builds_state_is_cleared(c
 
     monkeypatch.setattr(daemon, "DaemonRuntime", Runtime)
     monkeypatch.setattr(daemon, "name_process", lambda _name: None)
-    monkeypatch.setattr(daemon.state_reset, "apply", lambda *_: order.append("reset") or [])
     monkeypatch.setattr(node_binary, "shipped", lambda: tmp_path / "node" if carries else None)
     monkeypatch.setattr(node_launch, "ensure_node", lambda: order.append("node"))
     daemon.serve(daemon.DaemonOptions(start_node=node_launch.start_carried))
-    assert order[:4] == (["configure", "reset", "node", "services"] if carries else ["configure", "reset", "services", "initialize_listener"])
+    assert order[:4] == (["configure", "node", "services", "initialize_listener"] if carries else ["configure", "services", "initialize_listener", "updates"])
 
 
 def test_a_bundle_with_no_prepared_runtime_runs_its_own_node_supervisor_and_no_other_module(monkeypatch):
