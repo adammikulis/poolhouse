@@ -2,13 +2,6 @@
 
 One script per platform, four modes. Re-running any of them upgrades in place.
 
-**From ml-stack 0.2.1** (the earlier name of Poolhouse): run the script, or download the app and open it. The old install is removed
-with no command from you: its start at login, daemon, commands, app, program folders and pool state. Models, measurements, training
-outputs, files pushed to the machine and a source checkout stay. A headless install that started at login still does. While the old
-install runs a job or a model server nothing is removed and no work is ended; the next start of Poolhouse removes it. On Windows it is
-removed once the WSL runtime Poolhouse needs ([windows-runtime.md](windows-runtime.md)) is ready. Nothing is converted: found a new
-pool. The old app's own update check cannot install Poolhouse.
-
 **macOS and Linux:**
 
 ```
