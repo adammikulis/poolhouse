@@ -1381,12 +1381,6 @@ tests = [
 note = "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
 
 [[group]]
-match = ["spawn:fleet/remove_ml_stack.py:_run"]
-status = "covered"
-tests = ["tests/test_remove_ml_stack.py::test_a_command_reaches_its_program_as_one_argument_each_and_a_missing_program_is_a_failure"]
-note = "the removal's commands are argument lists with no shell, built from fixed words and paths of the earlier install; hostile characters in an argument reach the program as one literal element, and a program that cannot start is a failure"
-
-[[group]]
 match = ["spawn:fleet/autostart.py:_windows_owner"]
 status = "covered"
 tests = ["tests/test_wsl_autostart.py::test_hostile_request_refused",
