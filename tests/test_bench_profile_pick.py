@@ -1,11 +1,12 @@
 """The row a model's profile is written from: the fastest whose F1 held, where held is a
 claim about the difference the questions measured -- and never a smoke."""
 
+from conftest import scored_rows
+
 from poolhouse.bench import invented_digest, runs, save
 from poolhouse.bench.keep import SHORT
 from poolhouse.bench.profiles import measured_best
 from poolhouse.bench.score import held_up, separated
-from tests.test_graph_bench import scored_rows
 
 
 def _run(store, label, *, questions, hits, seconds, **server):
