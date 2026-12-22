@@ -100,7 +100,7 @@ def selected(root: Path, dev: str, base: str, tip: str) -> tuple[list[str], list
         notes.append(f"{', '.join(held)} hold tests marked real_model, which need a served model under a lease; this check does not "
                      "run them, the gate and CI do")
         files -= {name for name in held if whole_file_needs_a_model(root, name)}    # the runner refuses a file that is only those
-    kept, note = affected.bounded(picked, files)
+    kept, note = affected.bounded(root, picked, files)
     return kept, [*notes, note] if note else notes, start
 
 

@@ -6,12 +6,16 @@ and the session never ends. This watch, in the controller, ends that too.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
+import tempfile
 import threading
 import time
+from pathlib import Path
 
 import pytest
+import testslots
 
 NOTHING_RUNNING_S = 300.0
 """Silence after which a run with no test running is stuck."""
@@ -21,8 +25,9 @@ STUCK_STATUS = 4
 
 
 class StallWatch:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, waiting: Path | None = None):
         self.clock = clock
+        self.waiting = waiting
         self.running: set[str] = set()
         self.last = ""
         self.seen: float | None = None
@@ -44,6 +49,9 @@ class StallWatch:
         if self.seen is None:
             return ""
         quiet = self.clock() - self.seen
+        if self.waiting is not None:
+            with contextlib.suppress(OSError):   # no file: nothing has waited for permits
+                quiet = min(quiet, time.time() - self.waiting.stat().st_mtime)
         if quiet <= (RUNNING_S if self.running else NOTHING_RUNNING_S):
             return ""
         named = ", ".join(sorted(self.running)) or f"none (last finished: {self.last or 'none'})"
@@ -63,6 +71,8 @@ class StallWatch:
 def pytest_configure(config):
     """The watch runs in the controller of a parallel run and nowhere else."""
     if getattr(config.option, "numprocesses", None) and not hasattr(config, "workerinput"):
-        watch = StallWatch()
+        beats = Path(tempfile.gettempdir()) / f"teststall-{os.getpid()}.beat"
+        os.environ[testslots.BEAT_ENV] = str(beats)   # the workers, started after this, touch it while they wait for permits
+        watch = StallWatch(waiting=beats)
         config.pluginmanager.register(watch, "stall-watch")
         watch.start()

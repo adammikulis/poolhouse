@@ -255,7 +255,7 @@ def table(tmp_path, monkeypatch):
 
 
 def test_a_foreground_run_is_not_refused_by_a_live_whole_tier_job(table):
-    jobs, fake, root = table
+    jobs, _fake, root = table
     first = jobs.submit(["full"], {"id": "alice"}, root, {})
     second = jobs.submit(["fast"], {"id": "bob"}, root, {"exclusive": False})
     assert second != first
@@ -264,7 +264,7 @@ def test_a_foreground_run_is_not_refused_by_a_live_whole_tier_job(table):
 
 
 def test_the_whole_tier_check_is_atomic_and_counts_gate(table):
-    jobs, fake, root = table
+    jobs, _fake, root = table
     wins, refusals = [], []
 
     def go():
@@ -283,7 +283,7 @@ def test_the_whole_tier_check_is_atomic_and_counts_gate(table):
 
 
 def test_a_refused_second_whole_tier_submit_has_its_own_exit_code(table, monkeypatch, capsys):
-    jobs, fake, root = table
+    jobs, _fake, root = table
     jobs.submit(["full"], {"id": "alice"}, root, {})
     module = script()
     monkeypatch.setenv("DEV_TEST_REUSE_DIR", str(root / "store"))
@@ -320,7 +320,7 @@ def test_a_torn_last_chain_line_is_recovered_not_fatal(project, tmp_path):
 
 
 def test_a_run_with_no_owner_is_not_queued_and_a_job_left_without_one_is_stopped_by_any_caller(table):
-    jobs, fake, root = table
+    jobs, _fake, root = table
     with pytest.raises(testkind.Refused, match="no valid local or workspace owner"):
         jobs.submit(["tests/x.py"], {"id": ""}, root, {})
     jobs.record("old", ["tests/x.py"], {"id": ""}, root, {})
@@ -328,7 +328,7 @@ def test_a_run_with_no_owner_is_not_queued_and_a_job_left_without_one_is_stopped
 
 
 def test_failing_class_tests_get_node_ids_with_the_class(table):
-    jobs, fake, root = table
+    jobs, _fake, root = table
     job = jobs.submit(["tests/x.py"], {"id": "alice"}, root, {})
     (root / "tests/test_x.py").write_text("")
     (jobs.path(job) / "junit-1.xml").write_text(

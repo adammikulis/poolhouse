@@ -686,7 +686,7 @@ def test_poolhouse_test_runs_the_stages_own_runner_in_the_fence_and_only_where_t
     stage = project(tmp_path, "echo unused\n")
     bare = test_run.Runs(str(stage))
     try:
-        with pytest.raises(ValueError, match="only where the project carries scripts/testrun.py"):
+        with pytest.raises(ValueError, match=r"only where the project carries scripts/testrun\.py"):
             bare(["poolhouse", "test", "all"])
     finally:
         bare.stop()

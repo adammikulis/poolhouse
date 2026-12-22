@@ -17,7 +17,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import testkind  # noqa: E402
 
-from poolhouse import testentry
+from poolhouse import testentry  # noqa: E402
 
 LINE = "the whole suite runs on a schedule and on pull requests; name the test files your change affects"
 MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")

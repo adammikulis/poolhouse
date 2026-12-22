@@ -90,6 +90,8 @@ def reached(root: Path, base: str) -> list[str] | None:
     picked = affected.select(root, changed, deleted, base=base)
     for path in picked.unmapped[:8]:
         print(f"quick: {path}: {picked.reasons.get(path, 'nothing says which tests it affects')}; CI runs the full suite")
+    if note := affected.bounded(root, picked, set(picked.files) - picked.loose)[1]:
+        print(f"quick: {note}")
     return affected.runnable(root, picked) or None
 
 

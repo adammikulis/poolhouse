@@ -18,6 +18,11 @@ def test_queue_is_reversible_only_in_authorized_isolated_worktree(tmp_path):
     assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", module), roots=[str(root)]).action == "allow"
     assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", {"command": "poolhouse serve up"}), roots=[str(root)]).action != "allow"
     assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", call), roots=[str(tmp_path)]).action == "deny"
+    for line in ("./poolhouse test fast tests/test_example.py", "/tmp/x/poolhouse test fast tests/test_example.py",
+                 "POOLHOUSE_TESTS=x poolhouse test fast tests/test_example.py",
+                 "env POOLHOUSE_TESTS=x poolhouse test fast tests/test_example.py",
+                 "export POOLHOUSE_TESTS=x; poolhouse test fast tests/test_example.py"):
+        assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", {"command": line}), roots=[str(root)]).action != "allow", line
     (root / "scripts/testrun.py").unlink()
     (root / "scripts/testrun.py").symlink_to(tmp_path / "outside")
     (tmp_path / "outside").write_text("other program")

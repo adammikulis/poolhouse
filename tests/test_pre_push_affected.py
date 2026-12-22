@@ -8,9 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_pre_push import commit, git
-
 from poolhouse import testentry
+from tests.test_pre_push import commit, git
 
 REPO = Path(__file__).resolve().parent.parent
 RUNNER = '''import json, os, subprocess, sys

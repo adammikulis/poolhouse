@@ -59,7 +59,7 @@ def table(tmp_path, monkeypatch):
 
 
 def start(table, argv, owner=ALICE):
-    jobs, script, root = table
+    jobs, _script, root = table
     return jobs.submit(argv, owner, root, {})
 
 
@@ -194,7 +194,7 @@ def test_invalid_live_job_classification_fails_closed(table, changes):
 
 @pytest.mark.parametrize("side", [[], {}, {"owner": ALICE, "root": "/"}, {"scope": ["project"]}])
 def test_a_job_whose_farm_record_names_no_project_is_nobodys_blocks_no_whole_tier_and_cannot_be_reached(table, side):
-    jobs, script, root = table
+    jobs, _script, root = table
     plant(jobs, "fixture-job", side, argv=["full"])
     other = testkind.Jobs("another-project", jobs.folder)
     for farm in (jobs, other):
@@ -208,7 +208,7 @@ def test_a_job_whose_farm_record_names_no_project_is_nobodys_blocks_no_whole_tie
 
 @pytest.mark.parametrize("side", [{"scope": "project", "owner": []}, {"scope": "project", "owner": {"id": []}}])
 def test_submit_with_malformed_live_spec_refuses_before_creation(table, side):
-    jobs, script, root = table
+    jobs, _script, root = table
     plant(jobs, "fixture-job", side)
     before = jobs.ids()
     with pytest.raises(testkind.Busy, match=r"fixture-job \(unknown\) already runs a whole tier"):
@@ -240,7 +240,7 @@ def snapshot(folder):
 
 
 def test_a_project_cannot_read_stop_join_or_write_into_the_job_of_another_project(table):
-    jobs, script, root = table
+    jobs, _script, root = table
     other = testkind.Jobs("another-project", jobs.folder)
     key = {"argv": ["tests/x.py", "60", "0"], "tree": "tree-a"}
     job, _ = jobs.start(["tests/x.py", "60", "0"], ALICE, root, {"key": key})
@@ -286,7 +286,7 @@ def test_a_job_of_another_kind_is_refused_and_nothing_is_written_into_it(table):
 
 
 def test_projects_share_the_store_and_each_keeps_its_own_jobs_and_its_own_whole_tier(table):
-    jobs, script, root = table
+    jobs, _script, root = table
     other = testkind.Jobs("another-project", jobs.folder)
     first = jobs.submit(["full", "30", "0"], ALICE, root, {})
     try:

@@ -6,6 +6,7 @@ The runner is the checkout's own, ``scripts/testrun.py`` of the folder the comma
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import os
@@ -16,10 +17,10 @@ from types import ModuleType
 
 import poolhouse
 from poolhouse import platform, testentry
-from poolhouse.log import say, warn
+from poolhouse.log import warn
 from poolhouse.testfarm import cli as project_cli
 
-__all__ = ["USAGE", "checkout", "run"]
+__all__ = ["FOREGROUND", "JOB_COMMANDS", "USAGE", "checkout", "parser", "run"]
 
 USAGE = """Run a checkout's tests.
 
@@ -53,6 +54,8 @@ Arguments after the tier go to pytest.
 MOVED = "POOLHOUSE_TEST_MOVED"
 """Set for the process this command starts to run a checkout's runner, which removes it: that process is never moved again."""
 NO_CHECKOUT = 4
+FOREGROUND = ("quick", "fast", "full", "slow", "all", "gate")
+JOB_COMMANDS = ("submit", "status", "wait", "result", "stop", "subscribe", "_job")
 
 
 def checkout(start: Path) -> Path | None:
@@ -127,6 +130,35 @@ def _replace(line: list[str], env: Mapping[str, str]) -> int:
                 continue
 
 
+def parser(base: str = "") -> argparse.ArgumentParser:
+    """The words and options of a run, which the command and the checkout's runner both read; ``base`` is what ``quick``
+    diffs against."""
+    words = argparse.ArgumentParser(prog="poolhouse test", description=USAGE,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    words.add_argument("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS])
+    words.add_argument("--update", action="store_true", help="ratchet: record a lower time")
+    words.add_argument("--allow-increase", action="store_true",
+                        help="ratchet --update: record a higher time (refused for an agent)")
+    words.add_argument("--over", type=float, default=12.0, help="heavy: seconds per module")
+    words.add_argument("-n", "--workers", type=int, default=0,
+                        help="xdist worker ceiling (default: 0 = automatic pool up to what the broker grants); -n 1 runs sequentially")
+    words.add_argument("--background", action="store_true",
+                        help="admit this run as background: interactive runs go first and it runs at lower CPU priority")
+    words.add_argument("--no-reuse", action="store_true",
+                        help="execute every named test file again, stored pass or not; only for watching a mutated test fail")
+    words.add_argument("--timeout", type=float, default=3600.0, help="wait: seconds to wait")
+    words.add_argument("--task", default="", help="submit/tier runs: the task whose watchers hear how the job ends; subscribe: the task to follow")
+    words.add_argument("--base", default=base, help="branch quick diffs against")
+    words.add_argument("--slow", action="store_true", help="quick: include slow tests")
+    words.add_argument("--full", action="store_true", help="gate: run every check even when the diff reaches none")
+    words.add_argument("--explain", action="store_true", help="quick: say what it would run and why, and run nothing")
+    words.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
+    words.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
+    words.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
+    words.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
+    return words
+
+
 def run(argv: list[str] | None = None) -> int:
     """Run ``poolhouse test ARGV``."""
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -136,11 +168,9 @@ def run(argv: list[str] | None = None) -> int:
         # copy of the working copy, and this prints what it printed and exits with its status (poolhouse.isolation.test_run).
         words = json.loads(client)
         return _replace([*words, "poolhouse", "test", *argv], os.environ)   # the launcher wrote the command
-    if argv[:1] in (["-h"], ["--help"]) or not argv:
-        say(USAGE)
-        return 0
-    if argv[0] in project_cli.WORDS:
+    if argv[:1] and argv[0] in project_cli.WORDS:
         return project_cli.COMMANDS.run(argv)
+    parser().parse_known_args(argv or ["--help"])   # --help and a word that is none are answered here, with no checkout
     root = checkout(Path.cwd().resolve())
     if root is None:
         warn(f"poolhouse test: no {testentry.RUNNER.as_posix()} in {Path.cwd()} or above it, so there are no tests to run here")

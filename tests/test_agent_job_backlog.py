@@ -25,7 +25,6 @@ import pytest
 from agent_job_kit import agent_names, said
 from backlog_kit import committed, project as spec_project, spec, work
 
-from poolhouse import testentry
 from poolhouse import (
     agent_job_memory,
     agent_job_passes,
@@ -40,6 +39,7 @@ from poolhouse import (
     backlog_run,
     isolation,
     lead_bridge,
+    testentry,
 )
 from poolhouse.memory.project import detect
 from poolhouse.memory.store import Setup, Store

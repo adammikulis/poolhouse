@@ -10,6 +10,7 @@ are never counted.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import os
 import re
 from collections.abc import Collection, Mapping, Sequence
@@ -42,7 +43,7 @@ def _runs_tests(command: list[str]) -> bool:
     """Whether a command line is a test run: pytest, or the project's test runner."""
     words = [word.replace("\\", "/") for word in command[:6]]
     return any(Path(word).name in RUNNERS for word in words[:4]) or any(
-        following == "test" and (word == "poolhouse.cli" or Path(word).name in FRONT_DOOR) for word, following in zip(words, words[1:], strict=False))
+        following == "test" and (word == "poolhouse.cli" or Path(word).name in FRONT_DOOR) for word, following in itertools.pairwise(words))
 
 
 def from_a_test(command: Sequence[str], environment: Mapping[str, str]) -> bool:

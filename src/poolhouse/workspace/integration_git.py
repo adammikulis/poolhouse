@@ -5,11 +5,9 @@ import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
-from poolhouse import testentry
-from poolhouse import trees, worktreerules
+from poolhouse import testentry, trees, worktreerules
 from poolhouse.errors import Denied
 from poolhouse.sentinel.redaction import redact
 

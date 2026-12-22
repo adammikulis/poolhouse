@@ -601,6 +601,8 @@ def _classify(argv: list[str], ctx: Ctx) -> list[Finding]:
         return fixed
     if name == "poolhouse-workspace":
         return workspacecmds.effect(args)
+    if name == "poolhouse" and first != name:
+        return [Finding(U, "a program named poolhouse by its path is one the classifier does not know")]
     if name in HANDLERS:
         return HANDLERS[name](name, args, ctx)
     if name in READ_ONLY:
@@ -648,6 +650,8 @@ def scan(command: str, roots: tuple[str, ...] = (), depth: int = 0) -> list[Find
     stream = False
     for seg in parsed:
         argv = list(seg.argv)
+        if any(word.startswith("POOLHOUSE_TESTS=") for word in argv):
+            found.append(Finding(U, "names the command that `poolhouse test` hands its run to"))
         while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
             variable = argv[0].split("=", 1)[0]
             if variable in LOADER_VARS or variable.startswith(COMMAND_VAR_PREFIXES):

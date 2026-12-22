@@ -1,24 +1,42 @@
-"""An ordinary change never picks a near-full run."""
+"""An ordinary change never picks a near-full run, and what it picks covers it."""
+
+from pathlib import Path
 
 import affected
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def many(count: int) -> set[str]:
+    return {f"tests/test_{number}.py" for number in range(count)}
 
 
 def test_a_small_selection_is_run_whole():
-    files = {f"tests/test_{number}.py" for number in range(affected.LIMIT)}
-    assert affected.bounded(affected.Selection(changed=["scripts/x.py"]), files) == (sorted(files), "")
+    files = many(affected.LIMIT)
+    assert affected.bounded(ROOT, affected.Selection(), files) == (sorted(files), "")
 
 
-def test_a_near_full_selection_is_cut_to_the_changed_and_named_tests_and_says_so():
-    files = {f"tests/test_{number}.py" for number in range(affected.LIMIT + 1)}
-    files |= {"tests/test_find_python.py", "tests/test_find_python_venv.py", "tests/test_trees.py", "tests/test_layers.py",
-              "tests/test_find_pythonic.py"}
-    picked = affected.Selection(changed=["scripts/hooks/find_python.py", "tests/test_trees.py"])
-    kept, note = affected.bounded(picked, files)
-    assert kept == ["tests/test_find_python.py", "tests/test_find_python_venv.py", "tests/test_layers.py", "tests/test_trees.py"]
-    assert str(len(files)) in note and "poolhouse test all tests/" in note
+@pytest.mark.slow
+@pytest.mark.timeout(900)   # a selection reads the whole tree
+@pytest.mark.parametrize("changed", ["scripts/hooks/workspace_hook.py", "scripts/hooks/find_python.py", "scripts/sealed_git.py"])
+def test_a_change_the_hooks_reach_keeps_their_tests_within_the_limit(changed):
+    picked = affected.select(ROOT, [changed])
+    kept = affected.runnable(ROOT, picked)
+    assert len(kept) <= affected.LIMIT
+    assert set(affected.HOOK_TESTS) <= set(kept)
 
 
-def test_the_selection_of_a_change_is_bounded(tmp_path):
-    picked = affected.Selection(files={f"tests/test_{number}.py" for number in range(affected.LIMIT + 1)})
-    picked.firm = set(picked.files)
-    assert affected.runnable(tmp_path, picked) == []
+def test_no_selection_outside_ci_runs_a_test_that_changes_the_device(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    files = many(3) | affected.REAL_DEVICE
+    kept, note = affected.bounded(ROOT, affected.Selection(), files)
+    assert kept == sorted(many(3)) and all(name in note for name in affected.REAL_DEVICE)
+    monkeypatch.setenv("CI", "true")
+    assert set(affected.bounded(ROOT, affected.Selection(), files)[0]) >= affected.REAL_DEVICE
+
+
+def test_a_bounded_selection_names_what_it_leaves_out():
+    files = many(affected.LIMIT + 1)
+    kept, note = affected.bounded(ROOT, affected.Selection(), files)
+    assert kept == [] and all(name in note for name in files)

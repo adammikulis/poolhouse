@@ -65,9 +65,9 @@ FAST = ["-m", "not slow and not heavy", *(f"--ignore=tests/{name}" for name in (
 HEAVY_FILE = ROOT / "tests" / "heavy-modules.txt"
 FULL: list[str] = []
 TIER_FLAGS = {"fast": FAST, "full": FULL, "slow": ["--slow", "-m", "slow"], "all": ["--slow"], "quick": FULL}
-FOREGROUND = ("quick", "fast", "full", "slow", "all", "gate")
+FOREGROUND = test_cli.FOREGROUND
 BUSY_EXIT = 6
-JOB_COMMANDS = ("submit", "status", "wait", "result", "stop", "subscribe", "_job")
+JOB_COMMANDS = test_cli.JOB_COMMANDS
 NO_REUSE_COST = ("test: --no-reuse runs every named file again, including the ones with a stored pass, at the full cost of "
                  "their run and its fixed overhead; leave it off except to watch a mutated test fail (docs/test-execution.md)")
 REUSE: dict = {"on": True, "session": None, "agent": {"id": "", "source": "none"}, "events": testboard.Events()}
@@ -322,7 +322,7 @@ def explain(base: str) -> int:
 
 def narrowed(picked: affected.Selection) -> None:
     """Say so when the change reaches more test files than one change may pick (`affected.bounded`)."""
-    if note := affected.bounded(picked, set(picked.files) - picked.loose)[1]:
+    if note := affected.bounded(ROOT, picked, set(picked.files) - picked.loose)[1]:
         print(f"quick: {note}")
 
 
@@ -609,38 +609,10 @@ def build_node(files: list[str] | None = None) -> int:
     return 0
 
 
-def tier_parser() -> argparse.ArgumentParser:
-    """The words and options of a run."""
-    parser = argparse.ArgumentParser(prog="poolhouse test", description=test_cli.USAGE,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS])
-    parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
-    parser.add_argument("--allow-increase", action="store_true",
-                        help="ratchet --update: record a higher time (refused for an agent)")
-    parser.add_argument("--over", type=float, default=12.0, help="heavy: seconds per module")
-    parser.add_argument("-n", "--workers", type=int, default=0,
-                        help="xdist worker ceiling (default: 0 = automatic pool up to what the broker grants); -n 1 runs sequentially")
-    parser.add_argument("--background", action="store_true",
-                        help="admit this run as background: interactive runs go first and it runs at lower CPU priority")
-    parser.add_argument("--no-reuse", action="store_true",
-                        help="execute every named test file again, stored pass or not; only for watching a mutated test fail")
-    parser.add_argument("--timeout", type=float, default=3600.0, help="wait: seconds to wait")
-    parser.add_argument("--task", default="", help="submit/tier runs: the task whose watchers hear how the job ends; subscribe: the task to follow")
-    parser.add_argument("--base", default=BASE, help="branch quick diffs against")
-    parser.add_argument("--slow", action="store_true", help="quick: include slow tests")
-    parser.add_argument("--full", action="store_true", help="gate: run every check even when the diff reaches none")
-    parser.add_argument("--explain", action="store_true", help="quick: say what it would run and why, and run nothing")
-    parser.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
-    parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
-    parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
-    parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
-    return parser
-
-
 def main(argv: list[str] | None = None) -> int:
     """Parse the tier and run it."""
     argv = sys.argv[1:] if argv is None else argv
-    parser = tier_parser()
+    parser = test_cli.parser(BASE)
     args, rest = parser.parse_known_args(argv)
     if args.tier == "quick" and args.explain:
         return explain(args.base)

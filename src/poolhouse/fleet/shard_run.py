@@ -16,8 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from poolhouse import testentry
-from poolhouse import files
+from poolhouse import files, testentry
 from poolhouse.credentials import child_environment
 from poolhouse.owned_process import start
 
