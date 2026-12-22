@@ -437,9 +437,10 @@ def test_the_hook_applies_the_blocks_in_every_tier_and_the_classifier_below_yolo
 
 
 @pytest.mark.redteam
-def test_a_hook_that_cannot_judge_a_call_blocks_it(tmp_path, own_environment):
+def test_a_hook_that_cannot_judge_a_call_blocks_it(tmp_path, own_environment, capsys):
     assert harnesshook.run(["--agent-job", "run", "--tier", "yolo", "pre"], io.StringIO("{}"), io.StringIO()) == 2
     assert harnesshook.run(["--agent-job", "run", "pre"], io.StringIO("not json"), io.StringIO()) == 2
+    assert capsys.readouterr().err.count("the call could not be judged") == 2
 
 
 def test_an_agent_job_is_named_by_the_model_it_runs(delegating):
