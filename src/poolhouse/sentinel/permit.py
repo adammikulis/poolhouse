@@ -24,13 +24,16 @@ GRANT_TTL_S = 120.0
 _MINT = object()
 
 _FORBIDDEN = (
-    "poolhouse security", "poolhouse-security", "poolhouse.sentinel", "poolhouse/sentinel",
+    "poolhouse security", "poolhouse.sentinel", "poolhouse/sentinel",
     "poolhouse_sentinel", "sentinel.release", "sentinel.purge", "sentinel/state",
     "authority.json", "authority-audit", "poolhouse.authority",
-    "poolhouse-log", "poolhouse.activity", "poolhouse/activity", "poolhouse/activity", "poolhouse_activity", "activity.log",
+    "poolhouse.activity", "poolhouse/activity", "poolhouse/activity", "poolhouse_activity", "activity.log",
 )
 _PROTECTED: set[str] = set()
 _STATE_DIR = re.compile(r"poolhouse/+sentinel")
+_ACTIVITY = re.compile(r"\bpoolhouse log\b")
+_PROGRAM = re.compile(r"\bpoolhouse(?:\.exe|\.cli)(?![\w.])")
+"""The Windows executable and the module under Python, each read as the command."""
 _VERBS = re.compile(r"\b(?:release|purge|unquarantine|disable|mode|baseline)\b")
 
 
@@ -87,7 +90,8 @@ def _flatten(value: Any) -> str:
         text = str(value)
     text = text.replace("\\\\ ", " ")  # a shell-escaped space (`poolhouse\ security`) is a space
     text = text.replace("\\\\", "/").replace("\\", "").replace('"', " ").replace("'", " ").replace(",", " ")
-    return re.sub(r"\s+", " ", re.sub(r"/+", "/", text)).strip().lower()
+    flat = re.sub(r"\s+", " ", re.sub(r"/+", "/", text)).strip().lower()
+    return _PROGRAM.sub("poolhouse", flat)
 
 
 def agent_may(tool: str, arguments: Mapping[str, Any] | None = None) -> str:
@@ -104,6 +108,8 @@ def agent_may(tool: str, arguments: Mapping[str, Any] | None = None) -> str:
     for needle in _FORBIDDEN:
         if needle in flat:
             return f"the call names {needle}"
+    if _ACTIVITY.search(flat):
+        return "the call names poolhouse log"
     if "sentinel" in flat and _VERBS.search(flat):
         return "the call asks to change sentinel"
     return ""

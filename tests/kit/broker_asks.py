@@ -1,4 +1,4 @@
-"""`poolhouse-serve up` as far as asking the broker: what it asked for is kept, and nothing is started."""
+"""`poolhouse serve up` as far as asking the broker: what it asked for is kept, and nothing is started."""
 
 from __future__ import annotations
 

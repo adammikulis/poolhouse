@@ -109,6 +109,10 @@ def flags_of(parser: argparse.ArgumentParser, *paths: str) -> set[str]:
     return {s for one in chosen for s in one._option_string_actions if s.startswith("--")}
 
 
+UNLISTED = {"poolhouse serve": {"hold", "broker-owned"}, "poolhouse schedule": {"hold"},
+            "poolhouse workspace": {"nudge", "codex-hook", "codex-stop"}}
+"""What Poolhouse starts itself: a subcommand that parses and is in no listing."""
+
 PARSERS = {command: parser_of(command) for command in SCRIPTS}
 SUBCOMMANDS = [(command, path) for command, parser in PARSERS.items()
                for path in parsers_of(parser) if path]
@@ -130,7 +134,7 @@ def test_every_command_answers_help(command, capsys):
 
 @pytest.mark.parametrize("command", sorted(c for c in SCRIPTS if c.startswith("poolhouse-") and c not in EXPERIMENTAL_COMMANDS))
 def test_the_umbrella_hands_back_the_same_help(command, capsys):
-    """``poolhouse chat --help`` is ``poolhouse-chat --help``; ``poolhouse train run`` joins the words."""
+    """``poolhouse chat --help`` is the command's own help; ``poolhouse train run`` joins the words."""
     words = command[len("poolhouse-"):].split("-")
     with pytest.raises(SystemExit) as left:
         _main_of(command)(["--help"])
@@ -164,7 +168,7 @@ def test_the_top_level_help_names_every_subcommand(command, capsys):
     usage = capsys.readouterr().out.split("\n\n", 1)[0]
     everything = parsers_of(PARSERS[command])
     for path in everything:
-        if not path:
+        if not path or path in UNLISTED.get(command.replace("poolhouse-", "poolhouse "), ()):
             continue
         # A nested subcommand ('members list') is named on its parent's usage line
         # ('members --help'); a first-level one is named on the command's own.
@@ -265,7 +269,7 @@ def test_the_docs_were_read():
     """A regex that matches nothing would make the test below pass by saying nothing."""
     pages = {page.name for page in _pages()}
     assert {"install.md", "commands.md", "serving.md", "bench.md"} <= pages
-    assert any(cmd == "poolhouse-serve" and subs == ("up",) for _, cmd, subs, _, _ in DOCUMENTED)
+    assert any(cmd == "poolhouse" and subs == ("up",) for _, cmd, subs, _, _ in DOCUMENTED)
     assert any(cmd == "poolhouse-bench" and "--rates" in flags for _, cmd, _, flags, _ in DOCUMENTED)
 
 

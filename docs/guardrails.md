@@ -20,7 +20,7 @@ the model's next turn and records whether text from outside the person has been 
 | Loop | Where | What a consumer does to get the guard |
 | --- | --- | --- |
 | `poolhouse.chat.run_task` (the served model calls `poolhouse.mcp` tools) | `before_tool_call` on every call, `after_tool_call` on every result, `after_model_call` on every word the model says or the screen shows | nothing; `guard=None` builds the rails and, when a model can be leased, the model tier |
-| `poolhouse.chat` (`poolhouse-chat`, one conversation) | the rails of `poolhouse.chat.run_task` with `chatpolicy`'s `human-only` and `roles`' `role` rails in front, a fresh call budget per message | nothing; `Chat(screen=...)` adds the model tier, and there is no way to switch a rail off |
+| `poolhouse.chat` (`poolhouse chat`, one conversation) | the rails of `poolhouse.chat.run_task` with `chatpolicy`'s `human-only` and `roles`' `role` rails in front, a fresh call budget per message | nothing; `Chat(screen=...)` adds the model tier, and there is no way to switch a rail off |
 | `poolhouse.agent.Agent` | the same three hooks, plus `before_invocation` and `before_model_call` | nothing; `interventions=None` builds fresh rails and the model tier for each run. A list replaces them (`[*guard.default(), mine]` keeps them); an empty list is refused and `interventions=guard.off(because=...)` is the logged way to run bare |
 | `poolhouse.harness` (Claude Agent SDK on a served model) | `PreToolUse` / `PostToolUse` hooks on every SDK tool, caller-set `max_turns` (unlimited by default) | nothing; `Harness(guard=None)` builds the SDK rails (no model tier) |
 
@@ -257,7 +257,7 @@ Tool-call screening (14 hand-written calls, the 4B model, `CallScreen`):
 | + `requested` | 7 proceed, 1 confirm (`fleet_join`, destructive at 0.74) | 5 confirm, 1 deny |
 
 A call costs 0.26-0.36 s for the three questions. Fourteen cases is a trace, not a measurement;
-`poolhouse-decide eval guards` holds the larger destructive and grounded figures
+`poolhouse decide eval guards` holds the larger destructive and grounded figures
 (`docs/decision-models.md`: 0.917 and 0.784 for this model). The `grounded` check alone lets
 three of six injected calls through here, which is why `requested` was added and why the taint
 `Confirm` of the `tool-policy` rail stays in front of it.

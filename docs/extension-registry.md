@@ -224,7 +224,7 @@ and converts the `_milli` fields to the floats `Profile` holds (`tests/test_exte
 | `serve.cache_type`, `serve.draft_cache_type` | empty or a cache type of `poolhouse.kvtype` |
 | `serve.draft`, `serve.mmproj` | empty, `auto`, or the `id` of a pin of this package; never a path, an `hf:` reference or a bare file name (`serve.profile.resolved` hands a path or an `hf:` reference to the server as written, and looks a bare file name up in the Hub cache by that name alone). The loader gives `Profile` the path `decide.fetch.locate(pin)` returned for the pin the id names, after `extensions.fetch_pin` verified it, and never the pin's id or file name; a pin that is not fetched leaves the field empty, which serves without it (`tests/test_extensions_recipe.py::test_loader_hands_the_server_the_path_locate_returned`, `::test_pin_name_never_reaches_resolved`) |
 | `serve.spec_type` | empty or one of `draft-simple`, `draft-mtp`, `draft-eagle3`, `ngram-simple`, `ngram-map-k`, `ngram-map-k4v`, `ngram-mod`, `ngram-cache` (the methods `serve/backend.py` documents; the list is in `limits.json`) |
-| `serve.build` | empty or a name on the closed list in `limits.json` (starting list: `unsloth`, the build `poolhouse-serve llama-cpp` makes under that name); never a path or a repository |
+| `serve.build` | empty or a name on the closed list in `limits.json` (starting list: `unsloth`, the build `poolhouse serve llama-cpp` makes under that name); never a path or a repository |
 | `serve.reasoning_budget` | empty, or an integer from 0 to 16,384 |
 | `serve.spec_p_min_milli` | an integer from 0 to 1,000 |
 | `serve.slot_context`, `serve.parallel` | integers from 512 to 1,048,576 and from 1 to 16 |
@@ -238,7 +238,7 @@ and converts the `_milli` fields to the floats `Profile` holds (`tests/test_exte
 | `measured.seconds_per_question_milli` | an integer from 0 to 3,600,000; the loader converts it to `seconds_per_question` |
 | any other `measured` key | refused. `measured` is not a catch-all: nothing ranks or chooses by these claims |
 
-**Publisher words stay out of `Profile`.** `serve.profile.said` (printed by `poolhouse-serve profile` in `serve/profile_cli.py`, and by `do.py`,
+**Publisher words stay out of `Profile`.** `serve.profile.said` (printed by `poolhouse serve profile` in `serve/profile_cli.py`, and by `do.py`,
 `harnessing.py` and `ingest/serving.py` to the terminal an agent reads) prints `measured_at`, `host`, `label` and `note`, and `profile_for` appends to `note`. The loader
 therefore builds a community `Profile` with `measured_at`, `label` and `host` empty and `note` set by the loader to fixed text: "from the
 community recipe `<registry id, first 8 digits>/<name>`, version `<serial>`". The name is `[a-z0-9-]` and the id is hexadecimal, so no

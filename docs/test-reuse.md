@@ -83,7 +83,7 @@ checksums, so it cannot be compared across worktrees.
 A file is executed and no passing entry is written for it when any of the following holds:
 
 - the test file carries marker `live_api`, `live_net`, `redteam`, `gpu` or `model`, or names a model or
-  GPU lease (`Lease`, `llama-server`, `poolhouse-serve`), or the marker appears on any of its items at run
+  GPU lease (`Lease`, `llama-server`, `poolhouse serve`), or the marker appears on any of its items at run
   time. A scheduling label never bars a file: `heavy`, listing in `tests/heavy-modules.txt` and `slow`
   decide only when and where a file runs, never whether its result is kept;
 - the run was red. A failure is written to the chain as a `fail` entry for attribution; it is never

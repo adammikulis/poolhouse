@@ -1,4 +1,4 @@
-"""``poolhouse-serve leases|history``: who holds each model server and why, and the leases that ended."""
+"""``poolhouse serve leases|history``: who holds each model server and why, and the leases that ended."""
 
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ def other_holders(servers: list[Mapping[str, Any]], port: int, *, besides: str =
 
 
 def cmd_leases(args: argparse.Namespace) -> int:
-    """``poolhouse-serve leases`` -- every server the broker holds, and for each holder why, who and from where."""
+    """``poolhouse serve leases`` -- every server the broker holds, and for each holder why, who and from where."""
     try:
         held_now = snapshot()
     except (BrokerError, OSError) as exc:
@@ -93,7 +93,7 @@ def cmd_leases(args: argparse.Namespace) -> int:
 
 
 def cmd_history(args: argparse.Namespace) -> int:
-    """``poolhouse-serve history`` -- the leases that have ended: model, why, who, branch, started, ended."""
+    """``poolhouse serve history`` -- the leases that have ended: model, why, who, branch, started, ended."""
     try:
         floor = since_epoch(args.since)
     except ValueError as exc:

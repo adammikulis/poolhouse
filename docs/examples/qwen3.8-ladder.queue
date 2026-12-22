@@ -7,7 +7,7 @@
 #
 # DO NOT RUN until the system snapshot (feat/bench-system-snapshot) and the generated-token ratio
 # (feat/bench-token-ratio) are landed and installed, and llama.cpp is on the newest build
-# (`poolhouse-serve llama-cpp status`): every benchmark records the device hardware and system state
+# (`poolhouse serve llama-cpp status`): every benchmark records the device hardware and system state
 # (owner, 2026-10-12). Models run smallest first, so a queue stopped early still holds the small ones.
 #
 # A step takes `--context fit` (the most one user holds for that model, 10 percent short of it)
@@ -22,7 +22,7 @@
 # A model that will not load fails its smoke, which skips its steps and moves on; the Bonsai ternary
 # quants need a llama.cpp build that reads them, and the smoke says whether the managed build does.
 # The stock Flash-Next UD-Q4_K_XL (103.7 GB) is not downloaded:
-#   poolhouse-models fetch hf:unsloth/Qwen3.8-Flash-Next-GGUF/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf
+#   poolhouse models fetch hf:unsloth/Qwen3.8-Flash-Next-GGUF/UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf
 
 set CTX=262144
 set SERVING=--serve-kv q8_0 --context ${CTX} --per-question 600 --no-draft --plain-only

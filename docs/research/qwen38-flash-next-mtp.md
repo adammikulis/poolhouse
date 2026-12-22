@@ -265,7 +265,7 @@ the sweep, and check greedy identity off/on, because Apple Silicon is where ever
 number is weakest and where output diverged. Do not spend time on mainline for this until §2
 moves.
 
-`poolhouse-serve --draft auto` picks "the `mtp-*.gguf` beside the weights"; here there are six
+`poolhouse serve --draft auto` picks "the `mtp-*.gguf` beside the weights"; here there are six
 in `MTP/`, none beside the shards, and three need a binary that can borrow — the chooser needs
 to know which binary is serving before it picks `shared-*`.
 

@@ -32,8 +32,7 @@ from poolhouse.installed import STANDARD, extras
 
 REPO = Path(__file__).resolve().parent.parent
 SH = REPO / "packaging" / "install.sh"
-SCRIPTS = ("poolhouse", "poolhouse-serve", "poolhouse-models", "poolhouse-setup",
-           "poolhouse-doctor", "poolhouse-pool", "poolhouse-traind")
+SCRIPTS = ("poolhouse", "poolhouse-traind", "poolhouse-mcp", "poolhouse-workspace")
 
 pytestmark = pytest.mark.slow
 

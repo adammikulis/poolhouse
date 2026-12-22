@@ -330,7 +330,7 @@ def cancel(args: argparse.Namespace) -> int:
     return 0
 
 
-@COMMANDS.command("hold", help="a job's own process, which Poolhouse starts: wait for the job and run it", options=[flag("job")])
+@COMMANDS.command("hold", help="a job's own process, which Poolhouse starts: wait for the job and run it", options=[flag("job")], hidden=True)
 def hold(args: argparse.Namespace) -> int:
     """`runner.hold`."""
     return runner.hold(args.job)

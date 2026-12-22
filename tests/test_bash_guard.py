@@ -92,10 +92,10 @@ def guard(command: str, tool: str = "Bash", **env: str) -> int:
     ('sudo llama-server -m x.gguf', "through sudo"),
     ('exec llama-server', "no arguments at all"),
     ('cd x && llama-server -m a.gguf', "after a cd"),
-    ('POOLHOUSE_BROKER_LOCAL=1 poolhouse-serve up m.gguf', "a private broker with no queue"),
-    ('poolhouse-serve up m.gguf --anyway', "a flag that skipped the lease"),
-    ('poolhouse-serve up m.gguf --context 256k --direct', "a direct start"),
-    ('poolhouse-serve up m.gguf --no-broker', "a start that skips the broker"),
+    ('POOLHOUSE_BROKER_LOCAL=1 poolhouse serve up m.gguf', "a private broker with no queue"),
+    ('poolhouse serve up m.gguf --anyway', "a flag that skipped the lease"),
+    ('poolhouse serve up m.gguf --context 256k --direct', "a direct start"),
+    ('poolhouse serve up m.gguf --no-broker', "a start that skips the broker"),
 ])
 def test_the_shells_that_should_have_been_commands_are_refused(command, why):
     assert guard(command) == BLOCKED, why
@@ -104,9 +104,9 @@ def test_the_shells_that_should_have_been_commands_are_refused(command, why):
 @pytest.mark.parametrize("command", [
     'git status',
     'python3 -m pytest tests -q',
-    'poolhouse-serve up model.gguf --port 8080',
-    'poolhouse-serve up Qwen3.8-27B-UD-Q3_K_XL.gguf --context 256k --kv q8_0 --no-wait',
-    'poolhouse-serve down Qwen3.8-27B',
+    'poolhouse serve up model.gguf --port 8080',
+    'poolhouse serve up Qwen3.8-27B-UD-Q3_K_XL.gguf --context 256k --kv q8_0 --no-wait',
+    'poolhouse serve down Qwen3.8-27B',
     'ls /opt/homebrew/bin/llama-server',
     'poolhouse-bench sweep --serve foo.gguf --smoke',
     'pgrep -fl llama-server',
@@ -176,7 +176,7 @@ def test_the_refusal_names_the_command_that_leases():
         [sys.executable, str(GUARD)], text=True, capture_output=True,
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "llama-server -m x"}}))
     assert done.returncode == BLOCKED
-    assert "poolhouse-serve up MODEL" in done.stderr and "poolhouse-serve down" in done.stderr
+    assert "poolhouse serve up MODEL" in done.stderr and "poolhouse serve down" in done.stderr
 
 
 def test_the_stash_refusal_names_the_stash_free_ways(tmp_path):

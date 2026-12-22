@@ -105,7 +105,7 @@ def earlier(processes, state: Path, model: Path, **fields) -> Up:
     (folder / f"{up.port}.key").write_text("the-key-an-earlier-build-gave-it\n", encoding="utf-8")
     write_json(home.state("server-keys.json"), {str(up.port): {"pid": up.process.pid}})
     recorded(state, up, model, **fields)
-    held(state, up, {f"up-{up.port}": [up.process.pid, "poolhouse-serve up"]})
+    held(state, up, {f"up-{up.port}": [up.process.pid, "poolhouse serve up"]})
     return up
 
 

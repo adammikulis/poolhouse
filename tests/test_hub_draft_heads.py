@@ -349,7 +349,7 @@ class TestChooseHead:
         assert hub.choose_head(str(lone), binary=mainline).path == ""
 
     def test_a_bare_name_resolves_through_the_hub_cache(self, monkeypatch, tmp_path):
-        """A filename copied out of `poolhouse-models files` names a file in the cache, whose
+        """A filename copied out of `poolhouse models files` names a file in the cache, whose
         directory names the repository -- so the listing, the README and the head are all
         found from nothing but the name."""
         hub = self._hub(monkeypatch, tmp_path, notes={"maker/flash-GGUF": self.FORK_ONLY})
@@ -394,7 +394,7 @@ class TestChooseHead:
 
     def test_the_listing_says_what_each_build_here_would_serve(
             self, monkeypatch, tmp_path, capsys):
-        """`poolhouse-models files` names the head, its warning, and the chooser's answer for
+        """`poolhouse models files` names the head, its warning, and the chooser's answer for
         the default build and every named build -- which `--build` a head needs, before a
         load, is the whole point of asking."""
         import poolhouse.serve.binary as binary_module

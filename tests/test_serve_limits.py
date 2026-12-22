@@ -43,7 +43,7 @@ def test_the_memory_limit_caps_what_the_machine_allows_and_stands_alone():
 
 def test_a_lease_over_the_server_or_slot_limit_is_refused_with_what_to_do():
     said = caps.Limits(servers=2).refusal(running=2)
-    assert "2 server(s) at once" in said and "poolhouse-serve limits --servers" in said
+    assert "2 server(s) at once" in said and "poolhouse serve limits --servers" in said
     assert caps.Limits(servers=2).refusal(running=1) == ""
     said = caps.Limits(slots=1).refusal(slots=4)
     assert "asks for 4 slot(s)" in said and "--slots" in said

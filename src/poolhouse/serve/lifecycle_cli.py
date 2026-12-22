@@ -1,4 +1,4 @@
-"""``poolhouse-serve up|down|escalate|build``: starting a server, adopting one, growing its
+"""``poolhouse serve up|down|escalate|build``: starting a server, adopting one, growing its
 slots in place, stopping it, and switching the binary it is served by."""
 
 from __future__ import annotations
@@ -191,15 +191,15 @@ OPTIONS_UP = [
     option("context", type=parse_context, default=DEFAULT_CONTEXT,
            help="tokens across all slots -- 32768, 256k, 1m (default: the largest this "
                 "machine holds safely for the model and the slots, up to what the model "
-                "trained at; `poolhouse-serve fit` and `plan` show the arithmetic). Beyond "
+                "trained at; `poolhouse serve fit` and `plan` show the arithmetic). Beyond "
                 "what the model trained at, YaRN is turned on by itself; it scales every "
                 "position, so shorter conversations on this server pay for it too"),
     option("parallel", default=DEFAULT_PARALLEL,
            help=f"slots to serve at once, each with its share of the context "
-                f"(default: {DEFAULT_PARALLEL}; `poolhouse-serve escalate` grows a running "
+                f"(default: {DEFAULT_PARALLEL}; `poolhouse serve escalate` grows a running "
                 "server)"),
     flag("--escalate", action="store_true",
-         help="refused: `poolhouse-serve escalate PORT` grows the slots of a server you hold"),
+         help="refused: `poolhouse serve escalate PORT` grows the slots of a server you hold"),
     flag("--wait", action=argparse.BooleanOptionalAction, default=True,
          help="when memory is short the lease queues behind the others: --wait (the "
               "default) prints the queue position and waits for the server, --no-wait "
@@ -209,7 +209,7 @@ OPTIONS_UP = [
               "(default: %(default)s)"),
     flag("--idle", default="", metavar="DURATION",
          help="release the lease after the server has been unused this long, e.g. 10m "
-              "(default: `poolhouse-serve limits --idle`, else held until `down`)"),
+              "(default: `poolhouse serve limits --idle`, else held until `down`)"),
     option("json", help="print one JSON object instead of the human line"),
     flag("--preflight-only", action="store_true",
          help="run every check a load would run -- shards present, architecture this "
@@ -225,7 +225,7 @@ OPTIONS_UP = [
               "in the current release, qwen4exp is not, so Qwen3.8-Flash-Next needs a "
               "build from master and says 'unknown model architecture' without one"),
     flag("--build", default="", metavar="NAME",
-         help="serve with a named build 'poolhouse-serve build --name NAME' made -- a "
+         help="serve with a named build 'poolhouse serve build --name NAME' made -- a "
               "fork kept beside 'current' rather than replacing it, e.g. a fork whose "
               "fixes have not reached mainline yet. Ignored if --binary is also given"),
     flag("--mmproj", default="", metavar="PATH_OR_AUTO",
@@ -267,7 +267,7 @@ OPTIONS_UP = [
     flag("--plan", default="", choices=["", "auto"],
          help="auto: read the model's GGUF headers and this machine's card and RAM, set "
               "--on-cpu / --n-cpu-moe / --cpu-moe to what fits, and print what was chosen "
-              "(`poolhouse-serve plan MODEL` shows the same placement for any machine). A "
+              "(`poolhouse serve plan MODEL` shows the same placement for any machine). A "
               "placement flag given here wins and nothing is set"),
     flag("--ngram-rows", action="store_true",
          help="mlx: models with an n-gram table, off by default: also write the table as "
@@ -319,7 +319,7 @@ OPTIONS_UP = [
     flag("--profile", action=argparse.BooleanOptionalAction, default=True,
          help="fill every flag not given from this model's measured profile -- the "
               "build, head, cache, thinking and llama-server flags that answered best "
-              "(`poolhouse-serve profile MODEL` prints it). A flag given wins over the "
+              "(`poolhouse serve profile MODEL` prints it). A flag given wins over the "
               "record. --no-profile serves the model bare, at this command's own "
               "defaults rather than the ones that measured best"),
     flag("--for", dest="reason", default="", metavar="TEXT",
@@ -409,7 +409,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         return 0 if report.ok else 1
 
     if getattr(args, "escalate", False):
-        warn("error: up no longer grows a server; `poolhouse-serve escalate PORT` does")
+        warn("error: up no longer grows a server; `poolhouse serve escalate PORT` does")
         return 2
     return _lease(args, spec, manager, chosen=chosen, profile=profile)
 
@@ -437,7 +437,7 @@ def _up_engine(args: argparse.Namespace, model: str) -> int:
 
 
 def _planned(args: argparse.Namespace, spec: ServerSpec) -> ServerSpec | int:
-    """``spec`` with the placement `poolhouse-serve plan` chooses for this machine, or the
+    """``spec`` with the placement `poolhouse serve plan` chooses for this machine, or the
     exit code when nothing fits. Placement flags given on the command line win."""
     if args.on_cpu or args.cpu_moe or args.n_cpu_moe is not None:
         warn("plan auto: a placement flag was given, so none is set")
@@ -473,7 +473,7 @@ def _lease(args: argparse.Namespace, spec: ServerSpec, manager: object, *, chose
     try:
         if not spec.engine:   # the IQ warning is about llama.cpp's kernels
             quant_guard.enforce(spec.model, gpu_layers=spec.n_gpu_layers,
-                                asked=str(getattr(args, "iq", "") or ""), who="poolhouse-serve up")
+                                asked=str(getattr(args, "iq", "") or ""), who="poolhouse serve up")
         if not (getattr(args, "no_repin", False) or caller.marked()):
             guarded.pin_served(args.model, args.draft, "" if args.mmproj.lower() == projector.NONE else args.mmproj)
         weight = holding.check_fits(spec, ask=str(ask))
@@ -531,7 +531,7 @@ def _lease(args: argparse.Namespace, spec: ServerSpec, manager: object, *, chose
 
 
 def cmd_hold(args: argparse.Namespace) -> int:
-    """``poolhouse-serve hold ID`` -- the process `up` starts to hold its lease (not typed by
+    """``poolhouse serve hold ID`` -- the process `up` starts to hold its lease (not typed by
     hand)."""
     stop = threading.Event()
     platform.on_quit(lambda *_: stop.set())
@@ -585,7 +585,7 @@ def cmd_down(args: argparse.Namespace) -> int:
     which = str(getattr(args, "target", "") or (args.port or ""))
     freed = freeing.free(which, root=args.root, manager=manager_for())
     if not freed:
-        say(f"no lease held for {which}; `poolhouse-serve status` lists them" if which else "no model server is held on this machine")
+        say(f"no lease held for {which}; `poolhouse serve status` lists them" if which else "no model server is held on this machine")
         return int(bool(which))
     for one in freed:
         for line in one.lines:
@@ -634,7 +634,7 @@ def escalate(port: int, *, add: int = 1, room: str = "", timeout: float | None =
 
 
 def cmd_escalate(args: argparse.Namespace) -> int:
-    """``poolhouse-serve escalate`` -- grow a running server's slots in place."""
+    """``poolhouse serve escalate`` -- grow a running server's slots in place."""
     try:
         info = escalate(args.port, add=args.add,
                         room=str(getattr(args, "room", "") or ""),
@@ -694,7 +694,7 @@ OPTIONS_BUILD = [
               "default: the newest release with a matching asset)"),
     flag("--name", default="", metavar="NAME",
          help="keep this build at ~/.poolhouse/llama.cpp/named/NAME instead of replacing "
-              "'current' -- requires --repo. Select it with 'poolhouse-serve up --build "
+              "'current' -- requires --repo. Select it with 'poolhouse serve up --build "
               "NAME' or $POOLHOUSE_LLAMA_BUILD=NAME"),
     flag("--list", action="store_true",
          help="show 'current' and every named build, with commit, age and repo -- "

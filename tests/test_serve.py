@@ -453,7 +453,7 @@ class TestStateFile:
         assert recorded_servers(tmp_path / "absent.json") == {}
 
     def test_load_s_and_warmup_s_are_kept_in_the_record(self, tmp_path, binary):
-        """`poolhouse-serve status --json` reads these back -- a fact worth keeping, not a
+        """`poolhouse serve status --json` reads these back -- a fact worth keeping, not a
         log line to be grepped for later."""
         state = tmp_path / "servers.json"
         manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
@@ -825,7 +825,7 @@ time.sleep(2.0)
 
 @pytest.mark.slow
 def test_two_processes_recording_at_once_keep_both_records(tmp_path):
-    """Two `poolhouse-serve up` at once merge into the same file, not over each other."""
+    """Two `poolhouse serve up` at once merge into the same file, not over each other."""
     script = tmp_path / "record.py"
     script.write_text(TWO_MANAGERS)
     state = tmp_path / "servers.json"

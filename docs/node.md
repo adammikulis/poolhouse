@@ -1109,7 +1109,7 @@ measured with `responsibility_get_pid_responsible_for_pid`), and Local Network p
   restart-host`, `poolhouse --restart`) start the process with its responsibility disclaimed (`disclaim`), so its prompts name Poolhouse
   and not the terminal or editor that ran the command. A daemon run in the foreground of a terminal stays that terminal's.
 - **Attack notes.** *Who can replace the executable:* any process of the same account, as it can replace the interpreter today;
-  `ensure_bundle` rebuilds a bundle that no longer verifies, `poolhouse-setup` and `autostart status` report one that does not or one
+  `ensure_bundle` rebuilds a bundle that no longer verifies, `poolhouse setup` and `autostart status` report one that does not or one
   signed with a certificate other than this Mac's (the requirement is compared with the keychain's certificate, not only checked for
   its shape), and a swapped binary signed ad hoc does not satisfy the requirement macOS kept. The base Python comes from the
   runtime's own `pyvenv.cfg`, so a lost bundle is made again from what the runtime says, and a bundle is replaced in one step

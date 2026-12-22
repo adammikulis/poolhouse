@@ -1,4 +1,4 @@
-"""``poolhouse-doctor`` reads the repositories and the working state, and says what is wrong.
+"""``poolhouse doctor`` reads the repositories and the working state, and says what is wrong.
 
 Everything it reads is built here: a repository is ``git init`` in ``tmp_path`` with an
 invented author, a worktree is added to it, a venv is a shell script that prints a path,
@@ -329,18 +329,18 @@ def test_a_build_older_than_fourteen_days_is_noted_with_build_as_the_fix(tmp_pat
     found = builds_of(current, tmp_path / "named")[0]
     assert not found.good
     assert found.said == "abc1234, 20d old, answers --help"
-    assert found.fix == ["poolhouse-serve", "build"]
+    assert found.fix == ["poolhouse", "serve", "build"]
     assert builds_of(current, tmp_path / "named", stale_days=30)[0].good
 
 
 def test_no_current_and_a_current_that_does_not_answer_are_both_told_to_build(tmp_path):
     found = builds_of(tmp_path / "current", tmp_path / "named")[0]
-    assert (found.good, found.said, found.fix) == (False, "not built yet", ["poolhouse-serve", "build"])
+    assert (found.good, found.said, found.fix) == (False, "not built yet", ["poolhouse", "serve", "build"])
     broken = make_build(tmp_path / "broken", commit="bad0000", days_old=1, answers=False)
     found = builds_of(broken, tmp_path / "named")[0]
     assert not found.good
     assert found.said == f"{broken / 'llama-server'} does not answer --help"
-    assert found.fix == ["poolhouse-serve", "build"]
+    assert found.fix == ["poolhouse", "serve", "build"]
 
 
 def test_named_builds_are_listed_beside_current(tmp_path):
@@ -374,7 +374,7 @@ def test_repositories_are_those_given_or_named_by_the_environment(tmp_path, monk
 
 
 def test_a_directory_an_installer_ran_from_is_not_a_checkout(tmp_path, monkeypatch):
-    """`install.sh` runs `poolhouse-doctor` from wherever it was started, often no repository."""
+    """`install.sh` runs `poolhouse doctor` from wherever it was started, often no repository."""
     (tmp_path / "home").mkdir()
     (tmp_path / "downloads").mkdir()
     monkeypatch.chdir(tmp_path / "downloads")

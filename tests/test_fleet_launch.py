@@ -48,7 +48,7 @@ def test_with_nothing_answering_it_says_how_to_start_the_page():
     assert not any(line.startswith("  pool     ") for line in lines)
     assert f"poolhouse                        -- starts it and opens http://127.0.0.1:{port}/ui/" \
         in text
-    assert "poolhouse-pool status" in text
+    assert "poolhouse pool status" in text
 
 
 @pytest.mark.slow

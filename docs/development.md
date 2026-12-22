@@ -110,7 +110,7 @@ health response do not establish which hook runtime is active. Preserve any diag
 the redacted local record. Fix a hook regression and repeat these checks before continuing work
 that depends on it. Notification outages must warn without blocking completed local tools;
 independent authorization and unfinished-work completion checks remain enforced. Inspect records
-with `poolhouse-doctor hooks [ID]` or, without workspace imports,
+with `poolhouse doctor hooks [ID]` or, without workspace imports,
 `python -m poolhouse.hook_diagnostics [ID]`. These bounded local incident logs preserve failure
 evidence while workspace services or graph startup are unavailable. The signature summary
 retains first occurrence time, checkout branch/HEAD, installed runtime revision and repeat count
@@ -256,7 +256,7 @@ A test of what a model says, decides, ranks or calls runs a real one. `tests/rea
 the `real` fixture for a use (`chat`, `decide`, `judge`, `tool_calling`, `embedding`, `rerank`, `vision`, `other`) and gets
 the smallest pinned GGUF for it on a llama-server leased through the broker, never started by hand. Run these tests with
 `--real-model` (`poolhouse test all tests/test_serve_real_llama.py --real-model`); nothing in them skips: a missing model
-fails the test and names the `poolhouse-models fetch` command, a missing llama-server names `poolhouse-serve llama-cpp
+fails the test and names the `poolhouse models fetch` command, a missing llama-server names `poolhouse serve llama-cpp
 update`, and a machine without the Apple GPU a test needs says so. The nightly `real-model` job in `.github/workflows/ci.yml`
 runs the CPU-sized ones on a hosted runner. Detail: tests/README.md, "Real models".
 

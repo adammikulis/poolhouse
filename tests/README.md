@@ -187,8 +187,8 @@ smallest file that can do the job:
 | `other` | Qwen3Guard-Gen-0.6B Q4_K_M, a second model to tell two apart | 0.5 GB |
 
 **Nothing here skips.** A missing model, a missing llama-server, another model already on the compute, or a machine
-without the GPU a test needs fails that test and says so: `REAL MODEL MISSING: ... fetch it once: poolhouse-models
-fetch hf:<owner>/<repo>/<file>`, `LLAMA-SERVER MISSING ... poolhouse-serve llama-cpp update`, `COMPUTE BUSY`,
+without the GPU a test needs fails that test and says so: `REAL MODEL MISSING: ... fetch it once: poolhouse models
+fetch hf:<owner>/<repo>/<file>`, `LLAMA-SERVER MISSING ... poolhouse serve llama-cpp update`, `COMPUTE BUSY`,
 `NO GPU`. A file of the wrong size (a partial download) fails the same way. The files are looked for in the
 Hugging Face cache (`HF_HUB_CACHE`, `HF_HOME`, else `~/.cache/huggingface/hub`) and only read.
 `POOLHOUSE_TEST_GGUF` names another file for `chat`; `POOLHOUSE_TEST_LLAMA_SERVER` names another binary. The

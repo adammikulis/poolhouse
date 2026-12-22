@@ -92,7 +92,7 @@ def look() -> Quiet:
         reasons.append(
             f"a model server holds this card on port {one['port']} "
             f"({one['model'] or 'unknown model'}, {human_bytes(one['bytes'])} resident, "
-            f"pid {one['pid']}) -- 'poolhouse-serve down --port {one['port']}' stops it. "
+            f"pid {one['pid']}) -- 'poolhouse serve down --port {one['port']}' stops it. "
             f"A second model merely holding memory costs throughput.")
     if held is not None:
         reasons.append(f"a measurement holds the card: {measurement_said(held)} -- wait "

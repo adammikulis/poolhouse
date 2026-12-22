@@ -189,7 +189,7 @@ def _systemd_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
 
 
 # -- Windows -------------------------------------------------------------
-# Two Scheduled Tasks, the way `poolhouse-serve build --persist` keeps llama.cpp fresh:
+# Two Scheduled Tasks, the way `poolhouse serve build --persist` keeps llama.cpp fresh:
 # LABEL at boot (as SYSTEM: refused at once, as on macOS and Linux, since it needs an administrator) and LOGIN_TASK at this user's
 # logon (needs nothing). Both run a .cmd wrapper rather than the daemon directly, because a
 # task's /TR cannot redirect output and a daemon with no log is a daemon nobody can debug.
@@ -394,7 +394,7 @@ def service_environment(home: Path | str, *, path: str = "") -> dict[str, str]:
     """What the daemon needs in its environment when nobody logged in to give it one.
 
     ``HF_HOME`` is the point: it names the cache the models are already in, so a service
-    that starts at boot resolves to the same directory the person's own ``poolhouse-models
+    that starts at boot resolves to the same directory the person's own ``poolhouse models
     fetch`` writes to, rather than a second one under a service account's home.
     """
     where = Path(home).expanduser()

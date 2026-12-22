@@ -76,7 +76,7 @@ needs no install step; a missing SDK is reported as a defective install, never a
    one slot, q8_0 KV cache, the model's own multi-token-prediction head where it has one, the
    model's measured settings when there are some. The model is asked for before it is loaded: when
    the wired-memory limit cannot hold it at that window, the launcher says what is needed and stops; Poolhouse does not
-   change the limit. `poolhouse-serve memory --for Qwen3.8-27B-UD-Q3_K_XL.gguf --ctx
+   change the limit. `poolhouse serve memory --for Qwen3.8-27B-UD-Q3_K_XL.gguf --ctx
    262144 --kv q8_0` says what the 27B needs (its weights are 13.1 GB). The default model is
    the standard testing model, `Qwen4-35B-A3B-UD-Q6_K_XL` (`poolhouse.modelid`), when it is installed and `suggest.largest_fit` rates it green at 262,144 tokens
    (`harnessing.default_model()`), else the 27B. An install that has the 27B default of an earlier version (`hub.naming.DENSE_27B`)
@@ -548,10 +548,10 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   served now with room for a coding session (`--model` names another; with none up the broker leases the default). Repeating
   a start that is still running returns the first; `--name` tells two agents on one task apart.
 - **Fast without setup.** Four things make the second agent (and the first after `warm`) start in seconds, not minutes:
-  (1) `poolhouse-serve up` with no `--binary`, `--build`, `--draft` or `--spec` takes the same `Head` a harness session takes
+  (1) `poolhouse serve up` with no `--binary`, `--build`, `--draft` or `--spec` takes the same `Head` a harness session takes
   (`hub.heads_for`): one the mainline `current` loads where there is one, and a fork build only for a model whose heads all
   borrow its embeddings (`lifecycle_cli.fork_head`). (2) A server an agent started is left up when it ends (`Want.keep`,
-  recorded under its own pid as `up` leaves one; `poolhouse-serve down` ends it) and the next agent takes it as it stands.
+  recorded under its own pid as `up` leaves one; `poolhouse serve down` ends it) and the next agent takes it as it stands.
   (3) An agent's system prompt names neither the agent nor anything else that differs between two of one lead's agents
   (`AgentJob.message()` carries who it is and the task): its one OpenCode agent's prompt is the brief, and the plugin takes the paths that
   differ for each launch (the stage and the home) out of the system prompt and the tools' descriptions, so that the server's prompt cache can

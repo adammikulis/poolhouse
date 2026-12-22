@@ -287,7 +287,7 @@ def test_no_tool_an_agent_is_offered_is_a_human_only_action():
 def test_a_tool_argument_naming_the_floor_is_refused_whichever_tool_carries_it():
     from poolhouse.sentinel.permit import agent_may
     for tool in ("bench_run", "serve_up", "models_fetch", "speech_say", "doctor", "decide"):
-        for text in ("poolhouse security quarantine release q-1", "poolhouse-security mode off",
+        for text in ("poolhouse security quarantine release q-1", "poolhouse security mode off",
                      "python -m poolhouse.sentinel.cli release q-1"):
             assert agent_may(tool, {"argv": [text], "extra": [text]}), (tool, text)
 

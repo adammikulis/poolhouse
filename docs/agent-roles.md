@@ -1,6 +1,6 @@
 # Agent roles and saved rules
 
-`poolhouse-chat` is the one agent command. `poolhouse-chat` is a conversation; `poolhouse-chat
+`poolhouse chat` is the one agent command. `poolhouse chat` is a conversation; `poolhouse chat
 "run benchmarks with quince-2b"` (or `--task`) is a task: the agent asks what the task leaves
 open, states its plan once, runs the calls the plan names and ends on `done`, printing
 a cost line. What differs between the two is a role, a row in `poolhouse.roles.ROLES`.
@@ -53,11 +53,11 @@ tool a feature added that acts (only the plan-and-go role runs it), or a run tha
 rule was given `/rules tainted N`; the taint rail still judges its own question).
 
 Rules live in `~/.poolhouse/agent-rules.json` (`schema_version` 2), mode 0600, written atomically, only by
-the owner's typed `/rules` or `poolhouse-chat rules`:
+the owner's typed `/rules` or `poolhouse chat rules`:
 
 | | |
 | --- | --- |
-| `/rules` or `poolhouse-chat rules` | the numbered rules in words, with count and date |
+| `/rules` or `poolhouse chat rules` | the numbered rules in words, with count and date |
 | `/rules always serve_up model=quince-2b.gguf` | let exactly that call run, in any role that has the tool |
 | `/rules never serve_up model=quince-2b.gguf` | refuse exactly that call in every role |
 | `/rules remove 3` | delete rule 3; the call is refused again by the role |

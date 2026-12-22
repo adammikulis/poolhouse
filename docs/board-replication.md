@@ -273,7 +273,7 @@ status list): `local` (logged), `synced n/m` (m = active members reached recentl
 - The first device's signing key is the founder, with no special rights after founding.
 - `member-add {device, signing_key, tls_cert_fp, enrolled_by, person_approval}` is signed by the enroller
   and by the joiner. It is valid when the enroller is a member at that HLC and the join handshake
-  completed on both ends with the person present (`poolhouse-pool join CODE`). Trust propagates through these records: a device need not join each of N-1
+  completed on both ends with the person present (`poolhouse pool join CODE`). Trust propagates through these records: a device need not join each of N-1
   others. The new device receives the membership fold from its one join partner and then authenticates
   every other member by its recorded certificate fingerprint and signing key.
 - Transport: TLS with the device's fingerprint pinned from the membership fold (`tls.pinned_context`

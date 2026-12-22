@@ -18,7 +18,7 @@ What this module owns, end to end:
 * ``plan`` -- what fits and what it will cost, before anything is downloaded, refused over
   the same 30-minute ceiling the bench uses; ``--ceiling`` or the environment raises it.
 * ``merge`` / ``export_gguf`` / ``preflight_export`` -- the adapter folded back into the
-  base, through ``poolhouse.gguf.export``, ending at a file ``poolhouse-serve up`` can load
+  base, through ``poolhouse.gguf.export``, ending at a file ``poolhouse serve up`` can load
   and ``poolhouse.serve.preflight`` has already agreed with.
 * ``fingerprint`` -- the data's hash and example count, for the run's manifest: a fine-tune
   whose training data cannot be identified afterwards cannot be reproduced or believed.
@@ -447,7 +447,7 @@ def fingerprint(data: Path | str) -> dict[str, Any]:
 def converter(explicit: Path | str | None = None) -> Path:
     """llama.cpp's ``convert_hf_to_gguf.py``, the managed build's copy preferred.
 
-    ``poolhouse-serve build`` keeps a source checkout at ``~/.poolhouse/llama.cpp/src`` and
+    ``poolhouse serve build`` keeps a source checkout at ``~/.poolhouse/llama.cpp/src`` and
     builds the server this machine actually serves with out of it. Converting through that
     same checkout is how the exported GGUF is written by the code that will read it -- a
     converter from an older clone writes metadata a newer server has stopped reading, and
@@ -515,7 +515,7 @@ def preflight_export(gguf: Path | str, *, binary: Path | str | None = None,
     architecture one this build reads, does it fit, are the flags a spec would emit ones
     this build accepts. No process is started and no tensor is read -- a GGUF header is a
     few hundred bytes off the front of the file. ``binary`` defaults to whatever
-    ``poolhouse-serve`` would use; the ``seams`` are `Preflight`'s own, for a test that
+    ``poolhouse serve`` would use; the ``seams`` are `Preflight`'s own, for a test that
     hands in the facts.
     """
     from poolhouse.serve.backend import ServerSpec

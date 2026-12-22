@@ -1,4 +1,4 @@
-"""``poolhouse-chat "task"``: the old do behaviour as a role. A task asks what it leaves open, shows
+"""``poolhouse chat "task"``: the old do behaviour as a role. A task asks what it leaves open, shows
 its plan once (which goes at once), runs the calls the plan names, refuses anything else at once with
 the reason, ends on done and prints what it cost. Nothing waits for a yes."""
 

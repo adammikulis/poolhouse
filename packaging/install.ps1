@@ -17,8 +17,8 @@
 #   -System     -Headless, per machine: a Scheduled Task at startup, as the user who ran it
 #   -Uninstall  takes it off, and leaves the model cache alone
 #
-# Every step past the install is a poolhouse command, not PowerShell: poolhouse-serve build,
-# poolhouse-setup, poolhouse-models fetch, poolhouse-pool join, poolhouse-doctor.
+# Every step past the install is a poolhouse command, not PowerShell: poolhouse serve build,
+# poolhouse setup, poolhouse models fetch, poolhouse pool join, poolhouse doctor.
 #
 # Unattended: POOLHOUSE_MODE, POOLHOUSE_NAME, POOLHOUSE_JOIN_HOST, POOLHOUSE_JOIN_CODE,
 # POOLHOUSE_JOIN_PORT, POOLHOUSE_JOIN_FINGERPRINT,
@@ -311,18 +311,18 @@ administrator and run:
 function Build-Llama {
     Step "llama.cpp"
     if ($offZip) { Write-Host "offline: skipping the llama.cpp build"; return }
-    $serve = Join-Path $script:bin "poolhouse-serve.exe"
-    if (-not (Test-Path $serve)) { Write-Host "skipped: no poolhouse-serve"; return }
+    $front = Join-Path $script:bin "poolhouse.exe"
+    if (-not (Test-Path $front)) { Write-Host "skipped: no poolhouse"; return }
     # Most Windows installs have no compiler, so a release build is the default here.
     $from = if ($env:POOLHOUSE_BUILD -eq "source") { "source" } else { "release" }
-    & $serve build --from $from
-    if ($LASTEXITCODE -ne 0) { Write-Host "  the build did not finish; 'poolhouse-serve build' retries" }
+    & $front serve build --from $from
+    if ($LASTEXITCODE -ne 0) { Write-Host "  the build did not finish; 'poolhouse serve build' retries" }
 }
 
 function Show-Sizing {
     Step "what this machine can do"
-    $setup = Join-Path $script:bin "poolhouse-setup.exe"
-    if (Test-Path $setup) { & $setup } else { Write-Host "skipped" }
+    $front = Join-Path $script:bin "poolhouse.exe"
+    if (Test-Path $front) { & $front setup } else { Write-Host "skipped" }
 }
 
 function Fetch-Models {
@@ -337,19 +337,19 @@ function Fetch-Models {
     $pick = & $py -m poolhouse.fleet.autostart choose --room $room --want $want 2>$null
     if (-not $pick) { Write-Host "no measured model fits this machine; none fetched"; return }
     Write-Host "fetching $pick into the one cache on this machine"
-    # poolhouse-models fetch checks every download's sha256 and refuses a mismatch.
-    & (Join-Path $script:bin "poolhouse-models.exe") fetch @($pick -split "\s+")
+    # poolhouse models fetch checks every download's sha256 and refuses a mismatch.
+    & (Join-Path $script:bin "poolhouse.exe") models fetch @($pick -split "\s+")
 }
 
 function Join-Fleet {
     Step "joining a pool"
-    $fleet = Join-Path $script:bin "poolhouse-pool.exe"
-    if (-not (Test-Path $fleet)) { Write-Host "skipped: no poolhouse-pool"; return }
+    $front = Join-Path $script:bin "poolhouse.exe"
+    if (-not (Test-Path $front)) { Write-Host "skipped: no poolhouse"; return }
     if (-not $env:POOLHOUSE_JOIN_HOST) {
         Write-Host "not joining a pool: the node joins the pool of a device that offers it. On a member run"
-        Write-Host "  poolhouse-pool add-device"
+        Write-Host "  poolhouse pool add-device"
         Write-Host "then here, with that device's address (and the code it printed):"
-        Write-Host "  poolhouse-pool join --host HOST CODE"
+        Write-Host "  poolhouse pool join --host HOST CODE"
         Write-Host "or set POOLHOUSE_JOIN_HOST (and POOLHOUSE_JOIN_CODE) and run this again."
         return
     }
@@ -357,7 +357,7 @@ function Join-Fleet {
     if ($env:POOLHOUSE_JOIN_PORT)        { $argv += @("--port", $env:POOLHOUSE_JOIN_PORT) }
     if ($env:POOLHOUSE_JOIN_FINGERPRINT) { $argv += @("--fingerprint", $env:POOLHOUSE_JOIN_FINGERPRINT) }
     if ($env:POOLHOUSE_JOIN_CODE)        { $argv += $env:POOLHOUSE_JOIN_CODE }
-    & $fleet @argv
+    & $front pool @argv
 }
 
 function Show-WhatCameWithIt {
@@ -373,8 +373,8 @@ function Show-WhatCameWithIt {
 
 function Check-Over {
     Step "checking it over"
-    $doctor = Join-Path $script:bin "poolhouse-doctor.exe"
-    if (Test-Path $doctor) { & $doctor } else { Write-Host "skipped" }
+    $front = Join-Path $script:bin "poolhouse.exe"
+    if (Test-Path $front) { & $front doctor } else { Write-Host "skipped" }
 }
 
 function Last-Screen {

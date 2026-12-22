@@ -65,7 +65,7 @@ ever mentioned. `graph.smooth` spreads every vector over the graph: rounds of `D
 D^-1/2` through the same message passing a GCN layer uses, each result scaled to unit length,
 so an entry with nothing written about it ends up pointing where its neighbours point and an
 entry with plenty is nudged towards the company it keeps. `remember(..., smooth_hops=N)`
-writes the smoothed vectors as it embeds, and `poolhouse-store embed PATH --smooth N` spreads
+writes the smoothed vectors as it embeds, and `poolhouse store embed PATH --smooth N` spreads
 the ones a store already holds without asking a model anything.
 
 
@@ -150,14 +150,14 @@ lives in the model's **profile** (`poolhouse/data/profiles.json`,
 writes, per model and workload, the asking and the sampling of the fastest row whose F1 the questions
 could not tell apart from the best — F1 alone would trade real seconds for a hundredth of a
 point it cannot see — with the label of the row that set it. `converse(question, graph, client,
-asking=Asking.for_model(MODEL))` then asks that way, and `poolhouse-serve profile MODEL`
+asking=Asking.for_model(MODEL))` then asks that way, and `poolhouse serve profile MODEL`
 reads it out: `ask with tight + few + rounds 20 at temperature 1.0 / top-p 0.95 /
 top-k 20`.
 
 **Where people say they are becomes a point on the map.** A node that carries a place in its
 attributes -- and a `place` node, which carries one in its name -- goes through
 `poolhouse.geo`, and comes back with `lat` and `lon` on it, which is what the page's map
-draws. `poolhouse-graph geocode --graph FILE --cache FILE.json` is the command, and the cache
+draws. `poolhouse graph geocode --graph FILE --cache FILE.json` is the command, and the cache
 means a place is asked about once however many times a run is repeated. `--near K` joins each
 placed entry to its `K` closest with a `near` edge weighted `1 / (1 + kilometres)`, so
 "who else is out there" is a question the graph itself answers, and the layout draws the
@@ -192,9 +192,9 @@ a wrong write loses is rebuilt from them, not restored from a copy.
 **A store checks itself.** Every `put_doc` reads its document back by key and raises
 `StoreMismatch` when what comes back is not what went in; a node is read back by id the same
 way, an edge from its own `RETURN`, and `replace` counts what it wrote before committing.
-`poolhouse-store check PATH` reads every document, node and edge by key *and* by scan and prints one line per disagreement (exit 1 on any);
+`poolhouse store check PATH` reads every document, node and edge by key *and* by scan and prints one line per disagreement (exit 1 on any);
 `--fix` rewrites a document the scan lost and checks again rather than announcing a repair,
-and `poolhouse-store docs PATH` lists the documents with their sizes.
+and `poolhouse store docs PATH` lists the documents with their sizes.
 
 **How much memory a store takes is yours to set.** Left alone the engine claims a share of
 the machine's, which is what one store on one machine wants and four at once do not:

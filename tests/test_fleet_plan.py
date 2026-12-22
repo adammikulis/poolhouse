@@ -1,4 +1,4 @@
-"""``poolhouse-pool plan``: which model each member serves, and how many slots, for N users.
+"""``poolhouse pool plan``: which model each member serves, and how many slots, for N users.
 
 Profiles, memory records and members are invented; the command is driven through `pool_cli.main`
 against a daemon on loopback and the node's answer about the pool, and ``--apply`` against the
@@ -278,7 +278,7 @@ class TestCommand:
         monkeypatch.setattr(node_health, "default_state", lambda: tmp_path / "no-node")  # a state directory no node runs in: the real refusal
         assert pool_cli.main(["plan", "--root", str(tmp_path), "--users", "1", "--context", "16384"]) == 1
         said = capsys.readouterr().err
-        assert "the node must answer" in said and "poolhouse-pool join --host" in said
+        assert "the node must answer" in said and "poolhouse pool join --host" in said
 
 
 # -- POST /serve, and --apply -------------------------------------------------------------

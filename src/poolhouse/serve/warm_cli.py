@@ -1,4 +1,4 @@
-"""``poolhouse-serve warm``: record which ranges of a model a run left in the page cache, and
+"""``poolhouse serve warm``: record which ranges of a model a run left in the page cache, and
 read them ahead."""
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def _show(model: str) -> int:
 
 
 def cmd_warm(args: argparse.Namespace) -> int:
-    """``poolhouse-serve warm MODEL`` -- show, record or read ahead a model's warm manifest."""
+    """``poolhouse serve warm MODEL`` -- show, record or read ahead a model's warm manifest."""
     try:
         if args.record:
             manifest = warm.record(args.model)

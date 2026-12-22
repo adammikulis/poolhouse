@@ -1,7 +1,7 @@
 # Workspace workflows
 
-The daemon workspace groups interactive screens in its sidebar. Tools exposes every installed
-`poolhouse-*` console entry point, its help, command review, monitored execution, logs, and cancellation.
+The daemon workspace groups interactive screens in its sidebar. Tools exposes each tool command (`poolhouse serve`,
+`poolhouse models`, ...) and installed `poolhouse-*` script, its help, command review, monitored execution, logs, and cancellation.
 Common controls remain visible; less common settings are grouped under collapsed Advanced
 sections. Model serving labels its token-window setting **Context length**.
 Setup and Settings use the same slider, from 2,048 through 1,048,576 tokens.
@@ -24,14 +24,14 @@ Commands execute in the daemon files root with the existing job environment and 
 | Measurement sweeps, history, capacity and cost charts | Benchmarks |
 | Devices, availability, pools, fleet coordination | Fleet |
 | Decision ask, probabilities, evaluation, calibration, fetching | Tools decision lab |
-| Graph store and graph server | Tools: poolhouse-store, poolhouse-graph |
+| Graph store and graph server | Tools: poolhouse store, poolhouse graph |
 | World model, ingestion, walking, retrieval surfaces | Tools: python -m poolhouse.world, python -m poolhouse.ingest, python -m poolhouse.walk, python -m poolhouse.surface |
-| Speech providers, transcription and synthesis | Tools: poolhouse-speech |
-| Security, audit and credentials | Tools: poolhouse-security, poolhouse-audit, poolhouse credentials |
-| Diagnostics and installation | Tools: poolhouse-doctor, poolhouse-setup |
+| Speech providers, transcription and synthesis | Tools: poolhouse speech |
+| Security, audit and credentials | Tools: poolhouse security, poolhouse audit, poolhouse credentials |
+| Diagnostics and installation | Tools: poolhouse doctor, poolhouse setup |
 | Workspace coordination, jobs, suites | Tools: poolhouse-workspace, poolhouse job, python -m poolhouse.train suite |
 | Agent and MCP workflows | Tools: poolhouse job, poolhouse-claude, poolhouse-mcp |
-| Serving, drafts, native chat agents and memory | Tools: poolhouse-serve, python -m poolhouse.draft, poolhouse-chat, poolhouse-memory |
+| Serving, drafts, native chat agents and memory | Tools: poolhouse serve, python -m poolhouse.draft, poolhouse chat, poolhouse memory |
 | Libraries, machine preferences, updates | Settings |
 
 ## Native environment integration

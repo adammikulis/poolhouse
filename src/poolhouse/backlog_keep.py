@@ -108,7 +108,7 @@ def serve() -> str:
     """Ask this device's broker for a server of the job model in the owner's shape (`JOB_SERVE`, whatever quant or window of it was seen up),
     held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against the device's
     memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's alone
-    (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up. What came of
+    (`holding.Terms.sole`): a `poolhouse serve up` of the same shape takes a hold of its own, which the runner giving back leaves up. What came of
     it; with the job model not installed, one sentence saying so, and nothing is downloaded or asked."""
     shape = JOB_SERVE
     if not hub.located(str(shape["model"])):

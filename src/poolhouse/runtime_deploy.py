@@ -158,10 +158,11 @@ def smoke(chosen: runtime.Runtime, source: Path, stage: Path) -> None:
     bin_dir.mkdir(parents=True, exist_ok=True)
     runtime_launchers.install(bin_dir, chosen, follow_selection=False)
     env = _clean_environment(home, bin_dir)
-    done = subprocess.run([str(bin_dir / "poolhouse-workspace"), "--help"], capture_output=True, text=True,
+    front = bin_dir / ("poolhouse.exe" if os.name == "nt" else "poolhouse")
+    done = subprocess.run([str(front), "workspace", "--help"], capture_output=True, text=True,
                           timeout=SMOKE_TIMEOUT, env=env, cwd=home)
     if done.returncode or not done.stdout.strip():
-        raise DeployError(f"poolhouse-workspace --help exited {done.returncode}: {done.stderr.strip()[-300:]}")
+        raise DeployError(f"poolhouse workspace --help exited {done.returncode}: {done.stderr.strip()[-300:]}")
     event = json.dumps({"session_id": "runtime-smoke", "cwd": str(home), "model": "runtime-smoke",
                         "agent_id": "smoke", "agent_type": "smoke", "description": "runtime smoke"})
     for name in HOOKS:

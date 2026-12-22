@@ -112,7 +112,7 @@ def test_a_refusal_names_the_argument_before_the_person_only_command(unsealed):
         net.default().policy.admit(URL, "model download")
     said = str(raised.value)
     assert said.startswith("api.acme.example is not on the allow-list for model download")
-    assert 0 < said.index("net.Policy(allowed=") < said.index("poolhouse-security approve-host api.acme.example")
+    assert 0 < said.index("net.Policy(allowed=") < said.index("poolhouse security approve-host api.acme.example")
     assert raised.value.host == "api.acme.example"
 
 

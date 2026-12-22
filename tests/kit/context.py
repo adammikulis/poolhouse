@@ -9,7 +9,7 @@ import pytest
 
 
 def commands_use(monkeypatch, manager_for):
-    """Every `poolhouse-serve` command that asks for a manager is handed ``manager_for``'s."""
+    """Every `poolhouse serve` command that asks for a manager is handed ``manager_for``'s."""
     for module in ("freeing", "lease_cli", "lifecycle_cli", "public"):
         monkeypatch.setattr(f"poolhouse.serve.{module}.manager_for", manager_for)
 

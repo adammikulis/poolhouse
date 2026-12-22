@@ -1,4 +1,4 @@
-"""``poolhouse-serve memory|limits|reclaim``: how much of this machine poolhouse may take,
+"""``poolhouse serve memory|limits|reclaim``: how much of this machine poolhouse may take,
 and stopping the servers nobody is using."""
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def reclaim(*, idle: str = "") -> tuple[float, Any]:
     older = parse_duration(idle) if idle else limits_record.read().idle_s
     if not older:
         raise Refused("no idle time given and none is set; nothing to reclaim "
-                      "(poolhouse-serve limits --idle 10m)")
+                      "(poolhouse serve limits --idle 10m)")
     return older, reclaiming.Idleness()
 
 
@@ -129,7 +129,7 @@ OPTIONS_MEMORY = [
 
 
 def cmd_memory(args: argparse.Namespace) -> int:
-    """``poolhouse-serve memory`` -- what this machine will let a model use, and for how long.
+    """``poolhouse serve memory`` -- what this machine will let a model use, and for how long.
 
     On unified memory the ceiling that matters is `iogpu.wired_limit_mb`: a runtime setting
     that goes back to the default on every reboot.
@@ -171,7 +171,7 @@ def cmd_memory(args: argparse.Namespace) -> int:
             left = int(total) - want_mb * 1024 * 1024
             say(f"  at {want_mb} MB the rest of the machine would have {human_bytes(left)}"
                 + (" -- less than it holds now" if left < others else ""))
-    say("\n  poolhouse-serve memory --for MODEL   to size it for a model")
+    say("\n  poolhouse serve memory --for MODEL   to size it for a model")
     return 0
 
 
@@ -185,7 +185,7 @@ OPTIONS_LIMITS = [
          help="the most conversations one server may hold"),
     flag("--idle", default="", metavar="TIME",
          help="stop a server unused for this long -- 10m, 1h, 600. "
-              "`poolhouse-serve reclaim` and the fleet daemon act on it"),
+              "`poolhouse serve reclaim` and the fleet daemon act on it"),
     flag("--adopt-unmanaged", default="", metavar="MODE", choices=["", "off", "auto"],
          help="off (default): report llama-servers poolhouse did not start and leave them; "
               "auto: adopt one that passes the loopback, owner, binary and fingerprint "
@@ -196,7 +196,7 @@ OPTIONS_LIMITS = [
 
 
 def cmd_limits(args: argparse.Namespace) -> int:
-    """``poolhouse-serve limits`` -- how much of this machine poolhouse may take.
+    """``poolhouse serve limits`` -- how much of this machine poolhouse may take.
 
     Set nothing and it prints what is set; every limit is off until somebody sets one.
     """
@@ -239,7 +239,7 @@ OPTIONS_RECLAIM = [
 
 
 def cmd_reclaim(args: argparse.Namespace) -> int:
-    """``poolhouse-serve reclaim`` -- stop the servers nobody is using.
+    """``poolhouse serve reclaim`` -- stop the servers nobody is using.
 
     Idleness is asked of each server and what the looks found is kept, so a pass adds
     `--settle` seconds of its own watching to whatever the daemon has already seen.

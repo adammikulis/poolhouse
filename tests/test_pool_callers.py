@@ -1,6 +1,6 @@
 """Every call of `poolhouse.api.pool` in the code and in the examples a reader runs names a function it has, with arguments that function takes.
 
-The page's routes and the `poolhouse-pool` command reach the module through names no type checker follows (`ui.pool_actions`, handed in by the
+The page's routes and the `poolhouse pool` command reach the module through names no type checker follows (`ui.pool_actions`, handed in by the
 command that starts the daemon), so a changed signature broke them without a word: each use is read from the source and bound to the signature.
 """
 

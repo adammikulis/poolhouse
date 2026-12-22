@@ -3,7 +3,7 @@
 Observation only. Nothing here refuses, delays, asks or stops anything, and the watching failing leaves the work as it was.
 It looks at the code and command as they arrived, samples the run's processes while they live (command lines, files held open,
 connections), and afterwards looks for a decoy's value in the output and for a decoy file that changed. Detectors are
-`sentinel.member_work` and `sentinel.honey`; findings go to the sentinel (`poolhouse-security review`), and what was received and ran
+`sentinel.member_work` and `sentinel.honey`; findings go to the sentinel (`poolhouse security review`), and what was received and ran
 to the activity log (``fleet.work``). docs/sentinel.md says what this cannot see.
 """
 

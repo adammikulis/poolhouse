@@ -67,7 +67,7 @@ def config_of(model: str | Path) -> tuple[Mapping[str, Any], int, str]:
         size = sum(one.size for one in remote.listing(text) if one.name.endswith(".safetensors"))
     except (remote.RemoteError, OSError, ValueError) as error:
         raise ValueError(f"{text} is not on this machine and its Hub config could not be read ({error}): its window "
-                         "is not known until it is fetched (`poolhouse-models pull`), or pass a context") from error
+                         "is not known until it is fetched (`poolhouse models pull`), or pass a context") from error
     return config, size, f"the Hub's config.json for {text}"
 
 

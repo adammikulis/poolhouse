@@ -68,7 +68,7 @@ def files(repo: str, *, ending: str = ".gguf") -> list[tuple[str, int]]:
 
 
 def ref(repo: str, name: str = "") -> str:
-    """The reference `poolhouse-serve up` takes, which downloads and caches on first use."""
+    """The reference `poolhouse serve up` takes, which downloads and caches on first use."""
     return f"hf:{repo}/{name}" if name else f"hf:{repo}"
 
 

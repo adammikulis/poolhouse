@@ -15,7 +15,7 @@ CLAIM = "gpu-training"
 @contextlib.contextmanager
 def hold(purpose: str, *, wait_s: float | None = 0.0, wire: Any = broker_wire) -> Iterator[None]:
     """Claim ``gpu-training`` at the Broker for the block, where it shows in
-    ``poolhouse-serve status``.
+    ``poolhouse serve status``.
 
     Raises `BrokerError` when a model server is held by another process or another run
     already holds the claim for longer than ``wait_s``; None waits until admitted.

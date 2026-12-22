@@ -1,4 +1,4 @@
-"""The tools `poolhouse-chat` offers: the registry, the lookups and the worked examples.
+"""The tools `poolhouse chat` offers: the registry, the lookups and the worked examples.
 
 The model is a `ScriptedModel`, the commands are a fake registry that records what it was
 called with, the person is a string on stdin. Nothing here serves a model, touches a port or

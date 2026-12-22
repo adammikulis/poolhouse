@@ -117,7 +117,7 @@ the last is never reported as clean.
 | macOS | says `no malware scanner on macOS; install ClamAV (brew install clamav) for scanning`, adds the `com.apple.quarantine` flag and, for executables, what `spctl --assess` says, labelled as Gatekeeper and not a malware scan | macOS |
 | Hash reputation | the `HashLookup` class takes a key (`VIRUSTOTAL_API_KEY` in the credentials module). It is not in `default_scanners()` and no environment variable or command turns it on yet. Only the SHA-256 is sent. An unknown hash is not clean. | against a local server |
 
-Whether a file nobody could scan is kept is a policy per category, `poolhouse-security
+Whether a file nobody could scan is kept is a policy per category, `poolhouse security
 scan-policy`: executables and archives are refused, data files and model weights are kept with
 a warning. Model weights are not sent to a virus scanner by default (it cannot judge them and a
 scan of a multi-gigabyte file is slow); `scan-policy scan_models on` sends them.
@@ -129,7 +129,7 @@ are accepted as safetensors or GGUF only; pickle-based formats are refused.
 
 ## Commands
 
-`poolhouse-security downloads` lists recent downloads with their provenance, scan status and
+`poolhouse security downloads` lists recent downloads with their provenance, scan status and
 whether the file is still there and unchanged (`--verify` re-hashes). `hosts` lists the
 allow-list and the approvals; `approve-host HOST` records one (a person at a terminal who types
 the host back; refused when an agent started the process). `scanners` says which backends this

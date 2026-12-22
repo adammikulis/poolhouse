@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import PureWindowsPath
 from typing import Any
 
 from poolhouse import coding_policy, worktreerules
@@ -137,12 +137,19 @@ def after_downloads(decision: Decision, name: str, args: dict[str, Any] | None, 
     return _denied(label, why)
 
 
+def _runs_workspace(words: Sequence[str], at: int) -> bool:
+    """Whether the workspace command starts at ``words[at]``: `poolhouse workspace` however the program is named (its script, the
+    Windows executable, the module under Python), or the workspace command's own script."""
+    name = PureWindowsPath(words[at]).name.lower().removesuffix(".exe")
+    return name == "poolhouse-workspace" or (name in ("poolhouse", "poolhouse.cli") and list(words[at + 1:at + 2]) == ["workspace"])
+
+
 def workspace_authority(line: str, actor: str) -> Decision | None:
     """Reject explicit foreign credentials; omitted selectors use the CLI's own authentication."""
     commands, _ = segments(line)
     for command in commands:
         words = command.argv
-        start = next((at for at, word in enumerate(words) if Path(word).name == "poolhouse-workspace"), None)
+        start = next((at for at in range(len(words)) if _runs_workspace(words, at)), None)
         if start is None:
             continue
         words = words[start:]

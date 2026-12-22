@@ -120,12 +120,12 @@ def test_the_dev_install_links_every_console_script_the_project_declares_and_not
 
 
 def test_a_command_file_that_is_already_there_stays_and_a_stale_link_is_replaced(tmp_path, venv_bin):
-    bridge, stale = tmp_path / "bin" / "poolhouse-workspace", tmp_path / "bin" / "poolhouse-serve"
+    bridge, stale = tmp_path / "bin" / "poolhouse-workspace", tmp_path / "bin" / "poolhouse-traind"
     bridge.write_text("#!/bin/sh\nexec launcher\n")
-    stale.symlink_to(tmp_path / "gone" / "poolhouse-serve")
+    stale.symlink_to(tmp_path / "gone" / "poolhouse-traind")
     assert run_functions(tmp_path, f"link_scripts '{venv_bin}'").returncode == 0
     assert not bridge.is_symlink() and bridge.read_text() == "#!/bin/sh\nexec launcher\n"
-    assert stale.resolve() == (venv_bin / "poolhouse-serve").resolve()
+    assert stale.resolve() == (venv_bin / "poolhouse-traind").resolve()
 
 
 def test_the_links_an_earlier_install_made_are_taken_away_before_the_runtime_writes_its_own_commands(tmp_path, venv_bin):
@@ -136,3 +136,11 @@ def test_the_links_an_earlier_install_made_are_taken_away_before_the_runtime_wri
     (tmp_path / "bin" / "poolhouse-kept").write_text("a regular file")
     assert run_functions(tmp_path, f"unlink_scripts '{venv_bin}'").returncode == 0
     assert sorted(path.name for path in (tmp_path / "bin").iterdir()) == ["poolhouse-kept", "poolhouse-mine"]
+
+
+def test_a_link_to_a_command_the_package_no_longer_declares_is_removed_on_upgrade(tmp_path, venv_bin):
+    gone, elsewhere = tmp_path / "bin" / "poolhouse-serve", tmp_path / "bin" / "poolhouse-mine"
+    gone.symlink_to(venv_bin / "poolhouse-serve")   # an earlier install's link; the upgraded venv has no such script
+    elsewhere.symlink_to(tmp_path / "not-there")
+    assert run_functions(tmp_path, f"link_scripts '{venv_bin}'").returncode == 0
+    assert not gone.is_symlink() and elsewhere.is_symlink()

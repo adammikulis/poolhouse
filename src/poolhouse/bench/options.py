@@ -565,7 +565,7 @@ def report_options() -> tuple[Option, ...]:
         flag("--profile", action="store_true",
              help="write each model's best settings into profiles.json -- the "
                   "build, head, cache, thinking and asking of its best row -- so "
-                  "`poolhouse-serve up --profile` and `serve.profile.asking_for` "
+                  "`poolhouse serve up --profile` and `serve.profile.asking_for` "
                   "serve and ask what was measured. Writes that and nothing else"),
         flag("--profiles", default="", metavar="FILE",
              help="with --profile, write the records here instead of the shipped "

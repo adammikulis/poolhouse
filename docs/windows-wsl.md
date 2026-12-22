@@ -84,12 +84,12 @@ then in PowerShell run `wsl --shutdown` and start WSL again (Windows 11 22H2 or 
 private networks only, and restarts WSL (`--dry-run` lists these first). The rules cover the node's two ports, on Windows and for
 the WSL virtual machine; nothing allows all inbound traffic.
 
-The pool says how each member is reached: `poolhouse-pool members` has a `REACH` column and `ph.pool.members()` has `reach` and
+The pool says how each member is reached: `poolhouse pool members` has a `REACH` column and `ph.pool.members()` has `reach` and
 `reach_hint`. `direct`: this device dialed the member and it answered. `channel`: this device cannot dial it; it is reached over the
 connection it opened. `none`: no address answers and no connection is open (`no member can dial it yet: have it dial a member, or
 give it an address`). A WSL device in NAT mode that is not `direct` gets the fix as its hint: `this device looks like WSL2 behind NAT:
 set networkingMode=mirrored in .wslconfig and run wsl --shutdown, or run python -m poolhouse.device_setup on it`. The same hints
-are in `poolhouse-doctor` and `poolhouse runtime status`.
+are in `poolhouse doctor` and `poolhouse runtime status`.
 
 CI covers only the NAT case (a GitHub runner's WSL is in NAT mode); mirrored mode has not been run by the pool check
 (docs/pool-check.md).

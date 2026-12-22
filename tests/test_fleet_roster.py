@@ -1,4 +1,4 @@
-"""The devices a node lists for the pool: who ``poolhouse-pool plan | pause | resume`` and the fleet bench reach.
+"""The devices a node lists for the pool: who ``poolhouse pool plan | pause | resume`` and the fleet bench reach.
 
 Real daemons answer over TLS pinned to the certificate the node vouches for. The node's own answer about
 PLUMBING ONLY: the node's answers about the pool are canned at its wire (`service_pool.node_health.call`), as in tests/test_fleet_tls.py; a node that is not running is a real one that is absent.

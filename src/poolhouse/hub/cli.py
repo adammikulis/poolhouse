@@ -1,4 +1,4 @@
-"""``poolhouse-models``: find a model on the Hub, read its card, fetch it, print its layout."""
+"""``poolhouse models``: find a model on the Hub, read its card, fetch it, print its layout."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from poolhouse.units import human_bytes
 
 
 def _head_lines(repo: str) -> list[str]:
-    """What `poolhouse-models files` says about a draft head: that one exists, what its
+    """What `poolhouse models files` says about a draft head: that one exists, what its
     README warns, and what `choose_head` would serve through the default build and through
     each named build on this machine.
 
@@ -46,10 +46,10 @@ def _head_lines(repo: str) -> list[str]:
 
 
 def _parser(extend: Callable[[Any], None] | None = None) -> argparse.ArgumentParser:
-    """``poolhouse-models``' parser: find, files, card, fetch, layout, and what ``extend``
+    """``poolhouse models``' parser: find, files, card, fetch, layout, and what ``extend``
     adds to its subcommands."""
     ap = argparse.ArgumentParser(
-        prog="poolhouse-models",
+        prog="poolhouse models",
         description="Find a model that is newer than anything you remember, and serve it.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -95,7 +95,7 @@ def _parser(extend: Callable[[Any], None] | None = None) -> argparse.ArgumentPar
 
 
 def _updates(args) -> int:
-    """``poolhouse-models updates``: the switch of the daily upload check and what it found."""
+    """``poolhouse models updates``: the switch of the daily upload check and what it found."""
     if args.switch is not None:
         uploads.switch(args.switch)
     if args.now:
@@ -107,7 +107,7 @@ def _updates(args) -> int:
 
 
 def _layout(args) -> int:
-    """``poolhouse-models layout``: the attention layout off a GGUF header."""
+    """``poolhouse models layout``: the attention layout off a GGUF header."""
     import struct
 
     from poolhouse.serve.layout import layout, render
@@ -125,7 +125,7 @@ def _layout(args) -> int:
 
 
 def _find(args) -> int:
-    """``poolhouse-models find``: repositories matching some words."""
+    """``poolhouse models find``: repositories matching some words."""
     prefer = tuple(p.strip() for p in args.prefer.split(",") if p.strip())
     found = hub.find(" ".join(args.words), prefer=prefer, gguf=not args.all,
                      limit=args.limit)
@@ -134,12 +134,12 @@ def _find(args) -> int:
         return 1
     for one in found:
         say(f"{one.downloads:>10}  {one.repo}")
-    say(f"\npoolhouse-models files {found[0].repo}")
+    say(f"\npoolhouse models files {found[0].repo}")
     return 0
 
 
 def _card(args) -> int:
-    """``poolhouse-models card``: the sampler settings a model's own card asks for."""
+    """``poolhouse models card``: the sampler settings a model's own card asks for."""
     text = hub.card(args.repo)
     asked = hub.advice(text)
     if asked:
@@ -160,7 +160,7 @@ def _card(args) -> int:
 
 
 def _fetch(args) -> int:
-    """``poolhouse-models fetch``: every shard of each reference, with what came down."""
+    """``poolhouse models fetch``: every shard of each reference, with what came down."""
     for one in args.refs:
         path = hub.fetch(one)
         total = 0
@@ -219,8 +219,8 @@ def _builds(repo: str, ending: str, listing: list[tuple[str, int]]) -> None:
         if hub.aside(name):
             say(f"{human_bytes(size):>8}  {hub.ref(repo, name)}  (alongside)")
     if unlike:
-        say(f"\nDIFFERS: `poolhouse-models fetch hf:{repo}/<file>` downloads what the repository serves now.")
-    say(f"\npoolhouse-models files {repo} --every  for individual files")
+        say(f"\nDIFFERS: `poolhouse models fetch hf:{repo}/<file>` downloads what the repository serves now.")
+    say(f"\npoolhouse models files {repo} --every  for individual files")
 
 
 def _unlike(repo: str, served: dict[str, dict[str, int]], mine: dict[str, int], here: dict[str, Path]) -> dict[str, list[str]]:
@@ -243,7 +243,7 @@ def _unlike(repo: str, served: dict[str, dict[str, int]], mine: dict[str, int], 
 
 
 def _files(args) -> int:
-    """``poolhouse-models files``: what a repository holds, by build or file by file."""
+    """``poolhouse models files``: what a repository holds, by build or file by file."""
     listing = hub.files(args.repo, ending=args.ending)
     if not listing:
         warn(f"no {args.ending} in {args.repo}")
@@ -266,7 +266,7 @@ def _files(args) -> int:
 
 def main(argv: list[str] | None = None, extend: Callable[[Any], None] | None = None,
          more: dict[str, Callable[[Any], int]] | None = None) -> int:
-    """``poolhouse-models`` -- find a model on the Hub and print how to serve it. ``extend``
+    """``poolhouse models`` -- find a model on the Hub and print how to serve it. ``extend``
     adds subcommands to the parser and ``more`` maps each to its function."""
     args = _parser(extend).parse_args(argv)
     ran = {"layout": _layout, "find": _find, "card": _card, "fetch": _fetch,

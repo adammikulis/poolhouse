@@ -384,7 +384,7 @@ def test_a_server_survives_the_exit_of_the_broker_that_handed_over(models, holde
 
 def test_a_server_put_up_by_hand_is_held_by_itself_and_never_reaped(
         models, holders, llama_binary, tmp_path):
-    """`poolhouse-serve up` records the server as its own owner; the broker never stops it."""
+    """`poolhouse serve up` records the server as its own owner; the broker never stops it."""
     from poolhouse.serve import ServerSpec
     from poolhouse.serve.ports import free_port
 
@@ -402,7 +402,7 @@ def test_a_server_put_up_by_hand_is_held_by_itself_and_never_reaped(
     try:
         watcher.adopt()
         held = watcher.servers[info.port]
-        assert [label for _, label in held.holders.values()] == ["poolhouse-serve up"]
+        assert [label for _, label in held.holders.values()] == ["poolhouse serve up"]
         time.sleep(0.05)
         assert watcher.reap() == [] and procscan.alive(info.pid)
         with pytest.raises(BrokerError):
@@ -498,7 +498,7 @@ def test_processes_lease_through_the_broker_they_start(tmp_path, llama_binary, m
 
 
 def _broker_process(tmp_path: Path, *extra: str) -> tuple[subprocess.Popen, Path]:
-    """``poolhouse-serve broker`` as its own process under a state root in ``tmp_path``, once
+    """``poolhouse serve broker`` as its own process under a state root in ``tmp_path``, once
     its record names it."""
     state = tmp_path / "broker-home"
     src = str(Path(__file__).resolve().parents[1] / "src")

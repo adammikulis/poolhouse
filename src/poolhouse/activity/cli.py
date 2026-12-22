@@ -1,4 +1,4 @@
-"""``poolhouse-log``: read the activity log. Read-only; ``export`` is for a person."""
+"""``poolhouse log``: read the activity log. Read-only; ``export`` is for a person."""
 
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ def _verify(args: argparse.Namespace, log: ActivityLog) -> int:
 
 def _export(args: argparse.Namespace, log: ActivityLog) -> int:
     try:
-        authority.require("activity.export", "poolhouse-log export")
+        authority.require("activity.export", "poolhouse log export")
     except AgentRefused as exc:
         warn(str(exc))
         return DENIED
@@ -150,7 +150,7 @@ def _related(args: argparse.Namespace, log: ActivityLog) -> int:
     return _shown(args, rows)
 
 
-COMMAND = Group("poolhouse-log",
+COMMAND = Group("poolhouse log",
                 "The activity log: what agents, people and the stack did, one encrypted "
                 "tamper-evident record each. Read-only; never prints a secret. With no command, "
                 "the last 50 records.")

@@ -170,9 +170,9 @@ approve it" (a computer with such a prompt asks for a password or a fingerprint,
 
 `poolhouse-claude`, `poolhouse-codex`, `poolhouse-pi`, the chat coding dialog and native tasks need no wrapper and no setting of yours: each
 launch builds its own confinement (`docs/design-isolated-launcher.md`) and refuses with one sentence where the computer cannot. What follows is for
-`poolhouse job` and `poolhouse-chat`, which run as one process that also reads files and starts commands, and for your own sessions.
+`poolhouse job` and `poolhouse chat`, which run as one process that also reads files and starts commands, and for your own sessions.
 
-### sandbox-runtime for `poolhouse job` and `poolhouse-chat`
+### sandbox-runtime for `poolhouse job` and `poolhouse chat`
 
 Wrap the whole process:
 
@@ -182,7 +182,7 @@ srt --settings "/Library/Application Support/ClaudeCode/srt-settings.json" -- po
 
 `srt-settings.json` carries the same `denyRead`, `allowWrite`, `denyWrite` and host list as the
 Claude profile, plus `api.anthropic.com` for a Claude-backed harness. A local model reaches its
-served port on loopback; the lease from `poolhouse-serve up` is taken by a process outside the
+served port on loopback; the lease from `poolhouse serve up` is taken by a process outside the
 wrapper, and the wrapped agent connects to it. sandbox-runtime inherits the environment, so the command that wraps the harness exports the
 `DEV_TEST_REUSE_DIR` and `DEV_TEST_CARGO_DIR` of the managed `env` (PREDICTED, nothing wraps a harness yet). Reads outside `denyRead` are allowed (the
 sandbox-runtime model, sandbox.md). For commands the agent loop starts itself, `SandboxedBash`
@@ -203,7 +203,7 @@ VERIFIED from an agent; each sandboxed result is PREDICTED until the owner's ste
 | git fetch/push over HTTPS to github.com | works through the proxy; credentials come from a token the person's helper supplies, not `~/.config/gh` | PREDICTED | none, or `excludedCommands: ["git fetch *"]` in managed settings if the proxy breaks a TLS handshake |
 | git over SSH | fails on macOS (SSH is blocked inside the sandbox; `~/.ssh` and `SSH_AUTH_SOCK` are denied) | PREDICTED | switch the remote to HTTPS |
 | `git push` to a local bare repository (file transport) | works in a temp directory | **VERIFIED** unsandboxed (`tests/test_agent_sandbox.py`) | |
-| `poolhouse-serve up/down`, a model server on a loopback port | the lease and a server started by the broker run outside the agent's sandbox; the agent's client connects to its port, which needs `allowLocalBinding` (macOS) or the port in `allowedDomains` (Linux) | PREDICTED | list the server port |
+| `poolhouse serve up/down`, a model server on a loopback port | the lease and a server started by the broker run outside the agent's sandbox; the agent's client connects to its port, which needs `allowLocalBinding` (macOS) or the port in `allowedDomains` (Linux) | PREDICTED | list the server port |
 | GPU work (Metal) from an agent command | an agent does not start model servers by hand; the broker does | PREDICTED | none |
 | pip through `poolhouse.net.packages` | reaches `pypi.org`, `files.pythonhosted.org`; installs only into a venv inside a checkout | PREDICTED | venv paths are under the checkout |
 | `poolhouse runtime ensure`, `rollback`, `restart-host` | write `~/.poolhouse/runtimes` and the pyenv launchers, which the sandbox denies, so the staged settings list these three commands in `sandbox.excludedCommands` and they run outside it. No authority gate stands in front of `ensure` of a published tip or `restart-host`, and a `rollback` from an agent-started process needs a live lead session the node authenticates instead of a gate: what they build is decided by admission (a published ancestor of the development branch of the recorded repository, an epoch at or above the floor, a runtime that verifies), and every run or refusal is a `runtime.deploy` activity record naming the caller. Once a source is recorded they build code a push already deploys, outside the sandbox; before one is recorded, `ensure --checkout PATH` builds the repository the caller names, outside the sandbox, and a held gate does not stop it (docs/runtime-deploy-attack.md, "First use"). Only these exact commands are excluded; `--allow-unmerged` needs an exact independent approval, and once a source is recorded a process an agent started cannot name another repository | PREDICTED (excluded-command matching of compound commands is unverified; a harness wrapped by sandbox-runtime cannot exclude commands and leaves the deploy to a person) | none |
@@ -239,7 +239,7 @@ profile is not delivered by anything here; passing the staged file to one launch
     refused connection from the broker is the loopback gap in the matrix.
 12. Ask for `git push` of a throwaway branch over HTTPS. Expect success; an SSH remote fails.
 13. Ask for `curl -sI https://example.com`. Expect a proxy refusal.
-14. Ask for `poolhouse-serve status`. Expect the status; if it cannot reach the server port,
+14. Ask for `poolhouse serve status`. Expect the status; if it cannot reach the server port,
     follow the matrix row.
 15. For each failure, report the denied path or host from the sandbox's log line. `prepare` after
     the lists change replaces the staged files; the install command checks their digests again.
