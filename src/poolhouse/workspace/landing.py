@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from poolhouse.board.session import Session
 
-__all__ = ["accepts", "rejected", "review", "standing", "trust"]
+__all__ = ["accepts", "rejected", "review", "standing"]
 
 CAUSES = ("revoked", "forged")
 
@@ -27,16 +27,6 @@ def accepts(s: Session, sha: str, branch: str = "", worktree: str = "") -> dict[
     """The reviews of ``sha`` under any branch name that stand for the caller (none from the caller), with the authors of record (``creators``) of
     ``branch``, of the branches that carry ``sha`` and of ``worktree`` as of now, and ``attributed``, false when no local branch of the project carries it."""
     return dict(s.call("land_accepts", sha=sha, branch=branch, worktree=worktree))
-
-
-def trust(s: Session, device: str, trusted: bool = True) -> dict[str, Any]:
-    """Count (or stop counting) the tasks and grants of another device of the pool, by its certificate fingerprint.
-
-    Authority is this device's own until this says otherwise; only the person's own session changes it (the node refuses any other, at once,
-    and records the change on the board), so ``s`` is the person's session of the board (`landing_cli` makes it), which a process that cannot
-    read the person's secret does not get.
-    """
-    return dict(s.call("device_trust", device=device, trusted=trusted))
 
 
 def _stamped(entry: dict[str, Any], who: str) -> dict[str, Any]:

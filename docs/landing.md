@@ -92,7 +92,7 @@ plan's native proof requirements remain separate.
 ## Reviews
 
 `land-review` is the `poolhouse-workspace` command for the board's `landing` entries (docs/node.md, "Landing reviews");
-`device-trust` names the devices whose `task` and `grant` entries this device counts. A merge into `main` asks for a
+`poolhouse pool trust DEVICE` (`--revoke` to stop) names the devices whose `task` and `grant` entries this device counts. A merge into `main` asks for a
 standing accept on the board; for a merge into development GitHub asks for the pull request's `lead-review` status. The
 runtime deployment of a commit that is not yet on the development branch (`runtime_unmerged.py`) asks for a standing accept of
 that exact commit from a reviewer other than the lead that deploys it.

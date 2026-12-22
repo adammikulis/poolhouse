@@ -100,7 +100,7 @@ class PoolRoutes:
             raise _Refused("policy must be secure or open")
         name = _text(req, "name", most=64)
         self.ui.name_node()
-        made = self.ui.pool_actions.found(name, policy)
+        made = self.ui.pool_actions.found_from_window(name, policy)
         return {"pool": asdict(made.pool), "already": made.already, "say": made.say}
 
     def _claim_owner(self) -> dict[str, Any]:

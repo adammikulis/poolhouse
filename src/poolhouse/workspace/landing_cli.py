@@ -1,4 +1,4 @@
-"""Commands that review a commit and name the devices whose entries count."""
+"""The command that reviews a commit."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import subprocess
 from pathlib import Path
 
 from poolhouse import runtime_git
-from poolhouse.board import person
 from poolhouse.command import flag
 from poolhouse.workspace import landing
 
@@ -77,9 +76,4 @@ TABLE = [
           help="the full commit ID or an unambiguous local abbreviation"),
       flag("--verdict", choices=("accept", "reject"), default="accept")],
      review),
-    ("device-trust", "count the tasks and grants of another device of the pool (its certificate fingerprint; a person "
-                    "or a lead with the grant), or stop counting them with --revoke",
-     [flag("device", help="the device's fingerprint, from `poolhouse pool members --json`"),
-      flag("--revoke", action="store_true", help="stop counting this device's entries")],
-     lambda a, s: landing.trust(person.on(s.client, s.board), a.device, not a.revoke)),
 ]
