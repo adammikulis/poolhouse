@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import re
 import sys
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,12 +26,12 @@ from typing import NamedTuple
 
 from poolhouse import spawned
 
-from . import autostart_ledger
+from . import autostart_ledger, autostart_units
 from .autostart_backends import Backend, backend_for, run
-from .autostart_manifest import DAEMON_PORT, ROLE_INFO
+from .autostart_manifest import DAEMON_PORT, ROLE_INFO, ManifestError, parse_role
 from .runtime_paths import default_root
 
-__all__ = ["Replaced", "Service", "Timing", "hand_back", "started_by_unit", "unit_for"]
+__all__ = ["Replaced", "Service", "Timing", "hand_back", "installed", "started_by_unit", "unit_for"]
 
 ROLE = "pool-daemon"
 UNIT_PLATFORMS = ("darwin", "win32")
@@ -41,6 +42,8 @@ EXITED_STRIKES = 3
 """How many starts in a row that were accepted and left the unit not running (each a successor that ended at once) are a failure."""
 TASK_RUNNING = "267009"
 """The Last Result the Task Scheduler shows for a task that is running (SCHED_S_TASK_RUNNING, the same in every language)."""
+TASK_TERMINATED = "267014"
+"""The Last Result of a task a person ended (SCHED_S_TASK_TERMINATED)."""
 
 Runner = Callable[[list[str]], tuple[int, str]]
 
@@ -68,17 +71,47 @@ class Service:
 
     def running(self) -> bool | None:
         """Whether the unit has a process now; None when the manager does not say."""
+        if self.backend.platform == "darwin":
+            code, out = self.backend.runner(self.backend.unit_state(self.label))
+            found = re.search(r"^\s*state = (.+)$", out, re.MULTILINE) if code == 0 else None
+            return found.group(1).strip() == "running" if found else None
+        result = self._last_result()
+        return None if result is None else result == TASK_RUNNING
+
+    def allow_battery(self) -> bool:
+        """Register a Windows task that still stops, or will not start, on battery again, from the install ledger's role with both
+        settings off; whether it did. A task a person disabled is left as it is."""
+        if self.backend.platform != "win32":
+            return False
+        code, out = self.backend.runner(["schtasks", "/Query", "/TN", self.label, "/XML"])
+        task = out.replace("\x00", "")
+        if (code != 0 or "<Task" not in task or all(f"<{name}>false</{name}>" in task for name in autostart_units.BATTERY_SETTINGS)
+                or re.search(r"<Settings>(?:(?!</Settings>).)*<Enabled>false</Enabled>", task, re.DOTALL)):
+            return False
+        try:
+            row = autostart_ledger.read()["installed"][ROLE]
+            role = parse_role(row["role"])
+            unit = autostart_units.render(role, "win32", row["scope"], "current")["task"]   # any user name: the current account's
+            with tempfile.TemporaryDirectory(prefix="poolhouse-task-") as folder:
+                (Path(folder) / role.units[0].name).write_bytes(unit)
+                return self.backend.runner(self.backend.load(role, Path(folder))[0])[0] == 0
+        except (KeyError, TypeError, ManifestError, OSError):
+            return False
+
+    def stopped_on_purpose(self) -> bool:
+        """Whether a person ended the unit, which nothing automatic undoes. Windows only: a launchd job a person stops is unloaded, which
+        leaves no unit to start."""
+        return self.backend.platform == "win32" and self._last_result() == TASK_TERMINATED
+
+    def _last_result(self) -> str | None:
         code, out = self.backend.runner(self.backend.unit_state(self.label))
         if code != 0:
             return None
-        if self.backend.platform == "darwin":
-            found = re.search(r"^\s*state = (.+)$", out, re.MULTILINE)
-            return found.group(1).strip() == "running" if found else None
         try:
             row = next(csv.reader(out.splitlines()))
         except (StopIteration, csv.Error):
             return None
-        return row[6] == TASK_RUNNING if len(row) > 6 else None
+        return row[6] if len(row) > 6 else None
 
 
 class Replaced(NamedTuple):
@@ -130,17 +163,33 @@ def _unit(chosen: str) -> tuple[str, list[str]] | None:
         return None
 
 
+def _named(port: int, root: Path, platform: str | None) -> tuple[str, str, list[str]] | None:
+    """The platform, label and recorded argv of the unit this home installed to start the daemon of ``root`` on ``port``; asks the
+    service manager nothing."""
+    chosen = platform or sys.platform
+    if chosen not in UNIT_PLATFORMS or port != DAEMON_PORT or root.resolve() != default_root().resolve():
+        return None
+    unit = _unit(chosen)
+    return None if unit is None else (chosen, *unit)
+
+
+def _loaded(chosen: str, label: str, runner: Runner | None) -> Service | None:
+    backend = backend_for(chosen, "user", runner or run)
+    return Service(backend, label) if backend.runner(backend.unit_probe(label))[0] == 0 else None
+
+
+def installed(port: int, root: Path, *, platform: str | None = None, runner: Runner | None = None) -> Service | None:
+    """The unit that keeps the daemon of ``root`` on ``port`` running on this machine, when this home installed one and it is loaded."""
+    found = _named(port, root, platform)
+    return None if found is None else _loaded(found[0], found[1], runner)
+
+
 def unit_for(replaced: Replaced, *, platform: str | None = None, runner: Runner | None = None) -> Service | None:
     """The unit this home installed to start the daemon ``replaced``, when it is loaded and started that daemon; None for a daemon the
     unit does not start (another port or state root, one started by hand, a machine or home with no login install). Asked before the
     daemon is told to stop, so a refusal leaves nothing half done."""
-    chosen = platform or sys.platform
-    if chosen not in UNIT_PLATFORMS or replaced.port != DAEMON_PORT or replaced.root.resolve() != default_root().resolve():
-        return None
-    if (unit := _unit(chosen)) is None or not started_by_unit(replaced, unit[1]):
-        return None
-    backend = backend_for(chosen, "user", runner or run)
-    return Service(backend, unit[0]) if backend.runner(backend.unit_probe(unit[0]))[0] == 0 else None
+    found = _named(replaced.port, replaced.root, platform)
+    return _loaded(found[0], found[1], runner) if found and started_by_unit(replaced, found[2]) else None
 
 
 def hand_back(service: Service, probe: Callable[[], dict | None]) -> dict | None:

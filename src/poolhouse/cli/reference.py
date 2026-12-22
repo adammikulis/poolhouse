@@ -37,6 +37,7 @@ class Row:
 
 
 HELP: dict[str, str] = {
+    "test": "Run this checkout's tests: a tier or named files, their background jobs, and runs on the pool's devices.",
     "job": "Jobs: ask or start an agent on a task, queue and run a command, and read, wait for or stop what runs.",
     "audit": "Every tracked file of a repository read for a person's details.",
     "chat": "An agent that operates poolhouse, as a conversation or a task, under a role, asking before it acts.",

@@ -19,7 +19,7 @@ from poolhouse.activity import gate
 from tests.activity_support import entries, person, ring
 
 __all__ = ["person", "ring"]
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "test"
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "testrun.py"
 
 
 def git(root: Path, *args: str) -> None:

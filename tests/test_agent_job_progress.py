@@ -161,12 +161,12 @@ const ran = (command, content) => {
 const job = "20261128-141024-d92b", running = job + "  running    all tests/test_a.py  owner -", queued = job + "  queued     all tests/test_a.py";
 const ended = job + "  done  all tests/test_a.py  exit 1";
 console.log(JSON.stringify([
-  ran("scripts/test wait " + job + " --timeout 500", running), ran("scripts/test wait " + job + " --timeout 500", running),
-  ran("scripts/test status " + job, queued), ran("scripts/test status " + job, queued),
-  ran("sleep 60; scripts/test status", queued), ran("sleep 60; scripts/test status", queued),
-  ran("cd /tmp/copy && scripts/test wait " + job, [{type: "text", text: "log\\n" + running}]),
-  ran("cd /tmp/copy && scripts/test wait " + job, [{type: "text", text: "log\\n" + running}]),
-  ran("scripts/test status " + job, ended), ran("scripts/test status " + job, ended),
+  ran("poolhouse test wait " + job + " --timeout 500", running), ran("poolhouse test wait " + job + " --timeout 500", running),
+  ran("poolhouse test status " + job, queued), ran("poolhouse test status " + job, queued),
+  ran("sleep 60; poolhouse test status", queued), ran("sleep 60; poolhouse test status", queued),
+  ran("cd /tmp/copy && poolhouse test wait " + job, [{type: "text", text: "log\\n" + running}]),
+  ran("cd /tmp/copy && poolhouse test wait " + job, [{type: "text", text: "log\\n" + running}]),
+  ran("poolhouse test status " + job, ended), ran("poolhouse test status " + job, ended),
   ran("grep running jobs.txt", running), ran("grep running jobs.txt", running)]));
 """)
     assert seen == [False] * 9 + [True, False, True], seen
@@ -241,7 +241,7 @@ def test_a_call_repeated_while_a_file_changes_or_a_test_result_differs_is_never_
     for number in range(100):
         calls.append(["read", {"path": "src/a.py"}, "the same lines"])
         calls.append(["edit", {"path": "src/a.py", "oldString": f"v{number}", "newString": f"v{number + 1}"}, "Edited src/a.py (1 replacement)"])
-        calls.append(["shell", {"command": "scripts/test all tests/test_a.py"}, f"== {number} failed in 0.1s =="])
+        calls.append(["shell", {"command": "poolhouse test all tests/test_a.py"}, f"== {number} failed in 0.1s =="])
     parts = through_the_plugin(tmp_path, calls)
     assert sum("came back" in each["state"]["output"] for each in parts) >= 99, "the plugin did say the reads came back"
     assert first_cut(parts) == 0

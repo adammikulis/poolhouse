@@ -4,10 +4,9 @@ import hashlib
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 
-from poolhouse import runtime_git, trees, worktreerules
+from poolhouse import runtime_git, testentry, trees, worktreerules
 from poolhouse.errors import Denied
 from poolhouse.sentinel.redaction import redact
 
@@ -99,8 +98,8 @@ def gates(candidate: Path, baseline: str) -> list[dict]:
     before = git(candidate, 'rev-parse', 'HEAD')
     for arguments in (['quick', '--base', baseline], ['gate'],
                       ['all', 'tests/test_serve_no_bypass.py', '--redteam']):
-        command = [sys.executable, 'scripts/test', *arguments]
-        result = subprocess.run(command, cwd=candidate, capture_output=True,
+        command = testentry.command(*arguments)
+        result = subprocess.run(command, cwd=candidate, env=testentry.environment(candidate), capture_output=True,
                                 check=False, timeout=900)
         outcomes.append({'command': command, 'passed': result.returncode == 0,
                          'exit': result.returncode,

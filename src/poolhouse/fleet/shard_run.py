@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from poolhouse import files, runtime_git
+from poolhouse import files, runtime_git, testentry
 from poolhouse.credentials import child_environment
 from poolhouse.owned_process import start
 
@@ -45,7 +45,7 @@ DROPPED = ("DEV_TEST_ID", "DEV_TEST_AGENT", "DEV_TEST_PYTEST_ENDPOINT", "DEV_TES
 
 def shard_command(tree: Path, tier: str, files: list[str], junit: Path) -> list[str]:
     """The only command a shard runs: this device's test runner, on this device's Python, for the tier."""
-    return [sys.executable, str(tree / "scripts" / "test"), tier, "--no-reuse", f"--junitxml={junit}", *files]
+    return testentry.command(tier, "--no-reuse", f"--junitxml={junit}", *files)
 
 
 def environment(base: Path) -> dict[str, str]:
@@ -199,7 +199,8 @@ def run_shard(shard: dict, data: bytes, folder: Path,
         tree, junit = root / "tree", root / "junit.xml"
         checkout(data, shard["tree_sha256"], tree)
         argv = command(tree, shard["tier"], shard["files"], junit)
-        code = execute(box.wrapped(argv) if box else argv, tree, box.environment(tree) if box else environment(scratch), log,
+        env = testentry.environment(tree, box.environment(tree) if box else environment(scratch))
+        code = execute(box.wrapped(argv) if box else argv, tree, env, log,
                        Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch, watch.start, group_file,
                                   (box.temp,) if box else ()))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""

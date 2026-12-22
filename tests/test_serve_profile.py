@@ -17,12 +17,30 @@ from types import SimpleNamespace
 import pytest
 from conftest import write_gguf
 
+from poolhouse import bench
 from poolhouse.asking import Asking
+from poolhouse.bench import Row
+from poolhouse.bench.profiles import flags_of, measured_best, workload_of, write_profiles
+from poolhouse.bench.record import Measured, of
+from poolhouse.bench.report import run as reporting
+from poolhouse.bench.score import band, separated
 from poolhouse.client import Reply
 from poolhouse.graph.conversation import converse
-from poolhouse.serve import cli as serve_cli, holding, lifecycle_cli, profile as prof
+from poolhouse.ingest import serving
+from poolhouse.serve import cli as serve_cli, profile as prof
+from poolhouse.serve.build import named_dir
 from poolhouse.serve.fit import Fit
-from poolhouse.serve.profile import Profile, add, asking_for, profile_for, profiles, record, said
+from poolhouse.serve.profile import (
+    Profile,
+    _flags,
+    add,
+    asking_for,
+    profile_for,
+    profiles,
+    record,
+    said,
+)
+from tests.kit.broker_asks import asked_of_broker, no_manager
 
 pytestmark = pytest.mark.usefixtures("named_context")
 MODEL = "thornfield-8B-UD-Q4_K_XL.gguf"
@@ -79,8 +97,7 @@ def test_a_record_survives_being_written_and_read_back(tmp_path):
     assert read_back[0] == measured(), "a record read back is the record that was written"
 
 
-def test_this_machine_replaces_the_shipped_record_rather_than_sitting_beside_it(
-        tmp_path, _profiles_in_tmp):
+def test_this_machine_replaces_the_shipped_record_rather_than_sitting_beside_it(tmp_path, _profiles_in_tmp):
     written(_profiles_in_tmp, measured())
     written(Path(tmp_path / "local" / "profiles.json"),
             measured(cache_type="f16", label="thornfield--plain", right=0.5))
@@ -162,13 +179,21 @@ def test_the_serving_uses_the_reference_asked_for_and_the_slots_asked_for():
     assert serving.slot_context == 32768, "and the rest of the serving is not"
 
 
-def test_a_head_recorded_by_file_name_is_looked_for_where_this_machine_keeps_models(
-        monkeypatch):
+def test_a_head_recorded_by_file_name_is_looked_for_where_this_machine_keeps_models(monkeypatch):
     monkeypatch.setattr("poolhouse.hub.located", lambda name: Path(f"/models/{name}"))
     assert measured().serving(resolve=True).draft == str(Path(f"/models/{HEAD}"))
 
     monkeypatch.setattr("poolhouse.hub.located", lambda name: None)
     assert measured().serving(resolve=True).draft == "", "a head not on this machine is not served"
+
+
+def _fitting(fit_files, name: str, room: int) -> None:
+    """One fit record for ``name`` (100 bytes a token, 1,000 a slot) on a machine with ``room`` bytes."""
+    fit_files([Fit(model=name, cache_type="f16", spec="", per_token=100, per_seq=1000)], room=room)
+
+
+def _ask_line(profile: Profile) -> str:
+    return next(one for one in said(profile).splitlines() if "ask with" in one)
 
 
 # -- one slot, alone: the model's own trained context, capped by what fits ---------------
@@ -186,8 +211,7 @@ def _model_file(tmp_path, name: str, context_length: int = TRAINED) -> Path:
 
 def test_one_slot_alone_gets_the_trained_context_when_it_fits(tmp_path, fit_files):
     path = _model_file(tmp_path, "duskfield-12B-Q4_K_M.gguf")
-    fit_files([Fit(model=path.name, cache_type="f16", spec="", per_token=100,
-                   per_seq=1000)], room=30_000_000)
+    _fitting(fit_files, path.name, 30_000_000)
     solo = record(path.name, slot_context=32768, parallel=2)
 
     serving = solo.alone(model=str(path), resolve=False).serving
@@ -198,8 +222,7 @@ def test_one_slot_alone_gets_the_trained_context_when_it_fits(tmp_path, fit_file
 
 def test_one_slot_alone_gets_the_longest_that_fits_when_trained_does_not(tmp_path, fit_files):
     path = _model_file(tmp_path, "duskfield-12B-Q4_K_M.gguf")
-    fit_files([Fit(model=path.name, cache_type="f16", spec="", per_token=100,
-                   per_seq=1000)], room=5_000_000)
+    _fitting(fit_files, path.name, 5_000_000)
     solo = record(path.name, slot_context=32768, parallel=2)
 
     serving = solo.alone(model=str(path), resolve=False).serving
@@ -219,12 +242,10 @@ def test_one_slot_alone_falls_back_to_the_records_own_cache_with_no_fit_record(t
     assert "no fit record" in serving.note
 
 
-def test_one_slot_alone_falls_back_to_the_records_own_cache_with_no_layout_data(
-        tmp_path, fit_files):
+def test_one_slot_alone_falls_back_to_the_records_own_cache_with_no_layout_data(tmp_path, fit_files):
     # a model file this test never wrote: nothing to read a trained context off
     missing = tmp_path / "duskfield-12B-Q4_K_M.gguf"
-    fit_files([Fit(model=missing.name, cache_type="f16", spec="", per_token=100,
-                   per_seq=1000)], room=30_000_000)
+    _fitting(fit_files, missing.name, 30_000_000)
     solo = record(missing.name, slot_context=32768, parallel=2)
 
     serving = solo.alone(model=str(missing), resolve=False).serving
@@ -235,8 +256,7 @@ def test_one_slot_alone_falls_back_to_the_records_own_cache_with_no_layout_data(
 
 def test_more_than_one_slot_still_gets_the_profiles_own_slot_context(tmp_path, fit_files):
     path = _model_file(tmp_path, "duskfield-12B-Q4_K_M.gguf")
-    fit_files([Fit(model=path.name, cache_type="f16", spec="", per_token=100,
-                   per_seq=1000)], room=30_000_000)
+    _fitting(fit_files, path.name, 30_000_000)
     solo = record(path.name, slot_context=32768, parallel=2)
 
     serving = solo.serving(model=str(path), slots=4, resolve=False)
@@ -302,23 +322,10 @@ def test_the_command_hands_a_script_the_records_as_they_are_kept(capsys):
 
 @pytest.fixture
 def leases(monkeypatch, tmp_path):
-    """`up` with nothing to start: the manager records the spec it was handed."""
-    seen: list = []
-
-    class Manager:
-        def __init__(self, backend=None, state_file=None):
-            self.backend = backend
-
-    def up(spec, *, manager, **kw):
-        seen.append(spec)
-        return holding.Hold(id="lease", shape="s", model=str(spec.model), context=spec.context,
-                            parallel=spec.parallel, status="ready", port=spec.port or 1,
-                            base_url=f"http://127.0.0.1:{spec.port or 1}", adopted=True)
-
-    monkeypatch.setattr(lifecycle_cli, "manager_for", lambda *a, **k: Manager())
-    monkeypatch.setattr(holding, "up", up)
+    """`up` with nothing to start: every spec it asked the broker for."""
+    no_manager(monkeypatch)
     monkeypatch.setattr("poolhouse.hub.located", lambda name, **k: Path(f"/models/{name}"))
-    return seen
+    return asked_of_broker(monkeypatch)
 
 
 def upped(*argv: str, root: Path) -> list[str]:
@@ -358,8 +365,7 @@ def test_a_flag_that_was_given_wins_over_the_record(leases, tmp_path):
     assert spec.reasoning_budget == 0, "and what nobody named still comes from the record"
 
 
-def test_a_profiles_context_and_slots_apply_only_to_the_workload_they_were_measured_for(
-        leases, tmp_path, capsys):
+def test_a_profiles_context_and_slots_apply_only_to_the_workload_they_were_measured_for(leases, tmp_path, capsys):
     add(measured(mmproj=""))
     assert serve_cli.main(upped("--profile", root=tmp_path)) == 0
 
@@ -454,9 +460,6 @@ def keep_run(store, label: str, *, right: float = 0.8, n: int = 20,   # SHORT: a
     without changing what it got right: which of two rows a record is written from is a
     question about both at once.
     """
-    from poolhouse import bench
-    from poolhouse.bench import Row
-
     rows = []
     for question in range(n):
         rows.append(Row(label=label, question=f"who is here, question {question}?",
@@ -470,8 +473,6 @@ def keep_run(store, label: str, *, right: float = 0.8, n: int = 20,   # SHORT: a
 
 
 def test_the_record_is_written_from_the_best_row_of_the_store(tmp_path, capsys):
-    from poolhouse.bench.report import run as reporting
-
     store = str(tmp_path / "runs.ladybug")
     keep_run(store, "thornfield--plain-kv-q8_0-rb0", right=0.4, cache_type="q8_0")
     keep_run(store, "thornfield--all-plain-batch-kinds-summary-kv-q8_0-rb0", right=0.8,
@@ -499,8 +500,6 @@ def test_the_record_is_written_from_the_best_row_of_the_store(tmp_path, capsys):
 
 
 def test_the_asking_a_run_recorded_is_taken_over_the_words_in_its_label():
-    from poolhouse.bench.profiles import flags_of
-
     said = {"tight": True, "terse": False, "batch": True, "reach": 8000}
     assert flags_of({"label": "thornfield--plain", "asking": said}) == {
         "tight": True, "batch": True, "kinds": False, "summary": False, "rich": False,
@@ -525,12 +524,9 @@ def test_constrain_ids_is_kept_on_the_record_and_read_out(tmp_path):
     assert Profile.from_dict(made.as_dict()).constrain_ids is True
     assert made.as_dict()["ask"]["constrain_ids"] is True
     assert made.asked() == Asking(constrain_ids=True)
-    line = next(one for one in said(made).splitlines() if "ask with" in one)
+    line = _ask_line(made)
     assert "constrain-ids" in line
     assert "constrain-ids" not in said(record(OTHER))
-
-    from poolhouse import bench
-    from poolhouse.bench.profiles import write_profiles
 
     store = str(tmp_path / "runs.ladybug")
     keep_run(store, "thornfield--plain", asking={"tight": True, "constrain_ids": True})
@@ -554,9 +550,6 @@ def test_the_record_takes_the_fastest_row_its_questions_cannot_tell_apart(tmp_pa
     Mutation: rank by F1 alone and the slow row wins; drop the `held_up` guard and the
     cheap wrong one does.
     """
-    from poolhouse import bench
-    from poolhouse.bench.profiles import measured_best, write_profiles
-
     store = str(tmp_path / "runs.ladybug")
     keep_run(store, "thornfield--plain-batch", right=0.75, n=20, seconds=6.0,
              asking={"tight": True, "batch": True})
@@ -566,8 +559,6 @@ def test_the_record_takes_the_fastest_row_its_questions_cannot_tell_apart(tmp_pa
              asking={"tight": True, "single": True})
 
     kept = bench.runs(store)
-    from poolhouse.bench.score import band, separated
-
     slow = next(o for o in kept if o["label"].endswith("batch"))
     quick = next(o for o in kept if o["label"].endswith("few"))
     poor = next(o for o in kept if o["label"].endswith("single"))
@@ -617,20 +608,16 @@ def test_what_a_person_reads_says_the_sampling_it_was_measured_at(capsys):
     assert "at temperature 1.0 / top-p 0.95 / top-k 20" in line
     assert "greedy" not in line
 
-    greedy = next(one for one in said(measured()).splitlines() if "ask with" in one)
+    greedy = _ask_line(measured())
     assert greedy.endswith("greedy") and "temperature" not in greedy
 
-    bare = next(one for one in said(record(OTHER)).splitlines() if "ask with" in one)
+    bare = _ask_line(record(OTHER))
     assert bare.strip() == "ask with    tight".strip() or bare.endswith("tight")
 
 
 def test_rewriting_a_record_keeps_what_a_kept_run_cannot_see(tmp_path):
-    from poolhouse.bench.profiles import write_profiles
-
     store = str(tmp_path / "runs.ladybug")
     keep_run(store, "thornfield--plain-kv-q8_0-rb0", cache_type="q8_0")
-    from poolhouse import bench
-
     where = tmp_path / "written.json"
     add(measured(), path=where)             # -ub 2048 and the projector, measured by hand
     write_profiles(bench.runs(store), path=where)
@@ -642,8 +629,6 @@ def test_rewriting_a_record_keeps_what_a_kept_run_cannot_see(tmp_path):
 
 
 def test_report_with_no_runs_to_rank_says_so_rather_than_writing_nothing(tmp_path, capsys):
-    from poolhouse.bench.report import run as reporting
-
     assert reporting(SimpleNamespace(kept=str(tmp_path / "nothing.ladybug"), profile=True,
                                      profiles=str(tmp_path / "none.json"),
                                      since="", last=0, model=[], full_n=0)) == 1
@@ -651,9 +636,6 @@ def test_report_with_no_runs_to_rank_says_so_rather_than_writing_nothing(tmp_pat
 
 
 def test_the_named_build_is_read_off_the_binary_a_run_started(tmp_path):
-    from poolhouse.bench.record import of
-    from poolhouse.serve.build import named_dir
-
     def build(server):
         return of({"server": server}).build
 
@@ -672,8 +654,6 @@ def test_what_a_person_reads_names_the_flags_and_the_ways(capsys):
 
 def test_alone_is_one_slot_holding_the_whole_measured_cache():
     """A record measured at two slots of 32k is one slot of 64k, asked for either way."""
-    from poolhouse.serve.profile import Profile
-
     record = Profile(model="quince-2b.gguf", slot_context=32768, parallel=2)
     run = record.alone(port=8123, model="quince-2b.gguf", resolve=False)
     assert run.serving.slots == 1 and run.serving.slot_context == 65536 and run.serving.port == 8123
@@ -685,8 +665,6 @@ def test_alone_is_one_slot_holding_the_whole_measured_cache():
 
 def test_slots_asked_for_get_what_one_measured_slot_got():
     """`--parallel N` is how anyone asks for more than one conversation."""
-    from poolhouse.serve.profile import Profile
-
     record = Profile(model="quince-2b.gguf", slot_context=32768, parallel=2)
     crowded = record.serving(slots=4, model="quince-2b.gguf", resolve=False)
     assert (crowded.slots, crowded.slot_context, crowded.context) == (4, 32768, 131072)
@@ -836,8 +814,6 @@ def test_profile_for_a_workload_with_no_record_says_what_it_fell_back_to(capsys)
 
 def test_an_ingest_reads_the_ingest_record(monkeypatch):
     """The extraction path asks for its own workload, not the graph asking's."""
-    from poolhouse.ingest import serving
-
     add(measured(workload="ask", spec_draft_max=4))
     add(measured(workload="ingest", spec_draft_max=2))
     monkeypatch.setattr("poolhouse.hub.located", lambda *a, **k: Path(MODEL))
@@ -856,8 +832,6 @@ def test_a_record_refuses_a_workload_that_is_not_one():
 
 
 def test_a_run_records_the_workload_it_measured():
-    from poolhouse.bench.record import Measured
-
     run = Measured(label="a", workload="ingest")
     assert run.to_dict()["workload"] == "ingest"
     assert Measured.from_dict(run.to_dict()).workload == "ingest"
@@ -866,16 +840,12 @@ def test_a_run_records_the_workload_it_measured():
 
 
 def test_two_workloads_are_two_measurements():
-    from poolhouse.bench.record import Measured
-
     asked = Measured(label="a", model=MODEL, workload="ask")
     read = Measured(label="a", model=MODEL, workload="ingest")
     assert asked.identity != read.identity
 
 
 def test_a_run_with_no_workload_writes_the_graph_asking_record():
-    from poolhouse.bench.profiles import workload_of
-
     assert workload_of({"label": "a", "server": {}}) == "ask"
     assert workload_of({"label": "a", "workload": "ingest", "server": {}}) == "ingest"
 
@@ -883,8 +853,6 @@ def test_a_run_with_no_workload_writes_the_graph_asking_record():
 def test_a_record_keeps_the_drafts_own_cache_type():
     """The head's cache is a measured setting like any other, and a record that lost it
     would serve the head at f16 again."""
-    from poolhouse.serve.profile import Profile, _flags
-
     one = Profile(model="m.gguf", draft="h.gguf", cache_type="q8_0",
                   draft_cache_type="q4_0")
     assert Profile.from_dict(one.as_dict()).draft_cache_type == "q4_0"
@@ -893,8 +861,6 @@ def test_a_record_keeps_the_drafts_own_cache_type():
 
 
 def test_a_record_carries_the_draft_p_min_to_the_flags_line():
-    from poolhouse.serve.profile import Profile, _flags
-
     one = Profile(model="m.gguf", spec_p_min=0.5)
     assert Profile.from_dict(one.as_dict()).spec_p_min == 0.5
     assert one.serving(resolve=False).draft_p_min == 0.5
@@ -903,8 +869,6 @@ def test_a_record_carries_the_draft_p_min_to_the_flags_line():
 
 def test_a_rewrite_that_cannot_see_the_drafts_cache_keeps_it():
     """`/props` does not report it, so a record rewritten from a bench run would erase it."""
-    from poolhouse.serve.profile import Profile
-
     older = Profile(model="m.gguf", draft="h.gguf", draft_cache_type="q4_0")
     assert Profile(model="m.gguf").carrying(older).draft_cache_type == "q4_0"
     assert Profile(model="m.gguf", draft_cache_type="q5_1").carrying(

@@ -51,7 +51,7 @@ python -m poolhouse.device_setup
    name with `poolhouse-workspace digest --agent YOUR_NAME`, send it
    `poolhouse-workspace send MAC_SESSION_NAME status "connected from Windows" --agent YOUR_NAME`, and read the
    reply with `poolhouse-workspace inbox --agent YOUR_NAME`.
-7. **Run tests on this device.** `scripts/test` on its own runs on the device you are on: `scripts/test quick
+7. **Run tests on this device.** `poolhouse test` on its own runs on the device you are on: `poolhouse test quick
    tests/test_x.py` (WSL, Linux, macOS), with the explicit selectors AGENTS.md "Scoped merge gates and background verification" asks for. On
    Windows the suite runs inside WSL (docs/windows-runtime.md); use the WSL checkout. Another device's agent can also
    run tests here with `--on` once you turn it on (the last section).
@@ -68,7 +68,7 @@ nothing can dial"); but only the members it dialed can do so, and nothing finds 
 | --- | --- | --- |
 | a member dials the device | yes, at the Windows address and port 7447 | no; only the members the device dials reach it |
 | beacons (UDP 7448) | sent and heard on the Windows network: discovery and `open` joining work | not heard from, or sent to, the network; join with a code, dialing a member's address |
-| tests run here by another device (`scripts/test --on`) | any member can send them | only members the device dialed can; any other is told it "has not connected to this device" |
+| tests run here by another device (`poolhouse test --on`) | any member can send them | only members the device dialed can; any other is told it "has not connected to this device" |
 | tests run on other devices | works | works |
 | landing, leases, claims, board entries | follow sync, work | follow sync, work (the device dials out and swaps both ways) |
 
@@ -121,7 +121,7 @@ Found by reading `docs/workspace.md`, `poolhouse.jobs` and the node's ops:
   (docs/local-agent.md). Nothing starts one on another device from here.
 - **`poolhouse job`** runs long commands on the device you are on only.
 
-Running tests on another device is `scripts/test TIER --on DEVICE` (docs/test-farm.md). A device in a secure pool takes tests from,
+Running tests on another device is `poolhouse test TIER --on DEVICE` (docs/test-farm.md). A device in a secure pool takes tests from,
 and sends them to, the members a person vouched for, with nothing to turn on.
 
 ## Letting the Mac run tests on this device
@@ -132,7 +132,7 @@ A device that founded the pool or joined with a code takes tests from other invi
    --version`). If it is missing, install it (Windows: `winget install Python.Python.3.13`; WSL: the distribution's
    package or pyenv) and give it the test dependencies the way this device already installs Poolhouse (`AGENTS.md`). The node runs shards
    on the interpreter that started it, and on this checkout.
-2. Send from here: `scripts/test devices`, then `scripts/test all tests/test_x.py --on MAC`; the result comes back to this session, and a
+2. Send from here: `poolhouse test devices`, then `poolhouse test all tests/test_x.py --on MAC`; the result comes back to this session, and a
    `test-result` message is on the board. No grant is needed.
 3. To opt this device out of sending and taking: `python -m poolhouse.testfarm.consent off`; `on` takes it back. The Python 3.13 that runs a
    shard is the one that started the node. It takes effect on the next upload; a run going is ended when the sender is no
@@ -140,4 +140,4 @@ A device that founded the pool or joined with a code takes tests from other invi
 
 Failures say what to do: `Python 3.13 is missing` (install it and start the node with it), `test shards are off on this
 device` (`consent on`), `this device's CPU slots are in use`
-(wait), `no other active device ... is called` (the name in `scripts/test devices`).
+(wait), `no other active device ... is called` (the name in `poolhouse test devices`).

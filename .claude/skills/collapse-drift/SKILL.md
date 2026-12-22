@@ -64,7 +64,7 @@ Each slice is a `branch-worker` in its own worktree, with model and effort from 
 security or cross-module work at `xhigh`, with a second review for security). Every brief says: one implementation;
 update every caller in the same pull request; no thin pointers, wrappers, forwarding scripts, aliases, re-exports or
 compatibility paths, and the old name is deleted; delete the tests of deleted
-code and keep those of kept behaviour; budgets only fall; affected tests through `scripts/test`; report the net
+code and keep those of kept behaviour; budgets only fall; affected tests through `poolhouse test`; report the net
 from `scripts/drift_scan.py --delta origin/<development branch>`. Review each with `scripts/lead-review` and merge on
 green; then rebase the next wave. After each wave, prove it live on the installed setup.
 

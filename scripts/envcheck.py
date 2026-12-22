@@ -1,7 +1,7 @@
 """What this checkout needs from the machine for a stated purpose, and the one command that closes the gap.
 
 Standard library only, because it runs before anything is installed. `scripts/preflight` prints
-it; `scripts/test` runs it first. A purpose is a name from PURPOSES; docs/environment.md is the
+it; `poolhouse test` runs it first. A purpose is a name from PURPOSES; docs/environment.md is the
 table of what each one needs and why.
 
 The Python packages a purpose needs are not a list kept here. They are the module-level imports
@@ -30,7 +30,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parent.parent
 PURPOSES = ("runtime", "dev", "gate", "commit", "build", "base")
 ENTRY_FILES = {
-    "dev": ("tests/conftest.py", "scripts/test"),
+    "dev": ("tests/conftest.py", "scripts/testrun.py"),
     "gate": ("scripts/budgets", "scripts/redteam_coverage.py", "scripts/reference"),
     "build": ("packaging/build.py",),
 }

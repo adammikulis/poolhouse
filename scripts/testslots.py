@@ -755,6 +755,7 @@ def _waiting(path: Path, notes: Notes, say, asked: tuple[int, int, int], seen: t
     permits in use and the runs ahead as now ``seen``."""
     (minimum, want, cap), (used, ahead), d = asked, seen, path.parent
     now = time.monotonic()
+    beat()
     if now - (notes.doctored or now) >= DOCTOR_EVERY_S or notes.doctored is None:
         if notes.doctored is not None:
             queue_doctor_pass()
@@ -771,6 +772,20 @@ def _waiting(path: Path, notes: Notes, say, asked: tuple[int, int, int], seen: t
         say(f"testslots: queued for {minimum}-{want or 'auto'} workers: {used}/{cap} permits in use, "
             f"{len(ahead)} run(s) ahead{': ' + ', '.join(map(str, ahead)) if ahead else ''}{'; ' + why if why else ''}")
     return used, ahead
+
+
+ON_WAIT = contextvars.ContextVar("test_on_wait", default=None)
+"""How a wait on behalf of another process tells that process, or None for a wait of this one; set by the admission server."""
+BEAT_ENV = "DEV_TEST_STALL_BEAT"
+"""The file a waiter touches, which tells the run's stall watch (`teststall`) that it waits for its turn and is not stuck."""
+
+
+def beat() -> None:
+    if tell := ON_WAIT.get():
+        tell()
+    elif path := os.environ.get(BEAT_ENV):
+        with contextlib.suppress(OSError):
+            Path(path).touch()
 
 
 @contextlib.contextmanager
@@ -853,6 +868,7 @@ def heavy_lane(label: str = "heavy test", say=lambda m: print(m, file=sys.stderr
     noted = False
     while fd < 0:
         CHECK_CANCELLED.get()()
+        beat()
         for i in range(n):
             f = os.open(d / f"heavy-{i}.lane", os.O_RDWR | os.O_CREAT, 0o600)
             try:

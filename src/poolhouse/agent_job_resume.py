@@ -50,7 +50,7 @@ CIRCLING = "went in circles"
 REPEATS = 8
 """The times one call, told the same, comes back in a stretch in which nothing new was asked or told, after which a run goes in circles."""
 TIMED = re.compile(
-    r"^test: .*$"                                                                        # what scripts/test says of its own run
+    r"^test: .*$"                                                                        # what poolhouse test says of its own run
     r"|\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?"                                  # a date and a time
     r"|\b\d{1,2}:\d\d:\d\d(?:\.\d+)?"                                                       # a clock
     r"|(?<![\w.])\d+(?:\.\d+)?\s?(?:ns|us|\u00b5s|ms|s|secs?|seconds?|minutes?)(?!\w)"          # a duration

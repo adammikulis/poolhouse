@@ -4,7 +4,7 @@
 > project-set values in the migration of `docs/design-test-runner.md` (full text: `git show ac0639291:docs/design-test-runner.md`) (section 15 and migration steps 1 to 11); until that step lands
 > they are what the code does, and none is to be copied into new code.
 
-`scripts/test` counts a passing test file from an earlier run when that run executed the identical
+`poolhouse test` counts a passing test file from an earlier run when that run executed the identical
 file against identical code under identical settings, and runs suites as background jobs. This note
 defines what counts as identical, what is never reused, how entries are protected, and where the
 protection stops.
@@ -12,7 +12,7 @@ protection stops.
 ## When reuse applies
 
 Reuse applies to a run in tier `fast`, `full`, `slow` or `all` that names test files
-(`scripts/test all tests/test_x.py ...`). It does not apply to a node selector (`file::test`), a
+(`poolhouse test all tests/test_x.py ...`). It does not apply to a node selector (`file::test`), a
 directory, `quick`, `record`, `gate`, or `--no-reuse`. A tier run with no file selector and the
 `gate` pytest step always execute and write an entry for every file that passes, so the
 coordinator's combined-tree gates and background suites refresh the store and are never satisfied
@@ -131,7 +131,7 @@ operating system user as the agent. That user can rewrite an entry and the whole
 consistently, delete the chain, edit the runner or the plugin, or set `DEV_TEST_REUSE_DIR` to a store
 it made. The chain detects corruption, a partial write and an edited entry; it does not stop a
 deliberate forger. A forged hit is caught only by the canary on its sample and by the tier and gate
-runs, which execute. A sandboxed agent (docs/agent-sandbox.md) cannot write `~/.cache/test-reuse`: its `scripts/test` stores in
+runs, which execute. A sandboxed agent (docs/agent-sandbox.md) cannot write `~/.cache/test-reuse`: its `poolhouse test` stores in
 `~/.cache/test-reuse-sandbox`, named by `DEV_TEST_REUSE_DIR` in the sandbox's environment, so the task evidence
 (`poolhouse.workspace.testruns`) reads only the owner's store and a pass forged in the sandbox store is read only by other
 sandboxed runs. Entries also hold the commit they ran on and whether the checkout was clean; the tree hash, commit and cleanliness are read together just before each launch. The store sits under a per-project directory (a hash of the project key), and
@@ -158,12 +158,12 @@ exits 0. `--no-reuse` forces execution. Each hit is re-executed with probability
 
 ## Async jobs
 
-`scripts/test submit <tier> [paths]` records a job under the project's store, starts a detached
+`poolhouse test submit <tier> [paths]` records a job under the project's store, starts a detached
 runner that goes through the same broker admission as a foreground run (no extra permit class and
 no second queue), and prints the job id. `status [JOB]`, `wait JOB [--timeout S]`, `result JOB`
 (status, summary, failing node ids, kept junit paths) and `stop JOB`. A job is owned by its
 submitting agent; only that agent cancels it. A job survives the shell, keeps its output in `log`,
-and is pruned three days after it finishes. `scripts/test <tier>` is submit plus follow; Ctrl-C
+and is pruned three days after it finishes. `poolhouse test <tier>` is submit plus follow; Ctrl-C
 cancels. One whole-tier job (a tier with no test path) may be live at a time; a second submit is
 refused with exit status 6 and names the owner. A foreground tier run is not exclusive: it queues in
 the broker. A job without a workspace agent can be cancelled only by the process that submitted it.
@@ -181,9 +181,9 @@ the broker. A job without a workspace agent can be cancelled only by the process
   (one `blocked` announcement) and, when a job was submitted with `--task`, one message naming each watcher
   of that task other than the submitter. A file's claim, its result, a job's start and a job's end
   with no watcher stay in the runner's own directory: the submitter learns through
-  `scripts/test wait|result|status`, which read the job's status file, and a waiter polls the claim
+  `poolhouse test wait|result|status`, which read the job's status file, and a waiter polls the claim
   of the run it waits on.
-- `scripts/test subscribe --task ID` is the task board's `job-subscribe`; the watchers of a task hear
+- `poolhouse test subscribe --task ID` is the task board's `job-subscribe`; the watchers of a task hear
   how a job attached to it ends.
 - `job-checkpoint` takes `test_entry` and `job-finish` takes `test_entries`: runner entry ids. The
   board verifies each in the store of the project of the task's assigned checkout (not the caller's

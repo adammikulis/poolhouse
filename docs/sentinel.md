@@ -118,7 +118,7 @@ else is `<redacted>`: quoted texts, the value of an assignment (and a name that 
 flag, what a program such as `echo` is only handed, what sticks to a flag as in `-pSECRET`, any other word (a relative name such as
 `a/b` or `x.ext` included, since a secret looks like one), numbers, and any run of 16 or more hexadecimal digits or encoded-looking
 characters, in a path as well. It does not look values up in a list of secrets, since a secret has no shape; what it loses is the
-detail of what was run, which the finding's kind and the paths and hosts still say. A shard's own line (`scripts/test` with the tier and
+detail of what was run, which the finding's kind and the paths and hosts still say. A shard's own line (`poolhouse test` with the tier and
 file names this device checked) is shown as it is. A device's name is shown as the pool knows it, with control and bidirectional characters
 taken out, and the first eight digits of its fingerprint. File names a sender chose are written with control and bidirectional
 characters visible. The code that arrived is read within a budget of lines and of time (`MOST_LINES`, `MOST_SECONDS`), every pattern

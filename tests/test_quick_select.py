@@ -1,4 +1,4 @@
-"""`scripts/test quick` picks test files from the import graph, and runs everything when it cannot.
+"""`poolhouse test quick` picks test files from the import graph, and runs everything when it cannot.
 
 Each case builds a small repository on disk, so what is selected comes from real files and
 real `git diff` output.

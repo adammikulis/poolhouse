@@ -27,6 +27,7 @@ from poolhouse import (
 from poolhouse.activity import writer
 from poolhouse.board import credentials
 from poolhouse.board.session import AGENT_ENV
+from poolhouse.serve import broker_wire
 
 pytestmark = pytest.mark.slow
 pytest_plugins = ["node_kit"]
@@ -264,3 +265,14 @@ def test_pin_and_unpin_keep_the_gate_for_an_agent_started_process(lead, capsys):
     assert "the gate runtime.deploy is held back from agents" in capsys.readouterr().err
     assert deploys()[-1].outcome == "refused" and deploys()[-1].meta["command"] == "pin"
     assert not runtime_store.read_state().get("pinned")
+
+
+@pytest.mark.parametrize("again", [["ensure", "--no-update"], ["ensure", "--background"]])
+def test_an_ensure_that_changes_nothing_still_asks_the_broker_to_hand_over(lead, monkeypatch, capsys, again):
+    repo, _, _ = lead
+    commit(repo, "a")
+    assert runtime_cli.main(["ensure", "--no-update"]) == 0
+    monkeypatch.setattr(broker_wire, "replace_stale", lambda: "busy")
+    capsys.readouterr()
+    assert runtime_cli.main(again) == 0
+    assert "broker runs older code" in capsys.readouterr().out

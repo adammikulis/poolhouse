@@ -6,7 +6,7 @@ and never started by hand. Nothing here skips: a missing model, a missing binary
 machine without the GPU a test needs fails that test and names the cause and the command that fixes it.
 
 Name the plugin in a test module (``pytest_plugins = ["real_model"]``), mark the module ``pytest.mark.real_model`` and
-run it with ``--real-model`` (``scripts/test all tests/FILE.py --real-model``). Shape assertions only for a small
+run it with ``--real-model`` (``poolhouse test all tests/FILE.py --real-model``). Shape assertions only for a small
 model: it is weak, and a test that needs a right answer asks for the use that pins a model able to give one.
 """
 

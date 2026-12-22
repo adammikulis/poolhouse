@@ -24,7 +24,7 @@ Rules.
 
 Outcome. tests/test_rules_of_jobs_more.py in the check proves the tests test the module: it runs your file on the module as it is (it must pass), then on up to 12 changed
 copies of the module (a comparison flipped, a return dropped, a statement removed, a constant changed) and requires that your file fails on at least 70% of them. Eight tests
-of `assert True`, or tests that cannot fail, are found there. `scripts/test all tests/test_workspace_agent_filter.py` passes, and so does the rule test in the check, which fails now only because the
+of `assert True`, or tests that cannot fail, are found there. `poolhouse test all tests/test_workspace_agent_filter.py` passes, and so does the rule test in the check, which fails now only because the
 file is not written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each test write `exempt:
 <test id>: tests of unchanged code` in your report, and name the one edit of the module (a flipped comparison, a dropped branch) that you made, saw
 it go red and put back. A test you cannot make fail by any edit asserts nothing: rewrite it.
@@ -35,6 +35,6 @@ HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add t
 read = ["src/poolhouse/workspace/agent_filter.py", "src/poolhouse/errors.py"]
 write = ["tests/test_workspace_agent_filter.py"]
 creates = ["tests/test_workspace_agent_filter.py"]
-check = "scripts/test all tests/test_workspace_agent_filter.py tests/test_rules_of_jobs_more.py::test_agent_filter_tests_name_all_three_functions_and_the_refusal tests/test_rules_of_jobs_more.py::test_agent_filter_tests_fail_when_the_module_is_changed"
+check = "poolhouse test all tests/test_workspace_agent_filter.py tests/test_rules_of_jobs_more.py::test_agent_filter_tests_name_all_three_functions_and_the_refusal tests/test_rules_of_jobs_more.py::test_agent_filter_tests_fail_when_the_module_is_changed"
 step = 1
 memory = false

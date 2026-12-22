@@ -39,6 +39,7 @@ from poolhouse import (
     backlog_run,
     isolation,
     lead_bridge,
+    testentry,
 )
 from poolhouse.memory.project import detect
 from poolhouse.memory.store import Setup, Store
@@ -274,12 +275,12 @@ def test_a_check_is_ended_for_silence_and_never_for_its_length(worked, monkeypat
 
 
 def test_this_repositorys_scripts_test_in_a_box_hands_its_whole_command_to_the_launcher():
-    """`POOLHOUSE_TESTS` is the client's command a coding box has; `scripts/test` runs it with its own words and nothing of its own first."""
-    script = Path(__file__).resolve().parent.parent / "scripts" / "test"
+    """`POOLHOUSE_TESTS` is the client's command a coding box has; `poolhouse test` runs it with its own words and nothing of its own first."""
+    root = Path(__file__).resolve().parent.parent
     env = {"PATH": "/usr/bin:/bin", "POOLHOUSE_TESTS": json.dumps(["/bin/echo", "CLIENT"])}
-    ran = subprocess.run([sys.executable, str(script), "all", "tests/test_x.py::test_y", "--no-reuse"], env=env, capture_output=True, text=True,
-                         timeout=60, check=False)
-    assert (ran.returncode, ran.stdout.strip()) == (0, "CLIENT scripts/test all tests/test_x.py::test_y --no-reuse"), ran.stderr
+    ran = subprocess.run(testentry.command("all", "tests/test_x.py::test_y", "--no-reuse"), cwd=root, env=testentry.environment(root, env),
+                         capture_output=True, text=True, timeout=60, check=False)
+    assert (ran.returncode, ran.stdout.strip()) == (0, "CLIENT poolhouse test all tests/test_x.py::test_y --no-reuse"), ran.stderr
 
 
 @pytest.mark.parametrize("words", [["release", "--why", "go"], ["hold", "--why", "stop"], ["retry", "junk-job"], ["run", "--once"], ["wait"]])

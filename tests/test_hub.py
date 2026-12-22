@@ -247,9 +247,8 @@ def test_a_listing_says_what_is_already_downloaded(monkeypatch, capsys):
 def test_a_lookup_table_read_from_disk_is_not_counted_against_the_room(tmp_path, monkeypatch, capsys):
     """A build whose gathered table stays on the SSD was listed "TOO BIG" while the planner served it. The header here is a real GGUF
     tensor table written by the test; a build that is not downloaded has no header to read, so it only may fit."""
-    from test_serve_fit import IQ4_NL, with_tensors
-
     import poolhouse.hub as hub
+    from tests.kit.gguf import IQ4_NL, with_tensors
 
     here = with_tensors(tmp_path / "thing-Q4-00001-of-00001.gguf", {"general.architecture": "qwen4exp"},
                         [("per_layer_token_embd.weight", IQ4_NL, (160, 4096))])
