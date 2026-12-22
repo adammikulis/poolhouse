@@ -627,10 +627,10 @@ def test_a_checkout_with_no_installed_metadata_reads_its_pyproject(monkeypatch, 
     assert setup._scripts() == ["poolhouse-newthing"]
 
 
-@pytest.mark.parametrize("flag", ["--checkouts", "--repo", "--bench-home"])
-def test_the_checkouts_are_doctors_and_setup_does_not_take_them(flag, capsys):
+@pytest.mark.parametrize("flags", [["--checkouts"], ["--repo", "x"], ["--bench-home", "x"]])
+def test_the_checkouts_are_doctors_and_setup_does_not_take_them(flags, capsys):
     import poolhouse.setup as setup
 
     with pytest.raises(SystemExit):
-        setup.main([flag, "x"])
+        setup.main(flags)
     assert "unrecognized arguments" in capsys.readouterr().err
