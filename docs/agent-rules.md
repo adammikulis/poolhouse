@@ -9,7 +9,8 @@ is not restated here except where the detail adds to it; where the two meet, AGE
 ### Identity and registration
 
 - A subagent's workspace access comes with starting it: no invite, no paste, no token. The SubagentStart hook
-  registers it with `spawn`; the board gives it a unique name (`agent-` plus six characters of its native identity hash), records
+  registers it with `spawn` (where that fails, the Bash hook registers it at its next command that acts as a session,
+  `scripts/hooks/subagent_register.py`); the board gives it a unique name (`agent-` plus six characters of its native identity hash), records
   the session that started it as its parent and gives it its own token. It runs every workspace command with
   `--agent NAME`, and the Bash guard refuses a workspace command that omits it (docs/workspace.md, "Subagents").
 - Every subagent prompt carries: "You are the subagent NAME, spawned by PARENT. Run workspace commands with

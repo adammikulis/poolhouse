@@ -410,7 +410,7 @@ def draft_for(model: str, asked: str, *, build: str = "",
     A head that cannot be found is served without, out loud: ``log`` is told why. Said in
     silence once, and a model ran undrafted for an hour with nothing to show for it.
     """
-    from poolhouse.serve.ops import drafted
+    from poolhouse.serve.resolving import drafted
 
     try:
         binary: str | Path | None = None
@@ -435,7 +435,7 @@ def projector_for(model: str, asked: str, *,
     the *most precise* projector found -- quantising one costs sight out of all proportion
     to what it saves.
     """
-    from poolhouse.serve.ops import alongside
+    from poolhouse.serve.resolving import alongside
 
     try:
         return alongside(str(model), asked, "mmproj-", best=True)

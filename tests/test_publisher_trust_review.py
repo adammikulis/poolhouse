@@ -114,8 +114,8 @@ def test_the_template_and_the_lookup_cache_a_spec_names_are_verified_at_load(tmp
                             state_file=tmp_path / "servers.json")
     spec = ServerSpec(context=4096, model=model, chat_template_file=str(template), port=free_port())
     with pytest.raises(guarded.SentinelRefused, match=r"chat\.jinja does not match its pin"):
-        manager.lease(spec, roam=False, timeout=30.0, check_flags=False, preflight=False,
-                      warmup_request=False)
+        manager.broker.take(spec, roam=False, timeout=30.0, check_flags=False, preflight=False,
+                            warmup_request=False)
 
 
 # -- F6: the other ways a model arrives -------------------------------------------------------

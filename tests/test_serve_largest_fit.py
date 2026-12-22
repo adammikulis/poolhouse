@@ -176,13 +176,12 @@ def test_a_model_with_no_header_to_fit_is_refused_not_given_a_number(tmp_path):
 
 
 def test_up_with_no_context_serves_the_fit_and_one_given_wins(tmp_path, monkeypatch):
-    from poolhouse.serve import ops
     from poolhouse.serve.cli import COMMANDS
 
     path = model_file(tmp_path, 4)
     machine = mac(48)
     leased = []
-    monkeypatch.setattr(ops, "manager_for", lambda *_: SimpleNamespace())
+    monkeypatch.setattr(lifecycle_cli, "manager_for", lambda *_: SimpleNamespace())
     monkeypatch.setattr(lifecycle_cli, "_lease", lambda args, spec, *a, **k: leased.append(spec) or 0)
     monkeypatch.setattr("poolhouse.serve.suggest.machine_memory", lambda: machine)
     for more in ([], ["--context", "32768"]):
@@ -198,10 +197,10 @@ def test_the_manager_answers_a_context_of_zero_before_anything_reads_it(tmp_path
     path = model_file(tmp_path, 4)
     seen = []
     monkeypatch.setattr("poolhouse.serve.suggest.machine_memory", lambda: mac(48))
-    broker = SimpleNamespace(start=lambda spec, *a, **k: seen.append(spec) or SimpleNamespace(
-        lease="", port=1))
-    manager = manager_mod.ServerManager(broker=broker)
-    manager.lease(ServerSpec(model=str(path)))
+    manager = manager_mod.ServerManager()
+    monkeypatch.setattr(manager.broker, "start",
+                        lambda spec, *a, **k: seen.append(spec) or SimpleNamespace(lease="", port=1))
+    manager.broker.take(ServerSpec(model=str(path)))
     assert seen[0].context == suggest.largest_fit(path, mac(48)).context > 0
 
 

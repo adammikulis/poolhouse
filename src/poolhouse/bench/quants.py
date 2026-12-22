@@ -18,7 +18,7 @@ import os
 import shutil
 import statistics
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -28,7 +28,6 @@ from poolhouse import bench, gate, home, lock
 from poolhouse.bench import (
     codeitems,
     logits,
-    ops,
     quiet,
     serve as bench_serve,
     speed as bench_speed,
@@ -44,6 +43,7 @@ from poolhouse.log import say, warn
 from poolhouse.sentinel.canary import wilson
 from poolhouse.serve import gpu, prefault
 from poolhouse.serve.broker import BrokerError
+from poolhouse.serve.serving import Config, Serving
 
 __all__ = ["Comparison", "Quant", "add_arguments", "items_needed", "load_comparison", "run"]
 
@@ -409,11 +409,9 @@ def fidelity(args: Any, plan: Comparison) -> int:
 def lease_config(args: Any, model: Path, *, context: int, parallel: int, cache: str = "") -> Any:
     """What ``bench speed --serve`` would lease for ``model``: no profile, thinking off, greedy, no draft head unless
     ``--draft`` names one, and ``cache`` (else ``--kv``) for every cache."""
-    words = ["speed", "--serve", str(model), *([] if args.draft else ["--no-draft"]), "--no-profile",
-             "--parallel", str(parallel), "--context", str(context), "--serve-port", str(args.serve_port),
-             "--reasoning-budget", "0", "--serve-kv", cache or args.kv,
-             *(["--binary", args.binary] if args.binary else [])]
-    config = ops.swept(bench._parser().parse_args(words), str(model), None, context=context, head=args.draft)
+    config = Config(serving=Serving(model=str(model), slots=parallel, slot_context=max(1, context // parallel),
+                                    cache_type=cache or args.kv, reasoning_budget=0))
+    config = bench.drafted_by(config, args.draft)
     if getattr(args, "single", False):
         config = config.over(extra_args=("-ub", "1"))
     if cache:
@@ -601,13 +599,7 @@ def _say_comparison(plan: Comparison, key: tuple[str, str, str], rows: Sequence[
         f"{near}, over all tokens {overall:.4g}")
 
 
-def report_fidelity(args: Any, plan: Comparison) -> None:
-    say(f"fidelity of {plan.id} against {plan.reference}")
-    runs = _kept_runs(args, plan, FIDELITY)
-    runs = _comparable(runs) if args.same_settings else runs
-    if not runs:
-        say("  nothing kept yet")
-        return
+def _show_fidelity(plan: Comparison, runs: list[Any]) -> None:
     # (quant, against, backend) -> {(domain, chunk, block): row}; a later run of a block replaces an earlier one
     found: dict[tuple[str, str, str], dict[tuple[str, int, int], Mapping[str, Any]]] = {}
     for one in sorted(runs, key=lambda r: str(r.get("at") or "")):
@@ -678,9 +670,7 @@ def report_fidelity(args: Any, plan: Comparison) -> None:
                 floor([iq, k], "kl", ("single",))))
 
 
-def report_tasks(args: Any, plan: Comparison) -> None:
-    say(f"coding items of {plan.id}")
-    runs = _latest(_kept_runs(args, plan, TASKS), ("settings", "llama_cpp"))
+def _show_tasks(plan: Comparison, runs: list[Any]) -> None:
     passed: dict[str, dict[str, bool]] = {}
     again: dict[str, dict[str, bool]] = {}
     for one in sorted(runs, key=lambda r: str(r.get("at") or "")):
@@ -719,10 +709,7 @@ def report_tasks(args: Any, plan: Comparison) -> None:
                 f"{items_needed(3, differ / len(shared))} items")
 
 
-def report_speed(args: Any, plan: Comparison) -> None:
-    say(f"speed of {plan.id}")
-    runs = _latest(_kept_runs(args, plan, SPEED),
-                   ("context", "kv_flag", "draft_arg", "generate", "llama_cpp", "binary_arg"))
+def _show_speed(plan: Comparison, runs: list[Any]) -> None:
     # (quant, prompt size, figure) -> {(run time, repeat): value}; contended and failed repeats are only counted
     found: dict[tuple[str, int, str], dict[int, float]] = {}
     dropped: dict[str, int] = {}
@@ -765,13 +752,30 @@ def report_speed(args: Any, plan: Comparison) -> None:
                 if figure == "accepted" else ("tok/s", "is faster than", "is slower than")))
 
 
-def report(args: Any, plan: Comparison, *, parts: Sequence[str] = ("fidelity", "tasks", "speed")) -> int:
+# part -> (the kind of kept run, its heading, which runs may be read together, what they say)
+_PARTS: dict[str, tuple[str, str, Callable[[Any, list[Any]], list[Any]], Callable[[Comparison, list[Any]], None]]] = {
+    "fidelity": (FIDELITY, "fidelity of {id} against {reference}",
+                 lambda args, runs: _comparable(runs) if args.same_settings else runs, _show_fidelity),
+    "tasks": (TASKS, "coding items of {id}", lambda args, runs: _latest(runs, ("settings", "llama_cpp")), _show_tasks),
+    "speed": (SPEED, "speed of {id}",
+              lambda args, runs: _latest(runs, ("context", "kv_flag", "draft_arg", "generate", "llama_cpp", "binary_arg")),
+              _show_speed),
+}
+
+
+def report(args: Any, plan: Comparison, *, parts: Sequence[str] = tuple(_PARTS)) -> int:
     """What is kept for the comparison, with counts, intervals and a sentence per pair."""
     say()
     if plan.note:
         say(f"note: {plan.note}")
     for part in parts:
-        {"fidelity": report_fidelity, "tasks": report_tasks, "speed": report_speed}[part](args, plan)
+        kind, heading, together, show = _PARTS[part]
+        say(heading.format(id=plan.id, reference=plan.reference))
+        runs = together(args, _kept_runs(args, plan, kind))
+        if runs:
+            show(plan, runs)
+        else:
+            say("  nothing kept yet")
         say()
     return 0
 

@@ -222,8 +222,8 @@ def test_a_model_pulled_from_an_unlisted_publisher_is_served_by_path_without_a_q
     state = tmp_path / "servers.json"
     manager = ServerManager(backend=LlamaServerBackend(binary=canned_binary(tmp_path)), state_file=state)
     try:
-        grant = manager.lease(ServerSpec(context=4096, model=got, port=free_port()), roam=False, timeout=30.0,
-                              check_flags=False, preflight=False, warmup_request=False)
+        grant = manager.broker.take(ServerSpec(context=4096, model=got, port=free_port()), roam=False, timeout=30.0,
+                                    check_flags=False, preflight=False, warmup_request=False)
         assert grant is not None
     finally:
         for entry in recorded_servers(state).values():

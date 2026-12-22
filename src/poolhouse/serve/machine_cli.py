@@ -5,16 +5,111 @@ from __future__ import annotations
 
 import argparse
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
-from poolhouse.command import flag
+from poolhouse import limits as limits_record
+from poolhouse.command import Refused, flag
 from poolhouse.log import say, warn
-from poolhouse.serve import ops, wired_cli
+from poolhouse.ownership import lease_file, recorded_servers
+from poolhouse.serve import fit, reclaim as reclaiming, wired_cli
 from poolhouse.serve.kvcache import DEFAULT_KV_CACHE
-from poolhouse.serve.ops import Refused
-from poolhouse.units import human_bytes
+from poolhouse.serve.process import machine_memory
+from poolhouse.units import human_bytes, parse_duration
 
-__all__ = ["OPTIONS_LIMITS", "OPTIONS_MEMORY", "OPTIONS_RECLAIM", "cmd_limits",
-           "cmd_memory", "cmd_reclaim"]
+__all__ = ["OPTIONS_LIMITS", "OPTIONS_MEMORY", "OPTIONS_RECLAIM", "Limits", "Machine", "adopt_unmanaged", "cmd_limits",
+           "cmd_memory", "cmd_reclaim", "limits", "memory", "reclaim", "reclaim_once"]
+
+@dataclass(frozen=True, slots=True)
+class Machine:
+    """What a model may use here, what is installed, and what is held right now."""
+
+    room: int
+    total: int
+    held: dict[str, Any] | None
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    """What this machine allows, where that is written, and what a model may use."""
+
+    lines: tuple[str, ...]
+    where: Path
+    machine: int
+    room: int
+
+
+def memory() -> Machine:
+    """What a model may use here, what is installed, and what is held right now."""
+    from poolhouse.hub import room, total_memory
+
+    now = room()
+    return Machine(now, total_memory(), machine_memory() if now else None)
+
+
+def adopt_unmanaged(mode: str) -> None:
+    """Set whether the broker adopts llama-servers it did not start: off or auto."""
+    limits_record.changed(adopt_unmanaged=mode)
+
+
+def limits(*, memory_size: str = "", servers: int | None = None, slots: int | None = None,
+           idle: str = "", clear: bool = False) -> Limits:
+    """Set whatever is named, then read back what this machine allows.
+
+    Every limit is off until somebody sets one. Raises `Refused` on a size or a length of
+    time that cannot be read.
+    """
+    from poolhouse.hub import machine_room
+
+    if clear:
+        return Limits((), limits_record.clear(), 0, 0)
+
+    asked: dict[str, Any] = {}
+    if memory_size:
+        try:
+            asked["memory_bytes"] = fit.parse_room(memory_size)
+        except ValueError as why:
+            raise Refused(str(why)) from why
+    if idle:
+        seconds = parse_duration(idle)
+        if seconds is None:
+            raise Refused(f"cannot read {idle!r} as a length of time; try 10m")
+        asked["idle_s"] = seconds
+    for name, value in (("servers", servers), ("slots", slots)):
+        if value is not None:
+            asked[name] = int(value)
+    if asked:
+        limits_record.changed(**asked)
+
+    read_back = limits_record.read()
+    machine = machine_room()
+    return Limits(tuple(read_back.said()), limits_record.where(), machine,
+                  read_back.room(machine))
+
+
+def reclaim(*, idle: str = "") -> tuple[float, Any]:
+    """The idle seconds to reclaim after, and a fresh watcher to look with.
+
+    Raises `Refused` when no idle time is given and none is set.
+    """
+
+    older = parse_duration(idle) if idle else limits_record.read().idle_s
+    if not older:
+        raise Refused("no idle time given and none is set; nothing to reclaim "
+                      "(poolhouse-serve limits --idle 10m)")
+    return older, reclaiming.Idleness()
+
+
+def reclaim_once(older: float, watcher: Any, *, settle: float = 0.0,
+                 say: Callable[[str], None] = print) -> Any:
+    """One pass: look at what is recorded, wait ``settle`` seconds, stop what is idle."""
+    watcher.look(dict(recorded_servers(lease_file())))
+    if settle:
+        time.sleep(settle)
+    return reclaiming.reclaim_idle(older_than=older, idleness=watcher, say=say)
+
 
 OPTIONS_MEMORY = [
     flag("--for", dest="for_model", default="", metavar="MODEL",
@@ -41,7 +136,7 @@ def cmd_memory(args: argparse.Namespace) -> int:
     """
     if args.for_model:
         return wired_cli.run(args)
-    machine = ops.memory()
+    machine = memory()
     total, now = machine.total, machine.room
     if not now:
         say("this machine does not report a wiring limit; nothing to do here")
@@ -107,26 +202,26 @@ def cmd_limits(args: argparse.Namespace) -> int:
     """
     try:
         if args.adopt_unmanaged:
-            ops.adopt_unmanaged(args.adopt_unmanaged)
-        limits = ops.limits(memory_size=args.memory, servers=args.servers,
-                            slots=args.slots, idle=args.idle, clear=bool(args.clear))
+            adopt_unmanaged(args.adopt_unmanaged)
+        now = limits(memory_size=args.memory, servers=args.servers,
+                     slots=args.slots, idle=args.idle, clear=bool(args.clear))
     except Refused as no:
         warn(f"error: {no.lines[0]}")
         return 2
 
     if args.clear:
-        say(f"every limit is off; {limits.where} says so")
+        say(f"every limit is off; {now.where} says so")
         return 0
 
-    if limits.lines:
-        say(f"what poolhouse may take here ({limits.where}):")
-        for line in limits.lines:
+    if now.lines:
+        say(f"what poolhouse may take here ({now.where}):")
+        for line in now.lines:
             say(f"  {line}")
     else:
         say("nothing is limited here; poolhouse may use whatever this machine allows")
-    if limits.machine:
-        say(f"\nthis machine allows {human_bytes(limits.machine)}; a model may use "
-            f"{human_bytes(limits.room)}")
+    if now.machine:
+        say(f"\nthis machine allows {human_bytes(now.machine)}; a model may use "
+            f"{human_bytes(now.room)}")
     return 0
 
 
@@ -149,11 +244,8 @@ def cmd_reclaim(args: argparse.Namespace) -> int:
     Idleness is asked of each server and what the looks found is kept, so a pass adds
     `--settle` seconds of its own watching to whatever the daemon has already seen.
     """
-    from poolhouse.serve.reclaim import WatchHooks, watching
-    from poolhouse.units import parse_duration
-
     try:
-        older, watcher = ops.reclaim(idle=args.idle)
+        older, watcher = reclaim(idle=args.idle)
     except Refused as no:
         warn(no.lines[0])
         return 2
@@ -162,12 +254,12 @@ def cmd_reclaim(args: argparse.Namespace) -> int:
         say(f"watching every {every:.0f}s, reclaiming after {older:.0f}s idle; "
             "Ctrl-C to stop", flush=True)
         try:
-            with watching(older_than=older, every=every, idleness=watcher, hooks=WatchHooks(say=print)):
+            with reclaiming.watching(older_than=older, every=every, idleness=watcher, hooks=reclaiming.WatchHooks(say=print)):
                 while True:
                     time.sleep(3600)
         except KeyboardInterrupt:
             return 0
-    stopped = ops.reclaim_once(older, watcher, settle=parse_duration(args.settle) or 0.0)
+    stopped = reclaim_once(older, watcher, settle=parse_duration(args.settle) or 0.0)
     if not stopped:
         say("nothing has been idle that long")
     return 0

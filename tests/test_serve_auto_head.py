@@ -1,7 +1,7 @@
 """Plumbing only: ``serve()`` resolves ``draft="auto"`` and ``mmproj="auto"`` before leasing.
 
-A manager object that records the spec ``lease`` is given (with ``release``, ``detach`` and
-``backend.binary = None``), model and projector files in ``tmp_path``, no server and no network.
+A manager object whose broker records the spec it is asked to lease (with ``backend.binary =
+None``), model and projector files in ``tmp_path``, no server and no network.
 
 Cases:
 - ``mmproj="auto"`` leases the ``mmproj-*.gguf`` beside the model, and none when there is none
@@ -11,7 +11,10 @@ Cases:
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Iterator
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,34 +23,23 @@ from poolhouse.serve.manager import serve
 
 
 class RecordingManager:
-    """A manager that records what ``lease`` is asked for and returns a `ServerInfo`."""
+    """A manager whose broker records what it is asked to lease and yields a `ServerInfo`."""
 
     def __init__(self) -> None:
         self.leased: list[ServerSpec] = []
-        self.released: list[ServerInfo] = []
-        self.detached: list[ServerInfo] = []
         self.backend = self._Backend()
+        self.broker = SimpleNamespace(leased=self.leased_server)
 
     class _Backend:
         @property
         def binary(self) -> None:
             return None
 
-    def lease(self, spec: ServerSpec, **kwargs) -> ServerInfo:
+    @contextlib.contextmanager
+    def leased_server(self, spec: ServerSpec, **_how) -> Iterator[ServerInfo]:
         self.leased.append(spec)
-        return ServerInfo(
-            base_url=f"http://127.0.0.1:{spec.port}",
-            port=spec.port,
-            pid=None,
-            backend="test",
-            adopted=False,
-        )
-
-    def release(self, info: ServerInfo) -> None:
-        self.released.append(info)
-
-    def detach(self, info: ServerInfo) -> None:
-        self.detached.append(info)
+        yield ServerInfo(base_url=f"http://127.0.0.1:{spec.port}", port=spec.port, pid=None,
+                         backend="test", adopted=False)
 
 
 @pytest.fixture
