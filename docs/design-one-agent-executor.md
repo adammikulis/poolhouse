@@ -23,14 +23,13 @@ the local job store: `agent_job_record` is in the `core` layer because the fleet
 3. **Slot admission is the node's lease table, not the serve broker.** Its `model_slot` is exclusive (one holder per device and model, whatever
    `parallel` says), while the ticket queue runs N agents on a server with N slots. The node needs a counted `model_slot`.
 4. **`job_integration` lands without a pull request.** `integrate_completed` fast-forwards an accepted job into the primary checkout's
-   development branch.
-   `backlog_land` (pull request, lead review, required checks) is the only landing to keep.
+   development branch. `backlog_land` (pull request, lead review, required checks) is the only landing to keep.
 5. **The node's review is weaker than grading.** `job_review` refuses only the worker. `agent_job_grade.self_grade` also refuses every session
    the run started.
 6. **Three to five thousand lines cannot go.** `agent_job*.py` is 5,256 lines in 20 files and `workspace/job_*.py` 1,543 in 15. The job stack's
    features move; they are not duplicated. About 950 net source lines go.
 7. **Schedules and the backlog already start jobs of kind `agent`.** `schedule/execute` does it through the command and parses what it prints.
-8. **A backlog job can run twice.** `backlog_run.post_job` posts it with no assignee, and `job_scheduler._ready` takes an unassigned job, so a
+8. **A backlog job can run twice** (read from the code, not run). `backlog_run.post_job` posts it with no assignee, and `job_scheduler._ready` takes an unassigned job, so a
    registered worker of that board matches the job the runner is running. The post names the runner's session as assignee.
 
 ## Features and their new homes
@@ -66,8 +65,8 @@ serves boxed jobs only.
 - A job another device posted, and a job pulled from a GitHub issue, stays one boxed turn. Native Windows blocks it with the reason. The
   sandboxed OpenCode launcher runs `opencode run MESSAGE` only and `coding_events` reads no OpenCode events, so pull request 3 either adds that
   reader or keeps the `pi` turn for boxed jobs alone. A boxed job has no self-check and no pass resume.
-- An accepted board job becomes a pull request; nothing fast-forwards the primary checkout. Without a GitHub origin and `scripts/lead-review`,
-  the reviewed branch is left for the lead.
+- An accepted board job becomes a pull request; nothing fast-forwards the primary checkout. With no GitHub origin the reviewed branch is left
+  for the lead, and with no `scripts/lead-review` the pull request opens with no recorded review.
 - A board job's branch holds no `.job.patch` or `.job-report.md`: the proposal hashes the report kept in the run's folder.
 - A dirty primary checkout does not refuse a board job: the worktree starts from the commit.
 - The rounds, tool-call and model-call caps do not apply to the passes: a run ends for want of progress. A stated `max_wall_s` stays. The issue
