@@ -2,6 +2,7 @@ mod kit;
 
 use kit::*;
 use poolhouse_node::node::Node;
+use poolhouse_node::row::Kind;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -246,6 +247,31 @@ fn a_worker_named_its_own_reviewer_still_does_not_review_its_job() {
     finish(&mut n, &t, &job);
     assert_eq!(code(&judge(&mut n, &t.kid.1, &job, accepted())), "denied");
     assert_eq!(get(&mut n, &t.lead.1, &job)["state"], json!("review"));
+}
+
+/// A review written straight into the log by ``actor``, past the call, as a session or a device that does not keep the call's rules writes it.
+fn written_past_the_call(n: &mut Node, actor: &str, job: &Value) {
+    let body = json!({"op": "review", "job": job["entry"], "accepted": true, "outcome": "accepted", "reason": "I say so",
+        "checks": [{"name": "Replay passes", "passed": true}], "proposal": job["proposal"]["id"], "proposal_hash": job["proposal"]["proposal_hash"]});
+    n.host("demo").unwrap().board.append(Kind::Job, actor, body, "").unwrap();
+}
+
+#[test]
+fn a_session_the_worker_started_does_not_review_its_job_by_the_call_or_by_the_entry() {
+    let dir = tempdir().unwrap();
+    let mut n = node(dir.path());
+    let t = team(&mut n);
+    let made = ok(req(&mut n, "register", "demo", &t.kid.1, json!({"model": "qwen3", "harness": "pi", "session": "grandkid"})));
+    let (helper, token) = (made["name"].as_str().unwrap().to_string(), made["token"].as_str().unwrap().to_string());
+    let job = proposed(&mut n, &t, "helper");
+    assert_eq!(code(&judge(&mut n, &token, &job, accepted())), "denied", "a session the worker started does not review its job");
+    let held = get(&mut n, &t.lead.1, &job);
+    written_past_the_call(&mut n, &helper, &held);
+    written_past_the_call(&mut n, &t.kid.0, &held);
+    let after = get(&mut n, &t.lead.1, &job);
+    assert_eq!((after["state"].clone(), after["review"].clone(), after["posted_elsewhere"].clone()), (json!("review"), Value::Null, json!(false)));
+    ok(judge(&mut n, &t.other.1, &job, accepted()));
+    assert_eq!(get(&mut n, &t.lead.1, &job)["state"], "completed");
 }
 
 #[test]

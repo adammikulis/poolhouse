@@ -1,8 +1,10 @@
 //! The fold of a board's `job` entries into its jobs: who made each, what state it is in, who holds it and what has
 //! been proposed and decided about it. Only this device's own entries and those of a device it trusts count; the
-//! others are kept and counted for nothing, as in the landing queue.
+//! others are kept and counted for nothing, as in the landing queue. A trusted device's entry still counts only for
+//! what its writer may do: a review by the worker, by a session the worker started or by the device that posted work
+//! another device did is not a review, and the checkout and landing of work allocated here are recorded here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
@@ -37,6 +39,8 @@ pub struct Lease {
 pub struct Assign {
     pub id: String,
     pub by: String,
+    /// The device that wrote it.
+    pub origin: String,
     pub at: u64,
     pub worker: String,
     pub lease: String,
@@ -59,6 +63,8 @@ pub struct Job {
     pub blocked_reason: String,
     pub blocked_kind: String,
     pub worker: String,
+    /// The device and the session name that claimed it, as that device's own log writes them.
+    pub claimant: (String, String),
     pub started_at: u64,
     pub lease: Option<Lease>,
     pub assigns: Vec<Assign>,
@@ -114,6 +120,8 @@ pub struct Board {
     pub held: Vec<String>,
     /// When each lease of this device's table ends.
     pub deadlines: BTreeMap<String, u64>,
+    /// Who started each session, as its identity entries say: (device, name) to the parent's name on that device.
+    pub parents: BTreeMap<(String, String), String>,
 }
 
 fn field<'a>(e: &'a Entry, key: &str) -> &'a str {
@@ -140,6 +148,22 @@ impl Board {
         self.jobs.iter().find(|t| t.id == asked || t.shown == asked)
     }
 
+    /// Why a review of ``t`` by the session ``actor`` of the device ``origin`` does not count, or none. No run judges itself, nor does a
+    /// session it started, and the device that posted a job does not judge the work another device did for it.
+    pub fn review_refusal(&self, t: &Job, origin: &str, actor: &str) -> Option<&'static str> {
+        let (device, worker) = &t.claimant;
+        if origin == device {
+            let (mut name, mut seen) = (actor, BTreeSet::new());
+            while !name.is_empty() && seen.insert(name) {
+                if name == worker {
+                    return Some("independent review requires a registered member other than the worker and the sessions it started");
+                }
+                name = self.parents.get(&(origin.to_string(), name.to_string())).map_or("", String::as_str);
+            }
+        }
+        (t.origin != *device && t.origin == origin).then_some("the device that posted a job does not review the work another device did for it")
+    }
+
     fn get(&mut self, e: &Entry) -> Option<&mut Job> {
         let asked = field(e, "job");
         self.jobs.iter_mut().find(|t| t.id == asked || t.shown == asked)
@@ -162,7 +186,8 @@ impl Board {
         let shown = if e.origin == self.own { format!("job-{}", e.seq) } else { e.id.clone() };
         self.jobs.push(Job {
             id: e.id.clone(), shown, by: e.sender.clone(), origin: e.origin.clone(), at: at(e), spec, state: QUEUED.into(), failures: 0, blocked_ms: 0,
-            blocked_at: None, blocked_reason: String::new(), blocked_kind: String::new(), worker: String::new(), started_at: 0, lease: None, assigns: Vec::new(),
+            blocked_at: None, blocked_reason: String::new(), blocked_kind: String::new(), worker: String::new(), claimant: Default::default(), started_at: 0,
+            lease: None, assigns: Vec::new(),
             proposals: Vec::new(), reviews: Vec::new(), proposal_id: String::new(), review_id: String::new(), checkpoints: Vec::new(), watchers: BTreeMap::new(), scope: Value::Null,
             records: Vec::new(), landed: String::new(), resumed_by: String::new(), resume_reason: String::new(), changed_at: at(e),
         });
@@ -180,6 +205,7 @@ impl Board {
         }
         t.lease = Some(Lease { id: field(e, "lease").into(), assign: a.id, at: when, active: true, model: a.model, capabilities: a.capabilities, worker: e.sender.clone(), claim: e.id.clone() });
         (t.state, t.worker, t.started_at) = (WORKING.into(), e.sender.clone(), when);
+        t.claimant = (e.origin.clone(), e.actor.clone());
         (t.blocked_reason, t.blocked_kind, t.review_id, t.proposal_id) = (String::new(), String::new(), String::new(), String::new());
     }
 
@@ -207,6 +233,9 @@ impl Board {
 
     fn review(&mut self, e: &Entry) {
         let when = at(e);
+        if self.find(field(e, "job")).is_some_and(|t| self.review_refusal(t, &e.origin, &e.actor).is_some()) {
+            return;
+        }
         let Some(t) = self.get(e) else { return };
         let proposal = t.proposal().cloned().unwrap_or(Value::Null);
         if t.state != REVIEW || proposal["id"] != field(e, "proposal") {
@@ -282,6 +311,12 @@ impl Board {
             "ready" => self.ready(e),
             op => {
                 let when = at(e);
+                // Where work this device allocated is checked out and whether it landed are this device's to say.
+                if matches!(op, "scope" | "complete") && e.origin != self.own
+                    && self.find(field(e, "job")).is_some_and(|t| t.assigns.iter().any(|a| a.origin == self.own))
+                {
+                    return;
+                }
                 let Some(t) = self.get(e) else { return };
                 t.changed_at = t.changed_at.max(when);
                 match op {
@@ -289,7 +324,7 @@ impl Board {
                         t.watchers.insert(field(e, "who").into(), e.fields.get("on").and_then(Value::as_bool).unwrap_or(false));
                     }
                     "assign" => t.assigns.push(Assign {
-                        id: e.id.clone(), by: e.sender.clone(), at: when, worker: field(e, "worker").into(), lease: field(e, "lease").into(),
+                        id: e.id.clone(), by: e.sender.clone(), origin: e.origin.clone(), at: when, worker: field(e, "worker").into(), lease: field(e, "lease").into(),
                         model: field(e, "model").into(), capabilities: words(e, "capabilities"),
                     }),
                     "checkpoint" if t.state == WORKING && t.worker == e.sender => {
@@ -331,6 +366,9 @@ pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
     let writers = crate::device_trust::writers(node, board)?;
     let own = node.host(board)?.board.origin().to_string();
     let mut out = Board { own: own.clone(), now: node.leases.now(), ..Board::default() };
+    for e in entries.iter().filter(|e| e.kind == Kind::Identity) {
+        out.parents.insert((e.origin.clone(), e.actor.clone()), field(e, "parent").to_string());
+    }
     for e in entries.iter().filter(|e| e.kind == Kind::Job) {
         if e.origin == own || writers.trusted.contains(&e.origin) {
             out.apply(e);
