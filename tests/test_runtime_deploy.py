@@ -680,14 +680,14 @@ def test_an_unset_state_root_is_refused_while_a_test_runs(world, monkeypatch, tm
 
 def test_a_malformed_git_file_does_not_stop_the_session_hook(tmp_path, monkeypatch):
     import importlib.util
-    spec = importlib.util.spec_from_file_location("workspace_hook_d8", Path(__file__).resolve().parents[1] / "scripts/hooks/workspace_hook.py")
+    spec = importlib.util.spec_from_file_location("find_python_d8", Path(__file__).resolve().parents[1] / "scripts/hooks/find_python.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     (tmp_path / ".git").write_bytes(b"\xff\xfe not text")
-    assert module.primary_checkout(tmp_path) == tmp_path
+    assert module.main_checkout(tmp_path) is None
     (tmp_path / ".git").unlink()
     (tmp_path / ".git").mkdir()
-    assert module.primary_checkout(tmp_path) == tmp_path
+    assert module.main_checkout(tmp_path) is None
 
 
 def test_the_background_log_is_private_and_the_runtimes_root_is_owner_only(world):
