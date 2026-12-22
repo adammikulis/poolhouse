@@ -128,7 +128,7 @@ def test_a_pause_cannot_be_fanned_out_without_a_credential_for_the_row(tmp_path)
     assert "no credential" in answers[0].said
 
 
-@pytest.mark.parametrize("span,minutes", [("2h 30m", 150), ("45s", 0.75), ("1d", 1440), ("2 days 1h", 2940), ("30", None),
+@pytest.mark.parametrize("span,minutes", [("2h 30m", 150), ("45s", 0.75), ("1d", 1440), ("2 days 1h", 2940), ("2h30m", 150), ("1d12h", 2160), ("30", None),
                                           ("1w", None), ("soon", None), ("", None)])
 def test_the_length_of_the_pause_is_read_the_way_every_duration_is(span, minutes):
     from poolhouse.fleet.pausing import minutes_of
