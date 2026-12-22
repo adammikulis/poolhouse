@@ -47,13 +47,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.gates import deep_components, deep_files, duplicates
+from scripts.gates._util import generated
 
 ROOTS = ("src/poolhouse", "scripts", "tests", "app")
 CODE = {".py": deep_files.LIMIT, ".rs": deep_files.LIMIT,
         ".html": deep_components.LIMIT, ".js": deep_components.LIMIT, ".css": deep_components.LIMIT}
 NEAR = 0.85
 SKIP_PARTS = {"node_modules", "target", "dist", "build", "__pycache__", ".venv", "fixtures"}
-GENERATED = re.compile(r"\b(generated|do not edit)\b", re.IGNORECASE)
 PROTOCOL = {"main", "run", "describe", "find", "scan", "setup", "teardown", "fixture", "command", "cli", "parse_args",
             "build_parser", "register", "route", "handle", "apply", "check", "Finding", "Config", "Error", "State",
             "Options", "Result", "Request", "Response", "Handler"}
@@ -85,11 +85,6 @@ def code_files(root: Path) -> Iterator[Path]:
         for path in base.rglob("*"):
             if path.suffix in CODE and path.is_file() and not SKIP_PARTS & set(path.relative_to(root).parts):
                 yield path
-
-
-def generated(text: str) -> bool:
-    head = text.split("\n", 2)[:2]
-    return any(GENERATED.search(line) for line in head)
 
 
 def sizes(root: Path) -> tuple[list[dict], list[dict]]:

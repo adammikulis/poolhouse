@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,13 @@ SKIP_DIRS = {
     "node_modules",
     "venv",
 }
+
+GENERATED = re.compile(r"^\W*(?:Generated|@generated)\b|(?i:\bdo not edit\b)")
+
+
+def generated(text: str) -> bool:
+    """True when one of the first two lines is a header saying the file is generated."""
+    return any(GENERATED.search(line) for line in text.split("\n", 2)[:2])
 
 
 @cache

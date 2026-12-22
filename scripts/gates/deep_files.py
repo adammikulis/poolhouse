@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
 
 from . import Finding
-from ._perfile import finder
-from ._util import read
+from ._perfile import each_file
+from ._util import SKIP_DIRS, generated, read, rel
 
 NAME = "deep-files"
 OWNER = ""
 INCREMENTAL = True
-ROOTS = ("src/poolhouse",)
+ROOTS = ("src/poolhouse", "tests", "scripts", "app")
+SUFFIXES = (".py", ".rs", "")
+BUILT = SKIP_DIRS | {"target"}
 LIMIT = 1000
 WARN = 900
 HARD = True
@@ -22,17 +25,41 @@ def describe() -> str:
             "Split it into a module per job. There is no allowance: the limit is the limit.")
 
 
+def covers(where: str, text: str) -> bool:
+    """True when this repo-relative file holding this text is held to the limit."""
+    path = PurePosixPath(where)
+    top = next((r for r in ROOTS if where.startswith(f"{r}/")), "")
+    if not top or BUILT & set(path.parts) or generated(text):
+        return False
+    if top == "app":
+        return path.suffix == ".rs"
+    return path.suffix == ".py" or (top == "scripts" and not path.suffix and text.startswith("#!"))
+
+
+def candidates(root: Path) -> list[Path]:
+    """The files under `ROOTS` that `covers` may hold, build output never entered."""
+    out: list[Path] = []
+    for top in ROOTS:
+        for folder, folders, names in os.walk(root / top):
+            folders[:] = [f for f in folders if f not in BUILT]
+            out += [Path(folder, n) for n in names if Path(n).suffix in SUFFIXES]
+    return sorted(out)
+
+
 def scan(path: Path, where: str) -> list[Finding]:
-    lines = len(read(path).splitlines())
-    return [Finding(where, 1, f"{lines} lines")] if lines > LIMIT else []
+    text = read(path)
+    lines = len(text.splitlines())
+    return [Finding(where, 1, f"{lines} lines")] if lines > LIMIT and covers(where, text) else []
 
 
-find = finder(ROOTS, scan)
+def find(root: Path) -> list[Finding]:
+    return each_file(root, candidates(root), scan)
 
 
 def notes(root: Path) -> list[str]:
     """The files past `WARN` lines and not yet over the limit: a warning, counted against nothing."""
-    near = sorted((len(read(path).splitlines()), path.relative_to(root).as_posix())
-                  for top in ROOTS for path in (root / top).rglob("*.py"))
-    near = [f"    {where}: {lines} lines" for lines, where in reversed(near) if WARN < lines <= LIMIT]
-    return [f"{NAME}: {len(near)} file(s) over {WARN} lines; the limit is {LIMIT}", *near] if near else []
+    sized = ((len(read(path).splitlines()), rel(path, root), path) for path in candidates(root))
+    near = sorted(((lines, where) for lines, where, path in sized
+                   if WARN < lines <= LIMIT and covers(where, read(path))), reverse=True)
+    said = [f"    {where}: {lines} lines" for lines, where in near]
+    return [f"{NAME}: {len(said)} file(s) over {WARN} lines; the limit is {LIMIT}", *said] if said else []
