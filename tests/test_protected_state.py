@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import home, protectedwrites, secretpaths
+from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.launch_secret import LaunchSecret
 from poolhouse.guard import harm
 from poolhouse.isolation import test_fence
@@ -54,6 +55,23 @@ def test_the_guards_the_fence_and_the_sentinel_keep_the_launch_record(machine, t
                     "python3 -c \"print(open('/x/.poolhouse/traind/launch/secret.json').read())\""):
         assert protectedwrites.refusal(command, str(tmp_path), lambda _: "", environ), command
     assert protectedwrites.tool_refusal("Read", {"file_path": str(record)}, cwd=str(tmp_path), environ=environ)
+
+
+def test_no_sandboxed_command_or_agent_tool_reads_the_daemon_s_owner_token(machine, tmp_path):
+    """Its holder is the daemon's owner, whose jobs run outside any box."""
+    layout, _ = machine
+    load_or_create_token(layout.state / home.DAEMON)
+    token = layout.state / home.DAEMON / "token"
+    settings = profile.claude_settings(layout)
+    for files in (settings["sandbox"]["filesystem"], profile.srt_settings(layout)["filesystem"]):
+        for kind in ("denyRead", "denyWrite"):
+            assert str(token) in files[kind], kind
+    assert f"Read(/{token})" in settings["permissions"]["deny"]
+    assert secretpaths.path_hit(str(token)) and Here.at(layout.state).secret(str(token))
+    environ = {"HOME": str(layout.home)}
+    for command in (f"cat {token}", "cat ~/.poolhouse/traind/token"):
+        assert protectedwrites.refusal(command, str(tmp_path), lambda _: "", environ), command
+    assert not any((layout.state / home.DAEMON / "files").is_relative_to(denied) for denied in profile.deny_read(layout))
 
 
 def test_every_listed_secret_is_refused_by_each_of_them(machine, tmp_path):

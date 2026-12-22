@@ -6,10 +6,11 @@ from __future__ import annotations
 
 __all__ = ["GUARD_ONLY", "HOOK_READ", "SANDBOX_ONLY", "SECRETS"]
 
-SECRETS = ("person", "node/client", "node/person", "node/hook-credentials", "traind/launch", "keystore", "pool.key", "server-keys.json",
-           "server-keys.d", "engine-runs", "credentials.toml", "onboard")
+SECRETS = ("person", "node/client", "node/person", "node/hook-credentials", "traind/launch", "traind/token", "keystore", "pool.key",
+           "server-keys.json", "server-keys.d", "engine-runs", "credentials.toml", "onboard")
 """Keys, tokens and sign-in secrets: refused to an agent's file tools, shell commands and sandboxed commands alike. `traind/launch` holds
-the daemon's launch secret, which signs its holder in as the page's own window."""
+the daemon's launch secret, which signs its holder in as the page's own window; `traind/token` is the daemon owner's credential, whose
+jobs run outside any box."""
 
 HOOK_READ = ("person",)
 """Of `SECRETS`, what a sandbox leaves readable and only keeps from being written: `scripts/hooks/pre-push` reads the record of harness
