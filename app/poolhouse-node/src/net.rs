@@ -405,10 +405,18 @@ impl Net {
         if ip.to_canonical().is_loopback() { self.loopback_is_segment } else { crate::netif::on_segment(ip) }
     }
 
+    // -- admission --------------------------------------------------------
+    /// Admit one new ``flow`` operation (refused while new work is paused), then run it. ``run`` borrows the admission and each step
+    /// under it continues it, so a check ``run`` makes first comes after the admission, and what is admitted ends through a drain.
+    fn admitted<T>(&self, source: Source, flow: EffectFlow, run: impl FnOnce(&AdmittedEffect) -> Result<T>) -> Result<T> {
+        let op = self.activity.admit_effect(source, flow).map_err(activity_error)?;
+        run(&op)
+    }
+
     // -- joining ----------------------------------------------------------
     /// Join the pool of the device at ``addr`` whose certificate has fingerprint ``expect``,
-    /// under its policy `open`; the device is enrolled here and this one there. Only `join_pool` asks for it.
-    fn join_open_admitted(&self, addr: SocketAddr, expect: &str, effect: &AdmittedEffect) -> Result<()> {
+    /// under its policy `open`; the device is enrolled here and this one there. Only `join` asks for it.
+    fn join_open(&self, addr: SocketAddr, expect: &str, effect: &AdmittedEffect) -> Result<()> {
         let _child=self.activity.continue_effect(effect,Source::Network,EffectFlow::Join).map_err(activity_error)?;
         if !crate::netif::on_segment(addr.ip()) {
             return Err(Error::Denied(format!("{} is not on a network this device is on; a device joins without a code only from the same network, so use a join code", addr.ip())));
@@ -492,14 +500,9 @@ impl Net {
 
     /// Open a join-code window: returns the code (``passphrase`` when given) and seconds it lasts. ``presigned``: the admit of the
     /// device that will use the window was signed (and submitted here) before, so this device needs no signer to open it; the window
-    /// still admits nothing a person's key did not sign for.
-    pub fn add_device(&self, passphrase: &str, ttl_s: u64, presigned: bool) -> Result<Value> {
-        let effect=self.activity.admit_effect(Source::Network,EffectFlow::AddDevice).map_err(activity_error)?;
-        self.add_device_admitted(passphrase,ttl_s,presigned,false,&effect)
-    }
-    /// ``by_yes``: the call carried the person's ticket and the window act their key signed under it, so this device may sign the admit of the one device
-    /// that proves the code.
-    fn add_device_admitted(&self, passphrase: &str, ttl_s: u64, presigned: bool, by_yes: bool, effect: &AdmittedEffect) -> Result<Value> {
+    /// still admits nothing a person's key did not sign for. ``by_yes``: the call carried the person's ticket and the window act their
+    /// key signed under it, so this device may sign the admit of the one device that proves the code.
+    fn open_window(&self, passphrase: &str, ttl_s: u64, presigned: bool, by_yes: bool, effect: &AdmittedEffect) -> Result<Value> {
         let _child=self.activity.continue_effect(effect,Source::Network,EffectFlow::AddDevice).map_err(activity_error)?;
         let code = if passphrase.is_empty() { new_code()? } else { passphrase.to_string() };
         if code.len() < 6 || code.len() > 200 {
@@ -518,10 +521,9 @@ impl Net {
     /// Join the device at ``addr`` using its code (without one, join its pool under policy
     /// `open`, which needs its certificate fingerprint); this device must be alone in its pool.
     pub fn join_pool(&self, addr: SocketAddr, passphrase: &str, fingerprint: &str) -> Result<Value> {
-        let effect=self.activity.admit_effect(Source::Network,EffectFlow::Join).map_err(activity_error)?;
-        self.join_pool_admitted(addr,passphrase,fingerprint,&effect)
+        self.admitted(Source::Network, EffectFlow::Join, |op| self.join(addr, passphrase, fingerprint, op))
     }
-    fn join_pool_admitted(&self, addr: SocketAddr, passphrase: &str, fingerprint: &str, effect: &AdmittedEffect) -> Result<Value> {
+    fn join(&self, addr: SocketAddr, passphrase: &str, fingerprint: &str, effect: &AdmittedEffect) -> Result<Value> {
         let _child=self.activity.continue_effect(effect,Source::Network,EffectFlow::Join).map_err(activity_error)?;
         let (alone, name) = {
             let n = tracked_node(&self.node, Source::Network)?;
@@ -534,7 +536,7 @@ impl Net {
             if !crate::cert::valid_fingerprint(fingerprint) {
                 return Err(Error::Invalid("without a passphrase the device is named by its fingerprint".into()));
             }
-            self.join_open_admitted(addr, fingerprint, effect).map_err(join_hint)?;
+            self.join_open(addr, fingerprint, effect).map_err(join_hint)?;
             return Ok(json!({"pool": tracked_node(&self.node, Source::Network)?.members.id, "peer": fingerprint, "approved": self.approved_words()?}));
         }
         let mut c = PeerClient::connect(&self.me, addr, None)?;
@@ -572,10 +574,9 @@ impl Net {
     /// the pool's acts (`HEAD_START` at most), so a member put out of the pool while the cycle runs (heard from an earlier dial of it) is
     /// not dialed; one put out during its dial is not recorded as reached or attached to.
     pub fn sync_once(&self, force: bool) -> Result<usize> {
-        let effect=self.activity.admit_effect(Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
-        self.sync_once_admitted(force,&effect)
+        self.admitted(Source::Sync, EffectFlow::Sync, |op| self.sync_round(force, op))
     }
-    fn sync_once_admitted(&self, force: bool, effect: &AdmittedEffect) -> Result<usize> {
+    fn sync_round(&self, force: bool, effect: &AdmittedEffect) -> Result<usize> {
         let _child=self.activity.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
         let targets = self.sync_targets(force)?;
         // each member on a thread of its own: one that is slow to answer holds up the next no longer than `HEAD_START`
@@ -749,30 +750,30 @@ impl Net {
     /// Send one request to the member ``fp``: down the connection it opened to this device when it keeps one (it cannot be dialed), else
     /// to its address.
     pub fn call_member(&self, fp: &str, addr: Option<SocketAddr>, request: &Value) -> Result<Value> {
-        match peer_operation(request) {
-            PeerOperation::Maintenance => self.call_member_maintenance(fp,addr,request),
-            PeerOperation::Work(flow) => {
-                let effect=self.activity.admit_effect(Source::Network,flow).map_err(activity_error)?;
-                self.call_member_admitted(fp,addr,request,&effect)
+        self.peer_admitted(peer_operation(request), |held| self.send_to_member(held, fp, addr, request))
+    }
+
+    /// Run ``run`` under what a request's op needs (``kind``, from `peer_operation`): a read or a cancel is maintenance; any other op is
+    /// new work of its own flow, admitted before ``run`` does anything. ``run`` is handed the admission of new work, to send within it.
+    fn peer_admitted<T>(&self, kind: PeerOperation, run: impl FnOnce(Option<&AdmittedEffect>) -> Result<T>) -> Result<T> {
+        match kind {
+            PeerOperation::Maintenance => {
+                let _activity = self.activity.maintenance(Source::Network).map_err(activity_error)?;
+                run(None)
             }
+            PeerOperation::Work(flow) => self.admitted(Source::Network, flow, |op| run(Some(op))),
         }
     }
-    fn call_member_admitted(&self, fp: &str, addr: Option<SocketAddr>, request: &Value,
-        effect: &AdmittedEffect) -> Result<Value> {
-        let PeerOperation::Work(flow)=peer_operation(request) else {
-            return Err(Error::Invalid("a work continuation requires its original work operation".into()));
+
+    /// The send of `call_member`, inside `peer_admitted`. The request's own op is checked again against what it is sent under: new work
+    /// goes only within an admission of exactly its flow, and maintenance takes none.
+    fn send_to_member(&self, held: Option<&AdmittedEffect>, fp: &str, addr: Option<SocketAddr>, request: &Value) -> Result<Value> {
+        let _child = match (peer_operation(request), held) {
+            (PeerOperation::Work(flow), Some(op)) => Some(self.activity.continue_effect(op, Source::Network, flow).map_err(activity_error)?),
+            (PeerOperation::Maintenance, None) => None,
+            (PeerOperation::Work(_), None) => return Err(Error::Invalid("this operation requires new work admission".into())),
+            (PeerOperation::Maintenance, Some(_)) => return Err(Error::Invalid("a work continuation requires its original work operation".into())),
         };
-        let _child=self.activity.continue_effect(effect,Source::Network,flow).map_err(activity_error)?;
-        self.call_member_inner(fp,addr,request)
-    }
-    fn call_member_maintenance(&self, fp: &str, addr: Option<SocketAddr>, request: &Value) -> Result<Value> {
-        if peer_operation(request)!=PeerOperation::Maintenance {
-            return Err(Error::Invalid("this operation requires new work admission".into()));
-        }
-        let _activity=self.activity.maintenance(Source::Network).map_err(activity_error)?;
-        self.call_member_inner(fp,addr,request)
-    }
-    fn call_member_inner(&self, fp: &str, addr: Option<SocketAddr>, request: &Value) -> Result<Value> {
         let link = locked(&self.reverse)?.get(fp).cloned();
         if let Some(link) = link {
             if !tracked_node(&self.node, Source::Network)?.members.is_active(fp) {
@@ -865,70 +866,66 @@ impl Net {
         }
     }
 
+    /// The local API methods that reach other machines. One that starts new work is admitted before it authorizes anything (admission
+    /// precedes any consumptive authorization, such as a spent ticket), and continues that admission for all that follows.
     fn network(&self, c: &Call, peer: &Peer) -> Result<Value> {
-        if c.method=="sync_now" {
-            // Admission precedes any consumptive domain authorization. Descendants borrow this exact operation.
-            let effect=self.activity.admit_effect(Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
-            return self.sync_request_admitted(c,peer,&effect);
+        let text = |k: &str| c.params.get(k).and_then(Value::as_str).unwrap_or("");
+        match c.method.as_str() {
+            "sync_now" => self.admitted(Source::Sync, EffectFlow::Sync, |op| {
+                let _child = self.activity.continue_effect(op, Source::Sync, EffectFlow::Sync).map_err(activity_error)?;
+                {
+                    let mut node = tracked_node(&self.node, Source::Network)?;
+                    node.gov_tick()?;
+                    crate::poolapi::session_from(&mut node, &c.token, peer)?;
+                }
+                Ok(json!({"reached": self.sync_round(true, op)?}))
+            }),
+            "add_device" => self.admitted(Source::Network, EffectFlow::AddDevice, |op| {
+                let _child = self.activity.continue_effect(op, Source::Network, EffectFlow::AddDevice).map_err(activity_error)?;
+                let by_yes = self.allow_join(c, peer)?;
+                let ttl_s = c.params.get("ttl_s").and_then(Value::as_u64).unwrap_or(120);
+                self.open_window(text("passphrase"), ttl_s, c.params.get("presigned") == Some(&Value::Bool(true)), by_yes, op)
+            }),
+            "join_pool" => self.admitted(Source::Network, EffectFlow::Join, |op| {
+                let _child = self.activity.continue_effect(op, Source::Network, EffectFlow::Join).map_err(activity_error)?;
+                self.allow_join(c, peer)?;
+                let addr = addr_of(text("host"), c.params.get("port").and_then(Value::as_u64).unwrap_or(0))?;
+                self.join(addr, text("passphrase"), text("fingerprint"), op)
+            }),
+            "shard_call" => self.shard_call(c, peer),
+            "service_authorize" => self.authorize_service(text("fingerprint")),
+            _ => Err(Error::Invalid("unknown network method".into())),
         }
-        if matches!(c.method.as_str(),"add_device" | "join_pool") {
-            let flow=if c.method=="add_device" { EffectFlow::AddDevice } else { EffectFlow::Join };
-            let effect=self.activity.admit_effect(Source::Network,flow).map_err(activity_error)?;
-            return self.join_request_admitted(c,peer,&effect);
-        }
-        if c.method=="shard_call" { return self.shard_call(c, peer); } else if c.method=="service_authorize" { return self.authorize_service(c.params.get("fingerprint").and_then(Value::as_str).unwrap_or("")); }
-        Err(Error::Invalid("unknown network method".into()))
     }
 
-    fn join_request_admitted(&self, c: &Call, peer: &Peer, effect: &AdmittedEffect) -> Result<Value> {
-        let flow=match c.method.as_str() {
-            "add_device" => EffectFlow::AddDevice, "join_pool" => EffectFlow::Join,
-            _ => return Err(Error::Invalid("not a join or add operation".into())),
-        };
-        let _child=self.activity.continue_effect(effect,Source::Network,flow).map_err(activity_error)?;
-        let text=|k: &str| c.params.get(k).and_then(Value::as_str).unwrap_or("");
-        let mut by_yes=false;
-        {
-            let mut node=tracked_node(&self.node,Source::Network)?;
-            node.gov_tick()?;
-            let by=crate::poolapi::label(&node,&c.token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
-            let ticket=c.params.get("ticket").and_then(Value::as_str).unwrap_or("");
-            if ticket.is_empty() {
-                // A join code lets a device in and a join puts this one in a pool: a main session of this device does either without the person, and a
-                // subagent or job worker that registered with its parent's token asks the session that started it. "Main" is a claim (`presence::main_session`).
-                let holder = crate::poolapi::main_session(&mut node, &c.token, Some(peer))?;
-                if c.method=="add_device" {
-                    node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
-                }
-            } else {
-                // A window this computer's key signed: the ticket the node made binds it to the call it received.
-                let mut args=c.params.clone();
-                args.remove("ticket");
-                let window=args.remove("window");
-                node.spend_op(&by,ticket,&c.method,&args)?;
-                if let Some(act)=window.filter(|_| c.method=="add_device") {
-                    node.window_submit(&act,crate::window::lasts_s(&args))?;
-                    by_yes=true;
-                }
+    /// May this caller open a join-code window (`add_device`) or put this device in a pool (`join_pool`)? True when a window act a
+    /// person's key signed came with the call.
+    fn allow_join(&self, c: &Call, peer: &Peer) -> Result<bool> {
+        let mut node = tracked_node(&self.node, Source::Network)?;
+        node.gov_tick()?;
+        let by = crate::poolapi::label(&node, &c.token).ok_or_else(|| Error::Denied("a registered session is needed".into()))?;
+        let ticket = c.params.get("ticket").and_then(Value::as_str).unwrap_or("");
+        if ticket.is_empty() {
+            // A join code lets a device in and a join puts this one in a pool: a main session of this device does either without the person, and a
+            // subagent or job worker that registered with its parent's token asks the session that started it. "Main" is a claim (`presence::main_session`).
+            let holder = crate::poolapi::main_session(&mut node, &c.token, Some(peer))?;
+            if c.method == "add_device" {
+                node.record_event("admission_window", &holder.name, &format!("requested by {}/{}", holder.board, holder.name))?;
             }
+            return Ok(false);
         }
-        if c.method=="add_device" {
-            self.add_device_admitted(text("passphrase"),c.params.get("ttl_s").and_then(Value::as_u64).unwrap_or(120),
-                c.params.get("presigned")==Some(&Value::Bool(true)),by_yes,effect)
-        } else {
-            self.join_pool_admitted(addr_of(text("host"),c.params.get("port").and_then(Value::as_u64).unwrap_or(0))?,
-                text("passphrase"),text("fingerprint"),effect)
+        // A window this computer's key signed: the ticket the node made binds it to the call it received.
+        let mut args = c.params.clone();
+        args.remove("ticket");
+        let window = args.remove("window");
+        node.spend_op(&by, ticket, &c.method, &args)?;
+        match window.filter(|_| c.method == "add_device") {
+            Some(act) => {
+                node.window_submit(&act, crate::window::lasts_s(&args))?;
+                Ok(true)
+            }
+            None => Ok(false),
         }
-    }
-
-    fn sync_request_admitted(&self, c: &Call, peer: &Peer, effect: &AdmittedEffect) -> Result<Value> {
-        let _child=self.activity.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
-        {
-            let mut node=tracked_node(&self.node,Source::Network)?;
-            node.gov_tick()?;
-            crate::poolapi::session_from(&mut node,&c.token,peer)?;
-        }
-        Ok(json!({"reached":self.sync_once_admitted(true,effect)?}))
     }
 
     // -- test shards --------------------------------------------------------
@@ -948,19 +945,11 @@ impl Net {
         shard::host::passable(&request)?;
         request.insert("op".into(),json!(op));
         let request=Value::Object(request);
-        match peer_operation(&request) {
-            PeerOperation::Work(flow) => {
-                // Acquire before consumptive authorization; descendants borrow the same operation.
-                let effect=self.activity.admit_effect(Source::Network,flow).map_err(activity_error)?;
-                let (fp,addr,request)=self.authorized_shard_request(c,peer,request)?;
-                self.call_member_admitted(&fp,addr,&request,&effect)
-            }
-            PeerOperation::Maintenance => {
-                let _activity=self.activity.maintenance(Source::Network).map_err(activity_error)?;
-                let (fp,addr,request)=self.authorized_shard_request(c,peer,request)?;
-                self.call_member_maintenance(&fp,addr,&request)
-            }
-        }
+        // New work is admitted before the consumptive authorization, and the send borrows that operation.
+        self.peer_admitted(peer_operation(&request), |held| {
+            let (fp,addr,request)=self.authorized_shard_request(c,peer,request)?;
+            self.send_to_member(held,&fp,addr,&request)
+        })
     }
     fn authorized_shard_request(&self, c: &Call, peer: &Peer, mut request: Value) -> Result<(String,Option<SocketAddr>,Value)> {
         let name=c.params.get("device").and_then(Value::as_str).unwrap_or("");
@@ -998,252 +987,4 @@ impl Net {
 }
 
 #[cfg(test)]
-mod activity_tests {
-    use super::*;
-    struct Running { net: Arc<Net>, _directory: tempfile::TempDir }
-    impl Drop for Running { fn drop(&mut self) { self.net.shutdown(); } }
-    fn running() -> Running {
-        let directory=tempfile::tempdir().unwrap();
-        let node=Arc::new(Mutex::new(Node::open(directory.path()).unwrap()));
-        let net=Net::start(node,NetConfig { listen:"127.0.0.1:0".parse().unwrap(),
-            beacon:None,sync_every:None,project:None,loopback_is_segment:false,spare_ports:Vec::new() }).unwrap();
-        Running { net, _directory:directory }
-    }
-    #[test]
-    fn tracked_node_counts_actual_mutation_guard_and_releases_on_drop() {
-        let dir=tempfile::tempdir().unwrap(); let node=Mutex::new(Node::open(dir.path()).unwrap());
-        let registry=node.lock().unwrap().activity.clone();
-        let mut held=tracked_node(&node,Source::Sync).unwrap();
-        assert_eq!(registry.active_writer_count_for_test(),1);
-        held.facts.listen=Some("127.0.0.1:1".into());
-        assert!(node.try_lock().is_err()); drop(held);
-        assert_eq!(registry.active_writer_count_for_test(),0); assert!(node.try_lock().is_ok());
-    }
-    #[test]
-    fn real_loopback_peer_reads_and_error_cleanup_survive_work_drain_without_stop() {
-        let owned=running(); let net=&owned.net;
-        let caller_dir=tempfile::tempdir().unwrap(); let caller=Node::open(caller_dir.path()).unwrap();
-        let addr=SocketAddr::from(([127,0,0,1],net.port));
-        let mut peer=PeerClient::connect(&caller.cert,addr,Some(&net.me.fingerprint())).unwrap();
-        assert_eq!(peer.call(&json!({"op":"hello"})).unwrap()["fingerprint"],net.me.fingerprint());
-        net.activity.drain_for_test();
-        assert!(!net.stop.load(Ordering::SeqCst));
-        assert!(net.sync_once(true).is_err(),"a new outgoing sync round must not start");
-        let status=net.call(&json!({"v":1,"id":1,"method":"pool_status","params":{}}),&Peer::none());
-        assert_eq!(status["ok"],true,"{status}");
-        assert!(peer.call(&json!({"op":"hello"})).is_ok(),"incoming read continues");
-        assert!(peer.call(&json!({"op":"unknown"})).is_err());
-        let deadline=std::time::Instant::now()+Duration::from_secs(2);
-        while net.activity.active_writer_count_for_test()!=0 && std::time::Instant::now()<deadline { std::thread::yield_now(); }
-        assert_eq!(net.activity.active_writer_count_for_test(),0,"idle peer is not active work");
-        assert!(!net.stop.load(Ordering::SeqCst));
-    }
-    #[test]
-    fn a_refused_connection_that_lingers_is_not_counted_as_work() {
-        use std::io::{Read, Write};
-        let owned=running(); let net=&owned.net;
-        let mut stranger=TcpStream::connect(("127.0.0.1",net.port)).unwrap();
-        stranger.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
-        // The end of the stream says the refusal is sent and the connection is being drained.
-        stranger.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-        stranger.read_to_end(&mut Vec::new()).unwrap();
-        let deadline=std::time::Instant::now()+Duration::from_secs(1);
-        while net.activity.active_writer_count_for_test()!=0 && std::time::Instant::now()<deadline { std::thread::yield_now(); }
-        assert_eq!(net.activity.active_writer_count_for_test(),0,"a refused connection being drained is not active work");
-        drop(stranger);
-    }
-    #[test]
-    fn the_peer_listener_holds_128_connections_and_keeps_the_last_32_for_known_addresses() {
-        let owned=running(); let places=&owned.net.places;
-        let at=|last: u8| std::net::IpAddr::from([192,0,2,last]);
-        let known=places.enter(at(200)).unwrap(); known.vouch("a member");
-        let strangers: Vec<_>=(0..200u8).filter_map(|n| places.enter(at(n%4))).collect();
-        assert_eq!(1+strangers.len(),96,"addresses no member connected from share all but the last 32 places");
-        let more: Vec<_>=(0..200).filter_map(|_| places.enter(at(200))).collect();
-        assert_eq!(1+strangers.len()+more.len(),128,"and a known address takes the rest");
-    }
-    #[test]
-    fn existing_sync_continues_after_drain_without_readmitting_a_new_operation() {
-        let owned=running(); let net=&owned.net;
-        let effect=net.activity.admit_effect(Source::Sync,EffectFlow::Sync).unwrap();
-        net.activity.drain_for_test();
-        assert_eq!(net.sync_once_admitted(true,&effect).unwrap(),0);
-        assert!(net.sync_once(true).is_err());
-        assert_eq!(net.activity.active_writer_count_for_test(),1);
-        drop(effect); assert_eq!(net.activity.active_writer_count_for_test(),0);
-    }
-
-    #[test]
-    fn a_member_whose_sync_is_not_admitted_is_taken_up_by_a_later_round() {
-        use crate::gov::signer::{RigSigner, Signer};
-        let owned=running(); let net=owned.net.clone();
-        let other_dir=tempfile::tempdir().unwrap(); let other=Node::open(other_dir.path()).unwrap();
-        {
-            let mut node=net.node.lock().unwrap();
-            let signer=Arc::new(RigSigner::new().with_key(1,"ann"));
-            for key in signer.keys() {
-                node.persons.add_claimed_key(crate::grants::person::ED25519,&key.public,&key.label,wall_ms(),crate::gov::keys::Claim::keystore_prompt()).unwrap();
-            }
-            node.set_signer(signer);
-            node.pool_create("home",crate::membership::Policy::Secure,"").unwrap();
-            node.enrol_device(&other.cert.der,"other","join-code",false).unwrap();
-            node.facts.set_addr(&other.cert.fingerprint(),"127.0.0.1:1").unwrap();
-        }
-        // the round is admitted, then waits for the node; new work is paused before it takes up the member
-        let held=net.node.lock().unwrap();
-        let round={ let net=net.clone(); std::thread::spawn(move || net.sync_due()) };
-        let deadline=std::time::Instant::now()+Duration::from_secs(5);
-        while net.activity.active_writer_count_for_test()==0 && std::time::Instant::now()<deadline { std::thread::yield_now(); }
-        net.activity.drain_for_test();
-        drop(held);
-        assert!(round.join().unwrap().is_err(),"the member's own sync is not admitted");
-        assert!(net.syncing.lock().unwrap().is_empty(),"a member left marked as syncing is never synced again");
-    }
-
-    #[test]
-    fn join_add_continuation_keeps_domain_checks_and_rejects_wrong_flow_before_effects() {
-        let owned=running(); let net=&owned.net;
-        let add=net.activity.admit_effect(Source::Network,EffectFlow::AddDevice).unwrap();
-        let join=net.activity.admit_effect(Source::Network,EffectFlow::Join).unwrap();
-        let baseline=net.add_device_admitted("valid-code",60,false,false,&add).unwrap_err().code().to_string();
-        net.activity.drain_for_test();
-        // Scheduling continuation preserves the normal missing-governance refusal; it grants no authority.
-        assert_eq!(net.add_device_admitted("valid-code",60,false,false,&add).unwrap_err().code(),baseline);
-        assert!(net.window.lock().unwrap().is_none());
-        assert_eq!(net.add_device_admitted("valid-code",60,true,false,&join).unwrap_err().code(),"update_pending");
-        assert!(net.window.lock().unwrap().is_none());
-        assert!(net.add_device("valid-code",60,false).is_err());
-        let addr=SocketAddr::from(([127,0,0,1],1));
-        assert_eq!(net.join_pool_admitted(addr,"","invalid",&join).unwrap_err().code(),"invalid");
-        assert_eq!(net.join_pool_admitted(addr,"","invalid",&add).unwrap_err().code(),"update_pending");
-        assert!(net.join_pool(addr,"","invalid").is_err());
-        assert_eq!(net.activity.active_writer_count_for_test(),2);
-    }
-    #[test]
-    fn join_add_root_admission_precedes_consumptive_authorization() {
-        let owned=running(); let net=&owned.net; net.activity.drain_for_test();
-        for method in ["add_device","join_pool"] {
-            let reply=net.call(&json!({"v":1,"id":1,"method":method,"token":"invalid-token","params":{}}),&Peer::none());
-            assert_eq!(reply["error"]["code"],"update_pending","{reply}");
-        }
-        assert!(net.window.lock().unwrap().is_none());
-    }
-
-    #[test]
-    fn attach_continuation_validates_scope_and_reaches_only_existing_member_policy() {
-        let owned=running(); let net=&owned.net;
-        let wrong=net.activity.admit_effect(Source::Network,EffectFlow::Join).unwrap();
-        let foreign_registry=Registry::new();
-        let foreign=foreign_registry.admit_effect(Source::Network,EffectFlow::Attach).unwrap();
-        let admitted=net.activity.admit_effect(Source::Network,EffectFlow::Attach).unwrap();
-        let addr=SocketAddr::from(([127,0,0,1],1)); let unknown="0".repeat(64);
-        net.activity.drain_for_test();
-        assert_eq!(net.attach_run(&unknown,addr,wrong).unwrap_err().code(),"update_pending");
-        assert_eq!(net.attach_run(&unknown,addr,foreign).unwrap_err().code(),"update_pending");
-        assert!(net.attaching.lock().unwrap().is_empty());
-        // A valid existing operation reaches the unchanged nonmember refusal without dialing.
-        assert!(net.attach_run(&unknown,addr,admitted).is_ok());
-        assert_eq!(net.activity.active_writer_count_for_test(),0);
-        assert!(net.attach(&unknown,addr).is_none());
-        assert!(net.attaching.lock().unwrap().is_empty());
-        assert!(!net.stop.load(Ordering::SeqCst));
-    }
-    #[test]
-    fn owned_attach_worker_cleans_slot_and_parent_after_policy_declines_setup() {
-        let owned=running(); let net=&owned.net;
-        let addr=SocketAddr::from(([127,0,0,1],1)); let unknown="0".repeat(64);
-        let worker=net.attach(&unknown,addr).unwrap();
-        worker.join().unwrap();
-        assert!(net.attaching.lock().unwrap().is_empty());
-        assert_eq!(net.activity.active_writer_count_for_test(),0);
-    }
-
-    #[test]
-    fn attach_cleanup_unwind_keeps_parent_custody_until_slot_is_removed() {
-        fn fail_setup(net: &Net, fp: &str, admitted: AdmittedEffect) {
-            let _setup=net.activity.continue_effect(&admitted,Source::Network,EffectFlow::Attach).unwrap();
-            let _cleanup=AttachCleanup { net, fingerprint:fp };
-            panic!("owned setup fault");
-        }
-        let owned=running(); let net=owned.net.clone(); let fp="0".repeat(64);
-        let parent=net.activity.admit_effect(Source::Network,EffectFlow::Attach).unwrap();
-        net.attaching.lock().unwrap().insert(fp.clone(),None);
-        let worker=net.clone();
-        assert!(std::thread::spawn(move || fail_setup(&worker,&fp,parent)).join().is_err());
-        assert!(net.attaching.lock().unwrap().is_empty());
-        assert_eq!(net.activity.active_writer_count_for_test(),0);
-    }
-
-    #[test]
-    fn outgoing_shard_continuation_revalidates_actual_wire_op_and_keeps_normal_peer_checks() {
-        let owned=running(); let net=&owned.net; let unknown="0".repeat(64);
-        let put=net.activity.admit_effect(Source::Network,EffectFlow::ShardPut).unwrap();
-        let generic=net.activity.admit_effect(Source::Network,EffectFlow::PeerCall).unwrap();
-        let normal=net.call_member(&unknown,None,&json!({"op":"shard_put"})).unwrap_err().code().to_string();
-        net.activity.drain_for_test();
-        assert_eq!(net.call_member_admitted(&unknown,None,&json!({"op":"shard_start"}),&put).unwrap_err().code(),"update_pending");
-        assert_eq!(net.call_member_admitted(&unknown,None,&json!({"op":"shard_put"}),&generic).unwrap_err().code(),"update_pending");
-        assert_eq!(net.call_member_admitted(&unknown,None,&json!({"op":"shard_put"}),&put).unwrap_err().code(),normal);
-        assert_eq!(net.call_member(&unknown,None,&json!({"op":"shard_put"})).unwrap_err().code(),"update_pending");
-        for op in ["shard_caps","shard_status","shard_cancel"] {
-            assert_eq!(net.call_member(&unknown,None,&json!({"op":op})).unwrap_err().code(),normal);
-        }
-        for op in ["vector","pull","unknown"] {
-            assert_eq!(net.call_member(&unknown,None,&json!({"op":op})).unwrap_err().code(),"update_pending");
-            assert!(net.call_member_maintenance(&unknown,None,&json!({"op":op})).is_err());
-        }
-        assert_eq!(net.activity.active_writer_count_for_test(),2);
-    }
-    #[test]
-    fn outgoing_shard_work_admits_before_authorization_while_cancel_keeps_authentication() {
-        let owned=running(); let net=&owned.net; net.activity.drain_for_test();
-        for op in ["shard_put","shard_start","shard_cancel","shard_status","shard_caps"] {
-            let reply=net.call(&json!({"v":1,"id":1,"method":"shard_call","token":"invalid-token",
-                "params":{"device":"unknown","op":op,"args":{}}}),&Peer::none());
-            assert_eq!(reply["ok"],false);
-            if matches!(op,"shard_put" | "shard_start") { assert_eq!(reply["error"]["code"],"update_pending"); }
-            else { assert_ne!(reply["error"]["code"],"update_pending","maintenance still requires normal authorization: {reply}"); }
-        }
-        assert_eq!(net.activity.active_writer_count_for_test(),0);
-    }
-
-}
-
-#[cfg(test)]
-mod start_tests {
-    use super::*;
-
-    /// A way to start threads that cannot start the one named ``refused``.
-    fn refusing(refused: &'static str) -> impl Fn(&str, Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<()> {
-        move |name, work| if name == refused { Err(std::io::Error::other("no thread can be started")) } else { spawn_thread(name, work) }
-    }
-
-    fn config(listen: SocketAddr) -> NetConfig {
-        NetConfig { listen, beacon: None, sync_every: Some(Duration::from_secs(60)), project: None, loopback_is_segment: false, spare_ports: Vec::new() }
-    }
-
-    /// Start a network that cannot start the thread ``refused`` and check that nothing of it is left: no listener, none recorded.
-    fn a_failed_start_leaves_nothing(refused: &'static str) {
-        let directory = tempfile::tempdir().unwrap();
-        let node = Arc::new(Mutex::new(Node::open(directory.path()).unwrap()));
-        let listen = SocketAddr::from(([127, 0, 0, 1], TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()));
-        let Err(error) = Net::start_with(node.clone(), config(listen), &refusing(refused)) else { panic!("the {refused} thread could not start, so the network did not") };
-        assert!(error.to_string().contains("no thread can be started"), "{error}");
-        assert_eq!(node.lock().unwrap().facts.listen, None, "a network that did not start is not listening");
-        let until = std::time::Instant::now() + Duration::from_secs(5);
-        while TcpListener::bind(listen).is_err() {
-            assert!(std::time::Instant::now() < until, "{listen} is still held by a network that did not start");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    #[test]
-    fn a_network_whose_sync_thread_cannot_start_leaves_no_listener() {
-        a_failed_start_leaves_nothing("peer-sync");
-    }
-
-    #[test]
-    fn a_network_whose_listener_thread_cannot_start_leaves_no_listener() {
-        a_failed_start_leaves_nothing("peer-listener");
-    }
-}
+mod tests;
