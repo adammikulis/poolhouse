@@ -19,8 +19,7 @@ import poolhouse
 from poolhouse import platform, testentry
 from poolhouse.command import Group, flag, option
 from poolhouse.log import warn
-from poolhouse.testfarm import cli as project_cli
-from poolhouse.testfarm import devices
+from poolhouse.testfarm import cli as project_cli, devices
 
 __all__ = ["FOREGROUND", "JOB_COMMANDS", "USAGE", "checkout", "parser", "run"]
 
