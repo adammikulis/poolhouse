@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from itertools import zip_longest
 from pathlib import Path
 
 from poolhouse import shellprefix
@@ -31,7 +32,7 @@ class Ctx:
     nested, whether another command's output feeds the arguments (``fed``), whether
     another command (``feeder``) picks the files it is given (``supplied``), whether
     what the command reads on its input came from a download (``streaming``) and the
-    ``folder`` the line moved it to (None where it did not, "" where that cannot be read)."""
+    ``trail`` of where the line moved it."""
 
     roots: tuple[str, ...] = ()
     depth: int = 0
@@ -39,12 +40,7 @@ class Ctx:
     supplied: bool = False
     feeder: tuple[str, ...] = ()
     streaming: bool = False
-    folder: str | None = None
-
-    @property
-    def here(self) -> str:
-        """The folder the command runs in: where the line moved it, else the first root."""
-        return self.folder if self.folder is not None else (self.roots[0] if self.roots else "")
+    trail: shellenv.Trail = field(default_factory=shellenv.Trail)
 
 
 READ_ONLY = frozenset([
@@ -440,7 +436,7 @@ def _interpreter(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
             text = args[at + 1] if at + 1 < len(args) else ""
             if ctx.depth >= MAX_DEPTH:
                 return [Finding(U, "shell commands nested too deeply to read")]
-            inner = scan(text, ctx.roots, ctx.depth + 1, ctx.folder)
+            inner = scan(text, ctx.roots, ctx.depth + 1, ctx.trail)
             if has_expansion(text):
                 inner.append(Finding(U, "runs shell text that a variable or command builds"))
             return inner or [Finding(U, "an empty shell -c string")]
@@ -507,13 +503,13 @@ def _rsync(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
 
 def _wrapper(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
     found: list[Finding] = []
-    folder = ctx.folder
+    trail = ctx.trail
     if name in shellprefix.OPTIONS:
         started = shellprefix.unwrap(name, args)
         found = [*(Finding(U, why) for why in started.unread), *shellenv.findings(started.variables)]
         inner = started.rest
         if started.folder is not None:
-            folder = shellenv.folder(started.folder, ctx.here)
+            trail = replace(trail, folder=shellenv.folder(started.folder, trail.folder or ""))
     else:
         take = VALUE_FLAGS.get(name, "")
         at = 0
@@ -529,7 +525,7 @@ def _wrapper(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
     if not inner:
         return [*found, Finding(S if name in ("env", "time", "command") else R, f"{name} with no command")]
     fed = ctx.fed or name == "xargs"
-    found += analyse(inner, replace(ctx, depth=ctx.depth + 1, fed=fed, supplied=ctx.supplied or name == "xargs", folder=folder))
+    found += analyse(inner, replace(ctx, depth=ctx.depth + 1, fed=fed, supplied=ctx.supplied or name == "xargs", trail=trail))
     if name in ("sudo", "doas"):
         found.append(Finding(R, "runs with administrator rights"))
     if name == "exec":
@@ -596,13 +592,13 @@ def _fixed(name: str, args: list[str], ctx: Ctx) -> list[Finding] | None:
 
 
 def _outside_code(argv: list[str], classified: list[Finding], ctx: Ctx) -> list[Finding]:
-    """The finding for a command that runs what it finds in a folder the line moved to outside the project."""
-    if not argv or ctx.folder is None:
+    """The finding for a command that runs what it finds in a folder the line shows it moved to outside the project."""
+    if not argv or not ctx.trail.folder:
         return []
     name = _base(argv[0]).lower()
     runs = name in FOLDER_CODE or ("/" in argv[0] and not argv[0].startswith("/"))
     acts = worst(classified) != S or set(argv) & {"--collect-only", "--co"}
-    if runs and acts and not shellenv.inside(ctx.folder, ctx.roots):
+    if runs and acts and not shellenv.inside(ctx.trail.folder, ctx.roots, ctx.trail.added):
         return [Finding(U, f"{name} would run code from a folder outside the project")]
     return []
 
@@ -671,22 +667,23 @@ def _stdin_code(seg: Segment, prev: Segment | None) -> Finding | None:
     return Finding(U, f"pipes text into a {name} that runs it as code")
 
 
-def scan(command: str, roots: tuple[str, ...] = (), depth: int = 0, folder: str | None = None) -> list[Finding]:
-    """The findings for a shell line: one per command, redirect and piece of obfuscation. ``folder`` is where it starts (`Ctx`)."""
+def scan(command: str, roots: tuple[str, ...] = (), depth: int = 0, trail: shellenv.Trail | None = None) -> list[Finding]:
+    """The findings for a shell line: one per command, redirect and piece of obfuscation. ``trail`` is where it starts (`Ctx`)."""
     parsed, found = segments(command)
     found = list(found)
-    ctx = Ctx(roots, depth, folder=folder)
+    ctx = Ctx(roots, depth, trail=trail or shellenv.Trail())
     prev: Segment | None = None
     stream = False
-    held: list[str] = []
-    for seg in parsed:
+    apart: list[shellenv.Trail] = []
+    for seg, after in zip_longest(parsed, parsed[1:]):
+        ctx = replace(ctx, trail=shellenv.parted(ctx.trail, seg.before, apart))
         variables, argv = shellprefix.assignments(seg.argv)
         found += shellenv.findings(variables)
         stream = bool(argv) and (_base(argv[0]).lower() in execchain.DOWNLOADERS or (seg.piped and stream))
         piped_ctx = replace(ctx, fed=seg.piped, feeder=tuple(prev.argv) if seg.piped and prev else (), streaming=stream and seg.piped)
         found += analyse(argv, piped_ctx)
-        if (moved := shellenv.moved(argv, ctx.here, held)) is not None:
-            ctx = replace(ctx, folder=moved)
+        alone = seg.piped or seg.background or bool(after and after.piped)
+        ctx = replace(ctx, trail=shellenv.follow(argv, ctx.trail, roots, alone, seg.before.rstrip(";").endswith("||")))
         if seg.background:
             found.append(Finding(U, "runs in the background, where nothing shows what it does or stops it"))
         if prev is not None:

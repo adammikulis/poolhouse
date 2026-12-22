@@ -96,9 +96,8 @@ def program_of(words: list[str], reader) -> list[str]:
 
 
 def handed(words: list[str], reader) -> list[str]:
-    """The code the one command ``words`` hands on to be run: the string given to a shell or to `eval` and the command `env` starts,
-    wherever they stand, and, where it is the program of the command, the `-c` string of one of `STRING_RUNNERS` and what `find` and
-    `git` run."""
+    """The code the one command ``words`` hands on to be run: the string given to a shell, to `eval` or to `env -S`, wherever they
+    stand, and, where it is the program of the command, the `-c` string of one of `STRING_RUNNERS` and what `find` and `git` run."""
     out = []
     for i, word in enumerate(words):
         program, args = name(word), words[i + 1:]
@@ -106,8 +105,8 @@ def handed(words: list[str], reader) -> list[str]:
             out.append(reader._shell_code(args))
         elif program == "eval":
             out.append(" ".join(args))
-        elif program == "env":
-            out.append(shlex.join(reader.shellprefix.unwrap("env", args).rest))
+        elif program == "env" and (started := reader.shellprefix.unwrap("env", args)).split:
+            out.append(shlex.join(started.rest))
     first = program_of(words, reader)
     program, args = (name(first[0]), first[1:]) if first else ("", [])
     if program in STRING_RUNNERS:

@@ -42,12 +42,14 @@ OPTIONS = {
 
 class Started(NamedTuple):
     """What ``env``, ``sudo`` or ``doas`` starts: the command ``rest``, the ``variables`` set for it, the ``folder`` it is moved to
-    (None when it is not, "" when that cannot be read) and what about the options could not be read (``unread``)."""
+    (None when it is not, "" when that cannot be read), what about the options could not be read (``unread``) and whether ``env``
+    took words of the command out of a string (``split``)."""
 
     rest: list[str]
     variables: list[tuple[str, str]]
     folder: str | None
     unread: list[str]
+    split: bool = False
 
 
 def _pair(hit: re.Match[str]) -> tuple[str, str]:
@@ -69,9 +71,10 @@ def unwrap(name: str, args: Sequence[str]) -> Started:
     variables: list[tuple[str, str]] = []
     moved: list[str] = []
     unread: list[str] = []
-    reading = True
+    reading, split = True, False
 
     def take(letter: str, value: str) -> None:
+        nonlocal split
         act = options.acts.get(letter)
         if act == "folder":
             moved.append(value)
@@ -80,6 +83,7 @@ def unwrap(name: str, args: Sequence[str]) -> Started:
         elif act == "path":
             variables.append(("PATH", value))
         elif act == "split":
+            split = True
             try:
                 words[:0] = shlex.split(re.sub(r"\\[_tnvfr]", " ", value))   # `env -S` reads these as blanks
             except ValueError:
@@ -112,7 +116,7 @@ def unwrap(name: str, args: Sequence[str]) -> Started:
             variables.append((key, value))
         else:
             break
-    return Started(words, variables, moved[-1] if moved else None, unread)
+    return Started(words, variables, moved[-1] if moved else None, unread, split)
 
 
 def exported(words: Sequence[str]) -> list[tuple[str, str]]:

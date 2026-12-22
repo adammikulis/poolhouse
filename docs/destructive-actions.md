@@ -50,8 +50,10 @@ The label is the most severe of these.
   the guard-file rules, the blocks on agent jobs and the download record. A variable that changes how
   programs load code (`PATH`, `PYTHONPATH`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`) is `unsure` however
   it is set, and so is running the project's commands from a folder outside the project (`cd`,
-  `env -C`, `sudo -D`; a linked worktree of the project is the project). Any other variable, and
-  moving about inside the project, changes nothing.
+  `env -C`, `sudo -D`; a linked worktree of the project, one added on the same line too, is the
+  project). The folder is judged only where the line shows it: a move from the folder the call
+  started in (`cd ..`), or to one a variable or substitution names, is not held against it. Any other
+  variable, and moving about inside the project, changes nothing.
 - SQL, split into statements with comments and literals blanked: `DROP`, `TRUNCATE`, `DELETE`,
   `UPDATE` without a real `WHERE` (`WHERE 1=1` is not one), `ALTER ... DROP`, `GRANT`, `REVOKE`,
   `REPLACE`, `COPY ... PROGRAM`.

@@ -496,6 +496,8 @@ RECORDS_NO_VERDICT = [
     "git commit -m 'bisect run lead-review next'",
     "printf '%s' 'then lead-review runs' | wc -c",
     "env -S 'grep -n lead-review docs/landing.md'",
+    "grep -rn env scripts/lead-review",
+    "rg -n env scripts/lead-review docs",
     "echo 'scripts/lead-review is next' | sh -c cat",
 ]
 

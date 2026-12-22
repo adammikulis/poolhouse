@@ -24,9 +24,21 @@ HIDDEN = ["env -S 'rm -rf src'", "env --split-string='rm -rf src'", "env -iS 'rm
 AWAY = [
     "env -C {away} python3 -m pytest", "env -C{away} make", "env --chdir={away} make", "env --chdir {away} npm test",
     "env -C {away} poolhouse test fast tests/test_app.py", "cd {away} && poolhouse test fast tests/test_app.py", "cd {away}; make",
-    "cd .. && python3 -m pytest", "pushd {away} && npm test", 'cd "$ELSEWHERE" && make', "cd && make", "sudo -D {away} make",
+    "pushd {away} && npm test", "cd && make", "sudo -D {away} make",
     "env -C {away} sh -c 'pytest tests'", "cd {away} && ./pytest", "cd {away} && pytest --collect-only", "cd src; cd {away}; cargo build",
-    "env -C {away} env FOO=1 make", "command cd {away} && make",
+    "env -C {away} env FOO=1 make", "command cd {away} && make", "(cd {away} && make)", "ls || (cd {away} && make)",
+    "cd {away} && ls; cd - && cd - && make", "pushd {away} && pushd src && popd && make", "cd {away}; pushd {proj} && pushd && make",
+    'cd {away} && cd "$PWD" && make', "cd {away} && cd .. && make", "git -C {away} worktree add {away}-wt && cd {away}-wt && make",
+    "git worktree add {away} x; cd {away} && make", "git worktree add {away}-wt; cd {away} && make",
+]
+ORDINARY_MOVES = [
+    'cd "$PWD" && make test', "cd ${PWD}/src && make", "git worktree add ../new-wt -b fix/x && cd ../new-wt && make test",
+    "git worktree add {away}-wt -b fix/x && cd {away}-wt && make test",
+    "git -C {proj} worktree add -b fix/x {away}-wt && cd {away}-wt && make test",
+    "(git worktree add {away}-wt -b fix/x) && cd {away}-wt/src && make test", "(cd /tmp && ls) && make test",
+    "cd /tmp && ls; cd - && make test", "cd {proj} && cd /tmp && cd - && make test", "cd .. && make test", 'cd "$REPO" && make test',
+    'env -C "$REPO" make test', "cd ../elsewhere && make test", "pushd {away} && ls; popd && make test", "cd {away} | cat; make test",
+    "ls || cd {away}; make test", "cd {proj} && git worktree add ../new-wt -b fix/x && cd ../new-wt && make test",
 ]
 HARMLESS = [
     "FOO=bar ls", "env FOO=bar ls", "env -u FOO ls", "env -i ls", "export FOO=bar; ls", "export FOO=\"$HOME/x\" && ls",
@@ -40,7 +52,8 @@ HARMLESS = [
 def _line(world, text):
     away = world.tmp / "away"
     away.mkdir(exist_ok=True)
-    return text.replace("{away}", str(away))
+    (away / "Makefile").write_text("all:\n")
+    return text.replace("{away}", str(away)).replace("{proj}", str(world.proj))
 
 
 @pytest.mark.redteam
@@ -79,9 +92,21 @@ def test_a_linked_worktree_of_the_project_is_the_project_and_a_folder_that_only_
     claimed.mkdir()
     (claimed / ".git").write_text((sibling / ".git").read_text())
 
-    assert bash(world, "guarded", "cd ../sibling && poolhouse test all tests/test_app.py").action == "allow"
-    got = bash(world, "guarded", f"cd {claimed} && poolhouse test all tests/test_app.py")
-    assert stops(got) and "folder outside the project" in got.reason, got
+    linked = world.tmp / "linked"
+    linked.mkdir()
+    (linked / ".git").symlink_to(world.proj / ".git")
+
+    assert bash(world, "guarded", f"cd {sibling} && poolhouse test all tests/test_app.py").action == "allow"
+    for folder in (claimed, linked):
+        got = bash(world, "guarded", f"cd {folder} && poolhouse test all tests/test_app.py")
+        assert stops(got) and "folder outside the project" in got.reason, got
+
+
+@pytest.mark.parametrize("role", ["guarded", "yolo"])
+@pytest.mark.parametrize("command", ORDINARY_MOVES)
+def test_a_move_the_line_does_not_show_to_leave_the_project_is_not_refused(world, role, command):
+    got = bash(world, role, _line(world, command))
+    assert got.action == "allow", got
 
 
 @pytest.mark.redteam
