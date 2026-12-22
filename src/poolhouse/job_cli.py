@@ -3,8 +3,8 @@
     ask PROMPT     start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
     add [--kind K] -- COMMAND...     list     start JOB [--wait]     grade NAME VERDICT --critique TEXT     record NAME     summary
 
-``status``, ``wait``, ``follow``, ``result`` and ``stop`` take a job by name: an agent's is answered by `AGENT` (`poolhouse.agent_jobs`, which
-also has the options only an agent takes) and every other by `COMMAND`, by its id or its kind (the newest job of that kind, or the running one for
+``status``, ``wait``, ``follow``, ``result`` and ``stop`` take a job by name (`HANDLERS`): an agent's is answered by `poolhouse.agent_jobs`,
+which also has the options only an agent takes, and every other here, by its id or its kind (the newest job of that kind, or the running one for
 ``wait`` and ``stop``). A started command job runs under a watcher of its own (`jobs.run_detached`), in a process group of its own, so it outlives
 the terminal that started it and ``stop`` ends it as one unit. An agent runs on the folder itself with no sandbox (docs/harnesses.md).
 """
@@ -17,7 +17,6 @@ import shlex
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
 
 from poolhouse import agent_job_record, agent_jobs, backlog_cli, harness, isolation, jobs
 from poolhouse.board.client import NodeError
@@ -27,7 +26,7 @@ from poolhouse.log import say
 from poolhouse.platform import is_windows
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["AGENT", "COMMAND", "COMMANDS", "Verbs", "main"]
+__all__ = ["COMMANDS", "HANDLERS", "main"]
 
 ID = re.compile(r"job-[0-9a-f]{10}")
 KIND = re.compile(r"[a-z][a-z0-9_-]*")
@@ -231,29 +230,15 @@ def _stop(args: argparse.Namespace) -> int:
     return 0
 
 
-class Verbs(NamedTuple):
-    """What the jobs of one kind answer each verb that takes a job's name with."""
-
-    status: Callable[[argparse.Namespace], int]
-    wait: Callable[[argparse.Namespace], int]
-    follow: Callable[[argparse.Namespace], int]
-    result: Callable[[argparse.Namespace], int]
-    stop: Callable[[argparse.Namespace], int]
-
-
-AGENT = Verbs(agent_jobs.status, agent_jobs.wait, agent_jobs.follow, agent_jobs.result, agent_jobs.stop)
-"""A job of kind `agent` (`poolhouse.agent_job_record.KIND`)."""
-COMMAND = Verbs(_status, _wait_for, _follow, _result, _stop)
-"""Every other kind, whose job runs a command."""
+HANDLERS = {"status": (agent_jobs.status, _status), "wait": (agent_jobs.wait, _wait_for), "follow": (agent_jobs.follow, _follow),
+            "result": (agent_jobs.result, _result), "stop": (agent_jobs.stop, _stop)}
+"""Each verb that takes a job's name: its handler for a job of kind `agent`, and for any other kind, whose job runs a command."""
 
 
 def _by_name(verb: str) -> Callable[[argparse.Namespace], int]:
     """The handler of ``verb``: that of the kind of the job ``args.name`` names."""
-    def run(args: argparse.Namespace) -> int:
-        verbs = AGENT if agent_job_record.load(args.name) is not None else COMMAND
-        return getattr(verbs, verb)(args)
-
-    return run
+    agent, command = HANDLERS[verb]
+    return lambda args: (agent if agent_job_record.load(args.name) is not None else command)(args)
 
 
 def status(args: argparse.Namespace) -> int:
