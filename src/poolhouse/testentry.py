@@ -24,12 +24,25 @@ def carries(root: Path) -> bool:
     return (root / "src" / "poolhouse" / "test_cli.py").is_file()
 
 
+def source() -> Path | None:
+    """The ``src`` folder this process loaded the package from, which a run it starts needs on its path; None for an installed package,
+    which is found without it."""
+    loaded = Path(__file__).resolve().parents[1]
+    return loaded if loaded.name == "src" else None
+
+
+def source_reads() -> tuple[Path, ...]:
+    """What a fenced run started from a source checkout has to read of it: `source`, which holds the package, and the ``pyproject.toml``
+    beside it, which declares its commands (`poolhouse.cli`); nothing for an installed package."""
+    found = source()
+    return (found, found.parent / "pyproject.toml") if found else ()
+
+
 def environment(root: Path, base: Mapping[str, str] | None = None) -> dict[str, str]:
     """``base`` (this process's environment) with the package to run first on ``PYTHONPATH``: the ``src`` of the checkout ``root`` where
-    it holds this command, else the source folder this process loaded it from (an installed package is found without it)."""
+    it holds this command, else `source`."""
     env = dict(os.environ if base is None else base)
-    loaded = Path(__file__).resolve().parents[1]
-    source = root / "src" if carries(root) else loaded if loaded.name == "src" else None
-    if source is not None:
-        env["PYTHONPATH"] = os.pathsep.join(each for each in (str(source), env.get("PYTHONPATH", "")) if each)
+    folder = root / "src" if carries(root) else source()
+    if folder is not None:
+        env["PYTHONPATH"] = os.pathsep.join(each for each in (str(folder), env.get("PYTHONPATH", "")) if each)
     return env
