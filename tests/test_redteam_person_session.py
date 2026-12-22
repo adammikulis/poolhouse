@@ -15,7 +15,7 @@ import time
 
 import pytest
 from launch_support import browser, hand_typed, redeem, sign_in, ticket
-from test_redteam_automatic_floor import run_command
+from test_redteam_automatic_floor import audit, run_command
 
 from poolhouse import home, node_launch
 from poolhouse.board import person, session as sessions
@@ -77,7 +77,8 @@ def test_forged_page_headers_without_a_ticket_open_no_session_and_make_no_person
     forged = {**FORGED, "Origin": f"http://127.0.0.1:{window.port}", "Host": f"127.0.0.1:{window.port}"}
     status, cookie, _ = raw_post(window, "/ui/setup/initial", forged,
                                  json.dumps({"name": "quillhaven"}).encode())
-    assert status == 403 and cookie is None
+    assert status == 401 and cookie is None
+    assert window.rows[-1]["event"] == "session.refused" and window.rows[-1]["reason"] == "setup-without-credential"
     status, cookie, _ = raw_post(window, "/ui/setup/local-session", forged)
     assert status == 404 and cookie is None
     status, cookie, _ = raw_post(window, "/ui/session", forged)
@@ -246,14 +247,27 @@ def test_the_open_command_hands_a_person_at_a_terminal_a_one_use_address(machine
     assert redeem(machine, found.group(1))[0] == 401
 
 
-@pytest.mark.parametrize("agent,terminal", [(True, True), (False, False), (True, False)])
-def test_the_open_command_hands_an_agent_or_a_pipe_nothing(machine, tmp_path, agent, terminal):
+@pytest.mark.parametrize("terminal", [True, False])
+def test_the_open_command_hands_an_agent_nothing_with_or_without_a_terminal(machine, tmp_path, terminal):
     if terminal and sys.platform == "win32":
         pytest.skip("requires a POSIX pseudoterminal")
-    done = run_command(tmp_path, ("poolhouse.fleet.launch_open", "main", ["--print"]), agent=agent, terminal=terminal)
+    done = run_command(tmp_path, ("poolhouse.fleet.launch_open", "main", ["--print"]), agent=True, terminal=terminal)
     assert done.returncode != 0
-    assert "launch_ticket" not in done.stdout + (done.stderr or "")
+    assert "refused to an agent" in done.stdout + done.stderr, done.stdout + done.stderr
+    assert "launch_ticket" not in done.stdout + done.stderr
     assert launch_tickets(machine) == []
+
+
+def test_the_open_command_hands_an_unmarked_pipe_a_one_use_address_and_records_who(machine, tmp_path):
+    """A process with no agent marker and no terminal gets an address that works once, and the audit log names a user."""
+    done = run_command(tmp_path, ("poolhouse.fleet.launch_open", "main", ["--print"]), agent=False)
+    assert done.returncode == 0, done.stderr
+    found = re.fullmatch(rf"http://127\.0\.0\.1:{machine.port}/ui/\?launch_ticket=([\w-]+)", done.stdout.strip())
+    assert found, done.stdout
+    assert redeem(machine, found.group(1))[0] == 200
+    assert redeem(machine, found.group(1))[0] == 401
+    [ran] = [row for row in audit(tmp_path) if row["event"] == "ran"]
+    assert ran["action"] == "open the poolhouse page" and ran["who"].startswith("user ")
 
 
 GATES = ("open", "signed-in local person")
