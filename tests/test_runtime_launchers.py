@@ -2,13 +2,15 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import home, runtime, runtime_cli, runtime_launchers, runtime_store
+from poolhouse import home, runtime, runtime_cli, runtime_deploy, runtime_launchers, runtime_store
 
 
 @pytest.fixture
@@ -74,3 +76,70 @@ def test_default_launcher_layout_ignores_an_old_shared_interpreter_directory(tmp
 
 def test_no_launcher_code_rewrites_a_tools_settings_file():
     assert [name for name in ("claude_hooks", "codex_hooks", "hook_command") if hasattr(runtime_launchers, name)] == []
+
+
+@pytest.fixture
+def commands(tmp_path, chosen, monkeypatch):
+    """A launcher folder holding an older build's two commands, and a selected runtime that ships newer ones."""
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    suffix = ".exe" if os.name == "nt" else ""
+    entries = {"poolhouse": "poolhouse.cli:main", "poolhouse-traind": "poolhouse.cli.daemon:main"}
+    monkeypatch.setattr(runtime_launchers, "entrypoints", lambda _chosen: entries)
+    chosen.python.parent.mkdir(parents=True)
+    targets = [folder / (name + suffix) for name in entries]
+    for target in targets:
+        (chosen.python.parent / target.name).write_bytes(b"new " + target.name.encode())
+        target.write_bytes(b"old " + target.name.encode())
+    if os.name == "nt":   # a launcher is its account's alone to change (`runtime_launchers.owned`)
+        for each in [*targets, *chosen.python.parent.iterdir()]:
+            runtime.protect(each)
+    return targets
+
+
+@pytest.fixture
+def running_command(commands):
+    """The second command replaced by a real program that is running: Windows refuses to overwrite or delete its file."""
+    target = commands[1]
+    shutil.copyfile(Path(os.environ["SYSTEMROOT"]) / "System32" / "PING.EXE", target)
+    process = subprocess.Popen([str(target), "-n", "120", "127.0.0.1"], stdout=subprocess.DEVNULL)
+    yield target, process
+    process.kill()
+    process.wait()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows locks the file of a running program")
+def test_install_replaces_a_launcher_that_is_running_and_removes_the_old_one_once_it_ends(commands, running_command):
+    target, process = running_command
+    runtime_launchers.install(target.parent)
+    assert [each.read_bytes() for each in commands] == [b"new " + each.name.encode() for each in commands]
+    assert process.poll() is None, "the running program is left running"
+    assert len(list(target.parent.glob(".poolhouse*"))) == 1, "only the running program's old file is kept"
+    assert sorted(target.parent.glob("poolhouse*")) == sorted(commands), "a moved-aside file is no command's"
+    process.kill()
+    process.wait()
+    runtime_launchers.install(target.parent)
+    assert list(target.parent.glob(".poolhouse*")) == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows locks the file of a running program")
+def test_a_failed_deploy_puts_back_a_launcher_that_is_running(running_command):
+    target, _process = running_command
+    runtime_deploy._restore(target.parent, {target: (b"previous", 0o666)})
+    assert target.read_bytes() == b"previous"
+
+
+def test_an_install_that_fails_partway_leaves_every_launcher_as_it_was(commands, monkeypatch):
+    before = {each: each.read_bytes() for each in commands}
+    real = os.replace
+
+    def refuse(source, target):
+        if Path(target) == commands[1] and Path(source).suffix == ".tmp":
+            raise PermissionError("held by another program")
+        real(source, target)
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(PermissionError, match="held"):
+        runtime_launchers.install(commands[0].parent)
+    assert {each: each.read_bytes() for each in commands} == before
+    assert sorted(commands[0].parent.iterdir()) == sorted(commands), "no staged or moved-aside file is left"

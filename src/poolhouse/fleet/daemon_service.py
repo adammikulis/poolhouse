@@ -30,7 +30,7 @@ from .autostart_backends import Backend, backend_for, run
 from .autostart_manifest import DAEMON_PORT, ROLE_INFO
 from .runtime_paths import default_root
 
-__all__ = ["Replaced", "Service", "Timing", "hand_back", "started_by_unit", "unit_for"]
+__all__ = ["Replaced", "Service", "Timing", "hand_back", "installed", "started_by_unit", "unit_for"]
 
 ROLE = "pool-daemon"
 UNIT_PLATFORMS = ("darwin", "win32")
@@ -130,17 +130,29 @@ def _unit(chosen: str) -> tuple[str, list[str]] | None:
         return None
 
 
+def _loaded(port: int, root: Path, platform: str | None, runner: Runner | None) -> tuple[Service, list[str]] | None:
+    """The loaded unit this home installed to start the daemon of ``root`` on ``port``, with its recorded argv."""
+    chosen = platform or sys.platform
+    if chosen not in UNIT_PLATFORMS or port != DAEMON_PORT or root.resolve() != default_root().resolve():
+        return None
+    if (unit := _unit(chosen)) is None:
+        return None
+    backend = backend_for(chosen, "user", runner or run)
+    return (Service(backend, unit[0]), unit[1]) if backend.runner(backend.unit_probe(unit[0]))[0] == 0 else None
+
+
+def installed(port: int, root: Path, *, platform: str | None = None, runner: Runner | None = None) -> Service | None:
+    """The unit that keeps the daemon of ``root`` on ``port`` running on this machine, when this home installed one and it is loaded."""
+    found = _loaded(port, root, platform, runner)
+    return found[0] if found else None
+
+
 def unit_for(replaced: Replaced, *, platform: str | None = None, runner: Runner | None = None) -> Service | None:
     """The unit this home installed to start the daemon ``replaced``, when it is loaded and started that daemon; None for a daemon the
     unit does not start (another port or state root, one started by hand, a machine or home with no login install). Asked before the
     daemon is told to stop, so a refusal leaves nothing half done."""
-    chosen = platform or sys.platform
-    if chosen not in UNIT_PLATFORMS or replaced.port != DAEMON_PORT or replaced.root.resolve() != default_root().resolve():
-        return None
-    if (unit := _unit(chosen)) is None or not started_by_unit(replaced, unit[1]):
-        return None
-    backend = backend_for(chosen, "user", runner or run)
-    return Service(backend, unit[0]) if backend.runner(backend.unit_probe(unit[0]))[0] == 0 else None
+    found = _loaded(replaced.port, replaced.root, platform, runner)
+    return found[0] if found and started_by_unit(replaced, found[1]) else None
 
 
 def hand_back(service: Service, probe: Callable[[], dict | None]) -> dict | None:

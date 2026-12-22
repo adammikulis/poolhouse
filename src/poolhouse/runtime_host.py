@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from poolhouse import jobs, runtime, runtime_identity, runtime_launchers, spawned
-from poolhouse.fleet import daemon_control, handover, launch
+from poolhouse.fleet import daemon_control, daemon_service, handover, launch
 from poolhouse.runtime_deploy import Outcome
 
 RESTART_WAIT_S = handover.START_WAIT_S
@@ -114,6 +114,35 @@ class Seams(NamedTuple):
     spawn: Callable[..., spawned.Child | None] = _detach
     health: Callable[[int], dict | None] = _health
     held: Callable[[int], bool] = launch.port_held
+    unit: Callable[[int, Path], daemon_service.Service | None] = daemon_service.installed
+
+
+def keep_running(port: int, root: Path, *, seams: Seams | None = None) -> str:
+    """Have the service manager start the installed host of ``root`` when nothing answers or holds ``port``; what was done, in a
+    line, or "" when it runs or none is installed. A logon unit fires only at logon, so a host that stopped stays stopped without this."""
+    _spawn, health, held, unit = seams or Seams()
+    service = unit(port, root)
+    if service is None or health(port) is not None or held(port):
+        return ""
+    said = "asked" if service.start() else "could not ask"
+    return f"host         was not running on port {port}; {said} {service.label} to start it"
+
+
+def _started(commit: str, port: int, service: daemon_service.Service, wait_s: float,
+             health: Callable[[int], dict | None]) -> Outcome:
+    """Start the installed host that is not running, which runs the selected runtime (its launcher is the installed one)."""
+    if wait_s <= 0:
+        asked = service.start()
+        return Outcome("restarting" if asked else "failed", commit, f"{'asked' if asked else 'could not ask'} {service.label} to start the host")
+    try:
+        said = daemon_service.hand_back(service, lambda: health(port))
+    except spawned.StartFailed as exc:
+        return Outcome("failed", commit, str(exc))
+    if said is None:
+        return Outcome("failed", commit, f"{service.label} refused to start the host")
+    if said.get("commit") != commit:
+        return Outcome("failed", commit, f"{service.label} started a host on another commit; {_standing(port, said)}")
+    return Outcome("restarted", commit, f"{service.label} started the host on port {port}, which was not running")
 
 
 def restart(port: int, root: Path, *, wait_s: float = RESTART_WAIT_S, force: bool = False,
@@ -127,10 +156,12 @@ def restart(port: int, root: Path, *, wait_s: float = RESTART_WAIT_S, force: boo
     chosen = runtime.available()
     if chosen is None:
         return Outcome("failed", detail="no verified runtime is selected; run `poolhouse runtime ensure` first")
-    spawn, health, held = seams or Seams()
+    spawn, health, held, unit = seams or Seams()
     running = health(port)
     if running is None and held(port):
         return Outcome("failed", chosen.commit, f"something holds port {port} and did not answer /health; retry shortly")
+    if running is None and (service := unit(port, root)) is not None:
+        return _started(chosen.commit, port, service, wait_s, health)
     if running is None:
         return Outcome("not-running", chosen.commit, f"nothing answers on port {port}; the next start runs the selected runtime")
     target = _Target(chosen.commit, hashlib.sha256(str(chosen.prefix.resolve()).encode()).hexdigest())

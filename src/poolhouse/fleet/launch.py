@@ -26,7 +26,7 @@ from . import (
     wsl_registration,
     wsl_startup,
 )
-from .daemon_control import ControlError, launch_of, request_replacement
+from .daemon_control import ControlError, launch_of, owns, request_replacement
 from .daemon_service import Replaced, Service, hand_back, unit_for
 from .handover import claim, finish
 from .onboard.lan import can_bind, primary_ip
@@ -195,14 +195,15 @@ def _reuse(running: dict[str, Any], known: argparse.Namespace, rest: list[str]) 
 
 def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any], expected: str,
              release: Callable[[], None]) -> int | None:
-    """Ask the running daemon to stop and put another in its place. On Windows the daemon is the WSL one: its exit is waited for and
-    None comes back, for the caller to start it. Elsewhere the successor is started and proved here (`handover`), so the exit status
+    """Ask the running daemon to stop and put another in its place. A Windows daemon that is the WSL one has its exit waited for and
+    None comes back, for the caller to start it. For any other (`daemon_control.owns`) the successor is started and proved here (`handover`), so the exit status
     says whether a daemon answers."""
+    wsl = sys.platform == "win32" and not owns(_root(rest), known.port, running)
     previous = launch_of(_root(rest), known.port)
-    flags = [f"--port={known.port}", *rest] if sys.platform == "win32" else None  # no record to read: the daemon is in WSL
+    flags = [f"--port={known.port}", *rest] if wsl else None  # no record to read: the daemon is in WSL
     service = unit_for(Replaced(known.port, _root(rest), previous, flags))  # before the daemon is told to stop: a refusal leaves nothing half done
     try:
-        if sys.platform == "win32":
+        if wsl:
             replace_running(rest, known.port, running, expected, restart="preserve")
         else:
             answer = request_replacement(_root(rest), known.port, running, expected, restart="preserve")
@@ -213,7 +214,7 @@ def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any]
         return 1
     while not _wait_for_exit(known.port):
         say("The previous daemon was told to stop and is still exiting; waiting for it.")
-    if sys.platform == "win32":
+    if wsl:
         return _handed_back(service, known.port)
     code = finish(_daemon_arguments(known, rest), previous, lambda: _health(known.port), release, service)
     if code == 0 and not known.no_browser:
@@ -291,8 +292,7 @@ def main(argv: list[str] | None = None, *,
         return 1
     try:
         with contextlib.ExitStack() as held:
-            if sys.platform != "win32":
-                held.enter_context(claim(_root(rest), known.port))
+            held.enter_context(claim(_root(rest), known.port))
             settled = _settle(known, rest, held.close)
     except ControlError as exc:
         warn(str(exc))

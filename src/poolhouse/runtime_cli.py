@@ -181,6 +181,8 @@ def _ensure(args: argparse.Namespace) -> int:
         return 0
     follow_up = bool(args.automatic_from)   # the build a background ensure started: that command answers for its caller
     code = _updated(args)   # a refusal raises, so nothing below runs after one
+    if said := runtime_host.keep_running(HTTP_PORT, default_root()):
+        say(said)
     if not follow_up:   # last, so a command run from the copy this replaces has already imported what it needs
         _repair_checkout_environments(args)
     return code

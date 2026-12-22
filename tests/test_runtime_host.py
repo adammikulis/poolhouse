@@ -18,7 +18,8 @@ from types import SimpleNamespace
 import pytest
 from test_runtime_deploy import builder, commit, plan_for, world  # noqa: F401
 
-from poolhouse import runtime, runtime_deploy, runtime_host
+from poolhouse import runtime, runtime_cli, runtime_deploy, runtime_host
+from poolhouse.fleet import daemon_service
 from poolhouse.http import Server
 
 pytestmark = pytest.mark.slow
@@ -229,3 +230,43 @@ def test_daemon_health_proves_its_actual_interpreter_prefix_without_exposing_pat
     health = daemon.DaemonRuntime.report(state)
     assert health['runtime_prefix_digest'] == hashlib.sha256(str(Path(sys.prefix).resolve()).encode()).hexdigest()
     assert str(Path(sys.prefix)) not in json.dumps(health)
+
+
+class Unit:
+    """The service manager's unit of an installed host: starting it makes the stand-in host answer."""
+
+    label = "com.poolhouse.traind"
+
+    def __init__(self, commit_id: str) -> None:
+        self.timing, self.started, self.commit = daemon_service.Timing(), 0, commit_id
+
+    def start(self) -> bool:
+        self.started += 1
+        return True
+
+    def health(self, _port):
+        return {"commit": self.commit, "launcher_control": "b" * 32} if self.started else None
+
+    def seams(self) -> runtime_host.Seams:
+        return runtime_host.Seams(spawn=Spawner(), health=self.health, held=lambda _port: False, unit=lambda _port, _root: self)
+
+
+def test_an_installed_host_that_stopped_is_started_again_and_a_running_one_is_left(selected_runtime):
+    unit = Unit(selected_runtime.commit)
+    said = runtime_host.keep_running(8770, Path("/r"), seams=unit.seams())
+    assert unit.started == 1 and "asked com.poolhouse.traind to start it" in said
+    assert runtime_host.keep_running(8770, Path("/r"), seams=unit.seams()) == "" and unit.started == 1
+
+
+def test_restart_host_starts_the_installed_host_that_is_not_running(selected_runtime):
+    unit = Unit(selected_runtime.commit)
+    out = runtime_host.restart(8770, Path("/r"), seams=unit.seams())
+    assert (out.action, out.commit, unit.started) == ("restarted", selected_runtime.commit, 1)
+
+
+def test_every_ensure_sees_that_the_installed_host_runs(monkeypatch, capsys):
+    monkeypatch.setattr(runtime_cli, "_updated", lambda _args: 0)
+    monkeypatch.setattr(runtime_cli, "_repair_checkout_environments", lambda _args: None)
+    monkeypatch.setattr(runtime_host, "keep_running", lambda _port, _root: "host         was not running")
+    assert runtime_cli._ensure(SimpleNamespace(hook_refresh=False, automatic_from="")) == 0
+    assert "was not running" in capsys.readouterr().out

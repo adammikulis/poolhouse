@@ -93,6 +93,16 @@ def controlled(root: Path, port: int) -> bool:
     return True
 
 
+def owns(root: Path, port: int, running: dict) -> bool:
+    """Whether the daemon that answered ``running`` is the one whose launcher control this state root on this system holds (on
+    Windows: a daemon run natively, not the one in WSL, whose record is in WSL)."""
+    try:
+        instance = running.get('launcher_control')
+        return instance is not None and _record(root, port).get('instance') == instance
+    except (ControlError, OSError):
+        return False
+
+
 def launch_of(root: Path, port: int) -> list[str] | None:
     """How the daemon on ``port`` was started (its interpreter and arguments, without ``--restart``), read from its control record
     before it is asked to stop, so a replacement that fails can start it again; None when it recorded nothing usable."""

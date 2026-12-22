@@ -10,10 +10,13 @@ import re
 import shutil
 import stat
 import subprocess
+import tempfile
+import uuid
+from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 
 from poolhouse import runtime, windows_private
-from poolhouse.files import writing
 from poolhouse.log import warn
 
 
@@ -110,6 +113,67 @@ def retired_entries(entries: dict[str, str], directory: Path | None = None) -> t
     return previous, retired
 
 
+_ASIDE = ".retired"
+"""The ending of a launcher moved out of the way. Such a name starts with a dot, so it is no command's and no `poolhouse*` listing holds it."""
+
+
+def staging(directory: Path) -> Path:
+    """An empty file in `directory` for a launcher's new contents, to be handed to `replace_files`."""
+    fd, made = tempfile.mkstemp(dir=directory, suffix=".tmp")
+    os.close(fd)
+    return Path(made)
+
+
+def _aside(target: Path) -> Path:
+    return target.with_name(f".{target.name}.{uuid.uuid4().hex}{_ASIDE}")
+
+
+def _sweep(directory: Path) -> None:
+    """Delete the moved-aside launchers that nothing runs any more; Windows refuses one that is running, which a later call deletes."""
+    for path in directory.glob(f".poolhouse*{_ASIDE}"):
+        with suppress(OSError):
+            path.unlink()
+
+
+def _put_back(target: Path, kept: Path | None) -> None:
+    """Undo one change of `replace_files`: `kept` holds what `target` was, None when there was nothing."""
+    if os.name == "nt" and target.exists():
+        target.rename(_aside(target))   # the new one may be running by now, which forbids deleting it but not renaming it
+    if kept is not None:
+        kept.replace(target)
+    else:
+        target.unlink(missing_ok=True)
+
+
+def replace_files(changes: Mapping[Path, Path | None]) -> None:
+    """Give each launcher its staged file (None removes it): every change is made, or none of them stays.
+
+    Windows refuses to overwrite or delete the image of a running process (the host runs `poolhouse-traind.exe`) and allows renaming
+    it, so there the old file is moved aside first. Elsewhere it is linked aside, and the name is never absent."""
+    done: list[tuple[Path, Path | None]] = []
+    try:
+        for target, staged in changes.items():
+            kept = None
+            if target.exists():
+                kept = _aside(target)
+                (os.rename if os.name == "nt" else os.link)(target, kept)
+            done.append((target, kept))
+            if staged is None:
+                target.unlink(missing_ok=True)
+            else:
+                staged.replace(target)
+    except BaseException:
+        for target, kept in reversed(done):
+            try:
+                _put_back(target, kept)
+            except OSError as why:
+                warn(f"could not put the launcher {target.name} back: {why}")
+        raise
+    finally:
+        for directory in {target.parent for target in changes}:
+            _sweep(directory)
+
+
 def _signature(path: Path) -> tuple[int, int, int, int]:
     info = path.stat()
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
@@ -143,7 +207,7 @@ def _retire(directory: Path, previous: runtime.Runtime | None, entries: dict[str
             if _matches_previous(target, previous, value):
                 owned(target)
                 if _signature(target) == identity and _matches_previous(target, previous, value) and _signature(target) == identity:
-                    target.unlink()
+                    replace_files({target: None})
                 else:
                     warn(f"leaving retired command {name} unchanged: another writer changed it during deployment")
             else:
@@ -172,12 +236,20 @@ def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_se
         if target.exists() or target.is_symlink():
             owned(target)
         targets.append((target, value.split(":")))
-    for target, (module, function) in targets:
-        if os.name == "nt":
-            with writing(target) as temporary:
+    staged: dict[Path, Path] = {}
+    try:
+        for target, (module, function) in targets:
+            temporary = staged[target] = staging(directory)
+            if os.name == "nt":
                 shutil.copyfile(chosen.python.parent / target.name, temporary)
                 runtime.protect(temporary)
-        else:
-            runtime.write_launcher(target, module, function, chosen, follow_selection=follow_selection)
+            else:
+                temporary.write_bytes(runtime.launcher_body(target, module, function, chosen, follow_selection=follow_selection))
+                runtime.protect(temporary)
+                temporary.chmod(0o700)
+        replace_files(staged)
+    finally:
+        for temporary in staged.values():
+            temporary.unlink(missing_ok=True)
     _retire(directory, previous, retired)
     return [target for target, _ in targets]
