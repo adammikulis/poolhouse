@@ -1,8 +1,8 @@
 {
- "surfaces": 907,
+ "surfaces": 906,
  "by_status": {
   "covered": 597,
-  "partial": 164,
+  "partial": 163,
   "uncovered": 51,
   "n/a": 95,
   "unmapped": 0
@@ -101,7 +101,7 @@
   },
   "spawn": {
    "covered": 99,
-   "partial": 57,
+   "partial": 56,
    "uncovered": 0,
    "n/a": 2,
    "unmapped": 0
@@ -3988,8 +3988,9 @@
     "tests/test_redteam_agent_page_ticket.py::test_a_launcher_path_hands_an_agent_the_bare_address_and_anyone_else_a_ticket",
     "tests/test_redteam_agent_page_ticket.py::test_no_ticket_is_asked_of_the_daemon_for_a_marked_or_confined_process",
     "tests/test_redteam_agent_page_ticket.py::test_the_bundle_smoke_walk_signs_in_no_agent",
-    "tests/test_redteam_person_session.py::test_the_open_command_hands_an_agent_or_a_pipe_nothing",
+    "tests/test_redteam_person_session.py::test_the_open_command_hands_an_agent_nothing_with_or_without_a_terminal",
     "tests/test_redteam_person_session.py::test_the_open_command_hands_a_person_at_a_terminal_a_one_use_address",
+    "tests/test_redteam_person_session.py::test_the_open_command_hands_an_unmarked_pipe_a_one_use_address_and_records_who",
     "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing"
    ],
    "note": "The open command, every launcher path and the bundle smoke walk get no ticket from a live daemon for a marked or confined process; a process with no marker gets an address that signs in once"
@@ -11648,18 +11649,6 @@
     "tests/test_redteam_gym_worker.py"
    ],
    "note": "actual subprocess receives hostile arguments only inside JSON and closes malformed native control streams"
-  },
-  {
-   "id": "spawn:hub/memory.py:machine_room",
-   "kind": "spawn",
-   "source": "hub/memory.py:machine_room",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
    "id": "spawn:hub/probe.py:_run",

@@ -4,10 +4,10 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.hub.capabilities import allows_chat, capabilities
 from poolhouse.serve import process
+from tests.kit.gguf import write_gguf
 
 
 @pytest.mark.parametrize('architecture,pooling', [('bert', 2), ('gemma-embedding', 1), ('other', 3)])

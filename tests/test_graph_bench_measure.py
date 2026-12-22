@@ -9,7 +9,6 @@ import time
 from dataclasses import asdict
 
 import pytest
-from conftest import a_row, fake_memory, fake_process
 
 import poolhouse.bench as bench
 import poolhouse.serve.process as process_mod
@@ -41,7 +40,8 @@ from poolhouse.bench.show import peak
 from poolhouse.client import ServerUnreachable, Transport
 from poolhouse.client.chat import Reply as _Reply
 from poolhouse.testing.stand_ins import fake_psutil
-from tests.kit.bench import TINY, iris
+from tests.kit.bench import TINY, a_row, iris
+from tests.kit.procs import fake_memory, fake_process
 
 pytestmark = pytest.mark.usefixtures("bench_context_named")
 

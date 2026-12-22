@@ -14,7 +14,6 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import commands_use
 
 from poolhouse import hub
 from poolhouse.ownership import lease_file
@@ -24,6 +23,7 @@ from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
+from tests.kit.context import commands_use
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")

@@ -33,9 +33,34 @@ class Scripted(ScriptedModel):
         self.takes_what_client_takes(base_url, **settings)
 
 
+def a_row(question: str, *, expected: list[str], shown: list[str], label: str = "tried", **measurement):
+    """One measured question: what was wanted, what the answer showed, what it cost."""
+    from poolhouse.bench import Row
+
+    return Row(label=label, question=question, expected=expected, shown=shown,
+               calls=measurement.get("calls", 3), answer_chars=measurement.get("chars", 200), error=measurement.get("error", ""))
+
+
+def scored_rows(label: str, *, questions: int, hits: int, seconds: float, **content) -> list:
+    """Create measured rows with a specified number of matching answers."""
+    expected = content.get("expected", "person:iris")
+    miss = content.get("miss", [])
+    question = content.get("question", "q{n}?")
+    tokens = content.get("tokens", (0, 0))
+    draft = content.get("draft", (0, 0))
+    out = []
+    for n in range(questions):
+        row = a_row(question.format(n=n), expected=[expected],
+                    shown=[expected] if n < hits else list(miss or []), label=label)
+        row.seconds = seconds / questions
+        row.processed_tokens, row.completion_tokens = tokens
+        row.draft_tokens, row.draft_taken = draft
+        out.append(row)
+    return out
+
+
 def iris(question: str = "who?", *, shown: bool = True, **measurement):
     """A row that wanted Iris, and showed her or nobody."""
-    from conftest import a_row  # conftest imports this module, so not at its top
     return a_row(question, expected=["person:iris"], shown=["person:iris"] if shown else [], **measurement)
 
 

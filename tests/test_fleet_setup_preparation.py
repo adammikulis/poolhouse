@@ -4,12 +4,12 @@ from threading import Lock
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.fleet import setup_preparation as preparation
 from poolhouse.fleet.catalogue import Suggestion
 from poolhouse.fleet.models import Model
 from poolhouse.hub.probe import GIB, MachineMemory
+from tests.kit.gguf import write_gguf
 
 
 def completed_preparation(tmp_path):

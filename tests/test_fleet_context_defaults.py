@@ -8,12 +8,12 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.fleet import conversation_settings, serving, setup_preparation, startup_models
 from poolhouse.fleet.settings import Settings, apply_preferences
 from poolhouse.hub.probe import GIB, Gpu, MachineMemory
 from poolhouse.serve import estimate as est, largest, suggest
+from tests.kit.gguf import write_gguf
 
 MAC = MachineMemory(64 * GIB, 32 * GIB, True, 48 * GIB, (), "Darwin")
 

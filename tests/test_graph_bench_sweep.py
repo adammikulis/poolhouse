@@ -7,7 +7,6 @@ from argparse import Namespace
 from dataclasses import replace
 
 import pytest
-from conftest import a_row
 
 import poolhouse.bench as bench
 import poolhouse.bench.run as run_mod
@@ -40,7 +39,7 @@ from poolhouse.serve.backend import ServerFailed
 from poolhouse.serve.profile import record
 from poolhouse.testing import FakeClient
 from poolhouse.testing.fakes import FakeServe, fake_serve
-from tests.kit.bench import Scripted, iris, offline_serving, preflight_ok
+from tests.kit.bench import Scripted, a_row, iris, offline_serving, preflight_ok
 
 pytestmark = pytest.mark.usefixtures("bench_context_named")
 

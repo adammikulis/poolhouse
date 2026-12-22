@@ -12,13 +12,12 @@ from pathlib import Path
 import pytest
 from test_subagent_harness_identity import (  # noqa: F401  (fixtures)
     ASK,
-    LEAD,
-    ROOT,
     nobody,
     scene,
     who,
-    wrapped,
 )
+
+from tests.kit.subagent_scene import LEAD, ROOT, wrapped
 
 pytest_plugins = ["node_kit"]
 

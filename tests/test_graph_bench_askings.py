@@ -11,7 +11,6 @@ import time
 from argparse import Namespace
 
 import pytest
-from conftest import a_row
 
 import poolhouse.bench as bench
 import poolhouse.client
@@ -43,7 +42,7 @@ from poolhouse.graph.prompts import TERSE, TIGHT_SHOW_TERSE
 from poolhouse.lock import only_one
 from poolhouse.serve import Config, Serving
 from poolhouse.testing.fakes import FakeServe, fake_serve
-from tests.kit.bench import TINY, Scripted, iris, offline_serving, preflight_ok, watch_asking
+from tests.kit.bench import TINY, Scripted, a_row, iris, offline_serving, preflight_ok, watch_asking
 
 pytestmark = pytest.mark.usefixtures("bench_context_named")
 

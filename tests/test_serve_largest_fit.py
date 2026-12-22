@@ -13,12 +13,12 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.hub.probe import GIB, Gpu, MachineMemory
 from poolhouse.serve import estimate as est, largest, lifecycle_cli, suggest
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.fitted import fitted
+from tests.kit.gguf import write_gguf
 
 TRAINED = 131072
 

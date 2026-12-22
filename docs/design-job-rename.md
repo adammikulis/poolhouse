@@ -96,7 +96,7 @@ it changes a command or a folder. No step raises a budget.
 - `tests/test_command_names.py`: every current name in `contracts/command-names.toml` is a console script or an umbrella
   subcommand, every console script is listed, and no retired name resolves.
 - `tests/test_state_folders.py`: `contracts/state-folders.toml` equals the folders found by an AST scan of every
-  `home.state("...")` and `home.guarded("...")` literal under `src/poolhouse`.
+  `home.state(...)` and `home.guarded(...)` under `src/poolhouse` that names its folder by a literal or a string constant.
 - `tests/test_console_scripts.py`: every `[project.scripts]` target imports and answers `--help` in isolated state.
 
 ## Open points for the owner

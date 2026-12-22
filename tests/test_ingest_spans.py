@@ -10,7 +10,7 @@ import pytest
 
 from poolhouse import ingest
 from poolhouse.ingest.spans import locate, sentence_span, spans_for
-from tests.test_ingest import a_unit
+from tests.kit.ingest import a_unit
 
 PASSAGE = (
     "2.1 Glimmer Nodes\n\n"

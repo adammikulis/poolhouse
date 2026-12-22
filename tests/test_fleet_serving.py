@@ -13,7 +13,6 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import load_or_create_token
@@ -21,6 +20,7 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.serving import Endpoint, ServeSettings, Serving, answers
 from poolhouse.http import Server, build_request
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer, canned_binary, marked
+from tests.kit.gguf import write_gguf
 from tests.kit.ports import free_port
 
 pytest_plugins = ["serve_node"]

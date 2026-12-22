@@ -9,7 +9,7 @@ import json
 
 from poolhouse import ingest
 from poolhouse.graph.store import GraphStore
-from tests.test_ingest import a_unit
+from tests.kit.ingest import a_unit
 
 
 def _read(unit, concepts, relations=(), error=""):
