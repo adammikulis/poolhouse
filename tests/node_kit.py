@@ -129,6 +129,35 @@ def _read(descriptor: int) -> bytes:
         return b""
 
 
+def read_terminal(leader: int, proc: subprocess.Popen, timeout: float, typed: dict[str, str] | None = None) -> bytes:
+    """What ``proc`` prints on the pseudo-terminal led by ``leader`` until it exits, answering each appearance of a key of
+    ``typed`` with its value. The caller keeps the follower open until this returns: macOS drops what is unread when the last
+    follower closes. It reads while the process runs, since a terminal holds only about a screenful."""
+    chunks: list[bytes] = []
+    seen = dict.fromkeys(typed or {}, 0)
+    end = time.monotonic() + timeout
+    while proc.poll() is None and time.monotonic() < end:
+        if select.select([leader], [], [], 0.1)[0]:
+            data = _read(leader)
+            if not data:  # the session that owned the terminal ended and the terminal hung up
+                break
+            chunks.append(data)
+            shown = b"".join(chunks).decode(errors="replace")
+            for text, reply in (typed or {}).items():
+                while (at := shown.find(text, seen[text])) >= 0:
+                    seen[text] = at + len(text)
+                    os.write(leader, f"{reply}\n".encode())
+    try:
+        proc.wait(timeout=max(0.5, end - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise
+    while select.select([leader], [], [], 0.2)[0] and (data := _read(leader)):
+        chunks.append(data)
+    return b"".join(chunks)
+
+
 @dataclass
 class Member:
     """A session registered on the node's board."""
@@ -220,34 +249,12 @@ class WorkspaceNode:
             proc = subprocess.Popen(program or [sys.executable, "-m", "poolhouse.workspace.cli", *argv], env=self.env(who, env), stdin=follower,
                                     stdout=follower, stderr=errors, text=True, start_new_session=True,
                                     preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
-            chunks: list[bytes] = []
-            seen = dict.fromkeys(typed or {}, 0)
-            end = time.monotonic() + timeout
-            while proc.poll() is None and time.monotonic() < end:  # a terminal holds about a screenful: read while it runs
-                ready, _, _ = select.select([leader], [], [], 0.1)
-                if ready:
-                    data = _read(leader)
-                    if not data:  # the session that owned the terminal ended and the terminal hung up
-                        break
-                    chunks.append(data)
-                    shown = b"".join(chunks).decode(errors="replace")
-                    for text, reply in (typed or {}).items():
-                        while (at := shown.find(text, seen[text])) >= 0:
-                            seen[text] = at + len(text)
-                            os.write(leader, f"{reply}\n".encode())
-            try:
-                proc.wait(timeout=max(0.5, end - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-                raise
-            while select.select([leader], [], [], 0.2)[0] and (data := _read(leader)):  # read before the slave closes: macOS drops what is unread then
-                chunks.append(data)
+            shown = read_terminal(leader, proc, timeout, typed)
             errors.seek(0)
             message = errors.read()
         os.close(follower)
         os.close(leader)
-        return proc.returncode, b"".join(chunks).decode(), message
+        return proc.returncode, shown.decode(), message
 
     def start(self) -> dict:
         """Start the node (again) as every node of the tests runs: the node as shipped, which asks nobody (`--presence auto`)."""

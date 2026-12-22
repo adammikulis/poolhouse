@@ -173,7 +173,8 @@ def test_the_keystore_reset_is_refused_to_an_agent_whatever_the_registry_says(mo
 def test_what_no_registry_name_may_open_is_refused_at_its_own_call_and_never_reads_the_registry():
     from pathlib import Path
     root = Path(authority.__file__).parent
-    pinned = {"net/cli.py": 'refuse_agent("keystore-reset"', "fleet/runtime_paths.py": "if not caller.marked():"}
+    pinned = {"net/cli.py": 'refuse_agent("keystore-reset"',
+              "fleet/runtime_paths.py": 'if not lazy.load("poolhouse.caller", "marked")():'}
     for name, call in pinned.items():
         assert call in (root / name).read_text()
     assert not re.search(r"authority\.require\([^)]*(keystore|passphrase|unlock)", (root / "net/cli.py").read_text())

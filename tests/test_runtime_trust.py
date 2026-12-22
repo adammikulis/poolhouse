@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from node_kit import WorkspaceNode
+from node_kit import WorkspaceNode, read_terminal
 
 from poolhouse import (
     keystore,
@@ -257,10 +257,10 @@ def test_a_process_no_agent_started_deploys_an_unmerged_commit_and_is_asked_noth
     master, slave = pty.openpty()
     child = subprocess.Popen([sys.executable, "-m", "poolhouse.runtime_cli", "ensure", "--ref", world.evil, "--allow-unmerged",
                               "--timeout", "30"], env=world.env(), stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+    heard = read_terminal(master, child, 120)
     os.close(slave)
-    child.wait(timeout=120)
-    heard = os.read(master, 65536)
     os.close(master)
+    assert world.evil[:7].encode() in heard, heard
     assert b"type " not in heard and b"not on the development branch" not in heard
     [entry] = world.audited()
     assert entry.subject == world.evil and entry.outcome != "refused" and entry.meta["person"] is True and entry.meta["caller"] == "person"

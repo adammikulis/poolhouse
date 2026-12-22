@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
+from node_kit import read_terminal
 
 from poolhouse import caller
 from poolhouse.board import grants as board_grants
@@ -105,9 +106,8 @@ def run_command(tmp_path: Path, target: tuple[str, str, list[str]], *, agent: bo
     import pty  # Windows has none, and only the terminal case asks for one
     master, slave = pty.openpty()
     child = subprocess.Popen([sys.executable, "-c", code], env=env, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+    heard = read_terminal(master, child, TIMEOUT_S).decode(errors="replace")
     os.close(slave)
-    child.wait(timeout=TIMEOUT_S)
-    heard = os.read(master, 65536).decode(errors="replace")
     os.close(master)
     done = subprocess.CompletedProcess(child.args, child.returncode, heard, "")
     done.elapsed = time.monotonic() - began  # type: ignore[attr-defined]
