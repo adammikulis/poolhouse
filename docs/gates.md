@@ -135,4 +135,4 @@ keyed by content and shared by every worktree of one repository, so a new worktr
 
 Writes are refused when they add a function whose body already exists elsewhere, a raw HTTP call, a docstring over
 twelve lines, a signature over eight parameters, or a write that takes a file over its line limit or makes an
-already-over file longer. `scripts/install-hooks.sh` installs the pre-commit chain.
+already-over file longer. `scripts/install-hooks.py` installs the pre-commit chain.

@@ -27,8 +27,7 @@ def source(tmp_path, monkeypatch):
     subprocess.run(['git', 'init', '-q', '-b', '0.9dev', str(root)], check=True)
     scripts = root / 'scripts'
     (scripts / 'hooks').mkdir(parents=True)
-    for name in ('install-hooks.py', 'install-hooks.sh'):
-        shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
+    shutil.copyfile(ROOT / 'scripts' / 'install-hooks.py', scripts / 'install-hooks.py')
     (scripts / 'envcheck.py').write_text('def report(purposes):\n    return 0, ""\n')
     for name in ('pre-commit', 'commit-msg', 'pre-push', 'post-merge', 'post-commit'):
         (scripts / 'hooks' / name).write_text('#!/bin/sh\nexit 0\n')
@@ -36,10 +35,9 @@ def source(tmp_path, monkeypatch):
     return root
 
 
-def install(source, cwd=None, shell=False):
-    name = 'install-hooks.sh' if shell else 'install-hooks.py'
-    return subprocess.run(['sh' if shell else sys.executable, str(source / 'scripts' / name)],
-                          cwd=cwd or source, env={**os.environ, 'PYTHON': sys.executable}, text=True, capture_output=True)
+def install(source, cwd=None):
+    return subprocess.run([sys.executable, str(source / 'scripts' / 'install-hooks.py')],
+                          cwd=cwd or source, env=os.environ, text=True, capture_output=True)
 
 
 def snapshot(repo):
@@ -47,22 +45,20 @@ def snapshot(repo):
             for p in (repo / '.git/hooks').iterdir()}
 
 
-@pytest.mark.parametrize('shell', [False, True])
-def test_foreign_checkout_refused_before_environment_check_or_writes(source, tmp_path, shell):
+def test_foreign_checkout_refused_before_environment_check_or_writes(source, tmp_path):
     (source / 'scripts/envcheck.py').write_text('raise AssertionError("environment imported")\n')
     foreign = tmp_path / 'foreign'
     subprocess.run(['git', 'init', '-q', str(foreign)], check=True)
     before, config = snapshot(foreign), (foreign / '.git/config').read_bytes()
-    done = install(source, foreign, shell)
+    done = install(source, foreign)
     assert done.returncode != 0 and 'own checkout' in done.stderr and 'Traceback' not in done.stderr
     assert snapshot(foreign) == before and (foreign / '.git/config').read_bytes() == config
 
 
-@pytest.mark.parametrize('shell', [False, True])
-def test_own_installer_sets_scope_and_preserves_foreign_broken_hook(source, shell):
+def test_own_installer_sets_scope_and_preserves_foreign_broken_hook(source):
     foreign = source / '.git/hooks/commit-msg'
     foreign.symlink_to('../../scripts/hooks/foreign-missing')
-    done = install(source, shell=shell)
+    done = install(source)
     assert done.returncode == 0, done.stderr
     common = Path(git(source, 'rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
     assert git(source, 'config', '--local', '--get', MARKER) == str(common)

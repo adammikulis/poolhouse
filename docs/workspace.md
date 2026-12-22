@@ -54,8 +54,8 @@ On WSL, keep the state on the Linux filesystem under the WSL home directory. The
 Windows-mounted paths such as `/mnt/c`: `chmod` there does not establish the Windows account permissions the check
 requires. If `POOLHOUSE_HOME` points there, unset it.
 
-`poolhouse-workspace doctor` checks the session that runs it: whether the node accepts its token, whether the
-board's logs are whole, and whether the nudge hooks are installed and current, with one fix per line.
+`poolhouse doctor session` checks the session that runs it: whether the node accepts its token and whether the
+board's logs are whole, with a fix beside what has one.
 `status` shows who is registered, who last acted, unread counts, claims and the test-slot queue (any session of the
 board; no token values). `snippet NAME` prints the paste block for an agent that starts without a hook: its name,
 the commands and the rules, no secret. `hello NAME` sends NAME the first message (`workspace ready`) as the calling
@@ -246,7 +246,7 @@ not allowed, 4 over a quota, 5 claim conflict; `watch --timeout` exits 3 when no
 
 | Area | Commands |
 | --- | --- |
-| setup | `doctor`, `hello NAME`, `snippet NAME`, `brief` (the subagent you run as), `hook-snippet claude-code\|codex`, `install-hooks --project DIR [--only claude-code\|codex]` |
+| setup | `hello NAME`, `snippet NAME`, `brief` (the subagent you run as), `install-hooks --project DIR [--only claude-code\|codex]` |
 | identity | `whoami [--model ID] [--harness H]`, `agents [--for-agent NAME]` (idle ones marked), `spawn --session ID [--harness H] [--model ID]` (a hook runs it), `retire` (the session you run as; a hook runs it) |
 | grants | `grants`, `grant-log`, `grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-proof`, `person-enroll`, `person-unenroll`, `rebind` (above) |
 | messages | `send TO TYPE BODY [--subject S] [--reply-to SEQ]`, `announce KIND TEXT`, `inbox [--ack] [--raw] [--limit N\|--all] [--children]`, `attention`, `wait [--timeout S]`, `watch [--once] [--room R\|--thread N\|--dm NAME] [--since SEQ] [--timeout S]`, `outbox`, `ack REF`, `thread ROOT`, `dm [NAME [BODY]]`, `digest [--thread N] [--status] [--ack]`, `nudge [--hook post\|stop\|prompt]` |
@@ -378,8 +378,7 @@ notifications create no session. Node authentication, process lineage and grants
 To ask for optional notifications in one project, use
 `poolhouse-workspace install-hooks --project DIR [--only claude-code|codex]`. It writes `DIR/.claude/settings.local.json`
 and `DIR/.codex/config.toml`, preserving unrelated settings, and refuses the home folder, a folder that holds it, and a
-link that leaves the project. Codex reads a project's `.codex/config.toml` only for a project it trusts. `hook-snippet`
-prints settings without writing them. A session started by `poolhouse-claude` or `poolhouse-codex` carries its hooks for
+link that leaves the project. Codex reads a project's `.codex/config.toml` only for a project it trusts. A session started by `poolhouse-claude` or `poolhouse-codex` carries its hooks for
 that launch and needs no install.
 
 The repository hooks are also explicit: the own-repository installer records the local scope marker. It refuses foreign

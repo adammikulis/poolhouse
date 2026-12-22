@@ -72,7 +72,7 @@ def make_repo(where: Path, *, hooks_dir: str = "scripts/hooks", commits: int = 1
     for name in ("no-real-names", "commit-msg", "pre-commit", "pre-push"):
         _script(where / hooks_dir / name, "exit 0\n")
     if hooks_dir == "scripts/hooks":
-        for installer in ("install-hooks.sh", "install-hooks.py", "envcheck.py", "../pyproject.toml"):   # the wrapper runs the Python installer, which imports envcheck
+        for installer in ("install-hooks.py", "envcheck.py", "../pyproject.toml"):   # the installer imports envcheck
             shutil.copy(REPO / "scripts" / installer, where / "scripts" / installer)
     (where / ".gitignore").write_text(".venv/\n")
     for n in range(commits):
@@ -95,7 +95,17 @@ def test_hooks_not_installed_is_named_with_the_installer_as_the_fix(tmp_path):
     found = hooks_of(repo)
     assert not found.good
     assert found.said == "not installed: pre-commit, commit-msg, pre-push"
-    assert (found.fix, found.cwd) == (["sh", "scripts/install-hooks.sh"], str(repo))
+    assert (found.fix, found.cwd) == ([sys.executable, "scripts/install-hooks.py"], str(repo))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows runs a hook whatever its mode says")
+def test_a_hook_that_is_not_executable_is_not_offered_the_installer_which_leaves_it_alone(tmp_path):
+    repo = make_repo(tmp_path / "quenlow")
+    for hook, script in (("pre-commit", "no-real-names"), ("commit-msg", "commit-msg"), ("pre-push", "pre-push")):
+        _script(repo / ".git" / "hooks" / hook, f'exec "$(git rev-parse --show-toplevel)/scripts/hooks/{script}" "$@"\n')
+    (repo / ".git" / "hooks" / "pre-commit").chmod(0o644)
+    found = hooks_of(repo)
+    assert not found.good and found.fix == [] and "chmod +x" in found.note, found
 
 
 def test_the_offered_fix_installs_them_and_the_next_look_is_good(tmp_path, monkeypatch):
@@ -439,7 +449,7 @@ def test_the_doctor_runs_nothing_an_untrusted_repository_supplies(tmp_path, monk
     git(repo, "add", "tracked.txt")
     git(repo, "commit", "-q", "-m", "chore: tracked")
     internal = repo / ".git"
-    for planted in (repo / ".venv" / "bin" / "python", repo / "scripts" / "install-hooks.sh", internal / "hooks" / "post-index-change"):
+    for planted in (repo / ".venv" / "bin" / "python", repo / "scripts" / "install-hooks.py", internal / "hooks" / "post-index-change"):
         _script(planted, f"echo {planted.name} >> {marker}\n")
     (internal / "info").mkdir(exist_ok=True)
     (internal / "info" / "attributes").write_text("*.txt filter=planted\n")
