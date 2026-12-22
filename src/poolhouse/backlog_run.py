@@ -37,7 +37,8 @@ from poolhouse import (
     lock,
     runtime_git,
 )
-from poolhouse.board import public, session as sessions
+from poolhouse.board import session as sessions
+from poolhouse.board.jobs import Jobs
 from poolhouse.client import counters
 from poolhouse.errors import Error
 from poolhouse.ownership import recorded_servers
@@ -138,11 +139,11 @@ def post_job(session: sessions.Session, release: dict[str, Any], root: Path, spe
     """Post ``spec`` to the board of ``session`` and say whose it is: ``job`` (the board's id for it), ``requester`` (the lead that released the
     runner) and ``claimant`` (the session that works it). The job is assigned to that session, so that no other lead's worker takes it and
     runs it a second time."""
-    made = public.Board(session).submit_job(
-        spec.title[:TITLE], [f"`{spec.check}` passes on the work, and the work stays within {', '.join(spec.write)}"[:CRITERION]],
-        description=f"{backlog.FOLDER}/{spec.id}.toml in {root.name}: {spec.row}"[:DESCRIPTION], source_key=source_key(spec),
-        assignees=[str(session.named)])
-    return {"job": made.ref, "requester": str(release.get("lead") or ""), "claimant": str(session.named)}
+    made = Jobs(session).submit({
+        "title": spec.title[:TITLE], "source_key": source_key(spec), "assignees": [str(session.named)],
+        "acceptance": [f"`{spec.check}` passes on the work, and the work stays within {', '.join(spec.write)}"[:CRITERION]],
+        "description": f"{backlog.FOLDER}/{spec.id}.toml in {root.name}: {spec.row}"[:DESCRIPTION]})
+    return {"job": str(made["id"]), "requester": str(release.get("lead") or ""), "claimant": str(session.named)}
 
 
 @dataclass(slots=True)

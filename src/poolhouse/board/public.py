@@ -216,12 +216,9 @@ class Board:
         """One job by its ref."""
         return _job(Jobs(self._session).get(ref))
 
-    def submit_job(self, title: str, acceptance: tuple[str, ...] | list[str], *, description: str = "", source_key: str = "",
-                   assignees: tuple[str, ...] | list[str] = ()) -> PostedJob:
-        """Post a job to the board; the same ``source_key`` from the same session names the same job. ``assignees``, when any are named,
-        are the sessions it is for: another lead's worker does not take it."""
-        spec = {"title": title, "acceptance": list(acceptance), "description": description, "source_key": source_key,
-                "assignees": list(assignees)}
+    def submit_job(self, title: str, acceptance: tuple[str, ...] | list[str], *, description: str = "", source_key: str = "") -> PostedJob:
+        """Post a job to the board; the same ``source_key`` from the same session names the same job."""
+        spec = {"title": title, "acceptance": list(acceptance), "description": description, "source_key": source_key}
         return _job(Jobs(self._session).submit(spec))
 
     def review_job(self, ref: str, accepted: bool, reason: str, checks: dict[str, bool]) -> PostedJob:
