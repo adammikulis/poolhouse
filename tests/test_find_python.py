@@ -206,6 +206,15 @@ def test_the_interpreter_is_chosen_once_until_a_package_is_installed(checkout, t
     assert moved(command, tmp_path) == (prefix, 1)
 
 
+def test_a_kept_choice_is_read_without_asking_what_machine_this_is(checkout, tmp_path):
+    """`platform.machine()` asks Windows through WMI and took longer than everything else a kept choice does."""
+    project_python(checkout, tmp_path)
+    probe = script(checkout, "print(find_python.choose()[1], 'platform' in sys.modules)\n", name="asked")
+    command = [str(bare_python(tmp_path / "bare")), str(probe)]
+    runs = [subprocess.run(command, text=True, capture_output=True, timeout=120, check=False, cwd=tmp_path) for _ in range(2)]
+    assert runs[1].stdout.split() == ["True", "False"], runs[1].stderr
+
+
 def test_a_kept_choice_that_lost_a_module_is_chosen_again_in_the_same_call(checkout, tmp_path):
     """The kept interpreter still exists and nothing watched about it changed, but it can no longer import what it could."""
     older = project_python(checkout, tmp_path)

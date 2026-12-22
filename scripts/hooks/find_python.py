@@ -32,7 +32,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import platform
 import subprocess
 import sys
 from collections.abc import Callable
@@ -87,6 +86,7 @@ def interpreter(prefix: Path) -> Path | None:
 
 def selections() -> list[Path]:
     """The selection files of this platform's runtimes, the newest interpreter version first."""
+    import platform  # `machine()` asks Windows through WMI, tens of milliseconds: only a choice being made needs it
     mine = f"{sys.platform}-{platform.machine().lower()}-"
     try:
         folders = sorted((each for each in runtimes().iterdir() if each.name.startswith(mine)), reverse=True)
@@ -261,9 +261,10 @@ def choose(needs: tuple[str, ...] = ()) -> tuple[Path | None, bool]:
         return Path(sys.executable), False
     wanted = [*REQUIRED, *needs]
     projects = project_pythons()
-    selected = {selection: candidate(selection) for selection in selections()}
     holds = [facts(python) for python in projects]
-    holds += [[changed(selection), facts(python) if python else None] for selection, python in selected.items()]
+    for selection in sorted(runtimes().glob("*/selected.json")):  # every platform's: telling them apart costs more than watching
+        python = candidate(selection)
+        holds.append([changed(selection), facts(python) if python else None])
     kept = recall(wanted, holds)
     if kept:
         return Path(kept), True
