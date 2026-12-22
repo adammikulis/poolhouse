@@ -12,7 +12,11 @@ interpreter that has the modules a caller names, taken in this order:
    checkout, for a linked worktree, which has none of its own), then the pyenv version `.python-version` names;
 3. the interpreter of the installed runtime, the one `poolhouse.runtime.available()` verifies, asked of the runtime's own interpreter:
    a selection is kept per interpreter version (`runtime.identity()`), so from a Python of another version `available()` looks in a
-   folder that holds nothing. Once verified, the answer is kept in the hook state until the selection or the interpreter changes.
+   folder that holds nothing.
+
+Asking a candidate starts an interpreter, and a hook runs at every tool call, so the choice is made once: it is kept in the hook state
+until a candidate, its installed packages, its base Python or a selection changes (`facts`). A run under a kept choice that turns out
+to lack a module forgets it and chooses again, in the same call.
 
 `ensure` is for a hook: it runs the same script again under that interpreter, and with none says in one line what is lacking and ends
 with status 0, because a hook never blocks. `rerun` is for a script: with none it returns, and the script fails with its own message.
@@ -24,6 +28,7 @@ The standard library alone is used, and nothing newer than the Python macOS ship
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import json
 import os
@@ -45,11 +50,12 @@ PROBE = "import sys; from poolhouse import runtime; chosen = runtime.available()
 """What the runtime's interpreter is asked: the interpreter of the runtime it verifies as selected, or nothing."""
 HAS = "import importlib.util, sys; sys.exit(any(importlib.util.find_spec(name) is None for name in sys.argv[1:]))"
 """What a candidate interpreter is asked: whether it can import every module named on its command line."""
-STAMP = "runtime-python.json"
 FOREIGN = {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "__PYVENV_LAUNCHER__"}
 """What names another Python's modules or interpreter, and so is taken out of the environment of a run under another interpreter."""
 AGAIN = "POOLHOUSE_PYTHON_RERUN"
-"""Set for the run under another interpreter, and removed there at once: a run that was moved is never moved again."""
+"""Set for the run under another interpreter, and removed there at once: a run that was moved is never moved again, unless it was
+moved by a kept choice (`KEPT`), which is chosen anew once."""
+KEPT = "kept"
 LAYOUTS = ("bin/python", "bin/python3", "Scripts/python.exe", "python.exe")
 """Where an interpreter lies under the prefix of a virtual environment or of a pyenv version, on each platform."""
 VERIFY_S = 30
@@ -120,56 +126,29 @@ def verified(python: Path) -> bool:
     return done.returncode == 0 and bool(done.stdout.strip()) and same(done.stdout.strip(), python)
 
 
-def stamped(selection: Path, python: Path) -> list:
-    """What a verification holds for: the selection and the interpreter, by where they are, their size and when they changed."""
-    chosen, own = selection.stat(), python.stat()
-    return [str(selection), chosen.st_mtime_ns, chosen.st_size, str(python), own.st_mtime_ns, own.st_size]
-
-
-def remembered(stamp: list) -> bool:
-    """Whether the runtime ``stamp`` describes was verified before and nothing about it has changed since."""
-    try:
-        import hook_state
-        return json.loads((hook_state.state_dir() / STAMP).read_text(encoding="utf-8")) == stamp
-    except (ImportError, OSError, ValueError):
-        return False
-
-
-def remember(stamp: list) -> None:
-    with contextlib.suppress(ImportError, OSError):
-        import hook_state
-        (hook_state.state_dir() / STAMP).write_text(json.dumps(stamp), encoding="utf-8")
-
-
 def installed_python() -> Path | None:
     """The interpreter of the installed runtime selected on this machine, whatever version of Python asks; None when there is none."""
     for selection in selections():
         python = candidate(selection)
-        if python is None:
-            continue
-        try:
-            stamp = stamped(selection, python)
-        except OSError:
-            continue
-        if remembered(stamp):
-            return python
-        if verified(python):
-            remember(stamp)
+        if python is not None and verified(python):
             return python
     return None
 
 
 def main_checkout(root: Path) -> Path | None:
-    """The checkout a linked worktree at ``root`` belongs to, which holds the environments the worktree has none of; None for any other."""
-    if not (root / ".git").exists():
-        return None
+    """The checkout a linked worktree at ``root`` belongs to, which holds the environments the worktree has none of; None for any other.
+    Read from the worktree's `.git` file, so no git process is started."""
     try:
-        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
-                              text=True, timeout=VERIFY_S, check=False, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
+        text = (root / ".git").read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
         return None
-    common = Path(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else None
-    return common.parent if common is not None and common.name == ".git" and common.parent != root else None
+    if not text.startswith("gitdir:"):
+        return None
+    record = Path(os.path.normpath(root / text.split(":", 1)[1].strip()))
+    common = record.parent.parent
+    if record.parent.name != "worktrees" or common.name != ".git" or common.parent == root:
+        return None
+    return common.parent
 
 
 def pyenv_versions(root: Path) -> list[Path]:
@@ -179,8 +158,10 @@ def pyenv_versions(root: Path) -> list[Path]:
         names = (root / ".python-version").read_text(encoding="utf-8").split()
     except OSError:
         return []
-    home = Path(os.environ.get("PYENV_ROOT") or Path.home() / ".pyenv")
-    versions = home / "pyenv-win" / "versions" if os.name == "nt" else home / "versions"
+    named = os.environ.get("PYENV_ROOT")
+    # pyenv-win keeps everything one folder further down, and its own `PYENV_ROOT` names that folder.
+    home = Path(named) if named else Path.home() / ".pyenv" / ("pyenv-win" if os.name == "nt" else "")
+    versions = home / "versions"
     try:
         held = [each for each in versions.iterdir() if each.is_dir()]
     except OSError:
@@ -219,24 +200,94 @@ def unavailable(lacking: list[str]) -> str:
             f"Poolhouse runtime is selected under {runtimes()}")
 
 
+def changed(path: Path) -> list:
+    """``path`` with its size and when it changed, or with nothing when it is not there."""
+    try:
+        found = path.stat()
+    except OSError:
+        return [str(path)]
+    return [str(path), found.st_mtime_ns, found.st_size]
+
+
+def facts(python: Path) -> list:
+    """What an answer about ``python`` holds for: the interpreter, the folders its packages are installed into (their time changes with
+    an install or an uninstall) and, for a virtual environment, whether the Python it was made from is still there."""
+    prefix = python.parent.parent if python.parent.name in ("bin", "Scripts") else python.parent
+    held = [changed(python)]
+    held += [changed(folder) for folder in (prefix / "Lib" / "site-packages", *sorted(prefix.glob("lib/python*/site-packages")))]
+    try:
+        settings = (prefix / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return held
+    for line in settings:
+        key, _, value = line.partition("=")
+        if key.strip() == "home":
+            held.append(any(Path(value.strip(), name).exists() for name in ("python.exe", "python3", "python")))
+    return held
+
+
+def memo(wanted: list[str]) -> Path:
+    """Where the choice of an interpreter with the modules ``wanted`` is kept for this checkout."""
+    import hook_state
+    asked = json.dumps([str(ROOT), os.environ.get(PROJECT), wanted])
+    return hook_state.state_dir() / f"interpreter-{hashlib.sha256(asked.encode()).hexdigest()[:16]}.json"
+
+
+def recall(wanted: list[str], holds: list) -> str:
+    """The interpreter kept for ``wanted`` while everything in ``holds`` is as it was then, else an empty string."""
+    try:
+        kept = json.loads(memo(wanted).read_text(encoding="utf-8"))
+        return kept["python"] if kept["facts"] == holds else ""
+    except (ImportError, OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def keep(wanted: list[str], holds: list, python: Path) -> None:
+    with contextlib.suppress(ImportError, OSError):
+        where = memo(wanted)
+        partial = where.with_suffix(f".{os.getpid()}")
+        partial.write_text(json.dumps({"facts": holds, "python": str(python)}), encoding="utf-8")
+        os.replace(partial, where)
+
+
+def forget(wanted: list[str]) -> None:
+    with contextlib.suppress(ImportError, OSError):
+        memo(wanted).unlink()
+
+
+def choose(needs: tuple[str, ...] = ()) -> tuple[Path | None, bool]:
+    """(the interpreter `capable` answers, whether it was kept from an earlier choice)."""
+    if not missing(needs):
+        return Path(sys.executable), False
+    wanted = [*REQUIRED, *needs]
+    projects = project_pythons()
+    selected = {selection: candidate(selection) for selection in selections()}
+    holds = [facts(python) for python in projects]
+    holds += [[changed(selection), facts(python) if python else None] for selection, python in selected.items()]
+    kept = recall(wanted, holds)
+    if kept:
+        return Path(kept), True
+    python = next((each for each in projects if has(each, wanted)), None)
+    if python is None:
+        python = installed_python()
+        if python is not None and needs and not has(python, wanted):
+            python = None
+    if python is not None:
+        keep(wanted, holds, python)
+    return python, False
+
+
 def capable(needs: tuple[str, ...] = ()) -> Path | None:
     """The first interpreter that has the package's dependencies and the modules ``needs`` names: this one, the project's, then the
     installed runtime's; None when there is none."""
-    wanted = [*REQUIRED, *needs]
-    if not missing(needs):
-        return Path(sys.executable)
-    for python in project_pythons():
-        if has(python, wanted):
-            return python
-    python = installed_python()
-    return python if python is not None and (not needs or has(python, wanted)) else None
+    return choose(needs)[0]
 
 
-def run_again(python: Path) -> None:
+def run_again(python: Path, moved: str) -> None:
     """Run this script again under ``python``, with the same arguments and the same input, and end with its status."""
     script = Path(sys.argv[0]).absolute()
     command = [str(python), str(script), *sys.argv[1:]]
-    env = {**environment(), AGAIN: "1"}
+    env = {**environment(), AGAIN: moved}
     sys.stdout.flush()
     sys.stderr.flush()
     if os.name == "posix":
@@ -265,9 +316,13 @@ def rerun(needs: tuple[str, ...] = ()) -> bool:
     moved = os.environ.pop(AGAIN, None)
     if not missing(needs):
         return True
-    python = None if moved else capable(needs)
+    if moved:
+        if moved != KEPT:
+            return False
+        forget([*REQUIRED, *needs])
+    python, kept = choose(needs)
     if python is not None and (sys.argv[0] and Path(sys.argv[0]).is_file()):
-        run_again(python)
+        run_again(python, KEPT if kept else "1")
     return False
 
 
