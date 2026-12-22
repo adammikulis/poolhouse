@@ -347,8 +347,11 @@ SCRIPTS = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["scrip
 
 def test_routed_commands_run_through_the_front_door_and_have_no_console_script():
     routed = declarations.ROUTED
-    assert {"open", "help", "device", "device-setup", "features", "credentials",
-            "local-network", "runtime", "schedule", "job", "test"} == set(routed)
+    assert {"open", "help", "device", "device-setup", "features", "credentials", "local-network", "runtime", "schedule", "job", "test",
+            "pool", "serve", "models", "setup", "doctor", "chat", "security", "memory", "reputation", "log", "decide", "speech",
+            "store", "graph", "audit"} == set(routed)
+    assert set(SCRIPTS) == {"poolhouse", "poolhouse-traind", "poolhouse-mcp", "poolhouse-claude", "poolhouse-codex",
+                            "poolhouse-opencode", "poolhouse-workspace"}, "a script exists only for what another program starts by name"
     words = cli.commands()
     for word, target in routed.items():
         assert f"poolhouse-{word}" not in SCRIPTS, f"{word} is routed and installed twice"
@@ -363,17 +366,35 @@ def test_a_console_script_cannot_declare_a_routed_word(tmp_path):
             declarations.registry(project)
 
 
-def test_every_command_an_installer_or_login_unit_runs_by_name_is_a_console_script():
+def test_every_command_an_installer_or_login_unit_runs_is_an_installed_script_or_a_routed_word():
     named: set[str] = set()
+    words: set[str] = set()
     for path in ("packaging/install.sh", "packaging/install.ps1"):
         text = (REPO / path).read_text(encoding="utf-8")
         named |= set(re.findall(r"(?<![\w./-])poolhouse-[a-z]+(?:-[a-z]+)*(?=\.exe\b|[\"'\s;)]|$)", text))
+        words |= set(re.findall(r'(?:"\$BIN/poolhouse"|& \$front|"poolhouse\.exe"\)) ([a-z][a-z-]*)', text))
     from poolhouse.fleet import autostart_manifest
 
     named |= {role["launcher"] for role in autostart_manifest.ROLE_INFO.values()}
-    ignored = {"poolhouse", "poolhouse-headless"}
-    assert {"poolhouse-pool", "poolhouse-traind", "poolhouse-serve"} <= named
-    missing = sorted(n for n in named - ignored if n not in SCRIPTS and n[len("poolhouse-"):] not in declarations.ROUTED)
+    words |= {args[0] for args in autostart_manifest.SCHEDULED.values()}
+    assert {"pool", "serve", "models", "setup", "doctor"} <= words and {"runtime", "serve"} <= words
+    assert words <= set(declarations.ROUTED), f"an installer or unit runs {sorted(words - set(declarations.ROUTED))}, which is no command"
+    missing = sorted(named - set(SCRIPTS) - {"poolhouse-headless"})
     assert not missing, f"an installer or unit runs {missing} by name, and no console script installs it"
-    routed = sorted(n for n in named if n[len("poolhouse-"):] in declarations.ROUTED)
-    assert not routed, f"{routed} are routed (no script) yet an installer or unit runs them by name"
+
+
+@pytest.mark.parametrize(("command", "shown_one", "hidden"), [("serve", "status", ("hold", "broker-owned")), ("schedule", "list", ("hold",)),
+                                                              ("workspace", "status", ("nudge", "codex-hook", "codex-stop"))])
+def test_what_poolhouse_starts_itself_parses_and_is_in_no_listing(command, shown_one, hidden, capsys):
+    with pytest.raises(SystemExit) as left:
+        cli.main([command, "--help"])
+    assert left.value.code == 0
+    shown = capsys.readouterr().out
+    listed = {word for block in re.findall(r"\{([^}]*)\}", shown) for word in block.split(",")}
+    rows = {line.split()[0] for line in shown.splitlines() if line.startswith("    ") and line.split()}
+    assert shown_one in listed and not (listed | rows) & set(hidden), shown
+    for name in hidden:
+        with pytest.raises(SystemExit) as left:
+            cli.main([command, name, "--help"])
+        assert left.value.code == 0, name
+        assert f"poolhouse {command} {name}" in capsys.readouterr().out

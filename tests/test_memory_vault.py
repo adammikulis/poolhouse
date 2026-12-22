@@ -69,7 +69,7 @@ def test_the_default_store_in_the_state_directory_holds_no_plaintext():
     fill(store)
     store.forget(store.facts()[0].id)
     assert_no_plaintext(home.state())
-    assert "poolhouse-memory" not in "".join(p.read_text(errors="ignore") for p in every_file(home.state()))
+    assert "poolhouse memory" not in "".join(p.read_text(errors="ignore") for p in every_file(home.state()))
 
 
 def test_a_write_that_dies_midway_leaves_only_ciphertext(tmp_path, monkeypatch):

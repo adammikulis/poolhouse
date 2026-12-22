@@ -1,4 +1,4 @@
-"""``poolhouse-serve plan``: where a model's tensors go on a machine, from its GGUF headers
+"""``poolhouse serve plan``: where a model's tensors go on a machine, from its GGUF headers
 alone -- no server, no GPU -- and the same placement for ``up --plan auto``."""
 
 from __future__ import annotations
@@ -215,7 +215,7 @@ def render(plan: Plan) -> str:
     lines += _tier_lines(plan)
     lines += _kv_lines(plan)
     lines += ["", "  why"] + [f"    {why}" for why in plan.reasons]
-    lines += ["", "  set these ServerSpec fields (poolhouse-serve up ... or up --plan auto)"]
+    lines += ["", "  set these ServerSpec fields (poolhouse serve up ... or up --plan auto)"]
     fields = plan.spec_fields()
     lines.append("    " + (", ".join(f"{k}={v!r}" for k, v in fields.items())
                            if fields else "none"))
@@ -254,7 +254,7 @@ def _as_dict(plan: Plan) -> dict[str, object]:
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
-    """``poolhouse-serve plan MODEL`` -- the placement for a machine, from headers alone."""
+    """``poolhouse serve plan MODEL`` -- the placement for a machine, from headers alone."""
     model = str(hub.located(args.model) or args.model)
     try:
         plan = plan_for(model, hardware_of(args), Ask(

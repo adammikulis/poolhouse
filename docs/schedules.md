@@ -62,7 +62,7 @@ steps = [
 | `[bench] SUBCOMMAND ...` | `python -m poolhouse.bench`: `run`, `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, `quants`, `show`, `report`, `compare`, written as a line of a bench queue file |
 | `agent-job --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours N]` | the same task to an agent job on each model, one after the other, so the two never compute at once. Each is a `poolhouse job` run: `poolhouse job record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
 | `check NAME` | one of the daily checks of the core flows, below. The repository's own job files use it; it names no program |
-| `remove-model hf:owner/repo/file.gguf` | `poolhouse-models remove`: every shard of that build, only after usable results (below). A build a running process names stays |
+| `remove-model hf:owner/repo/file.gguf` | `poolhouse models remove`: every shard of that build, only after usable results (below). A build a running process names stays |
 
 There is no shell step. A bench step may not name a program or module to run (`--binary`, `--tool`, `--tool-arg`, `--client`,
 `--ask`) or leave the job (`--detach`).
@@ -97,7 +97,7 @@ job files in a folder of its own, so after an update the keeper keeps the newest
 
 | check | flow | answers |
 |---|---|---|
-| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse-serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when the broker shows no server and no claim but this job's own reservation, and `down` exits 0, or exits 1 only because it left a request waiting behind the reservation (named in the answer, not signalled) |
+| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when the broker shows no server and no claim but this job's own reservation, and `down` exits 0, or exits 1 only because it left a request waiting behind the reservation (named in the answer, not signalled) |
 | `agent-round-trip` | a local agent job takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
 | `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds (a cancel ends the wait); skipped with no installed runtime or no host |
 | `app-answers` | the app answers and its log is clean | the port answers and the daemon log holding that host's own start line (by `launcher_control`) has no traceback after it; skipped when no log holds the line |
@@ -187,9 +187,9 @@ included**, for every run of a job that repeats.
 
 Each job has a process of its own, which ends by itself when the job's record is gone. A job whose steps are all checks that need
 no device to themselves (`daily-core-checks`, `daily-compute-checks`) reserves nothing and runs at its time, whatever uses the
-device. Any other job asks the model broker at its start time to reserve the device (`gpu-job`, shown by `poolhouse-serve status`). The broker grants it only while no server is held or loading, nothing else claims the GPU and the
+device. Any other job asks the model broker at its start time to reserve the device (`gpu-job`, shown by `poolhouse serve status`). The broker grants it only while no server is held or loading, nothing else claims the GPU and the
 node's GPU lease is free; load alone decides nothing. A job with bench steps measures the device alone: the broker is asked
-to stop each server nobody holds (it refuses one in use, and a server put up with `poolhouse-serve up` holds itself), and the
+to stop each server nobody holds (it refuses one in use, and a server put up with `poolhouse serve up` holds itself), and the
 job waits while any model stays resident. While the reservation is held, only the job's own steps may start or lease a model
 or claim the GPU; others wait and are told who holds it. Nothing in use is ever stopped. An agent job step and a model removal
 hold no reservation: an agent job leases its model like any other.

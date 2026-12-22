@@ -214,7 +214,7 @@ class TestTheCompactTool:
 
 class TestTheSpeechTools:
     """No speech engine is installed where the suite runs, so a fake stands on the registry
-    the tools resolve through -- the same one ``poolhouse-speech`` resolves through."""
+    the tools resolve through -- the same one ``poolhouse speech`` resolves through."""
 
     @pytest.fixture(autouse=True)
     def registered(self, monkeypatch):

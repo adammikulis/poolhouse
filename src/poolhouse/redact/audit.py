@@ -1,11 +1,11 @@
 """Every tracked file of a repository read for a person's details, reported and never blocked.
 
-    poolhouse-audit                     the repository around the working directory
-    poolhouse-audit --root ../other     another checkout
-    poolhouse-audit --staged            the pre-commit hook's check, without a commit
-    poolhouse-audit --all               the noisy kinds too: places, dates, URLs, addresses
-    poolhouse-audit --floor 0.4         report a hit the recogniser is less sure of
-    poolhouse-audit --json              one object per finding on stdout
+    poolhouse audit                     the repository around the working directory
+    poolhouse audit --root ../other     another checkout
+    poolhouse audit --staged            the pre-commit hook's check, without a commit
+    poolhouse audit --all               the noisy kinds too: places, dates, URLs, addresses
+    poolhouse audit --floor 0.4         report a hit the recogniser is less sure of
+    poolhouse audit --json              one object per finding on stdout
 
 The reader is the hook's: names from ``NAMES_GRAPH`` and ``NAMES_SCRAPE``, the allow-lists
 ``NAMES_FIXTURES`` (``--fixtures`` overrides it), ``tests/known-fixtures.txt`` and
@@ -89,7 +89,7 @@ def audit(root: str, *, env: Mapping[str, str] | None = None, kinds: frozenset[s
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="poolhouse-audit",
+        prog="poolhouse audit",
         description="Every tracked file of a repository read for a person's details, "
                     "reported and never blocked. Exit status 1 when there is anything to "
                     "look at.")

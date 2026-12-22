@@ -232,7 +232,7 @@ def test_a_model_pulled_from_an_unlisted_publisher_is_served_by_path_without_a_q
     assert pins()[str(got.resolve())].note.startswith("This model is from maker")
 
 
-# -- `poolhouse-models snapshot` of a model repository ------------------------------------------------
+# -- `poolhouse models snapshot` of a model repository ------------------------------------------------
 def snapshot_repos(name: str = "maker/thing", file: str = FILE):
     return {name: {"config.json": b'{"model_type": "llama"}', file: gguf_bytes(extra=4096)}}
 

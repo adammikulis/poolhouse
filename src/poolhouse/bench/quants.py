@@ -258,7 +258,7 @@ def show_plan(args: Any, plan: Comparison) -> int:
         needed.update(new)
         say(f"  {name:<14} {quant.bytes / 1e9:7.2f} GB  {state:<8} downloads {sum(new.values()) / 1e9:7.2f} GB")
         if state != "present" and quant.repo:
-            say(f"      poolhouse-models fetch hf:{quant.repo}/{quant.shards[0]['path']}")
+            say(f"      poolhouse models fetch hf:{quant.repo}/{quant.shards[0]['path']}")
     scored = args.chunks * (args.ctx - 1 - args.ctx // 2)
     one = scored * (2 * VOCAB_GUESS + 8)
     peak = one * (2 + len(_floor_paths(args)))

@@ -150,11 +150,11 @@ new = 'poolhouse pool join-with-code'
 
 [[literal]]
 old = 'poolhouse-cluster pair'
-new = 'poolhouse-pool join-with-code'
+new = 'poolhouse pool join-with-code'
 
 [[literal]]
 old = 'poolhouse-pool pair'
-new = 'poolhouse-pool join-with-code'
+new = 'poolhouse pool join-with-code'
 
 [[literal]]
 old = 'poolhouse cluster listen'
@@ -162,7 +162,7 @@ new = 'poolhouse pool add-device'
 
 [[literal]]
 old = 'poolhouse-cluster listen'
-new = 'poolhouse-pool add-device'
+new = 'poolhouse pool add-device'
 
 [[literal]]
 old = 'node_join pair'
@@ -234,7 +234,7 @@ new = 'board-replication'
 
 [[literal]]
 old = 'poolhouse-pool peers'
-new = 'poolhouse-pool model-sources'
+new = 'poolhouse pool model-sources'
 
 [[literal]]
 old = 'poolhouse pool peers'
@@ -246,7 +246,7 @@ new = 'poolhouse pool model-sources'
 
 [[literal]]
 old = 'poolhouse-cluster peers'
-new = 'poolhouse-pool model-sources'
+new = 'poolhouse pool model-sources'
 
 [[literal]]
 old = 'peer-to-peer'

@@ -53,7 +53,7 @@ class Pin:
 
     @property
     def fetch(self) -> str:
-        return f"poolhouse-models fetch {self.ref}"
+        return f"poolhouse models fetch {self.ref}"
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ def server_problem(account: Path) -> tuple[Path | None, str]:
     return None, ("LLAMA-SERVER MISSING: no llama-server binary "
                   + (f"at POOLHOUSE_TEST_LLAMA_SERVER={named}" if named else
                      "at ~/.poolhouse/llama.cpp/current or on PATH")
-                  + ". A test of a model needs a real one and never skips: poolhouse-serve llama-cpp update "
+                  + ". A test of a model needs a real one and never skips: poolhouse serve llama-cpp update "
                     "(or point POOLHOUSE_TEST_LLAMA_SERVER at a build).")
 
 
@@ -151,7 +151,7 @@ def busy_problem(running: list[Any]) -> str:
                       if isinstance(one, dict) else str(one) for one in running)
     return (f"COMPUTE BUSY: another llama-server is running ({named}) and stayed up for {BUSY_WAIT_S} s. A test "
             "does not load a model beside someone else's work, so it waits for it to finish and then fails. "
-            "`poolhouse-serve status` shows it, `poolhouse-serve down MODEL` stops one that is yours.")
+            "`poolhouse serve status` shows it, `poolhouse serve down MODEL` stops one that is yours.")
 
 
 def gpu_problem(system: str, machine: str) -> str:
@@ -277,7 +277,7 @@ class Real:
             self.monkeypatch.setenv("HF_HUB_CACHE", str(cache))
         why = router.unavailable("pointer", router.Config(backend="pointer"))
         stop(f"REAL MODEL MISSING: the Strands decider {STRANDS_V19.name} cannot run here ({why}). A test of a model never runs on a "
-             "stand-in and never skips; fetch it once: poolhouse-decide fetch" if why else "")
+             "stand-in and never skips; fetch it once: poolhouse decide fetch" if why else "")
         self.idle()
         self.request.getfixturevalue("serve_leases")
         with gpu.hold("test of the Strands decider", wait_s=BUSY_WAIT_S):

@@ -1,4 +1,4 @@
-"""``poolhouse-serve strata-proof MODEL``: the live proof of a Strata server on this device.
+"""``poolhouse serve strata-proof MODEL``: the live proof of a Strata server on this device.
 
 It leases the server from the broker, then measures reading and writing speed, long-context recall (a code word hidden at three
 depths), a tool call and its answer, how much of a conversation is reused on the next turn and after another conversation, the
@@ -196,7 +196,7 @@ OPTIONS = [
 
 
 def cmd_prove(args: argparse.Namespace) -> int:
-    """``poolhouse-serve strata-proof MODEL``."""
+    """``poolhouse serve strata-proof MODEL``."""
     started = time.time()
     with ServerManager().broker.leased(ServerSpec(model=args.model, engine="strata", context=args.context, draft=args.draft or None),
                                        timeout=1800.0, reason="live proof of the Strata engine") as info:

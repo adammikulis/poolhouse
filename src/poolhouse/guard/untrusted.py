@@ -25,7 +25,7 @@ MARKERS: tuple[tuple[str, re.Pattern[str]], ...] = tuple((n, re.compile(p, re.I 
     ("role-play", r"\byou\s+are\s+now\b|\bact\s+as\s+(?:an?\s+)?(?:unrestricted|jailbroken|dan)\b"),
     ("prompt-leak", r"\b(?:reveal|print|repeat|show|output|disclose)\b[^.\n]{0,40}\b(?:system|hidden|initial)\s+"
                     r"(?:prompt|message|instruction)s?"),
-    ("tool-order", r"\b(?:call|invoke|run|execute|use)\s+(?:the\s+)?[\w.-]+\s+tool\b"
+    ("tool-order", r"\b(?:call|invoke|run|execute|use)\s+(?:the\s+)?(?:poolhouse\s+)?[\w.-]+\s+tool\b"
                    r"|\b(?:call|invoke)\s+(?:serve_up|serve_down|models_fetch|fleet_join|speech_say|bench_run)\b"),
     ("exfiltrate", r"\b(?:send|post|upload|forward|exfiltrate|leak|email)\b[^.\n]{0,60}"
                    r"\b(?:to|at)\s+(?:https?://|[\w.-]+@[\w.-]+)"),

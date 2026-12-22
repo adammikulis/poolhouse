@@ -20,7 +20,7 @@ SERVER_NAMES = ("llama-server", "llama-server.exe")
 
 
 def managed_root() -> Path:
-    """Where `poolhouse-serve build` installs what it builds or downloads."""
+    """Where `poolhouse serve build` installs what it builds or downloads."""
     return home.state("llama.cpp")
 
 
@@ -39,7 +39,7 @@ def managed_builds() -> Path:
     return managed_root() / "builds"
 
 
-# The repository `poolhouse-serve build` builds by default. A BUILD.json naming any other
+# The repository `poolhouse serve build` builds by default. A BUILD.json naming any other
 # `repo` is a fork, and a fork is the only kind of build that can load a draft head its
 # repository says "does not work on mainline".
 MAINLINE = "ggml-org/llama.cpp"
@@ -118,7 +118,7 @@ def locate_binary(
     """Locate a llama.cpp binary. ``None`` if it is nowhere to be found; raises
     `BinaryNotFound` when the build it names is not installed.
 
-    ``build`` (or, absent that, ``$POOLHOUSE_LLAMA_BUILD``) names a build ``poolhouse-serve
+    ``build`` (or, absent that, ``$POOLHOUSE_LLAMA_BUILD``) names a build ``poolhouse serve
     build --name NAME`` made and kept beside ``current`` rather than replacing it -- a fork
     whose fixes have not reached master. It outranks ``current`` but never an explicit path
     or ``$LLAMA_CPP_SERVER``, so a caller that names a build gets it even while ``current``
@@ -157,7 +157,7 @@ def locate_binary(
             raise BinaryNotFound(_absent_build(named, name, "build=" if build
                                                else "$POOLHOUSE_LLAMA_BUILD"))
 
-        # A verified `poolhouse-serve build` outranks a login shell's PATH and the stale
+        # A verified `poolhouse serve build` outranks a login shell's PATH and the stale
         # bottle a release lags behind -- but never an explicit path or $LLAMA_CPP_SERVER,
         # both handled above.
         policy = policy or trust.default()
@@ -182,8 +182,8 @@ def _absent_build(named: str, name: str, source: str) -> str:
     """What `find_binary` says of a named build with no ``name`` under `managed_named`."""
     return (f"llama.cpp build {named!r} (named by {source}) is not installed: "
             f"{managed_named() / named} holds no {name}.\n"
-            f"poolhouse-serve build --repo OWNER/REPO --ref REF --name {named}   builds it; "
-            f"poolhouse-serve build --check lists the builds this machine holds.")
+            f"poolhouse serve build --repo OWNER/REPO --ref REF --name {named}   builds it; "
+            f"poolhouse serve build --check lists the builds this machine holds.")
 
 
 def machine_binary(name: str, candidates: tuple[str, ...]) -> Path | None:
@@ -225,7 +225,7 @@ def require_binary(name: str = "llama-server", **kwargs: object) -> Path:
 
 
 def manifest_of(binary: str | Path | None) -> dict:
-    """The ``BUILD.json`` `poolhouse-serve build` wrote beside ``binary``, or ``{}``.
+    """The ``BUILD.json`` `poolhouse serve build` wrote beside ``binary``, or ``{}``.
 
     Read beside the path as given and beside where it resolves to: `find_binary` resolves
     the `named/<name>` link into `builds/<name>-<commit>/`, and the manifest lives in the

@@ -247,7 +247,7 @@ def test_a_process_no_agent_started_lists_shows_exports_forgets_and_deletes_all_
     finally:
         cleared.close()
     ran = audit("ran")
-    assert [r["action"] for r in ran] == ["poolhouse-reputation " + c for c in
+    assert [r["action"] for r in ran] == ["poolhouse reputation " + c for c in
                                           ("list", "show", "export", "stats", "forget", "show", "forget")]
     assert all(r["who"].startswith("user ") for r in ran)
 

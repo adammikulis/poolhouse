@@ -274,7 +274,7 @@ read the calling process (Windows today, `docs/node.md`, "What is left"), nothin
 the fail-closed reading, whose cost is a quiet list where a person expected a buzz until the lineage work lands. The node records
 the ancestors by pid and start time today; it would also record each executable's name and path, and the whole chain above the
 terminal's leader (3.5; the Python `person_ancestry.HARNESS_NAMES` is the precedent). The table of agent harnesses is data (Claude
-Code, Codex, `poolhouse job`, `poolhouse-chat`, local-model launchers); an unknown harness that registers truthfully is an agent
+Code, Codex, `poolhouse job`, `poolhouse chat`, local-model launchers); an unknown harness that registers truthfully is an agent
 by its own harness name.
 
 **A session started inside a lineage that already hosts a live agent session** (`claude -p "..."` run from an agent's shell, a

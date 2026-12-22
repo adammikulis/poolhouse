@@ -148,7 +148,7 @@ class TestWhatToServe:
              Measured("head@n8", rows(20.0, 1000, drafted=(800, 600)))],
             model="/models/marrowgate-Q4.gguf", head="/models/mtp-marrowgate.gguf")
         assert "serve head@n8" in said[0]
-        assert said[1].strip() == ("poolhouse-serve up marrowgate-Q4.gguf --draft "
+        assert said[1].strip() == ("poolhouse serve up marrowgate-Q4.gguf --draft "
                                    "mtp-marrowgate.gguf --spec-n-max 8")
 
     def test_a_head_that_is_slower_than_none_is_not_recommended(self):
@@ -157,7 +157,7 @@ class TestWhatToServe:
              Measured("head@n8", rows(40.0, 1000, drafted=(800, 100)))],
             model="/models/marrowgate-Q4.gguf", head="/models/mtp-marrowgate.gguf")
         assert said[0].startswith("serve no head")
-        assert said[1].strip() == "poolhouse-serve up marrowgate-Q4.gguf"
+        assert said[1].strip() == "poolhouse serve up marrowgate-Q4.gguf"
 
     def test_the_heads_cache_type_reaches_the_line(self):
         said = recommendation(
@@ -172,7 +172,7 @@ class TestWhatToServe:
             [Measured("none", rows(40.0, 1000)),
              Measured("head@n32", rows(20.0, 1000, drafted=(800, 600)))],
             model="mlx:quarry-lab/marrowgate-MLX-4bit", head="quarry-lab/marrowgate-DFlash2")
-        assert said[1].strip() == ("poolhouse-serve up mlx:quarry-lab/marrowgate-MLX-4bit "
+        assert said[1].strip() == ("poolhouse serve up mlx:quarry-lab/marrowgate-MLX-4bit "
                                    "--draft quarry-lab/marrowgate-DFlash2 --spec-n-max 32")
 
     def test_without_a_baseline_it_recommends_nothing(self):

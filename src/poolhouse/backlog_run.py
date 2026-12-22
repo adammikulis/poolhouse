@@ -78,8 +78,8 @@ TELL_EVERY = 30
 """Looks between tellings of what waits for a lead when nothing has changed, so a lead that comes later is told too."""
 CANARY = "sentinel-canary"
 """The label of the broker's lease for its canary check of a served model."""
-UNUSING = ("poolhouse-serve up ", CANARY)
-"""How a holder that is nobody's use of the model is labelled: a `poolhouse-serve up` that waits on its server asks it nothing, and the broker's
+UNUSING = ("poolhouse serve up ", CANARY)
+"""How a holder that is nobody's use of the model is labelled: a `poolhouse serve up` that waits on its server asks it nothing, and the broker's
 canary check is Poolhouse's own. A server left up holds itself (its holder's process is the server's), which is no use either."""
 DEFERRED = "llamacpp:requests_deferred"
 UNAVAILABLE = (BrokerError, OSError, RuntimeError, ValueError)
@@ -418,7 +418,7 @@ def _others(status: dict[str, Any], mine: set[int], port: int | None = None) -> 
         if waiter.get("pid") not in mine:
             return f"the device is waited for: {(waiter.get('info') or {}).get('purpose') or waiter.get('name')}"
     for ask in status.get("queue") or []:
-        if ask.get("pid") not in mine and not _own_check(ask):   # whatever else waits wants the model, a `poolhouse-serve up` of another one too
+        if ask.get("pid") not in mine and not _own_check(ask):   # whatever else waits wants the model, a `poolhouse serve up` of another one too
             return f"a model is waited for by {ask.get('label') or ask.get('pid')}"
     if why := _requests(status, mine, port):
         return why

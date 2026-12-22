@@ -155,7 +155,7 @@ def embedding(tmp_path, name="model.gguf"):
 
 
 def test_the_wiring_limit_counts_the_embedded_prediction_block(tmp_path, monkeypatch):
-    """`poolhouse-serve wire`: the head's cache is its block's K/V and indexer at the context
+    """`poolhouse serve wire`: the head's cache is its block's K/V and indexer at the context
     asked, not the trunk's total shared out by layers."""
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
     hooks = wired.Hooks(total=64 * GIB, current=0, others=0)

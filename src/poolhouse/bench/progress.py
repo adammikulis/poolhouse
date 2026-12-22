@@ -62,7 +62,7 @@ def note_beside_the_run() -> str:
 
 
 def serving_lines() -> list[str]:
-    """One line per port a server is answering on -- what `poolhouse-serve status` knows,
+    """One line per port a server is answering on -- what `poolhouse serve status` knows,
     for `status` here, so what is measuring and what it is measuring against are read
     together and nobody polls ports by hand."""
     try:

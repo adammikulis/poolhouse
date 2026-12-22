@@ -206,7 +206,7 @@ class ServerSpec:
     n_gpu_layers: int | str = "auto"
     device: str = ""
     # Conversations at once. One is llama.cpp's own default (common_params.n_parallel) and
-    # what a single caller needs; `poolhouse-serve escalate` grows a running server.
+    # what a single caller needs; `poolhouse serve escalate` grows a running server.
     parallel: int = 1
     embedding: bool = False
     # A reranker (llama-server --reranking, serving /v1/rerank): it scores a query against
@@ -871,7 +871,7 @@ def never_downloaded(ref: str | Path, what: str) -> str | Path:
     in through `poolhouse.hub` first: llama-server is handed paths only."""
     if ServerSpec.hf_parts(ref) is not None:
         raise ServerFailed(f"the {what} {ref} must be fetched before serving; llama-server is never "
-                           f"asked to download (`poolhouse-models fetch`)")
+                           f"asked to download (`poolhouse models fetch`)")
     return ref
 
 

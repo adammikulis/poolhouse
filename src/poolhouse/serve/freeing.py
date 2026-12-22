@@ -1,6 +1,6 @@
-"""Freeing the graphics card: the one release behind ``poolhouse-serve down`` and the app's Stop buttons.
+"""Freeing the graphics card: the one release behind ``poolhouse serve down`` and the app's Stop buttons.
 
-A model server of this machine is held by leases: a hold of ``poolhouse-serve up`` (its holder process asks the broker), or a lease a
+A model server of this machine is held by leases: a hold of ``poolhouse serve up`` (its holder process asks the broker), or a lease a
 process takes from the broker itself (the app, a harness), or only a record when no broker holds it. Freeing a server ends every one of
 them, whoever holds it and whether or not the holder still runs, and stops the server through the broker. What is freed is said, lease
 by lease, with the holder's pid and whether that process had already ended.
@@ -128,7 +128,7 @@ def _said(one: dict[str, Any]) -> str:
 
 
 def free(target: str = "", *, root: Any = None, manager: Any = None, wait_s: float = 30.0) -> list[Freed]:
-    """Free the servers ``target`` names: a lease id (``poolhouse-serve leases`` shows its first eight characters), a port, or part of a
+    """Free the servers ``target`` names: a lease id (``poolhouse serve leases`` shows its first eight characters), a port, or part of a
     model name; nothing named is every server of this machine. One `Freed` per server, none when nothing is held for ``target``.
     ``wait_s`` bounds the wait for each `up` holder to end once it is signalled (the server's own stop waits `stopping.END_WAIT_S`)."""
     word = (target or "").strip()

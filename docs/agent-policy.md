@@ -76,7 +76,7 @@ handling, HTTP framing) may stand in only where no model behaviour is under test
 
 A failed model call stops the run loudly; no silent fallback substitutes a default, a cached answer or another action. A
 recording exists only as a mode the user selects, is a replay of a genuine run and is labelled recorded. Before briefing
-a demo or test around a model, read how existing code and tests already load it (`poolhouse-decide fetch|ask`, the
+a demo or test around a model, read how existing code and tests already load it (`poolhouse decide fetch|ask`, the
 decider tests) and have the worker use that path.
 
 ### One thing computing on the GPU at a time
@@ -91,7 +91,7 @@ a smoke test during a long run. A second request waits for the first.
   compared with one measured alone): measured on one machine with Qwen3.8-Flash-Next, a one-line reply on a second
   slot during an extraction took 81s against a second or two alone and slowed the extraction too. So `--parallel 1`
   unless something genuinely needs concurrent conversations; a program that reads and answers over the same model does
-  both through the same server, one after the other. `poolhouse-serve status` shows a server's slots and the resident
+  both through the same server, one after the other. `poolhouse serve status` shows a server's slots and the resident
   models; check it before a run that will take hours.
 
 ### Never a real person
@@ -743,7 +743,7 @@ installation and verification. Reproduce the exact installed command at once and
 checkout test; never swallow a failure or proceed as though a broken hook succeeded, fabricate a trust hash or bypass
 authorization. The fix is complete only when the actual configuration selects the repaired artifact, trust approval is
 saved and the installed and the normal host-triggered hook both run; anything short of that is a checkpoint ("Updating
-to a fix"). Inspect records with `poolhouse-doctor hooks [ID]` or `python -m poolhouse.hook_diagnostics [ID]`. Procedure:
+to a fix"). Inspect records with `poolhouse doctor hooks [ID]` or `python -m poolhouse.hook_diagnostics [ID]`. Procedure:
 docs/development.md, "Hook failures and runtime cutover checks".
 
 ### Reviewing the backlog
@@ -913,13 +913,13 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 
 ### Driving a model on this machine
 
-- Never point `poolhouse-claude`, `poolhouse job` or `poolhouse-chat` at a checkout you are editing: an agent with
+- Never point `poolhouse-claude`, `poolhouse job` or `poolhouse chat` at a checkout you are editing: an agent with
   file access edits the files it finds, and a small model will happily rewrite `CLAUDE.md` because it was asked to say
   hello (a 0.8B model driven in the primary checkout deletes paragraphs of this file and changes a heading, and
   `git add -A` sweeps the edit into an unrelated commit). Drive them in a scratch directory; stage the files you changed
   by name (section 4, "Worktrees").
-- **Never start a model server by hand.** `poolhouse-serve up MODEL` is a lease from the broker (it admits against
-  memory, queues, picks the port, applies the measured profile, and is held until `poolhouse-serve down MODEL`);
+- **Never start a model server by hand.** `poolhouse serve up MODEL` is a lease from the broker (it admits against
+  memory, queues, picks the port, applies the measured profile, and is held until `poolhouse serve down MODEL`);
   `poolhouse-claude`, `poolhouse job` and `agent start` take a lease too. This is the explanation, not the
   enforcement: a `Lease` cannot be made outside the broker's grant (`poolhouse.serve.grant`),
   `tests/test_serve_no_bypass.py` and the hard `server-starts` budget gate fail on a new spawn site, and the bash guard
@@ -941,7 +941,7 @@ Owner's standing choices; do not ask again.
   stay as history, not as a matrix row.
 - MTP (multi-token prediction) draft heads are on by default when the model has a matching trusted head and the managed
   llama.cpp build supports it; llama.cpp tracks the bleeding edge through the managed head builds, not a pinned stable
-  release, and `poolhouse-serve llama-cpp ensure` updates to upstream master whenever the machine is idle.
+  release, and `poolhouse serve llama-cpp ensure` updates to upstream master whenever the machine is idle.
 - Decision models are as easy to call locally as hosted ones (a state and closed questions in, typed answers with
   probabilities out, no text generation); the default decider is `StrandsAgents/strands-decider-2B-hobson-v19`
   (Qwen3.5-2B base). Fine-tuned deciders are never committed: datasets and weights stay in caches, the repo keeps

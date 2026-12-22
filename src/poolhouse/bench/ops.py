@@ -296,7 +296,7 @@ def _discovered(members: Sequence[str]) -> dict[str, Any]:
         clients = named
     if not clients:
         raise Refused("error: no pool device answered; is another member running the poolhouse daemon "
-                      "('poolhouse-pool members' lists the pool)?")
+                      "('poolhouse pool members' lists the pool)?")
     return clients
 
 

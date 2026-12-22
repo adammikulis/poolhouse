@@ -46,7 +46,7 @@ time, wall time, decision cadence and latency). The dock under the room holds wh
   Naive controller (plain policy code beside the model, never a model). The desk's EXPORT key saves the run on show as JSON, and a JSON file dropped on the page opens.
 
 A live run with the decision model asks the released Strands decider (`strands-decider-2B-hobson-v19`, pointer backend) under the
-GPU hold at the Broker. Setup, stated plainly: fetch the checkpoint once with `poolhouse-decide fetch`; the weights load on the first
+GPU hold at the Broker. Setup, stated plainly: fetch the checkpoint once with `poolhouse decide fetch`; the weights load on the first
 run and the load time is not counted as decider delay. When the model cannot answer, the run halts with the reason in the banner;
 the app never switches to a recording or a substitute by itself. The naive controller and the 1986 crew script are plain policy
 code, labelled as not models, and need neither the model nor the GPU. A finished model run is saved to the local run store (below),
@@ -86,7 +86,7 @@ asyncio. `scenarios.py` and `starts.py` are data. The import rules are in the la
 ## The run store and the command line
 
 The model is the released Strands decider (`strands-decider-2B-hobson-v19`, pointer backend). Fetch it once with
-`poolhouse-decide fetch`. Every command that asks the model holds the GPU through the Broker (`poolhouse.serve.gpu.hold`), loads the
+`poolhouse decide fetch`. Every command that asks the model holds the GPU through the Broker (`poolhouse.serve.gpu.hold`), loads the
 weights once, and does not count the load as decider delay.
 
 ```sh

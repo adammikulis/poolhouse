@@ -52,7 +52,7 @@ WINDOW_S = 23 * 3600.0
 """A daily job may start until this long after its time, so a computer busy or asleep at the time still checks the same day."""
 BY = {"who": daily_checks.WHO, "sessions": []}
 AGENT_ENV = {"POOLHOUSE_AGENT": "1"}
-"""What the card check runs `poolhouse-serve down` with: the job is not a person, so its `down` leaves a live holder that is not its
+"""What the card check runs `poolhouse serve down` with: the job is not a person, so its `down` leaves a live holder that is not its
 own (`poolhouse.serve.freeing`) and says who holds the card, as an agent's does (docs/serving.md)."""
 SENTINEL = "poolhouse-daily-check-sentinel"
 """What the processes a test run must leave alone carry in their words, so the check (and a test) finds them."""
@@ -100,7 +100,7 @@ def _command(run: Any, words: Sequence[str], cwd: Path, within: float = 0.0, env
 # -- free the graphics card ---------------------------------------------------------------------------------------------------
 
 def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: Any = None, reservation_pid: int | None = None) -> Result:
-    """`poolhouse-serve down`, then the broker is asked what holds the device: nothing may, but this job's own reservation, which the
+    """`poolhouse serve down`, then the broker is asked what holds the device: nothing may, but this job's own reservation, which the
     process of the job (this one, or ``reservation_pid``) holds."""
     wire = wire or broker_wire
     code = (down or (lambda: _command(run, [sys.executable, "-P", "-B", "-m", "poolhouse.serve.cli", "down"], home.home(), 300.0,
@@ -109,7 +109,7 @@ def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: A
         status = wire.status()
     except (BrokerError, OSError, RuntimeError, ValueError) as why:
         if str(why).startswith("no broker is running"):
-            return ("failed", f"poolhouse-serve down exit {code}") if code else ("ok", "no broker runs, so nothing holds the card")
+            return ("failed", f"poolhouse serve down exit {code}") if code else ("ok", "no broker runs, so nothing holds the card")
         return "failed", f"the model broker could not be asked: {why}"
     held = [f"port {one.get('port')} serves {one.get('model')}"
             + "".join(f", held by pid {who.get('pid')} ({who.get('label') or 'no label'})" for who in one.get("holders") or [])
@@ -122,10 +122,10 @@ def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: A
     waiting = [f"{one.get('purpose') or 'a request'} (pid {one.get('pid') or '?'}, {one.get('requester') or 'unknown'})"
                for one in status.get("queue") or []]
     if held:
-        return "failed", (f"poolhouse-serve down exit {code}; " if code else "poolhouse-serve down ") + f"left the card held: {'; '.join(held)}"
+        return "failed", (f"poolhouse serve down exit {code}; " if code else "poolhouse serve down ") + f"left the card held: {'; '.join(held)}"
     if code and not (code == 1 and waiting):   # 1 is `down` leaving a live waiter that is not its own, which is named below
-        return "failed", f"poolhouse-serve down exit {code}, and nothing is listed as holding the card"
-    said = "poolhouse-serve down left nothing holding the card"
+        return "failed", f"poolhouse serve down exit {code}, and nothing is listed as holding the card"
+    said = "poolhouse serve down left nothing holding the card"
     if waiting:   # asked behind this job's reservation: it holds nothing, and an agent's `down` does not signal it
         said += f"; it left a request waiting behind this reservation, not signalled: {'; '.join(waiting)}"
     return "ok", said

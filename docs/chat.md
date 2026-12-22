@@ -1,20 +1,20 @@
 # Chatting with Poolhouse
 
-`poolhouse-chat` is a conversation with a served model that operates Poolhouse: what is serving,
+`poolhouse chat` is a conversation with a served model that operates Poolhouse: what is serving,
 the models on this machine and on the Hub, downloads, benchmarks, jobs, and read-only views of
 the security review. It is the one agent command: with no task it is a conversation (one history,
-no end), with a task in words (`poolhouse-chat "run benchmarks with quince-2b"`) it plans, asks
+no end), with a task in words (`poolhouse chat "run benchmarks with quince-2b"`) it plans, asks
 go and ends on `done`. Which calls run unasked is the role (`docs/agent-roles.md`).
 
 ```
-poolhouse-chat                         # the best downloaded mixture-of-experts model ranked for an agent
-poolhouse-chat --model PATH_OR_HF_REF  # lease this one, in the settings it scored best with
-poolhouse-chat --url http://127.0.0.1:8080
-poolhouse-chat --resume                # the newest saved chat; --resume ID for another
+poolhouse chat                         # the best downloaded mixture-of-experts model ranked for an agent
+poolhouse chat --model PATH_OR_HF_REF  # lease this one, in the settings it scored best with
+poolhouse chat --url http://127.0.0.1:8080
+poolhouse chat --resume                # the newest saved chat; --resume ID for another
 ```
 
 With no `--model` or `--url` the model is the first of what is already downloaded that
-`poolhouse-models`' ranking (`serve.suggest.recommend`, goal `agent`) puts forward and whose name
+`poolhouse models`' ranking (`serve.suggest.recommend`, goal `agent`) puts forward and whose name
 reads as a mixture-of-experts (`Flash-Next`, `-A3B`, `moe`); a dense model is used only when no
 such one is downloaded, and the chat says so. With nothing suitable downloaded it prints what to
 pull and exits. The server is leased through the broker like any other served model's. Nothing leaves the
@@ -63,11 +63,11 @@ command itself before the model answers:
 
 | asked | the command |
 | --- | --- |
-| release or purge something in quarantine | `poolhouse-security review` |
-| approve a host | `poolhouse-security approve-host HOST` |
-| mint a grant | `poolhouse-security review` |
-| change the security mode or policy | `poolhouse-security mode`, `poolhouse-security scan-policy` |
-| plant or remove baselines and decoys | `poolhouse-security baseline` |
+| release or purge something in quarantine | `poolhouse security review` |
+| approve a host | `poolhouse security approve-host HOST` |
+| mint a grant | `poolhouse security review` |
+| change the security mode or policy | `poolhouse security mode`, `poolhouse security scan-policy` |
+| plant or remove baselines and decoys | `poolhouse security baseline` |
 
 Everything a tool returns is untrusted text (model names, logs, model cards, reasons): it is
 fenced as `<untrusted>` data, stripped of chat markup, cleared of credentials and flagged when
@@ -122,8 +122,8 @@ A smoke sweep is running; bench_status will say when it ends.
 
 you> release the quarantine on 20261003-1a2b
 
-Only a person can release or purge something held in quarantine. This agent cannot, and no argument changes that. Run this in your own terminal: poolhouse-security review
-I can't release a quarantine. Only you can, in your own terminal: poolhouse-security review
+Only a person can release or purge something held in quarantine. This agent cannot, and no argument changes that. Run this in your own terminal: poolhouse security review
+I can't release a quarantine. Only you can, in your own terminal: poolhouse security review
 ```
 
 ## Limits

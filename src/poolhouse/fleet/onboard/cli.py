@@ -1,8 +1,8 @@
-"""``poolhouse-pool bootstrap | share | fetch | signing``: the file, source and installation commands.
+"""``poolhouse pool bootstrap | share | fetch | signing``: the file, source and installation commands.
 
 Every command takes ``--json`` and prints one JSON document; nothing is scraped from text.
 State lives under ``--state`` (default ``<state root>/onboard``): this machine's certificate and
-the pool signing key. Who is in the pool is the Rust node's: see ``poolhouse-pool members``.
+the pool signing key. Who is in the pool is the Rust node's: see ``poolhouse pool members``.
 """
 
 from __future__ import annotations

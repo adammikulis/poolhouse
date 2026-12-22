@@ -1,7 +1,7 @@
-"""``poolhouse-serve``: what it prints, what it exits with, and what it refuses to do.
+"""``poolhouse serve``: what it prints, what it exits with, and what it refuses to do.
 
 The adoption paths run against `CannedServer` on a real socket, so the refusals here
-are the library's own, reached the way a person's `poolhouse-serve status` reaches a live
+are the library's own, reached the way a person's `poolhouse serve status` reaches a live
 one. No model is loaded anywhere in this file.
 """
 
@@ -150,7 +150,7 @@ class TestStatus:
         record(state, instance.port, pid=4242, owner_pid=4242)
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
-        assert "started by 'poolhouse-serve up'" in capsys.readouterr().out
+        assert "started by 'poolhouse serve up'" in capsys.readouterr().out
 
     def test_the_process_holding_the_lease_is_named(self, serving, state, capsys):
         instance = serving()
@@ -270,7 +270,7 @@ class TestDownOrphans:
 class TestTellingTheFleet:
     """A server nobody announced is a server no other machine can use.
 
-    `poolhouse-serve up` leased and recorded the port in its own state file and stopped there, so a
+    `poolhouse serve up` leased and recorded the port in its own state file and stopped there, so a
     member asking who is serving a model saw nothing and loaded its own copy — while a working
     serving sat idle on this machine.
     """

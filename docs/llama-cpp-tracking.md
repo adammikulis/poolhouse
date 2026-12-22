@@ -4,7 +4,7 @@ Status: accepted 2026-10-03. Owner requirement: llama.cpp is bleeding edge, so a
 runs the day it merges. Homebrew's formula follows the stable `v0.x` tags (0.5.0, build 11146) and
 trails master by days or weeks; the newest `bNNNN` tag is cut from master roughly hourly.
 
-`poolhouse-serve llama-cpp ACTION` follows upstream with the checks below. `poolhouse-serve build`
+`poolhouse serve llama-cpp ACTION` follows upstream with the checks below. `poolhouse serve build`
 (the older flow in [serving.md](serving.md)) stays for forks, release downloads and `--adopt`.
 
 | Action | Does |
@@ -61,7 +61,7 @@ tag's shifted by GitHub's commit count; `dev-<sha9>` when upstream cannot say.
 **Source comes through `poolhouse.net` and git verifies it.** The ref is resolved to a full commit
 by `api.github.com` (`commits/<ref>`). The commit is fetched with `net.git.run`: the host policy
 applies (github.com is on the default allow-list; any other host ends in the needs-approval state
-with the exact `poolhouse-security approve-host HOST` line), over HTTPS alone, hooks off
+with the exact `poolhouse security approve-host HOST` line), over HTTPS alone, hooks off
 (`core.hooksPath` is an empty directory, so a template or global hook does not run),
 `fetch.fsckObjects`, no submodules, `--depth 1`. `git rev-parse HEAD` must equal the commit that
 was asked for; then `.git` is deleted, so the build has no repository to consult. Nothing in the
@@ -117,7 +117,7 @@ A managed binary whose pin no longer matches is never a reason to stop serving (
 that something vouches for is re-pinned and used: the digest in the `BUILD.json` of Poolhouse's own build, a macOS signature that
 verifies and chains to Apple, or a Homebrew Cellar file owned by the user. One nothing vouches for (a `BUILD.json` recording another
 digest, a patched file, a pin that was lost and a file that is not what the build recorded) is not run: the newest earlier mainline
-build that still hashes to its own record replaces it, and with none kept a good build is made the way `poolhouse-serve build` makes
+build that still hashes to its own record replaces it, and with none kept a good build is made the way `poolhouse serve build` makes
 one (the verified commit from source with a compiler, else the verified release, the other if that fails), made `current` and pinned. `BinaryTampered` is raised only when that fails as well, and names it. Each step is a
 warning in the log (`NOT TRUSTED`, `FELL BACK`, `RECOVERED`, `RE-PINNED`). A binary no pin or `BUILD.json` knows is pinned on first
 use. `llama-cpp rollback` still switches `current` to the previous build when you want that. An environment override is the owner's

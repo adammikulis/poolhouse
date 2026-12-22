@@ -68,7 +68,7 @@ def test_a_missing_model_fails_the_test_and_names_the_fetch_command(use, tmp_pat
     with fails("REAL MODEL MISSING") as raised:
         harness(tmp_path).model(use)
     message = raised.message
-    assert USES[use].pin.fetch in message and USES[use].pin.fetch.startswith("poolhouse-models fetch hf:")
+    assert USES[use].pin.fetch in message and USES[use].pin.fetch.startswith("poolhouse models fetch hf:")
     assert USES[use].why in message
 
 
@@ -112,7 +112,7 @@ def test_a_missing_llama_server_fails_naming_the_command_that_gets_one(tmp_path,
     monkeypatch.setenv("PATH", str(tmp_path))
     with fails("LLAMA-SERVER MISSING") as raised:
         harness(tmp_path).binary()
-    assert "poolhouse-serve llama-cpp update" in raised.message
+    assert "poolhouse serve llama-cpp update" in raised.message
 
 
 def test_a_named_llama_server_that_is_not_there_fails_naming_it(tmp_path, monkeypatch):

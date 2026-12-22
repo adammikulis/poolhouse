@@ -3,7 +3,7 @@
 `naming` reads what a file's name says, `listing` asks the Hub what a repository holds,
 `local` finds what is already on this machine, `drafts` picks the head to serve with a
 model, `cards` reads the sampler settings a publisher asks for, `memory` says how much
-this machine will give a model, and `cli` is ``poolhouse-models``.
+this machine will give a model, and `cli` is ``poolhouse models``.
 
 This module is the namespace: everything is imported here, and every call between the
 modules to something a test patches -- `files`, `located`, `room`,

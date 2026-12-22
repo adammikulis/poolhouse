@@ -4,7 +4,7 @@
 
     activity.record("net.download", subject="host:example.org", outcome="ok", meta={"size": 4096})
 
-Bodies are never stored; `record` never raises. `poolhouse-log` reads the log back.
+Bodies are never stored; `record` never raises. `poolhouse log` reads the log back.
 """
 
 from __future__ import annotations

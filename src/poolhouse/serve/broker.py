@@ -6,7 +6,7 @@ broker picks. A request for a purpose whose server is held with another model wa
 first-come queue until its holders let go; nothing held is stopped to make room. Holders
 are processes, so a lease whose pid has ended is released by `reap`, and a server of ours
 nobody holds is stopped once it has been idle for ``idle_s`` and is not answering anything.
-A server put up with ``poolhouse-serve up`` is held by itself until it is taken down.
+A server put up with ``poolhouse serve up`` is held by itself until it is taken down.
 """
 
 from __future__ import annotations
@@ -451,7 +451,7 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         with self._cond:
             held = self.servers.get(info.port)
             if held is not None and info.pid:
-                held.holders[f"up-{info.port}"] = (info.pid, "poolhouse-serve up")
+                held.holders[f"up-{info.port}"] = (info.pid, "poolhouse serve up")
                 held.records[f"up-{info.port}"] = held.records.get(info.lease, {})
                 self._end(held, info.lease, keep_record=True)
                 self._write_held()
@@ -784,7 +784,7 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
             if not holders and isinstance(owner, int) and owner not in (pid, me) and self.alive(owner):
                 holders = {f"recorded-{port}": (owner, "recorded owner")}
             if owner == pid:
-                holders[f"up-{port}"] = (pid, "poolhouse-serve up")
+                holders[f"up-{port}"] = (pid, "poolhouse serve up")
             if holders and orphaned(entry, strict=True):
                 # the broker that leased it is gone (it handed over, or died) and processes still use it: it is
                 # this broker's now, not an orphan for the next start to stop

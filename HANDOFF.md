@@ -13,6 +13,7 @@ The bar and its checked state are in [docs/release-readiness.md](docs/release-re
 | Release step, in order | Next | Where |
 |---|---|---|
 | Merge ready work | Review and merge #318, #319; finish the draft #268 | `docs/landing.md` |
+| Remove the last agent script | Once every installed runtime smoke-tests a build with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
 | Install the one-job rename once | Merge `integration/jobs` into `0.3dev`, `poolhouse runtime ensure`, restart `poolhouse-traind` (its first start clears the old state), `poolhouse pool found`; check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 
 A check that cannot run says why and stops nothing; every held state has one release that always works, with a test; done means proven on the installed devices; fewer branches at once.

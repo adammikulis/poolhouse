@@ -37,7 +37,7 @@ A job a device submits is limited to an allowlist of Poolhouse commands
 | Fleet daemon, TCP 8770 | `127.0.0.1` (plain HTTP) until the machine joins a pool, or `--lan`, `--host`, `--setup-from-lan`; beyond this machine it speaks TLS only | a LAN device that pins its certificate and shows a member device's certificate in the TLS 1.3 handshake, and that the node authorizes for its pool; plain HTTP from another machine is dropped |
 | Daemon web interface, `/ui` | this machine alone | other machines only with `--ui-from-lan`, and then over TLS only (it signs in with a launch ticket from the Poolhouse window) |
 | llama-server and other model servers | `127.0.0.1`, a random port | this machine; the daemon's `/infer` passes signed requests on to a fixed set of model-server paths |
-| `poolhouse-graph` page | `127.0.0.1` | this machine |
+| `poolhouse graph` page | `127.0.0.1` | this machine |
 | Pool node, TCP 7447 listener and UDP 7448 beacon (`docs/node.md`) | on while the node runs | pool members over pinned TLS; the beacon is heard on the LAN segment |
 | Bootstrap offer, an HTTPS port chosen at the time | off; only while `poolhouse pool bootstrap` runs, for ten minutes | whoever has the unguessable address; program files only |
 
@@ -132,7 +132,7 @@ memory vault, the fleet signing key and wrapped credentials use subkeys cut from
 purpose label that is also authenticated data. It asks the OS lazily and at most once per
 process, stops for good in a process after a refusal (and for ten minutes across processes),
 allows twenty operations per hour, lets one process of several that start together do the
-asking, and refuses a background process until a person runs `poolhouse-security unlock`.
+asking, and refuses a background process until a person runs `poolhouse security unlock`.
 Every operation is a sentinel event without a value. The design and the limits are in
 `docs/keystore.md`; the attacks it is tested against are in `tests/test_redteam_keystore.py`.
 
@@ -249,7 +249,7 @@ runner, not here.
 - Deserialization: no `pickle`, `marshal`, `yaml.load`, `torch.load`, `eval` or `exec` of data
   anywhere in `src`; weights are read as safetensors or GGUF; `from_pretrained` never sets
   `trust_remote_code`; `np.load` is called without `allow_pickle`.
-- Shelling out: no `shell=True`. `poolhouse-setup` and `poolhouse-doctor` show a fix and run none; every
+- Shelling out: no `shell=True`. `poolhouse setup` and `poolhouse doctor` show a fix and run none; every
   process is started from an argument list, and llama-server's arguments are built as a
   list from validated values.
 - `fleet/files.py:safe_relpath` refuses absolute paths, `..`, odd characters and escapes after
@@ -305,7 +305,7 @@ no more than what its tests show:
 - **Text a guard rail denies or reads as an instruction is held**, not shown again, and a
   summary that repeats a held sentence is held too. Nothing a model could be shown comes back
   except through a person's release at a terminal. Rewording defeats the summary check.
-- **Release is human-only, and `poolhouse-security review` keeps it that way while making it
+- **Release is human-only, and `poolhouse security review` keeps it that way while making it
   easy.** A release or purge needs a grant that only `human.mint` or `human.mint_pressed` can
   make, and both refuse before reading a key unless stdin and stdout are terminals and no
   agent marker (`CLAUDECODE`, `POOLHOUSE_AGENT`, `POOLHOUSE_NONINTERACTIVE`) is set. The review
@@ -427,7 +427,7 @@ its worker process group, including child simulators. These processes run as the
 account. They inherit its environment and are not enclosed in the agent shell sandbox. They
 are therefore trusted installed programs, not an isolation boundary for hostile native code.
 Gym sessions do not create containers or mount host directories into them. Monitored workspace
-jobs run an installed `poolhouse-*` command with literal argument strings, without a shell.
+jobs run a `poolhouse` command with literal argument strings, without a shell.
 
 Browser routes require the UI authentication and host checks. Request bodies must be JSON
 objects; session configuration and control payloads must be objects. Manual scenario filenames

@@ -71,7 +71,7 @@ def test_auto_selects_a_dense_qwen_when_it_fits_and_no_moe_is_available(tmp_path
 def test_with_only_flash_next_downloaded_it_says_what_to_fetch_and_picks_nothing():
     pick = localmodel.choose(localmodel.AUTO, installed=[info("Qwen3.8-Flash-Next-Q4.gguf", 4)],
                              selection=localmodel.Selection(machine=BIG, search=False))
-    assert not pick.ok and "poolhouse-models find" in pick.hint and not pick.ref
+    assert not pick.ok and "poolhouse models find" in pick.hint and not pick.ref
 
 def test_a_model_that_does_not_fit_gets_one_line_and_the_smaller_choice():
     have = [info("Qwen3.6-35B-A3B-Q4.gguf", 200), info("Qwen3-30B-A3B-Q4.gguf", 18)]

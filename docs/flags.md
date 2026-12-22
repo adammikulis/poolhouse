@@ -82,7 +82,7 @@ poolhouse-workspace flag-clear FLAG_ID --reason TEXT
   not coordinator. By the person at a terminal: any level, with the existing `HumanGrant` check
   (not under an agent marker). `NAME` may be a device fingerprint prefix; ambiguity is an error.
 - `flags` lists open flags, newest first: id, subject, level, code, age, raised by (where visible).
-  `--json` for scripts. Viewing is not privileged, as with `poolhouse-security review --list`. [V pattern
+  `--json` for scripts. Viewing is not privileged, as with `poolhouse security review --list`. [V pattern
   `docs/sentinel.md`]
 - `flag-clear` needs the person or the coordinator and a reason; the reason is stored.
 - `digest --status` gains lines: "2 open flags: claude-6e1a2f restricted (forged_sender), device ab12... noted".

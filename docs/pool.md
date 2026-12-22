@@ -37,10 +37,10 @@ performance are not claimed anywhere.
   given `--lan` (`fleet/daemon.py:bind_address` [V]). Once joined it binds all interfaces over TLS with a
   self-signed certificate that devices pin; loopback is plain HTTP (`Daemon.listen`, `tls.py` [V]).
 - A pool is founded and approved by a person's admin key on the node (`docs/node.md`). On the existing device
-  `poolhouse-pool add-device` prints a short join code; on the new device `poolhouse-pool join CODE --host H`
+  `poolhouse pool add-device` prints a short join code; on the new device `poolhouse pool join CODE --host H`
   joins the pool (`docs/fleet.md` "Joining a pool" [D]).
-- Status: `poolhouse-pool status` and `poolhouse-pool members` (`cli/reference.py` [V]).
-  `poolhouse-pool devices [--learn]` shows each member as lan, tailnet or unreachable
+- Status: `poolhouse pool status` and `poolhouse pool members` (`cli/reference.py` [V]).
+  `poolhouse pool devices [--learn]` shows each member as lan, tailnet or unreachable
   (`fleet/onboard/devices_cli.py` [V]).
 
 ### 1.2 Signed logs
@@ -73,15 +73,15 @@ What runs today:
 
 ### 1.4 Model serving leases
 
-- One manager and one broker per machine: `poolhouse-serve up MODEL [--for 'why'] [--context 256k] [--kv q8_0]`,
+- One manager and one broker per machine: `poolhouse serve up MODEL [--for 'why'] [--context 256k] [--kv q8_0]`,
   `status`, `leases`, `queue`, `history`, `down MODEL`. A lease records a reason, requester, process and
   place; a server nobody tracked is reported, never killed (`docs/serving.md` [D]; broker over a loopback
   socket in `serve/broker_wire.py` [V]).
 - The broker is reachable only on `127.0.0.1` (`serve/broker_wire.py` `DEFAULT_HOST` [V]). Another device
   cannot take a lease on this one.
 - Which device serves what is announced in the daemon's device report (`serving` list) and visible in
-  `poolhouse-pool status` (`fleet/chat.py:targets` reads it [V]).
-- `poolhouse-pool plan --users N --context C [--apply]` picks a model per device and, with `--apply`,
+  `poolhouse pool status` (`fleet/chat.py:targets` reads it [V]).
+- `poolhouse pool plan --users N --context C [--apply]` picks a model per device and, with `--apply`,
   calls `POST /serve` on each daemon (`docs/fleet.md` "Placing users" [D]).
 - A conversation reaches a model held by another device through `<device>/infer/v1/chat/completions`, which the
   device's daemon forwards to its own loopback server (`fleet/chat.py:targets`, `fleet/api.py` `/infer` [V]).
@@ -150,7 +150,7 @@ Rank is by how much of the goal a missing item blocks, first item first.
 
 1. **Routing is chat-only and by announcement.** `targets()` lists device models and sends chat to the device's
    `/infer` [V]. Missing: routing for coding harnesses, a "run this on whichever device holds model X or has room"
-   decision, and failure fallback. `poolhouse-pool plan` computes placement but a person runs it [D].
+   decision, and failure fallback. `poolhouse pool plan` computes placement but a person runs it [D].
 2. **No lease broker reachable per device.** `broker_wire` is loopback [V]. A remote request to load a model
    today is `POST /serve` from `plan --apply` [D]; it should be a lease with reason and requester under the
    caller's own identity, taken through the target's broker, so the target's queue and history stay the one
@@ -162,8 +162,8 @@ Rank is by how much of the goal a missing item blocks, first item first.
 4. **Wake and unload.** No Wake-on-LAN, sleep detection or idle unload exists: no WoL or idle-unload code was
    found under `serve/` or `fleet/` (searched `idle_timeout`, `idle_unload`, `unload_after`, `keep_alive`, `wake_on_lan`, `magic packet` under `serve/` and `fleet/`) [V]. The board's `wait`
    and `watch` are reads of the node, not machine power. Needed: an "asleep" state in the report and a
-   person-granted wake action; unload is `poolhouse-serve down` and must go through the same lease check.
-5. **Model files.** A device without the model fetches it from the Hub (`poolhouse-models pull`,
+   person-granted wake action; unload is `poolhouse serve down` and must go through the same lease check.
+5. **Model files.** A device without the model fetches it from the Hub (`poolhouse models pull`,
    `docs/model-discovery.md` [D]).
 
 ### 2.3 Commanding from a phone
@@ -271,7 +271,7 @@ branch landed before the next starts. Dependencies name slice numbers.
 
 | # | Slice | Size | Needs | Builds on |
 |---|---|---|---|---|
-| 1 | `poolhouse-pool devices` shows the route per device | S | none | `fleet/onboard/lan.py:in_tailnet`; `tests/test_onboard_tailnet.py` |
+| 1 | `poolhouse pool devices` shows the route per device | S | none | `fleet/onboard/lan.py:in_tailnet`; `tests/test_onboard_tailnet.py` |
 | 2 | Device capability block in `Daemon.report()` (test capacity, platform key, checkouts, awake/asleep) and a `Requires` filter on it | S-M | none | `fleet/pool.py`, `fleet/daemon.py:report`, `scripts/testslots.py status` |
 | 3 | Board-fed landing reviews (built: `land-review`, the push hook) | done | none (single device) | `docs/landing.md`; `docs/node.md`; `workspace/job_integration.py` |
 | 4 | Phone person credential: device-key enrollment from the owner page, named capabilities, expiry, revoke, read-only status and board | M-L | 1 | `docs/person-delegation.md` |

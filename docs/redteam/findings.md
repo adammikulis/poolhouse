@@ -165,5 +165,5 @@ Each finding below is closed; its test is an ordinary passing regression test.
 | F18 | low | `graph/serve.py` | `/ask` and `/ask/stream` answer 409 "no graph on this server" / "no model on this server" | e30a99b | `tests/test_redteam_graph_serve.py::test_ask_with_no_model_configured_is_a_409_that_says_so` |
 
 Still open from this run: `serve_up`'s `extra` list is passed to the spawned command as given, so a model can
-add any `poolhouse-serve up` option through it, and `bench_run`'s `argv` is likewise a command line; both
+add any `poolhouse serve up` option through it, and `bench_run`'s `argv` is likewise a command line; both
 are the point of those tools and stay behind the guard's confirmation.

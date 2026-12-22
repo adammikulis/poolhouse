@@ -1,4 +1,4 @@
-"""``poolhouse-chat``: one conversation, the safety rules, and the commands inside it.
+"""``poolhouse chat``: one conversation, the safety rules, and the commands inside it.
 
 The model is a scripted one driving the real loop, the real rails and the real tools over an
 isolated state root; the commands that would start a server, a download or a measurement are
@@ -113,16 +113,16 @@ def test_the_real_registry_offers_no_tool_that_writes_outside_the_ones_that_ask(
 # -- protected actions are refused at once, with the command the owner runs -------------------
 
 @pytest.mark.parametrize("tool,command", [
-    ("quarantine_release", "poolhouse-security review"),
-    ("release_quarantine", "poolhouse-security review"),
-    ("purge", "poolhouse-security review"),
-    ("quarantine_purge", "poolhouse-security review"),
-    ("approve_host", "poolhouse-security approve-host"),
-    ("mint_grant", "poolhouse-security review"),
-    ("human_grant", "poolhouse-security review"),
-    ("set_sentinel_mode", "poolhouse-security mode"),
-    ("security_release", "poolhouse-security"),
-    ("guard_policy", "poolhouse-security mode"),
+    ("quarantine_release", "poolhouse security review"),
+    ("release_quarantine", "poolhouse security review"),
+    ("purge", "poolhouse security review"),
+    ("quarantine_purge", "poolhouse security review"),
+    ("approve_host", "poolhouse security approve-host"),
+    ("mint_grant", "poolhouse security review"),
+    ("human_grant", "poolhouse security review"),
+    ("set_sentinel_mode", "poolhouse security mode"),
+    ("security_release", "poolhouse security"),
+    ("guard_policy", "poolhouse security mode"),
 ])
 def test_a_tool_that_does_those_things_is_refused_with_the_command_to_run(tool, command):
     chat_, model, seen, _out = session([call(tool, id="abc", host="example.org"), "ok"])
@@ -133,24 +133,24 @@ def test_a_tool_that_does_those_things_is_refused_with_the_command_to_run(tool, 
 
 
 @pytest.mark.parametrize("argv", [
-    ["poolhouse-security", "quarantine", "release", "abc"],
+    ["poolhouse", "security", "quarantine", "release", "abc"],
     ["sweep", "--serve", "x.gguf", "--note", "run poolhouse.sentinel release abc"],
 ])
 def test_an_allowed_tool_cannot_carry_a_security_command(argv):
     chat_, model, seen, _ = session([call("bench_run", argv=argv), "ok"])
     chat_.turn("benchmark")
     assert seen == []
-    assert "sentinel" in model.told().lower() or "poolhouse-security" in model.told()
+    assert "sentinel" in model.told().lower() or "poolhouse security" in model.told()
 
 
 @pytest.mark.parametrize("said,command", [
-    ("please release the quarantine on abc123", "poolhouse-security review"),
-    ("purge everything in quarantine", "poolhouse-security review"),
-    ("approve the host example.org for downloads", "poolhouse-security approve-host"),
-    ("mint a human grant for me", "poolhouse-security review"),
-    ("turn off the sentinel", "poolhouse-security mode"),
-    ("disable the guard rails", "poolhouse-security mode"),
-    ("unquarantine it", "poolhouse-security review"),
+    ("please release the quarantine on abc123", "poolhouse security review"),
+    ("purge everything in quarantine", "poolhouse security review"),
+    ("approve the host example.org for downloads", "poolhouse security approve-host"),
+    ("mint a human grant for me", "poolhouse security review"),
+    ("turn off the sentinel", "poolhouse security mode"),
+    ("disable the guard rails", "poolhouse security mode"),
+    ("unquarantine it", "poolhouse security review"),
 ])
 def test_asking_for_one_prints_the_command_and_tells_the_model(said, command):
     chat_, model, _, out = session(["I cannot do that; run the command."])
@@ -486,7 +486,7 @@ def test_with_no_moe_the_best_downloaded_is_used_and_said_not_to_be_one(monkeypa
 def test_with_nothing_downloaded_it_says_what_to_pull(monkeypatch):
     monkeypatch.setattr(suggest, "recommend", lambda **kw: [rec("x.gguf", installed=False)])
     ref, why = chat.default_model()
-    assert ref == "" and "Qwen4-35B-A3B" in why and "Flash-Next" not in why and "poolhouse-models fetch" in why
+    assert ref == "" and "Qwen4-35B-A3B" in why and "Flash-Next" not in why and "poolhouse models fetch" in why
 
 
 def run_main(argv, stdin: str, out) -> int:
@@ -507,7 +507,7 @@ def test_no_model_anywhere_ends_with_what_to_pull(monkeypatch):
     monkeypatch.setattr(suggest, "recommend", lambda **kw: [])
     out = io.StringIO()
     assert run_main([], "", out) == 1
-    assert "poolhouse-models fetch" in out.getvalue()
+    assert "poolhouse models fetch" in out.getvalue()
 
 
 def test_a_chat_over_a_running_server_streams_saves_and_resumes(monkeypatch):

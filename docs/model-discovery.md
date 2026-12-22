@@ -19,7 +19,7 @@ print(pick.verdict, pick.context, pick.lease())       # lease() are ServerSpec k
 print(estimate.estimate(path, context=16384).breakdown)  # bytes per part, for a meter
 ```
 
-`poolhouse-models` (or `poolhouse models`) has the same as commands, each with `--json`:
+`poolhouse models` (or `poolhouse models`) has the same as commands, each with `--json`:
 `list`, `where`, `info`, `which`, `fit`, `suggest`, `pull`, `snapshot`, `search`, `recommend`,
 `machine`. `snapshot OWNER/REPO --repo-type model|dataset --revision REF` downloads a public
 Hub snapshot into the standard Hugging Face cache, outside the repository. It does not read a
@@ -30,7 +30,7 @@ publisher and commit; a model file in a dataset is pinned as waiting for a perso
 For example:
 
 ```sh
-poolhouse-models snapshot StrandsAgents/strands-decider-2B-hobson-v21 \
+poolhouse models snapshot StrandsAgents/strands-decider-2B-hobson-v21 \
   --revision 2b52a6235c1b8306bbfa30b00b9d4b74b63a39f5 --json
 ```
 
@@ -41,7 +41,7 @@ Files pass through the maintained download pipeline with the revision's size and
 
 ## Where models are searched
 
-`hub.places.places()` is the table; `poolhouse-models where` prints it for this machine with
+`hub.places.places()` is the table; `poolhouse models where` prints it for this machine with
 what each folder holds. An environment variable that moves a tool's folder replaces that
 tool's default folders, as it does for the tool. A folder reached twice is read once.
 
@@ -108,7 +108,7 @@ the table below: 0.13 s cold, 0.03 s warm.
 
 Every row carries a `kind`, one of `hub.KINDS` (defined once, in `hub/kinds.py`): `chat`,
 `embedding`, `vision`, `speech`, `decision`. `discover(kind=...)` and
-`poolhouse-models list --kind decision` filter on it, and the listing has a KIND column.
+`poolhouse models list --kind decision` filter on it, and the listing has a KIND column.
 The label comes from the header's architecture (`bert` embeds, `whisper` hears), a vision
 projector beside the weights, and, for `decision`, either an entry in the decider registry
 (`decide/registry.py`: the model sits in a registered decider's directory or is its local
@@ -145,14 +145,14 @@ token goes to the endpoint and not to the CDN host it redirects to.
 Three places keep models in a layout of their own: the decider's pinned files
 (`<cache>/decide/snapshots/<owner--repo>/<commit>/`), the weights views of checkpoints whose PLE table is read in
 place (`<cache>/spec/weights/models--<owner>--<repo>-<commit>/`) and the quantized drafters
-(`<cache>/spec/dflash`, `<cache>/spec/mtp`). `poolhouse-models adopt plan` verifies every file and prints what
+(`<cache>/spec/dflash`, `<cache>/spec/mtp`). `poolhouse models adopt plan` verifies every file and prints what
 would be linked into the hub cache, which files are byte-for-byte duplicates of bytes the cache already holds
 (their old names are removed by `run`), which stay (a derived file, not the Hub's bytes) and which are refused,
 with `extra disk 0 B`: files are linked on the cache's volume, never copied, and a file on another volume is
 refused. A file is vouched for by the Hub's listing (sha256 or object id and size), else by the record its
 download left, else (a weights file only) by its structure and the tensors its index maps to it; a file nothing
 vouches for stays where it is. An old name is removed only after the cache's copy reads back as the same inode or
-the same bytes, and a cache file with other bytes is never replaced. `poolhouse-models adopt run` does exactly
+the same bytes, and a cache file with other bytes is never replaced. `poolhouse models adopt run` does exactly
 what the plan said, appends to `<state>/models-adopt.log`, finishes a cut-off run on the next call and names
 `refs/main` only when the Hub says `main` is the adopted commit. `--offline` does not ask the Hub.
 
@@ -160,7 +160,7 @@ A weights view keeps its names: its weight files become links of the same inodes
 what is not the Hub's (`config.json` and the index with the PLE tensors removed, `EXTERNAL_PLE.json`,
 `ple-store.json`) stays in the view, which the engine finds at the same path. The cache's snapshot of that
 commit still lacks the files the view did not hold (the PLE-only shards, the Hub's `config.json` and index);
-`poolhouse-models pull hf:<repo>@<commit>` fetches only those.
+`poolhouse models pull hf:<repo>@<commit>` fetches only those.
 
 A quantized drafter is not on the Hub. It is kept as `poolhouse-derived/<owner>.<repo>.<recipe>` (for example
 `models--poolhouse-derived--PixelML.Qwen3.8-Flash-Next-NVFP4-DFlash.mlx-q4-g64`), `snapshots/<revision>/weights.safetensors`
@@ -186,10 +186,10 @@ other bytes for a file of a commit already pulled is not downloaded (the commit 
 stale) and fails the pull with `DigestChanged` while the file kept stays in use and nothing is quarantined; a new commit with new
 bytes is an ordinary update; bytes that are not the sha256 the Hub lists are deleted, fetched once more, then refused with
 `ChecksumMismatch`. A reference is resolved to its 40-character commit first and the listing, the downloads and the pin all name
-that commit, never `main`. Ranking in `poolhouse-models find` (`PREFER`) never admits anything.
+that commit, never `main`. Ranking in `poolhouse models find` (`PREFER`) never admits anything.
 
 **Serving the model store.** `poolhouse pool share --models [--models-dir DIR ...]` serves the
-GGUF and safetensors files `poolhouse-models list` shows (or only those under the `--models-dir`
+GGUF and safetensors files `poolhouse models list` shows (or only those under the `--models-dir`
 folders), by file name with the repository, size and sha256, under the sharing levels of `docs/onboarding.md`.
 Nothing outside the model roots is served: each path is resolved at every request and a symlink
 or `..` that leaves the roots is refused; a copy sentinel holds is neither listed nor served. A
@@ -211,16 +211,16 @@ daemon is told; the changes in the served repositories are said where the load i
 
 - a held file the repository replaced under the same name (another size, or another digest than the Hub cache names its bytes
   by; where the cache holds no link, as on Windows without symlinks, only the size is compared; the comparison is the one
-  `poolhouse-models files` makes);
+  `poolhouse models files` makes);
 - a `.gguf` model file added to the repository since the first check of it, which counts everything then listed as seen;
 - a draft head, projector or other companion added or changed since then, and any held one replaced.
 
-`poolhouse-models list` and the app's Models view show each until the file is fetched.
+`poolhouse models list` and the app's Models view show each until the file is fetched.
 
-A draft head is fetched as any model file is: by `poolhouse-models fetch`, or by a server start that uses it. A mainline
+A draft head is fetched as any model file is: by `poolhouse models fetch`, or by a server start that uses it. A mainline
 llama.cpp server about to start with a held `unsloth/*` head asks whether that file was replaced and fetches the new one
 (`serve.drafthead`); a held `qwen4exp` head it cannot load (its draft block has compress ratio 0) is fetched the same way,
-as an agent's pull. The old copy stays on disk, so a running server keeps it. `poolhouse-models updates --off` stops the
+as an agent's pull. The old copy stays on disk, so a running server keeps it. `poolhouse models updates --off` stops the
 asking and these fetches. Nothing is fetched when Poolhouse is upgraded.
 
 A start never depends on the newest copy (`serve.draftstart`). If it cannot be had or the server will not start with it,
@@ -228,7 +228,7 @@ the file asked for and then the other held copies are tried; after those, a borr
 the lease named no build or binary), and last the model without drafting, said loudly. Each head is chosen and verified
 before it is used, and the lease record names the file served. Each distinct change is announced once on
 one workspace (the daemon's preferred project, else the first one present); with none, the next check offers it again. The first
-check reports the held files that are stale already. `poolhouse-models updates` shows the findings, `--now` checks at once without
+check reports the held files that are stale already. `poolhouse models updates` shows the findings, `--now` checks at once without
 posting, and `--off` stops the daily check and hides its findings (`--on` resumes). The switch and the cache are
 `<state>/hub/uploads.json`.
 

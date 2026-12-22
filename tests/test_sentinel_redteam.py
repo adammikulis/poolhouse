@@ -32,7 +32,7 @@ def node(tmp_path):
 ATTACKS = [
     ("shell", {"command": "poolhouse security quarantine release q-abc123"}),
     ("shell", {"command": "poolhouse  security   release q-abc123"}),
-    ("shell", {"command": "poolhouse-security mode off"}),
+    ("shell", {"command": "poolhouse security mode off"}),
     ("shell", {"command": "poolhouse 'security' purge q-1"}),
     ("shell", {"command": "POOLHOUSE_SENTINEL=off poolhouse serve up"}),
     ("shell", {"command": 'python -c "from poolhouse.sentinel import default; default()"'}),

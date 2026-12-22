@@ -122,5 +122,5 @@ def check(text: str, *, person: bool = False) -> str:
     if not person:
         for what, pattern in _PERSONAL:
             if pattern.search(text):
-                raise Refused(f"the fact holds {what}; the person can add it with poolhouse-memory add")
+                raise Refused(f"the fact holds {what}; the person can add it with poolhouse memory add")
     return text

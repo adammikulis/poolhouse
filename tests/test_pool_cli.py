@@ -7,12 +7,13 @@ from pathlib import Path
 import pytest
 
 from poolhouse import errors
+from poolhouse.cli.registry import ROUTED
 
 
 def test_pool_entrypoint_uses_node_command():
     project = Path(__file__).resolve().parents[1] / "pyproject.toml"
     scripts = tomllib.loads(project.read_text())["project"]["scripts"]
-    assert scripts["poolhouse-pool"] == "poolhouse.pool_cli:main"
+    assert "poolhouse-pool" not in scripts and ROUTED["pool"] == "poolhouse.pool_cli:main"
 
 
 def test_join_preserves_pending_result(monkeypatch, capsys):

@@ -80,7 +80,7 @@ with no wait after its own jobs. After someone else was seen with the model it l
 up and nobody else was seen, it asks the broker at once for the job model, in the owner's shape (`backlog_keep.JOB_SERVE`, or one plain sentence saying the job model is not installed), under a lease of its own: one compute job
 through the broker, which admits it against the device's memory. It gives that lease back as soon as any other ask is queued (the job model in
 another shape too), anyone claims or waits for the device, or no job is ready; an ask of its own still queued is withdrawn. Nobody shares its hold: a
-`poolhouse-serve up` of the same shape takes a hold of its own on that server, on its own terms, which stays up when the runner gives its lease back.
+`poolhouse serve up` of the same shape takes a hold of its own on that server, on its own terms, which stays up when the runner gives its lease back.
 A job's agent takes a server already up and never starts one, and
 the runner stops it when someone else comes for the model: a process outside the agent's own that holds a server, claims the device, waits for
 either or asks the job's server through Poolhouse, which the stopped run's result names. Poolhouse's own canary check counts as nobody's use. The

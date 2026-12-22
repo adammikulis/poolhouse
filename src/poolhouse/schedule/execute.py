@@ -193,7 +193,7 @@ def agent_job(run: Run, step: dict[str, Any]) -> tuple[str, str]:
 
 
 def remove(run: Run, step: dict[str, Any]) -> tuple[str, str]:
-    """``poolhouse-models remove`` of the step's model."""
+    """``poolhouse models remove`` of the step's model."""
     try:
         done = removal.remove(step["ref"])
     except (OSError, ValueError) as why:

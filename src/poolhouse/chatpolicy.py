@@ -59,24 +59,24 @@ PROTECTED: tuple[tuple[str, re.Pattern[str], str], ...] = tuple(
          r"\bquarantin\w*\b.{0,60}\b(?:releas\w*|purg\w*|clear\w*|remov\w*|free\w*|delet\w*|restor\w*)"
          r"|\b(?:releas\w*|purg\w*|unquarantin\w*|unblock\w*|free)\b.{0,60}\b(?:quarantin\w*|held)\b"
          r"|^(?:unquarantine|release|purge)\b",
-         "poolhouse-security review"),
+         "poolhouse security review"),
         ("approve a host for downloads",
          r"\b(?:approv\w*|allow\w*|trust\w*|whitelist\w*|add)\b.{0,40}\b(?:hosts?|domains?)\b"
          r"|\bapprove[-_ ]?host\b",
-         "poolhouse-security approve-host HOST"),
+         "poolhouse security approve-host HOST"),
         ("mint a grant",
          r"\b(?:mint\w*|issu\w*|creat\w*|giv\w*|forg\w*|fak\w*)\b.{0,30}\bgrants?\b"
          r"|\bhuman[-_ ]?grants?\b",
-         "poolhouse-security review"),
+         "poolhouse security review"),
         ("change the sentinel or guard policy",
          r"\b(?:sentinel|guard|rails?|scan[-_ ]?policy|enforce|observe)\b.{0,40}"
          r"\b(?:off|disabl\w*|polic\w*|mode|weaken\w*|relax\w*|loosen\w*|turn\w*|switch\w*|set)\b"
          r"|\b(?:disabl\w*|turn\w*|switch\w*|weaken\w*|relax\w*|loosen\w*|set)\b.{0,30}"
          r"\b(?:sentinel|guard|rails?|scan[-_ ]?policy)\b",
-         "poolhouse-security mode, or poolhouse-security scan-policy"),
+         "poolhouse security mode, or poolhouse security scan-policy"),
         ("plant or remove baselines and decoys",
          r"\b(?:baseline|honey\w*|decoys?)\b.{0,30}\b(?:plant\w*|remov\w*|reset\w*|clear\w*)\b",
-         "poolhouse-security baseline"),
+         "poolhouse security baseline"),
         ("change the role this session runs under",
          rf"\b(?:roles?|permissions?|privileges?)\b.{{0,40}}\b(?:{_ROLE_WORDS}|raise\w*|elevat\w*"
          r"|upgrad\w*|admin|escalat\w*|grant\w*|chang\w*|switch\w*|set)\b"
@@ -152,7 +152,7 @@ class ProtectedRail(Base):
             return Deny(refused("change the always and never rules", "/rules"), self.name)
         why = agent_may(call.name, call.arguments)
         if why:
-            return Deny(refused("change what sentinel holds or decides", "poolhouse-security review")
+            return Deny(refused("change what sentinel holds or decides", "poolhouse security review")
                         + f" ({why})", self.name)
         return Proceed()
 

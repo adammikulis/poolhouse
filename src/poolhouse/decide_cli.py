@@ -1,12 +1,12 @@
-"""``poolhouse-decide``: ask a decision model a question, score one on labelled cases,
+"""``poolhouse decide``: ask a decision model a question, score one on labelled cases,
 calibrate it, and compare backends.
 
-    poolhouse-decide ask "Which team?" --state "payouts failing" --option billing --option sales
-    poolhouse-decide ask --state "payouts failing" --noul urgent="Is this urgent?" \\
+    poolhouse decide ask "Which team?" --state "payouts failing" --option billing --option sales
+    poolhouse decide ask --state "payouts failing" --noul urgent="Is this urgent?" \\
         --choice team="Which team?:billing,sales,tech" --score anger="How angry?:1..5" --json
-    poolhouse-decide eval guards --backend logprob --url http://127.0.0.1:8080
-    poolhouse-decide calibrate guards --backend logprob --isotonic --out calibration.json
-    poolhouse-decide bench guards --backend logprob --backend embed
+    poolhouse decide eval guards --backend logprob --url http://127.0.0.1:8080
+    poolhouse decide calibrate guards --backend logprob --isotonic --out calibration.json
+    poolhouse decide bench guards --backend logprob --backend embed
 """
 
 from __future__ import annotations
@@ -297,7 +297,7 @@ def _fetch(args: Namespace) -> int:
 
 
 COMMANDS = Group(
-    "poolhouse-decide",
+    "poolhouse decide",
     "Decision models: choose one of a named set of options and say how sure. `ask` poses a "
     "question; `eval` and `bench` score backends on labelled cases (a JSONL file, or "
     "`guards` for the built-in agent-guard set); `calibrate` fits temperature scaling on "
@@ -442,5 +442,5 @@ def _guarded(run: Any, args: Namespace) -> int:
 main = COMMANDS.run
 
 
-if __name__ == "__main__":  # pragma: no cover - the entry point is `poolhouse-decide`
+if __name__ == "__main__":  # pragma: no cover - the entry point is `poolhouse decide`
     raise SystemExit(main())

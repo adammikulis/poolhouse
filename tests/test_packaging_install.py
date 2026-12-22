@@ -40,7 +40,7 @@ def test_the_windows_installer_opens_the_ports_the_daemon_and_the_rust_node_need
 
 @pytest.mark.parametrize("path", [SH, PS1])
 def test_the_installers_join_the_way_the_pool_command_does(path):
-    """The installers run `poolhouse-pool join --host HOST [--port N] [--fingerprint F] [CODE]`: a command line
+    """The installers run `poolhouse pool join --host HOST [--port N] [--fingerprint F] [CODE]`: a command line
     `pool_cli` accepts."""
     text = path.read_text(encoding="utf-8")
     args = pool_cli.parser().parse_args(["join", "--host", "device.invalid", "--port", "7449", "--fingerprint", "ab", "code"])
@@ -75,14 +75,13 @@ def test_both_installers_offer_every_mode(mode):
     assert f"${mode.capitalize()}" in windows or f'"{mode}"' in windows
 
 
-@pytest.mark.parametrize("command", ["poolhouse-serve", "poolhouse-setup", "poolhouse-models",
-                                     "poolhouse-pool", "poolhouse-doctor"])
+@pytest.mark.parametrize("command", ["serve", "setup", "models", "pool", "doctor"])
 def test_the_installers_call_the_commands_rather_than_redoing_them(command):
     """Sizing a machine, building llama.cpp, fetching a model and joining a fleet are each
     a command already. A shell reimplementation is a second answer that goes stale the
     first time the real one changes."""
-    assert command in SH.read_text(encoding="utf-8")
-    assert command in PS1.read_text(encoding="utf-8")
+    assert re.search(rf'"\$BIN/poolhouse" {command}\b', SH.read_text(encoding="utf-8"))
+    assert re.search(rf"& (\$front|\(Join-Path \$script:bin \"poolhouse\.exe\"\)) {command}\b", PS1.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("name", ["POOLHOUSE_JOIN_HOST", "POOLHOUSE_NAME", "POOLHOUSE_MODELS",
@@ -115,7 +114,7 @@ NAMES_THE_EXTRAS = {"install.sh": r'^EXTRAS="([^"]+)"',
 
 @pytest.mark.parametrize("script", [SH, PS1], ids=["sh", "ps1"])
 def test_the_extras_the_installer_asks_for_are_the_ones_a_full_install_reports(script):
-    """`poolhouse-setup` lists one line per extra a full install has. A set that drifts from
+    """`poolhouse setup` lists one line per extra a full install has. A set that drifts from
     the installer's own would call an install complete that is missing half of itself."""
     from poolhouse.installed import extras
 

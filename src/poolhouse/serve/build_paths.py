@@ -28,7 +28,7 @@ def root() -> Path:
 
 
 def src_dir() -> Path:
-    """The llama.cpp checkout `poolhouse-serve build` builds from."""
+    """The llama.cpp checkout `poolhouse serve build` builds from."""
     return root() / "src"
 
 
