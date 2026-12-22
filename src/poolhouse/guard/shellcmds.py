@@ -6,13 +6,14 @@ Nothing is run and nothing is expanded; a command the table does not know is ``u
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from itertools import zip_longest
 from pathlib import Path
 
-from poolhouse import shellprefix
+from poolhouse import pathlook, shellprefix
 from poolhouse.guard import codescan, execchain, shellenv, workspacecmds
 from poolhouse.guard.harm import Finding, outside, protected, resolve, worst
 from poolhouse.guard.shellscan import Segment, has_expansion, has_glob, segments
@@ -135,10 +136,10 @@ def _rm(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
 
 def _target_exists(sources: list[str], target: str, ctx: Ctx) -> bool:
     full = resolve(target, ctx.roots)
-    if not full.exists() and not full.is_symlink():
+    if not os.path.lexists(full):
         return False
-    if full.is_dir():
-        return any((full / Path(s.rstrip("/")).name).exists() for s in sources)
+    if pathlook.is_dir(full):
+        return any(pathlook.exists(full / Path(s.rstrip("/")).name) for s in sources)
     return True
 
 
@@ -404,9 +405,9 @@ def _queued_tests(words, ctx):
     runner is not a link to another program."""
     if not words or words[0] not in TEST_WORDS or not ctx.roots:
         return False
-    root = Path(ctx.roots[0]).resolve()
+    root = Path(pathlook.real(ctx.roots[0]))
     runner = root / "scripts" / "testrun.py"
-    return (root / ".git").exists() and runner.resolve() == runner
+    return pathlook.exists(root / ".git") and pathlook.real(runner) == str(runner)
 
 
 def _queued() -> list[Finding]:

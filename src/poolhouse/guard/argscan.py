@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator, Mapping
 from typing import Any
@@ -115,11 +116,6 @@ def content(name: str, args: Mapping[str, Any], roots: tuple[str, ...]) -> tuple
     return found, read
 
 
-def _exists(path: str, roots: tuple[str, ...]) -> bool:
-    full = resolve(path, roots)
-    return full.exists() or full.is_symlink()
-
-
 def _paths(args: Mapping[str, Any]) -> list[tuple[str, str]]:
     found = []
     for key, value in walk(args):
@@ -184,7 +180,7 @@ def _path_findings(args: Mapping[str, Any], words: set[str], roots: tuple[str, .
     dest = [p for k, p in paths if k in DEST_KEYS]
     appends = any(k == "mode" and str(v).startswith(("a", "append")) for k, v in walk(args)) \
         or any(k in ("append", "append_to") and v is True for k, v in walk(args))
-    held = [p for p in dest if _exists(p, roots)]
+    held = [p for p in dest if os.path.lexists(resolve(p, roots))]
     if words & (WRITES | MOVES) and not appends:
         found += [Finding(D, f"overwrites an existing file ({path[:60]})") for path in held]
     # Another tool's destination may be somewhere this disk does not show, and a relative one is read from a folder unknown here.
