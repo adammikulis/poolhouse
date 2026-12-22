@@ -26,7 +26,7 @@ def test_recorded_checkout_registered_from_unrelated_runtime_directory(tmp_path,
     installed = tmp_path / "installed/poolhouse/fleet"
     installed.mkdir(parents=True)
     (installed / runtime_wheel.ORIGIN).write_text(str(checkout))
-    monkeypatch.setattr(projects, "__file__", str(installed / "projects.py"))
+    monkeypatch.setattr(projects.paths, "source_checkout", lambda: None)   # an installed copy is no checkout
     monkeypatch.setattr(runtime_wheel, "__file__", str(installed / "runtime_wheel.py"))
     monkeypatch.setattr(projects.source, "build", lambda *args: pytest.fail("source was exported"))
     registry = projects.ProjectRegistry(tmp_path / "registry", "device", projects.local_candidates())
@@ -38,7 +38,7 @@ def test_recorded_checkout_registered_from_unrelated_runtime_directory(tmp_path,
 
 def test_absent_installed_source_provenance_keeps_available_candidates(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(projects, "__file__", str(tmp_path / "installed/poolhouse/fleet/projects.py"))
+    monkeypatch.setattr(projects.paths, "source_checkout", lambda: None)
     monkeypatch.setattr(runtime_wheel, "source_checkout", lambda: None)
     assert projects.local_candidates()[-1] == tmp_path
     assert projects.ProjectRegistry(tmp_path / "registry", "device", projects.local_candidates()).boards() == []

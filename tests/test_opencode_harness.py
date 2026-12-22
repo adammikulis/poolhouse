@@ -484,7 +484,7 @@ def test_a_program_still_being_copied_is_never_taken_for_the_pinned_one(releases
         copy(source, target)
         seen.append(opencode_install.kept())
 
-    monkeypatch.setattr(opencode_install.shutil, "copy2", watched)
+    monkeypatch.setattr(pinned_tool.shutil, "copy2", watched)
     assert pinned_tool.ensure(opencode_install.tool()) and seen == ["", ""], "neither program counts until it is whole and in place"
     assert releases["asked"]
 

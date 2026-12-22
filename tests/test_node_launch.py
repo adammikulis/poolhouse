@@ -33,7 +33,7 @@ from poolhouse import (
     worktreerules,
 )
 from poolhouse.lock import held_by, only_one
-from poolhouse.node_health import call, node_health
+from poolhouse.node_health import call, default_state, node_health
 
 ROOT = Path(__file__).resolve().parent.parent
 pytestmark = pytest.mark.slow
@@ -261,7 +261,7 @@ def carried_by(home: Path, binary: Path, bundle: str) -> Path:
 def test_a_bundle_upgrade_replaces_the_running_node_with_the_one_it_carries(home, built, monkeypatch):
     runtime_store.write_state({})  # a bundle's user has no checkout, so no supervisor follows a new pointer
     state = home / "node"
-    assert node_health.default_state() == state
+    assert default_state() == state
     old, new = carried_by(home, built, "old"), carried_by(home, built, "new")
     monkeypatch.setattr(node_binary, "shipped", lambda: old)
     assert node_launch.start_carried() == ""
@@ -454,7 +454,7 @@ def test_ensure_starts_a_node_left_on_an_older_build_again_when_no_build_is_need
 
 def test_a_node_that_swap_starts_without_a_supervisor_gets_the_arguments_ensure_gives(home, built, monkeypatch):
     first = install_runtime(built, "a")
-    state = node_health.default_state()
+    state = default_state()
     assert state == home / "node", "the machine's default state must be this test's own"
     monkeypatch.setattr(node_launch.node_pool, "network_args", lambda: ["--listen", "127.0.0.1:0"])
     node_launch.ensure_node(state)
@@ -528,7 +528,7 @@ def test_ensure_replaces_an_older_runtimes_supervisor_when_no_build_is_needed(ho
     from poolhouse import runtime_cli
 
     install_runtime(built, "a")
-    state = node_health.default_state()
+    state = default_state()
     assert state == home / "node", "the machine's default state must be this test's own"
     monkeypatch.setattr(node_launch.node_pool, "network_args", lambda: ["--listen", "127.0.0.1:0"])
     node_launch.ensure_node(state)

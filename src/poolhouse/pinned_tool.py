@@ -67,6 +67,7 @@ def ensure(tool: Tool) -> str:
             return binary
         warn(f"{tool.name} is needed for the first time: downloading {tool.version} once")
         for one in programs:
+            one.target.parent.mkdir(parents=True, exist_ok=True)
             keep(one.url, one.asset, one.member, one.target, sha256=one.sha256)
         return tool.kept()
 
