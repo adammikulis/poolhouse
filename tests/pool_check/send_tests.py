@@ -1,10 +1,10 @@
-"""Run on the sending device: send a tiny test file to another device of the pool through the real `scripts/test --on` code and print how it went.
+"""Run on the sending device: send a tiny test file to another device of the pool through the real `poolhouse test --on` code and print how it went.
 
     python send_tests.py --repo DIR --on DEVICE [--tier all] FILE...
 
 ``DIR`` is a root with `scripts/testkit/on_device.py` of this checkout beside it; the tree that travels is a small git tree made here: a
-`scripts/test` that runs pytest on the files it is given (the executor's own command line) and test files that check where they
-ran. The sender is `scripts/testkit/on_device.main`, the same function `scripts/test --on` calls.
+`poolhouse test` that runs pytest on the files it is given (the executor's own command line) and test files that check where they
+ran. The sender is `scripts/testkit/on_device.main`, the same function `poolhouse test --on` calls.
 """
 
 from __future__ import annotations
@@ -19,9 +19,11 @@ RUNNER = '''\
 import subprocess
 import sys
 
-junit = next(a for a in sys.argv if a.startswith("--junitxml="))
-files = [a for a in sys.argv[2:] if a.startswith("tests/")]
-raise SystemExit(subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", junit, *files]))
+
+def main(argv):
+    junit = next(a for a in argv if a.startswith("--junitxml="))
+    files = [a for a in argv[1:] if a.startswith("tests/")]
+    return subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", junit, *files])
 '''
 WHERE = "import platform\n\n\ndef test_this_ran_on_the_device_asked():\n    assert platform.system() == {system!r}, platform.platform()\n"
 ANYWHERE = "def test_adds():\n    assert 1 + 1 == 2\n"
@@ -30,7 +32,7 @@ ANYWHERE = "def test_adds():\n    assert 1 + 1 == 2\n"
 def make_tree(root: Path, system: str) -> Path:
     (root / "scripts").mkdir(parents=True)
     (root / "tests").mkdir()
-    (root / "scripts" / "test").write_text(RUNNER, encoding="utf-8")
+    (root / "scripts" / "testrun.py").write_text(RUNNER, encoding="utf-8")
     (root / "tests" / "test_where.py").write_text(WHERE.format(system=system), encoding="utf-8")
     (root / "tests" / "test_anywhere.py").write_text(ANYWHERE, encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)

@@ -20,7 +20,7 @@ done chatter, repeats of one fact and anything a view can derive from a process 
 - Attribution: `board_tally.py` counts every sender. To attribute a run to one session, count that session's own rows by kind before and
   after (the rows of a subagent carry its name); other workers write meanwhile, so a total can move for them. Rows of the test
   runner (`test-run`, `test-result`, `test-run`) keep arriving from worktrees that have not merged the cut of 2026-10-19 17:05
-  (`cb0fa19c9`); they stop as those worktrees merge. A subagent that ran `scripts/test`, read its inbox and its digest for an hour wrote
+  (`cb0fa19c9`); they stop as those worktrees merge. A subagent that ran `poolhouse test`, read its inbox and its digest for an hour wrote
   only its registration.
 - Not measured: bytes per row, rows refused by the node's rate limits (they are not entries; 81 rejections are counted by `status`), and
   who read a row. Readers are found in the code.
@@ -31,7 +31,7 @@ Ranked by rows per day over the whole period.
 
 | rank | writer (code) | rows | per day, all | per day, now | read by | acted on | now |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | test file claim and end: `testboard.BoardEvents.claimed` and `.finished`, one `test-run` and one `test-result` per test file | 17,669 | 2,400 | 2,477 | `scripts/test subscribe --key` | no | cut |
+| 1 | test file claim and end: `testboard.BoardEvents.claimed` and `.finished`, one `test-run` and one `test-result` per test file | 17,669 | 2,400 | 2,477 | `poolhouse test subscribe --key` | no | cut |
 | 2 | landing queue: `beat`, `state`, `request`, `cancel` rows and their `audit land.*` copies (the old lander) | 14,939 | 2,030 | 0 | the lander runner | no | removed 2026-10-17 |
 | 3 | job of kind test start and end: `job_started`, `job_done`, two rows per background job | 8,896 | 1,209 | 1,317 | followers of the thread, task watchers | no | cut; the end of a job is one row only when a task watcher follows it |
 | 4 | install claims of a runtime deploy, for the new tree, the launchers and the selection of every build | 8,033 | 1,091 | 85 | the claim check of the hooks | no | none: a deploy holds the OS lock `deploy.lock` and writes no board row (`tests/test_runtime_quiet.py`) |
@@ -59,7 +59,7 @@ Each cut has a test that failed before it.
 
 | cut | before, per day (now window) | after |
 | --- | --- | --- |
-| The test runner writes a canary mismatch announcement and, for a job submitted with `--task`, one message naming that task's watchers; a file's claim, a file's end and a job's start and end are local (`testboard.py`, `scripts/test`, `testreuse_run.py`) | 3,795 | 0 for a run with no watcher; one row per watched job |
+| The test runner writes a canary mismatch announcement and, for a job submitted with `--task`, one message naming that task's watchers; a file's claim, a file's end and a job's start and end are local (`testboard.py`, `poolhouse test`, `testreuse_run.py`) | 3,795 | 0 for a run with no watcher; one row per watched job |
 | `runtime_board.announce` posts `blocked` for a failed or recovered deploy only; a switch, a superseded build and a backed-off build post nothing | 14 (11 milestones, 3 blocked) | 3 (the blocked lines) |
 | `claude-subagent-stop` warns on stderr when its done post is refused | 25 | 0 |
 | The subagent definitions no longer tell a subagent to announce `joined` | 22 | 0 |
@@ -74,7 +74,7 @@ The Rust cuts (`fix/fewer-board-writes-3`; `app/poolhouse-node/tests/board_rows.
 | A session's ending is one identity row carrying `retired_by` and `detail`; the `audit retire` row is not written | 3 rows for a subagent that starts and ends (the board: audit retire 137 a day) | 2 |
 | A `whoami` that changes neither the model nor the harness (only `inherited` to `claimed`) writes no identity row | 4 rows for a subagent whose model is recorded at its end | 3 for a subagent on a model of its own, 2 for one on its parent's |
 
-Measured on a fresh node with `scripts/board_tally.py`'s labels (`scripts/test all tests/test_board_row_counts.py -s`): ten subagents that start
+Measured on a fresh node with `scripts/board_tally.py`'s labels (`poolhouse test all tests/test_board_row_counts.py -s`): ten subagents that start
 and end wrote 30 rows (identity 10 registered, 10 retired, audit retire 10) before and 20 after; an install claim with its release 2 rows before and 0
 after; a worktree claim 2 before and 0 after; a branch claim 2 before and 2 after. The in-process harness (`board_rows.rs`) counts the same and also
 counts the label-only model record (40 rows for ten before, 20 after) and the model of its own (40 before, 30 after).

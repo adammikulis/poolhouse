@@ -1,5 +1,5 @@
-# Test modules marked heavy: they stay in the default tier and `scripts/test fast` leaves them out.
-# Regenerate with `scripts/test heavy --junit j.xml` after `pytest tests -n 4 --junitxml=j.xml`.
+# Test modules marked heavy: they stay in the default tier and `poolhouse test fast` leaves them out.
+# Regenerate with `poolhouse test heavy --junit j.xml` after `pytest tests -n 4 --junitxml=j.xml`.
 test_budgets.py
 test_client.py
 test_doctor.py

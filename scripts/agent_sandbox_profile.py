@@ -52,7 +52,7 @@ DARWIN_DENY_WRITE = ("Library/LaunchAgents",)
 LINUX_DENY_READ = (".config/google-chrome", ".config/chromium", ".mozilla")
 LINUX_DENY_WRITE = (".config/systemd", ".config/autostart", ".local/share/systemd")
 TEST_FOLDERS = {"DEV_TEST_REUSE_DIR": ".cache/test-reuse-sandbox", "DEV_TEST_CARGO_DIR": ".cache/test-cargo-sandbox"}
-"""The folders a sandboxed `scripts/test` stores passes and builds Rust in, keyed by the variable that names each; `claude_settings`
+"""The folders a sandboxed `poolhouse test` stores passes and builds Rust in, keyed by the variable that names each; `claude_settings`
 and `codex_toml` set them. `~/.cache/test-reuse`, `~/.cache/test-cargo` and `~/.cache/test-gate` are the owner's and are not on the
 write list."""
 CACHE_ALLOW_WRITE = (".cache/dev-test-slots", *TEST_FOLDERS.values(), ".cache/poolhouse", ".cache/huggingface",
@@ -119,7 +119,7 @@ def write_roots(layout: Layout) -> list[str]:
 
 
 def store_environment(layout: Layout) -> dict[str, str]:
-    """The variables that point `scripts/test` at the sandbox's own store and Rust build folder."""
+    """The variables that point `poolhouse test` at the sandbox's own store and Rust build folder."""
     return {name: str((layout.home / folder).resolve()) for name, folder in TEST_FOLDERS.items()}
 
 

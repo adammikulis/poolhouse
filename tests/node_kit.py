@@ -54,7 +54,7 @@ def runner_binary() -> Path:
     named = os.environ.get(testnode.ENV, "")
     if not named or not Path(named).is_file():
         pytest.fail(f"the node binary is built by the runner before a run, and {testnode.ENV} names none ({named or 'unset'}): "
-                    "run the tests with `scripts/test`", pytrace=False)
+                    "run the tests with `poolhouse test`", pytrace=False)
     return Path(named)
 
 

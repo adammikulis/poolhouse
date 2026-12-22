@@ -56,7 +56,7 @@ class Device:
     """The test person who granted this device's session what it may do."""
     device_token: str = ""
     """A session of this device on the device's own board (`place.DEVICE`): the board the test runner posts its `test-result` notices to, which is
-    where `scripts/test --on` finds its session when it is run from no project."""
+    where `poolhouse test --on` finds its session when it is run from no project."""
 
     def call(self, method: str, board: str = "", token: str = "", **params):
         return self.client.call(method, board, token, **params)
@@ -198,7 +198,7 @@ def member(a: Device) -> dict:
 
 
 def go(b_fp: str, tree: Path, files: list[str], reuse: bool = True, tier: str = "all") -> int:
-    """`scripts/test` with a tier and test files, run on one device by its fingerprint, in this process."""
+    """`poolhouse test` with a tier and test files, run on one device by its fingerprint, in this process."""
     args = argparse.Namespace(tier=tier, on=b_fp, split=False, base="main", timeout=300.0)
     return on_device.main(args, files, tree, lambda t, f: [sys.executable, "-m", "pytest", "-n", "1", f], reuse)
 

@@ -1,7 +1,7 @@
 """The tests a confined session asks for (a `test` frame of the session bridge), run by the launcher outside its box, fenced
 (`isolation.test_fence`), on a copy of its stage.
 
-Only the project's test entry point runs (``scripts/test``). Each run is in a copy of the stage made when it is asked (an APFS clone on macOS),
+Only a project's test entry point runs: ``scripts/test``, or ``poolhouse test`` where the stage carries ``scripts/testrun.py``. Each run is in a copy of the stage made when it is asked (an APFS clone on macOS),
 without the secret files the stage held and nobody committed (`_secrets`), under the fence's Seatbelt profile, its own home and Poolhouse state and an allow-listed environment. Every test runs under that profile, one
 that applies Seatbelt itself too (`isolation.test_nest`). The exit status, the end of the output and the whole output's digest are kept by the
 launcher (`Ran`), and only those are evidence of a run (`since`); what the box prints of it is not.
@@ -33,16 +33,21 @@ from typing import Any
 
 import psutil
 
-from poolhouse import files, home as state_home, platform, procscan, secretpaths
+from poolhouse import files, home as state_home, platform, procscan, secretpaths, testentry
 from poolhouse.isolation import test_fence
 from poolhouse.isolation.environment import BOX_WALL_MAX_S, TESTS as ENV
 from poolhouse.sandbox import process_tree
 from poolhouse.serve import process as serve_process
 
-__all__ = ["ENTRY", "ENV", "OUTPUT", "Ran", "Runs", "command_of", "sweep"]
+__all__ = ["ENTRY", "ENV", "OUTPUT", "OWN", "Ran", "Runs", "command_of", "sweep"]
 
 ENTRY = "scripts/test"
-"""The one program a test frame runs: the project's test entry point, in the copy."""
+"""The test entry point of a project, by convention: a program of the copy."""
+OWN = ("poolhouse", "test")
+"""The test command of a project that carries `RUNNER`: the copy's own runner, started as `poolhouse.test_cli` starts it."""
+RUNNER = testentry.RUNNER.as_posix()
+STARTS = ("python3", "-m", "poolhouse.cli", "test")
+"""What runs `OWN` in a copy: the fence's Python over the copy's ``src`` (`test_fence.environment` sets ``PYTHONPATH``)."""
 OUTPUT = 64_000
 """The characters of a run's output that are handed back: its end, where every test runner prints its summary."""
 MOST_WORDS, MOST_CHARS = 4096, 200_000
@@ -60,7 +65,7 @@ FOLLOW = BOX_WALL_MAX_S - 60.0
 STILL = 75
 """The exit status of a call whose run goes on (``EX_TEMPFAIL``)."""
 GOING = ("poolhouse: this run is still going after {waited:.0f}s, longer than a shell command here may take. It goes on outside the box; ask "
-         "for its result with:\n    scripts/test wait {ident}\n(`scripts/test cancel {ident}` ends it). Its output so far ends:\n{tail}\n")
+         "for its result with:\n    {entry} wait {ident}\n(`{entry} cancel {ident}` ends it). Its output so far ends:\n{tail}\n")
 SO_FAR = 4000
 """The characters of a going run's output that are shown."""
 PREFIX = "poolhouse-tests-"
@@ -68,9 +73,9 @@ INSTALLED = secretpaths.SKIP_DIRS - {".worktrees", "worktrees"}
 """The folders of a stage not looked in for secret files: git's own and those of installed programs and tools' caches, whose certificate
 bundles are named as keys are."""
 JOB_QUERIES = ("wait", "result", "status", "cancel", "subscribe")
-"""The `scripts/test` commands that ask about a job by its id."""
+"""The test entry point's commands that ask about a job by its id."""
 JOB = re.compile(r"^(\d{8}-\d{6}-[0-9a-f]{4})$", re.MULTILINE)
-"""The id `scripts/test submit` prints on a line of its own."""
+"""The id a ``submit`` prints on a line of its own."""
 MARKER = "POOLHOUSE_TEST_RUN"
 LIVE = "live"
 """The suffix of the file, named for a session's runs' token, that says the session is live and holds when its runs began (`sweep`)."""
@@ -110,15 +115,28 @@ class _Going:
 
 
 def command_of(argv: object) -> list[str]:
-    """``argv`` as a test command: ``scripts/test`` and its words, texts with no NUL, of a bounded size. ValueError names what is wrong, never
-    the text."""
+    """``argv`` as a test command: ``scripts/test`` or ``poolhouse test`` and its words, texts with no NUL, of a bounded size. ValueError names
+    what is wrong, never the text."""
     if not isinstance(argv, list) or not argv or not all(isinstance(each, str) for each in argv):
         raise ValueError("a test command is a list of words")
     if len(argv) > MOST_WORDS or sum(len(each) for each in argv) > MOST_CHARS or any("\0" in each for each in argv):
         raise ValueError("that test command is too long")
-    if argv[0] != ENTRY:
-        raise ValueError(f"only the project's {ENTRY} runs outside the box")
+    if argv[0] != ENTRY and tuple(argv[:2]) != OWN:
+        raise ValueError(f"only the project's {ENTRY} or `{' '.join(OWN)}` runs outside the box")
     return list(argv)
+
+
+def _entry(words: Sequence[str]) -> int:
+    """How many of the words of a test command (`command_of`) name the entry point; the rest is what it is asked."""
+    return 1 if words[0] == ENTRY else len(OWN)
+
+
+def _asked(words: Sequence[str]) -> list[str]:
+    return list(words[_entry(words):])
+
+
+def _is_query(asked: Sequence[str]) -> bool:
+    return bool(asked) and asked[0] in JOB_QUERIES
 
 
 def _inside(copy: Path, name: bytes) -> int | None:
@@ -262,7 +280,10 @@ def _named(copy: Path, origin: str) -> None:
 
 
 def _forwards(stage: Path) -> bool:
-    """Whether the project's test entry point, as the stage holds it now, hands a box's command to the launcher: it names `ENV`."""
+    """Whether the project's test entry point, as the stage holds it now, hands a box's command to the launcher: `poolhouse test` does
+    (`poolhouse.test_cli`) for a stage that carries `RUNNER`, and a ``scripts/test`` that names `ENV`."""
+    if (stage / RUNNER).is_file() and not (stage / RUNNER).is_symlink():
+        return True
     entry = stage / ENTRY
     return entry.is_file() and not entry.is_symlink() and ENV in entry.read_text(encoding="utf-8", errors="replace")
 
@@ -333,7 +354,7 @@ class Runs:
         self.secrets = _secrets(self.stage)
         """The secret files the stage held as the runs began, which no run's copy keeps (`_secrets`)."""
         self.forwards = _forwards(self.stage)
-        """Whether a box's ``scripts/test`` is run by this launcher, so that one it never ran did not happen as printed."""
+        """Whether a box's test command is run by this launcher, so that one it never ran did not happen as printed."""
         self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-")))
         """The folder of every run's own, which no run writes."""
         self.fences: list[test_fence.Fence] = []
@@ -346,7 +367,7 @@ class Runs:
         self._trees: list[process_tree.Tree] = []
         """The processes of each pass, followed from its start."""
         self.origin = f"poolhouse-test-runs:{secrets.token_hex(8)}"
-        """The origin every copy of this session names, so that its copies are one project to `scripts/test`."""
+        """The origin every copy of this session names, so that its copies are one project to the test runner."""
         self.ran: list[Ran] = []
         self._lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MOST_RUNS)
@@ -392,9 +413,10 @@ class Runs:
 
     def _where(self, words: list[str]) -> tuple[Path, test_fence.Fence]:
         """The copy ``words`` run in and its fence: for a question about a job a run submitted, the run that submitted it; else a fresh one."""
-        if len(words) > 2 and words[1] in JOB_QUERIES:
+        asked = _asked(words)
+        if len(asked) > 1 and _is_query(asked):
             with self._lock:
-                held = self._jobs.get(words[2])
+                held = self._jobs.get(asked[1])
             if held is not None:
                 return held
         return self._copy()
@@ -404,11 +426,12 @@ class Runs:
         where it is kept. Where it has not ended within `FOLLOW`, exit status `STILL` and the id to ask by (`_follow`); a question about such
         an id is answered here."""
         words = command_of(list(argv))
-        if len(words) > 2 and words[1] in JOB_QUERIES:
+        asked = _asked(words)
+        if len(asked) > 1 and _is_query(asked):
             with self._lock:
-                held = self._followed.get(words[2])
+                held = self._followed.get(asked[1])
             if held is not None:
-                return self._follow(words[2], held, words)
+                return self._follow(asked[1], held, words)
         going = _Going(tuple(words), time.time(), self.logs / f"{os.getpid()}-{secrets.token_hex(8)}.log")
         going.log.touch(mode=0o600)
         threading.Thread(target=self._run, args=(going,), daemon=True, name="poolhouse-test-run").start()
@@ -422,19 +445,20 @@ class Runs:
 
     def _follow(self, ident: str, going: _Going, words: list[str]) -> Mapping[str, Any]:
         """``wait``, ``result``, ``status`` or ``cancel`` of a run that went past its call."""
-        if words[1] == "cancel":
+        verb = _asked(words)[0]
+        if verb == "cancel":
             if going.tree is not None:
                 process_tree.end(going.tree, stalled=STALLED)
             going.done.wait(STALLED)
         asked = words[words.index("--timeout") + 1] if "--timeout" in words[:-1] else ""
-        seconds = 0.0 if words[1] == "status" else min(float(asked), FOLLOW) if asked.replace(".", "", 1).isdigit() else FOLLOW
+        seconds = 0.0 if verb == "status" else min(float(asked), FOLLOW) if asked.replace(".", "", 1).isdigit() else FOLLOW
         return self._result(going) if going.done.wait(seconds) else self._still(ident, going)
 
     def _still(self, ident: str, going: _Going) -> Mapping[str, Any]:
         with going.log.open("rb") as out:
             out.seek(max(out.seek(0, os.SEEK_END) - SO_FAR, 0))
             tail = out.read().decode("utf-8", errors="replace")
-        said = GOING.format(waited=time.time() - going.began, ident=ident, tail=tail)
+        said = GOING.format(waited=time.time() - going.began, ident=ident, tail=tail, entry=" ".join(going.words[:_entry(going.words)]))
         return {"exit": STILL, "output": said, "whole": True, "log": str(going.log), "digest": ""}
 
     def _result(self, going: _Going) -> Mapping[str, Any]:
@@ -457,15 +481,16 @@ class Runs:
     def _run(self, going: _Going) -> None:
         """Make the run ``going`` asks for, and say in it how it ended."""
         words = list(going.words)
+        asked = _asked(words)
         try:
-            with contextlib.nullcontext() if words[1:2] and words[1] in JOB_QUERIES else self._slots:
+            with contextlib.nullcontext() if _is_query(asked) else self._slots:
                 copy, fence = self._where(words)
                 with going.log.open("r+b") as out:
                     going.exit = self._once(going, copy, fence, out)
                     if fence.unnested:
                         out.seek(0, os.SEEK_END)
                         out.write(UNNESTED.format(why=fence.unnested).encode())
-            if words[1:2] == ["submit"] and going.exit == 0:
+            if asked[:1] == ["submit"] and going.exit == 0:
                 with self._lock:
                     self._jobs.update(dict.fromkeys(JOB.findall(going.log.read_text(encoding="utf-8", errors="replace")), (copy, fence)))
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, psutil.Error) as why:
@@ -478,6 +503,10 @@ class Runs:
         """Run ``going``'s command in ``copy`` under ``fence``, written to ``out``: its exit status, 124 when it was ended at `MOST_SECONDS`."""
         env = test_fence.environment(fence, copy, self.marker)
         words = list(going.words)
+        if words[0] != ENTRY:
+            if not (copy / RUNNER).is_file():
+                raise ValueError(f"`{' '.join(OWN)}` runs outside the box only where the project carries {RUNNER}")
+            words = [*STARTS, *_asked(words)]
         argv = test_fence.wrapped(words, fence, self.marker) if sys.platform == "darwin" else words
         env["DEV_TEST_WRITE_DENY"] = "0"   # the fence denies more already, and the run's own state is what is left to write
         process = platform.start_process(argv, cwd=copy, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)

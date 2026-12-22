@@ -104,7 +104,7 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         run: python packaging/build.py
 
-      # The node fixture starts the binary this step builds; a pytest run that is not started by scripts/test names it.
+      # The node fixture starts the binary this step builds; a pytest run that is not started by poolhouse test names it.
       - name: build the node the tests start
         if: steps.ready.outputs.ok == 'true'
         run: |
@@ -593,19 +593,19 @@ jobs:
           python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography
           python -m pip install -r scripts/gates/pinned.txt
 
-      # The same check scripts/test runs first: a missing package fails here with its install line.
+      # The same check poolhouse test runs first: a missing package fails here with its install line.
       - name: preflight
         run: python scripts/preflight gate
 
       # The gate's script steps run here; its structure tests run in gate-node (tests/test_ci_runs_the_gate.py fails when a step of
-      # `gate_steps` in scripts/test is missing from the two jobs).
+      # `gate_steps` in poolhouse test is missing from the two jobs).
       - name: red-team coverage map is complete and docs/redteam/coverage.json is current
         run: python scripts/redteam_coverage.py --check
 
       - name: docs/commands.md is current
         run: python scripts/reference --check
 
-      # What this job has always run. The structure test files of `scripts/test gate` run in gate-node: on this runner they take four
+      # What this job has always run. The structure test files of `poolhouse test gate` run in gate-node: on this runner they take four
       # minutes, and the job has ten (the budgets step alone takes about three and a half: the glossary scan reads every tracked file against the vocabulary).
       - name: gate tests
         run: python -m pytest -q tests/test_budgets.py tests/test_wiring.py tests/test_layers.py
@@ -648,7 +648,7 @@ jobs:
           # the Author-agent names of the description: a reviewer's attestation must name none of them
           PR_BODY: ${{ github.event.pull_request.body }}
 
-  # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no minutes to spare for: they take four on
+  # The structure tests of `poolhouse test gate`, with the tests marked `gate`, which the `gates` job has no minutes to spare for: they take four on
   # this runner, and one file starts the node, whose Rust build comes first. tests/test_ci_runs_the_gate.py holds that this job names every file
   # of the local gate and that `gates` names none that starts the node.
   gate-node:

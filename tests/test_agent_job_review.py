@@ -82,7 +82,7 @@ def result(name, output, status, **given):
 
 
 def tested(count, word, status):
-    command = "scripts/test all tests/test_feature.py"
+    command = "poolhouse test all tests/test_feature.py"
     hook("pre", {{"tool_name": "Bash", "tool_input": {{"command": command}}, "tool_use_id": str(calls[0] + 1)}})
     result("shell", f"== {{count}} {{word}} in 0.1s ==", status, command=command)
 
@@ -551,7 +551,7 @@ def test_a_failing_edit_and_test_that_repeat_but_for_their_timings_end_as_circle
 
 def test_looking_at_a_test_job_that_has_not_ended_is_never_going_in_circles():
     circles = agent_job_resume.Circles()
-    poll = {"tool": "shell", "state": {"status": "completed", "input": {"command": "scripts/test wait 20261128-141024-d92b --timeout 500"},
+    poll = {"tool": "shell", "state": {"status": "completed", "input": {"command": "poolhouse test wait 20261128-141024-d92b --timeout 500"},
                                        "output": "20261128-141024-d92b  running    all tests/test_a.py  owner -"}}
     for _ in range(10 * agent_job_resume.REPEATS):
         circles.take(poll)
@@ -575,7 +575,7 @@ def test_a_held_conversation_changed_after_it_was_kept_is_not_taken_up(tmp_path)
 
 def test_a_test_result_is_shown_with_its_output_and_whether_the_files_are_still_as_it_found_them(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    name, command = "canned-agent_jobs", "scripts/test all tests/test_feature.py"
+    name, command = "canned-agent_jobs", "poolhouse test all tests/test_feature.py"
     agent_job_record.append(name, "attempt", phase="work")
     agent_job_record.append(name, "result", tool="shell", status="completed", command=command, output="E assert 0 == 1\n== 1 failed in 0.1s ==")
     agent_job_record.append(name, "test", command=command, phase="work", exit=1, passed=0, failed=1, errors=0, skipped=0, ok=False, setup="",
@@ -587,7 +587,7 @@ def test_a_test_result_is_shown_with_its_output_and_whether_the_files_are_still_
     unknown = agent_job_review.tested(name, "")
     assert "is not known" in unknown and "changed since" not in unknown, unknown
     agent_job_record.append(name, "attempt", phase="review")
-    agent_job_record.append(name, "test", command="scripts/test all tests/other.py", phase="review", exit=0, passed=9, failed=0, ok=True)
+    agent_job_record.append(name, "test", command="poolhouse test all tests/other.py", phase="review", exit=0, passed=9, failed=0, ok=True)
     assert "other.py" not in agent_job_review.tested(name, "aaaa1111"), "a reviewer's own runs are not the work's"
     assert agent_job_review.tested("canned-none", "") == ""
 

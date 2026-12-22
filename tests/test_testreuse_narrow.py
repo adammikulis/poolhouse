@@ -103,7 +103,7 @@ def test_the_tier_runs_pass_only_marks_the_narrowing_check_lets_through():
     from importlib import machinery, util
 
     root = Path(__file__).resolve().parents[1]
-    loader = machinery.SourceFileLoader("tier_runner_narrow", str(root / "scripts" / "test"))
+    loader = machinery.SourceFileLoader("tier_runner_narrow", str(root / "scripts" / "testrun.py"))
     module = util.module_from_spec(util.spec_from_loader(loader.name, loader))
     sys.modules[loader.name] = module
     loader.exec_module(module)

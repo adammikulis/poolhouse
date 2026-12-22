@@ -77,7 +77,7 @@ PINNED = review_scope.pinned_tests(ROOT)
     "src/poolhouse/workspace/release_check.py", "src/poolhouse/devbranch.py", "src/poolhouse/node_signing.py", "src/poolhouse/node_key.py",
     "src/poolhouse/serverkeys.py", "src/poolhouse/decide/guards/x.py", "src/poolhouse/harnesshook.py",
     "src/poolhouse/redteam/x.py", "src/poolhouse/anything_new.py", "contracts/x.json", "scripts/hooks/pre-push", "scripts/release-key",
-    "scripts/github-protection-apply", "scripts/test", "scripts/dev-branch-rule", "AGENTS.md", "CLAUDE.md", "pyproject.toml",
+    "scripts/github-protection-apply", "scripts/testrun.py", "scripts/dev-branch-rule", "AGENTS.md", "CLAUDE.md", "pyproject.toml",
     ".github/workflows/ci.yml", "app/poolhouse-node/src/lib.rs",
     # tests that are not plain: helpers conftest.py imports, plugins, nested folders
     "tests/memory_keys.py", "tests/web_site.py", "tests/foreign_writers.py", "tests/confinement.py", "tests/taint_session.py",

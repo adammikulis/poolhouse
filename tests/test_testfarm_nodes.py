@@ -1,7 +1,7 @@
 """Tests on another device with two real node processes (TLS on loopback, no beacon, no multicast).
 
 Device A asks, device B runs. B's node starts the real executor on this interpreter and checkout; the
-shipped tree's `scripts/test` is a stub (tests/testfarm_tree.py), so everything from the CLI down to
+shipped tree's `poolhouse test` is a stub (tests/testfarm_tree.py), so everything from the CLI down to
 the child process is the code that ships.
 """
 

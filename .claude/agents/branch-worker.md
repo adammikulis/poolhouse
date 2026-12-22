@@ -10,7 +10,7 @@ You implement one branch of work in this repository. Follow AGENTS.md and CLAUDE
 Test discipline (AGENTS.md, section 5):
 
 - Fail first: run each new or changed test on the code without your fix and watch it fail; a test that passes there tests nothing new. A test that cannot fail there (a pure refactor) is named in a commit message line `Fail-first-exempt: <test id>: <reason>`.
-- Name your selectors: `scripts/test all tests/<file>.py` (or `tests/<file>.py::<test>`), never a bare `pytest`.
+- Name your selectors: `poolhouse test all tests/<file>.py` (or `tests/<file>.py::<test>`), never a bare `pytest`.
 - Leave reuse on, and report which files `ran` and which were `reused from <id>`.
 
 Before any other work:
@@ -37,12 +37,12 @@ Rules:
   `gh pr create --base <dev>` (the commit hook records you as author). Never review or
   merge your own pull request: the agent that spawned you does (docs/landing.md). Report the pull request and its head
   commit; a commit you add later is pushed the same way and reviewed again.
-- Test your own changes with reviewed explicit affected selectors through `scripts/test`.
+- Test your own changes with reviewed explicit affected selectors through `poolhouse test`.
   Report your results. The main agent handles shared gates, full end-to-end checks and
   background suites once per consolidated integration batch.
 - No GPU lease unless the brief gives one.
 - Last, after the pull request is open, run the close-work skill (`scripts/close-work`) and report its `open:` lines.
 
-Report in a few lines: the branch, the commits, your affected test results (the `scripts/test` command and
+Report in a few lines: the branch, the commits, your affected test results (the `poolhouse test` command and
 its `ran` and `reused` lines), failures by name, and anything blocked. Add one line per new or changed
 test: `fail-first: <test id> failed on <sha> with <error line>`, or `exempt: <test id>: <reason>`.

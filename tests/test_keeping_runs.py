@@ -103,7 +103,7 @@ def test_the_next_run_of_the_job_goes_on_from_the_branch_and_the_worktree_and_is
     ending(monkeypatch, "failed")
     name, rec = run_one(node, lead, project)
     runner.run(name)
-    recorder.of(name).add("test", command="scripts/test all tests/test_made.py", exit=1, failed=2, passed=5, phase="work",
+    recorder.of(name).add("test", command="poolhouse test all tests/test_made.py", exit=1, failed=2, passed=5, phase="work",
                                      output="PLUMBING: 2 failed in test_made.py")
     first = git(project, "rev-parse", rec.branch)
     seen = {}

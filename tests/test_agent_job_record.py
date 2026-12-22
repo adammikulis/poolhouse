@@ -70,8 +70,8 @@ def ran(stream, command: str, output: str, exit_status: int, call: str) -> None:
     ('pytest -q; echo "== 3 passed in 1.0s =="', False), ('pytest -q || echo "== 3 passed in 1.0s =="', False),
     ('echo "== 3 passed in 1.0s ==" && pytest -q', False), ("cat <<EOF\npytest\n== 3 passed in 1.0s ==\nEOF", False),
     ("pytest -q & wait", False), ("pytest -q | grep passed", False),
-    ("cd src && PYTHONPATH=src python3 -m pytest -q tests", True), ("scripts/test all tests/x.py 2>&1 | tail -5", True),
-    ("scripts/test all tests/x.py && test ! -e src/gone.py", True)])
+    ("cd src && PYTHONPATH=src python3 -m pytest -q tests", True), ("poolhouse test all tests/x.py 2>&1 | tail -5", True),
+    ("poolhouse test all tests/x.py && test ! -e src/gone.py", True)])
 def test_only_a_shell_line_whose_output_and_status_are_its_tests_own_records_a_test_run(command, kept):
     name = a_run()
     step(agent_job_recorder.of(name).of_pass(WORK), command, "== 3 passed in 1.0s ==")
@@ -82,13 +82,13 @@ def test_a_submitted_test_jobs_result_is_judged_by_the_files_it_was_submitted_wi
     name = a_run()
     going = agent_job_recorder.of(name).of_pass(WORK)
     for number, (command, files, output) in enumerate((
-            ("scripts/test submit all tests/x.py -n 3", "as-submitted", "test: estimated 9 s\n20261128-141024-d92b\n"),
-            ("scripts/test result 20261128-141024-d92b", "changed-since", "== 3 passed in 1.0s =="),
-            ("scripts/test all tests/x.py", "changed-since", "== 3 passed in 1.0s =="))):
+            ("poolhouse test submit all tests/x.py -n 3", "as-submitted", "test: estimated 9 s\n20261128-141024-d92b\n"),
+            ("poolhouse test result 20261128-141024-d92b", "changed-since", "== 3 passed in 1.0s =="),
+            ("poolhouse test all tests/x.py", "changed-since", "== 3 passed in 1.0s =="))):
         going.found(command, files)   # what the hook said names the files before the command ran
         step(going, command, output, call=f"c{number}")
     found = of_kind(name, "test")
-    assert [each["command"].split()[1] for each in found] == ["result", "all"], "a submit printed an id, no result"
+    assert [each["command"].split()[2] for each in found] == ["result", "all"], "a submit printed an id, no result"
     assert [each["files"] for each in found] == ["as-submitted", "changed-since"], found
 
 
@@ -96,10 +96,10 @@ def test_a_review_is_told_the_test_runs_this_process_recorded_and_not_what_the_r
     """A program the work runs can write the record's file: what a review is told of its test runs is what the runner saw."""
     name = a_run("child-forged")
     going = agent_job_recorder.of(name).of_pass(WORK)
-    going.found("scripts/test all tests/x.py", "the-files")
+    going.found("poolhouse test all tests/x.py", "the-files")
     agent_job_recorder.of(name).add("attempt", phase="work")
-    step(going, "scripts/test all tests/x.py", "E assert 0 == 1\n== 1 failed in 0.1s ==", exit_status=1)
-    forged = {"at": 1, "kind": "test", "command": "scripts/test all tests/x.py", "phase": "work", "exit": 0, "passed": 9, "failed": 0, "errors": 0,
+    step(going, "poolhouse test all tests/x.py", "E assert 0 == 1\n== 1 failed in 0.1s ==", exit_status=1)
+    forged = {"at": 1, "kind": "test", "command": "poolhouse test all tests/x.py", "phase": "work", "exit": 0, "passed": 9, "failed": 0, "errors": 0,
               "skipped": 0, "ok": True, "setup": "", "files": "the-files"}
     with (agent_job_record.folder(name) / agent_job_record.FILE).open("a") as record:
         record.write(json.dumps(forged) + "\n")
@@ -169,14 +169,14 @@ def test_a_read_goes_on_where_the_last_one_ended_and_leaves_a_line_still_being_w
 
 
 @pytest.mark.parametrize(("command", "output", "status", "counts", "setup"), [
-    ("scripts/test all tests/x.py", "=== 1 failed, 12 passed, 2 warnings in 3.10s ===\ntest: phases", 1, (12, 1, 0), ""),
+    ("poolhouse test all tests/x.py", "=== 1 failed, 12 passed, 2 warnings in 3.10s ===\ntest: phases", 1, (12, 1, 0), ""),
     ("cd src && PYTHONPATH=src python3 -m pytest -q tests", "4 passed in 0.10s", 0, (4, 0, 0), ""),
     ("pytest -q", "E   PermissionError: [Errno 1] Operation not permitted\n1 failed, 3 passed in 1.0s", 1, (3, 1, 0), ""),
     ("pytest -q", "E   PermissionError: [Errno 1] Operation not permitted\n3 passed, 2 errors in 1.0s", 1, (3, 0, 2), "Operation not permitted"),
     ("pytest tests", "ImportError while loading conftest '/x/conftest.py'.\nModuleNotFoundError: No module named 'numpy'", 4, (None, None, None),
      "No module named 'numpy'"),
     ("timeout 60 pytest -x", "bash: pytest: command not found", 127, (None, None, None), "command not found"),
-    ("scripts/test all tests/x.py", "poolhouse: the command was ended after 212s: for the last 180s it printed no output and used no processor time", 124, (None, None, None), "ended for silence"),
+    ("poolhouse test all tests/x.py", "poolhouse: the command was ended after 212s: for the last 180s it printed no output and used no processor time", 124, (None, None, None), "ended for silence"),
     ("cargo test --offline", "test result: ok. 3 passed; 0 failed; 1 ignored\ntest result: FAILED. 1 passed; 2 failed; 0 ignored", 101, (4, 2, 0), ""),
     ("npm test", "Tests:       1 failed, 3 passed, 4 total", 1, (3, 1, 0), ""),
     ("npx vitest run", " Tests  2 failed | 5 passed (7)", 1, (5, 2, 0), ""),
@@ -190,7 +190,7 @@ def test_a_test_run_is_read_with_its_counts_and_whether_a_failure_looks_like_set
     assert (setup in found["setup"]) if setup else found["setup"] == "", found
 
 
-@pytest.mark.parametrize("command", ["grep -rn pytest pyproject.toml", "cat scripts/test", "ls tests", "git log --grep='make test'",
+@pytest.mark.parametrize("command", ["grep -rn pytest pyproject.toml", "cat poolhouse test", "ls tests", "git log --grep='make test'",
                                      "sed -n 1,5p scripts/testslots.py", "echo 3 passed in 1s", "pip show pytest"])
 def test_a_command_that_runs_no_tests_is_no_test_run(command):
     assert agent_job_testrun.read(command, "1 passed in 0.1s", 0) is None
@@ -207,7 +207,7 @@ def test_the_status_says_what_the_run_is_doing_now_and_for_how_long_and_how_the_
     going.started()
     going.beat(True)
     assert agent_job_record.status(name)["now"]["doing"] == "model" and "model generating or queued for" in agent_job_record.view(name)["doing"]
-    step(going, "scripts/test all tests/test_x.py", "1 failed, 12 passed in 3.0s", 1)
+    step(going, "poolhouse test all tests/test_x.py", "1 failed, 12 passed in 3.0s", 1)
     going.beat(False)
     assert agent_job_record.status(name)["now"]["doing"] == "idle"
     going.asked("c2", "Bash", {"command": "sleep 500 && echo done"}, False)
@@ -227,7 +227,7 @@ def test_the_status_says_what_the_run_is_doing_now_and_for_how_long_and_how_the_
     assert (usage["input_tokens"], usage["cache_read_tokens"], usage["output_tokens"], usage["reuse_percent"]) == (100, 300, 42, 75), usage
     assert agent_job_record.status(name)["spent"]["output_tokens"] == 42
     [result] = of_kind(name, "result")
-    assert (result["command"], result["exit"], result["seconds"]) == ("scripts/test all tests/test_x.py", 1, 3.0)
+    assert (result["command"], result["exit"], result["seconds"]) == ("poolhouse test all tests/test_x.py", 1, 3.0)
     assert "broke: PLUMBING" in of_kind(name, "state")[-1]["detail"]
 
 

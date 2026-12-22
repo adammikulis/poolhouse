@@ -2,7 +2,7 @@
 
 How the structural checks in `scripts/gates/` work. The rules that bind agents (a budget is a debt, nothing is
 grandfathered, no agent raises a number) are in [AGENTS.md](../AGENTS.md), "The gates"; this file holds the
-mechanics. The main agent runs `scripts/test gate`, `scripts/budgets` and the other shared checks once per
+mechanics. The main agent runs `poolhouse test gate`, `scripts/budgets` and the other shared checks once per
 consolidated integration batch (AGENTS.md, "Scoped merge gates and background verification").
 
 ## Budgets

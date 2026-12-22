@@ -1,33 +1,4 @@
-#!/usr/bin/env python3
-"""Run the test suite one tier at a time.
-
-    scripts/test quick     only the tests a change reaches; the full suite is CI's
-    scripts/test fast      every test not marked slow, gate or heavy
-    scripts/test full      every test not marked slow or gate (the whole-tree scans run in `gate`)
-    scripts/test slow      only the tests marked slow
-    scripts/test all       everything, slow included: what CI runs
-    scripts/test gate      the structural checks a merge is gated on (budgets, red-team coverage,
-                           command reference, layers, human floors, the net scan, the switch table): a minute or two
-    scripts/test ratchet   compare the last full run's wall and CPU time with tests/full-tier-time.json
-    scripts/test TIER --background   admit the run as background (full, slow, a bare all/fast and
-                           --redteam runs already are): interactive runs are admitted first
-    scripts/test heavy     rewrite tests/heavy-modules.txt from the recorded test durations
-    scripts/test submit TIER [PATH...]   start the same run in the background and print its job id
-    scripts/test status [JOB] | wait JOB [--timeout S] | result JOB | stop JOB
-    scripts/test TIER [FILE...] --on DEVICE|all [--split]   the same tier on other devices of the pool (docs/test-farm.md)
-    scripts/test devices [DEVICE] [--json]   the pool's other devices, whether each takes tests, and their last result here
-    scripts/test init|check|list [--root DIR] [SELECTOR...] [--json]   describe a project's tests in testfarm.toml, validate that
-                           description and list its units (docs/test-execution.md)
-
-A tier run is a background job that the command follows; Ctrl-C cancels it. A run that names test
-files reuses an earlier pass of an unchanged file unless --no-reuse is given (docs/test-reuse.md).
-
-Every pytest run is admitted by the shared host broker (scripts/testslots_runner.py, see
-docs/test-execution.md): worker startup, collection and each test take CPU permits.
-
-Arguments after the tier go to pytest. ``quick`` runs the full tier in full, and says
-why, when it cannot tell what a change reaches.
-"""
+"""The test runner of this checkout, behind `poolhouse test` (`poolhouse.test_cli`, which says what each word does and starts it)."""
 
 from __future__ import annotations
 
@@ -42,25 +13,6 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-
-if os.environ.get("POOLHOUSE_TESTS"):
-    # In a coding box, which cannot nest a sandbox, bind a port or reach a node: the launcher runs this same command outside it, on a copy of the
-    # working copy, and this prints what it printed and exits with its status (poolhouse.isolation.test_run).
-    _client = json.loads(os.environ["POOLHOUSE_TESTS"])
-    os.execv(_client[0], [*_client, "scripts/test", *sys.argv[1:]])
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
-import find_python  # noqa: E402
-
-find_python.rerun(("pytest",))
-
-import envcheck  # stdlib only: it runs before the imports below, which need pytest and numpy
-
-_status, _text = envcheck.report(["dev", "gate"] if sys.argv[1:2] == ["gate"] else ["dev"])
-if _status:
-    raise SystemExit(_text)
 
 import affected
 import gaterun
@@ -87,12 +39,12 @@ import testslots_policy
 import testslots_runner
 import testtime
 
-from poolhouse import sandbox
+from poolhouse import sandbox, test_cli
 from poolhouse.activity import reuse
-from poolhouse.devbranch import development_branch
-from poolhouse.platform import quit_signals
 from poolhouse.activity.gate import Run, read_counts, record_run
 from poolhouse.board.jobs import Jobs
+from poolhouse.devbranch import development_branch
+from poolhouse.platform import quit_signals
 from poolhouse.workspace import testboard, testruns
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -113,10 +65,9 @@ FAST = ["-m", "not slow and not heavy", *(f"--ignore=tests/{name}" for name in (
 HEAVY_FILE = ROOT / "tests" / "heavy-modules.txt"
 FULL: list[str] = []
 TIER_FLAGS = {"fast": FAST, "full": FULL, "slow": ["--slow", "-m", "slow"], "all": ["--slow"], "quick": FULL}
-FOREGROUND = ("quick", "fast", "full", "slow", "all", "gate")
+FOREGROUND = test_cli.FOREGROUND
 BUSY_EXIT = 6
-PROJECT_COMMANDS = ("init", "check", "list", "devices")
-JOB_COMMANDS = ("submit", "status", "wait", "result", "stop", "subscribe", "_job")
+JOB_COMMANDS = test_cli.JOB_COMMANDS
 NO_REUSE_COST = ("test: --no-reuse runs every named file again, including the ones with a stored pass, at the full cost of "
                  "their run and its fixed overhead; leave it off except to watch a mutated test fail (docs/test-execution.md)")
 REUSE: dict = {"on": True, "session": None, "agent": {"id": "", "source": "none"}, "events": testboard.Events()}
@@ -224,17 +175,46 @@ def launch(command: list[str], env: dict[str, str] | None = None, tier: str = ""
             artifacts.close()
 
 
-def execute_run(command, environment, tier, record: OutputRecord):
-    junit, artifacts, artifact_output = record.junit, record.artifacts, record.strict
-    shown = list(command) if record.given else [*command, f"--junitxml={junit}"]
-    if not artifact_output:
-        print("+", " ".join(command), flush=True)
+def brokered(shown: list[str], environment: dict[str, str]) -> int:
+    """Put this checkout on the run's path and the runner's plugins on its command, and leave the worker count to the broker: the
+    count that was asked for."""
     environment["PYTHONPATH"] = os.pathsep.join(
         (str(ROOT / "src"), str(ROOT / "scripts"), environment.get("PYTHONPATH", "")))
     index = shown.index("-n")
     want = int(shown[index + 1])
     shown[index + 1] = "{workers}"
-    shown.extend(["-p", "testslots_pytest", "-p", "testdurations", "-p", "testagentenv_pytest", "-p", "testphases", "-p", "testinterrupt"])
+    shown.extend(["-p", "testslots_pytest", "-p", "testdurations", "-p", "testagentenv_pytest", "-p", "testphases", "-p", "testinterrupt", "-p", "teststall"])
+    return want
+
+
+def judged(status: int, command: list[str], executed_tree: str, record: OutputRecord) -> int:
+    """pytest's status, or 4 (said why) where it cannot stand: a node selector that matched nothing, a tree that moved under the run, or
+    a pass with no junit result that shows one."""
+    if status == 5 and any("::" in value for value in command):
+        report_run(record, "test: the explicit node selector matched no tests")
+        status = 4
+    if tree_hash(ROOT) != executed_tree:
+        moved = testprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT).stdout.split("\n")
+        report_run(record, "test: source tree changed during the run; the result does not describe the tree "
+                   "(changed now: " + ", ".join(line[3:] for line in moved[:5] if line) + ")")
+        status = 4
+    if status == 0 and "--collect-only" not in command:
+        try:
+            counts = read_counts(record.junit)
+            if not sum(counts.values()) or counts["failed"] or counts["errors"]:
+                raise ValueError("junit does not describe a passing run")
+        except (OSError, ValueError):
+            report_run(record, "test: the run produced no valid junit result")
+            status = 4
+    return status
+
+
+def execute_run(command, environment, tier, record: OutputRecord):
+    junit, artifacts, artifact_output = record.junit, record.artifacts, record.strict
+    shown = list(command) if record.given else [*command, f"--junitxml={junit}"]
+    if not artifact_output:
+        print("+", " ".join(command), flush=True)
+    want = brokered(shown, environment)
     phases_fd, phases_name = tempfile.mkstemp(suffix=".phases.json")
     os.close(phases_fd)
     phases_file = Path(phases_name)
@@ -255,23 +235,8 @@ def execute_run(command, environment, tier, record: OutputRecord):
         status, failure = 4, exc
     if order:
         Path(order).unlink(missing_ok=True)
-    if status == 5 and any("::" in value for value in command):
-        report_run(record, "test: the explicit node selector matched no tests")
-        status = 4
-    if tree_hash(ROOT) != executed_tree:
-        moved = testprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT).stdout.split("\n")
-        report_run(record, "test: source tree changed during the run; the result does not describe the tree "
-                   "(changed now: " + ", ".join(line[3:] for line in moved[:5] if line) + ")")
-        status = 4
     collected_only = "--collect-only" in command   # a collection: it ends well when pytest does, and is evidence of no test
-    if status == 0 and not collected_only:
-        try:
-            counts = read_counts(junit)
-            if not sum(counts.values()) or counts["failed"] or counts["errors"]:
-                raise ValueError("junit does not describe a passing run")
-        except (OSError, ValueError):
-            report_run(record, "test: the run produced no valid junit result")
-            status = 4
+    status = judged(status, command, executed_tree, record)
     wall = time.monotonic() - began
     phases = testphases.read(phases_file)
     phases_file.unlink(missing_ok=True)
@@ -311,7 +276,7 @@ def save_evidence(result: Run, record: OutputRecord):
 
 
 def measured(command: list[str], junit: Path, wall: float, load: float) -> None:
-    """Remember this full run's time for ``scripts/test ratchet``."""
+    """Remember this full run's time for ``poolhouse test ratchet``."""
     try:
         cpu, count = testtime.cpu_seconds(junit.read_text(encoding="utf-8"))
         workers = int(command[command.index("-n") + 1])
@@ -348,10 +313,17 @@ def explain(base: str) -> int:
         return 0
     picked = affected.select(ROOT, changed, deleted, base=base)
     not_placed(picked)
+    narrowed(picked)
     for test in affected.runnable(ROOT, picked):
         print(f"quick: {test}  <- {'; '.join(sorted(set(picked.why.get(test, ['tree-wide guard'])))[:3])}")
     print(f"quick: quick would run {len(affected.runnable(ROOT, picked))} test file(s); nothing was run")
     return 0
+
+
+def narrowed(picked: affected.Selection) -> None:
+    """Say so when the change reaches more test files than one change may pick (`affected.bounded`)."""
+    if note := affected.bounded(ROOT, picked, set(picked.files) - picked.loose)[1]:
+        print(f"quick: {note}")
 
 
 def quick(args: argparse.Namespace, rest: list[str]) -> int:
@@ -366,6 +338,7 @@ def quick(args: argparse.Namespace, rest: list[str]) -> int:
         return 0
     picked = affected.select(ROOT, changed, deleted, base=args.base)
     not_placed(picked)
+    narrowed(picked)
     direct = affected.runnable(ROOT, picked)
     if not direct:
         print("quick: the change reaches no test file; running nothing")
@@ -472,7 +445,7 @@ def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> i
                 raise testkind.Refused(f"submit takes a tier: {', '.join(FOREGROUND)}")
             if inner[0] != "gate":
                 testselectors.validate(rest[1:], ROOT)
-            print(jobs.submit(inner, run_owner(), ROOT, Path(__file__).resolve(), {"task": args.task}))
+            print(jobs.submit(inner, run_owner(), ROOT, {"task": args.task}))
             return 0
         if args.tier == "_job":
             return run_job(jobs, rest[0], args)
@@ -510,7 +483,7 @@ def subscribe(args: argparse.Namespace) -> int:
     if session is None:
         raise testkind.Refused("subscribe needs a workspace agent: run it as the identity the harness assigned")
     if not args.task:
-        raise testkind.Refused("subscribe needs --task ID: a job is followed with `scripts/test wait` or `result`")
+        raise testkind.Refused("subscribe needs --task ID: a job is followed with `poolhouse test wait` or `result`")
     print(Jobs(session).subscribe(args.task))
     return 0
 
@@ -592,7 +565,7 @@ def follow(argv: list[str], args: argparse.Namespace) -> int:
     """Run a tier as a job and show its output until it ends; Ctrl-C, SIGTERM and SIGHUP cancel it and wait for it to end."""
     jobs = jobs_store()
     try:
-        return jobs.follow(argv, run_owner(), ROOT, Path(__file__).resolve(), {"task": args.task, "key": join_key(jobs, argv)})
+        return jobs.follow(argv, run_owner(), ROOT, {"task": args.task, "key": join_key(jobs, argv)})
     except (testkind.Refused, OSError) as error:
         print(f"test: {error}", file=sys.stderr)
         return 4
@@ -636,49 +609,13 @@ def build_node(files: list[str] | None = None) -> int:
     return 0
 
 
-def project_command(args: argparse.Namespace, rest: list[str]) -> int:
-    """init, check, list (a project's testfarm.toml) and devices (the pool's devices that take tests)."""
-    args.select, args.device = rest, rest[0] if rest else "all"
-    if args.tier == "devices":
-        from poolhouse.testfarm import devices
-        return devices.run(args)
-    from poolhouse.testfarm import cli
-    return {"init": cli.init, "check": cli.check, "list": cli.listing}[args.tier](args)
-
-
 def main(argv: list[str] | None = None) -> int:
     """Parse the tier and run it."""
     argv = sys.argv[1:] if argv is None else argv
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS, *PROJECT_COMMANDS])
-    parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
-    parser.add_argument("--allow-increase", action="store_true",
-                        help="ratchet --update: record a higher time (refused for an agent)")
-    parser.add_argument("--over", type=float, default=12.0, help="heavy: seconds per module")
-    parser.add_argument("-n", "--workers", type=int, default=0,
-                        help="xdist worker ceiling (default: 0 = automatic pool up to what the broker grants); -n 1 runs sequentially")
-    parser.add_argument("--background", action="store_true",
-                        help="admit this run as background: interactive runs go first and it runs at lower CPU priority")
-    parser.add_argument("--no-reuse", action="store_true",
-                        help="execute every named test file again, stored pass or not; only for watching a mutated test fail")
-    parser.add_argument("--timeout", type=float, default=3600.0, help="wait: seconds to wait")
-    parser.add_argument("--task", default="", help="submit/tier runs: the task whose watchers hear how the job ends; subscribe: the task to follow")
-    parser.add_argument("--base", default=BASE, help="branch quick diffs against")
-    parser.add_argument("--slow", action="store_true", help="quick: include slow tests")
-    parser.add_argument("--full", action="store_true", help="gate: run every check even when the diff reaches none")
-    parser.add_argument("--explain", action="store_true", help="quick: say what it would run and why, and run nothing")
-    parser.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
-    parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
-    parser.add_argument("--root", default=".", help="init/check/list: the project directory")
-    parser.add_argument("--json", action="store_true", help="list/devices: print JSON")
-    parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
-    parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
+    parser = test_cli.parser(BASE)
     args, rest = parser.parse_known_args(argv)
     if args.tier == "quick" and args.explain:
         return explain(args.base)
-    if args.tier in PROJECT_COMMANDS:
-        return project_command(args, rest)
     words = [args.tier, *(["--confine"] if args.confine else []), *rest]   # argparse's own tier, however the options were ordered
     if refusal := testscope.tier_refusal(words, ROOT):
         print(f"test: {refusal}", file=sys.stderr)
@@ -723,7 +660,3 @@ def main(argv: list[str] | None = None) -> int:
     if args.tier == "gate":
         return gate(args, rest)
     return run(pytest_command(args.workers, *TIER_FLAGS[args.tier], *rest), tier=args.tier, artifact_output=args.artifact_output)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -39,18 +39,18 @@ def a_live_run() -> str:
     agent_job_record.set_phase(NAME, "working", "alias")
     tests = {"passed": 12, "failed": 1, "errors": 0, "skipped": 0, "exit": 1, "ok": False, "setup": "", "at": time.time() - 30}
     agent_job_record.note(NAME, turns=27, tests=tests, heard=time.time(), spent={"input_tokens": 100, "cache_read_tokens": 300, "output_tokens": 42},
-               now={"doing": "tool", "what": "shell `scripts/test all tests/test_x.py`", "since": time.time() - 245})
+               now={"doing": "tool", "what": "shell `poolhouse test all tests/test_x.py`", "since": time.time() - 245})
     add = lambda kind, **fields: agent_job_record.append(NAME, kind, **fields)   # noqa: E731 - one short writer
     add("run", lead="lead-1", model="Plumbing-Q4.gguf", tier="guarded", task="make the PLUMBING tests pass")
     add("attempt", phase="work", round=0, attempt=0)
     add("text", text=f"{CANNED} reading {HOSTILE}")
-    add("call", tool="shell", command="scripts/test all tests/test_x.py", denied=False)
-    add("result", tool="shell", command="scripts/test all tests/test_x.py", status="completed", exit=1, seconds=61.0,
+    add("call", tool="shell", command="poolhouse test all tests/test_x.py", denied=False)
+    add("result", tool="shell", command="poolhouse test all tests/test_x.py", status="completed", exit=1, seconds=61.0,
         output=f"PLUMBING OUTPUT {HOSTILE}\n1 failed, 12 passed in 60.0s")
-    add("test", command="scripts/test all tests/test_x.py", **{key: value for key, value in tests.items() if key != "at"})
+    add("test", command="poolhouse test all tests/test_x.py", **{key: value for key, value in tests.items() if key != "at"})
     add("attempt_end", phase="work", round=0, attempt=0, seconds=3180, turns=27, why="provider: 429", broke="provider: 429")
     add("attempt", phase="work", round=0, attempt=1)
-    add("call", tool="shell", command="scripts/test all tests/test_x.py", denied=False)
+    add("call", tool="shell", command="poolhouse test all tests/test_x.py", denied=False)
     return NAME
 
 
@@ -77,7 +77,7 @@ def test_the_agent_job_routes_answer_this_computer_with_the_runs_and_one_runs_ev
     assert status == 200, body
     [run] = body["runs"]
     assert (run["name"], run["state"], run["turns"], run["live"]) == (name, "working", 27, True), run
-    assert "running shell `scripts/test all tests/test_x.py` for 4m" in run["doing"] and "12 passed, 1 failed" in run["tests_said"], run
+    assert "running shell `poolhouse test all tests/test_x.py` for 4m" in run["doing"] and "12 passed, 1 failed" in run["tests_said"], run
     status, body, _headers = serving.call(f"/ui/agent-jobs/{name}")
     assert status == 200 and [each["kind"] for each in body["events"]][-1] == "call" and body["more"] is False, body
     following = body["next"]
@@ -264,7 +264,7 @@ def test_the_agent_jobs_view_lists_the_runs_follows_one_live_and_shows_box_text_
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-jobs")
         view = page.locator("agent-jobs-view")
         row = view.locator(".agent-run").filter(has_text=name)
-        expect(row).to_contain_text("running shell `scripts/test all tests/test_x.py` for 4m")
+        expect(row).to_contain_text("running shell `poolhouse test all tests/test_x.py` for 4m")
         expect(row).to_contain_text("12 passed, 1 failed")
         expect(view.locator(".agent-now")).to_contain_text("Now: running shell")
         timeline = view.locator(".agent-timeline")

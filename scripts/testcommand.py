@@ -1,4 +1,4 @@
-"""The pytest options every ``scripts/test`` run shares."""
+"""The pytest options every ``poolhouse test`` run shares."""
 
 from __future__ import annotations
 

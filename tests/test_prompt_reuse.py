@@ -414,7 +414,7 @@ def test_an_agent_job_and_its_reviewer_are_told_to_batch_reads_and_run_only_affe
         assert "in one step" in said and "never read again what the conversation already holds" in said
     assert "not shell commands" in " ".join(agent_job_passes.BRIEF.split())
     work = " ".join(agent_job_passes.SHELL_WORK.split())
-    assert "`scripts/test quick`" in work and "only to reproduce a failure" in work and "never a whole tier" in work
+    assert "`poolhouse test quick`" in work and "only to reproduce a failure" in work and "never a whole tier" in work
 
 
 @pytest.mark.parametrize("need_gib,other_gib,cache_gib", [
