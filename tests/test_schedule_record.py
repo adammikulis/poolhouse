@@ -53,6 +53,8 @@ def test_a_run_that_never_started_is_a_failed_run_that_says_it_was_missed():
     assert record.due(run) == pytest.approx(job.at) and jobs.epoch(run.ended) == pytest.approx(now)
     found = record.load(job.id)
     assert (found.state, found.why) == ("failed", "missed: the time passed")
+    shown = record.view(found)
+    assert (run.started, found.started, shown["started"]) == ("", 0.0, "") and shown["ended"]
 
 
 def test_a_job_that_repeats_keeps_each_run_as_a_run_and_is_waiting_again():

@@ -28,6 +28,7 @@ from poolhouse.log import say, warn
 from poolhouse.schedule import checks, execute, notice, spawn, steps, who
 from poolhouse.schedule.device import Device
 from poolhouse.schedule.power import SOON_S, Awake
+from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["GAP_S", "HANDOVER_BEFORE_S", "LOG_MOST", "POLL_S", "SETTLE_S", "STEP_WAIT_S", "Runner", "World", "following", "hold"]
 
@@ -343,7 +344,7 @@ class Runner:
                 break
             if self._stop():
                 if alive:
-                    jobs.stop_group(run.pid, grace_s=60.0)
+                    kill_process_tree(run.pid, grace_s=60.0)
                 if name:
                     execute.stop_agent_job(self._step_run(job), name)
                 break
@@ -363,7 +364,7 @@ class Runner:
         run, self._run = self._run, None
         if run is None:
             self.keep(lambda: jobs.never_ran(job.job, outcome, reason, due=job.at, now=now))
-            run = jobs.Run(job=job.id, number=0, started=jobs.stamp(job.at), due=job.at)
+            run = jobs.Run(job=job.id, number=0, started="", due=job.at)
         else:
             began = run
             self.keep(lambda: jobs.finish(began, outcome, reason, now=now))

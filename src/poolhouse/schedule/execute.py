@@ -1,7 +1,8 @@
 """Running one step of a job: each is one of Poolhouse's own commands as a process of its own, or a model removal.
 
 `Run` is what a step is given: where its output goes, why it must stop (a cancel, the job's time limit), and the job's folder.
-A step answers ``("ok" or "failed", why)``. A stop ends the processes of that step alone.
+A step answers ``("ok" or "failed", why)``. A stop ends the processes of that step alone: all that descends from its command, one
+in a session of its own too.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from typing import Any
 from poolhouse import agent_job_record, jobs, paths, schedule_record as record
 from poolhouse.hub import removal
 from poolhouse.schedule import code, who
+from poolhouse.serve.process import kill_process_tree
 
 __all__ = ["STOP_S", "Run", "agent_job", "bench", "receipt", "remove", "stop_agent_job", "unusable"]
 
@@ -67,7 +69,7 @@ class Run:
                 time.sleep(self.look_s)
         finally:
             if child.poll() is None:
-                jobs.stop_group(child, grace_s=60.0)
+                kill_process_tree(child.pid, grace_s=60.0)
             code_ = child.wait()
             self.child(0)
         return code_, why

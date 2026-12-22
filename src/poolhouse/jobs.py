@@ -21,7 +21,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -157,9 +157,10 @@ def _now() -> str:
 
 
 def stamp(seconds: float) -> str:
-    """``seconds`` since the epoch as a local time stamp with microseconds, the form `epoch` reads back (a runner that orders by when
-    work arrived needs finer than the second `_now` has)."""
-    return datetime.fromtimestamp(seconds).isoformat(timespec="microseconds")
+    """``seconds`` since the epoch as a local time stamp with its offset from UTC and microseconds, the form `epoch` reads back: the
+    offset tells the two passes through an hour a clock repeats apart (a runner that orders by when work arrived needs finer than the
+    second `_now` has)."""
+    return datetime.fromtimestamp(seconds, UTC).astimezone().isoformat(timespec="microseconds")
 
 
 def epoch(text: str) -> float:
@@ -351,7 +352,7 @@ def _settle(job: Job) -> None:
     """The latest run, left open by a process that is gone, ends `failed` with the interruption as its reason; the next run resumes."""
     last = latest(job)
     if last and not last.outcome and last.pid and not procscan.alive(last.pid, last.process_started or None, reap=True):
-        write_run(replace(last, ended=_now(), outcome="failed",
+        write_run(replace(last, ended=_at(), outcome="failed",
                            reason=f"interruption: process {last.pid} ended without finishing the run"))
 
 
@@ -370,9 +371,10 @@ def _claim(job: Job) -> int:
     return (last.number if last else 0) + 1
 
 
-def _at(now: float) -> str:
-    """The time stamp of ``now``, a caller's clock; this computer's when 0."""
-    return stamp(now) if now else _now()
+def _at(now: float = 0.0) -> str:
+    """The time stamp a run or step is given: of ``now``, a caller's clock (`stamp`); of this computer's, to the second, when 0.
+    Either has its offset from UTC, and its first 19 characters are the local time as a log says it."""
+    return stamp(now) if now else datetime.now(UTC).astimezone().isoformat(timespec="seconds")
 
 
 def begin(job: Job, *, pid: int = 0, log: str = "", due: float = 0.0, now: float = 0.0) -> Run:
@@ -386,13 +388,12 @@ def begin(job: Job, *, pid: int = 0, log: str = "", due: float = 0.0, now: float
 
 def never_ran(job: Job, outcome: str, reason: str, *, due: float = 0.0, now: float = 0.0) -> Run:
     """Record the next run of ``job`` as ended ``outcome`` without having started (its time passed, or it was stopped before it), in
-    one write. ``due`` is when it was to start."""
+    one write. It has no start time; ``due`` is when it was to start."""
     if outcome not in OUTCOMES:
         raise ValueError(f"{outcome!r} is not an outcome of a run: it is done, failed or stopped")
     with _held(job):
         number, ended = _claim(job), _at(now)
-        return write_run(Run(job=job.id, number=number, started=stamp(due) if due else ended, ended=ended, outcome=outcome,
-                             reason=reason, due=due, home=job.home))
+        return write_run(Run(job=job.id, number=number, started="", ended=ended, outcome=outcome, reason=reason, due=due, home=job.home))
 
 
 def finish(run: Run, outcome: str, reason: str = "", *, now: float = 0.0) -> Run:
@@ -494,8 +495,8 @@ def launch(command: Sequence[str], *, log: Any, env: dict[str, str], header: Seq
 
 def group_of(pid: int) -> int:
     """The process group ``pid`` leads (on Windows, the group `launch` made for it, which is its own number), or 0 when it leads
-    none, or is gone."""
-    if not pid or not procscan.alive(pid, reap=True):
+    none, or has exited. It is asked and not collected: the parent of a process that has just exited still reads how it ended."""
+    if not pid or not procscan.alive(pid):
         return 0
     if is_windows():
         return pid
@@ -635,9 +636,9 @@ def execute(job: Job, *, env: dict[str, str] | None = None, cwd: str | None = No
     with _held(job):
         number = _claim(job)
         log = Path(log) if log else _folder(job.id, job.home) / "runs" / f"{number}.log"
-        started = _now()
+        started = _at()
         child = launch(job.argv, log=log, env=_environment(env), cwd=cwd,
-                       header=[f"argv: {' '.join(job.argv)}", f"started: {started}", *lines])
+                       header=[f"argv: {' '.join(job.argv)}", f"started: {started[:19]}", *lines])
         run = Run(job=job.id, number=number, started=started, pid=child.pid, process_group=group_of(child.pid), log=str(log),
                   process_started=procscan.started_at(child.pid) or 0.0, home=job.home)
         return write_run(run), child
@@ -677,7 +678,7 @@ def _sequence(job: Job, *, env: dict[str, str] | None, cwd: str | None, log: str
     with _held(job):
         number = _claim(job)
         log = Path(log) if log else _folder(job.id, job.home) / "runs" / f"{number}.log"
-        run = write_run(Run(job=job.id, number=number, started=_now(), log=str(log), home=job.home))
+        run = write_run(Run(job=job.id, number=number, started=_at(), log=str(log), home=job.home))
     for position, argv in enumerate(job.steps, 1):
         shown = " ".join(argv)
         with _held(job):
@@ -686,7 +687,7 @@ def _sequence(job: Job, *, env: dict[str, str] | None, cwd: str | None, log: str
                 return run
             child = launch(argv, log=log, env=_environment(env), cwd=cwd, header=[f"step {position}: argv: {shown}", f"started: {_now()}", *lines])
             run = write_run(replace(run, pid=child.pid, process_group=group_of(child.pid), process_started=procscan.started_at(child.pid) or 0.0,
-                                     steps=(*run.steps, Step(name=shown, started=_now()))))
+                                     steps=(*run.steps, Step(name=shown, started=_at()))))
         code = child.wait()
         run = _current(run)
         if run.outcome:
@@ -790,7 +791,7 @@ def holding(kind: str, *, home: Path | None = None) -> list[Run]:
 def newest(kind: str, *, home: Path | None = None) -> tuple[Job, Run] | None:
     """The job of ``kind`` whose latest run began last, with that run; None when no job of the kind has run."""
     ran = [(job, run) for job in of_kind(kind, home=home) if (run := latest(job)) is not None]
-    return max(ran, key=lambda found: (found[1].started, found[1].number), default=None)
+    return max(ran, key=lambda found: (epoch(found[1].started or found[1].ended), found[1].number), default=None)
 
 
 def wait_kind(kind: str, *, say: Callable[[str], None] = say, every: float = 60.0, home: Path | None = None) -> int:

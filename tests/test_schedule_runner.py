@@ -7,9 +7,11 @@ over an empty store, which load nothing. The clock is the test's, so a window of
 
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -24,6 +26,7 @@ from poolhouse.schedule import device as device_module, execute, notice, runner,
 from poolhouse.schedule.device import Device
 from poolhouse.serve import broker_holds, gpu
 from poolhouse.serve.broker import Broker
+from tests.kit.waiting import wait_until
 
 pytest_plugins = ["serve_node", "reservation_kit", "schedule_kit"]
 pytestmark = [pytest.mark.usefixtures("serve_leases"), pytest.mark.slow]
@@ -238,6 +241,71 @@ def test_a_job_with_no_time_limit_is_never_stopped_for_its_time_and_one_that_nam
     assert walking._stop() == "", "a job of 1000 hours with no limit named works on"
     kept_beside(made.id, max_hours=200.0)   # past the old ceiling of 168 hours, named on purpose
     assert "ran past its 200 hours" in walking._stop()
+
+
+STARTS_ONE_OF_ITS_OWN = ("import subprocess, sys, time\n"
+                         "own = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)\n"
+                         "open(sys.argv[1], 'w').write(str(own.pid))\n"
+                         "time.sleep(60)\n")
+
+
+def started_by(told: Path) -> int:
+    """The process the step's command wrote into ``told``, once it has."""
+    return int(wait_until(lambda: told.exists() and told.read_text(), what="the step to start a process of its own"))
+
+
+@pytest.mark.parametrize("left", [False, True], ids=["in the job's process", "left running by an earlier one"])
+def test_a_cancel_ends_what_a_step_started_in_a_session_of_its_own(device_broker, monkeypatch, tmp_path, left):
+    broker, _process = device_broker
+    now = time.time()
+    made = job([bench(1, REPORT)], at=now - 60, latest=now + 600)
+    told = tmp_path / "started"
+    argv = [sys.executable, "-c", STARTS_ONE_OF_ITS_OWN, str(told)]
+    command, own = None, 0
+
+    def cancel() -> None:
+        started_by(told)
+        record.cancel(made.id, "user tester")
+
+    try:
+        if left:
+            command = subprocess.Popen(argv, start_new_session=True)
+            running(made, started=now - 30, pid=command.pid)
+            cancel()
+            assert drive(made, broker) == "failed"
+        else:
+            monkeypatch.setitem(runner.STEPS, "bench", lambda run, _step: execute._ended(*run.command(
+                argv, cwd=run.folder / "work", env=dict(os.environ))))
+            threading.Thread(target=cancel).start()
+            assert drive(made, broker) == "stopped"
+        own = started_by(told)
+        wait_until(lambda: not procscan.alive(own), timeout=10, what="what the step started to have ended")
+    finally:
+        own = own or (int(told.read_text()) if told.exists() else 0)
+        if procscan.alive(own):
+            os.kill(own, signal.SIGKILL)
+        if command is not None:
+            command.kill()
+            command.wait(timeout=10)
+
+
+def test_a_time_limit_is_not_reached_an_hour_early_when_the_clocks_go_back(device_broker, monkeypatch):
+    if not hasattr(time, "tzset"):
+        pytest.skip("this system cannot take another time zone while it runs")
+    broker, _process = device_broker
+    monkeypatch.setenv("TZ", "EST5EDT,M3.2.0,M11.1.0")
+    time.tzset()
+    try:
+        second = calendar.timegm((2026, 11, 1, 6, 30, 0))   # the second 01:30 of the night the clocks go back
+        made = job([bench(1, REPORT)], at=second, latest=second + 600)
+        world = runner.World(clock=lambda: second + 600, sleep=time.sleep, tell=Told(), selection=lambda: None)
+        walking = runner.Runner(made.id, world, device=Device(made.id, wire=Wire(broker, os.getpid()), measuring=lambda: None),
+                                awake=NoSleepAssertion())
+        jobs.begin(made.job, due=second, now=second)
+        assert walking._stop() == "", "ten minutes into a job limited to an hour"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_a_job_whose_process_ended_while_it_ran_is_failed_and_nothing_is_run_again(device_broker):
