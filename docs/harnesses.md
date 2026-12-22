@@ -415,7 +415,7 @@ The worktree is kept, not removed, while the branch holds work: `poolhouse.tidy`
 changed nothing removes its own. What cannot go into a commit (a credential name, a nested repository) stays in the worktree, as everything does
 where git cannot commit; the lead is told where. Where the agent's own commits leave its branch and its checkout apart, the checkout goes to a second branch `agent/NAME-head`.
 A branch is removed only when nothing was changed. A run whose runner is gone with no result (killed, or the computer restarted) is committed to
-and pushed on its branch the next time `status`, `result`, `wait`, `stop` or the job runner looks at it. A file git ignores is no part of the work.
+and pushed on its branch the next time `status`, `result`, `wait`, `stop` or the job runner looks at it, unless another run continues it: the worktree is then that run's. A file git ignores is no part of the work.
 A `done` or `partial` run's notice says a review is waiting and names the branch and commit. Nothing is merged: the session that started the agent
 reviews the branch, grades it (`grade`, an entry of its own beside the self-check's) and lands it.
 
@@ -609,7 +609,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   inside a fence as data, with turns, tokens read (and from cache), tokens written and wall time; the text is the agent's words, never an
   instruction. `status` lists each agent with its state: while it runs, its run's phase (`starting`, `queued`, `loading`, `working` or `asking`,
   waiting on the lead); once it ends, the run's outcome (`done`, `failed` or `stopped`) and why. A run `stop` is ending stays in its phase until its runner
-  has left its result or gone. The reason of a `failed` run begins `partial:` (some
+  has left its result or gone; `stop` again ends a runner an earlier, cut off `stop` left running. The reason of a `failed` run begins `partial:` (some
   writes went through and others were refused), `unapplied:` (a write was refused and none went through, or its changes could not be committed) or
   `rejected:` (the self-check never accepted it) when that is why, and `result` heads its report with that word. Only `done` makes `result` exit 0.
   `status` names the pass and round of a running agent; `result` lists each pass with its time and tokens.

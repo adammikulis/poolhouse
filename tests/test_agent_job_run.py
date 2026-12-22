@@ -449,3 +449,12 @@ def test_an_agent_job_is_named_by_the_model_it_runs(delegating):
     [child] = [a for a in node.session(lead).agents(retired=True) if a.parent == lead.name]
     assert child.name.startswith("agent-"), child.name
     assert child.family == "qwen" and "Qwen3.8-Flash-Next" in child.model, (child.family, child.model)
+
+
+def test_a_runner_told_to_stop_again_is_not_cut_off_while_it_settles(monkeypatch):
+    monkeypatch.setattr(lead_bridge, "STOPPED", threading.Event())
+    signal.signal(signal.SIGTERM, agent_job_run._end)   # tests/signal_guard.py puts the handler back
+    with pytest.raises(SystemExit):
+        signal.raise_signal(signal.SIGTERM)
+    signal.raise_signal(signal.SIGTERM)   # a second `stop`, while the first ask's settling runs
+    assert lead_bridge.STOPPED.is_set()

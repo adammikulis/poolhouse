@@ -225,8 +225,7 @@ def _may_continue(prior: Rec, caller: sessions.Session, board: str) -> None:
             gone = False
         if prior.board != board or not gone:
             raise Denied(f"{prior.name} is the run of {prior.lead}, which goes on: only its lead continues it, or the next lead once it has ended")
-    if running := next((each for each in agent_job_record.names() if (other := agent_job_record.load(each)) and other.continues == prior.name
-                        and agent_job_record.state_of(each)[0] in LIVE), ""):
+    if running := next((each for each in agent_job_record.continuations(prior.name) if agent_job_record.state_of(each)[0] in LIVE), ""):
         raise ValueError(f"{running} already continues the work of {prior.name}: `stop {running}` ends it first")
 
 
@@ -468,12 +467,13 @@ def stop(args: argparse.Namespace) -> int:
     agent that only read and had no project goes."""
     rec = agent_job_record.load(args.name)
     why = agent_job_record.cleaned(args.why, 300) or agent_job_record.STOPPED_WHY
-    if (run := agent_job_record.runner(rec.name)) is not None:
-        agent_job_record.append(rec.name, "state", state="stopped", detail=why)
+    if (run := agent_job_record.runner(rec.name)) is not None:   # also one an earlier `stop` was cut off from ending
+        if not run.outcome:
+            agent_job_record.append(rec.name, "state", state="stopped", detail=why)
         jobs.stop_run(run, reason=why)   # the run ends `stopped` first, so its runner reads why and its watcher leaves it so
-    if agent_job_record.pid(rec.name) and agent_job_record.state_of(rec.name)[0] in LIVE:   # a second `stop` finds it so too
-        say(f"{rec.name} is still ending: nothing was removed; run stop again once its process has gone")
-        return 1
+        if agent_job_record.runner(rec.name) is not None:
+            say(f"{rec.name} is still ending: nothing was removed; run stop again once its process has gone")
+            return 1
     if not agent_job_record.finished(rec.name):
         agent_job_record.end(rec.name, "stopped", why)
     if not agent_job_record.graded(rec.name)["run"].get("state"):   # a runner that ended wrote its own

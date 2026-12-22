@@ -46,6 +46,14 @@ time.sleep(300)
 """A runner stand-in that, told to stop, goes on (as one committing its changes does) until the test lets it go."""
 
 
+DEAF = """import pathlib, signal, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+pathlib.Path({ready!r}).touch()
+time.sleep(300)
+"""
+"""A runner stand-in that does not end when told to."""
+
+
 def until(path):
     deadline = time.time() + 60
     while not path.exists() and time.time() < deadline:
@@ -273,9 +281,6 @@ def test_stop_removes_nothing_of_a_run_that_has_not_ended(leading, tmp_path, mon
     try:
         until(asked)   # the runner has the signal and is not done
         assert agent_job_record.state_of(name)[0] == "working", "`wait`, `start --continue` and the backlog see a run that goes on"
-        capsys.readouterr()
-        assert job_cli.main(["stop", name]) == 1
-        assert "still ending" in said(capsys)
         assert git(project, "rev-parse", rec.branch) == base, "nothing is committed beside a runner that still writes"
     finally:
         release.touch()
@@ -296,3 +301,47 @@ def test_a_stopped_run_whose_runner_is_killed_before_it_settles_has_its_changes_
     told = said(capsys)
     assert kept(project, base, rec.branch) == WRITTEN and git(project, "rev-parse", rec.branch) in told, told
     assert Path(rec.workdir, "made.py").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a hidden runner cannot be sent Ctrl+Break on Windows: `stop` ends it at once")
+def test_a_stop_after_one_cut_off_in_its_wait_ends_the_runner_and_keeps_its_work(leading, tmp_path, monkeypatch, capsys):
+    node, lead, project = leading
+    ready = tmp_path / "ready"
+    monkeypatch.setattr(agent_job_kit, "STAND_IN", DEAF.format(ready=str(ready)))
+    base = git(project, "rev-parse", "HEAD")
+    name, rec = run_one(node, lead, project)
+    written(rec.workdir)
+    until(ready)
+    waits, ends = jobs._until_gone, jobs.stop_group
+
+    def cut_off(*_):
+        raise KeyboardInterrupt   # the command's terminal or its time limit, while it waits out the grace
+
+    monkeypatch.setattr(jobs, "_until_gone", cut_off)
+    with pytest.raises(KeyboardInterrupt):
+        job_cli.main(["stop", name])
+    monkeypatch.setattr(jobs, "_until_gone", waits)
+    monkeypatch.setattr(jobs, "stop_group", lambda target, **_: ends(target, grace_s=0.5))
+    capsys.readouterr()
+    assert job_cli.main(["stop", name]) == 0, said(capsys)
+    assert agent_job_record.state_of(name)[0] == "stopped" and not agent_job_record.alive(name)
+    assert kept(project, base, rec.branch) == WRITTEN
+
+
+@pytest.mark.parametrize("ended", ["stopped", "killed"])
+def test_nothing_more_is_committed_for_a_run_that_another_run_continues(leading, capsys, ended):
+    node, lead, project = leading
+    name, rec = run_one(node, lead, project)
+    written(rec.workdir)
+    if ended == "killed":
+        killed(name)
+    else:
+        jobs.stop_run(agent_job_record.runner(name), reason="stopped by the lead", grace_s=0.0)
+    assert job_cli.main(["status", name]) == 0   # what the first run left goes to its branch
+    assert started("--continue", name, checked=True, tree=True) == 0
+    tip = git(project, "rev-parse", rec.branch)
+    Path(rec.workdir, "half_written.py").write_text("def f(:\n")   # what the second run is in the middle of
+    for verb in ("status", "result", "stop"):
+        job_cli.main([verb, name])
+        assert git(project, "rev-parse", rec.branch) == tip, (verb, said(capsys))
+    assert Path(rec.workdir, "half_written.py").exists()

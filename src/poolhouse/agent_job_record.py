@@ -227,9 +227,10 @@ def _lives(run: jobs.Run) -> bool:
 
 
 def runner(name: str) -> jobs.Run | None:
-    """The run of agent ``name`` that has no outcome and whose process lives: the runner to stop, or None."""
+    """The run of agent ``name`` whose process `stop` has to end, or None: its process lives, and it has no outcome or was stopped and has left
+    no result (`stop` writes `stopped` before its signal)."""
     run = _latest(name)
-    return run if run and not run.outcome and _lives(run) else None
+    return run if run and _lives(run) and (not run.outcome or (run.outcome == "stopped" and not result(name))) else None
 
 
 def pid(name: str) -> int:
@@ -509,12 +510,17 @@ def every(name: str) -> list[dict[str, Any]]:
     return found
 
 
+def continuations(name: str) -> list[str]:
+    """The runs that continue the work of agent ``name`` (`start --continue`), in its worktree and on its branch."""
+    return [each for each in names() if (other := load(each)) and other.continues == name]
+
+
 def state_of(name: str) -> tuple[str, str]:
     """``(state, detail)`` of ``name``: a run that goes on is in its phase (``starting`` before it says one) and ``detail`` says of what, one that
-    ended is its outcome and why. `stop` writes `stopped` before its signal, so such a run goes on until it has left its result or its process is
-    gone. A process that is gone with no end of its own written is a failure, said so."""
+    ended is its outcome and why. A run `stop` is ending (`runner`) goes on until it has left its result or its process is gone. A process that
+    is gone with no end of its own written is a failure, said so."""
     run = _latest(name)
-    if run and run.outcome and not (run.outcome == "stopped" and not result(name) and _lives(run)):
+    if run and run.outcome and not runner(name):
         if run.outcome != "failed" or not run.pid or result(name):
             return run.outcome, run.reason
     elif alive(name):

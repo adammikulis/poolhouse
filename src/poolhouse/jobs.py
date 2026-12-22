@@ -671,13 +671,16 @@ def conclude(run: Run, child: subprocess.Popen) -> Run:
 
 def stop_run(run: Run, *, reason: str = "", grace_s: float = STOP_WAIT) -> Run:
     """End ``run`` `stopped` and its process group with it (`stop_group`): the outcome is written first, so the process that is
-    waiting for the run (`conclude`) finds it ended and leaves it so. A run that has ended is returned as it is."""
+    waiting for the run (`conclude`) finds it ended and leaves it so. A run `stopped` before whose process still lives (that stop was cut off
+    in its wait) has its group ended too; any other run that has ended is returned as it is."""
     try:
         stopped = finish(run, "stopped", reason)
     except ValueError:
-        return _current(run)
-    if procscan.alive(run.pid, run.process_started):
-        stop_group(run.pid, grace_s=grace_s)
+        stopped = _current(run)
+        if stopped.outcome != "stopped":
+            return stopped
+    if procscan.alive(stopped.pid, stopped.process_started):
+        stop_group(stopped.pid, grace_s=grace_s)
     return stopped
 
 

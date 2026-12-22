@@ -98,6 +98,7 @@ def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str
 
 
 def _end(*_ignored: object) -> None:
+    signal.signal(signal.SIGTERM, lambda *_: None)   # asked again while it settles, it finishes: only the group's kill cuts it short
     lead_bridge.STOPPED.set()
     raise SystemExit(143)
 
