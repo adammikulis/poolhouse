@@ -10,7 +10,7 @@ from pathlib import Path
 
 import testcommand
 
-from poolhouse import test_cli
+from poolhouse import testentry
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNNER_START_CPU_S = 3.0
@@ -28,7 +28,7 @@ def cpu_of(command: list[str], **environment: str) -> tuple[float, subprocess.Co
 
 
 def test_the_runner_starts_within_its_cpu_budget():
-    used, done = cpu_of(test_cli.command("quick", "--help"), PYTHONPATH=str(ROOT / "src"))
+    used, done = cpu_of(testentry.command("quick", "--help"), PYTHONPATH=str(ROOT / "src"))
     assert done.returncode == 0, done.stderr
     assert used < RUNNER_START_CPU_S, f"poolhouse test took {used:.1f} CPU s to start; the budget is {RUNNER_START_CPU_S} s"
 

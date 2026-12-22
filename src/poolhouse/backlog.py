@@ -69,7 +69,7 @@ GUARD_CODE = ("scripts/", "src/poolhouse/guard/", "src/poolhouse/isolation/", "s
               "src/poolhouse/credentials/", "src/poolhouse/protectedwrites.py", "src/poolhouse/worktreerules.py",
               "src/poolhouse/harnesspolicy.py", "src/poolhouse/authority", "src/poolhouse/runtime", "src/poolhouse/fleet/runtime_",
               "src/poolhouse/backlog", "src/poolhouse/agent_job", "src/poolhouse/activity/", "src/poolhouse/testing/", "src/poolhouse/testfarm/",
-              "src/poolhouse/test_cli.py",
+              "src/poolhouse/test_cli.py", "src/poolhouse/testentry.py",
               "pyproject.toml", "pytest.ini", "tox.ini", "setup.py", "setup.cfg", ".github/", ".claude/", "budgets.json", "AGENTS.md", "CLAUDE.md",
               "docs/agent-policy.md", "docs/jobs/")
 """What no job may change: guards, confinement, keys, authority, runtime verification, the test runner and what it is configured by, the code
@@ -424,8 +424,8 @@ def split(root: Path, ident: str) -> list[str]:
     if spec is None:
         raise ValueError(f"no job {ident}")
     parts = [(each.strip(), shlex.split(each)) for each in spec.check.split("&&")]
-    selectors = [word for _part, words in parts if words[:2] == SELECTOR_TIER for word in words[2:]]
-    rest = [part for part, words in parts if words[:2] != SELECTOR_TIER]
+    selectors = [word for _part, words in parts if words[:3] == SELECTOR_TIER for word in words[3:]]
+    rest = [part for part, words in parts if words[:3] != SELECTOR_TIER]
     if len(selectors) < 2:
         raise ValueError(f"{ident} checks fewer than two test selectors: split it by hand, narrowing the prompt, read and write, and chain them with after")
     names = [f"{ident[:44]}-{number}" for number in range(1, len(selectors) + 1)]

@@ -26,6 +26,8 @@ INERT = {"CHANGELOG.md", "HANDOFF.md", "README.md", "LICENSE", "NOTICE", "CLAUDE
          "AGENTS.md", "release-please-config.json", "version.txt", ".gitignore"}
 EVERYTHING = {"pyproject.toml", "budgets.json", "tests/conftest.py", "tests/known-fixtures.txt"}
 DEPTH = 1
+LIMIT = 150
+"""The most test files a change picks by itself (`bounded`): more is nearly the whole suite, which only a release runs."""
 GUARDS = ("test_layers.py", "test_wiring.py", "test_conftest_guard.py", "test_isolation_guard.py",
           "test_one_python.py", "test_suite.py")
 
@@ -40,6 +42,7 @@ class Selection:
     unmapped: list[str] = field(default_factory=list)
     ignored: list[str] = field(default_factory=list)
     reasons: dict[str, str] = field(default_factory=dict)
+    changed: list[str] = field(default_factory=list)
 
     def unmap(self, rel: str, because: str) -> None:
         """Record a path no rule can place, and say why."""
@@ -468,7 +471,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
     Each source's parse is kept between calls in the repository's directory of ``root`` (:func:`memo_path`), named by the
     source's text, so a call parses only what moved; a ``root`` outside a repository keeps nothing.
     """
-    out = Selection()
+    out = Selection(changed=list(changed))
     known = index(root)
     tests = test_files(root)
     reverse, raws = reverse_graph(root, known, memo_path(root))
@@ -530,7 +533,20 @@ def runnable(root: Path, picked: Selection) -> list[str]:
     files = set(picked.files) - picked.loose
     if picked.unmapped:
         files.update(f"tests/{g}" for g in GUARDS if (root / "tests" / g).is_file())
-    return sorted(files)
+    return bounded(picked, files)[0]
+
+
+def bounded(picked: Selection, files: set[str]) -> tuple[list[str], str]:
+    """``files``, and no note, up to `LIMIT` of them. Past it: the changed tests, the tests named after a changed file and the
+    guards, with a note saying how many are left out and how to run one."""
+    if len(files) <= LIMIT:
+        return sorted(files), ""
+    stems = {Path(path).stem.removeprefix("test_") for path in picked.changed} - {"__init__", "__main__"}
+    near = sorted(name for name in files if name in picked.changed or Path(name).name in GUARDS
+                  or any(re.fullmatch(rf"test_{re.escape(stem)}(_.*)?\.py", Path(name).name) for stem in stems))
+    return near, (f"the change reaches {len(files)} test files, over the {LIMIT} one change may pick (that is nearly the whole suite, "
+                  f"which only a release runs): {len(near)} run, the changed ones, those named after a changed file and the guards. "
+                  "Name any other the change needs: poolhouse test all tests/<file>.py")
 
 
 def lines(root: Path, *args: str) -> list[str]:

@@ -33,7 +33,7 @@ from typing import Any
 
 import psutil
 
-from poolhouse import files, home as state_home, platform, procscan, secretpaths, test_cli
+from poolhouse import files, home as state_home, platform, procscan, secretpaths, testentry
 from poolhouse.isolation import test_fence
 from poolhouse.isolation.environment import BOX_WALL_MAX_S, TESTS as ENV
 from poolhouse.sandbox import process_tree
@@ -45,7 +45,7 @@ ENTRY = "scripts/test"
 """The test entry point of a project, by convention: a program of the copy."""
 OWN = ("poolhouse", "test")
 """The test command of a project that carries `RUNNER`: the copy's own runner, started as `poolhouse.test_cli` starts it."""
-RUNNER = test_cli.RUNNER.as_posix()
+RUNNER = testentry.RUNNER.as_posix()
 STARTS = ("python3", "-m", "poolhouse.cli", "test")
 """What runs `OWN` in a copy: the fence's Python over the copy's ``src`` (`test_fence.environment` sets ``PYTHONPATH``)."""
 OUTPUT = 64_000

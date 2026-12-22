@@ -9,7 +9,7 @@ from pathlib import Path
 
 from testfarm_project import SHELL_CONFIG, project, shell_project
 
-from poolhouse import test_cli
+from poolhouse import testentry
 from poolhouse.testfarm import cli
 from poolhouse.testfarm.core import project as project_core
 from poolhouse.testfarm.model import parse
@@ -59,10 +59,10 @@ def test_list_prints_units_narrowed_by_selectors_and_as_json(tmp_path, capsys):
 
 def test_the_command_runs_a_project_with_no_runner_and_its_help_names_the_commands(tmp_path):
     root = shell_project(tmp_path)
-    env = test_cli.environment(ROOT)
-    help_text = subprocess.run(test_cli.command("--help"), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    env = testentry.environment(ROOT)
+    help_text = subprocess.run(testentry.command("--help"), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     assert help_text.returncode == 0 and all(word in help_text.stdout for word in ("init", "check", "list", "devices", "stop"))
-    done = subprocess.run(test_cli.command("check", "--root", str(root)), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    done = subprocess.run(testentry.command("check", "--root", str(root)), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0 and "units: 2 from 2 ids" in done.stdout, done.stderr
 
 

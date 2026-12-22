@@ -27,7 +27,7 @@ from pathlib import Path
 import affected
 import testreuse_key as keys
 
-from poolhouse import test_cli
+from poolhouse import testentry
 from poolhouse.activity import reuse
 from poolhouse.activity.gate import tree_hash
 from poolhouse.fleet import shard_split
@@ -124,7 +124,7 @@ def send(run: Run, part: Part, root: Path, timeout: int) -> None:
 
 def local(root: Path, tier: str, files: list[str]) -> int:
     """This machine's share of a split run, through the same runner."""
-    return subprocess.run(test_cli.command(tier, *files), cwd=root, env=test_cli.environment(root), check=False).returncode
+    return subprocess.run(testentry.command(tier, *files), cwd=root, env=testentry.environment(root), check=False).returncode
 
 
 def divide(root: Path, parts: list[Part], files: list[str]) -> list[str]:

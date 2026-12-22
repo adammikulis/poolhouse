@@ -10,7 +10,7 @@ import pytest
 
 from tests.test_pre_push import commit, git
 
-from poolhouse import test_cli
+from poolhouse import testentry
 
 REPO = Path(__file__).resolve().parent.parent
 RUNNER = '''import json, os, subprocess, sys
@@ -259,8 +259,8 @@ def test_a_file_whose_every_test_needs_a_served_model_is_left_out_of_the_run_and
 def test_the_real_runner_takes_the_tier_and_flags_the_check_runs():
     sys.path.insert(0, str(REPO / "scripts" / "hooks"))
     import affected_push
-    asked = test_cli.command()
+    asked = testentry.command()
     assert affected_push.TIER == "all" and "--redteam" in affected_push.FLAGS
-    ok = subprocess.run([*asked, affected_push.TIER, "--help"], capture_output=True, text=True, check=False, cwd=REPO, env=test_cli.environment(REPO))
-    bad = subprocess.run([*asked, "no-such-tier", "--help"], capture_output=True, text=True, check=False, cwd=REPO, env=test_cli.environment(REPO))
+    ok = subprocess.run([*asked, affected_push.TIER, "--help"], capture_output=True, text=True, check=False, cwd=REPO, env=testentry.environment(REPO))
+    bad = subprocess.run([*asked, "no-such-tier", "--help"], capture_output=True, text=True, check=False, cwd=REPO, env=testentry.environment(REPO))
     assert ok.returncode == 0 and bad.returncode == 2

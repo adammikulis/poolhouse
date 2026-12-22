@@ -214,7 +214,7 @@ def test_plugin_names_roots_ignores_and_versions_are_in_the_key(project):
 
 # -- (10) exit codes and admission ----------------------------------------------------------------------
 def script():
-    loader = importlib.machinery.SourceFileLoader("runner_under_review", str(SCRIPTS / "test"))
+    loader = importlib.machinery.SourceFileLoader("runner_under_review", str(SCRIPTS / "testrun.py"))
     spec = importlib.util.spec_from_loader("runner_under_review", loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # a dataclass in the script looks its own module up by name
@@ -260,7 +260,7 @@ def test_a_foreground_run_is_not_refused_by_a_live_whole_tier_job(table):
     second = jobs.submit(["fast"], {"id": "bob"}, root, {"exclusive": False})
     assert second != first
     for job in (first, second):
-        jobs.cancel(job, "alice" if job == first else "bob")
+        jobs.stop(job, "alice" if job == first else "bob")
 
 
 def test_the_whole_tier_check_is_atomic_and_counts_gate(table):
@@ -279,7 +279,7 @@ def test_the_whole_tier_check_is_atomic_and_counts_gate(table):
     for t in threads:
         t.join()
     assert len(wins) == 1 and len(refusals) == 3
-    jobs.cancel(wins[0], "alice")
+    jobs.stop(wins[0], "alice")
 
 
 def test_a_refused_second_whole_tier_submit_has_its_own_exit_code(table, monkeypatch, capsys):
@@ -324,7 +324,7 @@ def test_a_run_with_no_owner_is_not_queued_and_a_job_left_without_one_is_stopped
     with pytest.raises(testkind.Refused, match="no valid local or workspace owner"):
         jobs.submit(["tests/x.py"], {"id": ""}, root, {})
     jobs.record("old", ["tests/x.py"], {"id": ""}, root, {})
-    assert jobs.cancel("old", "bob").endswith("stopped")
+    assert jobs.stop("old", "bob").endswith("stopped")
 
 
 def test_failing_class_tests_get_node_ids_with_the_class(table):
@@ -335,7 +335,7 @@ def test_failing_class_tests_get_node_ids_with_the_class(table):
         '<testsuites><testsuite><testcase classname="tests.test_x.TestC" name="test_a"><failure/></testcase>'
         "</testsuite></testsuites>")
     assert jobs.result(job, root)["failing"] == ["tests/test_x.py::TestC::test_a"]
-    jobs.cancel(job, "alice")
+    jobs.stop(job, "alice")
 
 
 def test_a_job_that_raises_systemexit_still_records_its_end(tmp_path, monkeypatch):

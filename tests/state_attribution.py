@@ -26,7 +26,9 @@ FIXED_WRITERS = "POOLHOUSE_TEST_OTHER_WRITERS"
 
 
 def _is_poolhouse(argv: list[str]) -> bool:
-    """A process started as a poolhouse console script or as ``python -m poolhouse...``."""
+    """A process started as a poolhouse console script or as ``python -m poolhouse...``; `poolhouse test` is a test run, not one."""
+    if any(Path(a).name.removesuffix(".exe") in ("poolhouse", "poolhouse.cli") and argv[i + 1:i + 2] == ["test"] for i, a in enumerate(argv[:5])):
+        return False
     heads = [Path(a).name for a in argv[:3]]
     if any(h.startswith("poolhouse") for h in heads):
         return True

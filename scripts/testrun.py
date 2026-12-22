@@ -183,7 +183,7 @@ def brokered(shown: list[str], environment: dict[str, str]) -> int:
     index = shown.index("-n")
     want = int(shown[index + 1])
     shown[index + 1] = "{workers}"
-    shown.extend(["-p", "testslots_pytest", "-p", "testdurations", "-p", "testagentenv_pytest", "-p", "testphases", "-p", "testinterrupt"])
+    shown.extend(["-p", "testslots_pytest", "-p", "testdurations", "-p", "testagentenv_pytest", "-p", "testphases", "-p", "testinterrupt", "-p", "teststall"])
     return want
 
 
@@ -313,10 +313,17 @@ def explain(base: str) -> int:
         return 0
     picked = affected.select(ROOT, changed, deleted, base=base)
     not_placed(picked)
+    narrowed(picked)
     for test in affected.runnable(ROOT, picked):
         print(f"quick: {test}  <- {'; '.join(sorted(set(picked.why.get(test, ['tree-wide guard'])))[:3])}")
     print(f"quick: quick would run {len(affected.runnable(ROOT, picked))} test file(s); nothing was run")
     return 0
+
+
+def narrowed(picked: affected.Selection) -> None:
+    """Say so when the change reaches more test files than one change may pick (`affected.bounded`)."""
+    if note := affected.bounded(picked, set(picked.files) - picked.loose)[1]:
+        print(f"quick: {note}")
 
 
 def quick(args: argparse.Namespace, rest: list[str]) -> int:
@@ -331,6 +338,7 @@ def quick(args: argparse.Namespace, rest: list[str]) -> int:
         return 0
     picked = affected.select(ROOT, changed, deleted, base=args.base)
     not_placed(picked)
+    narrowed(picked)
     direct = affected.runnable(ROOT, picked)
     if not direct:
         print("quick: the change reaches no test file; running nothing")

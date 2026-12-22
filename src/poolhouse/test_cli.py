@@ -15,11 +15,11 @@ from pathlib import Path
 from types import ModuleType
 
 import poolhouse
-from poolhouse import platform
+from poolhouse import platform, testentry
 from poolhouse.log import say, warn
 from poolhouse.testfarm import cli as project_cli
 
-__all__ = ["BOX", "RUNNER", "USAGE", "checkout", "command", "environment", "run"]
+__all__ = ["USAGE", "checkout", "run"]
 
 USAGE = """Run a checkout's tests.
 
@@ -50,58 +50,37 @@ docs/test-execution.md): worker startup, collection and each test take CPU permi
 Arguments after the tier go to pytest.
 """
 
-RUNNER = Path("scripts") / "testrun.py"
-"""Where a checkout keeps its test runner: a module with ``main(argv)``, started by this command and by nothing else."""
 MOVED = "POOLHOUSE_TEST_MOVED"
 """Set for the process this command starts to run a checkout's runner, which removes it: that process is never moved again."""
 NO_CHECKOUT = 4
-BOX = "POOLHOUSE_TESTS"
-"""In a coding box, the client's command line as JSON, to which a test command is appended (`isolation.environment`)."""
-
-
-def command(*words: str, python: str = "") -> list[str]:
-    """The command line that runs ``poolhouse test WORDS`` under ``python`` (this interpreter); run it with `environment`."""
-    return [python or sys.executable, "-P", "-m", "poolhouse.cli", "test", *words]
-
-
-def _carries(root: Path) -> bool:
-    """Whether the checkout ``root`` holds this package and command in its own ``src``."""
-    return (root / "src" / "poolhouse" / "test_cli.py").is_file()
-
-
-def environment(root: Path, base: Mapping[str, str] | None = None) -> dict[str, str]:
-    """``base`` (this process's environment) with the package to run first on ``PYTHONPATH``: the ``src`` of the checkout ``root`` where
-    it holds this command, else the source folder this process loaded it from (an installed package is found without it)."""
-    env = dict(os.environ if base is None else base)
-    loaded = Path(poolhouse.__file__).resolve().parent.parent
-    source = root / "src" if _carries(root) else loaded if loaded.name == "src" else None
-    if source is not None:
-        env["PYTHONPATH"] = os.pathsep.join(each for each in (str(source), env.get("PYTHONPATH", "")) if each)
-    return env
 
 
 def checkout(start: Path) -> Path | None:
     """The folder ``start`` or the nearest one above it that carries a test runner."""
-    return next((folder for folder in (start, *start.parents) if (folder / RUNNER).is_file()), None)
+    return next((folder for folder in (start, *start.parents) if (folder / testentry.RUNNER).is_file()), None)
 
 
 def _load(path: Path, name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)
+    kept, sys.dont_write_bytecode = sys.dont_write_bytecode, True   # a run leaves its checkout as it found it
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = kept
     return module
 
 
 def _in_process(root: Path, argv: list[str]) -> int:
     """Run the runner of ``root`` in this process, as the program it was started as, saying first what its environment lacks."""
-    sys.argv = [str(root / RUNNER), *argv]
-    sys.path.insert(0, str(root / RUNNER.parent))
-    if (root / RUNNER.parent / "envcheck.py").is_file():   # the standard library alone: it speaks before the runner imports pytest
-        status, text = _load(root / RUNNER.parent / "envcheck.py", "envcheck").report(["dev", "gate"] if argv[:1] == ["gate"] else ["dev"])
+    sys.argv = [str(root / testentry.RUNNER), *argv]
+    sys.path.insert(0, str(root / testentry.RUNNER.parent))
+    if (root / testentry.RUNNER.parent / "envcheck.py").is_file():   # the standard library alone: it speaks before the runner imports pytest
+        status, text = _load(root / testentry.RUNNER.parent / "envcheck.py", "envcheck").report(["dev", "gate"] if argv[:1] == ["gate"] else ["dev"])
         if status:
             raise SystemExit(text)
-    return _load(root / RUNNER, "testrun").main(argv)
+    return _load(root / testentry.RUNNER, "testrun").main(argv)
 
 
 def _finder(root: Path) -> ModuleType | None:
@@ -121,15 +100,15 @@ def _interpreter(finder: ModuleType | None) -> str:
 
 def _ready(root: Path, python: str) -> bool:
     """Whether this process may run the runner itself: it is the interpreter chosen and it has loaded the checkout's own package."""
-    own = not _carries(root) or Path(poolhouse.__file__).resolve().is_relative_to((root / "src").resolve())
+    own = not testentry.carries(root) or Path(poolhouse.__file__).resolve().is_relative_to((root / "src").resolve())
     return python == sys.executable and own
 
 
 def _move(root: Path, python: str, finder: ModuleType | None, argv: list[str]) -> int:
     """Run the command again under ``python`` over the checkout's source, and end with its status."""
     base = finder.environment() if finder and python != sys.executable else os.environ
-    env = {**environment(root, base), MOVED: "1"}
-    line = command(*argv, python=python)
+    env = {**testentry.environment(root, base), MOVED: "1"}
+    line = testentry.command(*argv, python=python)
     return _replace(line, env)
 
 
@@ -152,7 +131,7 @@ def run(argv: list[str] | None = None) -> int:
     """Run ``poolhouse test ARGV``."""
     argv = list(sys.argv[1:] if argv is None else argv)
     moved = os.environ.pop(MOVED, None)
-    if client := os.environ.get(BOX):
+    if client := os.environ.get(testentry.BOX):
         # In a coding box, which cannot nest a sandbox, bind a port or reach a node: the launcher runs this same command outside it, on a
         # copy of the working copy, and this prints what it printed and exits with its status (poolhouse.isolation.test_run).
         words = json.loads(client)
@@ -164,7 +143,7 @@ def run(argv: list[str] | None = None) -> int:
         return project_cli.COMMANDS.run(argv)
     root = checkout(Path.cwd().resolve())
     if root is None:
-        warn(f"poolhouse test: no {RUNNER.as_posix()} in {Path.cwd()} or above it, so there are no tests to run here")
+        warn(f"poolhouse test: no {testentry.RUNNER.as_posix()} in {Path.cwd()} or above it, so there are no tests to run here")
         return NO_CHECKOUT
     if moved:
         return _in_process(root, argv)

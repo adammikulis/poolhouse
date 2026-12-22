@@ -21,7 +21,7 @@ import affected  # noqa: E402
 import sealed_git as lg  # noqa: E402
 import testselectors  # noqa: E402
 
-from poolhouse import test_cli  # noqa: E402
+from poolhouse import testentry  # noqa: E402
 
 SHOWN = 8
 """How many test files the opening line names before it only counts them."""
@@ -100,14 +100,15 @@ def selected(root: Path, dev: str, base: str, tip: str) -> tuple[list[str], list
         notes.append(f"{', '.join(held)} hold tests marked real_model, which need a served model under a lease; this check does not "
                      "run them, the gate and CI do")
         files -= {name for name in held if whole_file_needs_a_model(root, name)}    # the runner refuses a file that is only those
-    return sorted(files), notes, start
+    kept, note = affected.bounded(picked, files)
+    return kept, [*notes, note] if note else notes, start
 
 
 def run_tests(root: Path, selectors: list[str], echo: bool = True) -> tuple[int, list[str]]:
     """Run ``poolhouse test full SELECTORS`` in ``root``; its exit status and the failing test lines it printed (all of it too when ``echo``)."""
     env = {k: v for k, v in os.environ.items() if not lg.REDIRECTS.match(k)}
     failing: list[str] = []
-    with subprocess.Popen(test_cli.command(TIER, *selectors, *FLAGS), cwd=root, env=test_cli.environment(root, env), text=True, errors="replace",
+    with subprocess.Popen(testentry.command(TIER, *selectors, *FLAGS), cwd=root, env=testentry.environment(root, env), text=True, errors="replace",
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
         for line in child.stdout:
             if echo:
@@ -199,8 +200,8 @@ def check(dev: str, base: str, tip: str) -> int:
         say(f"warning: {note}")
     if not files:
         return 0
-    if not (root / test_cli.RUNNER).is_file():
-        return refuse(f"{test_cli.RUNNER.as_posix()} is missing from {root}, so the {len(files)} selected test file(s) cannot run")
+    if not (root / testentry.RUNNER).is_file():
+        return refuse(f"{testentry.RUNNER.as_posix()} is missing from {root}, so the {len(files)} selected test file(s) cannot run")
     named = ", ".join(files[:SHOWN]) + (f" and {len(files) - SHOWN} more" if len(files) > SHOWN else "")
     say(f"running {len(files)} test file(s) the pushed paths reach, a file whose tree already passed is reused: {named}")
     status, failing = run_tests(root, files)

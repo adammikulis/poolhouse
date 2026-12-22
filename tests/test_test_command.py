@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import agent_job_testrun, leftovers, test_cli
-from poolhouse.isolation import environment, test_run
+from poolhouse import agent_job_testrun, leftovers, test_cli, testentry
+from poolhouse.isolation import test_run
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = "import json, sys\n\n\ndef main(argv):\n    print('ran', json.dumps([sys.argv[0], argv]))\n    return 7\n"
@@ -33,8 +33,8 @@ def project(tmp_path):
 
 
 def ask(where: Path, line: list[str], **more: str) -> subprocess.CompletedProcess:
-    env = {name: value for name, value in os.environ.items() if name != environment.TESTS}
-    return subprocess.run(line, cwd=where, env={**test_cli.environment(ROOT, env), **more}, capture_output=True, text=True, timeout=120,
+    env = {name: value for name, value in os.environ.items() if name != testentry.BOX}
+    return subprocess.run(line, cwd=where, env={**testentry.environment(ROOT, env), **more}, capture_output=True, text=True, timeout=120,
                           check=False)
 
 
@@ -42,7 +42,7 @@ def said(done: subprocess.CompletedProcess, word: str) -> list:
     return json.loads(done.stdout.split(f"{word} ", 1)[1].splitlines()[0])
 
 
-@pytest.mark.parametrize("line", [test_cli.command(*HOSTILE), [sys.executable, "-P", "-c", MOVING, *HOSTILE]], ids=["here", "moved"])
+@pytest.mark.parametrize("line", [testentry.command(*HOSTILE), [sys.executable, "-P", "-c", MOVING, *HOSTILE]], ids=["here", "moved"])
 def test_the_runner_of_the_checkout_above_gets_every_word_as_it_was_typed_and_its_status_is_the_commands(project, line):
     done = ask(project / "tests" / "deep", line)
     assert done.returncode == 7, done.stdout + done.stderr
@@ -52,16 +52,16 @@ def test_the_runner_of_the_checkout_above_gets_every_word_as_it_was_typed_and_it
 
 
 def test_where_no_folder_has_a_runner_nothing_runs_and_the_project_commands_still_do(tmp_path):
-    done = ask(tmp_path, test_cli.command("quick"))
+    done = ask(tmp_path, testentry.command("quick"))
     assert done.returncode == test_cli.NO_CHECKOUT and "no scripts/testrun.py" in done.stderr
-    made = ask(tmp_path, test_cli.command("init"))
+    made = ask(tmp_path, testentry.command("init"))
     assert made.returncode == 0 and (tmp_path / "testfarm.toml").is_file(), made.stdout + made.stderr
 
 
 def test_in_a_coding_box_the_whole_command_goes_to_the_launcher_each_word_as_typed(project):
     client = project / "client.py"
     client.write_text(CLIENT)
-    done = ask(project, test_cli.command(*HOSTILE), **{environment.TESTS: json.dumps([sys.executable, str(client), "test"])})
+    done = ask(project, testentry.command(*HOSTILE), **{testentry.BOX: json.dumps([sys.executable, str(client), "test"])})
     assert done.returncode == 0, done.stdout + done.stderr
     assert said(done, "asked") == ["test", "poolhouse", "test", *HOSTILE] and "ran " not in done.stdout
 
@@ -75,7 +75,7 @@ def test_the_launcher_takes_the_two_test_entry_points_and_no_other_command():
 
 
 def test_a_process_running_the_command_is_seen_as_a_test_run_and_no_other_command_of_it_is():
-    for command in (test_cli.command("all"), ["C:\\x\\Scripts\\poolhouse.exe", "test", "quick"], ["/venv/bin/python", "/venv/bin/poolhouse", "test"]):
+    for command in (testentry.command("all"), ["C:\\x\\Scripts\\poolhouse.exe", "test", "quick"], ["/venv/bin/python", "/venv/bin/poolhouse", "test"]):
         assert leftovers._runs_tests(command), command
     for command in (["/venv/bin/poolhouse", "serve"], ["python", "-m", "poolhouse.cli", "job"], ["echo", "test"]):
         assert not leftovers._runs_tests(command), command

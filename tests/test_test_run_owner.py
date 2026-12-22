@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import test_cli
+from poolhouse import testentry
 from poolhouse.workspace import testboard
 
 pytest_plugins = ["node_kit"]
@@ -27,7 +27,7 @@ def run_test_script(tmp_path: Path, **markers: str) -> subprocess.CompletedProce
     env = {name: os.environ[name] for name in BARE if name in os.environ}
     env.update(PYTHONPATH=str(ROOT / "src"), POOLHOUSE_HOME=str(tmp_path / "home"),
                DEV_TEST_SLOTS_DIR=str(tmp_path / "slots"), DEV_TEST_REUSE_DIR=str(tmp_path / "reuse"), **markers)
-    return subprocess.run(test_cli.command("all", "tests/test_queue_doctor.py"), cwd=ROOT, env=env,
+    return subprocess.run(testentry.command("all", "tests/test_queue_doctor.py"), cwd=ROOT, env=env,
                           capture_output=True, text=True, timeout=120, check=False)
 
 

@@ -88,7 +88,7 @@ def test_a_submitted_test_jobs_result_is_judged_by_the_files_it_was_submitted_wi
         going.found(command, files)   # what the hook said names the files before the command ran
         step(going, command, output, call=f"c{number}")
     found = of_kind(name, "test")
-    assert [each["command"].split()[1] for each in found] == ["result", "all"], "a submit printed an id, no result"
+    assert [each["command"].split()[2] for each in found] == ["result", "all"], "a submit printed an id, no result"
     assert [each["files"] for each in found] == ["as-submitted", "changed-since"], found
 
 

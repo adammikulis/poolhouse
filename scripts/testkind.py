@@ -19,7 +19,7 @@ from pathlib import Path
 import testreuse_store as storage
 import testscope
 
-from poolhouse import files, jobs as runner, lock, test_cli
+from poolhouse import files, jobs as runner, lock, testentry
 
 KIND = "test"
 SIDECAR = "test.json"
@@ -311,8 +311,8 @@ class Jobs:
                 who = identity if isinstance(identity, str) and identity else "unknown"
                 raise Busy(f"job {held[0]} ({who}) already runs a whole tier; wait for it or cancel it")
             self.record(job, argv, owner, root, {**extra, **({"key": key} if key else {}), **({"followers": [follower]} if follower else {})})
-        child = runner.launch(test_cli.command("_job", job, *self.passthrough(extra)), log=self.path(job) / "log",
-                              cwd=str(root), env={**test_cli.environment(root), "DEV_TEST_ID": job})
+        child = runner.launch(testentry.command("_job", job, *self.passthrough(extra)), log=self.path(job) / "log",
+                              cwd=str(root), env={**testentry.environment(root), "DEV_TEST_ID": job})
         with self.locked():
             if "runner" not in self.details(job):
                 self.keep(job, {**self.details(job), "runner": {"pid": child.pid, "started": storage.process_start(child.pid)}})

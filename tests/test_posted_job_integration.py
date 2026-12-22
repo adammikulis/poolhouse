@@ -430,7 +430,7 @@ def test_the_board_shows_the_exact_published_review_and_a_once_only_attempt(boar
     assert integration['source_commit'] == project['proposal']['provenance']['commit']
     assert integration['commit'] == outcome['commit'] and len(integration['checks']) == 3
     assert all(check['passed'] and len(check['output_hash']) == 64 for check in integration['checks'])
-    assert all(check['command'][1:5] == ['-P', '-m', 'poolhouse.cli', 'test'] for check in integration['checks'])
+    assert all(check['command'][:4] == ['-P', '-m', 'poolhouse.cli', 'test'] for check in integration['checks'])
     assert len(task['integration_attempts']) == 1
     assert task['integration_attempts'][0]['outcome']['state'] == 'completed'
     assert {event['state'] for event in task['integration_events']} == {

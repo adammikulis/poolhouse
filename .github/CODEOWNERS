@@ -13,6 +13,7 @@
 /scripts/ci_watch.py @adammikulis
 /scripts/test* @adammikulis
 /src/poolhouse/test_cli.py @adammikulis
+/src/poolhouse/testentry.py @adammikulis
 /scripts/release-key @adammikulis
 /scripts/github-protection @adammikulis
 /scripts/github-protection-apply @adammikulis

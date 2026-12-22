@@ -371,3 +371,10 @@ On the shared broker no permit was free during 85 percent of the sampled waiting
 the grant latency of the head of the queue after a release was 17 ms with no other request waiting and 80 ms with 60 waiting, so the
 wait is the machine's. What a run controls is how many leases it takes: a worker holds one for its bootstrap and collection, and every
 test takes one. A built wheel is stamped with the commit and the checkout it was built from, so it is not shared between checkouts.
+
+## Limits on one run
+
+A change picks at most 150 test files by itself (`quick` and the pre-push check). Past that only the changed tests, the tests named after
+a changed file and the guards run, the run says how many were left out, and `poolhouse test all tests/<file>.py` names any other. A
+parallel run that reports nothing for 5 minutes with no test running, or 45 minutes with one, ends itself and names it
+(`scripts/teststall.py`).

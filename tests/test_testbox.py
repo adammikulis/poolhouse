@@ -47,9 +47,9 @@ def test_the_line_runs_the_same_selection_from_the_root(checkout):
 def test_the_options_the_runner_reads_otherwise_are_spelled_for_it(checkout):
     assert words(checkout, "-n", "4")[3:] == words(checkout, "-n4")[3:] == words(checkout, "--numprocesses=4")[3:] == ["-n", "4"]
     assert words(checkout, "-n", "auto", "-q")[3:] == words(checkout, "-nauto", "-q")[3:] == ["-q"]
-    assert words(checkout, "--timeout", "5")[2:] == words(checkout, "--timeout=5")[2:] == ["-o", "timeout=5"]
-    assert words(checkout, "--co")[2:] == ["--collect-only"]
-    assert words(checkout, "-k", "tests")[2:] == ["-k", "tests"], "an option's value is no file"
+    assert words(checkout, "--timeout", "5")[3:] == words(checkout, "--timeout=5")[3:] == ["-o", "timeout=5"]
+    assert words(checkout, "--co")[3:] == ["--collect-only"]
+    assert words(checkout, "-k", "tests")[3:] == ["-k", "tests"], "an option's value is no file"
 
 
 def test_a_run_of_nothing_here_stays_where_it_is(checkout, tmp_path):

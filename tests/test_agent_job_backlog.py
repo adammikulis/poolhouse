@@ -25,7 +25,7 @@ import pytest
 from agent_job_kit import agent_names, said
 from backlog_kit import committed, project as spec_project, spec, work
 
-from poolhouse import test_cli
+from poolhouse import testentry
 from poolhouse import (
     agent_job_memory,
     agent_job_passes,
@@ -278,7 +278,7 @@ def test_this_repositorys_scripts_test_in_a_box_hands_its_whole_command_to_the_l
     """`POOLHOUSE_TESTS` is the client's command a coding box has; `poolhouse test` runs it with its own words and nothing of its own first."""
     root = Path(__file__).resolve().parent.parent
     env = {"PATH": "/usr/bin:/bin", "POOLHOUSE_TESTS": json.dumps(["/bin/echo", "CLIENT"])}
-    ran = subprocess.run(test_cli.command("all", "tests/test_x.py::test_y", "--no-reuse"), cwd=root, env=test_cli.environment(root, env),
+    ran = subprocess.run(testentry.command("all", "tests/test_x.py::test_y", "--no-reuse"), cwd=root, env=testentry.environment(root, env),
                          capture_output=True, text=True, timeout=60, check=False)
     assert (ran.returncode, ran.stdout.strip()) == (0, "CLIENT poolhouse test all tests/test_x.py::test_y --no-reuse"), ran.stderr
 
