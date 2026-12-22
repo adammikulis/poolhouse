@@ -518,7 +518,7 @@ def subscribe(args: argparse.Namespace) -> int:
 def run_job(jobs: testkind.Jobs, job: str, args: argparse.Namespace) -> int:
     """Run a recorded job in this detached process and record how it ended."""
     spec = jobs.spec(job)
-    if refusal := testscope.tier_refusal(spec["argv"][0], spec["argv"][1:], ROOT):
+    if refusal := testscope.tier_refusal(spec["argv"], ROOT):
         print(f"test: {refusal}", file=sys.stderr)
         jobs.finish(job, {"state": "failed", "exit": 4, "finished": time.time(), "detail": refusal})
         return 4
@@ -679,6 +679,9 @@ def main(argv: list[str] | None = None) -> int:
         return explain(args.base)
     if args.tier in PROJECT_COMMANDS:
         return project_command(args, rest)
+    if refusal := testscope.tier_refusal([args.tier, *rest], ROOT):   # argparse's own tier, however the options were ordered
+        print(f"test: {refusal}", file=sys.stderr)
+        return 4
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
     REUSE["on"] = not args.no_reuse and "--collect-only" not in rest
     if args.no_reuse and not os.environ.get("DEV_TEST_ID"):
@@ -687,9 +690,6 @@ def main(argv: list[str] | None = None) -> int:
     if not os.environ.get("DEV_TEST_ID"):
         queue_doctor.check(ROOT, say=lambda text: print(text, file=sys.stderr, flush=True))
     if args.on:
-        if refusal := testscope.tier_refusal(args.tier, rest, ROOT):
-            print(f"test: {refusal}", file=sys.stderr)
-            return 4
         from testkit import on_device
         return on_device.main(args, rest, ROOT, lambda tier, file: pytest_command(1, *TIER_FLAGS[tier], file), REUSE["on"])
     if args.confine:

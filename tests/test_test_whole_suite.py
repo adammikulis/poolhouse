@@ -16,9 +16,10 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import testkind  # noqa: E402
+import testscope  # noqa: E402
 
-LINE = "the whole suite runs on a schedule and on pull requests; name the test files your change affects"
-MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")
+LINE = "the whole suite runs only for a release, on GitHub; name the test files your change affects"
+MARKERS = testscope.AGENT_MARKERS
 GIT = ["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid"]
 
 
@@ -73,6 +74,16 @@ def test_an_agent_whole_tier_run_is_refused_before_it_queues(tmp_path, scratch, 
     assert queued(tmp_path) == []
 
 
+@pytest.mark.parametrize("arguments", [
+    ("-n", "1", "full"), ("--no-reuse", "all"), ("full", "--deselect", "tests/test_00.py"),
+    ("fast", "--ignore", "tests/test_00.py"), ("full", "-c", "pyproject.toml"), ("all", "tests/conftest.py")])
+def test_an_agent_whole_tier_run_is_refused_however_its_arguments_are_ordered(tmp_path, scratch, arguments):
+    result = scripts_test(tmp_path, scratch, "CLAUDECODE", *arguments)
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert LINE in result.stderr
+    assert queued(tmp_path) == []
+
+
 def test_an_agent_run_naming_every_test_file_is_refused_before_it_queues(tmp_path, scratch):
     result = scripts_test(tmp_path, scratch, "CLAUDECODE", "all", *named(40))
     assert result.returncode == 4
@@ -107,7 +118,7 @@ def table(tmp_path, scratch, monkeypatch):
 def submit(table, argv):
     jobs, script, root = table
     job = jobs.submit(argv, {"id": "worker"}, root, script, {})
-    jobs.cancel(job, "worker")
+    assert jobs.stop(job, "worker") == f"job {job} stopped"
     return job
 
 
@@ -117,12 +128,18 @@ def test_the_job_table_takes_any_list_of_files_short_of_the_suite_from_an_agent(
     assert submit(table, ["all", *named(39)])
 
 
-@pytest.mark.parametrize("argv", [["all", *named(40)], ["full"], ["all"], ["slow", "tests"], ["fast"]])
+@pytest.mark.parametrize("argv", [["all", *named(40)], ["full"], ["all"], ["slow", "tests"], ["fast"],
+                                  ["--no-reuse", "full"], ["-n", "1", "all"], ["full", "--deselect", "tests/test_00.py"]])
 def test_the_job_table_never_admits_an_agent_whole_run(table, monkeypatch, argv):
     monkeypatch.setenv("POOLHOUSE_NONINTERACTIVE", "1")
-    with pytest.raises(testkind.Refused, match="whole suite runs on a schedule"):
+    with pytest.raises(testkind.Refused, match="whole suite runs only for a release"):
         submit(table, argv)
     assert table[0].ids() == []
+
+
+def test_the_job_table_takes_named_files_after_runner_flags_from_an_agent(table, monkeypatch):
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert submit(table, ["--no-reuse", "-n", "1", "all", *named(2)])
 
 
 @pytest.mark.parametrize("argv", [["all", *named(40)], ["full"], ["gate"], ["quick"]])
