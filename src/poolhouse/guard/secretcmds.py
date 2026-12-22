@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from poolhouse import shellprefix
 from poolhouse.guard import urlscan
 from poolhouse.guard.harm import Finding
 from poolhouse.guard.shellscan import has_expansion
@@ -40,7 +41,7 @@ PASSIVE = frozenset({"--check", "--stat", "--numstat", "--summary"})
 
 
 def _environment(name: str, args: list[str]) -> list[Finding]:
-    words = [a for a in args if not a.startswith("-") and "=" not in a]
+    words = shellprefix.unwrap(name, args).rest if name == "env" else [a for a in args if not a.startswith("-") and "=" not in a]
     flags = [a for a in args if a.startswith("-")]
     if (name == "env" and not words and "-i" not in flags) or (name == "printenv" and not words):
         return [Finding(U, f"{name} prints every environment variable, and some hold keys")]

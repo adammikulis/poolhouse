@@ -30,6 +30,9 @@ HELD = tuple(tuple(path.split("/")) for path in (".git/hooks/pre-push", ".git/co
 _spec = importlib.util.spec_from_file_location("_poolhouse_protectedmentions", Path(__file__).with_name("protectedmentions.py"))
 mentions = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mentions)
+_spec = importlib.util.spec_from_file_location("_poolhouse_shellprefix", Path(__file__).with_name("shellprefix.py"))
+shellprefix = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(shellprefix)
 
 NATIVE_SESSION = frozenset({"POOLHOUSE_SESSION_ID", "POOLHOUSE_SESSION_HARNESS", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"})
 """The variables by which a harness names the main session a shell belongs to. `scripts/hooks/shell_identity.py` takes them out of a
@@ -502,19 +505,31 @@ def _shell_code(args: list[str]) -> str:
     return ""
 
 
-def _first_words(words: list[str]) -> tuple[list[str], dict[str, str]]:
-    """``words`` without leading wrappers, their flags and assignments, and those assignments."""
+def _first_words(words: list[str]) -> tuple[list[str], dict[str, str], list[str], str | None]:
+    """``words`` without leading wrappers, their flags and assignments; those assignments; the wrappers passed; and the folder
+    `env` or `sudo` moves the command to, None when it is not moved (`shellprefix`)."""
     assigned: dict[str, str] = {}
-    i = 0
-    while i < len(words):
-        word, before = words[i], (words[i - 1].rsplit("/", 1)[-1] if i else "")
-        if re.match(r"[A-Za-z_]\w*=", word):
-            assigned[word.split("=", 1)[0]] = word.split("=", 1)[1]
-        elif not (word.rsplit("/", 1)[-1] in WRAPPERS or (before in WRAPPERS and (word.startswith("-")
-                                                                             or re.fullmatch(r"[\d.]+[smhd]?", word)))):
+    passed: list[str] = []
+    folder, before, rest = None, "", list(words)
+    while rest:
+        word = rest[0]
+        name = word.rsplit("/", 1)[-1]
+        found = shellprefix.assignments(rest[:1])[0]
+        if found:
+            assigned.update(found)
+            rest, before = rest[1:], name
+        elif name in shellprefix.OPTIONS:
+            started = shellprefix.unwrap(name, rest[1:])
+            assigned.update(started.variables)
+            folder = folder if started.folder is None else started.folder
+            passed.append(name)
+            rest, before = started.rest, ""
+        elif name in WRAPPERS or (before in WRAPPERS and (word.startswith("-") or re.fullmatch(r"[\d.]+[smhd]?", word))):
+            passed.append(name)
+            rest, before = rest[1:], name
+        else:
             break
-        i += 1
-    return words[i:], assigned
+    return rest, assigned, passed, folder
 
 
 def _gh(args: list[str], shell: Shell) -> str:
@@ -671,18 +686,31 @@ class Reader:
             return f"a redirection would write {blocked}: {REFUSED}."
         if blocked := shell.hits(read, lambda p: secret(p, shell.environ)):
             return f"a redirection would read {blocked}, in the person folder or a session token: {NOT_READ}."
-        rest, assigned = _first_words(words)
+        rest, assigned, passed, folder = _first_words(words)
         if not rest:
             shell.variables.update(assigned)
             return ""
-        if shell.repository() and any(GIT_ENV.match(name) for name in assigned):
+        declared = dict(shellprefix.exported(rest))
+        shell.variables.update(declared)
+        if shell.repository() and any(GIT_ENV.match(name) for name in {**assigned, **declared}):
             return "GIT_CONFIG_* changes where hooks run: refused to an agent, since the hooks are the last checks."
+        if folder is None:
+            return self._started(rest, "xargs" in passed, bodies, depth)
+        here = shell.here
+        shell.move(folder)
+        try:
+            return self._started(rest, "xargs" in passed, bodies, depth)
+        finally:
+            shell.here = here
+
+    def _started(self, rest: list[str], appended: bool, bodies: list[str], depth: int) -> str:
+        """Why the command ``rest``, in the folder it runs in, may not run; ``appended``: `xargs` adds words to it."""
+        shell = self.shell
         shells = None if not self.clear else mentions.SHELL_CODE if depth < DEPTH else frozenset()
         opened = mentions.operands(rest, not self.sent, shells)
         if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
             return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
         # `xargs` adds words to the command it runs, which no closed form of that command has seen
-        appended = any(word.rsplit("/", 1)[-1] == "xargs" for word in words[:len(words) - len(rest)])
         if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:], appended):
             return (f"{reached} holds the person folder and the session tokens, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
                     f"under it: {NOT_READ}.")
@@ -775,9 +803,8 @@ def _sets_a_session(words: list[str], own: str) -> str:
     """Why a command sets the variable that names the session which started the subagent ``own`` to a value: as an assignment
     in front of a command, after `env` or `export`, or on its own. An empty value only clears it, and a word of an argument that
     looks like an assignment is text."""
-    rest, assigned = _first_words(words)
-    if rest and rest[0].rsplit("/", 1)[-1] in ("export", "declare", "typeset", "readonly", "local"):
-        assigned = {**assigned, **dict(w.split("=", 1) for w in rest[1:] if re.match(r"[A-Za-z_]\w*=", w))}
+    rest, assigned = _first_words(words)[:2]
+    assigned = {**assigned, **dict(shellprefix.exported(rest))}
     named = next((name for name, value in assigned.items() if name in NATIVE_SESSION and value), "")
     if named:
         return f"you are {own}: {named} names the session that started you, and the harness names you in every command."

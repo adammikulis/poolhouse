@@ -31,12 +31,14 @@ OBFUSCATION = (
 @dataclass(slots=True)
 class Segment:
     """One command: its ``argv``, the ``redirects`` as (operator, target), whether a pipe
-    feeds it and whether a trailing ``&`` runs it in the background."""
+    feeds it, whether a trailing ``&`` runs it in the background and the control operators
+    that stand ``before`` it, after the command before (``)&&``)."""
 
     argv: list[str] = field(default_factory=list)
     redirects: list[tuple[str, str]] = field(default_factory=list)
     piped: bool = False
     background: bool = False
+    before: str = ""
 
 
 def has_expansion(token: str) -> bool:
@@ -91,15 +93,13 @@ def segments(command: str) -> tuple[list[Segment], list[Finding]]:
     it = iter(tokens)
     for tok in it:
         # an empty word (`''`) is a word of its command, not a separator
-        if tok and set(tok) <= CONTROL and not tok.startswith("&>") and tok != "|&":
+        if tok and set(tok) <= CONTROL and not tok.startswith("&>"):
+            between = cur.before
             if cur.argv or cur.redirects:
                 cur.background = tok == "&"
                 out.append(cur)
-            cur = Segment(piped=tok == "|")
-        elif tok == "|&":
-            if cur.argv or cur.redirects:
-                out.append(cur)
-            cur = Segment(piped=True)
+                between = ""
+            cur = Segment(piped=tok in ("|", "|&"), before=between + tok)
         elif tok and tok[0] in "<>&" and set(tok) <= REDIRECT:
             target = next(it, "")
             if cur.argv and cur.argv[-1].isdigit() and not tok.startswith("&"):
