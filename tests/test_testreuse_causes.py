@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 from importlib import metadata
 from pathlib import Path
@@ -191,6 +192,21 @@ def test_a_real_run_twice_reports_zero_then_all_reused_and_a_second_worktree_reu
     finally:
         for tree in (first, second):
             git(ROOT, "worktree", "remove", "--force", str(tree))
+
+
+def test_a_run_whose_own_pytest_is_killed_by_a_signal_fails(tmp_path):
+    tree, name = tmp_path / "tree", "tests/test_killed_probe.py"
+    number = int(getattr(signal, "SIGKILL", 9))    # Windows has no signals: there the number is the ended process's status
+    git(ROOT, "worktree", "add", "-q", "--detach", str(tree), "HEAD")
+    try:
+        shutil.copy(ROOT / "scripts/testslots_runner.py", tree / "scripts/testslots_runner.py")    # the runner under test, committed or not
+        # the process the runner waits for, and no other: this one, or the controller of this xdist worker
+        (tree / name).write_text("import os\n\n\ndef test_dies():\n"
+                                 f"    os.kill(os.getppid() if os.environ.get('PYTEST_XDIST_WORKER') else os.getpid(), {number})\n")
+        status, said = run_tests(tree, tmp_path / "store", f"{name}::test_dies")
+        assert status == (number if os.name == "nt" else 128 + number), said
+    finally:
+        git(ROOT, "worktree", "remove", "--force", str(tree))
 
 
 # -- (5) a named file with nothing runnable is reported as not run, and does not turn a green run red -----------------
