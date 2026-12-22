@@ -121,6 +121,14 @@ from tests.kit.attribution import (  # noqa: E402
     settings_bytes,
     truncated_logs,
 )
+from tests.kit.bench import (  # noqa: E402,F401  (fixtures)
+    bench_files,
+    reached,
+    served,
+    slots,
+    store,
+)
+from tests.kit.page import open_page, vendored  # noqa: E402,F401  (fixtures)
 
 loopback_window.install()   # in a coding box the suite binds no port itself: the launcher binds one of the box's window and hands it over
 
