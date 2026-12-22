@@ -1,7 +1,7 @@
 """What a boot-time (`--system`) install says about the keystore.
 
 A service started at boot is a background process: it never creates the master key and reads it only
-after a person ran `poolhouse-security unlock`. Without one it runs, but every sealed store stays locked
+after a person ran `poolhouse security unlock`. Without one it runs, but every sealed store stays locked
 and nothing is written in the clear, so the install warns and goes on rather than refusing: the machine
 is safe, only less useful, until somebody unlocks.
 """

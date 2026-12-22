@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse.fleet import frozen_dispatch
+from poolhouse.serve import cli as serve_cli
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,7 +41,7 @@ def _installed_lists(module):
 
 def test_registered_command_uses_its_owned_distribution_entrypoint_and_literal_arguments(monkeypatch):
     calls = []
-    point = EntryPoint("poolhouse-serve", "poolhouse.serve.cli:main", "console_scripts")
+    point = EntryPoint("poolhouse-quince", "poolhouse.serve.cli:main", "console_scripts")
     monkeypatch.setattr(frozen_dispatch, "distribution", lambda name: SimpleNamespace(
         files=["poolhouse/serve/cli.py"], entry_points=[point]))
     monkeypatch.setattr(EntryPoint, "load", lambda point: lambda argv: calls.append((point.value, argv)) or 7)
@@ -52,18 +53,18 @@ def test_registered_command_uses_its_owned_distribution_entrypoint_and_literal_a
 
 
 @pytest.mark.parametrize("point", [
-    EntryPoint("other", "poolhouse.serve.cli:main", "foreign_group"),
-    EntryPoint("other", "poolhouse.serve.cli_extra:main", "console_scripts"),
+    EntryPoint("other", "poolhouse.quince:main", "foreign_group"),
+    EntryPoint("other", "poolhouse.quince_extra:main", "console_scripts"),
     EntryPoint("other", "other_package:main", "console_scripts"),
 ])
 def test_entrypoint_lookup_ignores_foreign_groups_and_other_modules(monkeypatch, point):
     monkeypatch.setattr(frozen_dispatch, "distribution", lambda name: SimpleNamespace(entry_points=[point]))
     monkeypatch.setattr(EntryPoint, "load", lambda point: pytest.fail("loaded a foreign entrypoint"))
-    assert frozen_dispatch._target("poolhouse.serve.cli") is None
+    assert frozen_dispatch._target("poolhouse.quince") is None
 
 
 def test_console_entrypoint_cannot_load_a_module_missing_from_its_distribution(monkeypatch):
-    point = EntryPoint("poolhouse-serve", "poolhouse.serve.cli:main", "console_scripts")
+    point = EntryPoint("poolhouse-quince", "poolhouse.serve.cli:main", "console_scripts")
     monkeypatch.setattr(frozen_dispatch, "distribution", lambda name: SimpleNamespace(files=[], entry_points=[point]))
     monkeypatch.setattr(EntryPoint, "load", lambda point: pytest.fail("loaded an unowned module"))
     assert frozen_dispatch.main(["-m", "poolhouse.serve.cli", "broker"]) == 2
@@ -192,3 +193,13 @@ def test_runtime_repair_dispatch_requires_its_packaged_module_ownership(monkeypa
     calls.clear()
     assert frozen_dispatch.main(["-m", "poolhouse.cli.daemon", *args]) == 2
     assert not calls
+
+
+def test_a_routed_command_module_dispatches_to_its_command_with_no_console_script(monkeypatch):
+    calls = []
+    monkeypatch.setattr(frozen_dispatch, "distribution", lambda name: SimpleNamespace(
+        files=["poolhouse/serve/cli.py"], entry_points=[]))
+    monkeypatch.setattr(serve_cli, "main", lambda argv: calls.append(argv) or 7)
+    monkeypatch.setattr(sys, "argv", ["frozen-app"])
+    assert frozen_dispatch.main(["-m", "poolhouse.serve.cli", "broker"]) == 7
+    assert calls == [["broker"]]

@@ -49,18 +49,18 @@ def test_workspace_requires_ui_header(serving):
 def test_job_preview_is_not_submitted_and_commands_are_installed(serving, monkeypatch):
     from poolhouse.fleet import workspace_routes
     monkeypatch.setattr(workspace_routes, 'commands', lambda: [
-        {'name': 'poolhouse-doctor', 'entry': 'poolhouse.doctor:main'}])
+        {'name': 'doctor', 'entry': 'poolhouse.doctor:main'}])
     code, result, _ = serving.call('/ui/workspace/jobs', method='POST', body={
-        'command': 'poolhouse-doctor', 'args': ['--help'], 'preview': True})
+        'command': 'doctor', 'args': ['--help'], 'preview': True})
     assert code == 200
-    assert result['argv'] == ['poolhouse-doctor', '--help']
+    assert result['argv'] == ['poolhouse', 'doctor', '--help']
     assert serving.runner.snapshot() == []
     assert serving.call('/ui/workspace/jobs', method='POST', body={
         'command': 'python', 'args': []})[0] == 400
     assert serving.call('/ui/workspace/jobs', method='POST', body={
-        'command': 'poolhouse-doctor', 'args': ['--detach']})[0] == 400
+        'command': 'doctor', 'args': ['--detach']})[0] == 400
     assert serving.call('/ui/workspace/jobs', method='POST', body={
-        'command': 'poolhouse-doctor', 'args': 'oops'})[0] == 400
+        'command': 'doctor', 'args': 'oops'})[0] == 400
 
 
 def test_job_log_metrics_and_cancel(serving):

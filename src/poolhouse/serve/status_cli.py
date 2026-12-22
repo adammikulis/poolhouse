@@ -1,4 +1,4 @@
-"""``poolhouse-serve status``: what is serving, what its draft head is keeping, and what a
+"""``poolhouse serve status``: what is serving, what its draft head is keeping, and what a
 lease would do."""
 
 from __future__ import annotations
@@ -276,21 +276,21 @@ def processes() -> Processes:
 
 def _lease_line(snapshot: Snapshot) -> str:
     if not snapshot.recorded:
-        return "none on record -- 'poolhouse-serve down' will not stop this server"
+        return "none on record -- 'poolhouse serve down' will not stop this server"
     pid = f"server pid {snapshot.pid}" if snapshot.pid else "server pid not recorded"
     if snapshot.owner_pid is None:
         return pid
     if snapshot.owner_pid == snapshot.pid:
-        return f"{pid}, started by 'poolhouse-serve up'"
+        return f"{pid}, started by 'poolhouse serve up'"
     if snapshot.holder_running:
         return f"{pid}, held by process {snapshot.owner_pid}"
     return (f"{pid}, orphaned -- the process that started it (pid {snapshot.owner_pid}) "
-            "has gone; 'poolhouse-serve down --orphans' stops it")
+            "has gone; 'poolhouse serve down --orphans' stops it")
 
 
 def _verdict_line(snapshot: Snapshot, model: str, parallel: int) -> str:
     slots = f" --parallel {parallel}" if int(parallel or 1) != 1 else ""
-    ask = f"'poolhouse-serve up {model}{slots}'"
+    ask = f"'poolhouse serve up {model}{slots}'"
     if snapshot.verdict == "adopt":
         return f"{ask} would adopt this server"
     if snapshot.verdict == "refuse":
@@ -325,7 +325,7 @@ def _say_processes(as_json: bool) -> int:
         if one["port"] not in got.leased:
             say(f"    unmanaged -- pid {one['pid']}, not started by poolhouse; reported and left alone")
     if got.strays:
-        say(f"  {len(got.strays)} not leased: 'poolhouse-serve down --port N' stops one")
+        say(f"  {len(got.strays)} not leased: 'poolhouse serve down --port N' stops one")
     return 0
 
 
@@ -371,7 +371,7 @@ def _broker_servers() -> list[dict]:
 
 
 def _say_leases(held: list[holding.Hold]) -> None:
-    """Each lease `poolhouse-serve up` holds: who, what, how much memory, since when, why, and
+    """Each lease `poolhouse serve up` holds: who, what, how much memory, since when, why, and
     everyone else using its server."""
     servers = _broker_servers()
     for one in held:
@@ -409,7 +409,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     _say_leases(held)
     if not found.servers and not found.foreign:
         say("nothing is serving on port " + ", ".join(str(p) for p in found.ports) + ".")
-        say(f"  'poolhouse-serve up <model>' would start one on port {args.port}.")
+        say(f"  'poolhouse serve up <model>' would start one on port {args.port}.")
         for port in found.ports:
             written = logs_of("llama-server", port)
             if written:

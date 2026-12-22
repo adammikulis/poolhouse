@@ -62,7 +62,7 @@ def tool_path(commit: str = "") -> Path:
     """Where the tool built from ``commit`` (the active build's when empty) is kept."""
     commit = commit or str(active_build().get("commit") or "")
     if not commit:
-        raise ToolFailed("no managed llama.cpp build is active; 'poolhouse-serve llama-cpp ensure' makes one, "
+        raise ToolFailed("no managed llama.cpp build is active; 'poolhouse serve llama-cpp ensure' makes one, "
                          "or name a binary with --tool")
     return bench.home_dir() / "tools" / commit / (TOOL + (".exe" if os.name == "nt" else ""))
 

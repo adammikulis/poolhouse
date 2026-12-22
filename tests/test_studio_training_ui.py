@@ -82,7 +82,7 @@ def test_decision_tools_handoff_opens_recipe_step(joined, open_page):
     expect(page.get_by_label('Recipe', exact=True)).to_be_visible()
     page.get_by_role('button', name='Review this run').click()
     spec = page.evaluate("document.querySelector('training-view').spec()")
-    assert spec['command'] == 'poolhouse-decide'
+    assert spec['command'] == 'decide'
     assert spec['args'][spec['args'].index('--data') + 1] == 'datasets/decisions.jsonl'
     assert not errors
 

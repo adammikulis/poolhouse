@@ -24,7 +24,7 @@ def provision(home_dir, *, at=1.0):
 
 def test_a_user_without_a_master_is_told_to_unlock_and_what_stays_locked(tmp_path):
     said = autostart_keystore.notice("wren", tmp_path, "linux")
-    assert "poolhouse-security unlock" in said and "wren" in said
+    assert "poolhouse security unlock" in said and "wren" in said
     assert "fails closed" in said and "signing key" in said
 
 
@@ -50,7 +50,7 @@ def test_the_install_warns_and_still_installs(tmp_path, monkeypatch, platform):
     monkeypatch.setattr(autostart, "say", lambda _m: None)
     assert autostart._install_system("wren", str(tmp_path / "nobody-home")) == 0
     assert target.read_text() == "[Unit]\n"
-    assert any("poolhouse-security unlock" in line for line in warned)
+    assert any("poolhouse security unlock" in line for line in warned)
 
 
 def test_the_notice_says_plain_credentials_are_not_sealed(tmp_path):

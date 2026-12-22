@@ -1,7 +1,7 @@
 """A manifest, pin file or hold written by a newer build reads in this one, and what is not known is never trusted.
 
 The record is the newer build's real shape: a `host` field this snapshot's `Pin` lacked (the crash that stopped
-`poolhouse-serve up`: `Pin.__init__() got an unexpected keyword argument 'host'`) and a field this build has never heard
+`poolhouse serve up`: `Pin.__init__() got an unexpected keyword argument 'host'`) and a field this build has never heard
 of, with a nested object in it. Each test builds the file on disk and reads it back through the code `up` goes through.
 """
 
@@ -32,7 +32,7 @@ def newer_pin(file, kind="binary"):
 
 
 def test_up_does_not_crash_on_a_pin_a_newer_build_wrote(tmp_path):
-    """`vetted` is what `poolhouse-serve up` asks first; it reads every pin."""
+    """`vetted` is what `poolhouse serve up` asks first; it reads every pin."""
     server = tmp_path / "llama-server"
     server.write_bytes(b"server")
     server.chmod(0o755)

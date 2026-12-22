@@ -66,7 +66,7 @@ the model controls, not by anything the person said.
 Honest limits. A same-user process can read the sealing key and forge records, and an
 agent's Bash tool runs as the same user. The design does not prevent this. It detects it
 after the fact: the log is hash-chained and sealed, and verification shows tampering on the
-board and in `poolhouse-doctor`; guards refuse to act on a log that fails verification. The
+board and in `poolhouse doctor`; guards refuse to act on a log that fails verification. The
 Bash and edit guards add the person store and key to `_FORBIDDEN`, which is a checkpoint, not
 a sandbox. No separate OS account, no Secure Enclave. The harness is trusted: a tool result
 mislabelled by the harness as a user prompt would be believed.
@@ -90,7 +90,7 @@ through `PostToolUse` with matcher `AskUserQuestion`, which carries the structur
 same recorder stores a `PersonAnswer`. Verify both events' fields against the installed
 Claude Code before slice 1 depends on them.
 
-Other harnesses: Codex and local-model launchers (`poolhouse job`, `poolhouse-chat`) write the
+Other harnesses: Codex and local-model launchers (`poolhouse job`, `poolhouse chat`) write the
 same `PersonStatement` rows from their own process when the human types, never from the model
 loop. A harness without such an event produces no statements; the action then needs the
 person's terminal. Nothing is fabricated from model output.
@@ -486,7 +486,7 @@ authorization; `delegate` is gone.
 
 Later, in order: 2) `AskUserQuestion` echo path and `PostToolUse` recorder; 3) `daemon-restart`,
 `restore-launcher`, `runtime-deploy` consumers; 4) move `delegated` authority gates from the
-environment test to `consume`; 5) Codex and `poolhouse-chat` statement writers; 6) board view
+environment test to `consume`; 5) Codex and `poolhouse chat` statement writers; 6) board view
 with person-session revocation.
 
 ## 10a. Verified on Claude Code 2.1.293 (2026-10-08)

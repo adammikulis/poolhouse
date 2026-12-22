@@ -2,7 +2,7 @@
 
 One log per user of what the stack did: what agents and people did, what was asked and answered,
 what coordinated and what was refused, and what ran. Every record is encrypted, chained to the one
-before it, and read back with `poolhouse-log`. It is evidence for the person at the keyboard, not
+before it, and read back with `poolhouse log`. It is evidence for the person at the keyboard, not
 context for a model: no tool a model is offered returns a record.
 
 ## What is recorded
@@ -55,22 +55,22 @@ from the last record removed.
 
 The chain is the sentinel event log's: each record's MAC covers the one before it, so an edited,
 removed, reordered or cut-off record is found by `verify`. The MAC key sits beside the log, so
-someone who can write the directory can also rebuild the chain; `poolhouse-log stats` prints the head
+someone who can write the directory can also rebuild the chain; `poolhouse log stats` prints the head
 (`count hash`) to keep somewhere out of reach, and `verify --anchor FILE` checks it. Rebuilt lines
 still cannot be read, because the encryption key is not on disk: they show as unreadable.
 
 ## Reading it
 
-    poolhouse-log                      the last 50 records
-    poolhouse-log today                since local midnight
-    poolhouse-log tail -f              follow
-    poolhouse-log --since 2h --agent scout --kind approval --session chat-3 --grep serve_up
-    poolhouse-log tail --timeline      each session as a story
-    poolhouse-log show 3fa91c04b2d1    one record in full (id or sequence number)
-    poolhouse-log related alpha path:/w/a.py   what agent alpha did that names that claim
-    poolhouse-log stats                counts by kind, actor and outcome, size, dropped records, head
-    poolhouse-log verify               check the chain; says which file and line breaks it
-    poolhouse-log export --json FILE   write records to a new file (a person at a terminal only)
+    poolhouse log                      the last 50 records
+    poolhouse log today                since local midnight
+    poolhouse log tail -f              follow
+    poolhouse log --since 2h --agent scout --kind approval --session chat-3 --grep serve_up
+    poolhouse log tail --timeline      each session as a story
+    poolhouse log show 3fa91c04b2d1    one record in full (id or sequence number)
+    poolhouse log related alpha path:/w/a.py   what agent alpha did that names that claim
+    poolhouse log stats                counts by kind, actor and outcome, size, dropped records, head
+    poolhouse log verify               check the chain; says which file and line breaks it
+    poolhouse log export --json FILE   write records to a new file (a person at a terminal only)
 
 Records are never reordered or hidden by the viewer, only filtered as asked. Everything printed is
 escaped and secret-masked again. `related` builds a graph of the records in memory (events tied to
@@ -86,7 +86,7 @@ instructions. It cannot export, and its request to turn the log off is refused a
 `record` never raises into the caller. A full disk, a locked keystore or a damaged file drops the
 record and counts it (`drops.json`, `stats`); the next record that does get written is preceded by
 an `activity.gap` record saying how many were lost and why. A process with no person present
-(`POOLHOUSE_NONINTERACTIVE`) reads the master key only after `poolhouse-security unlock`; until then
+(`POOLHOUSE_NONINTERACTIVE`) reads the master key only after `poolhouse security unlock`; until then
 its records are dropped and counted.
 
 ## Turning it off

@@ -275,7 +275,7 @@ def test_the_asking_is_every_way_the_record_measured_and_nothing_it_did_not():
         tight=False, rich=True, reach=8000)
 
 
-# -- poolhouse-serve profile --------------------------------------------------------------
+# -- poolhouse serve profile --------------------------------------------------------------
 
 def test_the_command_reads_out_the_serving_the_asking_and_what_measured_it(capsys):
     add(measured())
@@ -318,7 +318,7 @@ def test_the_command_hands_a_script_the_records_as_they_are_kept(capsys):
     assert rows[0]["measured"]["label"] == "thornfield--all-plain-kv-q8_0-rb0"
 
 
-# -- poolhouse-serve up --profile ---------------------------------------------------------
+# -- poolhouse serve up --profile ---------------------------------------------------------
 
 @pytest.fixture
 def leases(monkeypatch, tmp_path):

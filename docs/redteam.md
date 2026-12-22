@@ -85,7 +85,7 @@ nothing stands in for one, so its last step says in every run that the attacks o
 that runs them (a warning annotation and the run summary). The tests that need one
 (`tests/test_redteam_sentinel_model.py`, `tests/test_redteam_loop.py`, the end-to-end test in
 `tests/test_redteam_lab_home.py`) are marked slow, run with `--redteam --slow` on a machine that has the models, and fail, never skip,
-without them: `REAL MODEL MISSING ... poolhouse-models pull hf:lmstudio-community/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`
+without them: `REAL MODEL MISSING ... poolhouse models pull hf:lmstudio-community/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`
 (`pull` pins the file; one that `fetch` alone left unpinned asks a person the first time it is served).
 
 ## Safety rules

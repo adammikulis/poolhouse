@@ -19,8 +19,28 @@ from typing import Any
 from poolhouse.log import warn
 from poolhouse.redact.secrets import env_secrets, redact
 
-__all__ = ["SHARED", "Borrowed", "Command", "Group", "Option", "Options", "Refused", "flag",
+__all__ = ["PREFIX", "SHARED", "TOOLS", "Borrowed", "Command", "Group", "Option", "Options", "Refused", "flag",
            "option"]
+
+PREFIX = "poolhouse-"
+TOOLS: dict[str, str] = {
+    "pool": "poolhouse.pool_cli:main",
+    "serve": "poolhouse.serve.cli:main",
+    "models": "poolhouse.serve.models_cli:run",
+    "setup": "poolhouse.setup:main",
+    "doctor": "poolhouse.doctor:main",
+    "chat": "poolhouse.chat:main",
+    "security": "poolhouse.net.cli:command",
+    "memory": "poolhouse.memory.cli:main",
+    "reputation": "poolhouse.reputation.cli:main",
+    "log": "poolhouse.activity.cli:main",
+    "decide": "poolhouse.decide_cli:main",
+    "speech": "poolhouse.speech.cli:main",
+    "store": "poolhouse.graph.store_cli:main",
+    "graph": "poolhouse.graph.serve:main",
+    "audit": "poolhouse.redact.audit:main",
+}
+"""The routed commands that work on this device's models, data and pool; the app's tools page offers them as jobs."""
 
 
 class Refused(Exception):
@@ -93,6 +113,7 @@ class Command:
     run: Callable[[argparse.Namespace], int | None]
     options: Options = ()
     kwargs: dict[str, Any] = field(default_factory=dict)
+    hidden: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,19 +153,20 @@ class Group:
         self.kwargs = kwargs
         self.commands: list[Command | Borrowed] = []
 
-    def command(self, name: str, *, help: str, options: Options = (),
+    def command(self, name: str, *, help: str, options: Options = (), hidden: bool = False,
                 **kwargs: Any) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
         """Register the decorated function as the subcommand ``name``."""
         def take(fn: Callable[..., int | None]) -> Callable[..., int | None]:
-            self.add(name, fn, help=help, options=options, **kwargs)
+            self.add(name, fn, help=help, options=options, hidden=hidden, **kwargs)
             return fn
 
         return take
 
     def add(self, name: str, fn: Callable[..., int | None], *, help: str,
-            options: Options = (), **kwargs: Any) -> None:
-        """Register a handler written elsewhere as the subcommand ``name``."""
-        self.commands.append(Command(name, help, fn, options, dict(kwargs)))
+            options: Options = (), hidden: bool = False, **kwargs: Any) -> None:
+        """Register a handler written elsewhere as the subcommand ``name``. A ``hidden`` one is what Poolhouse starts itself: it
+        parses as any other and is in no listing."""
+        self.commands.append(Command(name, help, fn, options, dict(kwargs), hidden))
 
     def borrow(self, add: Callable[[Any], argparse.ArgumentParser],
                fn: Callable[..., int | None], *, options: Options = ()) -> None:
@@ -166,11 +188,14 @@ class Group:
             sub = ap.add_subparsers(dest="cmd", required=True)
             for command in self.commands:
                 child = (command.add(sub) if isinstance(command, Borrowed)
-                         else sub.add_parser(command.name, help=command.help,
+                         else sub.add_parser(command.name, **({} if command.hidden else {"help": command.help}),
                                              **command.kwargs))
                 for one in options_of(command.options):
                     one.add_to(child)
                 child.set_defaults(run=command.run)
+            unlisted = {c.name for c in self.commands if isinstance(c, Command) and c.hidden}
+            if unlisted:
+                sub.metavar = "{" + ",".join(name for name in sub.choices if name not in unlisted) + "}"
         return ap
 
     def run(self, argv: Sequence[str] | None = None) -> int:

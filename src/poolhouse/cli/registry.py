@@ -1,11 +1,10 @@
 """Lazy command declarations for umbrella routing and help.
 
 A command is a word. ``poolhouse <word>`` runs it, always. It is also installed as the console
-script ``poolhouse-<word>`` only when something invokes it by that name: a launcher, the installer,
-the login unit, a hook, or a command the docs tell a person to install. Those are the
-``[project.scripts]`` of ``pyproject.toml``. Every other command is in `ROUTED` and has no script
-of its own, so a shell has one front door and tab-completion on ``poolhouse-`` lists only what
-must be there.
+script ``poolhouse-<word>`` only when another program starts it by that name: the daemon, the MCP
+server and the harness launchers. Those are the ``[project.scripts]`` of ``pyproject.toml``. Every
+other command is in `ROUTED` and has no script of its own, so a shell has one front door and
+tab-completion on ``poolhouse-`` lists only what must be there.
 """
 
 from __future__ import annotations
@@ -17,11 +16,12 @@ from importlib.metadata import distribution
 from pathlib import Path
 
 from poolhouse.cli.reference import HELP, TABLE, Row
+from poolhouse.command import PREFIX, TOOLS
 
-PREFIX = "poolhouse-"
 RUNTIME = "poolhouse.runtime_cli:main"
 
 ROUTED: dict[str, str] = {
+    **TOOLS,
     "runtime": RUNTIME,
     "help": "poolhouse.cli:help_main",
     "open": "poolhouse.fleet.launch_open:main",

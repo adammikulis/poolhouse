@@ -1,7 +1,7 @@
 """The llama.cpp patches are built against the upstream commit they were verified on, and a
 patch set that no longer applies fails the build without touching the checkout.
 
-The day this was written ``poolhouse-serve build`` fetched upstream's head, ``git apply --3way``
+The day this was written ``poolhouse serve build`` fetched upstream's head, ``git apply --3way``
 left ``common/speculative.cpp`` full of conflict markers inside the managed ``src`` tree, and the
 next build started from that wreck. These tests run real git against a local bare repository
 standing in for ggml-org/llama.cpp (only the https-only transport is swapped for a plain git

@@ -1,4 +1,4 @@
-"""The daily check that frees the card runs `poolhouse-serve down` as the device's own job, which is not a person: a live holder that
+"""The daily check that frees the card runs `poolhouse serve down` as the device's own job, which is not a person: a live holder that
 is not its own is left running and named, never signalled (docs/serving.md). The servers, holders and broker are real processes of the
 test's own, as in test_serve_free_the_card.
 """
@@ -36,13 +36,13 @@ def test_the_check_runs_down_as_an_agent_so_a_live_hold_of_another_is_left_alone
     pid = recorded_servers(lease_file())[grant.port]["pid"]
     a_hold(sleeper, grant, model, asked_by={"requester": "another agent", "worktree": "/elsewhere", "branch": "other"})
 
-    def down() -> int:   # `poolhouse-serve down` as the check starts it: with what marks the process an agent's
+    def down() -> int:   # `poolhouse serve down` as the check starts it: with what marks the process an agent's
         monkeypatch.setattr(caller, "marked", lambda env=None: next(iter(checks.AGENT_ENV)))
         return cli.main(["down"])
 
     state, why = checks.free_card(down=down, wire=Wire(machine.broker, os.getpid()))
 
-    assert state == "failed" and "poolhouse-serve down exit 1" in why, why
+    assert state == "failed" and "poolhouse serve down exit 1" in why, why
     assert f"port {grant.port}" in why and f"held by pid {sleeper.pid}" in why, why
     assert sleeper.poll() is None, "the holder of somebody else's lease was signalled"
     assert procscan.alive(pid), "the server of somebody else's lease was stopped"

@@ -137,12 +137,18 @@ def after_downloads(decision: Decision, name: str, args: dict[str, Any] | None, 
     return _denied(label, why)
 
 
+def _runs_workspace(words: Sequence[str], at: int) -> bool:
+    """Whether the workspace command starts at ``words[at]``: `poolhouse workspace`, or its own script."""
+    name = Path(words[at]).name
+    return name == "poolhouse-workspace" or (name == "poolhouse" and list(words[at + 1:at + 2]) == ["workspace"])
+
+
 def workspace_authority(line: str, actor: str) -> Decision | None:
     """Reject explicit foreign credentials; omitted selectors use the CLI's own authentication."""
     commands, _ = segments(line)
     for command in commands:
         words = command.argv
-        start = next((at for at, word in enumerate(words) if Path(word).name == "poolhouse-workspace"), None)
+        start = next((at for at in range(len(words)) if _runs_workspace(words, at)), None)
         if start is None:
             continue
         words = words[start:]

@@ -37,7 +37,7 @@ A diff over the cap is not sent to a model: its report says `too large, flag for
 - `--local` runs `poolhouse-claude MODEL --permissions read-only` on the scratch directory. `poolhouse-claude` takes the model
   lease from the broker, which admits it against memory and queues behind other work, and the tool reviews one item at a
   time, so the device's compute holds one piece of work (AGENTS.md, section 1). Before each local call it prints the
-  first line of `poolhouse-serve status`. Without `--model` the tool takes the broker's pick of the newest downloaded
+  first line of `poolhouse serve status`. Without `--model` the tool takes the broker's pick of the newest downloaded
   Qwen coder that fits (`localmodel.choose` with the coding selection) and says which in one line; with none
   downloaded it stops and prints the command that fetches one. No server is started by hand.
 - `--cloud MODEL` runs the Claude Code harness (`claude --model MODEL -p`, the installed one or the Claude Agent SDK's

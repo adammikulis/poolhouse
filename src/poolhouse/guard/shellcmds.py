@@ -415,6 +415,8 @@ def _queued() -> list[Finding]:
 
 
 def _front_door(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
+    if args[:1] == ["workspace"]:
+        return workspacecmds.effect(args[1:])
     if args[:1] == ["test"] and _queued_tests(args[1:], ctx):
         return _queued()
     return [Finding(U, f"{name} is a program the classifier does not know")]

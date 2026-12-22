@@ -12,8 +12,8 @@
 #   --system    --headless, per machine: starts at boot, no login, as the user who ran it
 #   --uninstall takes it off, and leaves the model cache alone
 #
-# Every step past the install is a poolhouse command, not shell: `poolhouse-serve build`,
-# `poolhouse-setup`, `poolhouse-models fetch`, `poolhouse-pool join`, `poolhouse-doctor`.
+# Every step past the install is a poolhouse command, not shell: `poolhouse serve build`,
+# `poolhouse setup`, `poolhouse models fetch`, `poolhouse pool join`, `poolhouse doctor`.
 # Nothing here reimplements what one of those already does.
 #
 # Answer every prompt with the environment and it runs unattended (a machine with no
@@ -238,6 +238,11 @@ link_scripts() {
   TO="${POOLHOUSE_DEST:-$HOME/.local/bin}"
   [ "$MODE" = system ] && TO="${POOLHOUSE_DEST:-/usr/local/bin}"
   mkdir -p "$TO" 2>/dev/null || true
+  # a link an earlier install made to a command the package no longer declares points nowhere: it goes
+  for path in "$TO"/poolhouse*; do
+    [ -L "$path" ] && [ ! -e "$path" ] || continue
+    case "$(readlink "$path")" in "$FROM"/*) rm -f "$path" ;; esac
+  done
   for path in "$FROM"/poolhouse*; do
     [ -x "$path" ] || continue
     name=$(basename "$path")
@@ -320,8 +325,8 @@ install_system() {
     # How much memory a model may wire down survives a reboot only as a LaunchDaemon plist,
     # and writing it needs root -- which this has, right now. Asking again later costs
     # another password. Windows has no equivalent: its VRAM is dedicated.
-    "$BIN/poolhouse-serve" memory --persist \
-      || say "  (the wired limit was not raised; 'poolhouse-serve memory' prints the line)"
+    "$BIN/poolhouse" serve memory --persist \
+      || say "  (the wired limit was not raised; 'poolhouse serve memory' prints the line)"
   fi
 }
 
@@ -329,7 +334,7 @@ install_system() {
 
 # The model this install will fetch, and the build its measured profile names -- decided
 # once, before the build and the fetch, so both agree. Sets PICK (the model and its draft
-# head, as `poolhouse-models fetch` and `poolhouse-serve build` take them), CHOSEN_BUILD (the
+# head, as `poolhouse models fetch` and `poolhouse serve build` take them), CHOSEN_BUILD (the
 # named build the profile wants, "" for the managed one), WANT and ROOM.
 choose_model() {
   WANT="$MODELS"
@@ -357,25 +362,25 @@ print(" ".join(x for x in (d.get("model", ""), d.get("draft", "")) if x))' "$PIC
 
 llama_build() {
   step "llama.cpp"
-  [ -x "$BIN/poolhouse-serve" ] || { say "skipped: no poolhouse-serve"; return 0; }
+  [ -x "$BIN/poolhouse" ] || { say "skipped: no poolhouse"; return 0; }
   if [ -n "$OFFLINE_ZIP" ]; then say "offline: skipping the llama.cpp build"; return 0; fi
   FROM=release
   if [ "${POOLHOUSE_BUILD:-}" = source ] && { have cc || have clang || have gcc; }; then
     FROM=source
   fi
-  "$BIN/poolhouse-serve" build --from "$FROM" \
-    || say "  the build did not finish; 'poolhouse-serve build' retries"
+  "$BIN/poolhouse" serve build --from "$FROM" \
+    || say "  the build did not finish; 'poolhouse serve build' retries"
   # A model whose measured profile names a fork needs that fork; mainline will not load it.
   case "$CHOSEN_BUILD" in
     unsloth)
-      "$BIN/poolhouse-serve" build --repo unslothai/llama.cpp --from release --name unsloth \
+      "$BIN/poolhouse" serve build --repo unslothai/llama.cpp --from release --name unsloth \
         || say "  the named fork did not build, and the chosen model needs it" ;;
   esac
 }
 
 sizing() {
   step "what this machine can do"
-  if [ -x "$BIN/poolhouse-setup" ]; then "$BIN/poolhouse-setup" || true; else say "skipped"; fi
+  if [ -x "$BIN/poolhouse" ]; then "$BIN/poolhouse" setup || true; else say "skipped"; fi
 }
 
 fetch_models() {
@@ -390,20 +395,20 @@ fetch_models() {
     return 0
   fi
   say "fetching $PICK into the one cache on this machine"
-  # `poolhouse-models fetch` checks every download's sha256 and refuses a mismatch.
+  # `poolhouse models fetch` checks every download's sha256 and refuses a mismatch.
   # shellcheck disable=SC2086
-  "$BIN/poolhouse-models" fetch $PICK \
-    || say "  the fetch did not finish; 'poolhouse-models fetch' retries"
+  "$BIN/poolhouse" models fetch $PICK \
+    || say "  the fetch did not finish; 'poolhouse models fetch' retries"
 }
 
 join_fleet() {
   step "joining a pool"
-  [ -x "$BIN/poolhouse-pool" ] || { say "skipped: no poolhouse-pool"; return 0; }
+  [ -x "$BIN/poolhouse" ] || { say "skipped: no poolhouse"; return 0; }
   if [ -z "${POOLHOUSE_JOIN_HOST:-}" ]; then
     say "not joining a pool: the node joins the pool of a device that offers it. On a member run"
-    say "  poolhouse-pool add-device"
+    say "  poolhouse pool add-device"
     say "then here, with that device's address (and the code it printed):"
-    say "  poolhouse-pool join --host HOST CODE"
+    say "  poolhouse pool join --host HOST CODE"
     say "or set POOLHOUSE_JOIN_HOST (and POOLHOUSE_JOIN_CODE) and run this again."
     return 0
   fi
@@ -411,7 +416,7 @@ join_fleet() {
   [ -n "${POOLHOUSE_JOIN_PORT:-}" ] && set -- "$@" --port "$POOLHOUSE_JOIN_PORT"
   [ -n "${POOLHOUSE_JOIN_FINGERPRINT:-}" ] && set -- "$@" --fingerprint "$POOLHOUSE_JOIN_FINGERPRINT"
   [ -n "${POOLHOUSE_JOIN_CODE:-}" ] && set -- "$@" "$POOLHOUSE_JOIN_CODE"
-  "$BIN/poolhouse-pool" "$@" || say "  join did not finish; 'poolhouse-pool join --host HOST CODE' retries"
+  "$BIN/poolhouse" pool "$@" || say "  join did not finish; 'poolhouse pool join --host HOST CODE' retries"
 }
 
 what_came_with_it() {
@@ -425,7 +430,7 @@ what_came_with_it() {
 
 check_over() {
   step "checking it over"
-  if [ -x "$BIN/poolhouse-doctor" ]; then "$BIN/poolhouse-doctor" || true; else say "skipped"; fi
+  if [ -x "$BIN/poolhouse" ]; then "$BIN/poolhouse" doctor || true; else say "skipped"; fi
 }
 
 last_screen() {

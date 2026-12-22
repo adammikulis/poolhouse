@@ -85,7 +85,7 @@ class TestWhatTheFileIsMadeOf:
     def test_the_memory_estimate_leaves_the_gathered_table_on_the_ssd(self, tmp_path):
         """What must fit under the wired limit is the file less its n-gram table, which is
         mmapped and paged a row at a time. Mutation: pass the whole file size as the
-        weights, and `poolhouse-serve memory --for` asks for the 26.8G table to be wired.
+        weights, and `poolhouse serve memory --for` asks for the 26.8G table to be wired.
         """
         from poolhouse.serve import estimate as est_mod
         from poolhouse.serve.weights import resident_of

@@ -237,7 +237,7 @@ None of these reads the ledger, and none has a standing input; they stay at thei
 ### 5.1 What the person sees live (proposed on top of what exists)
 Exists: the Fleet page's read-only `/ui/work-reputation/standings` route for the person owner
 (verified completions, credits, reliability, evidence 20 at a time) [V `work_reputation.fleet_route`];
-the `authority show` and audit logs [D `AGENTS.md`]; `poolhouse-security status` and chip for source
+the `authority show` and audit logs [D `AGENTS.md`]; `poolhouse security status` and chip for source
 risk [D `docs/reputation.md`]. Proposed: [analysis]
 
 - **Grants in force.** One table: identity, level, source of the level (default, earned, capped),

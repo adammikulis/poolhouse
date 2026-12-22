@@ -195,7 +195,7 @@ def checked(fn: Callable[..., Any], arguments: dict[str, Any]) -> None:
 # -- the tools -------------------------------------------------------------------------
 def serve_status(port: int = 8080) -> list[dict[str, Any]]:
     """What is serving on this machine: every recorded server and ``port``, each with its
-    model, context, slots, lease and lookup table -- what ``poolhouse-serve status`` prints."""
+    model, context, slots, lease and lookup table -- what ``poolhouse serve status`` prints."""
     records = recorded_servers(lease_file())
     found = []
     for one in sorted({*records, int(port)}):
@@ -213,7 +213,7 @@ picks the port, and growing a server, the binary and the fleet root are not a to
 def serve_up(model: str, *, context: int = 0, draft: str = "",
              mmproj: str = "", extra: list[str] | None = None) -> dict[str, Any]:
     """Ask for a lease on a server for ``model`` (a path or ``hf:owner/repo/file.gguf``) with
-    ``poolhouse-serve up --no-wait``, detached; returns the log and pid, and ``serve_status``
+    ``poolhouse serve up --no-wait``, detached; returns the log and pid, and ``serve_status``
     says when it is answering. The broker picks the port, checks the memory and queues the
     lease when it is short. ``draft`` and ``mmproj`` take a path or ``auto``."""
     if why := quant_guard.blocked_message(model):
@@ -234,7 +234,7 @@ def serve_up(model: str, *, context: int = 0, draft: str = "",
 
 
 def serve_down(port: int = 8080) -> dict[str, Any]:
-    """Stop the server this machine started on ``port`` (``poolhouse-serve down``); says
+    """Stop the server this machine started on ``port`` (``poolhouse serve down``); says
     whether a process was still running, and why it would not act when it would not."""
     try:
         stopped, fleet = freeing.down(int(port))
@@ -248,7 +248,7 @@ def serve_down(port: int = 8080) -> dict[str, Any]:
 
 def serve_escalate(port: int = 8080, add: int = 1) -> dict[str, Any]:
     """Grow the slots the server on ``port`` holds by ``add``, keeping every live
-    conversation (``poolhouse-serve escalate``), detached; ``serve_status`` says when the
+    conversation (``poolhouse serve escalate``), detached; ``serve_status`` says when the
     relaunch has finished."""
     return detached("poolhouse.serve.cli", ["escalate", "--port", str(port), "--add",
                                            str(add)], name=f"escalate-{port}")
@@ -256,7 +256,7 @@ def serve_escalate(port: int = 8080, add: int = 1) -> dict[str, Any]:
 
 def models_find(words: str, limit: int = 12, gguf_only: bool = True) -> list[dict[str, Any]]:
     """Search the Hub for repositories matching ``words``, the trusted publishers first
-    (``poolhouse-models find``); a model newer than the assistant remembers is found here."""
+    (``poolhouse models find``); a model newer than the assistant remembers is found here."""
     from poolhouse.hub import find
 
     return [{"repo": f.repo, "downloads": f.downloads, "likes": f.likes}
@@ -265,7 +265,7 @@ def models_find(words: str, limit: int = 12, gguf_only: bool = True) -> list[dic
 
 def models_files(repo: str, ending: str = ".gguf") -> list[dict[str, Any]]:
     """The files in one Hub repository, weights first and largest first, each with the
-    ``hf:`` reference that serves it (``poolhouse-models files``)."""
+    ``hf:`` reference that serves it (``poolhouse models files``)."""
     from poolhouse.hub import aside, files, ref
 
     return [{"name": name, "bytes": size, "reference": ref(repo, name),
@@ -274,7 +274,7 @@ def models_files(repo: str, ending: str = ".gguf") -> list[dict[str, Any]]:
 
 def models_fetch(reference: str) -> dict[str, Any]:
     """Download an ``hf:owner/repo/file.gguf`` reference -- every shard -- into the cache
-    without serving it (``poolhouse-models fetch``), detached; returns the log and pid."""
+    without serving it (``poolhouse models fetch``), detached; returns the log and pid."""
     return detached("poolhouse.hub", ["fetch", "--", _not_an_option(reference, "reference")],
                     name=f"fetch-{reference.rsplit('/', 1)[-1]}")
 
@@ -369,7 +369,7 @@ def world_make(kind: str = "company", size: str = "small", seed: int = 0,
 def setup_look() -> list[dict[str, Any]]:
     """The machine facts serving depends on -- memory a model may use and whether that
     survives a reboot, the llama-server and what it reads, what is downloaded -- with the
-    fix for each (``poolhouse-setup``, without running any fix)."""
+    fix for each (``poolhouse setup``, without running any fix)."""
     from poolhouse.setup import look
 
     return [_plain(f) for f in look()]
@@ -377,7 +377,7 @@ def setup_look() -> list[dict[str, Any]]:
 
 def speech_providers() -> dict[str, Any]:
     """Every speech engine on this machine -- recognition, synthesis and voice activity --
-    with whether it could run and which one ``auto`` picks (``poolhouse-speech providers``)."""
+    with whether it could run and which one ``auto`` picks (``poolhouse speech providers``)."""
     from poolhouse.speech.service import providers
 
     return providers()
@@ -385,7 +385,7 @@ def speech_providers() -> dict[str, Any]:
 
 def speech_transcribe(path: str, provider: str = "", language: str = "") -> dict[str, Any]:
     """An audio file (anything ffmpeg reads) as text with per-segment times
-    (``poolhouse-speech transcribe``); ``language`` is guessed when it is not given."""
+    (``poolhouse speech transcribe``); ``language`` is guessed when it is not given."""
     from poolhouse.speech.service import transcribe
 
     return _plain(transcribe(_confined(path), provider=provider or None,
@@ -394,7 +394,7 @@ def speech_transcribe(path: str, provider: str = "", language: str = "") -> dict
 
 def speech_say(text: str, provider: str = "", voice: str = "") -> dict[str, Any]:
     """Speak ``text`` into a new WAV file under ``~/.poolhouse/mcp/speech``
-    (``poolhouse-speech say``); returns the path, how long it is and the voice that said it."""
+    (``poolhouse speech say``); returns the path, how long it is and the voice that said it."""
     from poolhouse.speech.service import say
 
     spoken = say(text, provider=provider or None, voice=voice or None)
@@ -408,7 +408,7 @@ def speech_say(text: str, provider: str = "", voice: str = "") -> dict[str, Any]
 def decide(question: str, options: list[str], *, state_text: str = "", backend: str = "auto",
            abstain_below: float = -1.0) -> dict[str, Any]:
     """Choose one of ``options`` (``NAME`` or ``NAME=description``) for ``question`` about
-    ``state_text`` and say how sure (``poolhouse-decide ask``); ``backend`` is ``auto``,
+    ``state_text`` and say how sure (``poolhouse decide ask``); ``backend`` is ``auto``,
     ``logprob``, ``pointer``, ``embed`` or ``rules`` using the configured chat server;
     a positive ``abstain_below`` flags answers under that probability."""
     named = {n.strip(): d.strip() for n, _, d in (o.partition("=") for o in options)}
@@ -420,7 +420,7 @@ def decide(question: str, options: list[str], *, state_text: str = "", backend: 
 
 def doctor(repos: list[str] | None = None) -> list[dict[str, Any]]:
     """The checkouts, the bench store and the managed llama.cpp, each finding with its fix
-    (``poolhouse-doctor``, without running any fix); ``repos`` picks the checkouts."""
+    (``poolhouse doctor``, without running any fix); ``repos`` picks the checkouts."""
     from poolhouse.doctor import look_checkouts, repositories
 
     return [_plain(f) for f in look_checkouts(repositories(list(repos)) if repos else None)]

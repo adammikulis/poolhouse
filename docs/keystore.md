@@ -23,7 +23,7 @@ owner as AAD, so a value wrapped for one purpose or owner does not open for anot
 ## What a person sees
 
 - Nothing at import, startup, `poolhouse credentials list`, an empty memory store, or
-  `poolhouse-security keystore`.
+  `poolhouse security keystore`.
 - The first time a key is needed: one sentence ("Poolhouse will ask your computer to store one
   encryption key so your memory and fleet identity stay private. You will see one Keychain
   prompt.") and then the one OS prompt, which creates the master. A chat or tool reply gets the
@@ -39,10 +39,10 @@ authorised, so they are counted in two classes (`rate.json`, a list of times per
 |---|---|
 | Reads of the existing master per user per hour | 600 (`READ_CEILING`); the next one raises `KeystoreBusy` and logs an event. From 80% of the ceiling each read first sleeps a random 50 to 250 ms, inside the lock, so a stampede slows down before it stops |
 | Creates and deletes per user per hour | 5 (`WRITE_CEILING`), counted when the keystore made the change: a change it refused changed nothing and is not counted. The next one raises `KeystoreBusy` |
-| A read the person asked for (`poolhouse-security unlock`) | counted, never turned away by the read count |
+| A read the person asked for (`poolhouse security unlock`) | counted, never turned away by the read count |
 | After the OS refuses, the person declines, a prompt is not answered in time or the keystore fails | nothing is remembered. `KeystoreDenied` carries what happened in the system's words (a prompt nobody answered is not called a refusal), and the very next request asks the keystore again, so the system shows its own prompt again at once. No cooldown, no state file, no limit on asking after a no: the person's answer to each prompt is theirs |
 | Processes starting together | one lock (`flight.lock`): each process reads the OS keystore itself, one at a time, polling the lock every 20 ms and backing off to 0.5 s. The master is never written to a file or shared between processes, so a swarm costs one backend read per process, not one per use |
-| Background process (no terminal and no desktop session, a Windows session 0, or any agent marker: `POOLHOUSE_NONINTERACTIVE`, `POOLHOUSE_AGENT`, `CLAUDECODE`) | never creates the master; reads it only after `poolhouse-security unlock`; otherwise `KeystoreLocked` naming that command |
+| Background process (no terminal and no desktop session, a Windows session 0, or any agent marker: `POOLHOUSE_NONINTERACTIVE`, `POOLHOUSE_AGENT`, `CLAUDECODE`) | never creates the master; reads it only after `poolhouse security unlock`; otherwise `KeystoreLocked` naming that command |
 
 Why two classes: a swarm of subagents starts dozens of processes in an hour and each reads the
 master once. One shared ceiling of 20 refused the twenty-first process (measured: 40 agents
@@ -57,34 +57,34 @@ Every backend call is a sentinel event `keystore.read`, `keystore.create` or `ke
 `keystore.refused`. No value is ever in an event, a log line or a state file.
 
 | A backend call that does not return | bounded: 300 s for a person, 20 s for a background process (which on macOS also tells the Security framework to fail rather than show a dialog); the timeout is told as a prompt nobody answered in time and remembered by nothing, so the next request asks again |
-| A master that vanished after it was made | not replaced by the next process; `KeystoreMissing`. Only `poolhouse-security unlock` starts over |
+| A master that vanished after it was made | not replaced by the next process; `KeystoreMissing`. Only `poolhouse security unlock` starts over |
 | A plaintext or null keyring backend (`keyrings.alt`) | refused: `KeystoreUnavailable` |
 
 Platform findings and what is unverified: `docs/keystore-platform-audit-2026-10-08.md`.
 
 ## Commands
 
-All are `poolhouse-security` subcommands; an agent's tool call naming them is refused.
+All are `poolhouse security` subcommands; an agent's tool call naming them is refused.
 
 ```
-poolhouse-security unlock          # a person at a terminal: make the master if missing, clear a refusal,
+poolhouse security unlock          # a person at a terminal: make the master if missing, clear a refusal,
                                   # let background processes (daemons, jobs) read it from now on
-poolhouse-security keystore        # provisioned? refused for how long? reads and writes this hour (no keystore call)
-poolhouse-security keystore-reset  # delete the master after typing the account name back
+poolhouse security keystore        # provisioned? refused for how long? reads and writes this hour (no keystore call)
+poolhouse security keystore-reset  # delete the master after typing the account name back
 ```
 
 ## Reset
 
 `keystore-reset` deletes the master item and the state files. Everything wrapped under it is
 unreadable afterwards: memory stores, wrapped signing keys, wrapped credentials. Restore from the
-passphrase fallback or start those stores again (`poolhouse-memory forget --all`, a new fleet key).
+passphrase fallback or start those stores again (`poolhouse memory forget --all`, a new fleet key).
 There is no way to rotate the master and keep the data.
 
 ## Items older versions kept
 
 | Old item | Moved by | How |
 |---|---|---|
-| service `poolhouse-memory`, one JSON key per user/profile/directory | the first open of that memory store | every file of the store is re-sealed under the new subkey and read back; then the item is deleted. A file that does not verify keeps the item |
+| service `poolhouse memory`, one JSON key per user/profile/directory | the first open of that memory store | every file of the store is re-sealed under the new subkey and read back; then the item is deleted. A file that does not verify keeps the item |
 | service `poolhouse`, account `onboard-signing-<hash>` (the signing seed) | the first signing call | wrapped into `signing.key.wrapped` and unwrapped to the same key id; the item is deleted, then the record's `store` changes to `keystore`. Cut off at either point, the next call finishes |
 | service `poolhouse`, account `<NAME>` (a credential) | the first `poolhouse credentials` command a person runs that names it | wrapped into `credentials.json`, read back equal, then the item is deleted. Library code asking for a credential never probes the keystore for an old item |
 
@@ -151,7 +151,7 @@ real item: the owner's login keychain was not touched.
 
 `python -m poolhouse.fleet.autostart system` (a LaunchDaemon, a systemd unit with `User=`, a Windows task at
 startup) prints a warning and carries on when the service's user has not run
-`poolhouse-security unlock`, and on macOS always notes that the login keychain is locked until that
+`poolhouse security unlock`, and on macOS always notes that the login keychain is locked until that
 user logs in. It does not refuse, because the service does not run unprotected without the key: it is
 a background process, so it never creates the master, every sealed store (memory, the request inbox,
 the activity log, the reputation ledger, wrapped credentials) stays locked and the fleet signing key

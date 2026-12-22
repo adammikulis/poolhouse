@@ -3,7 +3,7 @@
 The node says which compute services belong to the pool (`service_pool.Pool.services`); each one is
 asked for its ``/health`` over a connection pinned to the certificate the node vouches for. A device
 that does not answer is not listed. This machine's own daemon is on loopback, under the owner's
-token. Everything that works on "the members" -- ``poolhouse-pool plan | pause | resume``, the
+token. Everything that works on "the members" -- ``poolhouse pool plan | pause | resume``, the
 fleet bench, the MCP ``fleet_members`` tool, the setup findings -- reads this one list.
 """
 

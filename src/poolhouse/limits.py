@@ -66,11 +66,11 @@ class Limits:
         if self.servers and running >= self.servers:
             return (f"this machine is set to run {self.servers} server(s) at once and "
                     f"{running} are up; stop one, or raise the limit "
-                    f"(poolhouse-serve limits --servers N)")
+                    f"(poolhouse serve limits --servers N)")
         if self.slots and slots > self.slots:
             return (f"this lease asks for {slots} slot(s) and this machine is set to allow "
                     f"{self.slots}; ask for fewer, or raise the limit "
-                    f"(poolhouse-serve limits --slots N)")
+                    f"(poolhouse serve limits --slots N)")
         return ""
 
     def said(self) -> list[str]:

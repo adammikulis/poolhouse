@@ -5,7 +5,7 @@ A ``smoke:`` step's failure skips the ``then:`` step under it. A step is
 
     [bench] SUBCOMMAND ...                    one ``python -m poolhouse.bench`` measurement or report
     agent-job --model M --model N --task T     the same task to each model's agent job, one after the other
-    remove-model hf:owner/repo/file.gguf      ``poolhouse-models remove``, run only when every step before it passed
+    remove-model hf:owner/repo/file.gguf      ``poolhouse models remove``, run only when every step before it passed
     check NAME                                one of the daily checks of the core flows (`poolhouse.schedule.checks`)
 
 A bench step that names a program or code to run, or that would leave the job's process, is refused (`CODE_FLAGS`).

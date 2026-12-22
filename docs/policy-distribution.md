@@ -74,7 +74,7 @@ src/poolhouse/policy/
   render.py         marker blocks (AGENTS, CLAUDE), briefing text, hashes
   lock.py           policy.lock: write, read, verify
   install.py        plan/apply: git hooks, harness settings entries
-  check.py          the drift checks behind `poolhouse-doctor policy check`
+  check.py          the drift checks behind `poolhouse doctor policy check`
   diff.py           lock versus installed registry
   hooks/            bash_guard, edit_guard, pre_push, commit_msg, ratchet, session_start
   conformance/      pytest plugin + canary cases consumers run
@@ -82,7 +82,7 @@ src/poolhouse/policy/
 ```
 
 It sits in the `core` layer (standard library, `worktreerules` folded in, `hook_diagnostics`,
-`checks`). Wiring: console script `poolhouse-policy` and a `policy` group in `poolhouse-doctor`;
+`checks`). Wiring: console script `poolhouse-policy` and a `policy` group in `poolhouse doctor`;
 `cli/reference.py` gains `HELP`/`TABLE` rows so the command-table drift check covers them.
 
 Hooks run from the wheel: the settings entry is `poolhouse-policy hook bash-guard`. No script is
@@ -241,7 +241,7 @@ hard rule to a red-team test. No parameter, variable or config key reaches
 | test runner/broker (`poolhouse test`, `testslots`) | wheel entry point; project supplies selectors | with the wheel | the pytest plugin refuses an unbrokered run when an agent marker is set |
 | harness adapters | claude-code: settings entries; codex: the managed block pattern in `agent_hooks.py` (`BEGIN`/`END`); local models: in-process call of `policy.check_bash` / `check_edit` in the `poolhouse job` tool loop | `sync` | `check` prints a per-harness coverage table (which events are guarded, which are not) |
 
-`poolhouse-doctor policy check` (CI-safe, no network, no `~/.poolhouse` writes) does, in order:
+`poolhouse doctor policy check` (CI-safe, no network, no `~/.poolhouse` writes) does, in order:
 
 1. Load registry; verify `rules_sha` and hard ids against code.
 2. Validate `.poolhouse/policy.toml`.
@@ -426,7 +426,7 @@ kept to preserve an old path: tests move with the code in the same commit.
 3. `install` and `sync` are person-only (`policy.sync` gate fixed at `person`).
 4. `.poolhouse/policy.lock` is committed in consumers.
 5. The generated block carries rule summaries and a link, not the full prose.
-6. The commands are a `policy` group in `poolhouse-doctor`; no new console script (the entry-points
+6. The commands are a `policy` group in `poolhouse doctor`; no new console script (the entry-points
    budget does not rise).
 7. No waivers; debt goes in a ratchet file that only falls.
 8. Making `scripts/gates` and the test runner public library API before 1.0 is acceptable.

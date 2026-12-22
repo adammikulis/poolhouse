@@ -42,7 +42,7 @@ HOLDER = 4321
 
 def asked(pid: int) -> dict:
     """A waiting ask as the broker's snapshot gives it: the broker's own lease id, which is no hold's id, and the asking process."""
-    return {"lease": str(uuid.uuid4()), "purpose": "serve", "model": MODEL, "pid": pid, "label": f"poolhouse-serve up {MODEL}"}
+    return {"lease": str(uuid.uuid4()), "purpose": "serve", "model": MODEL, "pid": pid, "label": f"poolhouse serve up {MODEL}"}
 SERVER = {"model": MODEL, "context": 262_144, "parallel": 1}
 
 
@@ -202,8 +202,8 @@ def test_a_job_starts_on_a_branch_under_the_runners_own_session_with_memory_and_
     ({"processing": True}, "answering a request"),
     ({"processing": None}, "answering a request"),
     ({"waiting": 1}, "answering a request"),
-    ({"queue": [{"pid": 77, "label": "poolhouse-chat"}]}, "waited for by poolhouse-chat"),
-    ({"queue": [{"pid": 77, "label": "poolhouse-serve up Qwen3.8-27B.gguf"}]}, "waited for by poolhouse-serve up"),
+    ({"queue": [{"pid": 77, "label": "poolhouse chat"}]}, "waited for by poolhouse chat"),
+    ({"queue": [{"pid": 77, "label": "poolhouse serve up Qwen3.8-27B.gguf"}]}, "waited for by poolhouse serve up"),
     ({"claim_waiters": [{"pid": 78, "name": "gpu-training", "info": {"purpose": "a benchmark"}}]}, "a benchmark"),
     ({"requests": {"gpu": [{"pid": 77, "running": False}]}}, "waits for the gpu"),
     ({"taken_up": False}, "never starts another"),
@@ -232,7 +232,7 @@ def checked_turn(running: bool) -> dict:
 def test_a_holder_that_only_keeps_the_server_up_is_no_use_and_a_job_starts_at_once(root):
     release(root)
     computer = Computer()
-    computer.holders = [{"pid": 5, "label": "poolhouse-serve up Qwen.gguf"}, canary(), {"pid": 900, "label": "poolhouse-serve up"}]
+    computer.holders = [{"pid": 5, "label": "poolhouse serve up Qwen.gguf"}, canary(), {"pid": 900, "label": "poolhouse serve up"}]
     assert backlog_run.step(root, computer.host(idle_s=600))[0] == "launched"
 
 
@@ -533,7 +533,7 @@ def test_its_own_server_loading_and_coming_up_starts_the_job_at_once(root):
     computer.hold = dataclasses.replace(computer.hold, status="ready", lease=str(uuid.uuid4()))
     computer.servers = {8080: dict(SERVER)}
     computer.status = lambda: {"claims": {}, "queue": [], "requests": {},
-                               "servers": [{"port": 8080, "pid": 900, "holders": [{"pid": HOLDER, "label": f"poolhouse-serve up {MODEL}"}]}]}
+                               "servers": [{"port": 8080, "pid": 900, "holders": [{"pid": HOLDER, "label": f"poolhouse serve up {MODEL}"}]}]}
     assert backlog_run.step(root, host)[0] == "launched", "no minute's wait after its own load"
 
 

@@ -100,11 +100,12 @@ def wheel(stage, commit_id):
     path.parent.mkdir(parents=True)
     contents = {
         "poolhouse/__init__.py": b"",
+        "poolhouse/cli.py": b"from poolhouse.workspace.cli import main\n",
         "poolhouse/workspace/__init__.py": b"",
         "poolhouse/workspace/cli.py": f"def main():\n    print('help {commit_id[:7]}')\n    return 0\n".encode(),
         "poolhouse-0.1.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: poolhouse\nVersion: 0.1.0\n",
         "poolhouse-0.1.0.dist-info/WHEEL": b"Wheel-Version: 1.0\nGenerator: t\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-        "poolhouse-0.1.0.dist-info/entry_points.txt": b"[console_scripts]\npoolhouse-workspace = poolhouse.workspace.cli:main\n",
+        "poolhouse-0.1.0.dist-info/entry_points.txt": b"[console_scripts]\npoolhouse = poolhouse.cli:main\npoolhouse-workspace = poolhouse.workspace.cli:main\n",
         "poolhouse-0.1.0.dist-info/RECORD": b"",
     }
     with zipfile.ZipFile(path, "w") as archive:

@@ -1,4 +1,4 @@
-"""``poolhouse-models``: what is installed, what fits and what to pull -- list, where, info,
+"""``poolhouse models``: what is installed, what fits and what to pull -- list, where, info,
 which, fit, suggest, pull, search, recommend, machine and remove -- beside the Hub commands."""
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def _emit(args: argparse.Namespace, payload: object, text: Callable[[], None]) -
 
 
 def add(sub: argparse._SubParsersAction) -> None:
-    """Register the commands on ``poolhouse-models``' subparsers."""
+    """Register the commands on ``poolhouse models``' subparsers."""
     def make(name: str, help_: str, *, arg: str = "", optional: bool = False
              ) -> argparse.ArgumentParser:
         one = sub.add_parser(name, help=help_)
@@ -51,7 +51,7 @@ def add(sub: argparse._SubParsersAction) -> None:
         one.add_argument("--goal", choices=("agent", "chat", "long-context", "fast"),
                          default="agent")
     fit.add_argument("--context", type=int, default=0,
-                     help="tokens per slot (default: what `poolhouse-serve up` serves, the "
+                     help="tokens per slot (default: what `poolhouse serve up` serves, the "
                           "largest this machine holds for the model)")
     fit.add_argument("--parallel", type=int, default=1)
     fit.add_argument("--kv", default=est.DEFAULT_KV, help="cache type, e.g. q8_0 or q8_0/f16")
@@ -134,7 +134,7 @@ def _one(name: str) -> hub.ModelInfo | None:
 def _info(args: argparse.Namespace) -> int:
     one = _one(args.model)
     if one is None:
-        warn(f"{args.model} is not installed; `poolhouse-models list` shows what is")
+        warn(f"{args.model} is not installed; `poolhouse models list` shows what is")
         return 1
     row = one.as_dict()
     if one.format == "gguf":
@@ -270,5 +270,5 @@ RUN: dict[str, Callable[[argparse.Namespace], int]] = {
 
 
 def run(argv: list[str] | None = None) -> int:
-    """``poolhouse-models``: the Hub commands and these."""
+    """``poolhouse models``: the Hub commands and these."""
     return hub_cli.main(argv, add, RUN)

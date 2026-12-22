@@ -2,7 +2,7 @@
 
 Training is an experimental layer: the wheel does not hold it, and it runs from a source checkout as
 `python -m poolhouse.train run|tools|decider|suite`. A build without it has no Fine-tune page, and
-`poolhouse-decide` has no `train` or `make-cases`.
+`poolhouse decide` has no `train` or `make-cases`.
 
 `Trainer` runs the loop on PyTorch or MLX — the framework is taken from the model, so
 the same call works on a Mac and on a CUDA box:
@@ -66,7 +66,7 @@ each skipped when `--out` already holds its output:
   `POOLHOUSE_DEVICE=cpu` says otherwise.
 - **export** puts the latest checkpoint back into Hugging Face layout under `model/` and
   hands it to `poolhouse.gguf.export` — llama.cpp's converter and `llama-quantize`, `--quant
-  Q8_0` — so the GGUF lands in `--out`, ready for `poolhouse-serve up`.
+  Q8_0` — so the GGUF lands in `--out`, ready for `poolhouse serve up`.
 
 `--dry-run` prints the plan with counts and loads no model; `--only synth|train|export` runs
 one stage. The data is plain JSONL rows of `{"messages", "tools"}`, so `python -m poolhouse.train run

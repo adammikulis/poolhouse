@@ -67,7 +67,7 @@ def _head_in(repo: str, *, prefer: tuple[str, ...] = (),
 def draft_note(repo: str) -> str:
     """The sentence a draft head's own README says about needing a fork, or ''.
 
-    `poolhouse-models files` prints this under the draft line it already reports, so a
+    `poolhouse models files` prints this under the draft line it already reports, so a
     person is told a head needs a fork before spending a load on it. Read once per
     repository and cached for the life of the process.
     """

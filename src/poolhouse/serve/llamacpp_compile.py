@@ -86,7 +86,7 @@ def toolchain() -> Toolchain:
     missing = [name for name in ("git",) if _which(name) is None]
     if platform.system() == "Windows":
         raise BuildFailed("building llama.cpp from source is not supported on Windows; "
-                          "`poolhouse-serve build --from release` downloads a release instead")
+                          "`poolhouse serve build --from release` downloads a release instead")
     sysroot = ""
     if platform.system() == "Darwin":
         cc, cxx = _xcode("-f", "clang"), _xcode("-f", "clang++")

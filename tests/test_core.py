@@ -88,7 +88,7 @@ def test_importing_the_core_loads_no_session_token_board_workspace_approval_or_a
 
 def test_a_path_to_an_installed_gguf_resolves_and_what_is_not_installed_says_so(model, tmp_path):
     assert core.resolve(model) == model
-    with pytest.raises(core.ModelNotFound, match="poolhouse-models"):
+    with pytest.raises(core.ModelNotFound, match="poolhouse models"):
         core.resolve("no-such-model-anywhere")
 
 

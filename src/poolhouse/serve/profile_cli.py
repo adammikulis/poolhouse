@@ -1,4 +1,4 @@
-"""``poolhouse-serve profile``: the settings a model scored best with for each workload."""
+"""``poolhouse serve profile``: the settings a model scored best with for each workload."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def servings(model: str = "", *, workload: str = "") -> list[Any]:
 
 
 def cmd_profile(args: argparse.Namespace) -> int:
-    """``poolhouse-serve profile [MODEL] [--for WORKLOAD]`` -- the settings a model scored
+    """``poolhouse serve profile [MODEL] [--for WORKLOAD]`` -- the settings a model scored
     best in, one block per workload.
 
     Exit 1 when a model was named and nothing has measured it for any workload.

@@ -230,7 +230,7 @@ def test_another_room_is_answered_beside_this_machine(store, fits):
 
 def test_nothing_measured_for_memory_says_how_to_measure_it(store):
     body = report(bench.runs(store))
-    assert "poolhouse-serve fit MODEL --measure" in body
+    assert "poolhouse serve fit MODEL --measure" in body
 
 
 # -- the serving line --------------------------------------------------------------------

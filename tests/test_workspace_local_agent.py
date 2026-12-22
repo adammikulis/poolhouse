@@ -660,7 +660,7 @@ def test_a_context_that_does_not_fit_says_the_longest_that_does_and_names_no_mis
 
 def test_start_refuses_a_context_that_does_not_fit_before_registering_anything(kit, monkeypatch, tmp_path):
     from poolhouse.workspace import localprofile as lp
-    monkeypatch.setattr(lp, "admit", lambda model, ctx: ("too big", "poolhouse-serve memory --apply"))
+    monkeypatch.setattr(lp, "admit", lambda model, ctx: ("too big", "poolhouse serve memory --apply"))
     before = sorted(a.name for a in kit.person.agents(True))
     project = str(kit.project(tmp_path / "repository"))
     with pytest.raises(ls.Unavailable, match="memory --apply"):
@@ -723,7 +723,7 @@ def test_a_shared_server_with_a_smaller_context_than_asked_is_refused():
     from poolhouse.testing.canned import Canned, canned_server
     with canned_server(Canned(context=32768)) as fake:
         why = localloop.check_context(262144, fake.base_url)
-        assert "32K" in why and "256K" in why and "poolhouse-serve down" in why
+        assert "32K" in why and "256K" in why and "poolhouse serve down" in why
         assert localloop.check_context(32768, fake.base_url) == ""
 
 

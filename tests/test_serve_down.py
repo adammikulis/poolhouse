@@ -1,4 +1,4 @@
-"""``poolhouse-serve down`` says a server stopped only when its process has ended, and no stop signals a stored pid that is no
+"""``poolhouse serve down`` says a server stopped only when its process has ended, and no stop signals a stored pid that is no
 longer the server it was recorded for.
 
 Every server here is a real process: the lease commands' own over a broker in this process, or a sleeper on the record.
@@ -347,7 +347,7 @@ def test_releasing_a_lease_with_no_server_yet_says_what_it_leaves(monkeypatch, d
     port = free_port()
     if loading:
         broker.servers[port] = Held(port=port, model="m.gguf", purpose="serve:s", loading=True,
-                                    holders={"l": (deaf.pid, "poolhouse-serve up m.gguf")})
+                                    holders={"l": (deaf.pid, "poolhouse serve up m.gguf")})
 
     code = cli.main(["down", hold.id])
 

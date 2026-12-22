@@ -141,13 +141,13 @@ def last_screen(name: str, *, port: int = HTTP_PORT) -> list[str]:
     if already_running(port) is None:
         return [*lines, "",
                 f"  next        poolhouse                        -- starts it and opens {url}",
-                "              poolhouse-pool status           -- shows the pool this machine is in"]
+                "              poolhouse pool status           -- shows the pool this machine is in"]
     return [*lines,
             f"  open        {url}",
             f"  updates     {'follows its source checkout' if checkout_here() else 'releases'}, "
             "whenever nothing is running here",
             "",
-            "  next        poolhouse-pool status    -- other devices in the pool"]
+            "  next        poolhouse pool status    -- other devices in the pool"]
 
 
 def _root(arguments: list[str]) -> Path:

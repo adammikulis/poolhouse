@@ -1,5 +1,5 @@
 """The Broker starts no server for a model sentinel holds or that no longer matches its pin, a
-daemon runs the periodic scan, and `poolhouse-security status` says whether it is armed. Real
+daemon runs the periodic scan, and `poolhouse security status` says whether it is armed. Real
 Broker, real fake-llama-server processes, real sentinel store under the test's state root."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""``poolhouse-pool plan | pause | resume``: manage compute across the devices of this node's pool.
+"""``poolhouse pool plan | pause | resume``: manage compute across the devices of this node's pool.
 
 The devices are the ones the Rust node lists (`roster.members`); nothing here knows who may join.
 """
@@ -23,8 +23,8 @@ from .runtime_paths import default_root
 
 __all__ = ["add_commands", "cmd_pause", "cmd_plan", "table"]
 
-NODE_DOWN = ("The pool is the node's: start it, then join with 'poolhouse-pool join --host HOST' "
-             "or found one with 'poolhouse-pool found NAME'.")
+NODE_DOWN = ("The pool is the node's: start it, then join with 'poolhouse pool join --host HOST' "
+             "or found one with 'poolhouse pool found NAME'.")
 
 
 def add_commands(commands: Any) -> None:
@@ -51,7 +51,7 @@ def table(rows: Sequence[dict[str, Any]]) -> str:
     if not rows:
         return ("no device answered.\n"
                 "  - is the daemon running there?  poolhouse\n"
-                "  - is it a member?  poolhouse-pool members")
+                "  - is it a member?  poolhouse pool members")
     lines = [f"{'NAME':<16} {'URL':<28} {'ROOM':<16} {'STATE':<12} {'COMMIT':<9} SERVING"]
     for r in rows:
         state = "busy" if r["busy"] or r["free"] == 0 else "idle"

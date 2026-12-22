@@ -144,7 +144,7 @@ def parser(name: str, what: str, port: int, slots: int) -> argparse.ArgumentPars
               f"[--as AGENT] [--project DIR] [--orders-from AGENT] [--no-profile] [--draft HEAD] [--sandbox [--read DIR] [--toolchain DIR]] "
               f"[--{name} PATH] [-- {name} arguments]")
     ap.add_argument("model", nargs="?", default="",
-                    help=f"the model file or a name poolhouse-models finds (default: {PREFERRED_MODEL} when installed and it fits at "
+                    help=f"the model file or a name poolhouse models finds (default: {PREFERRED_MODEL} when installed and it fits at "
                          f"{PREFERRED_WINDOW:,} tokens, else {DEFAULT_MODEL})")
     ap.add_argument("--on", metavar="URL", default="",
                     help="a server already running, e.g. http://127.0.0.1:8080; it is left running "
@@ -172,7 +172,7 @@ def parser(name: str, what: str, port: int, slots: int) -> argparse.ArgumentPars
     ap.add_argument("--orders-from", action="append", default=[], metavar="AGENT",
                     help="a workspace identity the session obeys besides the person and the lead")
     ap.add_argument("--for", dest="lease_for", default="", metavar="TEXT",
-                    help="why the model is leased, one line, shown by `poolhouse-serve status|leases|history`")
+                    help="why the model is leased, one line, shown by `poolhouse serve status|leases|history`")
     ap.add_argument("--no-profile", action="store_true", help="serve the model bare")
     ap.add_argument("--draft", default="auto", metavar="HEAD",
                     help="the draft head that guesses tokens ahead for the model to check: 'auto' takes "

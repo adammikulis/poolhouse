@@ -46,7 +46,7 @@ class NeedsApproval(Refused):
     def __init__(self, host: str, purpose: str) -> None:
         super().__init__(f"{host} is not on the allow-list for {purpose}. A program lists it in the `allowed` "
                          f"argument (`net.Policy(allowed=(..., {host!r}))` in a `net.Pipeline`); "
-                         f"`poolhouse-security approve-host {host}` approves it (decided by the sentinel.policy gate)")
+                         f"`poolhouse security approve-host {host}` approves it (decided by the sentinel.policy gate)")
         self.host, self.purpose = host, purpose
 
 
@@ -54,7 +54,7 @@ class Distrusted(NeedsApproval):
     """A host or URL that is allowed but that the reputation ledger says to ask about."""
 
     def __init__(self, host: str, purpose: str, reason: str, hold_s: float = 0.0) -> None:
-        ends = f"the hold ends by itself in about {max(1, round(hold_s / 60))} minutes, or `poolhouse-security approve-host {host}` ends it now"
+        ends = f"the hold ends by itself in about {max(1, round(hold_s / 60))} minutes, or `poolhouse security approve-host {host}` ends it now"
         Refused.__init__(self, f"{reason}; {ends} ({purpose} was not made).")
         self.host, self.purpose = host, purpose
 

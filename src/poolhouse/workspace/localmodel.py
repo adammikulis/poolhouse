@@ -81,7 +81,7 @@ def agent_name(pick_name: str) -> str:
 def fetch_hint(*, search: bool = True) -> str:
     """The one command that downloads the model ``auto`` wants: the Hub's reference when it
     answers, otherwise the search that finds it."""
-    find = f'poolhouse-models find "{FETCH_QUERY}"'
+    find = f'poolhouse models find "{FETCH_QUERY}"'
     if not search:
         return find
     try:
@@ -92,7 +92,7 @@ def fetch_hint(*, search: bool = True) -> str:
         one = row.choice.candidate
         if not row.installed and not FLASH_NEXT.search(f"{one.name} {row.ref}") \
                 and QWEN.search(one.name) and row.choice.verdict in FITS:
-            return f"poolhouse-models fetch {row.ref}"
+            return f"poolhouse models fetch {row.ref}"
     return find
 
 
@@ -135,7 +135,7 @@ def choose(asked: str = AUTO, *, installed: Sequence[object] | None = None,
         found = next((r for r in rows if _matches(r.candidate, asked)), None)  # type: ignore[attr-defined]
         if found is None:
             return Pick(problem=f"{asked} is not downloaded",
-                        hint=f'poolhouse-models find "{asked}"')
+                        hint=f'poolhouse models find "{asked}"')
         return _checked(_line(found), rows)
     if selection.coding:
         return _coding(rows, selection.search, selection.context)
@@ -202,7 +202,7 @@ def _coding(rows: Sequence[object], search: bool, context: int) -> Pick:
             return _checked(pick, found)
     if found:
         return Pick(problem=f"no downloaded Qwen3.8-27B fits at {context // 1024}K context",
-                    hint=f'poolhouse-models find "{CODING_QUERY}"')
+                    hint=f'poolhouse models find "{CODING_QUERY}"')
     else:
         return Pick(problem="no Qwen3.8-27B is downloaded for a coding agent",
-                    hint=f'poolhouse-models find "{CODING_QUERY}"')
+                    hint=f'poolhouse models find "{CODING_QUERY}"')

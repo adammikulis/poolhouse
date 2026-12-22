@@ -92,14 +92,16 @@ def operands(rest: list[str], printed: bool, shells: frozenset[str] | None) -> l
     text, or where it is code judged by itself: Python's, and that of one of ``shells``. None for ``shells``: the line could not
     be split with certainty, and nothing is left out for being a mention."""
     verb = rest[0].rsplit("/", 1)[-1]
+    routed = verb == "poolhouse" and rest[1:2] == ["workspace"]
+    said = rest[1:] if routed else rest  # the workspace command and its words, however it was reached
     quiet: set[int] = set()
     if shells is not None:
         if verb in ("echo", "printf") and printed and "-v" not in rest:
             quiet.update(range(1, len(rest)))
         elif verb in ("grep", "egrep", "fgrep", "rg"):
             quiet.update(_pattern_at(rest))
-        elif verb in PROSE_VERBS:
-            posts = verb == "poolhouse-workspace" and (rest[1:2] in (["announce"], ["send"]) or rest[1:3] == ["board", "post"])
+        elif verb in PROSE_VERBS or routed:
+            posts = (routed or verb == "poolhouse-workspace") and (said[1:2] in (["announce"], ["send"]) or said[1:3] == ["board", "post"])
             quiet.update(i for i, word in enumerate(rest) if i and (
                 rest[i - 1] in PROSE_FLAGS or word.partition("=")[0] in PROSE_FLAGS or (posts and any(c.isspace() for c in word))))
         inline = r"-c" if verb in PYTHON_CODE else r"-[a-z]*c" if verb in shells else ""

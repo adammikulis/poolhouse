@@ -1,4 +1,4 @@
-"""`poolhouse-models layout`: the attention layout off a GGUF header, as words and as JSON."""
+"""`poolhouse models layout`: the attention layout off a GGUF header, as words and as JSON."""
 from __future__ import annotations
 
 import json

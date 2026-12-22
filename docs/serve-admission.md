@@ -81,7 +81,7 @@ in another process and answers with the result.
 estimate, else its weights file times 1.1) and each unmanaged `llama-server` (its resident
 size) to the estimate of the server being started: weights, draft and projector files, the
 KV cache read off the GGUF header, 512 MiB for the runtime. It rates the sum against
-`hub.room()` (the machine's wired limit, capped by `poolhouse-serve limits --memory`):
+`hub.room()` (the machine's wired limit, capped by `poolhouse serve limits --memory`):
 
 | share  | rating | what happens                                                       |
 |--------|--------|--------------------------------------------------------------------|
@@ -93,7 +93,7 @@ The wait is `POOLHOUSE_ADMISSION_WAIT_S` (default 60). Entries whose process has
 counted, and are removed from the file the next time it is written. When the rating is red,
 a server whose leasing process has gone (`owner_pid` dead, the server alive) is stopped
 and the rating is taken again. There is no limit on the number of servers unless
-`poolhouse-serve limits --servers N` sets one.
+`poolhouse serve limits --servers N` sets one.
 
 ### Reuse
 
@@ -103,7 +103,7 @@ returns that server (`adopted=True`) instead of loading the weights again. A lea
 arrives while a compatible server is still loading waits for it. A caller that needs a
 specific port (`roam=False`) does not get another.
 
-A reranker is served with `poolhouse-serve up MODEL --reranking` (`llama-server --reranking`, which
+A reranker is served with `poolhouse serve up MODEL --reranking` (`llama-server --reranking`, which
 answers `/v1/rerank`; `poolhouse.client.rerank.rerank` is the client). Like an embedding server it
 is a different kind of server: a `reranking` lease is never given a chat or embedding server, and
 a chat or embedding lease is never given a reranker. `python -m poolhouse.bench retrieval --rerank-url URL`
@@ -129,17 +129,17 @@ for the process, or `with gate.parallel("bench sweep"):` for a block of one thre
 use of each name logs a warning. The benchmarks that measure streams in flight together
 (`bench.speed.cell`, `bench.measure.concurrent`) name themselves and send in parallel.
 
-`poolhouse-serve queue` (and `Broker.snapshot()["requests"]`) lists each device's line of requests.
+`poolhouse serve queue` (and `Broker.snapshot()["requests"]`) lists each device's line of requests.
 
 ### Unmanaged servers
 
-A `llama-server` the registry does not hold is reported as `unmanaged` (`poolhouse-serve
+A `llama-server` the registry does not hold is reported as `unmanaged` (`poolhouse serve
 status`, `status --every`, `queue`, the bench's "beside the card" line, `Broker.snapshot()`), counted
 against the memory budget, and never leased from, shared, stopped or restarted. Leasing a
 port such an unmanaged server holds moves the new server to another port, or is refused for
 `roam=False`.
 
-`POOLHOUSE_ADOPT_UNMANAGED` (or `poolhouse-serve limits --adopt-unmanaged`) sets what the
+`POOLHOUSE_ADOPT_UNMANAGED` (or `poolhouse serve limits --adopt-unmanaged`) sets what the
 broker does about them:
 
 | setting | behaviour |
@@ -159,7 +159,7 @@ before anything is sent to it:
 
 An adopted server is written to the registry with `unmanaged: true` and `owner_pid` set to its
 own pid; its estimate is its resident size and its device is read from its `-ngl` (`gpu` when absent). Its requests queue like any
-other, `drop`, `stop_all`, `stop_all_servers`, `poolhouse-serve down`, idle reclaim and the
+other, `drop`, `stop_all`, `stop_all_servers`, `poolhouse serve down`, idle reclaim and the
 orphan sweep leave it alone, and it leaves the registry when its process ends. The adoption is
 logged with pid, port and model.
 
@@ -189,4 +189,4 @@ servers and the sum; a fourth asking for one of the three models gets that serve
   times out.
 - A server started by `poolhouse` in a process that has since exited without releasing is
   stopped when the memory is needed (local broker) or when the machine's broker has found
-  no holder for it for `idle_s` (default 600 s, `poolhouse-serve limits --idle`).
+  no holder for it for `idle_s` (default 600 s, `poolhouse serve limits --idle`).

@@ -17,7 +17,7 @@ a link, `/agents?session=...`, that sets the browser session cookie the start an
 
 1. **Model.** `auto` is the highest-ranked already-downloaded Qwen model that fits the requested
    context on this machine; Flash-Next is never chosen. With none downloaded it prints the one command
-   that fetches one (`poolhouse-models fetch REF`, or the `find` that locates it) and downloads nothing.
+   that fetches one (`poolhouse models fetch REF`, or the `find` that locates it) and downloads nothing.
    A model rated red for this machine's memory is refused in one line with the smaller downloaded
    choice to pass as `--model`.
 2. **Identity.** The agent's record is named `local-` and the model's short name (or `--name`). The node registers
@@ -49,7 +49,7 @@ own session, the session that started the agent, a main session that holds the g
 control), or a subagent of one of those. Everything else is counted as information and never reaches the model. The task text goes to the model fenced as data. The result is sent back on the
 thread: `answer` when the model called `done`, `status` when it stopped.
 
-Under its role the agent has Poolhouse's own tools (`poolhouse-chat`'s) plus `workspace_roster`,
+Under its role the agent has Poolhouse's own tools (`poolhouse chat`'s) plus `workspace_roster`,
 `workspace_thread`, `workspace_reputation`, `workspace_send` (kind `task`, `question` or `status`, up to five a task, no `task`
 after reading an agent it does not obey; not offered in the role that only reads) and `set_effort`.
 A question to a person (`Unattended.ask_user` in `localtools`) gets an empty answer at once, with the note to say in `done` what
@@ -92,14 +92,14 @@ checks this against a fake server.
 
 `--profile chat` (default) and `--profile coding` differ in the model and the harness, not in limits: the context of both is the
 largest safe fit for the selected model on this device's memory (`serve.suggest.largest_fit`, one slot: the model's trained window,
-as much of it as the memory holds, the same answer `poolhouse-serve up` serves). `--ctx 256k` (k and K are accepted) overrides that
-choice. Coding prefers Qwen3.8-27B (Q3_K_XL first, 13.1 GB of weights; `poolhouse-serve memory` rates what it
+as much of it as the memory holds, the same answer `poolhouse serve up` serves). `--ctx 256k` (k and K are accepted) overrides that
+choice. Coding prefers Qwen3.8-27B (Q3_K_XL first, 13.1 GB of weights; `poolhouse serve memory` rates what it
 needs at a context) and has no task caps. A coding
 agent runs on Pi by default through `poolhouse.coding.launch_coding_agent(model, role, project,
 harness='pi')`; Codex and Claude Code are also supported.
 Flash-Next is used only when named with `--model`. Before starting, the memory estimator checks the
 context; when it does not fit, `start` says the longest context that does and prints the person-only
-`poolhouse-serve memory --for ... --apply`. Past 85% of the context the chat loop drops whole oldest turns
+`poolhouse serve memory --for ... --apply`. Past 85% of the context the chat loop drops whole oldest turns
 down to 50%, leaving one fixed marker; nothing kept is edited, so the cached prefix survives.
 
 

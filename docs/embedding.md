@@ -46,7 +46,7 @@ own `N` below `parallel`.
 | `Client(base_url, *, model=None, family=None, request=None, transport=None)` | `chat(messages, *, tools=None, tool_choice="auto", on_delta=None)` returning `Reply(content, tool_calls, finish_reason, thinking, raw)` |
 | `Request(temperature, top_p, top_k, min_p, n_predict, slot, ...)` | the settings every request from a client carries |
 
-`find_binary` looks at `$LLAMA_CPP_SERVER`, `$LLAMA_CPP_DIR`, the build `poolhouse-serve build`
+`find_binary` looks at `$LLAMA_CPP_SERVER`, `$LLAMA_CPP_DIR`, the build `poolhouse serve build`
 keeps, then the directories a login shell has and `PATH`. Leases are recorded under
 `$POOLHOUSE_HOME` (default `~/.poolhouse`), so a second process asking for the same model and
 port adopts the running server rather than starting another.

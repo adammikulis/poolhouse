@@ -167,53 +167,28 @@ Changelog = "https://github.com/adammikulis/poolhouse/blob/main/CHANGELOG.md"
 [project.scripts]
 # `poolhouse <command>` is the one front door: it runs any command in `poolhouse.cli.registry`
 # (this table, plus `ROUTED` there), and bare it starts the daemon and opens the browser on it
-# (`poolhouse.fleet.launch`). A command is installed as `poolhouse-<command>` below only where
-# something invokes it by that name, which is what each group of comments says. Every other
-# command is `ROUTED` in the registry and is typed `poolhouse <command>` (`test`, `open`, `help`,
-# `device`, `device-setup`, `features`, `credentials`, `local-network`, `runtime`).
+# (`poolhouse.fleet.launch`). A console script is declared below only for what another program
+# starts by name: the daemon (installers, login unit), the MCP server and the harness launchers.
+# Every other command is `ROUTED` in the registry and is typed `poolhouse <command>`.
 # tests/test_cli_umbrella.py holds the two tables apart.
 poolhouse = "poolhouse.cli:main"
 
 # named by the installers (packaging/install.sh, install.ps1), the login unit and the launchers
 # `poolhouse runtime ensure` writes
 poolhouse-traind = "poolhouse.cli.daemon:main"
-poolhouse-pool = "poolhouse.pool_cli:main"
-poolhouse-serve = "poolhouse.serve.cli:main"
-poolhouse-models = "poolhouse.serve.models_cli:run"
-poolhouse-setup = "poolhouse.setup:main"
-poolhouse-doctor = "poolhouse.doctor:main"
 # the same functions the commands call, as MCP tools over stdio, for an agent to drive:
 # `claude mcp add poolhouse -- poolhouse-mcp`
 poolhouse-mcp = "poolhouse.mcp:main"
 
-# agents: the hooks, the node's own messages and the agent files name these
-# agents coordinating: messages, notes, scratch folders and claims, all data and no authority
-poolhouse-workspace = "poolhouse.workspace.cli:main"
 # a served model as a coding harness; scripts/review-backlog launches poolhouse-claude by name
 poolhouse-claude = "poolhouse.claude:main"
 poolhouse-codex = "poolhouse.codex:launch"
 poolhouse-opencode = "poolhouse.opencode:launch"
-# a conversation with a served model that operates poolhouse, asking before it changes anything;
-# the chat policy recognises the commands it may run by these names
-poolhouse-chat = "poolhouse.chat:main"
-poolhouse-security = "poolhouse.net.cli:command"
-# what the chat agent remembers across sessions: list, add, forget, export
-poolhouse-memory = "poolhouse.memory.cli:main"
-# how every source (host, URL, member, repository, hash) has behaved: list, show, forget, export
-poolhouse-reputation = "poolhouse.reputation.cli:main"
-# the activity log: what agents, people and the stack did, read-only
-poolhouse-log = "poolhouse.activity.cli:main"
 
-# named in the messages and hints these commands print, and in the docs a person follows
-# choose one of a named set of options and say how sure: ask, score, calibrate, compare
-poolhouse-decide = "poolhouse.decide_cli:main"
-# what this machine can hear and say: transcribe a file, say a line, find the speech in it
-poolhouse-speech = "poolhouse.speech.cli:main"
-poolhouse-store = "poolhouse.graph.store_cli:main"
-# a rendered graph page served on loopback, with the model behind it
-poolhouse-graph = "poolhouse.graph.serve:main"
-# every tracked file read for a person's details, reported and never blocked
-poolhouse-audit = "poolhouse.redact.audit:main"
+# messages, notes, scratch folders and claims between agents. The runtime a device already has
+# smoke-tests a new build by running this name, so it goes in the change after that runtime runs
+# `poolhouse workspace` instead.
+poolhouse-workspace = "poolhouse.workspace.cli:main"
 
 [tool.hatch.build.targets.sdist]
 exclude = [".claude", "CLAUDE.md", "HANDOFF.md"]

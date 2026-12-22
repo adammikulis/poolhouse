@@ -97,7 +97,7 @@ def check_context(want: int, base_url: str, read: Callable[..., Any] | None = No
     have = int(getattr(params, "n_ctx", 0) or 0)
     if have and have < want:
         return (f"a server for this model is already up with {have // 1024}K context, below the "
-                f"{want // 1024}K asked; stop it (`poolhouse-serve down`) and start the agent again")
+                f"{want // 1024}K asked; stop it (`poolhouse serve down`) and start the agent again")
     return ""
 
 

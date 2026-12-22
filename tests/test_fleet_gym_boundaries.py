@@ -78,8 +78,8 @@ def test_manual_world_uses_daemon_root_and_rejects_symlink(daemon, monkeypatch, 
 
 @pytest.mark.parametrize('extra', [{'metadata': []}, {'preview': 'yes'}, {'name': []}, {'args': ['--help', 1]}])
 def test_job_structure_is_validated_before_submission(daemon, monkeypatch, extra):
-    monkeypatch.setattr(workspace_routes, 'commands', lambda: [{'name': 'poolhouse-doctor'}])
-    assert daemon.call('/ui/workspace/jobs', method='POST', body={'command': 'poolhouse-doctor', **extra})[0] == 400
+    monkeypatch.setattr(workspace_routes, 'commands', lambda: [{'name': 'doctor'}])
+    assert daemon.call('/ui/workspace/jobs', method='POST', body={'command': 'doctor', **extra})[0] == 400
     assert daemon.runner.snapshot() == []
 
 
@@ -111,9 +111,9 @@ def test_native_manager_rejects_unknown_commands_without_dispatch(daemon, monkey
 
 
 def test_workspace_argv_is_literal_and_never_shell_parsed(daemon, monkeypatch):
-    monkeypatch.setattr(workspace_routes, 'commands', lambda: [{'name': 'poolhouse-doctor'}])
+    monkeypatch.setattr(workspace_routes, 'commands', lambda: [{'name': 'doctor'}])
     value = '; touch outside $(whoami)'
     code, result, _ = daemon.call('/ui/workspace/jobs', method='POST',
-        body={'command': 'poolhouse-doctor', 'args': [value], 'preview': True})
-    assert code == 200 and result['argv'] == ['poolhouse-doctor', value]
+        body={'command': 'doctor', 'args': [value], 'preview': True})
+    assert code == 200 and result['argv'] == ['poolhouse', 'doctor', value]
     assert daemon.runner.snapshot() == []

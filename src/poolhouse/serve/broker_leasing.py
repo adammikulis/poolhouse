@@ -51,7 +51,7 @@ class Leasing:
     @contextmanager
     def leased(self, spec: ServerSpec, *, keep: bool = False, **taking: Any) -> Iterator[ServerInfo]:
         """`take` for the length of the block. ``keep`` leaves a server started for it running when the block ends, recorded under
-        its own pid as ``poolhouse-serve up`` leaves one."""
+        its own pid as ``poolhouse serve up`` leaves one."""
         info = self.take(spec, **taking)
         try:
             yield info

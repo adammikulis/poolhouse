@@ -18,7 +18,7 @@ Bash's is, and a subagent's command in a tool other than Bash and Monitor is ref
 the Bash and edit guards off; the hard rules and the tool guard stay.
 
 - The Bash guard refuses the command-line forms of the rules in AGENTS.md: `git add -A`, `.` and `-u`, `git commit -a`, `llama-server`
-  by hand, `poolhouse-serve up` flags that skip the lease, a push to `main` without the person's approval (docs/agent-policy.md,
+  by hand, `poolhouse serve up` flags that skip the lease, a push to `main` without the person's approval (docs/agent-policy.md,
   section 1, "The owner's `main`"; `POOLHOUSE_PUSH_MAIN=yes` opens nothing), and a force push, a remote ref deletion, `--all` or `--tags`
   pushes, past any `NAME=value` written in front of the command.
 - The edit guard reports, beside the edit as it is made, what docs/agent-policy.md, section 5, "The gates" lists, and lets the

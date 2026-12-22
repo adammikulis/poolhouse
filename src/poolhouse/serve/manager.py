@@ -391,7 +391,7 @@ def serve(
 
     ``roam``, ``escalate``, ``anyway``, ``iq``, ``on_event``, ``say``, ``reason`` and ``adopt_only`` go to
     :meth:`~poolhouse.serve.broker_leasing.Leasing.take` of ``manager``'s broker. The keyword ``keep=True`` (not a spec field) leaves a server this block started up when it
-    ends, recorded under its own pid as `poolhouse-serve up` leaves one, so the next caller takes it warm; `poolhouse-serve down` ends it.
+    ends, recorded under its own pid as `poolhouse serve up` leaves one, so the next caller takes it warm; `poolhouse serve down` ends it.
     """
     keep = bool(spec_kwargs.pop("keep", False))
     manager = manager or default_manager()

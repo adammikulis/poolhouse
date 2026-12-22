@@ -26,7 +26,7 @@ def _load_log(spec, *, backend=None, timeout: float | None = None) -> str:
             raise ServerFailed(
                 f"{info.base_url} was already serving that model, and an adopted server's "
                 "log is from a load that may not have been asked for -lv 4. Stop it "
-                "(`poolhouse-serve down --port %d`) and measure again." % info.port)
+                "(`poolhouse serve down --port %d`) and measure again." % info.port)
         if info.log_path is None:
             raise ServerFailed(f"{info.base_url} kept no log to read")
         return Path(info.log_path).read_text(encoding="utf-8", errors="replace")

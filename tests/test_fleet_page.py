@@ -678,7 +678,7 @@ class TestTheFitView:
         assert not errors
 
     def test_the_fit_page_on_its_own_carries_no_other_screen(self, open_page):
-        """`poolhouse-serve fit --ui` puts up the same component with no daemon behind it."""
+        """`poolhouse serve fit --ui` puts up the same component with no daemon behind it."""
         import threading
 
         from poolhouse.fleet.ui import serve_page

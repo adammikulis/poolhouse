@@ -1,4 +1,4 @@
-"""`poolhouse-serve llama-cpp ensure`: update to upstream master when it is ahead and nothing is
+"""`poolhouse serve llama-cpp ensure`: update to upstream master when it is ahead and nothing is
 computing. `status`, `update`, the broker's lease table and the measuring lock are stood in for at the
 process boundary; no build, network or GPU is involved."""
 
@@ -90,7 +90,7 @@ def test_a_pinned_build_is_left_alone_with_one_plain_line():
     fake = FakeEnsure(status_answer(pinned="b11000-abc"))
     done = llamacpp_ensure.ensure(fake.env())
     assert fake.updates == [] and done.code == 2
-    assert done.line == "pinned: the track is pinned to b11000-abc, so newer upstream builds are not used; `poolhouse-serve llama-cpp pin --off` resumes tracking"
+    assert done.line == "pinned: the track is pinned to b11000-abc, so newer upstream builds are not used; `poolhouse serve llama-cpp pin --off` resumes tracking"
 
 
 def test_a_pinned_build_that_is_current_is_not_an_error():
