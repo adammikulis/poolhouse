@@ -29,7 +29,7 @@ def covers(where: str, text: str) -> bool:
     """True when this repo-relative file holding this text is held to the limit."""
     path = PurePosixPath(where)
     top = next((r for r in ROOTS if where.startswith(f"{r}/")), "")
-    if not top or BUILT & set(path.parts) or generated(text):
+    if not top or BUILT & set(path.parts) or generated(where, text):
         return False
     if top == "app":
         return path.suffix == ".rs"

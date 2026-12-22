@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-import re
 import subprocess
 import sys
 import tempfile
@@ -25,12 +24,18 @@ SKIP_DIRS = {
     "venv",
 }
 
-GENERATED = re.compile(r"^\W*(?:Generated|@generated)\b|(?i:\bdo not edit\b)")
+_NODE = "app/poolhouse-node/src/"
+GENERATED_RUST = frozenset(
+    [f"{_NODE}contract{part}.rs" for part in
+     ("", "_authority_admission", "_launch_data", "_lifecycle", "_native_message", "_native_selection", "_operations", "_transcripts")]
+    + ["app/src-tauri/src/generated/passive_service.rs"])
+"""What `scripts/generate_node_contract.py` writes in Rust under `app`, beside its `contract_types` folder."""
 
 
-def generated(text: str) -> bool:
-    """True when one of the first two lines is a header saying the file is generated."""
-    return any(GENERATED.search(line) for line in text.split("\n", 2)[:2])
+def generated(where: str, text: str) -> bool:
+    """True when the repo-relative path is one the generator writes and the file opens with its marker."""
+    written = where in GENERATED_RUST or where.startswith(f"{_NODE}contract_types/")
+    return written and text.startswith("// Generated ")
 
 
 @cache

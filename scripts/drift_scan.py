@@ -8,8 +8,8 @@
 Sections, each ranked and cut to ``--top``:
 
 - ``over`` and ``near``: hand-written files over, or within 15 percent of, their limit (the ``deep-files`` limit for
-  Python and Rust, ``deep-components`` for HTML, JavaScript and CSS). A file whose first line says it is generated is
-  left out.
+  Python and Rust, ``deep-components`` for HTML, JavaScript and CSS). The Rust that
+  ``scripts/generate_node_contract.py`` writes is left out.
 - ``names``: a top-level function or class written under one name in several modules with similar bodies, counted
   over every copy (``free_port`` in fifteen test files is one helper written fifteen times).
 - ``similar``: groups of functions, of any size, whose normalised bodies are near each other (Jaccard of token
@@ -91,10 +91,11 @@ def sizes(root: Path) -> tuple[list[dict], list[dict]]:
     over, near = [], []
     for path in code_files(root):
         text = path.read_text(encoding="utf-8", errors="replace")
-        if generated(text):
+        where = path.relative_to(root).as_posix()
+        if generated(where, text):
             continue
         lines, limit = len(text.splitlines()), CODE[path.suffix]
-        row = {"path": path.relative_to(root).as_posix(), "lines": lines, "limit": limit}
+        row = {"path": where, "lines": lines, "limit": limit}
         if lines > limit:
             over.append(row)
         elif lines >= limit * NEAR:
@@ -108,8 +109,6 @@ def modules(root: Path) -> dict[str, ast.Module]:
         if path.suffix != ".py":
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        if generated(text):
-            continue
         try:
             out[path.relative_to(root).as_posix()] = ast.parse(text)
         except SyntaxError:
