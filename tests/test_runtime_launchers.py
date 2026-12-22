@@ -143,3 +143,83 @@ def test_an_install_that_fails_partway_leaves_every_launcher_as_it_was(commands,
         runtime_launchers.install(commands[0].parent)
     assert {each: each.read_bytes() for each in commands} == before
     assert sorted(commands[0].parent.iterdir()) == sorted(commands), "no staged or moved-aside file is left"
+
+
+def _refusing(monkeypatch, refused):
+    real = runtime_launchers.promote
+
+    def step(source, target):
+        if refused(Path(source), Path(target)):
+            raise PermissionError("held by another program")
+        real(source, target)
+
+    monkeypatch.setattr(runtime_launchers, "promote", step)
+
+
+def test_an_old_copy_that_could_not_be_put_back_is_kept_and_the_next_run_restores_it(commands, monkeypatch):
+    first, second = commands
+
+    def refused(source, target):   # the second change fails, and so does putting the first back
+        return (target == second and source.suffix == ".tmp") or (target == first and source.suffix == ".retired")
+
+    with monkeypatch.context() as patched:
+        _refusing(patched, refused)
+        patched.setattr(runtime_launchers.time, "sleep", lambda _seconds: None)
+        with pytest.raises(PermissionError, match="held"):
+            runtime_launchers.install(first.parent)
+    assert any(each.read_bytes() == b"old " + first.name.encode() for each in first.parent.iterdir()), "the only old copy is kept"
+    assert second.read_bytes() == b"old " + second.name.encode()
+    if os.name == "nt":   # elsewhere the new one stays in place, so no command is missing
+        assert not first.exists()
+        assert runtime_launchers.repair(first.parent) == [first.name]
+        assert first.read_bytes() == b"old " + first.name.encode()
+
+
+def test_putting_a_launcher_back_is_tried_again_while_it_is_held(commands, monkeypatch):
+    first, second = commands
+    holds = [2]
+
+    def refused(source, target):
+        if target == second and source.suffix == ".tmp":
+            return True
+        if target == first and source.suffix == ".retired" and holds[0]:
+            holds[0] -= 1
+            return True
+        return False
+
+    _refusing(monkeypatch, refused)
+    monkeypatch.setattr(runtime_launchers.time, "sleep", lambda _seconds: None)
+    with pytest.raises(PermissionError):
+        runtime_launchers.install(first.parent)
+    assert [each.read_bytes() for each in commands] == [b"old " + each.name.encode() for each in commands]
+
+
+def test_an_ensure_puts_back_the_command_a_killed_swap_left_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
+    folder = runtime_launchers.directory()
+    folder.mkdir(parents=True)
+    kept = folder / f".poolhouse.{'a' * 32}.retired"   # killed after the old one was moved aside
+    kept.write_bytes(b"old")
+    if os.name == "nt":
+        runtime.protect(kept)
+    monkeypatch.setattr(runtime_cli, "_updated", lambda _args: 0)
+    monkeypatch.setattr(runtime_cli, "_repair_checkout_environments", lambda _args: None)
+    assert runtime_cli._ensure(SimpleNamespace(hook_refresh=False, automatic_from="")) == 0
+    assert (folder / "poolhouse").read_bytes() == b"old" and "put back the launcher poolhouse" in capsys.readouterr().out
+
+
+def test_only_this_accounts_moved_aside_launchers_are_swept(commands, monkeypatch):
+    folder = commands[0].parent
+    foreign, other = folder / f".{commands[0].name}.{'b' * 32}.retired", folder / ".poolhouse-notes.retired"
+    for each in (foreign, other):
+        each.write_bytes(b"not ours")
+    real = runtime_launchers.owned
+
+    def owned(path):
+        if path == foreign:
+            raise OSError("belongs to another user")
+        real(path)
+
+    monkeypatch.setattr(runtime_launchers, "owned", owned)
+    runtime_launchers.install(folder)
+    assert foreign.read_bytes() == other.read_bytes() == b"not ours"

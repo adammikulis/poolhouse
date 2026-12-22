@@ -16,6 +16,7 @@ from typing import NamedTuple
 
 from poolhouse import jobs, runtime, runtime_identity, runtime_launchers, spawned
 from poolhouse.fleet import daemon_control, daemon_service, handover, launch
+from poolhouse.lock import Busy, only_one
 from poolhouse.runtime_deploy import Outcome
 
 RESTART_WAIT_S = handover.START_WAIT_S
@@ -122,9 +123,17 @@ def keep_running(port: int, root: Path, *, seams: Seams | None = None) -> str:
     line, or "" when it runs or none is installed. A logon unit fires only at logon, so a host that stopped stays stopped without this."""
     _spawn, health, held, unit = seams or Seams()
     service = unit(port, root)
-    if service is None or health(port) is not None or held(port):
+    if service is None:
         return ""
-    said = "asked" if service.start() else "could not ask"
+    try:
+        with only_one(daemon_control.claim_path(root, port), wait=False, note="starting the host"):
+            if health(port) is not None or held(port):
+                return ""
+            if service.stopped_on_purpose():
+                return f"host         {service.label} was ended by hand, so it is left stopped; `poolhouse runtime restart-host` starts it"
+            said = "asked" if service.start() else "could not ask"
+    except Busy:
+        return ""   # a restart holds the claim: it starts the successor
     return f"host         was not running on port {port}; {said} {service.label} to start it"
 
 
@@ -161,7 +170,10 @@ def restart(port: int, root: Path, *, wait_s: float = RESTART_WAIT_S, force: boo
     if running is None and held(port):
         return Outcome("failed", chosen.commit, f"something holds port {port} and did not answer /health; retry shortly")
     if running is None and (service := unit(port, root)) is not None:
-        return _started(chosen.commit, port, service, wait_s, health)
+        with handover.claim(root, port):   # a restart in progress is between its two hosts
+            if health(port) is None:
+                return _started(chosen.commit, port, service, wait_s, health)
+        running = health(port)
     if running is None:
         return Outcome("not-running", chosen.commit, f"nothing answers on port {port}; the next start runs the selected runtime")
     target = _Target(chosen.commit, hashlib.sha256(str(chosen.prefix.resolve()).encode()).hexdigest())

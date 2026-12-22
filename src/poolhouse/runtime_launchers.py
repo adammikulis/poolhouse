@@ -11,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import uuid
 from collections.abc import Mapping
 from contextlib import suppress
@@ -114,8 +115,14 @@ def retired_entries(entries: dict[str, str], directory: Path | None = None) -> t
     return previous, retired
 
 
-_ASIDE = ".retired"
-"""The ending of a launcher moved out of the way. Such a name starts with a dot, so it is no command's and no `poolhouse*` listing holds it."""
+_OLD, _SPENT = "retired", "dropped"
+"""What a moved-aside launcher's name ends in: the old copy of a command, put back when the command is missing, or a copy nothing is to be
+put back from."""
+_COPY = re.compile(rf"\.(?P<command>poolhouse(?:-[a-z0-9-]+)?(?:\.exe)?)\.[0-9a-f]{{32}}\.(?P<kind>{_OLD}|{_SPENT})")
+"""A moved-aside launcher's whole name. It starts with a dot, so it is no command's and no `poolhouse*` listing holds it."""
+_PUT_BACK_TRIES = 5
+_PUT_BACK_WAIT_S = 0.1
+"""A scanner or an indexer holds a new file for a moment; a step that undoes a change waits that out."""
 
 
 def staging(directory: Path) -> Path:
@@ -125,25 +132,75 @@ def staging(directory: Path) -> Path:
     return Path(made)
 
 
-def _aside(target: Path) -> Path:
-    return target.with_name(f".{target.name}.{uuid.uuid4().hex}{_ASIDE}")
+def _aside(target: Path, kind: str = _OLD) -> Path:
+    return target.with_name(f".{target.name}.{uuid.uuid4().hex}.{kind}")
 
 
-def _sweep(directory: Path) -> None:
-    """Delete the moved-aside launchers that nothing runs any more; Windows refuses one that is running, which a later call deletes."""
-    for path in directory.glob(f".poolhouse*{_ASIDE}"):
-        with suppress(OSError):
-            path.unlink()
+def _copies(directory: Path) -> list[tuple[Path, str, str]]:
+    """The moved-aside launchers of this account in `directory`, oldest contents first, each with its command and kind. A file that only
+    has such a name (a link, another account's) is not one, and nothing here touches it."""
+    found = []
+    for path in directory.glob(".poolhouse*"):
+        if (match := _COPY.fullmatch(path.name)) is None:
+            continue
+        try:
+            owned(path)
+            found.append((path.stat().st_mtime_ns, path, match["command"], match["kind"]))
+        except OSError:
+            continue
+    return [(path, command, kind) for _age, path, command, kind in sorted(found)]
+
+
+def _sweep(directory: Path, *, superseded: bool) -> None:
+    """Delete the copies nothing needs; Windows refuses one that is running, which a later call deletes. An old copy goes only when every
+    change was made (`superseded`) and its command is there: after a failure it may be the only one left."""
+    for path, command, kind in _copies(directory):
+        if kind == _SPENT or (superseded and (directory / command).exists()):
+            with suppress(OSError):
+                path.unlink()
+
+
+def repair(directory: Path) -> list[str]:
+    """Put back each command that is missing and has an old copy (a swap that was killed, or an undo that failed); the names put back."""
+    if not directory.is_dir():
+        return []
+    latest = {command: path for path, command, kind in _copies(directory) if kind == _OLD}
+    restored = []
+    for command, kept in latest.items():
+        target = directory / command
+        if target.exists() or target.is_symlink():
+            continue
+        try:
+            promote(kept, target)
+            restored.append(command)
+        except OSError as why:
+            warn(f"could not put the launcher {command} back from {kept.name}: {why}")
+    return restored
 
 
 def _put_back(target: Path, kept: Path | None) -> None:
-    """Undo one change of `replace_files`: `kept` holds what `target` was, None when there was nothing."""
-    if os.name == "nt" and target.exists():
-        promote(target, _aside(target))   # the new one may be running by now, which forbids deleting it but not renaming it
-    if kept is not None:
-        promote(kept, target)
-    else:
-        target.unlink(missing_ok=True)
+    """Undo one change of `replace_files`: `kept` holds what `target` was, None when there was nothing. Tried again while the file is held."""
+    for attempt in range(1, _PUT_BACK_TRIES + 1):
+        try:
+            if os.name == "nt" and target.exists():
+                promote(target, _aside(target, _SPENT))   # the new one may be running by now, which forbids deleting it but not renaming it
+            if kept is not None:
+                promote(kept, target)
+            else:
+                target.unlink(missing_ok=True)
+            return
+        except OSError:
+            if attempt == _PUT_BACK_TRIES:
+                raise
+            time.sleep(_PUT_BACK_WAIT_S * attempt)
+
+
+def _drop_copies(target: Path) -> None:
+    """A command removed on purpose is never put back: its old copies (one may be running) say so in their names."""
+    for path, command, kind in _copies(target.parent):
+        if command == target.name and kind == _OLD:
+            with suppress(OSError):
+                promote(path, _aside(target, _SPENT))
 
 
 def replace_files(changes: Mapping[Path, Path | None]) -> None:
@@ -170,9 +227,12 @@ def replace_files(changes: Mapping[Path, Path | None]) -> None:
             try:
                 _put_back(target, kept)
             except OSError as why:
-                warn(f"could not put the launcher {target.name} back: {why}")
+                warn(f"could not put the launcher {target.name} back, its old copy is kept{f' as {kept.name}' if kept else ''}: {why}")
+        if complete:
+            for target in (target for target, staged in changes.items() if staged is None):
+                _drop_copies(target)
         for directory in {target.parent for target in changes}:
-            _sweep(directory)
+            _sweep(directory, superseded=complete)
 
 
 def _signature(path: Path) -> tuple[int, int, int, int]:
@@ -227,6 +287,7 @@ def install(directory: Path, chosen: runtime.Runtime | None = None, *, follow_se
     if (not directory.is_dir() or (os.name != "nt" and
             (directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o022))):
         raise OSError("launcher directory must belong to the current account")
+    repair(directory)
     entries = entrypoints(chosen)
     previous, retired = retired_entries(entries, directory)
     targets = []

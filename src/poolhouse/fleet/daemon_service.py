@@ -41,6 +41,8 @@ EXITED_STRIKES = 3
 """How many starts in a row that were accepted and left the unit not running (each a successor that ended at once) are a failure."""
 TASK_RUNNING = "267009"
 """The Last Result the Task Scheduler shows for a task that is running (SCHED_S_TASK_RUNNING, the same in every language)."""
+TASK_TERMINATED = "267014"
+"""The Last Result of a task a person ended (SCHED_S_TASK_TERMINATED)."""
 
 Runner = Callable[[list[str]], tuple[int, str]]
 
@@ -68,17 +70,27 @@ class Service:
 
     def running(self) -> bool | None:
         """Whether the unit has a process now; None when the manager does not say."""
+        if self.backend.platform == "darwin":
+            code, out = self.backend.runner(self.backend.unit_state(self.label))
+            found = re.search(r"^\s*state = (.+)$", out, re.MULTILINE) if code == 0 else None
+            return found.group(1).strip() == "running" if found else None
+        result = self._last_result()
+        return None if result is None else result == TASK_RUNNING
+
+    def stopped_on_purpose(self) -> bool:
+        """Whether a person ended the unit, which nothing automatic undoes. Windows only: a launchd job a person stops is unloaded, which
+        leaves no unit to start."""
+        return self.backend.platform == "win32" and self._last_result() == TASK_TERMINATED
+
+    def _last_result(self) -> str | None:
         code, out = self.backend.runner(self.backend.unit_state(self.label))
         if code != 0:
             return None
-        if self.backend.platform == "darwin":
-            found = re.search(r"^\s*state = (.+)$", out, re.MULTILINE)
-            return found.group(1).strip() == "running" if found else None
         try:
             row = next(csv.reader(out.splitlines()))
         except (StopIteration, csv.Error):
             return None
-        return row[6] == TASK_RUNNING if len(row) > 6 else None
+        return row[6] if len(row) > 6 else None
 
 
 class Replaced(NamedTuple):
@@ -130,29 +142,33 @@ def _unit(chosen: str) -> tuple[str, list[str]] | None:
         return None
 
 
-def _loaded(port: int, root: Path, platform: str | None, runner: Runner | None) -> tuple[Service, list[str]] | None:
-    """The loaded unit this home installed to start the daemon of ``root`` on ``port``, with its recorded argv."""
+def _named(port: int, root: Path, platform: str | None) -> tuple[str, str, list[str]] | None:
+    """The platform, label and recorded argv of the unit this home installed to start the daemon of ``root`` on ``port``; asks the
+    service manager nothing."""
     chosen = platform or sys.platform
     if chosen not in UNIT_PLATFORMS or port != DAEMON_PORT or root.resolve() != default_root().resolve():
         return None
-    if (unit := _unit(chosen)) is None:
-        return None
+    unit = _unit(chosen)
+    return None if unit is None else (chosen, *unit)
+
+
+def _loaded(chosen: str, label: str, runner: Runner | None) -> Service | None:
     backend = backend_for(chosen, "user", runner or run)
-    return (Service(backend, unit[0]), unit[1]) if backend.runner(backend.unit_probe(unit[0]))[0] == 0 else None
+    return Service(backend, label) if backend.runner(backend.unit_probe(label))[0] == 0 else None
 
 
 def installed(port: int, root: Path, *, platform: str | None = None, runner: Runner | None = None) -> Service | None:
     """The unit that keeps the daemon of ``root`` on ``port`` running on this machine, when this home installed one and it is loaded."""
-    found = _loaded(port, root, platform, runner)
-    return found[0] if found else None
+    found = _named(port, root, platform)
+    return None if found is None else _loaded(found[0], found[1], runner)
 
 
 def unit_for(replaced: Replaced, *, platform: str | None = None, runner: Runner | None = None) -> Service | None:
     """The unit this home installed to start the daemon ``replaced``, when it is loaded and started that daemon; None for a daemon the
     unit does not start (another port or state root, one started by hand, a machine or home with no login install). Asked before the
     daemon is told to stop, so a refusal leaves nothing half done."""
-    found = _loaded(replaced.port, replaced.root, platform, runner)
-    return found[0] if found and started_by_unit(replaced, found[1]) else None
+    found = _named(replaced.port, replaced.root, platform)
+    return _loaded(found[0], found[1], runner) if found and started_by_unit(replaced, found[2]) else None
 
 
 def hand_back(service: Service, probe: Callable[[], dict | None]) -> dict | None:

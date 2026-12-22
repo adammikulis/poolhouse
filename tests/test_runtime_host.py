@@ -19,7 +19,7 @@ import pytest
 from test_runtime_deploy import builder, commit, plan_for, world  # noqa: F401
 
 from poolhouse import runtime, runtime_cli, runtime_deploy, runtime_host
-from poolhouse.fleet import daemon_service
+from poolhouse.fleet import daemon_service, handover
 from poolhouse.http import Server
 
 pytestmark = pytest.mark.slow
@@ -238,7 +238,10 @@ class Unit:
     label = "com.poolhouse.traind"
 
     def __init__(self, commit_id: str) -> None:
-        self.timing, self.started, self.commit = daemon_service.Timing(), 0, commit_id
+        self.timing, self.started, self.commit, self.ended = daemon_service.Timing(), 0, commit_id, False
+
+    def stopped_on_purpose(self) -> bool:
+        return self.ended
 
     def start(self) -> bool:
         self.started += 1
@@ -251,16 +254,37 @@ class Unit:
         return runtime_host.Seams(spawn=Spawner(), health=self.health, held=lambda _port: False, unit=lambda _port, _root: self)
 
 
-def test_an_installed_host_that_stopped_is_started_again_and_a_running_one_is_left(selected_runtime):
+def test_an_installed_host_that_stopped_is_started_again_and_a_running_one_is_left(selected_runtime, tmp_path):
     unit = Unit(selected_runtime.commit)
-    said = runtime_host.keep_running(8770, Path("/r"), seams=unit.seams())
+    said = runtime_host.keep_running(8770, tmp_path, seams=unit.seams())
     assert unit.started == 1 and "asked com.poolhouse.traind to start it" in said
-    assert runtime_host.keep_running(8770, Path("/r"), seams=unit.seams()) == "" and unit.started == 1
+    assert runtime_host.keep_running(8770, tmp_path, seams=unit.seams()) == "" and unit.started == 1
 
 
-def test_restart_host_starts_the_installed_host_that_is_not_running(selected_runtime):
+def test_a_host_a_person_ended_is_left_stopped(selected_runtime, tmp_path):
     unit = Unit(selected_runtime.commit)
-    out = runtime_host.restart(8770, Path("/r"), seams=unit.seams())
+    unit.ended = True
+    said = runtime_host.keep_running(8770, tmp_path, seams=unit.seams())
+    assert unit.started == 0 and "left stopped" in said
+
+
+def test_a_host_is_not_started_while_a_restart_holds_the_handover_claim(selected_runtime, tmp_path):
+    unit = Unit(selected_runtime.commit)
+    with handover.claim(tmp_path, 8770):
+        assert runtime_host.keep_running(8770, tmp_path, seams=unit.seams()) == ""
+    assert unit.started == 0
+
+
+@pytest.mark.parametrize(("result", "ended"), [("267014", True), ("1", False), ("267009", False)])
+def test_the_task_scheduler_tells_a_task_a_person_ended_from_one_that_failed(result, ended):
+    row = ",".join(f'"{word}"' for word in ("HOST", "task", "N/A", "Ready", "Interactive only", "today", result))
+    backend = SimpleNamespace(platform="win32", unit_state=lambda label: [label], runner=lambda _argv: (0, row))
+    assert daemon_service.Service(backend, "com.poolhouse.traind").stopped_on_purpose() is ended
+
+
+def test_restart_host_starts_the_installed_host_that_is_not_running(selected_runtime, tmp_path):
+    unit = Unit(selected_runtime.commit)
+    out = runtime_host.restart(8770, tmp_path, seams=unit.seams())
     assert (out.action, out.commit, unit.started) == ("restarted", selected_runtime.commit, 1)
 
 
