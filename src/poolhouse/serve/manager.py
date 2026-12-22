@@ -252,7 +252,7 @@ class ServerManager:
 
     def drop_all(self, *, grace_s: float = 5.0) -> None:
         """End what is left of this process's child servers and take every entry of its own off the records."""
-        for entry in self._mine.values():
+        for entry in list(self._mine.values()):
             self.given_back(entry)
         self.children.stop_all(grace_s=grace_s)
         self._mine.clear()

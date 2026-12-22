@@ -604,6 +604,31 @@ class TestStopAll:
             proc.kill()
             proc.wait()
 
+    def test_drop_all_finishes_while_another_start_writes_a_record(self, tmp_path, binary, monkeypatch):
+        """A start may add its record while the leases are being given back: the children are still stopped and the
+        registry is still written."""
+        state = tmp_path / "servers.json"
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
+            info = ServerInfo(base_url="http://127.0.0.1:9105", port=9105, pid=proc.pid,
+                              backend="llama.cpp", process=proc)
+            manager.record(ServerSpec(context=4096, model="m.gguf", port=9105), info)
+            given_back = manager.given_back
+
+            def while_another_starts(entry):
+                manager.record(ServerSpec(context=4096, model="m.gguf", port=9106),
+                               ServerInfo(base_url="http://127.0.0.1:9106", port=9106, pid=None, backend="llama.cpp"))
+                given_back(entry)
+
+            monkeypatch.setattr(manager, "given_back", while_another_starts)
+            manager.drop_all()
+            assert proc.wait(timeout=10) is not None
+            assert not {9105, 9106} & set(recorded_servers(state))
+        finally:
+            proc.kill()
+            proc.wait()
+
 
 def test_tail_reports_a_missing_log_rather_than_raising(tmp_path):
     """A start failure with no tail is unactionable, and the tail itself must never be
