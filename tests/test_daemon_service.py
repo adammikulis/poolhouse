@@ -381,3 +381,8 @@ def test_a_host_the_battery_stopped_is_started_and_the_one_a_person_ended_is_not
         seams = runtime_host.Seams(health=lambda _port: None, held=lambda _port: False, unit=lambda _port, _root, it=service: it)
         said = runtime_host.keep_running(8770, tmp_path, seams=seams)
         assert ("to start it" in said) is started, said
+
+
+def test_a_task_a_person_disabled_is_stopped_on_purpose():
+    assert registered_task(Task(settings="<Enabled>false</Enabled>")).stopped_on_purpose()
+    assert not registered_task(Task()).stopped_on_purpose()

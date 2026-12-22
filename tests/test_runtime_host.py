@@ -389,3 +389,10 @@ def test_a_unit_that_does_not_bring_the_host_up_leaves_it_to_a_direct_start(tmp_
     stopped.unit.start = lambda: False
     assert runtime_host.revive(8770, tmp_path, tmp_path / "bin", "a" * 32, seams=stopped.seams())
     assert stopped.spawned == ["poolhouse.cli.daemon"]
+
+
+def test_the_guard_leaves_a_host_a_person_ended_or_disabled_stopped(tmp_path):
+    stopped = Stopped()
+    stopped.unit.ended = True
+    assert not runtime_host.revive(8770, tmp_path, tmp_path / "bin", "a" * 32, seams=stopped.seams())
+    assert stopped.unit.started == 0 and stopped.spawned == []

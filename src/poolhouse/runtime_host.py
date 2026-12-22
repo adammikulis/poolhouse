@@ -138,6 +138,9 @@ def _bring_up(port: int, root: Path, seams: Seams) -> bool:
         return True
     service = seams.unit(port, root)
     if service is not None:
+        if service.stopped_on_purpose():
+            warn(f"{service.label} was ended or disabled by hand, so the host is left stopped")
+            return False
         try:
             if daemon_service.hand_back(service, lambda: seams.health(port)) is not None:
                 return True
@@ -215,7 +218,7 @@ def keep_running(port: int, root: Path, *, seams: Seams | None = None) -> str:
             if health(port) is not None or held(port):
                 return f"host         {service.label} now runs on battery too" if fixed else ""
             if not fixed and service.stopped_on_purpose():
-                return f"host         {service.label} was ended by hand, so it is left stopped; `poolhouse runtime restart-host` starts it"
+                return f"host         {service.label} was ended or disabled by hand, so it is left stopped; `poolhouse runtime restart-host` starts it"
             said = "asked" if service.start() else "could not ask"
     except Busy:
         return ""   # a restart holds the claim: it starts the successor
