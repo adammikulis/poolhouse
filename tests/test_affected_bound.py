@@ -64,7 +64,7 @@ def importing(module: str) -> set[str]:
     for path in sorted((ROOT / "tests").glob("test_*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom) and (node.module == f"poolhouse.{module}"
-                                                     or node.module == "poolhouse" and module in {a.name for a in node.names}):
+                                                     or (node.module == "poolhouse" and module in {a.name for a in node.names})):
                 out.add(path.relative_to(ROOT).as_posix())
     return out
 
