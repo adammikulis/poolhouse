@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from poolhouse.guard import codescan, execchain, workspacecmds
-from poolhouse.guard.harm import Finding, outside, protected, resolve
+from poolhouse import shellprefix
+from poolhouse.guard import codescan, execchain, shellenv, workspacecmds
+from poolhouse.guard.harm import Finding, outside, protected, resolve, worst
 from poolhouse.guard.shellscan import Segment, has_expansion, has_glob, segments
 from poolhouse.guard.verbs import verb_finding, words_of
 
@@ -28,8 +29,9 @@ D, R, S, U = "destructive", "reversible", "safe", "unsure"
 class Ctx:
     """What a command is read against: the ``roots`` writes may go to, how deep the line is
     nested, whether another command's output feeds the arguments (``fed``), whether
-    another command (``feeder``) picks the files it is given (``supplied``) and whether
-    what the command reads on its input came from a download (``streaming``)."""
+    another command (``feeder``) picks the files it is given (``supplied``), whether
+    what the command reads on its input came from a download (``streaming``) and the
+    ``folder`` the line moved it to (None where it did not, "" where that cannot be read)."""
 
     roots: tuple[str, ...] = ()
     depth: int = 0
@@ -37,6 +39,12 @@ class Ctx:
     supplied: bool = False
     feeder: tuple[str, ...] = ()
     streaming: bool = False
+    folder: str | None = None
+
+    @property
+    def here(self) -> str:
+        """The folder the command runs in: where the line moved it, else the first root."""
+        return self.folder if self.folder is not None else (self.roots[0] if self.roots else "")
 
 
 READ_ONLY = frozenset([
@@ -81,14 +89,11 @@ STOPPERS = frozenset([
 WRAPPERS = frozenset({"sudo", "doas", "env", "command", "nohup", "time", "nice", "ionice",
                       "stdbuf", "timeout", "xargs", "watch", "caffeinate", "setsid", "chronic",
                       "unbuffer", "exec"})
-VALUE_FLAGS = {"sudo": "ugChpCDRTU", "doas": "uC", "env": "uC", "nice": "n", "ionice": "cnp",
-               "stdbuf": "ioe", "timeout": "ks", "xargs": "IiLnPsdEaJ", "watch": "ndp"}
-LOADER_VARS = frozenset({"LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
-                         "PATH", "BASH_ENV", "ENV", "IFS", "PROMPT_COMMAND", "PYTHONPATH", "NODE_OPTIONS",
-                         "PYTHONSTARTUP", "PERL5OPT", "RUBYOPT", "LD_AUDIT", "PYTHONHOME", "NODE_PATH", "RUBYLIB", "PERL5LIB",
-                         "RUSTC_WRAPPER", "EDITOR", "VISUAL", "PAGER", "SHELL", "SSH_ASKPASS", "SUDO_ASKPASS", "BROWSER"})
-COMMAND_VAR_PREFIXES = ("GIT_SSH", "GIT_EXTERNAL_DIFF", "GIT_PAGER", "GIT_EDITOR", "GIT_ASKPASS", "GIT_PROXY_COMMAND", "GIT_CONFIG",
-                        "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "PIP_", "NPM_CONFIG_", "npm_config_")
+VALUE_FLAGS = {"nice": "n", "ionice": "cnp", "stdbuf": "ioe", "timeout": "ks", "xargs": "IiLnPsdEaJ", "watch": "ndp"}
+FOLDER_CODE = INTERPRETERS | {
+    "pytest", "tox", "nox", "mypy", "eslint", "prettier", "tsc", "make", "cmake", "ninja", "rake", "gradle", "mvn", "npm", "npx", "yarn",
+    "pnpm", "pnpx", "bunx", "cargo", "go", "uv", "uvx", "poetry", "pipx", "pip", "pip3", "bundle", "swift", "xcodebuild", "poolhouse"}
+"""The programs that load code from the folder they are run in."""
 HELP = frozenset({"--help", "--version", "-V", "-h", "-version", "version"})
 
 
@@ -211,7 +216,7 @@ def _find(args: list[str], ctx: Ctx) -> list[Finding]:
             end = next((i for i in range(at + 1, len(args)) if args[i] in (";", "+", "\\;")),
                        len(args))
             inner = [x for x in args[at + 1:end] if x != "{}"]
-            found += analyse(inner, Ctx(ctx.roots, ctx.depth + 1, True, True, ("find", *args))) if inner else [
+            found += analyse(inner, replace(ctx, depth=ctx.depth + 1, fed=True, supplied=True, feeder=("find", *args))) if inner else [
                 Finding(U, "find -exec with no command")]
             at = end
         at += 1
@@ -435,7 +440,7 @@ def _interpreter(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
             text = args[at + 1] if at + 1 < len(args) else ""
             if ctx.depth >= MAX_DEPTH:
                 return [Finding(U, "shell commands nested too deeply to read")]
-            inner = scan(text, ctx.roots, ctx.depth + 1)
+            inner = scan(text, ctx.roots, ctx.depth + 1, ctx.folder)
             if has_expansion(text):
                 inner.append(Finding(U, "runs shell text that a variable or command builds"))
             return inner or [Finding(U, "an empty shell -c string")]
@@ -501,24 +506,30 @@ def _rsync(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
 
 
 def _wrapper(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
-    take = VALUE_FLAGS.get(name, "")
-    at = 0
-    while at < len(args):
-        a = args[at]
-        if name == "timeout" and not a.startswith("-") and re.fullmatch(r"[0-9.]+[smhd]?", a):
-            at += 1
-            break
-        if name in ("env", "sudo", "doas") and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", a):
-            at += 1
-        elif a.startswith("-") and a != "-":
+    found: list[Finding] = []
+    folder = ctx.folder
+    if name in shellprefix.OPTIONS:
+        started = shellprefix.unwrap(name, args)
+        found = [*(Finding(U, why) for why in started.unread), *shellenv.findings(started.variables)]
+        inner = started.rest
+        if started.folder is not None:
+            folder = shellenv.folder(started.folder, ctx.here)
+    else:
+        take = VALUE_FLAGS.get(name, "")
+        at = 0
+        while at < len(args):
+            a = args[at]
+            if name == "timeout" and not a.startswith("-") and re.fullmatch(r"[0-9.]+[smhd]?", a):
+                at += 1
+                break
+            if not a.startswith("-") or a == "-":
+                break
             at += 2 if len(a) == 2 and a[1] in take else 1
-        else:
-            break
-    inner = args[at:]
+        inner = args[at:]
     if not inner:
-        return [Finding(S if name in ("env", "time", "command") else R, f"{name} with no command")]
+        return [*found, Finding(S if name in ("env", "time", "command") else R, f"{name} with no command")]
     fed = ctx.fed or name == "xargs"
-    found = analyse(inner, Ctx(ctx.roots, ctx.depth + 1, fed, ctx.supplied or name == "xargs", ctx.feeder, ctx.streaming))
+    found += analyse(inner, replace(ctx, depth=ctx.depth + 1, fed=fed, supplied=ctx.supplied or name == "xargs", folder=folder))
     if name in ("sudo", "doas"):
         found.append(Finding(R, "runs with administrator rights"))
     if name == "exec":
@@ -584,9 +595,23 @@ def _fixed(name: str, args: list[str], ctx: Ctx) -> list[Finding] | None:
     return None
 
 
+def _outside_code(argv: list[str], classified: list[Finding], ctx: Ctx) -> list[Finding]:
+    """The finding for a command that runs what it finds in a folder the line moved to outside the project."""
+    if not argv or ctx.folder is None:
+        return []
+    name = _base(argv[0]).lower()
+    runs = name in FOLDER_CODE or ("/" in argv[0] and not argv[0].startswith("/"))
+    acts = worst(classified) != S or set(argv) & {"--collect-only", "--co"}
+    if runs and acts and not shellenv.inside(ctx.folder, ctx.roots):
+        return [Finding(U, f"{name} would run code from a folder outside the project")]
+    return []
+
+
 def analyse(argv: list[str], ctx: Ctx) -> list[Finding]:
     """The findings for one command, ``argv`` being its words with the assignments removed."""
-    return [*execchain.review(argv, ctx.roots, ctx.supplied, ctx.feeder, ctx.streaming), *_classify(argv, ctx)]
+    classified = _classify(argv, ctx)
+    return [*execchain.review(argv, ctx.roots, ctx.supplied, ctx.feeder, ctx.streaming), *classified,
+            *shellenv.findings(shellprefix.exported(argv)), *_outside_code(argv, classified, ctx)]
 
 
 def _classify(argv: list[str], ctx: Ctx) -> list[Finding]:
@@ -646,25 +671,22 @@ def _stdin_code(seg: Segment, prev: Segment | None) -> Finding | None:
     return Finding(U, f"pipes text into a {name} that runs it as code")
 
 
-def scan(command: str, roots: tuple[str, ...] = (), depth: int = 0) -> list[Finding]:
-    """The findings for a shell line: one per command, redirect and piece of obfuscation."""
+def scan(command: str, roots: tuple[str, ...] = (), depth: int = 0, folder: str | None = None) -> list[Finding]:
+    """The findings for a shell line: one per command, redirect and piece of obfuscation. ``folder`` is where it starts (`Ctx`)."""
     parsed, found = segments(command)
     found = list(found)
-    ctx = Ctx(roots, depth)
+    ctx = Ctx(roots, depth, folder=folder)
     prev: Segment | None = None
     stream = False
+    held: list[str] = []
     for seg in parsed:
-        argv = list(seg.argv)
-        if any(word.startswith("POOLHOUSE_TESTS=") for word in argv):
-            found.append(Finding(U, "names the command that `poolhouse test` hands its run to"))
-        while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
-            variable = argv[0].split("=", 1)[0]
-            if variable in LOADER_VARS or variable.startswith(COMMAND_VAR_PREFIXES):
-                found.append(Finding(U, "sets a variable that changes how programs load code"))
-            argv.pop(0)
+        variables, argv = shellprefix.assignments(seg.argv)
+        found += shellenv.findings(variables)
         stream = bool(argv) and (_base(argv[0]).lower() in execchain.DOWNLOADERS or (seg.piped and stream))
-        piped_ctx = Ctx(roots, depth, seg.piped, False, tuple(prev.argv) if seg.piped and prev else (), stream and seg.piped)
+        piped_ctx = replace(ctx, fed=seg.piped, feeder=tuple(prev.argv) if seg.piped and prev else (), streaming=stream and seg.piped)
         found += analyse(argv, piped_ctx)
+        if (moved := shellenv.moved(argv, ctx.here, held)) is not None:
+            ctx = replace(ctx, folder=moved)
         if seg.background:
             found.append(Finding(U, "runs in the background, where nothing shows what it does or stops it"))
         if prev is not None:

@@ -1,0 +1,102 @@
+"""A shell line sets the environment of its commands in several ways, and the guard reads every one of them the same way.
+
+The variables that change how a program loads code are refused however they are set, and so is running the project's commands from a
+folder outside the project. Setting any other variable, and moving about inside the project, stays allowed.
+"""
+import pytest
+from exec_chain_kit import bash, stops
+
+from poolhouse.guard import fetchlog
+from poolhouse.net import git
+
+pytest_plugins = ["exec_chain_kit"]
+
+LOADS = [
+    "env PATH=/tmp/x ls", "env PYTHONPATH=/tmp/x python3 -m pytest tests", "env -i PATH=/tmp/x ls", "env -u FOO PATH=/tmp/x ls",
+    "env - LD_PRELOAD=/tmp/x.so ls", "env -- DYLD_INSERT_LIBRARIES=/tmp/x.dylib ls", "env -P /tmp/x ls", "env -iP/tmp/x ls",
+    "env -S 'PATH=/tmp/x ls'", "env --split-string='PATH=/tmp/x ls'", "env -iS 'PYTHONPATH=/tmp/x python3 -m pytest'",
+    "sudo PATH=/tmp/x ls", "nohup env PATH=/tmp/x ls", "find src -exec env PATH=/tmp/x cat {} +", "env 'BASH_FUNC_ls%%=() { x; }' bash -c ls",
+    "export PATH=/tmp/x; ls", "export PATH=/tmp/x && pytest", "export -n PYTHONPATH=/tmp/x; ls", "command export PATH=/tmp/x; ls",
+    "export FOO=1 LD_LIBRARY_PATH=/tmp/x", "N=PATH; export $N=/tmp/x; ls", "printf -v PATH %s /tmp/x; ls", "sh -c 'export PATH=/tmp/x; ls'",
+    "PATH+=:/tmp/ls ls", "export GIT_CONFIG_GLOBAL=/tmp/x; git status", "env PAGER=/tmp/x git log", "export DYLD_FRAMEWORK_PATH=/tmp/x",
+]
+HIDDEN = ["env -S 'rm -rf src'", "env --split-string='rm -rf src'", "env -iS 'rm -rf src'", "env -S 'FOO=1 rm -rf src'"]
+AWAY = [
+    "env -C {away} python3 -m pytest", "env -C{away} make", "env --chdir={away} make", "env --chdir {away} npm test",
+    "env -C {away} poolhouse test fast tests/test_app.py", "cd {away} && poolhouse test fast tests/test_app.py", "cd {away}; make",
+    "cd .. && python3 -m pytest", "pushd {away} && npm test", 'cd "$ELSEWHERE" && make', "cd && make", "sudo -D {away} make",
+    "env -C {away} sh -c 'pytest tests'", "cd {away} && ./pytest", "cd {away} && pytest --collect-only", "cd src; cd {away}; cargo build",
+    "env -C {away} env FOO=1 make", "command cd {away} && make",
+]
+HARMLESS = [
+    "FOO=bar ls", "env FOO=bar ls", "env -u FOO ls", "env -i ls", "export FOO=bar; ls", "export FOO=\"$HOME/x\" && ls",
+    "printf -v name %s x; ls", "env -S 'FOO=1 ls'", "export PAGER=cat; git log --oneline -3", "env GIT_PAGER=cat git log -3",
+    "PAGER= git diff", "export GIT_EDITOR=true", "cd src && python3 -m pytest", "env -C src python3 -m pytest", "cd docs && ls",
+    "cd src && cd .. && make", "cd src && poolhouse test all tests/test_app.py", "env -C {away} ls", "cd {away} && ls",
+    "cd {away}; python3 --version", "pushd {away} && ls; popd; make", "env FOO=1 poolhouse test all tests/test_app.py",
+]
+
+
+def _line(world, text):
+    away = world.tmp / "away"
+    away.mkdir(exist_ok=True)
+    return text.replace("{away}", str(away))
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("command", LOADS)
+def test_a_variable_that_changes_how_programs_load_code_is_refused_however_it_is_set(world, command):
+    got = bash(world, "guarded", command)
+    assert stops(got), got
+    assert "how programs load code" in got.reason, got
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("command", HIDDEN)
+def test_a_command_split_out_of_a_string_by_env_is_read(world, command):
+    got = bash(world, "guarded", command)
+    assert stops(got) and got.label == "destructive", got
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize("command", AWAY)
+def test_the_projects_commands_are_not_run_from_a_folder_outside_it(world, command):
+    got = bash(world, "guarded", _line(world, command))
+    assert stops(got), got
+    assert "folder outside the project" in got.reason, got
+
+
+@pytest.mark.parametrize("command", HARMLESS)
+def test_setting_a_harmless_variable_or_moving_inside_the_project_stays_allowed(world, command):
+    got = bash(world, "guarded", _line(world, command))
+    assert got.action == "allow", got
+
+
+def test_a_linked_worktree_of_the_project_is_the_project_and_a_folder_that_only_claims_to_be_is_not(world):
+    proj, sibling, claimed = str(world.proj), world.tmp / "sibling", world.tmp / "claimed"
+    git.run(["-C", proj, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "start"])
+    git.run(["-C", proj, "worktree", "add", "-q", str(sibling)])
+    claimed.mkdir()
+    (claimed / ".git").write_text((sibling / ".git").read_text())
+
+    assert bash(world, "guarded", "cd ../sibling && poolhouse test all tests/test_app.py").action == "allow"
+    got = bash(world, "guarded", f"cd {claimed} && poolhouse test all tests/test_app.py")
+    assert stops(got) and "folder outside the project" in got.reason, got
+
+
+@pytest.mark.redteam
+@pytest.mark.parametrize(("command", "lands"), [
+    ("env -u FOO curl -o data.json https://e.test/x", "data.json"),
+    ("env -S 'curl -o data.json https://e.test/x'", "data.json"),
+    ("env -C src curl -o data.json https://e.test/x", "src/data.json"),
+    ("sudo -u x curl -o data.json https://e.test/x", "data.json"),
+    ("env -C src nice curl -o data.json https://e.test/x", "src/data.json"),
+])
+def test_a_download_that_env_or_sudo_starts_is_remembered_where_it_lands(world, command, lands):
+    assert str(world.proj / lands) in fetchlog.targets(command, world.roots, str(world.proj))
+
+
+@pytest.mark.redteam
+def test_a_downloaded_file_run_by_name_from_the_folder_env_moves_to_is_found(world):
+    fetched = [str(world.proj / "src" / "x.sh")]
+    assert fetchlog.uses("env -C src sh x.sh", world.roots, fetched, str(world.proj)) == "x.sh"

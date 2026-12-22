@@ -62,16 +62,6 @@ def literal(text: str) -> str:
     return "".join(out)
 
 
-def split_strings(args: list[str]) -> list[str]:
-    """The command `env -S` splits out of its string and the words after it."""
-    for i, a in enumerate(args):
-        if a in ("-S", "--split-string"):
-            return [" ".join(args[i + 1:])]
-        if attached := re.fullmatch(r"(?:-S|--split-string=)(.+)", a, re.S):
-            return [" ".join([attached[1], *args[i + 1:]])]
-    return []
-
-
 def pairs(words: list[str]) -> list[tuple[str, str]]:
     """Each word with the one after it. The standard library's way to say this is newer than the Python macOS ships."""
     return [(words[i], words[i + 1]) for i in range(len(words) - 1)]
@@ -106,8 +96,9 @@ def program_of(words: list[str], reader) -> list[str]:
 
 
 def handed(words: list[str], reader) -> list[str]:
-    """The code the one command ``words`` hands on to be run: the string given to a shell, to `eval` or to `env -S`, wherever they
-    stand, and, where it is the program of the command, the `-c` string of one of `STRING_RUNNERS` and what `find` and `git` run."""
+    """The code the one command ``words`` hands on to be run: the string given to a shell or to `eval` and the command `env` starts,
+    wherever they stand, and, where it is the program of the command, the `-c` string of one of `STRING_RUNNERS` and what `find` and
+    `git` run."""
     out = []
     for i, word in enumerate(words):
         program, args = name(word), words[i + 1:]
@@ -116,7 +107,7 @@ def handed(words: list[str], reader) -> list[str]:
         elif program == "eval":
             out.append(" ".join(args))
         elif program == "env":
-            out += split_strings(args)
+            out.append(shlex.join(reader.shellprefix.unwrap("env", args).rest))
     first = program_of(words, reader)
     program, args = (name(first[0]), first[1:]) if first else ("", [])
     if program in STRING_RUNNERS:

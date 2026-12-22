@@ -12,7 +12,7 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from poolhouse import home, secretpaths
+from poolhouse import home, secretpaths, shellprefix
 from poolhouse.guard import execchain
 from poolhouse.guard.shellscan import has_expansion, segments
 
@@ -62,13 +62,20 @@ def note(agent: str, paths: Iterable[str]) -> None:
         target.write_text("\n".join(read(agent)) + "\n", encoding="utf-8")
 
 
-def _inner(argv: list[str]) -> list[str]:
-    """``argv`` without the wrapper commands, their options and the variable assignments in front of the command."""
-    at = 0
-    while at < len(argv) and (Path(argv[at]).name.lower() in WRAPPERS or re.match(r"[A-Za-z_]\w*=", argv[at]) or (at and argv[at].startswith("-"))
-                              or (at and re.fullmatch(r"[0-9.]+[smhd]?", argv[at]))):
-        at += 1
-    return argv[at:]
+def _inner(argv: list[str]) -> tuple[list[str], str]:
+    """``argv`` without the wrapper commands, their options and the variable assignments in front of the command, and the folder
+    `env` or `sudo` runs it in ("" when it is not moved or that cannot be read)."""
+    folder, rest = "", shellprefix.assignments(argv)[1]
+    while rest and (name := Path(rest[0]).name.lower()) in WRAPPERS:
+        if name in shellprefix.OPTIONS:
+            started = shellprefix.unwrap(name, rest[1:])
+            folder, rest = started.folder or folder, started.rest
+            continue
+        rest = rest[1:]
+        while rest and (rest[0].startswith("-") or re.fullmatch(r"[0-9.]+[smhd]?", rest[0])):
+            rest = rest[1:]
+        rest = shellprefix.assignments(rest)[1]
+    return rest, folder
 
 
 def _absolute(word: str, base: str) -> str:
@@ -91,14 +98,15 @@ def _bodies(argv: list[str]) -> list[str]:
 
 
 def _walk(line: str, depth: int = 0):
+    """Each command of ``line`` and of the shell code it hands on: the segment, the command and the folder it is moved to."""
     parsed, _ = segments(line)
     for seg in parsed:
-        argv = _inner(list(seg.argv))
+        argv, folder = _inner(list(seg.argv))
         if argv:
-            yield seg, argv
+            yield seg, argv, folder
             if depth < MAX_DEPTH:
                 for body in _bodies(argv):
-                    yield from _walk(body, depth + 1)
+                    yield from ((inner, words, at or folder) for inner, words, at in _walk(body, depth + 1))
 
 
 def targets(line: str, roots: Sequence[str], cwd: str = "", fetched: Sequence[str] = ()) -> list[str]:
@@ -106,24 +114,25 @@ def targets(line: str, roots: Sequence[str], cwd: str = "", fetched: Sequence[st
     base = cwd or (roots[0] if roots else str(Path.cwd()))
     found: list[str] = []
     previous: list[str] = []
-    for seg, argv in _walk(line):
+    for seg, argv, folder in _walk(line):
         name, args = Path(argv[0]).name.lower(), argv[1:]
         if name in ("cd", "pushd") and args:
             base = _absolute(args[0], base)
+        at = _absolute(folder, base) if folder else base
         fetching = name in execchain.DOWNLOADERS or (seg.piped and previous[:1] and Path(previous[0]).name.lower() in execchain.DOWNLOADERS)
-        found += [_absolute(d, base) for d in execchain.downloads(name, args)]
+        found += [_absolute(d, at) for d in execchain.downloads(name, args)]
         if fetching:
             found += [_absolute(t, base) for _, t in seg.redirects if t and not t.startswith(("&", "/dev/"))]
         if name == "tee" and previous[:1] and Path(previous[0]).name.lower() in execchain.DOWNLOADERS:
-            found += [_absolute(a, base) for a in args if not a.startswith("-")]
+            found += [_absolute(a, at) for a in args if not a.startswith("-")]
         if name == "git" and args[:1] == ["clone"]:
             words = [a for a in args[1:] if not a.startswith("-")]
             if words:
-                found.append(_absolute(words[1] if len(words) > 1 else re.sub(r"\.git$", "", words[0].rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]), base))
+                found.append(_absolute(words[1] if len(words) > 1 else re.sub(r"\.git$", "", words[0].rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]), at))
         if name in COPIERS:
             words = [a for a in args if not a.startswith("-")]
-            if len(words) > 1 and any(_taken([*fetched, *found], w, base) for w in words[:-1]):
-                found.append(_absolute(words[-1], base))
+            if len(words) > 1 and any(_taken([*fetched, *found], w, at) for w in words[:-1]):
+                found.append(_absolute(words[-1], at))
         previous = argv
     return found
 
@@ -133,14 +142,16 @@ def uses(line: str, roots: Sequence[str], fetched: Sequence[str], cwd: str = "")
     if not fetched:
         return ""
     base = cwd or (roots[0] if roots else str(Path.cwd()))
-    for seg, argv in _walk(line):
+    for seg, argv, folder in _walk(line):
         name = Path(argv[0]).name.lower()
         if name in ("cd", "pushd") and len(argv) > 1:
             base = _absolute(argv[1], base)
         if (name in HARMLESS and "/" not in argv[0]) or name in COPIERS:
             continue
-        for word in [*argv, *(t for op, t in seg.redirects if op.startswith("<"))]:
+        at = _absolute(folder, base) if folder else base
+        # a redirect is opened by the shell, where it stands, before `env` moves
+        for word, where in [*((word, at) for word in argv), *((target, base) for op, target in seg.redirects if op.startswith("<"))]:
             for piece in (word, *(word.split("=", 1)[1:] if word.startswith("--") else ())):
-                if _taken(fetched, piece, base):
+                if _taken(fetched, piece, where):
                     return Path(piece).name or piece
     return ""

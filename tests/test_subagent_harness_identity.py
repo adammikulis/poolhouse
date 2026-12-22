@@ -460,6 +460,7 @@ RECORDS_A_VERDICT = [
     "gh api graphql -f query='mutation{addPullRequestReview(input:{event:APPROVE}){clientMutationId}}'",
     f"env -S 'scripts/lead-review 12 {SHA} --verdict accept --note ok'",
     f"env -i --split-string='scripts/lead-review 12' {SHA} --verdict accept --note ok",
+    f"env -iS 'scripts/lead-review 12 {SHA} --verdict accept --note ok'",
     f"find scripts -name lead-review -exec {{}} 12 {SHA} --verdict accept --note ok \\;",
     f"find /var/empty -exec scripts/lead-review 12 {SHA} --verdict accept --note ok \\;",
     f"git -c alias.r='!scripts/lead-review 12 {SHA} --verdict accept --note ok' r",

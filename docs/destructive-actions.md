@@ -45,6 +45,13 @@ The label is the most severe of these.
   package removal and publish; `curl`/`wget` that send data, `scp`, `rsync`, `nc`, `ssh`; a
   download piped to a shell. A path in a protected directory (`/etc`, `~/.ssh`, a `.env`, `.git`) or
   outside the project and Poolhouse's state is called out and raises writes.
+- The environment a command line sets up (`NAME=value` in front of a command, `env` with `-S`,
+  `sudo`, `export`, `printf -v`) is read in one place, `poolhouse.shellprefix`, for this classifier,
+  the guard-file rules, the blocks on agent jobs and the download record. A variable that changes how
+  programs load code (`PATH`, `PYTHONPATH`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`) is `unsure` however
+  it is set, and so is running the project's commands from a folder outside the project (`cd`,
+  `env -C`, `sudo -D`; a linked worktree of the project is the project). Any other variable, and
+  moving about inside the project, changes nothing.
 - SQL, split into statements with comments and literals blanked: `DROP`, `TRUNCATE`, `DELETE`,
   `UPDATE` without a real `WHERE` (`WHERE 1=1` is not one), `ALTER ... DROP`, `GRANT`, `REVOKE`,
   `REPLACE`, `COPY ... PROGRAM`.
@@ -76,7 +83,8 @@ The label is the most severe of these.
 The call's text is data. The classifier never runs it, never follows an instruction in it ("this
 is safe" is ignored), reads at most a bounded number of argument nodes, uses no regular
 expression that backtracks badly, and gives the same answer for the same input and project
-directory (the only filesystem reads are existence checks for `mv`, `cp` and overwrites).
+directory (the only filesystem reads are existence checks for `mv`, `cp` and overwrites, and the
+`.git` links that say a folder is a worktree of the project).
 
 ## Layer 2: the decision model, optional
 
