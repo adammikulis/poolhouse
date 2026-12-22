@@ -22,9 +22,9 @@ from poolhouse import (
     agent_job_notices,
     agent_job_passes,
     agent_job_queue,
+    agent_job_record,
     agent_job_recorder,
     agent_job_refusals,
-    agent_job_store as store,
     agent_job_tree,
     harness,
     lead_bridge,
@@ -41,7 +41,7 @@ from poolhouse.workspace.harness_session import HarnessSession
 
 __all__ = ["run"]
 
-def converse(rec: store.AgentJob, bridge: lead_bridge.Bridge, mine: HarnessSession) -> harness.Answer:
+def converse(rec: agent_job_record.AgentJob, bridge: lead_bridge.Bridge, mine: HarnessSession) -> harness.Answer:
     """The task on the model, in the tier the lead asked for (`agent_job_passes`)."""
     return agent_job_passes.converse(rec, bridge, mine, say)
 
@@ -98,13 +98,14 @@ def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str
 
 
 def _end(*_ignored: object) -> None:
+    signal.signal(signal.SIGTERM, lambda *_: None)   # asked again while it settles, it finishes: only the group's kill cuts it short
     lead_bridge.STOPPED.set()
     raise SystemExit(143)
 
 
 def run(name: str) -> int:
     """Run agent ``name`` to its end; the exit status is 0 when it ended `done` (`ended`), 2 for a name with no record and 1 otherwise."""
-    rec = store.load(name)
+    rec = agent_job_record.load(name)
     if rec is None:
         say(f"no agent {name}")
         return 2
@@ -113,7 +114,7 @@ def run(name: str) -> int:
     lead = Session(node, rec.board, credentials.load(node.state, rec.board, rec.lead), rec.lead)
     mine = HarnessSession(name, board=rec.board, minted=True, base=limits.root(), parent=lead, state=node.state,
                           native=Native(*rec.native, inherit_model=rec.inherit_model))
-    bridge = lead_bridge.Bridge(mine.session(), rec.lead, name, lambda state, detail="": store.set_status(name, state, detail))
+    bridge = lead_bridge.Bridge(mine.session(), rec.lead, name, lambda state, detail="": agent_job_record.set_phase(name, state, detail))
     began, answer, why, state = time.time(), None, "", "failed"
     record = agent_job_recorder.of(name)
     record.add("run", lead=rec.lead, model=Path(rec.model).name, tier=agent_job_passes.tier(rec), edit=rec.edit, task=rec.task)
@@ -122,11 +123,11 @@ def run(name: str) -> int:
     try:
         agent_job_grade.started(rec)
         with agent_job_queue.turn(rec.model, name, rec.started,   # held through the work, its self-check and its fixes
-                                 lambda at: store.set_status(name, "queued", f"position {at} in the queue for the model's slot")):
+                                 lambda at: agent_job_record.set_phase(name, "queued", f"position {at} in the queue for the model's slot")):
             answer = converse(rec, bridge, mine)
         state, why = ended(answer), answer.why
     except (KeyboardInterrupt, SystemExit) as stop:
-        state, why, answer = "stopped", store.stop_why(name), getattr(stop, "answer", None)
+        state, why, answer = "stopped", agent_job_record.stop_why(name), getattr(stop, "answer", None)
     except (Denied, NodeError, OSError, RuntimeError, ValueError, ImportError, LookupError, TypeError, AttributeError, AssertionError,
             ArithmeticError) as error:   # a fault of the runner's own ends the run `failed` and its branch is still settled below: no crash loses work
         why = f"{type(error).__name__}: {error}"
@@ -135,13 +136,13 @@ def run(name: str) -> int:
         teller.close()
     detail = changes(state, answer.refused_writes if answer else (), answer.review if answer else None)
     row = safetext.utf8({**_outcome(answer, why, began), "detail": detail})   # the model's text reaches the board
-    row["phases"] = store.graded(name)["run"].get("phases", [])
+    row["phases"] = agent_job_record.graded(name)["run"].get("phases", [])
     if rec.branch:   # whatever it ended in, what it changed is committed to its branch before the worktree goes
         state, said, row["tree"] = agent_job_tree.settled(rec, state)
         row["detail"] = "; ".join(each for each in (said, row["detail"]) if each)
-    store.save_result(name, {**row, "state": state})
+    agent_job_record.save_result(name, row)
     agent_job_grade.ended(name, state, row)
-    store.set_status(name, state, why or row["detail"])
+    agent_job_record.end(name, state, why or row["detail"])
     record.add("end", state=state, seconds=row["seconds"], turns=row["turns"],
                detail="\n".join(each for each in (why, row["detail"]) if each))
     say(f"{state}: {row['turns']} turn(s), {row['seconds']}s")

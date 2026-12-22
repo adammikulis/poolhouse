@@ -25,7 +25,6 @@ from pathlib import Path
 from poolhouse import (
     agent_job_candidate,
     agent_job_record,
-    agent_job_store as store,
     branches,
     keeping,
     secretpaths,
@@ -81,7 +80,7 @@ def made(source: str, name: str) -> tuple[str, str]:
     return str(folder), branch
 
 
-Rec = store.AgentJob
+Rec = agent_job_record.AgentJob
 """A run's record, as the functions that keep and continue its work take it."""
 _git = agent_job_candidate.git
 
@@ -157,13 +156,13 @@ def record_origin(rec: Rec, prior: Rec | None = None) -> None:
     """Keep where origin is for the run ``rec``: where its project says now, or, for a run that continues ``prior``, where the earlier run
     recorded it (what the project's configuration says by now may be a run's doing). Nothing is kept for a project with no plain origin."""
     address = origin_of(prior) if prior is not None else ""
-    (store.folder(rec.name) / ORIGIN).write_text(address or keeping.origin_of(rec.source), encoding="utf-8")
+    (agent_job_record.folder(rec.name) / ORIGIN).write_text(address or keeping.origin_of(rec.source), encoding="utf-8")
 
 
 def origin_of(rec: Rec) -> str:
     """Where origin was when ``rec`` started; empty for a run that recorded none."""
     try:
-        return (store.folder(rec.name) / ORIGIN).read_text(encoding="utf-8").strip()
+        return (agent_job_record.folder(rec.name) / ORIGIN).read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -173,7 +172,7 @@ def _pushed(rec: Rec, branch: str, commit_branch: str) -> str:
     became of it. A push that did not go through is remembered in the run's folder (`UNPUSHED`), for `repush`."""
     names = [branch, commit_branch]
     every, said = keeping.push(rec.source if Path(rec.source).is_dir() else rec.workdir, names, origin_of(rec))
-    mark = store.folder(rec.name) / UNPUSHED
+    mark = agent_job_record.folder(rec.name) / UNPUSHED
     if every:
         mark.unlink(missing_ok=True)
     else:
@@ -185,7 +184,7 @@ def repush(rec: Rec, *, now: float | None = None, seconds: float | None = None) 
     """Push again what an earlier end of the run ``rec`` could not push (it ended with no network, or origin refused): one try a `AGAIN_S`, at any
     look, so a run that is never continued still gets its branch to origin. A branch that is gone (landed, and tidied away) is no longer waited
     for. What became of it, as a sentence; empty when nothing waited."""
-    mark = store.folder(rec.name) / UNPUSHED
+    mark = agent_job_record.folder(rec.name) / UNPUSHED
     if not mark.is_file() or (time.time() if now is None else now) - mark.stat().st_mtime < AGAIN_S:
         return ""
     try:
@@ -215,7 +214,7 @@ def repush_all(say: Callable[[str], None]) -> None:
     def work() -> None:
         try:
             for name in waiting:
-                if (rec := store.load(name)) and (said := repush(rec)):
+                if (rec := agent_job_record.load(name)) and (said := repush(rec)):
                     say(f"{name}: {said}")
         finally:
             _BUSY.release()
@@ -242,7 +241,7 @@ def _holds(folder: str, commit: str, other: str) -> bool:
     return True
 
 
-def _snapshot(rec: store.AgentJob, head: str, paths: list[str]) -> tuple[str, list[str]]:
+def _snapshot(rec: agent_job_record.AgentJob, head: str, paths: list[str]) -> tuple[str, list[str]]:
     """A commit on ``head`` of the files ``paths`` as the worktree holds them (``head`` itself when none of them differs) and the paths git would
     not take. It is built in an index of its own, so a lock a killed run left, and what it had staged, are neither in the way nor touched."""
     folder, left = rec.workdir, []
@@ -318,7 +317,7 @@ def _bounded(folder: str, paths: list[str]) -> tuple[list[str], list[str]]:
     return taken, left
 
 
-def _kept(rec: store.AgentJob) -> tuple[str, str, list[str]]:
+def _kept(rec: agent_job_record.AgentJob) -> tuple[str, str, list[str]]:
     """Put what the worktree of ``rec`` holds on its branch: ``(branch, commit, paths left in the worktree)``, the branch and commit empty when
     nothing was changed. Where the agent's own commits leave its branch and its checkout apart, the checkout's go to a second branch, so neither
     is lost. OSError or ValueError when git cannot."""
@@ -353,7 +352,7 @@ def _aligned(rec: Rec, branch: str) -> None:
             _git(rec.workdir, "reset", "--quiet")
 
 
-def _on(rec: store.AgentJob, branch: str, left: list[str]) -> str:
+def _on(rec: agent_job_record.AgentJob, branch: str, left: list[str]) -> str:
     """Where what the run changed is, past the branch ``branch``: a second branch's other half, and what stayed in the worktree."""
     other = f", and branch {rec.branch} holds the commits it made there" if branch != rec.branch else ""
     stayed = (f"; {len(left)} file(s) that cannot go into a commit (a credential name, a nested repository, a file or a run's total past the size one push takes: `FILE_BYTES`, `RUN_BYTES`) stay in its worktree {rec.workdir}"
@@ -361,18 +360,20 @@ def _on(rec: store.AgentJob, branch: str, left: list[str]) -> str:
     return f"{other}{stayed}"
 
 
-def settled(rec: store.AgentJob, state: str) -> tuple[str, str, dict[str, str]]:
+def settled(rec: agent_job_record.AgentJob, state: str) -> tuple[str, str, dict[str, str]]:
     """What becomes of the worktree of a run that ended in ``state``: ``(state, what the lead is told, the branch and commit kept)``. Its changes
     are committed to its branch whatever the state and the branch is pushed to origin (`keeping.push`); the worktree stays while the branch holds work, for
     the next run of the job to continue in (`continued`), and is removed with the branch only for a run that changed nothing. One that cannot be
     committed is left as it is, and a run `done` or `partial` then ends `unapplied`. The end of a run starts the project's worktree tidy
-    (`poolhouse.tidy`)."""
+    (`poolhouse.tidy`). A run another run continues has handed its worktree on: nothing is committed or removed for it."""
+    if later := agent_job_record.continuations(rec.name):
+        return state, f"{later[-1]} goes on in its worktree {rec.workdir}: nothing of it is committed for {rec.name}", {"branch": rec.branch, "commit": ""}
     found = _settled(rec, state)
     tidy.start(rec.source)
     return found
 
 
-def _settled(rec: store.AgentJob, state: str) -> tuple[str, str, dict[str, str]]:
+def _settled(rec: agent_job_record.AgentJob, state: str) -> tuple[str, str, dict[str, str]]:
     kept = {"branch": "", "commit": ""}
     if not Path(rec.workdir).is_dir():
         return state, "", kept
@@ -398,12 +399,13 @@ def _settled(rec: store.AgentJob, state: str) -> tuple[str, str, dict[str, str]]
     return state, said, {"branch": branch, "commit": commit}
 
 
-def recovered(rec: store.AgentJob) -> str:
+def recovered(rec: agent_job_record.AgentJob) -> str:
     """For a run whose runner is gone with no result (killed, or the computer restarted): its changes committed to its branch, its worktree left as
-    it is, since a program of the run may still use it. What the lead is told; empty for any other run and where nothing was changed."""
-    gone = (store.status(rec.name).get("state") in agent_job_record.LIVE and agent_job_record.job(rec.name) is not None
-            and not agent_job_record.alive(rec.name))
-    if not rec.branch or not gone or store.result(rec.name) or not Path(rec.workdir).is_dir():
+    it is, since a program of the run may still use it. What the lead is told; empty for any other run, one another run continues, and where
+    nothing was changed."""
+    gone = (agent_job_record.job(rec.name) is not None and not agent_job_record.alive(rec.name)
+            and agent_job_record.state_of(rec.name)[0] in ("failed", "stopped"))
+    if not rec.branch or not gone or agent_job_record.result(rec.name) or not Path(rec.workdir).is_dir() or agent_job_record.continuations(rec.name):
         return ""
     try:
         branch, commit, left = _kept(rec)

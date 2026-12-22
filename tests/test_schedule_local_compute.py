@@ -15,7 +15,6 @@ from test_backlog_run import release
 
 from poolhouse import (
     agent_job_record,
-    agent_job_store,
     backlog,
     backlog_keep,
     backlog_ledger,
@@ -35,11 +34,10 @@ def used(root: Path, at: float, *, models=lambda: INSTALLED, runner=lambda: True
 
 def came_to(root: Path, job: str, at: float, *, agent: str = "run-1", outcome: str = "done") -> None:
     """An agent of the backlog job ``job`` of ``root`` ran and ended at ``at``, as the job store keeps it."""
-    agent_job_store.save(agent_job_store.AgentJob(agent, "lead-1", "board", "task", str(root), "Plumbing-Q4.gguf", source=str(root),
+    agent_job_record.save(agent_job_record.AgentJob(agent, "lead-1", "board", "task", str(root), "Plumbing-Q4.gguf", source=str(root),
                                                   spec=job))
     stored = jobs.save(jobs.Job(kind=agent_job_record.KIND, id=agent, argv=("plumbing",), requester="lead-1"))
     jobs.finish(jobs.begin(stored, now=at - 10), outcome, now=at)
-    agent_job_store.set_status(agent, outcome)
 
 
 @pytest.fixture

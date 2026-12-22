@@ -16,9 +16,9 @@ from agent_job_kit import began
 from browser_expect import expect
 
 from poolhouse import (
-    agent_job_guard,
     agent_job_record,
-    agent_job_store as store,
+    harnesshook,
+    jobs,
     lead_bridge,
     lead_mcp,
 )
@@ -34,12 +34,12 @@ NAME = "claude-5e11ed"
 
 def a_live_run() -> str:
     """A run as its runner leaves it while a command runs: its record, a status, a live process record and the events so far."""
-    store.save(store.AgentJob(NAME, "lead-1", "board", "make the PLUMBING tests pass", "/tmp/work", "Plumbing-Q4.gguf", edit=True,
+    agent_job_record.save(agent_job_record.AgentJob(NAME, "lead-1", "board", "make the PLUMBING tests pass", "/tmp/work", "Plumbing-Q4.gguf", edit=True,
                               permissions="guarded", branch=f"agent/{NAME}"))
     began(NAME)
-    store.set_status(NAME, "working", "alias")
+    agent_job_record.set_phase(NAME, "working", "alias")
     tests = {"passed": 12, "failed": 1, "errors": 0, "skipped": 0, "exit": 1, "ok": False, "setup": "", "at": time.time() - 30}
-    store.note(NAME, turns=27, tests=tests, heard=time.time(), spent={"input_tokens": 100, "cache_read_tokens": 300, "output_tokens": 42},
+    agent_job_record.note(NAME, turns=27, tests=tests, heard=time.time(), spent={"input_tokens": 100, "cache_read_tokens": 300, "output_tokens": 42},
                now={"doing": "tool", "what": "shell `poolhouse test all tests/test_x.py`", "since": time.time() - 245})
     add = lambda kind, **fields: agent_job_record.append(NAME, kind, **fields)   # noqa: E731 - one short writer
     add("run", lead="lead-1", model="Plumbing-Q4.gguf", tier="guarded", task="make the PLUMBING tests pass")
@@ -116,9 +116,9 @@ def test_the_agent_job_routes_keep_the_pages_own_checks_and_show_nothing_to_anot
 def a_run_on_the_board(node, lead):
     """A live run whose agent and lead are sessions of a real board, so a message to it is a real message."""
     child = node.member(NAME, harness="poolhouse", parent=lead)
-    store.save(store.AgentJob(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
+    agent_job_record.save(agent_job_record.AgentJob(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
     began(child.name)
-    store.set_status(child.name, "working", "alias")
+    agent_job_record.set_phase(child.name, "working", "alias")
     return child
 
 
@@ -126,8 +126,9 @@ def test_the_owners_message_reaches_the_running_agent_job_as_the_persons_and_is_
     node, lead, _project = lead_node
     child = a_run_on_the_board(node, lead)
     newer = "claude-ffffff"
-    store.save(store.AgentJob(newer, lead.name, node.board, "PLUMBING ended", "/tmp/work", "Plumbing-Q4.gguf"))
-    store.set_status(newer, "done")
+    agent_job_record.save(agent_job_record.AgentJob(newer, lead.name, node.board, "PLUMBING ended", "/tmp/work", "Plumbing-Q4.gguf"))
+    began(newer)
+    agent_job_record.end(newer, "done")
     runs = serving.call("/ui/agent-jobs")[1]["runs"]
     assert [each["name"] for each in runs] == [child.name, newer], "running runs are listed first"
     status, body, _headers = say(serving, child.name, {"text": "PLUMBING look at main.py"})
@@ -139,9 +140,9 @@ def test_the_owners_message_reaches_the_running_agent_job_as_the_persons_and_is_
     monkeypatch.setenv("HOME", os.environ["HOME"])   # the hook sets both for its own process
     monkeypatch.setenv("POOLHOUSE_HOME", os.environ["POOLHOUSE_HOME"])
     said = io.StringIO()
-    given = ["--home", os.environ["HOME"], "--state", os.environ["POOLHOUSE_HOME"], "--board", node.board, "--lead", lead.name,
-             "--name", child.name, "--calls", str(store.folder(child.name) / "calls.jsonl"), "post"]
-    assert agent_job_guard.run(given, io.StringIO('{"tool_use_id": "plumbing-call"}'), said) == 0
+    given = ["--agent-job", child.name, "--home", os.environ["HOME"], "--state", os.environ["POOLHOUSE_HOME"], "--board", node.board, "--lead", lead.name,
+             "--calls", str(agent_job_record.folder(child.name) / "calls.jsonl"), "post"]
+    assert harnesshook.run(given, io.StringIO('{"tool_use_id": "plumbing-call"}'), said) == 0
     context = json.loads(said.getvalue())["hookSpecificOutput"]["additionalContext"]
     marked = agent_job_record.SENT.format(tag=body["sent"])
     assert context == f"{lead_bridge.FROM_OWNER}\nPLUMBING look at main.py\n{marked}", context
@@ -189,7 +190,7 @@ def test_a_page_that_has_not_signed_in_cannot_speak_as_the_person(lead_node, ser
 def test_an_ended_run_cannot_be_steered_and_nothing_is_sent(lead_node, serving):
     node, lead, _project = lead_node
     child = a_run_on_the_board(node, lead)
-    store.set_status(child.name, "done")
+    agent_job_record.end(child.name, "done")
     status, body, _headers = say(serving, child.name, {"text": "PLUMBING too late"})
     assert status == 409 and "cannot be steered" in body["error"], body
     assert lead_bridge.Bridge(node.session(child), lead.name, child.name).news() == ""
@@ -222,7 +223,7 @@ def test_the_owner_sends_from_a_running_runs_page_and_sees_it_sent_then_delivere
         expect(other).to_contain_text("From agent claude-0b0b0b: sent, waiting for its next tool call", timeout=10000)
         expect(other).not_to_contain_text("owner")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "no sideways scroll"
-        store.set_status(name, "done")
+        agent_job_record.end(name, "done")
         expect(view.locator("#agent-ended")).to_contain_text("cannot be steered", timeout=10000)
         expect(view.locator("#agent-message")).to_be_hidden()
 
@@ -230,11 +231,12 @@ def test_the_owner_sends_from_a_running_runs_page_and_sees_it_sent_then_delivere
 @pytest.mark.slow
 def test_a_run_with_no_step_record_says_so_and_shows_why_it_failed_and_what_was_asked(serving, playwright):
     """A run from before records were kept has its task, state and answer and no ``events.jsonl``."""
-    store.save(store.AgentJob(NAME, "lead-1", "board", "make the PLUMBING tests pass", "/tmp/work", "Plumbing-Q4.gguf", edit=True))
+    agent_job_record.save(agent_job_record.AgentJob(NAME, "lead-1", "board", "make the PLUMBING tests pass", "/tmp/work", "Plumbing-Q4.gguf", edit=True))
     why = "broke: PLUMBING the harness reported an error; all 3 attempt(s) are used"
-    store.set_status(NAME, "failed", why)
+    began(NAME)
+    agent_job_record.end(NAME, "failed", why)
     (agent_job_record.folder(NAME) / agent_job_record.FILE).unlink()
-    store.save_result(NAME, {"state": "failed", "text": f"{CANNED} half way", "error": why})
+    agent_job_record.save_result(NAME, {"text": f"{CANNED} half way", "error": why})
     with playwright.chromium.launch(headless=True) as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-jobs")
@@ -286,7 +288,7 @@ def test_the_agent_jobs_view_lists_the_runs_follows_one_live_and_shows_box_text_
         expect(page.get_by_role("link", name="Agent jobs")).to_be_visible()
         if kept := os.environ.get("PLUMBING_SCREENSHOTS"):
             page.screenshot(path=f"{kept}/agents-{width}.png", full_page=True)
-        store.set_status(name, "failed", "the harness reported an error: provider: 429")
+        agent_job_record.end(name, "failed", "the harness reported an error: provider: 429")
         agent_job_record.append(name, "end", state="failed", seconds=3300, detail="provider: 429")
         expect(view.locator(".agent-now")).to_contain_text("Ended", timeout=10000)
         expect(timeline).to_contain_text("Run ended failed after 55m 0s")
@@ -295,10 +297,8 @@ def test_the_agent_jobs_view_lists_the_runs_follows_one_live_and_shows_box_text_
 
 @pytest.mark.slow
 def test_a_run_that_ended_long_ago_is_in_history_and_not_in_the_list(serving, playwright):
-    store.save(store.AgentJob(NAME, "lead-1", "board", "PLUMBING old task", "/tmp/work", "Plumbing-Q4.gguf"))
-    store.set_status(NAME, "done")
-    status = agent_job_record.folder(NAME) / "status.json"
-    status.write_text(json.dumps({**json.loads(status.read_text()), "beat": time.time() - 3 * 86400}))
+    agent_job_record.save(agent_job_record.AgentJob(NAME, "lead-1", "board", "PLUMBING old task", "/tmp/work", "Plumbing-Q4.gguf"))
+    jobs.finish(began(NAME), "done", now=time.time() - 3 * 86400)
     with playwright.chromium.launch(headless=True) as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-jobs")

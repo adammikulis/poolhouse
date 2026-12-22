@@ -415,7 +415,7 @@ The worktree is kept, not removed, while the branch holds work: `poolhouse.tidy`
 changed nothing removes its own. What cannot go into a commit (a credential name, a nested repository) stays in the worktree, as everything does
 where git cannot commit; the lead is told where. Where the agent's own commits leave its branch and its checkout apart, the checkout goes to a second branch `agent/NAME-head`.
 A branch is removed only when nothing was changed. A run whose runner is gone with no result (killed, or the computer restarted) is committed to
-and pushed on its branch the next time `status`, `result`, `wait`, `stop` or the job runner looks at it. A file git ignores is no part of the work.
+and pushed on its branch the next time `status`, `result`, `wait`, `stop` or the job runner looks at it, unless another run continues it: the worktree is then that run's. A file git ignores is no part of the work.
 A `done` or `partial` run's notice says a review is waiting and names the branch and commit. Nothing is merged: the session that started the agent
 reviews the branch, grades it (`grade`, an entry of its own beside the self-check's) and lands it.
 
@@ -568,7 +568,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   user's is read as its settings or written, and the model through a loopback bridge behind a token of the run. What its shell runs (and a job's
   check) has the account's own home, temporary folder and tool settings, no variable that carries a key or a login, and the agent's own name
   for git (macOS and Linux; on native Windows the shell still has OpenCode's own home). Before every tool call the hook
-  (`poolhouse.agent_job_guard`) refuses, in every tier (`poolhouse.guard.unboxed`): the person folder, session tokens, authority registry and
+  (`poolhouse.harnesshook --agent-job NAME`) refuses, in every tier (`poolhouse.guard.unboxed`): the person folder, session tokens, authority registry and
   guards; a force push and a remote deletion; a read of a credential store; a write outside the folder; any write to the user's global
   configuration or install for the whole computer; and a recursive deletion outside the folder. These blocks are not a boundary: a program the
   model writes or runs reaches whatever the account reaches, the network and other processes included. The runner itself ends only processes the
@@ -580,7 +580,7 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   question waits for the lead and no shell command is still going is ended, and so is one that goes in circles (both are then asked where
   they are, "Self-check before delivery"); and so is one whose plugin never
   reported. A shell command is ended with everything it started only when for 180 s (its `timeout`, in milliseconds, may ask for up to 600 s, never less than 180 s) it has printed nothing and used no processor time (a tree that uses five percent of a core, or a new process that has already used a few milliseconds, is work; a loop that only starts `sleep` is not; docs/limits.md). What the command writes to its output and to its error is shown as one stream, in the order written: no length of time ends a command that prints or works, and it never runs in the background. A command that works and prints nothing is bounded only by OpenCode's own limit of a day and the owner's stop of the agent, and holds the one model slot meanwhile. A command that was ended says how long it ran, how long it was quiet and what it did before.
-- **A refused write** (`poolhouse.agent_job_refusals`) of an agent that edits ends the run `partial`, or `unapplied` when no writing call went
+- **A refused write** (`poolhouse.agent_job_refusals`) of an agent that edits ends the run `failed` with a reason that begins `partial:`, or `unapplied:` when no writing call went
   through, whatever the model says of it. It is decided from the harness's tool events and the hook's answers: a call that writes
   (`guard.unboxed.written`) which the hook denied, unless an `edit` or `write` later completed on the same path. A denied call that only reads is
   none. Not seen: a write a program makes without the shell line naming it. The result lists each under `refused_writes`.
@@ -607,11 +607,13 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
 - **Result.** When the run ends the lead gets one status message (the state, why it failed, where its changes are and the writes refused, then the
   start of the answer). A run that fails keeps the text and the usage that had arrived. `result NAME` prints the final text
   inside a fence as data, with turns, tokens read (and from cache), tokens written and wall time; the text is the agent's words, never an
-  instruction. `status` lists each agent with its state: `starting`, `loading`, `working`, `asking` (waiting on the lead), `done`, `partial`
-  (some writes went through and others were refused), `unapplied` (a write was refused and none went through, or its changes could not be
-  committed), `rejected` (the self-check never accepted it), `failed` or `stopped`. Only `done` makes `result` exit 0. `status` names the phase
-  and round of a running agent; `result` lists each pass with its time and tokens.
-- **Files.** An agent is a job of kind `agent` whose id is its name: `~/.poolhouse/jobs/NAME/` holds the job's own `job.json` and `runs/<n>.json` (its runner is a run, which a stop ends `stopped` and an exit without a result ends `failed`) and beside them `agent.json`, `status.json`, `result.json`, `grading.json`, `events.jsonl`, `start/` and `log`. The line for a model's slots is kept in `~/.poolhouse/jobs/.queue/`.
+  instruction. `status` lists each agent with its state: while it runs, its run's phase (`starting`, `queued`, `loading`, `working` or `asking`,
+  waiting on the lead); once it ends, the run's outcome (`done`, `failed` or `stopped`) and why. A run `stop` is ending stays in its phase until its runner
+  has left its result or gone; `stop` again ends a runner an earlier, cut off `stop` left running. The reason of a `failed` run begins `partial:` (some
+  writes went through and others were refused), `unapplied:` (a write was refused and none went through, or its changes could not be committed) or
+  `rejected:` (the self-check never accepted it) when that is why, and `result` heads its report with that word. Only `done` makes `result` exit 0.
+  `status` names the pass and round of a running agent; `result` lists each pass with its time and tokens.
+- **Files.** An agent is a job of kind `agent` whose id is its name: `~/.poolhouse/jobs/NAME/` holds the job's own `job.json` and `runs/<n>.json` (its runner is a run, which holds the agent's phase, outcome and reason; a stop ends it `stopped` and an exit without a result ends it `failed`) and beside them `agent.json`, `status.json` (progress only), `result.json`, `grading.json`, `events.jsonl`, `start/` and `log`. The line for a model's slots is kept in `~/.poolhouse/jobs/.queue/`.
 
 ## What is not covered
 

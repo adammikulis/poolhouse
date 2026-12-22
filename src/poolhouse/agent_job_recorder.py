@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from poolhouse import agent_job_record, agent_job_store as store, agent_job_testrun
+from poolhouse import agent_job_record, agent_job_testrun
 from poolhouse.guard import shellscan
 from poolhouse.log import say
 
@@ -90,7 +90,7 @@ class Recorder:
             with self.lock:
                 self.witnessed.append(row)
         if kind != "notice":
-            store.note(self.name, heard=time.time())
+            agent_job_record.note(self.name, heard=time.time())
 
     def clean(self, value: object, limit: int = agent_job_record.SHORT) -> str:
         return agent_job_record.cleaned(value, limit, agent_job_record.hidden(self.name))
@@ -99,7 +99,7 @@ class Recorder:
         with self.lock:
             for key, value in more.items():
                 self.spent[key] = round(self.spent.get(key, 0) + value, 2)
-            store.note(self.name, spent=dict(self.spent))
+            agent_job_record.note(self.name, spent=dict(self.spent))
 
     def of_pass(self, ask: Any, asking: Callable[[], bool] = lambda: False) -> Pass:
         """The recorder of one session of the model, the pass ``ask`` (`agent_job_review.Pass`); ``asking`` says whether a question of it waits for
@@ -217,7 +217,7 @@ class Pass:
                     "cached": far.cached if far else 0, "written": far.written if far else 0}
         if held != self._model:
             self._model = held
-            store.note(self.recorder.name, model=held)
+            agent_job_record.note(self.recorder.name, model=held)
 
     @property
     def _context(self) -> int:
@@ -264,7 +264,7 @@ class Pass:
         test = {**test, "setup": self.recorder.clean(test["setup"]), "command": self.recorder.clean(command, 300), "phase": self.ask.phase,
                 "files": files}
         self.recorder.add("test", **test)
-        store.note(self.recorder.name, tests={**test, "at": time.time()})
+        agent_job_record.note(self.recorder.name, tests={**test, "at": time.time()})
 
     def _finished(self, part: Mapping[str, Any]) -> None:
         """A step is over: what it spent, how fast it was written and how much of its prompt the server reused."""
@@ -296,7 +296,7 @@ class Pass:
             doing, what, since = ("model" if self._busy else "idle"), "", None
         if (doing, what) != self._doing:
             self._doing = (doing, what)
-            store.note(self.recorder.name, now={"doing": doing, "what": what, "since": since or time.time()})
+            agent_job_record.note(self.recorder.name, now={"doing": doing, "what": what, "since": since or time.time()})
 
 
 def _tool(name: str) -> str:

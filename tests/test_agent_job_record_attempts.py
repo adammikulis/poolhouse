@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import test_agent_job_review as review
 
-from poolhouse import agent_job_record, agent_jobs
+from poolhouse import agent_job_record, job_cli
 
 pytest_plugins = ["node_kit", "agent_job_kit"]
 checked, ran = review.checked, review.ran
@@ -44,7 +44,7 @@ def test_a_run_broken_off_is_recorded_attempt_by_attempt_and_the_lead_is_told_of
     text = "\n".join(text for _subject, text in told(checked, run.name))
     assert "the model server went away" in text, text
     capsys.readouterr()
-    assert agent_jobs.main(["follow", run.name]) == 0
+    assert job_cli.main(["follow", run.name]) == 0
     shown = capsys.readouterr().out
     assert "restart: work pass, attempt 1" in shown and "broke: the harness reported an error" in shown, shown
 

@@ -1,4 +1,4 @@
-"""The grading record of delegated work: what each run was asked and how it came out, kept in the agent's own folder (`agent_job_store.graded`)
+"""The grading record of delegated work: what each run was asked and how it came out, kept in the agent's own folder (`agent_job_record.graded`)
 with one list of entries, the self-check's rounds and the grades others give. A grade is another session's judgement: never the run's own session or
 one it started, unverified without a check, and the only thing a success rate counts.
 
@@ -18,8 +18,8 @@ from typing import Any
 
 from poolhouse import (
     agent_job_candidate,
+    agent_job_record,
     agent_job_review,
-    agent_job_store as store,
     secretpaths,
 )
 
@@ -82,28 +82,28 @@ def snapshot(source: str, into: Path) -> dict[str, Any]:
             "deleted": deleted, "left_out": left}
 
 
-def _asked(rec: store.AgentJob) -> dict[str, Any]:
+def _asked(rec: agent_job_record.AgentJob) -> dict[str, Any]:
     return {"name": rec.name, "lead": rec.lead, "board": rec.board, "task": rec.task, "kind": rec.kind or ("edit" if rec.edit else "read"),
             "label": rec.label, "project": rec.source, "edit": rec.edit, "permissions": rec.permissions,
             "review_rounds": rec.review_rounds, "model": rec.model, "commit": rec.commit, "started": rec.started,
             "spec": rec.spec, "memory": rec.memory}
 
 
-def opened(rec: store.AgentJob) -> None:
+def opened(rec: agent_job_record.AgentJob) -> None:
     """The record of a run that is about to start."""
-    store.keep(rec.name, run=_asked(rec))
+    agent_job_record.keep(rec.name, run=_asked(rec))
 
 
-def started(rec: store.AgentJob) -> None:
+def started(rec: agent_job_record.AgentJob) -> None:
     """What the run starts from, taken before any model works on it."""
     seen = rec.workdir if rec.branch else rec.source   # a worktree of its own holds the commit and nothing more
-    state = snapshot(seen, store.folder(rec.name) / "start") if seen else {"kept": False, "why": "it was given no folder"}
-    store.keep(rec.name, run={**_asked(rec), "start": state})
+    state = snapshot(seen, agent_job_record.folder(rec.name) / "start") if seen else {"kept": False, "why": "it was given no folder"}
+    agent_job_record.keep(rec.name, run={**_asked(rec), "start": state})
 
 
 def ended(name: str, state: str, row: dict[str, Any]) -> None:
     """How the run ended: its times, tokens, publication and what the self-check came to."""
-    store.keep(name, run={
+    agent_job_record.keep(name, run={
         "state": state, "ended": time.time(), "seconds": row.get("seconds"), "tokens": {key: row[key] for key in TOKENS if key in row},
         "publication": {key: row[key] for key in PUBLICATION if key in row}, "review": row.get("review"), "error": row.get("error", ""),
         "tree": row.get("tree"),
@@ -112,13 +112,13 @@ def ended(name: str, state: str, row: dict[str, Any]) -> None:
 
 def record(name: str) -> dict[str, Any]:
     """The grading record of ``name``; for a run made before runs had one, its ``run`` is read from what it left. ValueError for no such run."""
-    rec = store.load(name)
-    held = store.graded(name)
+    rec = agent_job_record.load(name)
+    held = agent_job_record.graded(name)
     if rec is None and not held["run"]:
         raise ValueError(f"no agent {name}; `poolhouse job status` lists them")
     if rec is not None:
-        row = store.result(name)
-        left = {} if not row else {"state": row.get("state"), "seconds": row.get("seconds"),
+        row = agent_job_record.result(name)
+        left = {} if not row else {"state": agent_job_record.ended_as(name), "seconds": row.get("seconds"),
                                    "tokens": {key: row[key] for key in TOKENS if key in row},
                                    "publication": {key: row[key] for key in PUBLICATION if key in row}}
         held["run"] = {**_asked(rec), **left, **held["run"]}

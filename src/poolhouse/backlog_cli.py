@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import (
-    agent_job_store as store,
+    agent_job_record,
     authority,
     backlog,
     backlog_keep,
@@ -153,7 +153,7 @@ def _release(root: Path, args: argparse.Namespace) -> int:
     client = Client(node_launch.default_state())
     board = place.at_path(client, root)
     lead = harnessid.launcher(client, board, args.parent).name
-    if store.load(lead) is not None:
+    if agent_job_record.load(lead) is not None:
         raise ValueError(f"{lead} is an agent, which leads no job")
     release = {"lead": lead, "board": board, "why": why, "tiers": sorted(set(args.tier)), "at": time.time(),
                "hold": backlog.digest(backlog.stated(root)),
@@ -268,7 +268,7 @@ def _answer(root: Path, args: argparse.Namespace) -> int:
     text = _reason(args)
     each = _known(root, args.spec)
     name = str(each.entry.get("agent") or "")
-    rec = store.load(name) if each.state == "running" and name else None
+    rec = agent_job_record.load(name) if each.state == "running" and name else None
     if rec is None:
         raise ValueError(f"{args.spec} is {each.state}: only a running job's agent is answered")
     client = Client(node_launch.default_state())

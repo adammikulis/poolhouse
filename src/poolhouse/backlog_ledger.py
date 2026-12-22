@@ -101,7 +101,7 @@ def ran(project: Path) -> dict[str, Any]:
         if run is None or run.outcome not in ("done", "failed") or jobs.epoch(run.ended) <= newest.get("at", 0.0):
             continue
         entry = entries.get(spec, {})
-        state = str((entry.get("state") if entry.get("agent") == name else "") or agent_job_record.state_of(name)[0])
+        state = str((entry.get("state") if entry.get("agent") == name else "") or agent_job_record.ended_as(name))
         newest = {"at": jobs.epoch(run.ended), "spec": spec, "state": state}
     return newest
 
@@ -237,6 +237,6 @@ def start_runner(project: Path, argv: list[str], *, log: Path, same_interpreter:
     terminal and the folder it was started from, and which `poolhouse job stop` ends as one group. `Busy` while one runs."""
     if runner_running():
         raise Busy("the backlog runner is already running")
-    command = jobs.module_command("poolhouse.agent_jobs", ["backlog", "run", "--project", str(project), *argv], same_interpreter=same_interpreter)
+    command = jobs.module_command("poolhouse.job_cli", ["backlog", "run", "--project", str(project), *argv], same_interpreter=same_interpreter)
     job = jobs.save(jobs.Job(kind="command", argv=tuple(command), id=RUNNER))
     return jobs.run_detached(job, cwd=project, log=log, same_interpreter=same_interpreter)

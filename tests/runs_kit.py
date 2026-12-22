@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from agent_job_kit import agent_names, started
 
-from poolhouse import agent_job_store as store
+from poolhouse import agent_job_record
 
 CANNED = "[CANNED RESPONSE, NOT A MODEL]"
 WRITTEN = ["made.py", "unnamed.py"]
@@ -44,7 +44,7 @@ def written(folder):
 def run_one(node, lead, project, **kwargs):
     assert started("--task", "add made.py", "--project", str(project), "--edit", checked=True, tree=True) == 0
     [name] = agent_names(node, lead)
-    return name, store.load(name)
+    return name, agent_job_record.load(name)
 
 
 def kept(project, base, branch):

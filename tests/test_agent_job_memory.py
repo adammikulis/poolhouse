@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from poolhouse import agent_job_memory, agent_job_passes, agent_job_store as store
+from poolhouse import agent_job_memory, agent_job_passes, agent_job_record
 from poolhouse.memory import Memory
 from tests import memory_keys
 
@@ -28,10 +28,10 @@ def memory(source):
     opened.close()
 
 
-def an_agent_job(source, name: str = "run-1", **more) -> store.AgentJob:
-    rec = store.AgentJob(name, "lead-main", "board", "Fix the job tests.", str(source), "canned.gguf", source=str(source), edit=True,
+def an_agent_job(source, name: str = "run-1", **more) -> agent_job_record.AgentJob:
+    rec = agent_job_record.AgentJob(name, "lead-main", "board", "Fix the job tests.", str(source), "canned.gguf", source=str(source), edit=True,
                          memory=True, spec="toy-job", **more)
-    store.save(rec)
+    agent_job_record.save(rec)
     return rec
 
 
@@ -52,7 +52,7 @@ def test_the_facts_of_the_project_alone_are_told_at_the_start_in_the_first_messa
 
 
 def test_an_agent_job_with_memory_and_a_project_has_its_two_tools_and_a_proposal_saves_nothing(source, memory):
-    plain = store.AgentJob("run-2", "lead-main", "board", "task", str(source), "canned.gguf", source=str(source), edit=True)
+    plain = agent_job_record.AgentJob("run-2", "lead-main", "board", "task", str(source), "canned.gguf", source=str(source), edit=True)
     assert "lead_recall" not in agent_job_passes.work_pass(plain).tools
     rec = an_agent_job(source)
     assert agent_job_passes.work_pass(rec).tools[-2:] == ("lead_recall", "lead_remember")
@@ -89,7 +89,7 @@ def test_a_task_proposes_a_bounded_number_of_facts_once_each(source):
 def test_only_the_leads_checked_correct_saves_and_the_fact_names_the_job_and_the_commit(source, memory):
     rec = an_agent_job(source)
     agent_job_memory.propose("run-1", FACT)
-    store.save_result("run-1", {"tree": {"commit": "0a1b2c3d4e5f60718293"}})
+    agent_job_record.save_result("run-1", {"tree": {"commit": "0a1b2c3d4e5f60718293"}})
     assert "wait for the grade of its lead" in agent_job_memory.settle(rec, False, "correct", True)
     assert "with a check" in agent_job_memory.settle(rec, True, "correct", False)
     assert facts(memory) == []

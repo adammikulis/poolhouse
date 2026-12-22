@@ -1,12 +1,12 @@
-"""The PreToolUse and PostToolUse hook a launcher installs in a Claude Code or Codex session.
+"""The PreToolUse and PostToolUse hook of a session a launcher starts: Claude Code, Codex and, with ``--agent-job NAME``, an agent's OpenCode.
 
-``python -m poolhouse.harnesshook pre --permissions PROFILE --execution-mode MODE --agent AGENT --root DIR --protect PATH`` reads
-one hook event on stdin and writes the decision as JSON: the destructive-action classifier and
-the role decide, at once: a call is allowed or denied with the reason, and nothing waits for anyone.
-``post`` runs ``poolhouse-workspace nudge`` and passes what it prints on as context. The role,
-agent and paths are on the command line the launcher wrote, never read from the environment or
-from the call. A real denial blocks a call. The hook's own failure allows it and is logged, except where a downloaded file could
-then run unnoticed or the call names a launcher file. Notification failures produce diagnostics.
+``python -m poolhouse.harnesshook pre --permissions PROFILE --execution-mode MODE --agent AGENT --root DIR --protect PATH`` reads one hook event
+on stdin and writes the decision as JSON: the destructive-action classifier and the role decide at once, and nothing waits for anyone. ``post``
+runs ``poolhouse-workspace nudge`` and passes what it prints on as context. The role, agent and paths are on the command line the launcher wrote,
+never read from the environment or the call. A real denial blocks a call. The hook's own failure allows it and is logged, except where a
+downloaded file could then run unnoticed or the call names a launcher file. Notification failures produce diagnostics.
+
+An agent's hook is another judge behind the same entry (`_agent_job`): the deterministic blocks, its lead's messages and the runner's records.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ if __name__ == "__main__":
     hook_bootstrap.metadata({})
     hook_bootstrap.stage("imports")
 
-from poolhouse import platform
+from poolhouse import home, platform, safetext
 from poolhouse.errors import Denied
 from poolhouse.guard import fetchlog
 from poolhouse.harnesspolicy import (
@@ -46,7 +46,12 @@ from poolhouse.interventions import Call
 from poolhouse.keystore import ENV_NONINTERACTIVE
 from poolhouse.serve.process import kill_process_tree
 
-__all__ = ["FAILURES", "Rail", "confined_post", "confined_pre", "nudge", "post", "pre", "run"]
+if __name__ != "__main__" or sys.argv[1:2] == ["--agent-job"]:   # a session's hook runs before every tool call and loads only what it uses
+    from poolhouse import agent_job_candidate, agent_job_record, agent_job_testrun, lead_mcp
+    from poolhouse.board.client import NodeError
+    from poolhouse.guard import unboxed
+
+__all__ = ["FAILURES", "Rail", "confined_post", "confined_pre", "judge", "nudge", "post", "pre", "run"]
 
 CLEANUP_RESERVE_S = 1.5
 NUDGE_S = hook_bootstrap.POST_SECONDS - CLEANUP_RESERVE_S
@@ -54,6 +59,10 @@ NUDGE_MOST = 500
 NOTIFIER = "poolhouse.workspace.notification_reader"
 FAILURES = (Denied, OSError, ValueError, TypeError, KeyError, AttributeError, LookupError, RuntimeError)
 HOOK_EVENTS = {"pre": "PreToolUse", "post": "PostToolUse", "stop": "Stop"}
+KEPT = ("tool_name", "tool_input", "tool_use_id", "loaded")
+"""What of an agent's event is written to the calls its runner reads."""
+AGENT_JOB = "--agent-job"
+"""The first word of an agent's hook."""
 
 
 def _answer(event: str, action: str, reason: str) -> dict[str, Any]:
@@ -209,6 +218,75 @@ def stop(rail: Rail) -> dict[str, Any]:
     return {}
 
 
+def judge(tier: str, ground: Any, name: str, args: dict[str, Any]) -> str:
+    """Why an agent of ``tier`` may not make this call on ``ground`` (`guard.unboxed.Ground`), empty when it may."""
+    if why := unboxed.refusal(name, args, ground):
+        return why
+    if tier == coding_policy.YOLO:
+        return ""
+    # the agent names files from its folder: the classifier is given whole paths, so a new file is not judged as one that may be there
+    held = {key: str(Path(ground.root) / home.expand(args[key])) for key in ("file_path", "path") if isinstance(args.get(key), str)}
+    decision = decide(coding_policy.Policy(tier), Call(name, {**args, **held}), roots=(ground.root, ground.scratch))
+    return decision.reason if decision.action == "deny" else ""
+
+
+def _files(root: str, payload: dict[str, Any]) -> str:
+    """What names the files of ``root`` as a command that runs tests is about to find them; empty for any other call, and where that cannot be
+    told, which stops nothing."""
+    asked = payload.get("tool_input")
+    command = str(asked.get("command") or "") if payload.get("tool_name") == "Bash" and isinstance(asked, dict) else ""
+    if not agent_job_testrun.read(command, "", None):
+        return ""
+    try:
+        return agent_job_candidate.stamp(Path(root))
+    except (OSError, ValueError):
+        return ""
+
+
+def _news(given: dict[str, str]) -> dict[str, Any]:
+    """The answer that hands the agent what its lead sent since the last call; empty where there is nothing or it cannot be read now."""
+    try:
+        said = lead_mcp.news(given["--board"], given["--lead"], given[AGENT_JOB])
+    except (Denied, NodeError, OSError, RuntimeError, ValueError, KeyError) as why:
+        sys.stderr.write(f"poolhouse: the lead's messages could not be read now: {type(why).__name__}\n")
+        return {}
+    for tag in agent_job_record.SENT_TAG.findall(said):
+        try:
+            agent_job_record.append(given[AGENT_JOB], "steered", id=tag)
+        except OSError as why:
+            sys.stderr.write(f"poolhouse: the delivery was not recorded: {type(why).__name__}\n")
+    return confined_post(said)
+
+
+def _agent_job(words: Sequence[str], stdin: IO[str] | None, stdout: IO[str] | None) -> int:
+    """Answer one event of an agent's hook (`agent_job_passes`): ``words`` are ``--agent-job NAME --tier T --root R --home H --state S --scratch D
+    --calls C [--board B --lead L]`` and then the event, which its plugin adds. Before a call: the deterministic blocks (`guard.unboxed`) and, below
+    `yolo`, the classifier under the tier. After one, with ``--lead``: what the lead sent since. Every event is appended to the calls the runner reads,
+    one of a command that runs tests with what names the folder's files. 0 when answered and recorded; 2, a refusal to the plugin, when not."""
+    try:
+        given, event = dict(zip(words[:-1:2], words[1:-1:2], strict=True)), words[-1]
+        os.environ.update(HOME=given["--home"], POOLHOUSE_HOME=given["--state"])   # the rules read the user's own places, not the agent's home
+        payload = safetext.utf8(json.loads((stdin or sys.stdin).read() or "{}"))
+        said: dict[str, Any] = {}
+        if event == "pre":
+            ground = unboxed.Ground(given["--root"], given["--home"], given["--state"], given["--scratch"])
+            asked = payload.get("tool_input")
+            why = judge(given["--tier"], ground, str(payload.get("tool_name", "")), asked if isinstance(asked, dict) else {})
+            said = _answer(HOOK_EVENTS["pre"], "deny" if why else "allow", f"poolhouse: {why or 'no block applies'}")
+        if event == "post" and "tool_use_id" in payload and "--lead" in given:
+            said = _news(given)
+        row = {"event": event, "payload": {key: payload[key] for key in KEPT if key in payload}, "said": said}
+        if event == "pre" and (files := _files(given["--root"], payload)):
+            row["files"] = files
+        with Path(given["--calls"]).open("a", encoding="utf-8") as calls:
+            calls.write(json.dumps(row) + "\n")
+    except FAILURES as why:
+        sys.stderr.write(f"poolhouse: the call could not be judged: {type(why).__name__}\n")
+        return 2
+    (stdout or sys.stdout).write(json.dumps(said) + "\n")
+    return 0
+
+
 def _options(words: Sequence[str]) -> tuple[str, dict[str, list[str]]]:
     """The event and the ``--name value`` pairs the launcher wrote; ``ValueError`` for anything else."""
     if not words or words[0] not in HOOK_EVENTS or len(words) % 2 == 0:
@@ -224,9 +302,11 @@ def _options(words: Sequence[str]) -> tuple[str, dict[str, list[str]]]:
 def run(argv: Sequence[str] | None = None, stdin: IO[str] | None = None,
         stdout: IO[str] | None = None) -> int:
     """Read one hook event and write the answer. A PreToolUse event the hook cannot read allows the call and is logged;
-    any other failure, and an input nested too deep to read, exits 2, which blocks the call."""
+    any other failure, and an input nested too deep to read, exits 2, which blocks the call. An agent's hook (``--agent-job``) blocks on any."""
     os.environ[ENV_NONINTERACTIVE] = "1"
     words = list(sys.argv[1:] if argv is None else argv)
+    if words[:1] == [AGENT_JOB]:
+        return _agent_job(words, stdin, stdout)
     stage = "options"
     hook_bootstrap.stage(stage)
     try:

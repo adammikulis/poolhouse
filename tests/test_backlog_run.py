@@ -24,7 +24,6 @@ from backlog_kit import committed, git, project, spec, work
 
 from poolhouse import (
     agent_job_record,
-    agent_job_store as store,
     backlog,
     backlog_keep,
     backlog_ledger,
@@ -76,7 +75,7 @@ class Computer:
         self.only_existing.append(sessions._ONLY_EXISTING.is_set())
         if words[0] != "start":
             if not self.stopped:   # `stop` marks the run it ended
-                store.set_status(words[1], "stopped")
+                agent_job_record.end(words[1], "stopped")
             return self.stopped
         if self.refuses:
             return 2
@@ -84,11 +83,11 @@ class Computer:
         name = f"run-{len(self.asked)}"
         source = given.get("--project") or str(Path.cwd())   # with no `--project`, an agent works on the project of the folder it starts in
         assert Path(source).resolve() != Path(__file__).resolve().parents[1], "the work below is committed: never in this repository"
-        store.save(store.AgentJob(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, spec=given["--spec"],
+        agent_job_record.save(agent_job_record.AgentJob(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, spec=given["--spec"],
                                   memory="--memory" in words, commit=committed(Path(source)), edit="--edit" in words,
                                   branch=f"agent/{name}" if "--edit" in words else ""))
-        store.set_status(name, "working")
         began(name, 4242)
+        agent_job_record.set_phase(name, "working")
         return 0
 
     def status(self) -> dict:
@@ -152,16 +151,15 @@ def states(root: Path) -> dict[str, str]:
 def ended(name: str, state: str = "done", *, changes: dict | None = None, checked: int | None = 0, peak: int = 50_000) -> str:
     """What an agent's runner leaves: a step of ``peak`` tokens, the check its record shows with exit ``checked``, and a commit of ``changes``
     (by default junk.txt deleted; none for an empty mapping) on the commit it started from; that commit."""
-    rec = store.load(name)
+    rec = agent_job_record.load(name)
     changes = {"junk.txt": None} if changes is None else changes
     commit = work(Path(rec.source), rec.commit, changes) if changes else ""
     agent_job_record.append(name, "usage", input_tokens=peak - 1000, cache_read_tokens=500, output_tokens=500)
     if checked is not None:
         agent_job_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
-    store.save_result(name, {"state": state, "input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
+    agent_job_record.save_result(name, {"input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
                              "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"agent/{name}", "commit": commit}})
-    store.set_status(name, state)
-    jobs.finish(jobs.latest(jobs.load(name)), "done" if state == "done" else "failed")
+    agent_job_record.end(name, state)
     return commit
 
 
@@ -192,7 +190,7 @@ def test_a_job_starts_on_a_branch_under_the_runners_own_session_with_memory_and_
     given = dict(pairwise(words))
     assert (given["--as"], given["--spec"], given["--model"]) == ("backlog-runner-1", "junk-job", MODEL) and "--edit" in words
     assert "--memory" in words and "Your lead is backlog-runner-1" in given["--task"], "the session that outlives every lead's"
-    assert "--project" not in words and store.load("run-1").source == str(root.resolve()), "the default reach, from the project's own folder"
+    assert "--project" not in words and agent_job_record.load("run-1").source == str(root.resolve()), "the default reach, from the project's own folder"
     assert "--in-place" not in words and "--no-review" not in words
     assert backlog_run.step(root, computer.host())[0] == "running" and len(computer.asked) == 1
     assert states(root)["junk-job"] == "running"
@@ -686,10 +684,10 @@ def test_work_that_is_not_one_commit_on_where_it_started_is_sent_back(root):
     release(root)
     computer = Computer()
     backlog_run.step(root, computer.host())
-    first = work(root, store.load("run-1").commit, {"extra.txt": "more\n"})
+    first = work(root, agent_job_record.load("run-1").commit, {"extra.txt": "more\n"})
     second = work(root, first, {"extra.txt": None, "junk.txt": None})
     ended("run-1", changes={})
-    store.save_result("run-1", {**store.result("run-1"), "tree": {"branch": "agent/run-1", "commit": second}})
+    agent_job_record.save_result("run-1", {**agent_job_record.result("run-1"), "tree": {"branch": "agent/run-1", "commit": second}})
     backlog_run.step(root, computer.host())
     assert "not one commit" in backlog_ledger.read(root)["jobs"]["junk-job"]["why"]
 

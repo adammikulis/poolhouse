@@ -21,17 +21,17 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent_job_kit import agent_names, said, started, this_process_runs
+from agent_job_kit import agent_names, came_of, said, started, this_process_runs
 
 from poolhouse import (
-    agent_job_guard,
     agent_job_memory,
     agent_job_passes,
+    agent_job_record,
     agent_job_resume,
     agent_job_run,
-    agent_job_store as store,
     agent_job_stream,
-    agent_jobs,
+    harnesshook,
+    job_cli,
     lead_bridge,
 )
 from tests import isolation_kit as kit
@@ -171,8 +171,8 @@ def ran(node, lead, *words, state="done"):
     assert started(*words) == 0
     [name] = agent_names(node, lead)
     code = agent_job_run.run(name)
-    row = store.result(name)
-    assert (row["state"], code) == (state, 0 if state == "done" else 1), (row, store.log_file(name).read_text())
+    row = came_of(name)
+    assert (row["state"], code) == (state, 0 if state == "done" else 1), (row, agent_job_record.log_file(name).read_text())
     return name, row
 
 
@@ -190,14 +190,14 @@ def test_an_agent_job_and_its_shell_run_as_this_accounts_other_sessions_do_with_
     assert found["cwd"] == str(project) and outside.read_text() == "by a program\n", found
     assert found["shell"] == [os.environ["HOME"], "", name, "1"], found
     assert found["own"] != os.environ["HOME"] and not Path(found["own"]).exists(), "OpenCode's own settings folder, removed with the run"
-    assert not hasattr(store.load(name), "sandboxed")
+    assert not hasattr(agent_job_record.load(name), "sandboxed")
 
 
 def test_an_agent_job_where_there_is_no_sandbox_starts_read_only_on_the_folder_itself(delegating, capsys, monkeypatch):
     monkeypatch.setattr(sys.modules["poolhouse.isolation.capability"], "_family", lambda: "win32")   # a platform with none
     node, lead, project, outside = delegating
     name, row = ran(node, lead, "--task", "look around", "--project", str(project))
-    rec = store.load(name)
+    rec = agent_job_record.load(name)
     assert (rec.permissions, rec.edit, rec.workdir) == ("read-only", False, str(project))
     told = said(capsys)
     assert "reads only" in told and "warning:" not in told
@@ -235,7 +235,7 @@ def test_what_the_lead_sends_reaches_the_agent_job_after_a_tool_call_once(delega
     node.session(lead).post(name, "status", "PLUMBING word from the lead")
     node.session(node.member("someone-else")).post(name, "status", "a stranger's word")
     agent_job_run.run(name)
-    found = answered_in(store.result(name))
+    found = answered_in(agent_job_record.result(name))
     assert found["heard"] == f"{lead_bridge.FROM_LEAD.format(lead=lead.name)}\nPLUMBING word from the lead", found["heard"]
     assert found["again"] == {}, "each message is given once"
 
@@ -253,8 +253,8 @@ def test_a_jobs_agent_job_never_starts_a_model_server(delegating):
     node, lead, project, _outside = delegating
     assert started("--task", "look around", "--project", str(project)) == 0
     [name] = agent_names(node, lead)
-    store.save(dataclasses.replace(store.load(name), spec="junk-job"))
-    assert agent_job_run.run(name) == 0, store.result(name)
+    agent_job_record.save(dataclasses.replace(agent_job_record.load(name), spec="junk-job"))
+    assert agent_job_run.run(name) == 0, agent_job_record.result(name)
     assert LEASED == [{"adopt_only": True}]
 
 
@@ -262,7 +262,7 @@ def test_an_edit_agent_job_with_no_tier_named_may_delete_files_in_its_folder(del
     node, lead, project, _outside = delegating
     (project / "held.py").write_text("x = 1\n")
     name, row = ran(node, lead, "--task", "mode:call:rm held.py", "--project", str(project), "--edit")
-    assert row["refused_writes"] == [] and store.load(name).permissions == "yolo", row
+    assert row["refused_writes"] == [] and agent_job_record.load(name).permissions == "yolo", row
 
 
 def test_an_agent_job_whose_only_write_was_refused_ends_unapplied(delegating):
@@ -329,18 +329,18 @@ def test_a_stopped_agent_job_reports_what_it_had_come_to_and_who_stopped_it(dele
 
     def stop_when_working():
         deadline = time.time() + 60
-        while time.time() < deadline and store.status(name).get("turns") != 2:
+        while time.time() < deadline and agent_job_record.status(name).get("turns") != 2:
             time.sleep(0.05)
-        asked.append(agent_jobs.main(["stop", name, "--why", why]))
+        asked.append(job_cli.main(["stop", name, "--why", why]))
 
     stopping = threading.Thread(target=stop_when_working, daemon=True)
     stopping.start()
     assert agent_job_run.run(name) == 1
     stopping.join(30)
-    row = store.result(name)
+    row = came_of(name)
     assert (row["state"], row["turns"], row["input_tokens"]) == ("stopped", 2, 10), row
     assert str(project) in row["text"]
-    assert (row["error"], store.status(name)["detail"], asked) == (why, why, [1])
+    assert (row["error"], agent_job_record.state_of(name), asked) == (why, ("stopped", why), [1])
 
 
 @pytest.mark.parametrize("words", [["--permissions", "guarded"], ["--permissions", "yolo"], ["--edit"]])
@@ -348,7 +348,7 @@ def test_a_higher_tier_is_the_leads_own_argument_and_says_its_risk_once(delegati
     node, lead, project, _outside = delegating
     assert started("--task", "do things", "--project", str(project), *words) == 0
     [name] = agent_names(node, lead)
-    assert store.load(name).permissions == (words[1] if len(words) > 1 else "yolo")
+    assert agent_job_record.load(name).permissions == (words[1] if len(words) > 1 else "yolo")
     told = said(capsys)
     assert told.count("warning:") == 1 and "not a boundary" in told
     assert ("guarded profile" in told) is (words[-1] == "guarded")
@@ -358,7 +358,7 @@ def test_start_edit_without_a_project_edits_the_project_the_command_runs_in(dele
     node, lead, project, _outside = delegating
     assert started("--task", "edit things", "--edit") == 0
     [name] = agent_names(node, lead)
-    assert store.load(name).source == str(project) == store.load(name).workdir
+    assert agent_job_record.load(name).source == str(project) == agent_job_record.load(name).workdir
 
 
 def test_edit_and_read_only_together_are_refused_at_once(delegating, capsys):
@@ -406,9 +406,9 @@ def answered(tmp_path, tier, name, **given):
         each.mkdir(exist_ok=True)
     out = io.StringIO()
     calls = tmp_path / "calls.jsonl"
-    words = ["--tier", tier, "--root", str(root), "--home", str(home), "--state", str(home / ".poolhouse"), "--scratch", str(tmp_path / "tmp"),
+    words = ["--agent-job", "run", "--tier", tier, "--root", str(root), "--home", str(home), "--state", str(home / ".poolhouse"), "--scratch", str(tmp_path / "tmp"),
              "--calls", str(calls), "pre"]
-    code = agent_job_guard.run(words, io.StringIO(json.dumps({"tool_name": name, "tool_input": given, "tool_use_id": "1"})), out)
+    code = harnesshook.run(words, io.StringIO(json.dumps({"tool_name": name, "tool_input": given, "tool_use_id": "1"})), out)
     decision = json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"] if out.getvalue() else ""
     return code, decision, calls.read_text() if calls.exists() else ""
 
@@ -437,9 +437,10 @@ def test_the_hook_applies_the_blocks_in_every_tier_and_the_classifier_below_yolo
 
 
 @pytest.mark.redteam
-def test_a_hook_that_cannot_judge_a_call_blocks_it(tmp_path, own_environment):
-    assert agent_job_guard.run(["--tier", "yolo", "pre"], io.StringIO("{}"), io.StringIO()) == 2
-    assert agent_job_guard.run(["pre"], io.StringIO("not json"), io.StringIO()) == 2
+def test_a_hook_that_cannot_judge_a_call_blocks_it(tmp_path, own_environment, capsys):
+    assert harnesshook.run(["--agent-job", "run", "--tier", "yolo", "pre"], io.StringIO("{}"), io.StringIO()) == 2
+    assert harnesshook.run(["--agent-job", "run", "pre"], io.StringIO("not json"), io.StringIO()) == 2
+    assert capsys.readouterr().err.count("the call could not be judged") == 2
 
 
 def test_an_agent_job_is_named_by_the_model_it_runs(delegating):
@@ -448,3 +449,12 @@ def test_an_agent_job_is_named_by_the_model_it_runs(delegating):
     [child] = [a for a in node.session(lead).agents(retired=True) if a.parent == lead.name]
     assert child.name.startswith("agent-"), child.name
     assert child.family == "qwen" and "Qwen3.8-Flash-Next" in child.model, (child.family, child.model)
+
+
+def test_a_runner_told_to_stop_again_is_not_cut_off_while_it_settles(monkeypatch):
+    monkeypatch.setattr(lead_bridge, "STOPPED", threading.Event())
+    signal.signal(signal.SIGTERM, agent_job_run._end)   # tests/signal_guard.py puts the handler back
+    with pytest.raises(SystemExit):
+        signal.raise_signal(signal.SIGTERM)
+    signal.raise_signal(signal.SIGTERM)   # a second `stop`, while the first ask's settling runs
+    assert lead_bridge.STOPPED.is_set()
