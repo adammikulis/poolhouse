@@ -16,7 +16,7 @@ install line provide it.
 | purpose | what it runs | needs | one-line fix |
 |---|---|---|---|
 | `runtime` | the library | the `dependencies` in pyproject, Python >= 3.12 | `pip install .` |
-| `dev` | `poolhouse test`, pytest | runtime + the `test` extra (pytest, xdist, timeout, testmon, numpy, keyring, ...) + git | `pip install '.[test]'` |
+| `dev` | `poolhouse test`, pytest | runtime + the `test` extra (pytest, xdist, timeout, testmon, numpy, keyring, the Claude Agent SDK, ...) + git | `pip install '.[test]'`; `poolhouse test` itself first installs a missing library of a full install (`poolhouse.installed.STANDARD`) the extra names, from the project's lock, into the virtual environment it runs under |
 | `gate` | `scripts/budgets`, `redteam_coverage.py`, `reference`, `poolhouse test gate` | the imports those reach + ruff and pyright at `scripts/gates/pinned.txt` + git | `pip install -r scripts/gates/pinned.txt` |
 | `commit` | the pre-commit name check | the `privacy` extra and the spaCy model `en_core_web_sm` | `pip install '.[privacy]' && python -m spacy download en_core_web_sm` |
 | `build` | `packaging/build.py`, the app | `build`, `hatchling`, cargo at the `rust-version` in `app/Cargo.toml` | `rustup update stable` |

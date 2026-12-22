@@ -7,11 +7,12 @@ import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
 
-from poolhouse import agent_job_testrun, leftovers, test_cli, testentry
+from poolhouse import agent_job_testrun, installed, leftovers, provision, test_cli, testentry
 from poolhouse.isolation import test_run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +57,40 @@ def test_where_no_folder_has_a_runner_nothing_runs_and_the_project_commands_stil
     assert done.returncode == test_cli.NO_CHECKOUT and "no scripts/testrun.py" in done.stderr
     made = ask(tmp_path, testentry.command("init"))
     assert made.returncode == 0 and (tmp_path / "testfarm.toml").is_file(), made.stdout + made.stderr
+
+
+CHECK = """from pathlib import Path
+
+MARK = Path(__file__).with_name("supplied")
+
+
+def report(purposes):
+    return (0, "ready") if MARK.exists() else (1, "preflight: claude-agent-sdk is not installed")
+
+
+def extra_requirements(extra, root):
+    return ["claude-agent-sdk>=0.2.152"] if extra == "test" else []
+"""
+
+
+def test_a_library_of_a_full_install_that_the_tests_need_is_installed_before_the_preflight_would_refuse(project, monkeypatch):
+    (project / "src" / "poolhouse").mkdir(parents=True)
+    (project / "src" / "poolhouse" / "test_cli.py").write_text("")
+    (project / "scripts" / "envcheck.py").write_text(CHECK)
+    asked = []
+
+    def ensure(extra, *modules):   # PLUMBING: stands where the install from the package index is
+        asked.append((extra, modules))
+        (project / "scripts" / "supplied").write_text("")
+
+    monkeypatch.setattr(installed.Capability, "present", lambda _: False)
+    monkeypatch.setattr(provision, "ensure", ensure)
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    for name in ("envcheck", "testrun"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    assert test_cli._in_process(project, ["fast"]) == 7
+    assert asked == [("claude", ("claude_agent_sdk",))]
 
 
 def test_in_a_coding_box_the_whole_command_goes_to_the_launcher_each_word_as_typed(project):

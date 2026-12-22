@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import harnessid
-from poolhouse.board import grants as board_grants, place
+from poolhouse.board import grants as board_grants, place, session as board_session
 from poolhouse.board.client import NodeError
 from poolhouse.board.names import RESERVED, valid_name
 from poolhouse.fleet.onboard.manifest import Signer
@@ -27,32 +27,39 @@ pytestmark = pytest.mark.redteam
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "poolhouse"
 REGISTERED_BY = {
+    "src/poolhouse/agent_job_lead.py": {"register"},
+    "src/poolhouse/backlog_keep.py": {"register"},
     "src/poolhouse/board/founding.py": {"register"},
+    "src/poolhouse/board/model_uploads.py": {"register"},
     "src/poolhouse/board/person.py": {"register"},
     "src/poolhouse/board/place.py": {"register"},
     "src/poolhouse/board/public.py": {"register"},
     "src/poolhouse/board/session.py": {"register"},
+    "src/poolhouse/harness.py": {"register"},
     "src/poolhouse/harnessid.py": {"register"},
     "src/poolhouse/node_join_check.py": {"register"},
+    "src/poolhouse/schedule/notice.py": {"register"},
     "src/poolhouse/workspace/board_cli.py": {"register"},
     "src/poolhouse/workspace/codex_hooks.py": {"register"},
     "src/poolhouse/workspace/harness_session.py": {"register"},
     "src/poolhouse/workspace/localstart.py": {"register"},
 }
-"""The reviewed places that ask the node to register a session: each registers the session of the process that asks, or, in
-`harnessid.py` and `harness_session.py`, a harness session under the session that starts it (the second renews its token)."""
+"""The reviewed places that ask the node to register a session: each registers the session of the process that asks (`backlog_keep.py`,
+`model_uploads.py` and `notice.py` a script's own), or, in `agent_job_lead.py`, `harness.py`, `harnessid.py` and `harness_session.py`, a
+harness session under the session that starts it (the last renews its token)."""
+VERBS = ("register", "register_native", "register_person")
 NAMING = ("sender", "name", "parent", "label", "from", "author", "actor", "identity", "as")
 REMOVED_VERBS = ("delegate", "mint", "init", "invite", "join", "connect", "setup", "revoke", "sync", "coordinator", "remote")
 IDENTITY_VERBS = {"spawn", "agent", "rebind", "grants-setup"}
 
 
 def _is_register(node: ast.Call) -> bool:
-    """A call that registers a session: `register` given a native session, built in place or held in a variable named `native`, or
-    the node's `register` verb."""
+    """A call that registers a session: a function of `VERBS` given a native session, built in place or held in a variable named
+    `native`, or a node verb of `VERBS`."""
     name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-    if name == "register" and ("Native(" in ast.unparse(node) or any(isinstance(arg, ast.Name) and arg.id == "native" for arg in node.args)):
+    if name in VERBS and ("Native(" in ast.unparse(node) or any(isinstance(arg, ast.Name) and arg.id == "native" for arg in node.args)):
         return True
-    return name == "call" and any(isinstance(arg, ast.Constant) and arg.value == "register" for arg in node.args[:2])
+    return name == "call" and any(isinstance(arg, ast.Constant) and arg.value in VERBS for arg in node.args[:2])
 
 
 def call_sites() -> dict[str, set[str]]:
@@ -107,18 +114,23 @@ def test_a_coding_harness_is_never_given_a_session_under_the_person_when_no_sess
     node = workspace_node
     project = tmp_path / "project"
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
-    monkeypatch.delenv(place.BOARD_ENV, raising=False)
-    monkeypatch.delenv(harnessid.AGENT_ENV, raising=False)
+    for variable in (place.BOARD_ENV, harnessid.AGENT_ENV, board_session.TOKEN_ENV, board_session.SUBAGENT_ENV):
+        monkeypatch.delenv(variable, raising=False)
     node.board = place.resolve(node.client, project)  # a harness only starts on a project the node already knows
     lead = node.member("lead")
     before, said = sessions(node, lead), []
     with pytest.raises(ValueError, match="started by a session"):
-        harnessid.invite("local-harness", project, "", said.append)
-    assert sessions(node, lead) == before, "no session was made, under the person or any other"
-    assert any("started by a session" in line for line in said)
-    made = harnessid.invite("local-harness", project, lead.name, said.append)
-    assert made.parent is not None and made.parent.name == lead.name
-    assert sessions(node, lead) == sorted([*before, made.name])
+        harnessid.invite("local-harness", project, "nobody-by-this-name", said.append)
+    assert sessions(node, lead) == before, "a named session that is not live starts nothing"
+    assert any("not live on this board" in line for line in said)
+    made = harnessid.invite("local-harness", project, "", said.append)
+    rows = {a.name: a for a in node.session(lead).agents(True)}
+    terminal = rows[made.parent.name]   # no session started it: one is made for the terminal, an agent's and nobody's child
+    assert (terminal.harness, terminal.parent, terminal.person) == (harnessid.LAUNCH_HARNESS, "", False)
+    assert (rows[made.name].parent, rows[made.name].person) == (terminal.name, False)
+    assert sessions(node, lead) == sorted([*before, terminal.name, made.name])
+    named = harnessid.invite("local-harness", project, lead.name, said.append)
+    assert named.parent is not None and named.parent.name == lead.name
 
 
 @pytest.mark.parametrize("model", ["human", "owner", "person", "poolhouse-ui", "workspace", "system"])
