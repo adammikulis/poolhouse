@@ -286,7 +286,7 @@ def choose_head(model: str | Path, *, binary: str | Path | None, prefer: tuple[s
         if "/" not in text and not local.is_file():
             local = hub.located(text) or local
         if local.is_file():
-            from poolhouse.serve.ops import alongside
+            from poolhouse.serve.resolving import alongside
 
             for prefix in DRAFT_KINDS:
                 found = alongside(str(local), "auto", prefix)

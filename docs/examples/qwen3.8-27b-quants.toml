@@ -7,19 +7,20 @@
 # Schedule it with the installed Poolhouse, naming a source checkout for the benchmark (an installed build ships none),
 # after checking it with --dry-run. Run from the checkout:
 #
-#   poolhouse schedule add docs/examples/qwen3.8-27b-quants.queue --code . \
+#   poolhouse schedule add docs/examples/qwen3.8-27b-quants.toml --code . \
 #       --at "2026-11-28 23:07" --window 2h --max-hours 12 --dry-run
 #
 # Speed runs first, on the machine as it was found free, before building and scoring load it. --anyway keeps a repeat that
 # found the machine busy, marked contended and left out of the report, so one busy moment does not end the night.
 
-set SET=--set qwen3.8-27b
-
-quants speed ${SET} --anyway
-smoke: quants build-tool
-then:  quants fidelity ${SET}
-quants report ${SET}
-
-# Removing a build's files once every line above has passed is a line of this form, one for each build to remove. None is
-# listed: which files go is decided when the results have been read.
-# remove-model hf:unsloth/Qwen3.8-27B-GGUF/BF16/Qwen3.8-27B-BF16-00001-of-00002.gguf
+kind = "sequence"
+title = "Qwen3.8-27B quantisations compared"
+steps = [
+  "quants speed --set qwen3.8-27b --anyway",
+  "smoke: quants build-tool",
+  "then: quants fidelity --set qwen3.8-27b",
+  "quants report --set qwen3.8-27b",
+  # Removing a build's files once every step above has passed is a step of this form, one for each build to remove. None is
+  # listed: which files go is decided when the results have been read.
+  # "remove-model hf:unsloth/Qwen3.8-27B-GGUF/BF16/Qwen3.8-27B-BF16-00001-of-00002.gguf",
+]

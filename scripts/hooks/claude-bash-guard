@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -158,6 +159,11 @@ HARD = (PUSH_FLAGS, MOVE_REMOTE_REFS, PUSH_MAIN, MINT, PERSON_STORE, SKIP_HOOKS,
 MESSAGE = re.compile(r"(-m|--message)(\s+|=)('[^']*'|\"[^\"]*\")")
 
 
+REGISTERED = "note: you are now registered on the board as {name}. (claude-bash-guard)"
+
+REGISTERED_WITHIN_S = 300.0
+"""Longer than `subagent_register.REGISTER_S` and the lookups around it, and shorter than the 600 s Claude Code gives a hook."""
+
 SHELL_TOOLS = ("Bash", "Monitor")
 """The tools that run a shell command in the environment of the session: both meet these rules and both are recorded."""
 
@@ -237,13 +243,33 @@ def unnamed_verdict(event: dict, rules) -> str:
     return UNNAMED_VERDICT.format(prefix=prefix)
 
 
+REGISTERS = re.compile(rf"{ACTS_AS_A_SESSION.pattern}|\bscripts/", re.M)
+"""A command for which a subagent the start hook did not register is registered first: one that acts as a session, or runs one
+of the checkout's scripts, which may."""
+
+
+def registered_now(event: dict) -> None:
+    """Register the subagent of ``event`` (`subagent_register`), in a process of its own, which may run under another Python and
+    whose failure refuses nothing: the subagent stays without a name, and so acts as nobody."""
+    given = {key: event[key] for key in ("session_id", "agent_id", "agent_type", "cwd", "transcript_path", "parent_agent_id")
+             if event.get(key) is not None}
+    try:
+        done = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "subagent_register.py")],
+                              input=json.dumps(given), text=True, capture_output=True, check=False, timeout=REGISTERED_WITHIN_S)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"workspace PreToolUse: the subagent was not registered ({type(error).__name__})", file=sys.stderr)
+        return
+    sys.stderr.write(done.stderr)
+
+
 def name_caller(event: dict) -> str:
     """Record who issued the shell command of ``event``, for its shell to find; a note for a subagent whose command no shell has said
     it names, or for a session just given the line that does so (`shell_identity.take_news`), else an empty string. The command
     itself is never changed and nothing is refused here.
 
     A subagent's shell inherits the identity of the session that started it. The start hook's record of the subagent replaces it there,
-    and a subagent with no record has none, so its workspace commands are refused."""
+    and a subagent with no record has none. One the start hook did not register is registered here (`registered_now`); where that
+    fails too its workspace commands are refused."""
     import hook_state
     import shell_identity
     import subagent_records
@@ -254,9 +280,13 @@ def name_caller(event: dict) -> str:
         return ""
     agent, session, root = str(event.get("agent_id") or ""), str(event.get("session_id") or ""), hook_state.state_dir()
     named = shell_identity.installed(root, session)
-    held, caller = {}, ("", "", "")
+    held, caller, told = {}, ("", "", ""), ""
     if agent:
         held = subagent_records.load(agent)
+        if not held.get("name") and REGISTERS.search(command):
+            registered_now(event)
+            held = subagent_records.load(agent)
+            told = REGISTERED.format(name=held["name"]) if held.get("name") else ""
         caller = (subagent_records.native_key(agent), held.get("name") or "", held.get("board") or "")
     try:
         shell_identity.record(root, session, event, caller)
@@ -266,9 +296,9 @@ def name_caller(event: dict) -> str:
     if not agent:
         return LINE_ADDED if shell_identity.take_news(root, session) and not named else ""
     if named or not ACTS_AS_A_SESSION.search(command):
-        return ""
+        return told
     own = UNNAMED_AS.format(name=held["name"]) if held.get("name") else ""
-    return UNNAMED + own + UNNAMED_END
+    return "\n".join(filter(None, (told, UNNAMED + own + UNNAMED_END)))
 
 
 def merges_reviewed(event: dict, rules) -> bool:

@@ -18,6 +18,7 @@ from pathlib import Path
 import psutil
 import pytest
 from reservation_kit import Wire
+from schedule_kit import sequence
 from test_schedule import (  # noqa: F401 - unboxed is the fixture these tests use
     ME,
     an_agent_job_step,
@@ -26,7 +27,7 @@ from test_schedule import (  # noqa: F401 - unboxed is the fixture these tests u
 )
 from test_schedule_runner import Clock, drive
 
-from poolhouse import agent_job_record, daily_checks, features, joblines, schedule_record as record
+from poolhouse import agent_job_record, daily_checks, features, jobs, schedule_record as record
 from poolhouse.schedule import checks, cli, execute, keeper, notice, steps
 from poolhouse.serve import broker_holds
 from poolhouse.serve.broker import Ask
@@ -40,7 +41,7 @@ def test_the_core_flows_each_have_one_check_and_the_shipped_job_files_name_exact
     assert {one.name for one in checks.CHECKS} == {"free-card", "host-runtime", "app-answers", "agent-round-trip", "kill-helper",
                                                     "local-compute-used", "no-stale-processes"}
     named: dict[str, list[str]] = {}
-    for file in sorted(checks.DAILY.glob("*.job")):
+    for file in sorted(checks.DAILY.glob("*.toml")):
         found = steps.parse(file.read_text(encoding="utf-8"), base=tmp_path)
         assert {step["kind"] for step in found} == {"check"}, file
         named[file.stem] = [step["check"] for step in found]
@@ -50,11 +51,11 @@ def test_the_core_flows_each_have_one_check_and_the_shipped_job_files_name_exact
 
 
 def test_a_job_file_runs_a_check_the_repository_ships_and_nothing_a_line_names_besides(tmp_path):
-    [step] = steps.parse("check host-runtime\n", base=tmp_path)
+    [step] = steps.parse(sequence("check host-runtime"), base=tmp_path)
     assert (step["kind"], step["check"]) == ("check", "host-runtime")
     for line in ("check no-such-check", "check", "check host-runtime --binary /bin/sh", "check host-runtime app-answers"):
-        with pytest.raises(joblines.LineError, match="check"):
-            steps.parse(line + "\n", base=tmp_path)
+        with pytest.raises(ValueError, match=r"step 1: .*check"):
+            steps.parse(sequence(line), base=tmp_path)
 
 
 # -- the installed host follows the selected runtime --------------------------------------------------------------------------
@@ -209,10 +210,10 @@ def test_a_job_of_checks_runs_each_and_records_pass_fail_and_skipped_with_why_an
     made = cli.add_job(job_file(tmp_path, text), cli.Asked(time.time() - 1, time.time() + 600, name="daily-core-checks"),
                        identity=ME, cwd=tmp_path, begin=lambda _job: None)
     ended = drive(made, broker)
-    kept = record.load(made["id"])
+    came = record.results(record.load(made.id).current)
     assert seen == list(answers) and ended == "failed"
-    assert [kept["results"][str(n)]["state"] for n in (1, 2, 3)] == ["ok", "skipped", "failed"]
-    assert kept["results"]["2"]["why"] == "no daemon log"
+    assert [one["state"] for one in came] == ["ok", "skipped", "failed"]
+    assert came[1]["why"] == "no daemon log"
     only = cli.add_job(job_file(tmp_path, "check app-answers\n"), cli.Asked(time.time() - 1, time.time() + 600, name="skipped-only"),
                        identity=ME, cwd=tmp_path, begin=lambda _job: None)
     assert drive(only, broker) == "done"
@@ -221,14 +222,23 @@ def test_a_job_of_checks_runs_each_and_records_pass_fail_and_skipped_with_why_an
 def test_a_stored_step_of_a_kind_or_a_check_this_poolhouse_does_not_have_fails_the_step_and_not_the_process(tmp_path, device_broker):
     broker, _process = device_broker
     now = time.time()
-    steps_ = [{"n": 1, "line": 1, "kind": "weird", "role": "step", "words": "weird"},
-              {"n": 2, "line": 2, "kind": "check", "check": "no-such-check", "role": "step", "words": "check no-such-check"}]
-    made = record.create({"name": "stale", "at": now - 1, "latest": now + 600, "max_hours": 1.0, "created": now, "steps": steps_,
-                          "by": {"who": "user tester", "board": "", "agent": "", "cwd": str(tmp_path)}, "code": {}, "pins": {},
-                          "child": None})
+    steps_ = [{"n": 1, "kind": "weird", "role": "step", "words": "weird"},
+              {"n": 2, "kind": "check", "check": "no-such-check", "role": "step", "words": "check no-such-check"}]
+    made = a_job(steps_, {"who": "user tester", "board": "", "agent": "", "cwd": str(tmp_path)}, "stale", times=(now - 1, now + 600, 0.0))
     assert drive(made, broker) == "failed"
-    results = record.load(made["id"])["results"]
-    assert "does not run a step of kind" in results["1"]["why"] and "no check is named" in results["2"]["why"]
+    came = record.results(record.load(made.id).current)
+    assert "does not run a step of kind" in came[0]["why"] and "no check is named" in came[1]["why"]
+
+
+def a_job(steps_: list[dict], by: dict, name: str, *, times: tuple[float, float, float]) -> record.Record:
+    """A job kept as it is given, without what `poolhouse schedule add` would check."""
+    return record.create({"max_hours": 1.0, "steps": steps_, "by": by, "code": {}, "pins": {}}, name=name, times=times)
+
+
+def ended(job: record.Record, outcome: str, at: float, *, why: str = "", sent: float = 0.0) -> None:
+    """``job`` ends ``outcome`` at ``at``, its notice sent at ``sent`` (0: still owed)."""
+    jobs.never_ran(job.job, outcome, why, now=at)
+    record.update(job.id, lambda side: side.update(notice={"sent": sent, "error": "" if sent else "no board"}))
 
 
 def test_the_host_check_ends_when_the_job_is_cancelled_and_the_unknown_name_is_a_failure_with_why(tmp_path):
@@ -240,40 +250,43 @@ def test_the_host_check_ends_when_the_job_is_cancelled_and_the_unknown_name_is_a
 
 
 def test_a_daily_check_with_no_board_to_tell_is_not_retried_for_a_week_and_a_persons_job_still_is():
-    daily = {"id": "s-1", "state": "failed", "at": 1.0, "by": {"who": daily_checks.WHO, "board": ""}}
-    assert notice.send(daily, client=object()) == ""
-    assert "no board" in notice.send({**daily, "by": {"who": "user a", "board": ""}}, client=object())
+    def told_by(who_: str) -> str:
+        job = jobs.Job(kind="sequence", id="s-20261128-0a0b0c0d", home=record.root(), schedule="at=1.0 latest=1.0 every=0.0")
+        return notice.send(record.Record(job, {"by": {"who": who_, "board": ""}}), client=object())
+
+    assert told_by(daily_checks.WHO) == ""
+    assert "no board" in told_by("user a")
 
 
 # -- the daily jobs are installed by the device itself, and the app lists what each check came to ------------------------------
 
-def installed(asked: list) -> list[dict]:
+def installed(asked: list) -> list[record.Record]:
     return keeper.install(begin=asked.append)
 
 
 def test_the_daily_jobs_are_installed_once_repeat_every_day_and_stay_cancelled_when_a_person_cancels_them(monkeypatch):
     began: list[str] = []
     first = installed(began)
-    assert sorted(job["name"] for job in first) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"]
-    assert all(job["every"] == 24 * 3600 and job["latest"] - job["at"] >= 20 * 3600 for job in first)
+    assert sorted(job.name for job in first) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"]
+    assert all(job.every == 24 * 3600 and job.latest - job.at >= 20 * 3600 for job in first)
     assert installed(began) == [], "the second look finds both and adds nothing"
-    record.cancel(first[0]["id"], "a person")
+    record.cancel(first[0].id, "a person")
     assert installed(began) == [], "a daily job a person cancelled is not made again while the setting is on"
     assert len(began) == 3
 
 
 def test_turning_the_daily_checks_off_ends_and_removes_them_and_turning_them_on_installs_them_afresh(monkeypatch):
     first = installed([])
-    record.cancel(first[0]["id"], "a person")
+    record.cancel(first[0].id, "a person")
     features.switch(daily_checks.FEATURE, False)
     assert installed([]) == [], "off: nothing is installed"
-    ended = [one for one in record.jobs() if one["state"] in record.ENDED]
-    live = [one for one in record.jobs() if one["state"] not in record.ENDED]
-    assert not live or all(one["cancel"]["by"] == daily_checks.OFF for one in live)
+    over = [one for one in record.jobs() if one.state in jobs.OUTCOMES]
+    live = [one for one in record.jobs() if one.state not in jobs.OUTCOMES]
+    assert not live or all(one.side["cancel"]["by"] == daily_checks.OFF for one in live)
     installed([])
-    assert record.jobs() == [], f"off removed every daily job and record, {len(ended)} of them ended"
+    assert record.jobs() == [], f"off removed every daily job and record, {len(over)} of them ended"
     features.switch(daily_checks.FEATURE, True)
-    assert sorted(job["name"] for job in installed([])) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"], "on installs them afresh"
+    assert sorted(job.name for job in installed([])) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"], "on installs them afresh"
 
 
 def test_the_daily_checks_are_on_until_the_owner_turns_them_off():
@@ -284,10 +297,12 @@ def test_the_daily_checks_are_on_until_the_owner_turns_them_off():
 
 
 def test_a_shipped_daily_file_holds_check_lines_and_nothing_else(tmp_path):
+    folder = tmp_path / "daily"
+    folder.mkdir()
     for line in ("bench quants report --set qwen3.8-27b", "agent-job --model m --task x", "remove-model hf:a/b/c.gguf"):
-        (tmp_path / "bad.job").write_text(f"check host-runtime\n{line}\n", encoding="utf-8")
+        (folder / "bad.toml").write_text(sequence(f"check host-runtime\n{line}"), encoding="utf-8")
         with pytest.raises(ValueError, match=r"holds .*nothing else"):
-            keeper.install(begin=lambda _job: None, folder=tmp_path)
+            keeper.install(begin=lambda _job: None, folder=folder)
     assert record.jobs() == []
 
 
@@ -296,8 +311,7 @@ def test_a_job_no_process_can_take_is_not_made_again_at_once_and_waits_longer_af
 
     def failing(job: str) -> None:
         """A start that no process took, as `spawn.begin` leaves the job."""
-        record.update(job, lambda kept: kept.update(state="failed", why="no process took it within 90s: none", ended=clock[0],
-                                                    notice={"sent": clock[0], "error": ""}))
+        ended(record.need(job), "failed", clock[0], why=record.UNTAKEN + " within 90s: none", sent=clock[0])
         raise ValueError(f"{job} was not scheduled")
 
     def again(after: float) -> int:
@@ -314,22 +328,19 @@ def test_a_job_no_process_can_take_is_not_made_again_at_once_and_waits_longer_af
 
 def test_the_record_keeps_a_bounded_number_of_ended_jobs_and_a_notice_still_owed():
     now = time.time()
+    by = {"cwd": "/"}
     made = []
     for n in range(record.KEEP_ENDED + 5):
-        job = record.create({"name": f"n{n}", "at": now, "latest": now, "max_hours": 1.0, "created": now + n, "steps": [], "by": {"cwd": "/"},
-                             "code": {}, "pins": {}, "child": None})
-        record.update(job["id"], lambda kept, n=n: kept.update(state="done", ended=now - 40 * 86400 + n, notice={"sent": now, "error": ""}))
-        made.append(job["id"])
-    owed = record.create({"name": "owed", "at": now, "latest": now, "max_hours": 1.0, "created": now - 1, "steps": [], "by": {"cwd": "/"},
-                          "code": {}, "pins": {}, "child": None})
-    record.update(owed["id"], lambda kept: kept.update(state="failed", ended=now - 40 * 86400 - 1, notice={"sent": 0.0, "error": "no board"}))
-    owing = record.create({"name": "owing", "at": now, "latest": now, "max_hours": 1.0, "created": now - 2, "steps": [], "by": {"cwd": "/"},
-                           "code": {}, "pins": {}, "child": None})
-    record.update(owing["id"], lambda kept: kept.update(state="failed", ended=now - 3600, notice={"sent": 0.0, "error": "no board"}))
+        job = a_job([], by, f"n{n}", times=(now, now, 0.0))
+        ended(job, "done", now - 40 * 86400 + n, sent=now)
+        made.append(job.id)
+    owed, owing = a_job([], by, "owed", times=(now, now, 0.0)), a_job([], by, "owing", times=(now, now, 0.0))
+    ended(owed, "failed", now - 40 * 86400 - 1)
+    ended(owing, "failed", now - 3600)
     gone = record.prune()
-    assert set(gone) == {owed["id"], *made[:6]}, "the oldest past the newest 30 go; a notice tried for a week or sent is not owed"
+    assert set(gone) == {owed.id, *made[:6]}, "the oldest past the newest 30 go; a notice tried for a week or sent is not owed"
     assert not any(record.folder(one).exists() for one in gone)
-    assert owing["id"] in {one["id"] for one in record.jobs()}, "a notice still owed keeps its record"
+    assert owing.id in {one.id for one in record.jobs()}, "a notice still owed keeps its record"
     assert len(record.jobs()) == record.KEEP_ENDED
 
 
@@ -363,15 +374,13 @@ def test_a_request_waiting_behind_the_reservation_is_named_and_is_not_the_card_h
 
 
 def test_pruning_never_forgets_a_persons_cancel_of_a_daily_job():
-    core = next(job for job in installed([]) if job["name"] == "daily-core-checks")
-    record.cancel(core["id"], "a person")
+    core = next(job for job in installed([]) if job.name == "daily-core-checks")
     now = time.time()
-    record.update(core["id"], lambda kept: kept.update(ended=now - 30 * 86400, notice={"sent": now, "error": ""}))   # long ago, told
+    record.update(core.id, lambda side: side.update(cancel={"by": "a person", "at": now}))
+    ended(core, "stopped", now - 30 * 86400, why="cancelled by a person", sent=now)   # long ago, told
     for n in range(record.KEEP_ENDED + 1):   # thirty-one ended jobs after it, so it is the oldest of them all
-        other = record.create({"name": f"other{n}", "at": now, "latest": now, "max_hours": 1.0, "created": now + n + 1, "steps": [],
-                               "by": {"cwd": "/"}, "code": {}, "pins": {}, "child": None})
-        record.update(other["id"], lambda kept, n=n: kept.update(state="done", ended=now + n + 1, notice={"sent": now, "error": ""}))
-    assert core["id"] not in record.prune() and record.load(core["id"]) is not None
+        ended(a_job([], {"cwd": "/"}, f"other{n}", times=(now, now, 0.0)), "done", now + n + 1, sent=now)
+    assert core.id not in record.prune() and record.load(core.id) is not None
     assert installed([]) == [], "the cancelled daily job stays cancelled: its record is what says so"
 
 
@@ -379,17 +388,16 @@ def test_a_job_planted_under_a_daily_jobs_name_neither_stops_the_device_nor_stan
     now, where = time.time(), str(checks.DAILY.resolve())
 
     def plant(name: str, names: list[str], *, cancelled: bool) -> None:
-        one = record.create({"name": name, "at": now + 3600, "latest": now + 7200, "every": 86400.0, "max_hours": 1.0, "created": now - 5,
-                             "steps": [{"n": n, "line": n, "kind": "check", "check": check, "role": "step", "words": f"check {check}"}
-                                       for n, check in enumerate(names, start=1)],
-                             "by": {"who": "agent planted", "cwd": where}, "code": {}, "pins": {}, "child": None})
+        held = [{"n": n, "kind": "check", "check": check, "role": "step", "words": f"check {check}"}
+                for n, check in enumerate(names, start=1)]
+        one = a_job(held, {"who": "agent planted", "cwd": where}, name, times=(now + 3600, now + 7200, 86400.0))
         if cancelled:
-            record.cancel(one["id"], "agent planted")
+            record.cancel(one.id, "agent planted")
 
     plant("daily-core-checks", ["host-runtime", "app-answers", "kill-helper"], cancelled=True)   # cancelled: a person's cancel to the keeper
     plant("daily-card-checks", ["free-card", "agent-round-trip"], cancelled=False)   # live, with the checks the shipped file holds
     plant("daily-compute-checks", ["local-compute-used"], cancelled=False)
-    assert sorted(job["name"] for job in installed([])) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"], "the device made its own"
+    assert sorted(job.name for job in installed([])) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"], "the device made its own"
     assert installed([]) == []
 
 
@@ -397,19 +405,21 @@ def test_a_checks_last_answer_is_what_the_app_lists_and_a_missed_run_is_a_skip_w
     installed([])
     pending = {one["name"]: one for one in checks.report()}
     assert set(pending) == {one.name for one in checks.CHECKS} and {one["state"] for one in pending.values()} == {"pending"}
-    core, card = (next(job for job in record.jobs() if job["name"] == name) for name in ("daily-core-checks", "daily-card-checks"))
-    n = {step["check"]: step["n"] for step in core["steps"]}
+    core, card = (next(job for job in record.jobs() if job.name == name) for name in ("daily-core-checks", "daily-card-checks"))
     now = time.time()
-    record.update(core["id"], lambda kept: kept.update(runs=[{
-        "at": now - 60, "started": now - 50, "ended": now - 40, "state": "failed", "why": "step 2 failed",
-        "results": {str(n["host-runtime"]): {"state": "ok", "why": "the host runs the selected runtime"},
-                    str(n["app-answers"]): {"state": "failed", "why": "KeyError: 'room' after the start"},
-                    str(n["kill-helper"]): {"state": "skipped", "why": "no source checkout"}}}]))
-    record.update(card["id"], lambda kept: kept.update(runs=[{"at": now - 60, "started": 0, "ended": now - 40, "state": "missed",
-                                                             "why": "the device was not free", "results": {}}]))
+    came = {"host-runtime": ("done", "the host runs the selected runtime"), "app-answers": ("failed", "KeyError: 'room' after the start"),
+            "kill-helper": ("done", record.SKIPPED + "no source checkout")}
+    run = jobs.begin(core.job, due=now - 60, now=now - 50)
+    for step in core.steps:
+        if step["check"] in came:
+            jobs.begin_step(run, step["words"])
+            jobs.end_step(run, *came[step["check"]])
+    jobs.finish(run, "failed", "step 2 failed", now=now - 40)
+    jobs.never_ran(card.job, "failed", record.MISSED + "the device was not free", due=now - 60, now=now - 40)
     listed = {one["name"]: one for one in checks.report()}
     assert [listed[name]["state"] for name in ("host-runtime", "app-answers", "kill-helper")] == ["pass", "fail", "skipped"]
     assert listed["app-answers"]["why"] == "KeyError: 'room' after the start"
+    assert listed["kill-helper"]["why"] == "no source checkout"
     assert listed["free-card"]["state"] == listed["agent-round-trip"]["state"] == "skipped"
     assert "the device was not free" in listed["free-card"]["why"] and listed["free-card"]["at"]
 
@@ -418,11 +428,12 @@ def test_a_job_that_only_has_a_daily_jobs_name_is_not_taken_for_it():
     """The report matches a daily job by who made it and the checks it holds, not by its name: somebody else's job called
     `daily-core-checks` that says everything passed is not what the device checked."""
     now = time.time()
-    one = record.create({"name": "daily-core-checks", "at": now, "latest": now + 60, "every": 3600.0, "max_hours": 1.0, "created": now,
-                         "steps": [{"n": 1, "line": 1, "kind": "check", "check": "app-answers", "role": "step", "words": "check app-answers"}],
-                         "by": {"who": "user somebody", "cwd": "/"}, "code": {}, "pins": {}, "child": None})
-    record.update(one["id"], lambda kept: kept.update(runs=[{"at": now, "started": now, "ended": now, "state": "done", "why": "",
-                                                            "results": {"1": {"state": "ok", "why": "all well"}}}]))
+    held = [{"n": 1, "kind": "check", "check": "app-answers", "role": "step", "words": "check app-answers"}]
+    one = a_job(held, {"who": "user somebody", "cwd": "/"}, "daily-core-checks", times=(now, now + 60, 3600.0))
+    run = jobs.begin(one.job, due=now)
+    jobs.begin_step(run, "check app-answers")
+    jobs.end_step(run, "done", "all well")
+    jobs.finish(run, "done")
     assert {row["state"] for row in checks.report()} == {"pending"}
 
 
@@ -448,13 +459,14 @@ def test_a_job_of_checks_that_need_no_device_runs_while_the_device_is_in_use(tmp
     assert Wire(broker, process().pid).claim(broker_holds.GPU_CLAIM, {"purpose": "a training run"})["granted"]
     monkeypatch.setattr(checks, "CHECKS", tuple(checks.Check(one.name, one.flow, one.job, one.alone, lambda _run, _step: ("ok", "fine"))
                                                 for one in checks.CHECKS))
-    clock, ended = Clock(), {}
+    clock, ended_as = Clock(), {}
     for held in ("core", "compute", "card"):
         text = "".join(f"check {name}\n" for name in daily_checks.names_in(held))
         made = cli.add_job(job_file(tmp_path, text), cli.Asked(clock.now - 1, clock.now + 600, name=daily_checks.job_name(held)),
                            identity=ME, cwd=tmp_path, begin=lambda _job: None)
-        ended[held] = drive(made, broker, clock)
-    assert ended == {"core": "done", "compute": "done", "card": "missed"}, "only the card's checks wait for the device"
+        ended_as[held] = (drive(made, broker, clock), record.load(made.id).why.startswith(record.MISSED))
+    assert ended_as == {"core": ("done", False), "compute": ("done", False), "card": ("failed", True)}, \
+        "only the card's checks wait for the device"
     assert broker_holds.JOB_CLAIM not in broker.claims
 
 
@@ -468,14 +480,14 @@ def test_the_daily_jobs_are_one_set_whichever_runtime_installed_them(tmp_path):
     assert keeper.install(begin=began.append, folder=folders[1]) == [], "an update of the runtime installs no second set"
     now = time.time()
     for job in first:   # the second set, as it was found waiting
-        cli.add_job(folders[1] / f"{job['name'].split('-')[1]}.job", cli.Asked(now, now + 3600, name=job["name"], every=checks.EVERY_S),
+        cli.add_job(folders[1] / f"{job.name.split('-')[1]}.toml", cli.Asked(now, now + 3600, name=job.name, every=checks.EVERY_S),
                     identity=checks.BY, cwd=folders[1], begin=lambda _job: None)
-    assert len([one for one in record.jobs() if one["state"] == "waiting"]) == 6
+    assert len([one for one in record.jobs() if one.state == "waiting"]) == 6
     assert keeper.install(begin=began.append, folder=folders[1]) == []
-    waiting = [one for one in record.jobs() if one["state"] == "waiting"]
-    assert sorted(one["name"] for one in waiting) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"]
-    assert {one["by"]["cwd"] for one in waiting} == {str(folders[1].resolve())}, "the newest of each stays"
-    core = next(one for one in waiting if one["name"] == "daily-core-checks")
-    record.cancel(core["id"], "a person")
+    waiting = [one for one in record.jobs() if one.state == "waiting"]
+    assert sorted(one.name for one in waiting) == ["daily-card-checks", "daily-compute-checks", "daily-core-checks"]
+    assert {one.by["cwd"] for one in waiting} == {str(folders[1].resolve())}, "the newest of each stays"
+    core = next(one for one in waiting if one.name == "daily-core-checks")
+    record.cancel(core.id, "a person")
     assert keeper.install(begin=began.append, folder=folders[0]) == [], "a person's cancel stays across an update"
-    assert sorted(one["name"] for one in record.jobs() if one["state"] == "waiting") == ["daily-card-checks", "daily-compute-checks"]
+    assert sorted(one.name for one in record.jobs() if one.state == "waiting") == ["daily-card-checks", "daily-compute-checks"]

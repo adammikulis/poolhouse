@@ -13,7 +13,15 @@ import pytest
 from backlog_kit import project, spec
 from test_backlog_run import release
 
-from poolhouse import backlog, backlog_keep, backlog_ledger, daily_checks
+from poolhouse import (
+    agent_job_record,
+    agent_job_store,
+    backlog,
+    backlog_keep,
+    backlog_ledger,
+    daily_checks,
+    jobs,
+)
 from poolhouse.schedule import checks, local_compute, steps
 
 DAY = local_compute.DAY_S
@@ -25,6 +33,15 @@ def used(root: Path, at: float, *, models=lambda: INSTALLED, runner=lambda: True
                               tell=lambda failures: (told if told is not None else []).append(dict(failures)))
 
 
+def came_to(root: Path, job: str, at: float, *, agent: str = "run-1", outcome: str = "done") -> None:
+    """An agent of the backlog job ``job`` of ``root`` ran and ended at ``at``, as the job store keeps it."""
+    agent_job_store.save(agent_job_store.AgentJob(agent, "lead-1", "board", "task", str(root), "Plumbing-Q4.gguf", source=str(root),
+                                                  spec=job))
+    stored = jobs.save(jobs.Job(kind=agent_job_record.KIND, id=agent, argv=("plumbing",), requester="lead-1"))
+    jobs.finish(jobs.begin(stored, now=at - 10), outcome, now=at)
+    agent_job_store.set_status(agent, outcome)
+
+
 @pytest.fixture
 def root(tmp_path):
     return project(tmp_path / "project")
@@ -32,7 +49,7 @@ def root(tmp_path):
 
 def test_the_check_is_one_of_the_daily_checks_in_a_job_file_of_its_own_and_the_scheduled_page_lists_it(tmp_path):
     assert "local-compute-used" in checks.names()
-    [found] = steps.parse((checks.DAILY / "compute.job").read_text(encoding="utf-8"), base=tmp_path)
+    [found] = steps.parse((checks.DAILY / "compute.toml").read_text(encoding="utf-8"), base=tmp_path)
     assert found["check"] == "local-compute-used"
     assert daily_checks.names_in("compute") == ["local-compute-used"]
     assert any(row["name"] == "local-compute-used" and row["state"] == "pending" for row in daily_checks.report())
@@ -42,11 +59,11 @@ def test_a_job_that_ended_in_the_last_day_is_ok_and_one_that_ended_before_it_is_
     spec(root, "junk-job")
     release(root)
     at = time.time()
-    backlog_ledger.ran(root, "junk-job", "review", at - 3600)
+    came_to(root, "junk-job", at - 3600)
     state, why = used(root, at)
-    assert state == "ok" and "junk-job came to review" in why
-    backlog_ledger.ran(root, "junk-job", "review", at - DAY - 60)
+    assert state == "ok" and "junk-job came to done" in why, why
     told: list = []
+    at += DAY
     state, why = used(root, at, told=told)
     assert state == "failed" and "1 job(s) ready (junk-job)" in why and "no job ended in 24 h" in why and "the runner is running" in why
     assert told == [{root: why}], "a failure is told to the leads"
@@ -77,13 +94,26 @@ def test_a_job_that_is_running_is_ok(root):
     assert used(root, time.time())[1].startswith("job junk-job is running")
 
 
+def test_the_last_run_is_the_newest_ended_run_of_an_agent_of_a_job_of_this_project(root, tmp_path):
+    at = time.time()
+    assert backlog_ledger.ran(root) == {}
+    came_to(tmp_path / "other", "junk-job", at, agent="run-elsewhere")
+    came_to(root, "junk-job", at - 60, agent="run-stopped", outcome="stopped")
+    assert backlog_ledger.ran(root) == {}, "another project's run and a stopped one are no outcome of this one's work"
+    came_to(root, "junk-job", at - 3600, agent="run-old")
+    came_to(root, "late-job", at - 1800, agent="run-new", outcome="failed")
+    assert backlog_ledger.ran(root) == {"at": pytest.approx(at - 1800), "spec": "late-job", "state": "failed"}
+    backlog_ledger.edit(root, lambda ledger: ledger["jobs"].update({"late-job": {"state": "review", "agent": "run-new"}}))
+    assert backlog_ledger.ran(root)["state"] == "review", "what the job came to, where the ledger says it of this agent"
+
+
 def test_an_empty_queue_is_ok_for_a_day_and_then_fails_with_stock_the_queue(root):
     at = time.time()
     assert used(root, at)[0] == "ok"
     assert used(root, at + DAY - 60)[0] == "ok"
     state, why = used(root, at + DAY + 60)
     assert state == "failed" and why.startswith("no jobs written: stock the queue")
-    backlog_ledger.ran(root, "junk-job", "review", at + DAY)
+    came_to(root, "junk-job", at + DAY)
     assert used(root, at + DAY + 60)[0] == "ok", "it worked a minute ago and ran dry"
 
 
@@ -149,7 +179,7 @@ def test_a_failure_is_sent_once_to_each_live_lead_as_a_task_through_the_runners_
     release(root)
     board = Board()
     monkeypatch.setattr(backlog_keep, "runner_session", lambda _release, _root, _cache: board)
-    backlog_ledger.ran(root, "junk-job", "review", time.time() - 2 * DAY)
+    came_to(root, "junk-job", time.time() - 2 * DAY)
     state, _why = local_compute.used(projects=lambda: [root], runner=lambda: True, models=lambda: INSTALLED)
     assert state == "failed"
     [(to, kind, body)] = board.posts
@@ -161,7 +191,7 @@ def test_an_empty_queue_that_was_stocked_and_ran_is_timed_afresh_when_it_runs_dr
     assert used(root, at)[0] == "ok"   # empty on day 1: the clock starts
     spec(root, "junk-job")
     release(root)
-    backlog_ledger.ran(root, "junk-job", "review", at + 3600)
+    came_to(root, "junk-job", at + 3600)
     assert used(root, at + DAY)[0] == "ok", "stocked, and a job ended"
     (root / backlog.FOLDER / "junk-job.toml").unlink()
     state, why = used(root, at + 10 * DAY)
@@ -174,7 +204,7 @@ def test_a_runner_held_released_and_held_again_for_the_same_reason_is_timed_afre
     at = time.time()
     assert used(root, at)[0] == "ok", "no lead has released it: the clock starts"
     release(root)
-    backlog_ledger.ran(root, "junk-job", "review", at + DAY)
+    came_to(root, "junk-job", at + DAY)
     assert used(root, at + DAY + 60)[0] == "ok", "released, and a job ended"
     backlog_ledger.edit(root, lambda ledger: ledger.update(release={}))
     state, why = used(root, at + 10 * DAY)
@@ -184,9 +214,9 @@ def test_a_runner_held_released_and_held_again_for_the_same_reason_is_timed_afre
 
 def test_a_ledger_record_that_is_not_a_number_is_read_as_absent_and_the_check_still_answers(root):
     at = time.time()
-    backlog_ledger.edit(root, lambda ledger: ledger.update(ran={"at": "yesterday", "spec": "x"}, watch={"kind": "empty"}))
+    backlog_ledger.edit(root, lambda ledger: ledger.update(watch={"kind": "empty"}))
     state, why = used(root, at)
     assert state == "ok" and "no job has ended here yet" in why and "empty since" in why
-    backlog_ledger.edit(root, lambda ledger: ledger.update(ran=None, watch={"kind": "empty", "at": "long ago"}))
+    backlog_ledger.edit(root, lambda ledger: ledger.update(watch={"kind": "empty", "at": "long ago"}))
     assert used(root, at)[0] == "ok"
     assert backlog_ledger.read(root)["watch"]["at"] == at, "a watch with no usable time started afresh"

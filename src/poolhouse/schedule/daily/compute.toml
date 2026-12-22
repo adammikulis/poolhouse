@@ -1,3 +1,7 @@
 # Poolhouse checks every day that the owner's local compute works on this repository's code (docs/agent-policy.md, section 6): a job of the backlog
 # runner ended in the last 24 hours or none was due. It fails, with why, when jobs are ready and none ran, the runner is held, or no job is written.
-check local-compute-used
+kind = "sequence"
+title = "The owner's local compute works on this repository"
+steps = [
+  "check local-compute-used",
+]

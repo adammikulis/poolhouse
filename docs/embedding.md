@@ -40,7 +40,7 @@ own `N` below `parallel`.
 | Call | Returns |
 |---|---|
 | `serve(model, *, port=None, context=0, timeout=None, manager=None, roam=True, **ServerSpec fields)` | a context manager yielding `ServerInfo(base_url, port, pid, backend, adopted, log_path, load_s, warmup_s)` |
-| `ServerManager(backend=None, *, state_file=None)` | `lease(spec, ...)` and `release(info)`: the same lifecycle without the block |
+| `ServerManager(backend=None, *, state_file=None)` | its `broker`: `take(spec, ...)` and `drop(info)`, the same lifecycle without the block; `leased(spec, ...)` for a block |
 | `ServerSpec(model, port, context, parallel, ...)` | every `llama-server` setting as a field |
 | `find_binary()` / `require_binary()` | the `llama-server` path, or `None` / `BinaryNotFound` |
 | `Client(base_url, *, model=None, family=None, request=None, transport=None)` | `chat(messages, *, tools=None, tool_choice="auto", on_delta=None)` returning `Reply(content, tool_calls, finish_reason, thinking, raw)` |

@@ -78,7 +78,7 @@ def test_model_replacement_during_estimate_never_leases(model, tmp_path, monkeyp
     monkeypatch.setattr(serving, 'estimate', estimate)
     monkeypatch.setattr(serving, 'verdict', lambda *_args: 'green')
     monkeypatch.setattr(serving, 'machine_memory', lambda: None)
-    manager = SimpleNamespace(lease=lambda *_args, **_kwargs: leased.append(True))
+    manager = SimpleNamespace(broker=SimpleNamespace(take=lambda *_args, **_kwargs: leased.append(True)))
     with pytest.raises(ValueError, match='changed'):
         serving.start_model(tmp_path, model, settings=settings, manager=manager)
     assert not leased
@@ -86,7 +86,7 @@ def test_model_replacement_during_estimate_never_leases(model, tmp_path, monkeyp
 
 def test_exact_context_reaches_existing_lease_without_mutating_defaults(model, tmp_path, monkeypatch):
     captured = []
-    manager = SimpleNamespace(lease=lambda spec, **_kwargs: captured.append(spec) or SimpleNamespace(port=23456))
+    manager = SimpleNamespace(broker=SimpleNamespace(take=lambda spec, **_kwargs: captured.append(spec) or SimpleNamespace(port=23456)))
     monkeypatch.setattr(serving, 'estimate', lambda *_args, **_kwargs: object())
     monkeypatch.setattr(serving, 'verdict', lambda *_args: 'green')
     monkeypatch.setattr(serving, 'machine_memory', lambda: None)
@@ -167,7 +167,7 @@ def test_revocation_during_estimate_never_leases(model, tmp_path, monkeypatch):
     monkeypatch.setattr(serving, 'estimate', estimate)
     monkeypatch.setattr(serving, 'verdict', lambda *_args: 'green')
     monkeypatch.setattr(serving, 'machine_memory', lambda: None)
-    manager = SimpleNamespace(lease=lambda *_args, **_kwargs: leased.append(True))
+    manager = SimpleNamespace(broker=SimpleNamespace(take=lambda *_args, **_kwargs: leased.append(True)))
     with pytest.raises(PermissionError):
         serving.start_model(tmp_path, model, settings=settings, manager=manager)
     assert not leased
@@ -183,7 +183,7 @@ def test_truthy_current_proof_cannot_start(model, tmp_path):
 
 def test_reused_broker_port_is_the_only_registered_endpoint(model, tmp_path, monkeypatch):
     requested = []
-    manager = SimpleNamespace(lease=lambda spec, **_kwargs: requested.append(spec.port) or SimpleNamespace(port=23456))
+    manager = SimpleNamespace(broker=SimpleNamespace(take=lambda spec, **_kwargs: requested.append(spec.port) or SimpleNamespace(port=23456)))
     monkeypatch.setattr(serving, 'free_port', lambda: 34567)
     monkeypatch.setattr(serving, 'estimate', lambda *_args, **_kwargs: object())
     monkeypatch.setattr(serving, 'verdict', lambda *_args: 'green')
@@ -201,7 +201,7 @@ def test_revoked_request_after_lease_releases_only_its_lease(model, tmp_path, mo
     def leased(*_args, **_kwargs):
         current[0] = False
         return lease
-    manager = SimpleNamespace(lease=leased, release=released.append)
+    manager = SimpleNamespace(broker=SimpleNamespace(take=leased, drop=released.append))
     monkeypatch.setattr(serving, 'estimate', lambda *_args, **_kwargs: object())
     monkeypatch.setattr(serving, 'verdict', lambda *_args: 'green')
     monkeypatch.setattr(serving, 'machine_memory', lambda: None)
@@ -227,7 +227,7 @@ def test_hosting_reports_actual_context_instead_of_requested(model, tmp_path, mo
 def test_invalid_broker_endpoint_is_not_registered(model, tmp_path, monkeypatch, port):
     released = []
     lease = SimpleNamespace(port=port)
-    manager = SimpleNamespace(lease=lambda *_args, **_kwargs: lease, release=released.append)
+    manager = SimpleNamespace(broker=SimpleNamespace(take=lambda *_args, **_kwargs: lease, drop=released.append))
     monkeypatch.setattr(serving, 'estimate', lambda *_args, **_kwargs: object())
     monkeypatch.setattr(serving, 'verdict', lambda *_args: 'green')
     monkeypatch.setattr(serving, 'machine_memory', lambda: None)
@@ -241,7 +241,7 @@ def test_repeated_hosting_start_retains_one_owned_lease(model, tmp_path, monkeyp
     old, new = object(), object()
     handles = iter([old, new, new])
     released = []
-    manager = SimpleNamespace(release=released.append)
+    manager = SimpleNamespace(broker=SimpleNamespace(drop=released.append))
     registry = SimpleNamespace(live=lambda **_kwargs: [], unregister=lambda _port: None)
     def start(*_args, **_kwargs):
         return serving.Started(port=23456, lease=next(handles), manager=manager)
@@ -264,7 +264,7 @@ def test_displaced_release_failure_keeps_all_owned_handles_tracked(model, tmp_pa
         if failing[0]:
             raise OSError('isolated release failure')
         released.append(lease)
-    manager = SimpleNamespace(release=release)
+    manager = SimpleNamespace(broker=SimpleNamespace(drop=release))
     registry = SimpleNamespace(live=lambda **_kwargs: [], unregister=lambda _port: None)
     monkeypatch.setattr(serving, 'start_model', lambda *_args, **_kwargs:
         serving.Started(port=23456, lease=next(handles), manager=manager))
@@ -283,7 +283,7 @@ def test_concurrent_reused_port_starts_preserve_only_current_owned_handle(model,
     handles = [object(), object()]
     remaining = iter(handles)
     released = []
-    manager = SimpleNamespace(release=released.append)
+    manager = SimpleNamespace(broker=SimpleNamespace(drop=released.append))
     registry = SimpleNamespace(live=lambda **_kwargs: [], unregister=lambda _port: None)
     monkeypatch.setattr(serving, 'start_model', lambda *_args, **_kwargs:
         serving.Started(port=23456, lease=next(remaining), manager=manager))
@@ -307,7 +307,7 @@ def test_concurrent_reused_port_starts_preserve_only_current_owned_handle(model,
 def test_failed_new_start_preserves_previous_hosting_lease(model, tmp_path, monkeypatch):
     old = object()
     released = []
-    manager = SimpleNamespace(release=released.append)
+    manager = SimpleNamespace(broker=SimpleNamespace(drop=released.append))
     registry = SimpleNamespace(live=lambda **_kwargs: [], unregister=lambda _port: None)
     first = [True]
     def start(*_args, **_kwargs):

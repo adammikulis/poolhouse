@@ -35,7 +35,7 @@ def model(tmp_path):
 
 
 def lease_into(captured):
-    return SimpleNamespace(lease=lambda spec, **_kw: captured.append(spec) or SimpleNamespace(port=23456))
+    return SimpleNamespace(broker=SimpleNamespace(take=lambda spec, **_kw: captured.append(spec) or SimpleNamespace(port=23456)))
 
 
 def start(tmp_path, model, monkeypatch, settings=None):

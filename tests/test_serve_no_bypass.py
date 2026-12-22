@@ -1,14 +1,16 @@
 """A model server is started, reused and talked to through the broker and nothing else.
 
 The first half reads the source: it finds every place that spawns a process, constructs the
-proof a backend needs to launch, reaches the private start, or opens a connection to a
-server, and fails on one it was not told about. The second half drives `ServerManager` and
-shows each public entry reaching the broker.
+proof a backend needs to launch, starts through the broker's launcher, or opens a connection to a
+server, and fails on one it was not told about. The second half drives the broker lease and
+`serve` and shows each reaching the broker.
 """
 
 from __future__ import annotations
 
 import ast
+import inspect
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
@@ -16,7 +18,9 @@ import pytest
 from poolhouse.serve import broker_wire
 from poolhouse.serve.backend import LlamaServerBackend, ServerInfo, ServerSpec
 from poolhouse.serve.broker import Broker
-from poolhouse.serve.manager import ServerManager
+from poolhouse.serve.broker_launch import Starting
+from poolhouse.serve.broker_leasing import Leasing
+from poolhouse.serve.manager import ServerManager, serve
 from poolhouse.testing.fakes import FakeBackend
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "poolhouse"
@@ -38,10 +42,6 @@ CORE = "core.py"
 """The second owner of a server start: `poolhouse.core` serves one model for a program with no pool. It admits memory
 under the machine's file lock, makes the `Lease`, opens the grant in one function (`_start`) and starts the backend
 there, and no other module of it does."""
-
-PRIVATE = ("_start_server", "_escalate", "_detach", "_stop_server")
-"""`ServerManager` methods only the manager and the broker may call."""
-
 
 def parsed() -> dict[str, ast.Module]:
     return {path.relative_to(SRC).as_posix(): ast.parse(path.read_text(encoding="utf-8"))
@@ -109,8 +109,8 @@ def test_only_the_known_modules_start_a_process_and_name_the_server_binary():
         "llama-server starts it through ServerManager and the broker, or is listed with its reason")
 
 
-def test_a_backend_is_only_started_by_the_manager():
-    """The manager's start is `Projecting._started`, a mixin of `ServerManager` in its own module."""
+def test_a_backend_is_only_started_by_the_brokers_launcher():
+    """The broker's start is `Projecting._started`, a mixin of `broker_launch.Launcher` in its own module."""
     found = {name for name, tree in parsed().items()
              for c in calls(tree)
              if called_name(c) == "start" and any(k.arg == "lease" for k in c.keywords)}
@@ -124,15 +124,13 @@ def test_the_proof_a_backend_needs_is_only_made_by_the_manager():
     assert found == {"serve/manager.py", CORE}, where(found)
 
 
-def test_the_private_starts_are_only_reached_by_the_manager_and_the_broker():
-    found = set()
-    for name, tree in parsed().items():
-        if name in ("serve/manager.py", "serve/broker.py"):
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and node.attr in PRIVATE:
-                found.add(f"{name}:{node.attr}")
-    assert not found, where(found)
+def test_only_the_broker_starts_a_server_through_its_launcher():
+    made = {name for name, tree in parsed().items() for c in calls(tree) if called_name(c) == "Launcher"}
+    assert made == {"serve/broker.py"}, where(made)
+    reached = {name for name, tree in parsed().items() for n in ast.walk(tree)
+               if isinstance(n, ast.Attribute) and n.attr in ("launcher", "launchers", "_launcher_for")
+               and (name.startswith("serve/") or "broker" in (getattr(n.value, "id", ""), getattr(n.value, "attr", "")))}
+    assert reached == {"serve/broker.py", "serve/broker_stops.py"}, where(reached)
 
 
 def test_the_grant_is_only_opened_by_the_broker():
@@ -157,11 +155,11 @@ def test_the_core_opens_the_grant_once_and_only_to_start_a_backend():
 
 
 def test_the_up_command_reaches_a_server_only_through_a_lease():
-    """`up` and `down` call the holder's helpers, never a manager's start, a backend or the
-    private starts: the one way from the command line to a server is the broker's lease."""
+    """`up` and `down` call the holder's helpers, never a launcher or a backend: the one way from the
+    command line to a server is the broker's lease."""
     for name in ("serve/lifecycle_cli.py", "serve/holding.py"):
         reached = {called_name(c) for c in calls(parsed()[name])}
-        assert not reached & {"_start_server", "launch", "Lease", "Popen", "claim_port"}, (
+        assert not reached & {"Launcher", "launch", "Lease", "Popen", "claim_port"}, (
             f"{name}: {where(reached)}")
     assert "lease" not in {called_name(c) for c in calls(parsed()["serve/lifecycle_cli.py"])}
     assert "lease" in {called_name(c) for c in calls(parsed()["serve/holding.py"])}, (
@@ -191,42 +189,52 @@ def test_a_connection_to_a_server_goes_through_the_request_queue():
     assert sum(1 for c in calls(http) if dotted(c) == "gate.turn") == 1
 
 
-class Recording:
+class Recording(Leasing):
     """A broker that records what it was asked and starts nothing."""
 
     def __init__(self) -> None:
-        self.asked: list[tuple[str, object]] = []
+        self.asked: list[str] = []
+        self.taken = {}
 
-    def start(self, spec, *args, **kwargs):
-        self.asked.append(("start", spec))
+    def start(self, spec, caller=None, *, timeout=None, options=None):
+        self.asked.append("start")
         return ServerInfo(base_url="http://127.0.0.1:1", port=spec.port, pid=None,
-                          backend="fake", lease="lease-1")
+                          backend="fake", lease=f"lease-{len(self.asked)}")
 
     def drop(self, info, **kwargs):
-        self.asked.append(("drop", info))
-
-    def escalate(self, spec, *args, **kwargs):
-        self.asked.append(("escalate", spec))
-        return ServerInfo(base_url="http://127.0.0.1:1", port=spec.port, pid=None, backend="fake")
+        self.asked.append("drop")
+        self.taken.pop(info.lease, None)
 
     def detach(self, info):
-        self.asked.append(("detach", info))
+        self.asked.append("detach")
+        self.taken.pop(info.lease, None)
 
 
-def test_every_public_entry_of_the_manager_reaches_the_broker(tmp_path):
+def recording(tmp_path) -> tuple[Recording, ServerManager]:
     broker = Recording()
-    held = ServerManager(FakeBackend(), state_file=tmp_path / "servers.json", broker=broker)
-    spec = ServerSpec(context=4096, model="m.gguf", port=1)
+    manager = broker.manager = ServerManager(FakeBackend(), state_file=tmp_path / "servers.json", broker=broker)
+    return broker, manager
 
-    info = held.lease(spec)
-    held.escalate(spec)
-    held.detach(info)
-    held.release(info)
-    assert [name for name, _ in broker.asked] == ["start", "escalate", "detach", "drop"]
 
-    held.lease(spec)
-    held.stop_all()
-    assert [name for name, _ in broker.asked][-2:] == ["start", "drop"]
+SPEC = ServerSpec(context=4096, model="m.gguf", port=1)
+
+
+def test_a_block_and_a_held_lease_both_reach_the_broker(tmp_path):
+    broker, manager = recording(tmp_path)
+    with manager.broker.leased(SPEC):
+        pass
+    with manager.broker.leased(SPEC, keep=True):
+        pass
+    manager.broker.take(SPEC)
+    manager.broker.stop_all()
+    assert broker.asked == ["start", "drop", "start", "detach", "start", "drop"]
+
+
+def test_serve_leases_from_the_managers_broker(tmp_path):
+    broker, manager = recording(tmp_path)
+    with serve("m.gguf", port=1, context=4096, manager=manager):
+        assert broker.asked == ["start"]
+    assert broker.asked == ["start", "drop"]
 
 
 def test_a_manager_that_keeps_the_machines_records_uses_the_machines_broker(tmp_path, monkeypatch):
@@ -254,12 +262,9 @@ def test_a_named_build_and_a_sandbox_asked_for_pass_the_wire():
         "build": "fork-1.2", "quiet": True, "sandboxed": True}
 
 
-def test_no_flag_to_lease_skips_the_broker(tmp_path):
-    import inspect
-
-    flags = set(inspect.signature(ServerManager.lease).parameters)
+def test_no_flag_to_a_lease_skips_the_broker(tmp_path):
+    flags = set(inspect.signature(Leasing.take).parameters) | {f.name for f in fields(Starting)}
     assert not {"broker", "direct", "bypass", "unmanaged"} & flags
-    broker = Recording()
-    held = ServerManager(FakeBackend(), state_file=tmp_path / "servers.json", broker=broker)
+    _, manager = recording(tmp_path)
     with pytest.raises(TypeError):
-        held.lease(ServerSpec(context=4096, model="m.gguf", port=1), direct=True)  # type: ignore[call-arg]
+        manager.broker.take(SPEC, direct=True)

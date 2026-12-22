@@ -97,7 +97,7 @@ compiler or make ends with a message listing each missing tool and "Poolhouse in
 The curl dependency is off (`-DLLAMA_CURL=OFF`): the server is given local files.
 
 **A build is trusted only after a smoke test.** `llamacpp_smoke.run` starts the staged binary
-through a `ServerManager` lease on the smallest local GGUF (`$POOLHOUSE_SMOKE_GGUF` names another),
+through a broker lease on the smallest local GGUF (`$POOLHOUSE_SMOKE_GGUF` names another),
 and checks `/health`, a chat completion, `top_logprobs` and a slot save and restore. The estimator's
 recorded-log sanity check is not part of it. Only a pass promotes the directory into `builds/`,
 pins its sha256 in sentinel (`kind=binary`, `source=build`) and moves `current`. A failure leaves

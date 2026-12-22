@@ -511,7 +511,6 @@ def _watched(root: Path, host: Host, each: Standing) -> tuple[str, str]:
     else:
         came = outcome(root, host, each.spec, name)
     _record(root, each.spec.id, **came, spec=now, yielding="")
-    backlog_ledger.ran(root, each.spec.id, came["state"], host.clock())
     said = f"; why:\n{_data(came['why'])}" if came["why"] else f", branch {came['branch']}"
     return "settled", f"{each.spec.id}: {came['state']}{said}"
 

@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
+from schedule_kit import ended, sequence
 
 from poolhouse import (
     agent_job_record,
@@ -21,7 +22,6 @@ from poolhouse import (
     agent_jobs,
     authority,
     caller,
-    joblines,
     jobs,
     runtime,
     runtime_store,
@@ -37,7 +37,7 @@ pytest_plugins = ["schedule_kit"]
 REPO = Path(__file__).resolve().parents[1]
 ME = {"who": "user tester pid 1", "sessions": []}
 AGENT = ancestry.Session("board-1", "claude-lead", "", "claude-code")
-DEFINITION = REPO / "docs" / "examples" / "qwen3.8-27b-quants.queue"
+DEFINITION = REPO / "docs" / "examples" / "qwen3.8-27b-quants.toml"
 
 
 @pytest.fixture
@@ -56,25 +56,24 @@ def terminal(monkeypatch, unboxed):
 
 
 def job_file(tmp_path: Path, text: str) -> Path:
-    path = tmp_path / "night.queue"
-    path.write_text(text, encoding="utf-8")
+    path = tmp_path / "night.toml"
+    path.write_text(sequence(text), encoding="utf-8")
     return path
 
 
-def scheduled(tmp_path: Path, text: str, *, at: float | None = None, **asked) -> dict:
+def scheduled(tmp_path: Path, text: str, *, at: float | None = None, **asked) -> record.Record:
     now = time.time()
     at = now + 3600 if at is None else at
     return cli.add_job(job_file(tmp_path, text), cli.Asked(at, max(at, now) + 3600, checkout=str(REPO), **asked), identity=ME,
                        cwd=tmp_path, begin=lambda _job: None)
 
 
-def stored(at: float | None = None, **fields) -> dict:
-    """A kept job with one agent job step, for what concerns its record and its process alone."""
+def stored(at: float | None = None, **side) -> record.Record:
+    """A kept job with no step, for what concerns its record and its process alone."""
     now = time.time()
-    job = {"name": "kept", "at": now + 3600 if at is None else at, "latest": now + 7200, "max_hours": 1.0, "created": now,
-           "steps": [], "by": {"who": "user tester pid 1", "board": "", "agent": "", "cwd": "/"}, "code": {}, "pins": {},
-           "child": None, **fields}
-    return record.create(job)
+    kept = {"max_hours": 1.0, "steps": [], "by": {"who": "user tester pid 1", "board": "", "agent": "", "cwd": "/"}, "code": {},
+            "pins": {}, **side}
+    return record.create(kept, name="kept", times=(now + 3600 if at is None else at, now + 7200, 0.0))
 
 
 def audited(event: str) -> list[dict]:
@@ -135,16 +134,16 @@ def test_a_marked_process_in_no_session_and_a_caller_the_node_cannot_read_are_re
     "agent-job --task x", "agent-job --model m", "agent-job --model --task --task x", "agent-job --model m --task x --permissions yolo",
     "agent-job --model m --task x --in-place", "remove-model /etc/passwd", "remove-model hf:a/b/../c.gguf",
     "remove-model hf:a/b/c.gguf hf:a/b/d.gguf"])
-def test_a_line_that_is_not_one_of_the_three_kinds_is_refused_with_its_line_number(tmp_path, line):
-    with pytest.raises(joblines.LineError, match="line 2"):
-        steps.parse(f"# a night\n{line}\n", base=tmp_path)
+def test_a_step_that_is_not_one_of_the_kinds_is_refused_with_its_number(tmp_path, line):
+    with pytest.raises(ValueError, match="step 2"):
+        steps.parse(sequence(f"check host-runtime\n{line}\n"), base=tmp_path)
 
 
-def test_a_job_file_reads_variables_smoke_and_then_agent_jobs_and_removals(tmp_path):
+def test_a_job_file_reads_smoke_and_then_agent_jobs_and_removals(tmp_path):
     (tmp_path / "task.md").write_text("say what the tests check", encoding="utf-8")
-    found = steps.parse("set S=qwen3.8-27b\nsmoke: quants build-tool\nthen: bench quants report --set ${S}\n"
-                        "agent-job --model one --model two --task-file task.md --hours 1\n"
-                        "remove-model hf:owner/repo/BF16/m-00001-of-00002.gguf\n", base=tmp_path)
+    found = steps.parse(sequence("smoke: quants build-tool\nthen: bench quants report --set qwen3.8-27b\n"
+                                 "agent-job --model one --model two --task-file task.md --hours 1\n"
+                                 "remove-model hf:owner/repo/BF16/m-00001-of-00002.gguf\n"), base=tmp_path)
     assert [(step["kind"], step["role"]) for step in found] == [("bench", "smoke"), ("bench", "then"), ("agent-job", "step"),
                                                                  ("remove-model", "step")]
     assert found[1]["argv"] == ["quants", "report", "--set", "qwen3.8-27b"]
@@ -161,14 +160,14 @@ def test_a_job_file_reads_variables_smoke_and_then_agent_jobs_and_removals(tmp_p
     ("run --ask evil:ask --label x", "--ask"),
     ("sweep --serve m.gguf --detach", "--detach")])
 def test_a_bench_line_that_names_something_to_run_or_leaves_the_job_is_refused_and_leaves_no_job(tmp_path, line, flag):
-    with pytest.raises(joblines.LineError) as why:
+    with pytest.raises(ValueError) as why:
         scheduled(tmp_path, f"{line}\n")
-    assert "line 1" in str(why.value) and (flag in str(why.value) or "unrecognized" in str(why.value)), why.value
+    assert "step 1" in str(why.value) and (flag in str(why.value) or "unrecognized" in str(why.value)), why.value
     assert record.jobs() == [] and not [path for path in record.root().iterdir() if path.is_dir()]
 
 
 def test_a_bench_line_the_parser_does_not_take_is_refused_when_scheduled(tmp_path):
-    with pytest.raises(joblines.LineError, match="--no-such-flag"):
+    with pytest.raises(ValueError, match="--no-such-flag"):
         scheduled(tmp_path, "quants report --set qwen3.8-27b --no-such-flag\n")
 
 
@@ -203,29 +202,29 @@ def test_scheduling_fixes_the_lines_the_code_and_the_input_files_in_storage_for_
     (tmp_path / "code.txt").write_text("fixed text", encoding="utf-8")
     (tmp_path / "model.gguf").write_bytes(b"0" * 64)
     monkeypatch.setattr(code, "COPY_MOST", 32)
-    job = scheduled(tmp_path, "set S=qwen3.8-27b\nquants fidelity --set ${S} --corpus code.txt --model M=model.gguf "
-                              "--reference M\n", name="night")
+    job = scheduled(tmp_path, "quants fidelity --set qwen3.8-27b --corpus code.txt --model M=model.gguf --reference M\n",
+                    name="night")
     job_file(tmp_path, "quants report --set another\n")
     (tmp_path / "code.txt").write_text("changed afterwards", encoding="utf-8")
-    kept = record.load(job["id"])
-    [step] = kept["steps"]
+    kept = record.load(job.id)
+    [step] = kept.steps
     copied = Path(step["argv"][step["argv"].index("--corpus") + 1])
-    assert copied.read_text(encoding="utf-8") == "fixed text" and record.folder(job["id"]) in copied.parents
+    assert copied.read_text(encoding="utf-8") == "fixed text" and record.folder(job.id) in copied.parents
     assert copied.name == "code.txt" and "qwen3.8-27b" in step["argv"]
     large = str(tmp_path.resolve() / "model.gguf")
-    assert f"M={large}" in step["argv"] and large in kept["pins"]
-    assert (record.folder(job["id"]) / "code" / "src" / "poolhouse" / "bench" / "quants.py").is_file()
-    assert (record.folder(job["id"]) / "code" / "docs" / "experiments" / "quants-qwen3.8.json").is_file()
-    assert kept["code"]["python"] == sys.executable and kept["code"]["copied"] and len(kept["code"]["commit"]) == 40
-    assert code.changed(kept["pins"]) == ""
+    assert f"M={large}" in step["argv"] and large in kept.side["pins"]
+    assert (record.folder(job.id) / "code" / "src" / "poolhouse" / "bench" / "quants.py").is_file()
+    assert (record.folder(job.id) / "code" / "docs" / "experiments" / "quants-qwen3.8.json").is_file()
+    assert kept.side["code"]["python"] == sys.executable and kept.side["code"]["copied"] and len(kept.side["code"]["commit"]) == 40
+    assert code.changed(kept.side["pins"]) == ""
     (tmp_path / "model.gguf").write_bytes(b"1" * 65)
-    assert "is not the file it was" in code.changed(kept["pins"])
+    assert "is not the file it was" in code.changed(kept.side["pins"])
     if os.name == "posix":
-        assert stat.S_IMODE(record.folder(job["id"]).stat().st_mode) == 0o700
-        assert stat.S_IMODE((record.folder(job["id"]) / "job.json").stat().st_mode) == 0o600
+        assert stat.S_IMODE(record.folder(job.id).stat().st_mode) == 0o700
+        assert stat.S_IMODE((record.folder(job.id) / "job.json").stat().st_mode) == 0o600
         assert stat.S_IMODE(record.root().stat().st_mode) == 0o700
     [row] = audited("schedule.create")
-    assert row["job"] == job["id"] and row["by"] == ME["who"] and len(row["steps_sha256"]) == 64 and row["commit"]
+    assert row["job"] == job.id and row["by"] == ME["who"] and len(row["steps_sha256"]) == 64 and row["commit"]
 
 
 def test_a_latest_start_that_has_passed_schedules_nothing(tmp_path):
@@ -242,7 +241,7 @@ def test_the_notice_goes_to_the_session_that_scheduled_it(tmp_path, monkeypatch)
                 {"board": "b1", "name": "claude-helper", "parent": "claude-lead", "harness": "claude-code"}]
     job = cli.add_job(job_file(tmp_path, "agent-job --model m --task x\n"), cli.Asked(time.time() + 60, time.time() + 120),
                       identity={"who": "agent", "sessions": sessions}, cwd=tmp_path, begin=lambda _job: None)
-    assert (job["by"]["board"], job["by"]["agent"]) == ("b1", "claude-helper")
+    assert (job.by["board"], job.by["agent"]) == ("b1", "claude-helper")
 
 
 def test_a_gate_held_back_from_agents_refuses_an_agent_the_agent_job_it_would_start_later(tmp_path, monkeypatch):
@@ -256,7 +255,7 @@ def test_a_gate_held_back_from_agents_refuses_an_agent_the_agent_job_it_would_st
     with pytest.raises(caller.AgentRefused, match="held back from agents"):
         cli.add_job(file, asked, identity=agent, cwd=tmp_path, begin=lambda _job: None)
     assert record.jobs() == []
-    assert cli.add_job(file, asked, identity=ME, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
+    assert cli.add_job(file, asked, identity=ME, cwd=tmp_path, begin=lambda _job: None).state == "waiting"
 
 
 def test_a_gate_held_back_after_scheduling_stops_the_next_agent_job_run_of_an_agents_job(tmp_path, monkeypatch):
@@ -270,10 +269,10 @@ def test_a_gate_held_back_after_scheduling_stops_the_next_agent_job_run_of_an_ag
     started: list[str] = []  # PLUMBING: stands where an agent job would be started, so none is
     monkeypatch.setattr(execute, "_one_agent_job", lambda *words: started.append(words[2]) or ("ok", "ran"))
     run = execute.Run(made, None, lambda: "")
-    assert execute.agent_job(run, made["steps"][0]) == ("ok", "ran")
+    assert execute.agent_job(run, made.steps[0]) == ("ok", "ran")
     authority.set_state(["isolation.grant"], authority.PERSON, by="claude-lead")
     with pytest.raises(caller.AgentRefused, match="held back from agents"):
-        execute.agent_job(run, made["steps"][0])
+        execute.agent_job(run, made.steps[0])
     assert started == ["m"]
 
 
@@ -283,7 +282,7 @@ def test_a_gate_held_back_after_scheduling_stops_the_next_agent_job_run_of_an_ag
 @pytest.mark.parametrize("tamper", ["group", "folder", "link"])
 def test_a_record_another_account_could_have_written_is_never_read_or_run(tmp_path, tamper, unboxed):
     job = stored()
-    path = record.folder(job["id"]) / "job.json"
+    path = record.folder(job.id) / "job.json"
     if tamper == "group":
         path.chmod(0o660)
     elif tamper == "folder":
@@ -295,9 +294,9 @@ def test_a_record_another_account_could_have_written_is_never_read_or_run(tmp_pa
         path.unlink()
         path.symlink_to(held)
     with pytest.raises(record.Refused):
-        record.load(job["id"])
+        record.load(job.id)
     [listed] = record.jobs()
-    assert listed["refused"] and listed["state"] == "failed"
+    assert listed.problem and listed.state == "failed"
     assert spawn.ensure(begin=lambda _job: pytest.fail("a process was started for it")) == []
 
 
@@ -309,44 +308,44 @@ def test_only_a_jobs_id_names_a_folder(name):
 
 def test_cancelling_a_waiting_job_with_no_process_ends_it_and_an_ended_job_stays_as_it_ended():
     job = stored()
-    found = record.cancel(job["id"], "user tester")
-    assert found["state"] == "cancelled" and "user tester" in found["why"]
-    assert record.cancel(job["id"], "someone else")["why"] == found["why"]
+    found = record.cancel(job.id, "user tester")
+    assert found.state == "stopped" and "user tester" in found.why
+    assert record.cancel(job.id, "someone else").why == found.why
     assert [row["by"] for row in audited("schedule.cancel")] == ["user tester", "someone else"]
 
 
 def test_a_job_a_process_holds_is_asked_to_cancel_and_left_for_it_to_end():
     job = stored()
-    with only_one(record.folder(job["id"]) / record.RUNNER_LOCK):
-        found = record.cancel(job["id"], "user tester")
-        assert found["state"] == "waiting" and found["cancel"]["by"] == "user tester"
+    with only_one(record.folder(job.id) / record.RUNNER_LOCK):
+        found = record.cancel(job.id, "user tester")
+        assert found.state == "waiting" and found.side["cancel"]["by"] == "user tester"
         assert record.view(found)["held"]
-    assert "no process holds this job" in record.view(record.load(job["id"]))["why"]
+    assert "no process holds this job" in record.view(record.load(job.id))["why"]
 
 
 # -- the processes --------------------------------------------------------------------------
 
 def test_every_job_that_has_not_ended_gets_one_process_and_not_a_second(unboxed):
-    waiting, held, ended = stored(), stored(), stored()
-    record.update(ended["id"], lambda job: job.update(state="done", ended=time.time(), notice={"sent": time.time(), "error": ""}))
+    waiting, held, over = stored(), stored(), stored()
+    ended(over.id, notice={"sent": time.time(), "error": ""})
     started: list[str] = []
 
     def begin(job: str) -> None:
         started.append(job)
         (record.folder(job) / "spawned").touch()
 
-    with only_one(record.folder(held["id"]) / record.RUNNER_LOCK):
-        assert spawn.ensure(begin=begin) == [waiting["id"]]
+    with only_one(record.folder(held.id) / record.RUNNER_LOCK):
+        assert spawn.ensure(begin=begin) == [waiting.id]
         assert spawn.ensure(begin=begin) == []
-        assert spawn.ensure(begin=begin, now=time.time() + spawn.AGAIN_S + 1) == [waiting["id"]]
+        assert spawn.ensure(begin=begin, now=time.time() + spawn.AGAIN_S + 1) == [waiting.id]
 
 
 def test_a_notice_that_was_not_sent_is_tried_again_after_a_while_and_not_forever(unboxed):
     job = stored()
     now = time.time()
-    record.update(job["id"], lambda kept: kept.update(state="done", ended=now, notice={"sent": 0.0, "tried": now, "error": "x"}))
+    ended(job.id, notice={"sent": 0.0, "tried": now, "error": "x"})
     assert spawn.ensure(begin=lambda _job: None, now=now + 60) == []
-    assert spawn.ensure(begin=lambda _job: None, now=now + spawn.NOTICE_AGAIN_S + 1) == [job["id"]]
+    assert spawn.ensure(begin=lambda _job: None, now=now + spawn.NOTICE_AGAIN_S + 1) == [job.id]
     assert spawn.ensure(begin=lambda _job: None, now=now + spawn.NOTICE_DAYS * 86400 + 1) == []
 
 
@@ -408,7 +407,7 @@ def test_a_job_no_process_takes_is_not_reported_as_scheduled(tmp_path, monkeypat
         cli.add_job(job_file(tmp_path, "agent-job --model m --task x\n"), cli.Asked(time.time() + 600, time.time() + 1200),
                     identity=ME, cwd=tmp_path)
     [job] = record.jobs()
-    assert started == [job["id"]] and job["state"] == "failed" and "no process took it" in job["why"]
+    assert started == [job.id] and job.state == "failed" and "no process took it" in job.why
     assert audited("schedule.end")[0]["state"] == "failed"
     assert spawn.ensure(begin=lambda _job: pytest.fail("a job that was refused is started later")) == []
 
@@ -420,8 +419,8 @@ def test_a_jobs_process_runs_on_the_selected_runtime_only_when_that_has_schedule
     asked: dict = {}
     monkeypatch.setattr(jobs, "detach", lambda module, argv, **kept: asked.update(kept, argv=argv))
     job = stored()
-    spawn.start(job["id"])
-    assert asked["argv"] == ["hold", job["id"]] and asked["same_interpreter"] is (not schedules)
+    spawn.start(job.id)
+    assert asked["argv"] == ["hold", job.id] and asked["same_interpreter"] is (not schedules)
 
 
 def test_a_runtime_deploy_keeps_what_a_job_that_has_not_ended_runs_from(tmp_path):
@@ -438,8 +437,8 @@ def test_a_runtime_deploy_keeps_what_a_job_that_has_not_ended_runs_from(tmp_path
         trees.append(prefix)
     stored(code={"python": str(trees[0] / "bin" / "python")})
     stored(runner={"pid": 1, "started": 1.0, "python": str(trees[1] / "bin" / "python"), "at": 0.0})
-    ended = stored(code={"python": str(trees[2] / "bin" / "python")})
-    record.update(ended["id"], lambda kept: kept.update(state="done"))
+    over = stored(code={"python": str(trees[2] / "bin" / "python")})
+    ended(over.id)
     gone = runtime_store.collect({trees[6]}, root=root)
     assert trees[0].is_dir() and trees[1].is_dir() and set(gone) == {trees[2], trees[3]}
 
@@ -451,7 +450,7 @@ def test_a_jobs_steps_and_process_use_the_environment_it_was_scheduled_in(tmp_pa
     monkeypatch.setenv("PATH", os.pathsep.join(["/usr/sbin", "/usr/bin"]))
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_TOKEN", "a-session-token")
     job = scheduled(tmp_path, "agent-job --model m --task x\n")
-    assert "a-session-token" not in json.dumps(record.load(job["id"]))
+    assert "a-session-token" not in json.dumps(record.load(job.id).side)
     monkeypatch.delenv("HF_HUB_CACHE")
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("HF_HOME", "/another/hf")
@@ -470,10 +469,10 @@ def test_a_jobs_steps_and_process_use_the_environment_it_was_scheduled_in(tmp_pa
     monkeypatch.setattr(runner.signal, "signal", lambda *_args: None)
     monkeypatch.setattr(who, "refused_here", lambda: "")
     monkeypatch.setattr(runner, "Runner", Looked)
-    assert runner.hold(job["id"]) == 0
+    assert runner.hold(job.id) == 0
     assert seen["HF_HUB_CACHE"] == cache and seen["PATH"] == os.pathsep.join(["/usr/sbin", "/usr/bin"])
     assert "HF_HOME" not in seen and "CLAUDECODE" not in seen and seen["POOLHOUSE_HOME"] == os.environ["POOLHOUSE_HOME"]
-    held = record.load(job["id"])["runner"]
+    held = record.load(job.id).side["runner"]
     assert held["pid"] == os.getpid() and held["python"] == sys.executable
 
 
@@ -496,25 +495,25 @@ def test_a_process_keeps_its_job_when_the_successor_it_started_does_not_take_it(
     monkeypatch.setattr(runner, "Runner", Driven)
     monkeypatch.setattr(spawn, "start", started.append)
     monkeypatch.setattr(spawn, "HELD_WAIT_S", 0.3, raising=False)
-    assert runner.hold(job["id"]) == 0
-    assert started == [job["id"]] and drove == [job["id"], job["id"]]
+    assert runner.hold(job.id) == 0
+    assert started == [job.id] and drove == [job.id, job.id]
 
 
 def test_a_bench_result_of_a_jobs_copy_names_the_commit_it_was_taken_from(tmp_path):
     job = scheduled(tmp_path, "quants report --set qwen3.8-27b\n")
-    copy = record.folder(job["id"]) / "code"
+    copy = record.folder(job.id) / "code"
     said = subprocess.run([sys.executable, "-P", "-B", "-c", "from poolhouse.bench import keep; print(keep._commit())"],
                           capture_output=True, text=True, cwd=tmp_path, env=code.environment(copy), timeout=120, check=False)
     assert said.returncode == 0, said.stderr
     stamped = said.stdout.strip()
-    assert stamped and job["code"]["commit"].startswith(stamped.split()[0])
-    assert stamped.endswith(" (dirty)") is job["code"]["uncommitted"]
+    assert stamped and job.side["code"]["commit"].startswith(stamped.split()[0])
+    assert stamped.endswith(" (dirty)") is job.side["code"]["uncommitted"]
 
 
 def test_a_job_knows_which_of_its_bench_lines_measure(tmp_path):
     job = scheduled(tmp_path, "quants speed --set qwen3.8-27b\nquants build-tool\nquants --set qwen3.8-27b fidelity\n"
                               "quants report --set qwen3.8-27b\nquants plan --set qwen3.8-27b\n")
-    assert [step["measures"] for step in job["steps"]] == [True, False, True, False, False]
+    assert [step["measures"] for step in job.steps] == [True, False, True, False, False]
 
 
 def test_a_kept_run_leaves_a_receipt_of_what_in_it_can_be_used(tmp_path, monkeypatch):
@@ -534,7 +533,7 @@ def test_a_full_disk_does_not_stop_a_step_from_being_watched(tmp_path):
 
         flush = write
 
-    execute.Run({"id": "s-20261127-00000000"}, Full(), lambda: "").say("a line")
+    execute.Run(None, Full(), lambda: "").say("a line")
 
 
 def test_adding_a_job_names_what_holds_the_device_now(tmp_path, monkeypatch, capsys, unboxed):
@@ -589,7 +588,7 @@ AGENT_JOB = "agent-job --model m --task x\n"
 def repeated(tmp_path: Path, name: str, every: float, *, window: float = 0.0, begin=lambda _job: None) -> str:
     at = time.time() + 60
     return cli.add_job(job_file(tmp_path, AGENT_JOB), cli.Asked(at, at + (window or every), name=name, every=every),
-                       identity=ME, cwd=tmp_path, begin=begin)["id"]
+                       identity=ME, cwd=tmp_path, begin=begin).id
 
 
 def test_a_recurring_job_may_start_until_the_next_is_due_and_says_how_often_it_runs(tmp_path, terminal, monkeypatch, capsys):
@@ -600,7 +599,7 @@ def test_a_recurring_job_may_start_until_the_next_is_due_and_says_how_often_it_r
     file = job_file(tmp_path, AGENT_JOB)
     assert cli.main(["add", str(file), "--at", "+30m", "--every", "2h"]) == 0
     [kept] = record.jobs()
-    assert kept["every"] == 7200 and kept["latest"] - kept["at"] == pytest.approx(7200)
+    assert kept.every == 7200 and kept.latest - kept.at == pytest.approx(7200)
     assert record.view(kept)["repeats"] == "every 2h"
     assert "every 2h" in capsys.readouterr().out
     assert cli.main(["list"]) == 0
@@ -615,12 +614,12 @@ def test_a_period_a_job_cannot_keep_is_refused(tmp_path, every, window, why):
 
 
 def test_adding_a_recurring_job_again_replaces_the_one_of_that_name(tmp_path):
-    once = scheduled(tmp_path, AGENT_JOB, name="sweep")["id"]
+    once = scheduled(tmp_path, AGENT_JOB, name="sweep").id
     first, other = repeated(tmp_path, "sweep", 7200), repeated(tmp_path, "upkeep", 7200)
     second = repeated(tmp_path, "sweep", 14400)
-    states = {one["id"]: one["state"] for one in record.jobs()}
-    assert states == {once: "waiting", first: "cancelled", other: "waiting", second: "waiting"}
-    assert second in record.load(first)["why"]
+    states = {one.id: one.state for one in record.jobs()}
+    assert states == {once: "waiting", first: "stopped", other: "waiting", second: "waiting"}
+    assert second in record.load(first).why
 
 
 def test_a_recurring_job_that_no_process_takes_leaves_the_one_it_would_replace(tmp_path):
@@ -631,7 +630,7 @@ def test_a_recurring_job_that_no_process_takes_leaves_the_one_it_would_replace(t
 
     with pytest.raises(ValueError, match="was not scheduled"):
         repeated(tmp_path, "sweep", 7200, begin=untaken)
-    assert record.load(first)["state"] == "waiting" and not record.load(first)["cancel"]
+    assert record.load(first).state == "waiting" and not record.load(first).side.get("cancel")
 
 
 # -- what a job runs as ---------------------------------------------------------------------
@@ -649,7 +648,8 @@ def asked_as_agent(monkeypatch):
 
 def test_a_bench_step_of_an_agents_job_runs_as_an_agents_and_a_persons_as_a_persons(asked_as_agent):
     def marked(sessions: list) -> bool:
-        job = {"id": "s-20261128-0a0b0c0d", "by": {"sessions": sessions}, "code": {"python": sys.executable}, "pins": {}}
+        job = record.Record(jobs.Job(kind="sequence", id="s-20261128-0a0b0c0d", home=record.root()),
+                            {"by": {"sessions": sessions}, "code": {"python": sys.executable}, "pins": {}})
         seen: dict = {}
         run = execute.Run(job, io.BytesIO(), lambda: "")
         run.command = lambda _argv, **how: seen.update(how["env"]) or (0, "")  # PLUMBING: the environment alone is read
@@ -666,15 +666,15 @@ def test_an_agents_job_takes_no_agent_job_model_from_a_publisher_an_agent_may_no
     with pytest.raises(caller.AgentRefused, match="somebody-else"):
         cli.add_job(file, asked, identity=agent, cwd=tmp_path, begin=lambda _job: None)
     assert record.jobs() == []
-    assert cli.add_job(file, asked, identity=ME, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
+    assert cli.add_job(file, asked, identity=ME, cwd=tmp_path, begin=lambda _job: None).state == "waiting"
     known = job_file(tmp_path, "agent-job --model hf:unsloth/repo/x.gguf --task x\n")
-    assert cli.add_job(known, asked, identity=agent, cwd=tmp_path, begin=lambda _job: None)["state"] == "waiting"
+    assert cli.add_job(known, asked, identity=agent, cwd=tmp_path, begin=lambda _job: None).state == "waiting"
 
 
 def an_agent_job_step(tmp_path, stop) -> tuple:
     made = scheduled(tmp_path, AGENT_JOB)
-    log = (record.folder(made["id"]) / "log").open("ab", buffering=0)
-    return execute.Run(made, log, stop, look_s=0.05), made["steps"][0]
+    log = (record.folder(made.id) / "log").open("ab", buffering=0)
+    return execute.Run(made, log, stop, look_s=0.05), made.steps[0]
 
 
 @pytest.mark.parametrize("how", ["cancelled", "told to stop"])
@@ -702,13 +702,13 @@ def test_a_job_that_repeats_replaces_only_the_one_added_from_the_same_folder(tmp
         where.mkdir(exist_ok=True)
         at = time.time() + 60
         return cli.add_job(job_file(where, AGENT_JOB), cli.Asked(at, at + 60, name="nightly", every=3600.0), identity=ME,
-                           cwd=where, begin=lambda _job: None)["id"]
+                           cwd=where, begin=lambda _job: None).id
 
     alpha, beta = add(tmp_path / "alpha"), add(tmp_path / "beta")
-    assert [one["state"] for one in record.jobs()] == ["waiting", "waiting"]
+    assert [one.state for one in record.jobs()] == ["waiting", "waiting"]
     monkeypatch.chdir(tmp_path / "beta")
     capsys.readouterr()
-    assert cli.main(["add", "night.queue", "--at", "+30m", "--every", "2h", "--name", "nightly", "--dry-run"]) == 0
+    assert cli.main(["add", "night.toml", "--at", "+30m", "--every", "2h", "--name", "nightly", "--dry-run"]) == 0
     said = capsys.readouterr().out
     assert f"would replace {beta}" in said and alpha not in said
 
@@ -716,7 +716,7 @@ def test_a_job_that_repeats_replaces_only_the_one_added_from_the_same_folder(tmp
 def test_a_job_and_an_agent_step_take_a_time_of_any_length_and_have_none_by_default(tmp_path):
     assert cli.Asked(0.0, 0.0, "").max_hours is None
     for hours in ("500", "100000"):
-        [step] = steps.parse(f"agent-job --model m --task do-it --hours {hours}\n", base=tmp_path)
+        [step] = steps.parse(sequence(f"agent-job --model m --task do-it --hours {hours}\n"), base=tmp_path)
         assert step["agent-job"]["hours"] == float(hours)
-    with pytest.raises(steps.joblines.LineError):
-        steps.parse("agent-job --model m --task do-it --hours 0\n", base=tmp_path)
+    with pytest.raises(ValueError, match="--hours is more than 0"):
+        steps.parse(sequence("agent-job --model m --task do-it --hours 0\n"), base=tmp_path)
