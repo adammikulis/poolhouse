@@ -4,10 +4,11 @@ A test runs a helper's code through a name it writes: an import, an attribute, a
 tests the import graph reaches only through a helper (``tests/*.py`` that is not a test file), one that writes none of the names the
 change reaches does not run the changed code. Whatever names cannot say keeps the graph's answer: a statement or a call that runs on
 import, a removed name something still takes on import, an autouse fixture, a pytest hook, a decorator that may register, a helper
-handed on as a value, a star import, or no base text to compare with. The conftest carries names like a helper where it uses one or
-the changed module, and a method the product also gives a class may stand in for it, so it is followed by its class too. A test that
-imports a product module itself is never narrowed: the product calls itself back through callbacks, registries and objects that
-names do not follow.
+fixture the conftest or a support module asks for by that name, a helper handed on as a value, a star import, or no base text to
+compare with. Names also pass through the conftest where it uses a helper or the changed module, the modules in folders of
+``tests`` and a test file other test code imports. A method the product also gives a class may stand in for it, so it is followed by
+its class too. A test that imports a product module itself is never narrowed: the product calls itself back through callbacks,
+registries and objects that names do not follow.
 """
 
 from __future__ import annotations
@@ -54,6 +55,11 @@ class Module:
 def is_helper(module: str) -> bool:
     """Whether ``module`` is a test helper: under ``tests``, neither a test file nor the conftest."""
     return module.startswith("tests.") and not module.startswith("tests.test_") and module != CONFTEST
+
+
+def carries(module: str, reverse: dict[str, set[str]]) -> bool:
+    """Whether names pass through ``module`` to other test code: a helper, or a test file that other test code imports."""
+    return is_helper(module) or (module.startswith("tests.test_") and any(n.startswith("tests.") for n in reverse.get(module, ())))
 
 
 def prose(node: ast.stmt) -> bool:
@@ -174,12 +180,16 @@ def names_of(key: str, module: Module, stand_ins: frozenset[str] = frozenset()) 
     return ({owner, method} if called_unnamed else {method}) | aliases
 
 
+def defaults(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.expr]:
+    return [*node.args.defaults, *filter(None, node.args.kw_defaults)]
+
+
 def calls(nodes: list[ast.AST]) -> list[ast.Call]:
     """The calls that importing the module makes to define ``nodes``: of a function its defaults, of a class or a value all of it."""
     out: list[ast.Call] = []
     for node in nodes:
         if isinstance(node, DEFS):
-            parts = [*node.args.defaults, *filter(None, node.args.kw_defaults)]
+            parts = defaults(node)
         else:
             parts = [] if isinstance(node, (ast.Import, ast.ImportFrom)) else [node]
         out += [found for part in parts for found in ast.walk(part) if isinstance(found, ast.Call)]
@@ -211,7 +221,10 @@ def takes_on_import(module: Module, gone: set[str], stem: str) -> bool:
             if isinstance(node, ast.ImportFrom):
                 if (node.module or "").split(".")[-1] == stem and {alias.name for alias in node.names} & gone:
                     return True
-            elif not isinstance(node, (ast.Import, *DEFS)) and written([node]) & gone:
+            elif isinstance(node, DEFS):
+                if written([*node.decorator_list, *defaults(node)]) & gone:
+                    return True
+            elif not isinstance(node, ast.Import) and written([node]) & gone:
                 return True
     return False
 
@@ -273,7 +286,8 @@ class Use:
         if self.computed or any(self.taken.get(helper, set()) & (reexported | {"*"}) for helper in helpers):
             return True
         held = {local for helper in helpers for local in self.aliases.get(helper, ())}
-        return bool(held & self.bare or self.strings & helpers or any(self.attributes.get(n, set()) & reexported for n in held))
+        opaque = reexported | {"__dict__"}
+        return bool(held & self.bare or self.strings & helpers or any(self.attributes.get(n, set()) & opaque for n in held))
 
 
 def use_of(tree: ast.Module) -> Use:
@@ -337,18 +351,25 @@ class Helpers:
         return (self.root / self.known[module]).read_text(encoding="utf-8", errors="replace")
 
     @functools.cached_property
+    def asked(self) -> set[str]:
+        """What the functions of the conftest and the support modules take: a helper's fixture of one of these names stands in for it."""
+        support = [name for name, rel in self.known.items() if name == CONFTEST or (rel.startswith("tests/") and rel.count("/") > 1)]
+        trees = [tree for name in support if (tree := parsed(self.text(name)))]
+        return {arg.arg for tree in trees for node in ast.walk(tree) if isinstance(node, DEFS) for arg in node.args.args}
+
+    @functools.cached_property
     def stand_ins(self) -> frozenset[str]:
         """Every method name the product gives a class (or a function nested in one of its functions)."""
         return frozenset(name for module in self.known if module.partition(".")[0] == "poolhouse"
                          for name in METHOD.findall(self.text(module)))
 
     def behind(self, module: str) -> set[str]:
-        """The helpers that are ``module`` or depend on it, directly or through other helpers."""
-        out = {module} if is_helper(module) else set()
+        """What names pass through that is ``module`` or depends on it, directly or through more of the same (`carries`)."""
+        out = {module} if carries(module, self.reverse) else set()
         todo = [module]
         while todo:
             for name in self.reverse.get(todo.pop(), ()):
-                if is_helper(name) and name not in out:
+                if carries(name, self.reverse) and name not in out:
                     out.add(name)
                     todo.append(name)
         return out
@@ -396,6 +417,8 @@ class Helpers:
                 if more := got - seeds[name] - names:
                     names |= more
                     grew = True
+        if is_helper(module) and names & self.asked:
+            return None
         return names, set().union(*seeds.values()) - names
 
     def helper(self, name: str) -> Module | None:
@@ -418,7 +441,7 @@ class Helpers:
         if found is None:
             return set()
         names, reexported = found
-        stems = {name.removeprefix("tests.") for name in helpers}
+        stems = {stem for name in helpers for stem in (name.removeprefix("tests."), name.rsplit(".", 1)[-1])}
         out = set()
         for name in candidates:
             use = self.test(name)

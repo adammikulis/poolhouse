@@ -171,9 +171,10 @@ def test_a_test_that_hands_the_helper_on_or_stars_it_is_kept(repo) -> None:
     (repo / "tests/test_other.py").write_text("def test_it():\n    assert __import__('tests.kit')\n", encoding="utf-8")
     (repo / "tests/test_plugin_quiet.py").write_text("pytest_plugins = ['kit']\n\n\ndef test_it(request):\n"
                                                      "    assert request.getfixturevalue('qui' + 'et') == 0\n", encoding="utf-8")
+    (repo / "tests/test_screen.py").write_text("import kit\n\n\ndef test_it():\n    assert kit.__dict__['re' + 'ad'](1)\n", encoding="utf-8")
     git(repo, "commit", "-qam", "users that write no name")
     edit(repo, "tests/kit.py", "return leader", "return leader + 0")
-    assert {"tests/test_limit.py", "tests/test_start.py", "tests/test_other.py",
+    assert {"tests/test_limit.py", "tests/test_start.py", "tests/test_other.py", "tests/test_screen.py",
             "tests/test_plugin_quiet.py"} <= chosen(repo, "tests/kit.py")
 
 
@@ -245,9 +246,11 @@ def test_a_new_definition_that_calls_on_import_keeps_every_test_of_the_helper(re
     assert selected(repo, "tests/kit.py") >= KIT_USERS
 
 
-def test_a_removed_name_another_helper_still_imports_keeps_that_helpers_tests(repo) -> None:
-    committed(repo, tests__named_kit="from kit import other\n\n\ndef one():\n    return 1\n",
-              tests__test_one="from named_kit import one\n\n\ndef test_it():\n    assert one()\n")
+@pytest.mark.parametrize("takes", ["from kit import other\n", "import kit\n\n\ndef one(value=kit.other):\n    return value\n"],
+                         ids=["import", "default"])
+def test_a_removed_name_another_helper_still_takes_on_import_keeps_that_helpers_tests(repo, takes) -> None:
+    committed(repo, tests__named_kit=takes + "\n\ndef two():\n    return 2\n",
+              tests__test_one="from named_kit import two\n\n\ndef test_it():\n    assert two()\n")
     edit(repo, "tests/kit.py", "def other():", "def another():")
     assert "tests/test_one.py" in selected(repo, "tests/kit.py")
 
@@ -266,6 +269,24 @@ def test_a_conftest_that_runs_the_changed_source_module_for_every_test_keeps_the
                                     "    from poolhouse import home\n\n    home.expand('x')\n")
     edit(repo, "src/poolhouse/home.py", "return path", "return path or ''")
     assert "tests/test_plain.py" in selected(repo, "src/poolhouse/home.py")
+
+
+@pytest.mark.parametrize("path", ["tests/scene/world.py", "tests/test_world.py"], ids=["a-folder-of-tests", "another-test-file"])
+def test_test_code_the_graph_does_not_step_through_carries_the_names_it_uses(repo, path) -> None:
+    (repo / path).parent.mkdir(exist_ok=True)
+    (repo / path).write_text("from kit import read\n\n\ndef stage():\n    return read(1)\n", encoding="utf-8")
+    module = path.removesuffix(".py").replace("/", ".")
+    committed(repo, tests__test_staged=f"from kit import other\nfrom {module} import stage\n\n\ndef test_it():\n    assert other() and stage()\n")
+    edit(repo, "tests/kit.py", "return leader", "return leader + 0")
+    assert "tests/test_staged.py" in selected(repo, "tests/kit.py")
+
+
+def test_a_helper_fixture_that_stands_in_for_one_the_conftest_takes_keeps_every_test_of_the_helper(repo) -> None:
+    extended(repo, "\n\n@pytest.fixture\ndef account():\n    return 5\n",
+             tests__conftest="import pytest\n\n\n@pytest.fixture\ndef account():\n    return 1\n\n\n"
+                             "@pytest.fixture(autouse=True)\ndef signed_in(account):\n    return account\n")
+    edit(repo, "tests/kit.py", "return 5", "return 6")
+    assert selected(repo, "tests/kit.py") >= KIT_USERS
 
 
 def test_a_method_the_product_also_names_may_stand_in_for_it_and_keeps_every_user_of_the_class(repo) -> None:

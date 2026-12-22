@@ -277,6 +277,9 @@ def budget_tests(files: dict[str, Source]) -> dict[str, str]:
                 why.setdefault(name, f"{name} names {BUDGETS}")
         elif name.startswith(("scripts/", "tests/")) and src.parsed and opens(src, BUDGETS):
             why.update({user: f"{reason} (reads {BUDGETS})" for user, reason in users_of(index, name).items() if user not in why})
+    while more := {name: f"{name} imports a test that reads {BUDGETS}" for name, src in files.items()
+                   if is_test(name) and name not in why and src.segments & {Path(test).stem for test in why}}:
+        why.update(more)
     return why
 
 

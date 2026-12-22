@@ -398,14 +398,23 @@ class Importers:
 
 
 def helpers_of(root: Path, known: dict[str, str], reverse: dict[str, set[str]], base: str) -> symbols.Helpers:
-    """What a change since ``base`` reaches through this checkout's test helpers."""
-    forwards = functools.cache(lambda: reexports(root, known))
-    if symbols.CONFTEST in known:    # the graph gives the conftest no edges; the names it carries need them
-        text = (root / known[symbols.CONFTEST]).read_text(encoding="utf-8", errors="replace")
-        used = references(text, symbols.CONFTEST, False, known, forwards())
-        reverse = {**reverse, **{name: reverse.get(name, set()) | {symbols.CONFTEST} for name in used}}
-    return symbols.Helpers(root, known, reverse, symbols.text_before(root, base),
-                           lambda source, helper, module: bound_from(source, helper, module, known, forwards()))
+    """What a change since ``base`` reaches through this checkout's test helpers.
+
+    The graph has no edges from the conftest or from a module in a folder of ``tests``, and names pass through both, so what
+    they use is added here."""
+    support = {".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__"): path.relative_to(root).as_posix()
+               for path in sorted(testprocess.checked((root / "tests").glob("*/**/*.py")))}
+    if symbols.CONFTEST in known:
+        support[symbols.CONFTEST] = known[symbols.CONFTEST]
+    seen = {**known, **support}
+    forwards = functools.cache(lambda: reexports(root, seen))
+    reverse = dict(reverse)
+    for name, rel in support.items():
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        for used in references(text, name, rel.endswith("__init__.py"), seen, forwards()):
+            reverse[used] = reverse.get(used, set()) | {name}
+    return symbols.Helpers(root, seen, reverse, symbols.text_before(root, base),
+                           lambda source, helper, module: bound_from(source, helper, module, seen, forwards()))
 
 
 def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, reverse: dict[str, set[str]],

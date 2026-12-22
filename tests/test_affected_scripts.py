@@ -236,6 +236,15 @@ def test_a_script_that_only_names_the_budget_file_is_not_one_of_its_readers(repo
     assert not {"tests/test_lists.py", "tests/test_wraps.py"} & out.files
 
 
+def test_a_test_that_imports_from_a_budget_reader_is_one_too(repo) -> None:
+    files = {"tests/test_shared.py": "def board():\n    return 'budgets.json'\n",
+             "tests/test_borrows.py": "def test_it():\n    from test_shared import board\n\n    assert board()\n",
+             "tests/test_further.py": "from test_borrows import test_it\n"}
+    for rel, text in files.items():
+        (repo / rel).write_text(text, encoding="utf-8")
+    assert set(files) <= affected.select(repo, ["budgets.json"], base="base").files
+
+
 @pytest.mark.parametrize("after", [
     {"a": 6, "b": 3, "floors": {"n": 10}},
     {"a": 5, "b": 3, "floors": {"n": 10}, "c": 1},
