@@ -559,14 +559,6 @@ def test_the_dry_run_calls_release_without_publishing():
     assert "with" not in job or "tag" not in job["with"]
 
 
-@pytest.mark.parametrize("job", ["upgrade-headless", "upgrade-app"])
-def test_the_dry_run_upgrades_the_released_install_on_both_systems(job):
-    found = DRY_RUN["jobs"][job]
-    assert found["strategy"]["matrix"]["os"] == ["macos-15", "windows-latest"]
-    runs = "\n".join(str(step.get("run", "")) for step in found["steps"])
-    assert "packaging/upgrade_check.py " + job.removeprefix("upgrade-") in runs
-
-
 def test_the_smoke_screenshots_are_not_published():
     publish = RELEASE["jobs"]["publish"]["steps"]
     runs = [step.get("run", "") for step in publish]

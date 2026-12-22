@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from poolhouse import gate, home, leasetable, limits, procscan, state_reset
+from poolhouse import gate, home, leasetable, limits, procscan
 from poolhouse.http import Server
 from poolhouse.serve import LlamaServerBackend, ServerManager, admission
 from poolhouse.serve.broker import Ask, Broker, BrokerError
@@ -288,5 +288,5 @@ def test_an_unmanaged_server_takes_memory_from_the_budget_until_its_process_ends
     assert not [lease for lease in serve_leases.listing()["leases"] if lease["tag"].startswith("unmanaged.")]
 
 
-def test_each_test_starts_on_a_state_root_that_holds_only_the_node_and_this_builds_mark(serve_leases):
-    assert sorted(path.name for path in home.home().iterdir()) == sorted(["node", state_reset.MARK])
+def test_each_test_starts_on_a_state_root_that_holds_only_the_node(serve_leases):
+    assert [path.name for path in home.home().iterdir()] == ["node"]
