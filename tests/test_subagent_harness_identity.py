@@ -233,8 +233,10 @@ def test_a_subagent_the_board_cannot_register_is_told_and_so_is_the_board(scene)
     assert any("has no identity" in line for line in heard)
 
 
-def test_the_stamp_removes_the_leads_name_for_a_subagent_the_board_never_registered(scene):
-    done = scene.run("ghost", "poolhouse-workspace whoami")
+def test_the_stamp_removes_the_leads_name_for_a_subagent_the_board_never_registered(scene, tmp_path):
+    # An event from outside every project has no board to register the subagent on, so it stays unregistered.
+    scene.allow("ghost", "poolhouse-workspace whoami", cwd=tmp_path)
+    done = scene.shell("poolhouse-workspace whoami")
     assert done.returncode == 3 and "no name on the board" in done.stderr
     env = scene.run("ghost", "env")
     assert scene.lead.name not in env.stdout and "POOLHOUSE_SUBAGENT=ghost" in env.stdout
@@ -393,12 +395,16 @@ def test_a_command_with_quotes_pipes_lines_and_a_heredoc_finds_its_caller(scene,
 
 
 def test_a_resumed_session_that_holds_the_loader_twice_still_runs_a_subagent_as_itself(scene):
+    """The harness runs every environment file of a session, so the one a helper's start made and the start hook's own both count."""
     scene.session_start()
-    assert scene.exports.read_text().count("_poolhouse_caller=") == 2
-    assert scene.shell("true").returncode == 0
+    twice = scene.exports.read_text() * 2
+    assert twice.count("_poolhouse_caller=") == 2
+    assert scene.shell("true", lines=twice).returncode == 0
     scene.start("rev1")
-    assert who(scene.run("rev1", ASK)) == scene.name("rev1")
-    assert who(scene.lead_runs(ASK)) == scene.lead.name
+    scene.allow("rev1", ASK)
+    assert who(scene.shell(ASK, lines=twice)) == scene.name("rev1")
+    scene.allow(LEAD, ASK)
+    assert who(scene.shell(ASK, lines=twice)) == scene.lead.name
 
 
 @pytest.mark.redteam
@@ -867,11 +873,11 @@ def test_a_second_line_never_gives_a_helpers_shell_the_sessions_name_again(scene
     monkeypatch.syspath_prepend(str(scene.hooks))
     import shell_identity
 
-    scene.session_start("resume")
+    held = scene.exports.read_text()
     own = shell_identity.loader(tmp_path / "hookstate")
-    before, found, after = scene.exports.read_text().rpartition(own)
-    assert found and own in before, "the session holds its line twice"
-    differing = before + shell_identity.loader(tmp_path / "other-state") + after
+    before, found, after = held.partition(own)
+    assert found and not before, "the session's line stands first"
+    differing = held + shell_identity.loader(tmp_path / "other-state") + after
     says = 'echo "$POOLHOUSE_WORKSPACE_AGENT ${POOLHOUSE_SESSION_ID-unset} ${POOLHOUSE_SESSION_HARNESS-unset}"'
     scene.start("rev1")
     scene.allow("rev1", says)

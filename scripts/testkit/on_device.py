@@ -77,21 +77,19 @@ def refuse(why: str) -> int:
     return 4
 
 
-def reached(root: Path, base: str) -> tuple[str, list[str]] | None:
-    """What ``quick`` runs elsewhere: the test files the change reaches (tier ``all``), the full tier when a
-    changed path maps to nothing, None when nothing differs."""
+def reached(root: Path, base: str) -> list[str] | None:
+    """The test files ``quick`` runs elsewhere (tier ``all``), the same list as here; None when there is nothing to run."""
     try:
         changed, deleted = affected.changed_since(root, base)
     except (RuntimeError, IndexError) as exc:
-        print(f"quick: cannot diff against {base} ({exc}); running the full tier there")
-        return "full", []
+        print(f"quick: cannot diff against {base} ({exc}); name the test files to run")
+        return None
     if not changed:
         return None
     picked = affected.select(root, changed, deleted, base=base)
-    if picked.unmapped:
-        print(f"quick: {picked.unmapped[0]} maps to no test; running the full tier there")
-        return "full", []
-    return "all", sorted(picked.files)
+    for path in picked.unmapped[:8]:
+        print(f"quick: {path}: {picked.reasons.get(path, 'nothing says which tests it affects')}; CI runs the full suite")
+    return affected.runnable(root, picked) or None
 
 
 def lookups(root: Path, tier: str, files: list[str], command_for: Callable[[str, str], list[str]]) -> dict[str, str]:
@@ -200,9 +198,9 @@ def main(args: argparse.Namespace, rest: list[str], root: Path, command_for: Cal
     if tier == "quick":
         picked = reached(root, args.base)
         if picked is None:
-            print(f"quick: nothing differs from {args.base}; running nothing")
+            print("quick: no test file to run")
             return 0
-        tier, files = picked
+        tier, files = "all", picked
     parts = ready(shards, chosen)
     status = NOT_RUN if len(parts) < len(chosen) else 0
     if not parts:

@@ -45,11 +45,12 @@ def test_every_test_file_of_an_experimental_package_is_in_a_shard() -> None:
     assert not missing, f"in no CI shard: {sorted(missing)}"
 
 
-def test_the_shards_job_takes_no_test_file_out_and_runs_nightly_on_both_pythons() -> None:
+def test_the_shards_job_takes_no_test_file_out_and_runs_only_for_a_release_or_by_hand() -> None:
     job = workflows.CI["jobs"]["shards"]
     command = next(line for step in job["steps"] if step.get("name") == "tests" for line in step["run"].splitlines() if "-m pytest" in line)
     after = command.split(" pytest ", 1)[1]
     assert not {"--deselect", "--ignore", "-k", "-m"} & set(after.split()) and "--ignore=" not in after
-    assert "schedule" in job["strategy"]["matrix"]["python"] and "3.14" in job["strategy"]["matrix"]["python"]
-    assert workflows.job_runs("shards", "schedule", "refs/heads/main")
+    assert "workflow_dispatch" in job["strategy"]["matrix"]["python"] and "3.14" in job["strategy"]["matrix"]["python"]
+    assert workflows.job_runs("shards", "push", "refs/heads/main")
+    assert not workflows.job_runs("shards", "schedule", "refs/heads/main")
     assert not workflows.job_runs("shards", "pull_request", "refs/pull/1/merge", "0.3dev")

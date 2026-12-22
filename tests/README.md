@@ -53,23 +53,15 @@ benchmarks; do not reserve a fixed worker pool or bypass shared admission.
 The main agent owns `quick`, including cold-map recording and fallbacks that can start full
 runs. Workers use explicit affected selectors for their own changes.
 
-It diffs the working tree against the merge-base with `0.2dev` (`--base` to change it), then
-takes the union of two selections:
+It diffs the working tree against the merge-base with the development branch (`--base` to change
+it) and runs the test files **the import graph** (`scripts/affected.py`) reaches: every test file
+that imports a changed module directly, counting imports inside functions and a module named in a
+string (`-m poolhouse.x`, `import_module`). `--explain` prints each file and what selects it, and
+runs nothing.
 
-- **pytest-testmon** records, per test, the functions it executed, in `.testmondata` (ignored
-  by git, one per checkout). The first `quick` in a checkout runs the whole full tier to
-  record it; after that testmon reruns the tests that executed a changed function, and the
-  ones that failed last time.
-- **The import graph** (`scripts/affected.py`): every test file that imports a changed
-  module directly, counting imports inside functions and a module named in a string
-  (`-m poolhouse.x`, `import_module`). It exists for what testmon cannot see, such as code that
-  only a child process runs. `--explain` prints each file and what selects it, and runs nothing.
-
-It runs the full tier, and says why, when the change touches `pyproject.toml`,
-`tests/conftest.py`, a `budgets.json` change that raises a number or changes its shape, a file
-that is not source, a test or prose and that no test names, a deleted module, or when
-pytest-testmon is not installed (`pip install -e '.[test]'`). `--explain` prints the reason for
-each path that would force it.
+It never widens to the whole suite, which runs only for a release, on GitHub. A changed path that
+no rule can place (`pyproject.toml`, `tests/conftest.py`, a file no test names, a deleted module) is
+printed with why, and the tree-wide guards run with whatever else was selected.
 
 Three cases are narrower (`scripts/affected_rules.py`; `tests/test_affected_scripts.py` pins them
 and replays recent commits). A changed **script** (`scripts/<name>.py`, an extensionless one such
@@ -78,7 +70,7 @@ as `scripts/test`, or one in `scripts/hooks/`) selects every test file that impo
 through another script or a `tests/` helper that does, plus the tests that enumerate `scripts/`.
 A script that `tests/conftest.py` imports, or a `-p` plugin of `scripts/test` or what the plugin
 imports (`testslots.py` and its modules, `testdurations.py`, `testphases.py`), runs in every test
-session and still means the full tier. A **`budgets.json`** whose integers only fell selects the
+session and counts as a path no rule can place. A changed **`budgets.json`** selects the
 budget tests and the tests of the scripts that read it. A **generated file**
 (`docs/redteam/coverage.json`, `docs/commands.md`) selects the tests that name it or run its
 generator; the gate (`scripts/test gate`) re-checks the file itself.
