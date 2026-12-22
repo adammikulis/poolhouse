@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import os
 
 OPTIONS = (
     ("--slow", "also run the tests marked slow (a browser, a subprocess, a wheel build, a network timeout)"),
@@ -32,6 +33,31 @@ def _positional(arguments: tuple[str, ...]) -> tuple[tuple[str, ...], bool]:
         return tuple(config.args), config.args_source == config.ArgsSource.ARGS
     finally:
         config._ensure_unconfigure()
+
+
+@functools.cache
+def _known_positional(arguments: tuple[str, ...], confined: bool) -> tuple[str, ...]:
+    import pytest
+
+    with pytest.MonkeyPatch.context() as patch:
+        if confined:      # no installed plugin is loaded before confinement is admitted
+            patch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+        config = parse_arguments([])
+    try:
+        # pytest offers no public way to read a command line that holds options it does not know
+        return tuple(config._parser.parse_known_args(list(arguments)).file_or_dir)
+    except (pytest.UsageError, SystemExit, ValueError):
+        return ()
+    finally:
+        config._ensure_unconfigure()
+
+
+def known_positional(arguments: list[str]) -> list[str]:
+    """The words pytest's parser reads as paths in a command line that may hold the runner's own options; no option's value is one.
+
+    A command line pytest cannot read names nothing."""
+    confined = "--confine" in arguments or os.environ.get("DEV_TEST_CONFINE") == "1"
+    return list(_known_positional(tuple(arguments), confined))
 
 
 def positional(arguments: list[str]) -> list[str]:

@@ -16,6 +16,7 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import testkind  # noqa: E402
+import testoptions  # noqa: E402
 import testscope  # noqa: E402
 
 LINE = "the whole suite runs only for a release, on GitHub; name the test files your change affects"
@@ -76,7 +77,8 @@ def test_an_agent_whole_tier_run_is_refused_before_it_queues(tmp_path, scratch, 
 
 @pytest.mark.parametrize("arguments", [
     ("-n", "1", "full"), ("--no-reuse", "all"), ("full", "--deselect", "tests/test_00.py"),
-    ("fast", "--ignore", "tests/test_00.py"), ("full", "-c", "pyproject.toml"), ("all", "tests/conftest.py")])
+    ("fast", "--ignore", "tests/test_00.py"), ("full", "-c", "pyproject.toml"), ("all", "tests/conftest.py"),
+    ("all", "--ignore-glob", "tests/test_00.py"), ("all", "--junitxml", "tests/test_00.py"), ("all", "--log-file", "tests/test_00.py")])
 def test_an_agent_whole_tier_run_is_refused_however_its_arguments_are_ordered(tmp_path, scratch, arguments):
     result = scripts_test(tmp_path, scratch, "CLAUDECODE", *arguments)
     assert result.returncode == 4, result.stdout + result.stderr
@@ -129,7 +131,9 @@ def test_the_job_table_takes_any_list_of_files_short_of_the_suite_from_an_agent(
 
 
 @pytest.mark.parametrize("argv", [["all", *named(40)], ["full"], ["all"], ["slow", "tests"], ["fast"],
-                                  ["--no-reuse", "full"], ["-n", "1", "all"], ["full", "--deselect", "tests/test_00.py"]])
+                                  ["--no-reuse", "full"], ["-n", "1", "all"], ["full", "--deselect", "tests/test_00.py"],
+                                  ["all", "--ignore-glob", "tests/test_00.py"], ["all", "--junitxml", "tests/test_00.py"],
+                                  ["all", "--log-file", "tests/test_00.py"], ["all", "--junitxml"]])
 def test_the_job_table_never_admits_an_agent_whole_run(table, monkeypatch, argv):
     monkeypatch.setenv("POOLHOUSE_NONINTERACTIVE", "1")
     with pytest.raises(testkind.Refused, match="whole suite runs only for a release"):
@@ -140,6 +144,7 @@ def test_the_job_table_never_admits_an_agent_whole_run(table, monkeypatch, argv)
 def test_the_job_table_takes_named_files_after_runner_flags_from_an_agent(table, monkeypatch):
     monkeypatch.setenv("CLAUDECODE", "1")
     assert submit(table, ["--no-reuse", "-n", "1", "all", *named(2)])
+    assert submit(table, ["--task", "J1", "all", *named(2), "--background", "--log-level", "INFO", "-k", "one"])
 
 
 @pytest.mark.parametrize("argv", [["all", *named(40)], ["full"], ["gate"], ["quick"]])
@@ -169,3 +174,9 @@ def test_the_broker_never_admits_every_test_file_from_an_agent(tmp_path, scratch
 def test_the_broker_admits_thirty_nine_files_from_an_agent_and_every_file_from_a_person(tmp_path, scratch):
     assert broker_pytest(tmp_path, scratch, "CLAUDECODE", *named(39)).returncode == 0
     assert broker_pytest(tmp_path, scratch, "", *named(40)).returncode == 0
+
+
+def test_a_confined_command_line_is_read_without_loading_installed_plugins():
+    """``-n`` belongs to an installed plugin, so only a parse that loaded none takes its value for a path."""
+    assert "7" not in testoptions.known_positional(["-n", "7", "tests"])
+    assert "7" in testoptions.known_positional(["--confine", "-n", "7", "tests"])

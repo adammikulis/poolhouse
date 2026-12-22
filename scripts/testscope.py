@@ -7,7 +7,6 @@ from pathlib import Path
 
 WHOLE_TIERS = ("fast", "full", "slow", "all")
 TIERS = ("quick", "gate", *WHOLE_TIERS)
-LEAVE_OUT = ("--ignore", "--deselect")  # pytest options whose value is a path the run leaves out
 AGENT_MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "CODEX_THREAD_ID", "CODEX_SESSION_ID")
 REFUSAL = "the whole suite runs only for a release, on GitHub; name the test files your change affects (scripts/test all <files>)"
 
@@ -25,11 +24,11 @@ def agent_marked(env: Mapping[str, str] | None = None) -> bool:
 def named_files(words: list[str], root: Path) -> set[str]:
     """The test files the pytest words name: a file or node id counts as its file, a directory as every test file under it.
 
-    Nothing else is a name: not an option, not the value of one that leaves a path out, and not a file that holds no tests."""
+    Which words are paths is pytest's parser's to say, so no option and no option's value is a name, nor is a file that holds no tests."""
+    import testoptions
+
     found: set[str] = set()
-    for before, word in zip(["", *words], words, strict=False):   # each word with the one before it
-        if word.startswith("-") or before in LEAVE_OUT:
-            continue
+    for word in testoptions.known_positional(words):
         path = root / word.split("::", 1)[0]
         if path.is_file() and (path.match("test_*.py") or path.match("*_test.py")):
             found.add(str(path.resolve()))
