@@ -5,6 +5,8 @@ Nobody is asked and nothing waits. The sentences are what an agent passes on to 
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 from node_kit import NoKeystore, enrol_as_phone_key
 
@@ -88,6 +90,8 @@ def test_pool_trust_is_the_persons_own_session_and_nobody_elses(workspace_node, 
     ph.pool.found("home")
     this = next(m for m in ph.pool.members() if m.this_device)
     assert pool_cli.main(["trust", this.name]) == 1
+    assert "no other member is called" in capsys.readouterr().out, "this device is not one to trust, by name"
+    assert pool_cli.main(["trust", this.fingerprint]) == 1
     assert "this device's own entries always count" in capsys.readouterr().out, "the person's session reaches the node's own checks"
     monkeypatch.setattr(_node, "person_session", lambda: None)
     assert pool_cli.main(["trust", "b" * 64, "--revoke"]) == 1
@@ -99,3 +103,13 @@ def test_membership_is_not_a_workspace_command(verb, capsys):
     with pytest.raises(SystemExit):
         cli.main(["workspace", verb])
     assert "invalid choice" in capsys.readouterr().err
+
+
+def test_pool_trust_by_a_name_means_the_other_computer_when_this_one_shares_it(workspace_node, monkeypatch, capsys):
+    """PLUMBING ONLY: the second member is canned; the node answers for itself and refuses it, which shows which device the name meant."""
+    ph.pool.found("home")
+    this = next(m for m in ph.pool.members() if m.this_device)
+    other = dataclasses.replace(this, fingerprint="c" * 64, this_device=False)
+    monkeypatch.setattr(ph.pool, "members", lambda **_: [this, other])
+    assert pool_cli.main(["trust", this.name]) == 1
+    assert "only an active member of this pool is trusted" in capsys.readouterr().out
