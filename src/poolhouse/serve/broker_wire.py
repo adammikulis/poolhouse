@@ -24,6 +24,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 from poolhouse import home, jobs, maintenance, optional, procscan, runtime_age, spawned
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import Busy, only_one
@@ -420,7 +422,7 @@ def _upkeep(broker: Broker, done: threading.Event, server: _Server, quiet_s: flo
     def tried(name: str, step: Callable[[], Any]) -> Any:
         try:
             done_with = step()
-        except Exception as why:  # whatever it is, the next pass still has to run
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, psutil.Error) as why:
             line = f"broker upkeep: {name} failed and is tried again: {type(why).__name__}: {why}"
             if failing.get(name) != line:
                 failing[name] = line
