@@ -871,7 +871,7 @@ def never_downloaded(ref: str | Path, what: str) -> str | Path:
     in through `poolhouse.hub` first: llama-server is handed paths only."""
     if ServerSpec.hf_parts(ref) is not None:
         raise ServerFailed(f"the {what} {ref} must be fetched before serving; llama-server is never "
-                           f"asked to download (`poolhouse models fetch`)")
+                           f"asked to download (`poolhouse models pull`)")
     return ref
 
 

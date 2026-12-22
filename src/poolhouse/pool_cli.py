@@ -10,7 +10,6 @@ from typing import Any
 
 from poolhouse import errors, node_join
 from poolhouse.api import pool
-from poolhouse.fleet import compute_cli
 from poolhouse.fleet.onboard.cli import add_service_commands, run as run_service
 from poolhouse.log import say
 
@@ -42,7 +41,6 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--revoke", action="store_true", help="stop counting this device's jobs and grants")
         elif name == "members":
             command.add_argument("--include-removed", action="store_true")
-    compute_cli.add_commands(commands)
     def common(command):
         command.add_argument("--json", action="store_true")
         command.add_argument("--state", default="")
@@ -92,8 +90,6 @@ def main(argv: list[str] | None = None) -> int:
     """Run the public pool command and preserve the node's operation state."""
     args = parser().parse_args(argv)
     try:
-        if args.cmd in ("plan", "pause", "resume"):
-            return (compute_cli.cmd_plan if args.cmd == "plan" else compute_cli.cmd_pause)(args)
         if args.cmd in ("bootstrap", "share", "fetch", "signing"):
             return run_service(args)
         result = _structured(execute(args))

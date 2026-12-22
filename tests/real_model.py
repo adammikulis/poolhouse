@@ -53,7 +53,7 @@ class Pin:
 
     @property
     def fetch(self) -> str:
-        return f"poolhouse models fetch {self.ref}"
+        return f"poolhouse models pull {self.ref}"
 
 
 @dataclass(frozen=True)

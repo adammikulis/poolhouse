@@ -20,7 +20,7 @@ import pytest
 
 from poolhouse import home, mcp, pool_cli
 
-ACTING = ("serve_up", "serve_down", "serve_escalate", "models_fetch", "bench_run",
+ACTING = ("serve_up", "serve_down", "serve_escalate", "models_pull", "bench_run",
           "world_make", "speech_say", "conversation_compact", "workspace_send", "workspace_ack",
           "workspace_note_add", "workspace_claim", "workspace_release", "workspace_heartbeat",
           "workspace_scratch_new", "workspace_scratch_rm")
@@ -70,7 +70,7 @@ def test_a_tool_called_with_the_wrong_types_is_refused_before_it_runs(tmp_path):
         named = mcp.call(tool.name, {"__not_a_parameter__": "x"})
         assert named["isError"], tool.name
     for name, arguments in (("serve_up", {"model": {"a": 1}}), ("serve_up", {"model": ["x"]}),
-                            ("models_fetch", {"reference": 7}), ("bench_run", {"argv": 7}),
+                            ("models_pull", {"reference": 7}), ("bench_run", {"argv": 7}),
                             ("serve_down", {"port": "x"}),
                             ("speech_say", {"text": "x", "out": {"a": 1}})):
         assert mcp.call(name, arguments)["isError"], (name, arguments)
@@ -100,10 +100,10 @@ def spawned(monkeypatch):
 
 def test_a_hostile_model_name_is_one_argument_never_a_shell_line(tmp_path, spawned):
     name = "hf:x/y; touch /tmp/pwned; $(touch /tmp/pwned) `id` | cat /etc/passwd > /tmp/x"
-    mcp.models_fetch(name)
+    mcp.models_pull(name)
     mcp.serve_up(name, extra=[name])
     assert len(spawned.commands) == 2 and not any(spawned.shells)
-    assert spawned.commands[0][-3:] == ["fetch", "--", name]
+    assert spawned.commands[0][-4:] == ["models", "pull", "--", name]
     assert spawned.commands[1].count(name) == 2 and "up" in spawned.commands[1]
 
 
@@ -127,9 +127,8 @@ def test_serve_up_has_no_port_and_no_escalate_and_extra_cannot_smuggle_them(spaw
 
 
 def test_a_reference_that_starts_with_a_dash_is_not_an_option(tmp_path, spawned):
-    answer = mcp.call("models_fetch", {"reference": "--bogus-flag"})
-    argv = spawned.commands[0] if spawned.commands else []
-    assert answer["isError"] or "--" in argv[argv.index("fetch") + 1:-1]
+    answer = mcp.call("models_pull", {"reference": "--bogus-flag"})
+    assert answer["isError"] and not spawned.commands
 
 
 def calls_in(fn) -> set[str]:
@@ -200,8 +199,8 @@ def test_joining_a_fleet_stays_a_command_a_person_runs():
 
 
 def test_a_value_that_starts_with_a_dash_is_refused_where_a_command_would_read_it(spawned):
-    for tool, arguments in (("models_fetch", {"reference": "--bogus-flag"}),
-                            ("models_fetch", {"reference": " -x"}),
+    for tool, arguments in (("models_pull", {"reference": "--bogus-flag"}),
+                            ("models_pull", {"reference": " -x"}),
                             ("serve_up", {"model": "--exec=id"}),
                             ("serve_up", {"model": "m.gguf", "draft": "-rf"}),
                             ("serve_up", {"model": "m.gguf", "mmproj": "--oops"})):

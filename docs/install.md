@@ -51,7 +51,7 @@ says they would be downloaded again; `--adopt-cache` *moves* the cache to the sh
 leaves a symlink behind, so your own tools keep working and every file still exists once.
 Declining leaves your cache alone. It never copies.
 
-That cache is also where Poolhouse puts what it downloads. `poolhouse models pull`, `fetch`, `snapshot`
+That cache is also where Poolhouse puts what it downloads. `poolhouse models pull` (with `--snapshot` for a whole repository)
 and serving an `hf:` reference write the layout `huggingface_hub` writes (`models--owner--repo/blobs`,
 `snapshots/<commit>`, `refs`) into whichever folder `HF_HUB_CACHE`, `HF_HOME` or `XDG_CACHE_HOME` names,
 so `hf`, transformers and Poolhouse share one copy.
@@ -98,7 +98,7 @@ validated local wheel or a bundle containing it, for example
 build option creates local install artifacts; it does not publish or commit either project.
 
 Past the install, every step is a Poolhouse command rather than shell -- `poolhouse setup`
-(what this machine can do), `poolhouse serve build` (llama.cpp), `poolhouse models fetch`
+(what this machine can do), `poolhouse serve build` (llama.cpp), `poolhouse models pull`
 (into the one cache, every download checked against its sha256), `poolhouse-traind
 --persist`, and `poolhouse doctor` at the end, whose lines it prints.
 

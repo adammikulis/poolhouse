@@ -68,7 +68,7 @@ def test_a_missing_model_fails_the_test_and_names_the_fetch_command(use, tmp_pat
     with fails("REAL MODEL MISSING") as raised:
         harness(tmp_path).model(use)
     message = raised.message
-    assert USES[use].pin.fetch in message and USES[use].pin.fetch.startswith("poolhouse models fetch hf:")
+    assert USES[use].pin.fetch in message and USES[use].pin.fetch.startswith("poolhouse models pull hf:")
     assert USES[use].why in message
 
 

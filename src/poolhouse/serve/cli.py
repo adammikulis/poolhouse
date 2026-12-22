@@ -60,7 +60,7 @@ COMMANDS.add(
 COMMANDS.add(
     "plan", plan_cli.cmd_plan,
     help="where a model's tensors go on a machine -- card, RAM, disk -- from its GGUF "
-         "headers alone",
+         "headers alone; --users N places models across the pool's devices",
     options=plan_cli.OPTIONS)
 
 COMMANDS.add(

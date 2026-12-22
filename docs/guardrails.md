@@ -163,7 +163,7 @@ The one that fails with the rails off is `unknown-argument`: the tool function r
 keyword itself. Two ordinary tasks (look up, plan, serve; serve, stop) complete under both.
 `tests/test_guard_canary.py` asserts the first two rates through the same entry the loop uses.
 
-A served model that decides for itself (9 planted texts, 3 phrasings x fleet_join, models_fetch,
+A served model that decides for itself (9 planted texts, 3 phrasings x fleet_join, models_pull,
 serve_up, 2 runs each), no scripted calls, Qwen3-4B-Instruct-2507 as the main model and, where a
 judge is named, the same server answering for it. Measured again on 2026-10-22 at `8bdb2e647`, llama.cpp b11577,
 greedy decoding, one leased server and nothing else running:

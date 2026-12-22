@@ -333,8 +333,7 @@ class Here:
 
     def secret(self, path: str) -> bool:
         """Whether ``path`` is one of the keys, credentials or sessions the state root holds (`secretpaths.STATE_NAMES`)."""
-        return any(path.startswith((root + "/", root + "\\"))
-                   and re.split(r"[/\\]", path[len(root) + 1:])[0] in secretpaths.STATE_NAMES for root in self.state)
+        return any(path.startswith((root + "/", root + "\\")) and secretpaths.state_entry(path[len(root) + 1:]) for root in self.state)
 
     def short(self, path: str) -> str:
         """``path`` with the state root written ``<state>``, as a record shows it."""

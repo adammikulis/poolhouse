@@ -1,15 +1,15 @@
-"""``poolhouse models``: find a model on the Hub, read its card, fetch it, print its layout."""
+"""``poolhouse models``: find a model on the Hub, read its card, print its layout and say what was uploaded since."""
 
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from poolhouse import hub, optional
-from poolhouse.hub import remote, uploads
-from poolhouse.hub.naming import _SHARD
+from poolhouse.hub import publishers, remote, uploads
 from poolhouse.log import say, warn
 from poolhouse.serve.tensors import resident_bytes
 from poolhouse.units import human_bytes
@@ -46,7 +46,7 @@ def _head_lines(repo: str) -> list[str]:
 
 
 def _parser(extend: Callable[[Any], None] | None = None) -> argparse.ArgumentParser:
-    """``poolhouse models``' parser: find, files, card, fetch, layout, and what ``extend``
+    """``poolhouse models``' parser: find, files, card, layout, check, and what ``extend``
     adds to its subcommands."""
     ap = argparse.ArgumentParser(
         prog="poolhouse models",
@@ -55,10 +55,13 @@ def _parser(extend: Callable[[Any], None] | None = None) -> argparse.ArgumentPar
 
     look = sub.add_parser("find", help="repositories matching some words")
     look.add_argument("words", nargs="+", help="e.g. gemma-4 E4B")
-    look.add_argument("--prefer", default=",".join(hub.PREFER),
-                      help="publishers to rank first, comma separated (default: %(default)s)")
+    look.add_argument("--prefer", default=",".join(publishers.ORDER),
+                      help="publishers to rank first, comma separated; '' ranks by downloads alone (default: %(default)s)")
     look.add_argument("--all", action="store_true", help="not only GGUF repositories")
+    look.add_argument("--max-size", type=float, default=0, help="largest build, in GB")
+    look.add_argument("--quant", default="", help="only builds of this quantisation, such as Q4_K_M")
     look.add_argument("--limit", type=int, default=12)
+    look.add_argument("--json", action="store_true", help="print JSON")
 
     what = sub.add_parser("files", help="what is in one repository, and how to serve each")
     what.add_argument("repo", help="owner/name")
@@ -72,18 +75,13 @@ def _parser(extend: Callable[[Any], None] | None = None) -> argparse.ArgumentPar
     said.add_argument("repo", help="owner/name")
     said.add_argument("--full", action="store_true", help="print the whole card as well")
 
-    got = sub.add_parser("fetch", help="download hf: references into the cache, without "
-                                       "serving them -- every shard of a sharded model")
-    got.add_argument("refs", nargs="+", metavar="REF",
-                     help="hf:owner/repo/file.gguf, one or more")
-
     shape = sub.add_parser("layout", help="the attention layout off a GGUF header: which "
                                           "layers hold a full cache, slide, recur or share "
                                           "it, plus experts, indexers and lookup tables")
     shape.add_argument("model", help="a path, an hf: reference already fetched, or a file "
                                      "name copied from `files`")
     shape.add_argument("--json", action="store_true", help="the same as JSON")
-    watched = sub.add_parser("updates", help="what Unsloth has uploaded for the models here, from the daily check; "
+    watched = sub.add_parser("check", help="what Unsloth has uploaded for the models here, from the daily check; "
                                              "nothing is downloaded")
     on = watched.add_mutually_exclusive_group()
     on.add_argument("--on", dest="switch", action="store_const", const=True, help="check once a day while Poolhouse runs (the default)")
@@ -94,8 +92,8 @@ def _parser(extend: Callable[[Any], None] | None = None) -> argparse.ArgumentPar
     return ap
 
 
-def _updates(args) -> int:
-    """``poolhouse models updates``: the switch of the daily upload check and what it found."""
+def _check(args) -> int:
+    """``poolhouse models check``: the switch of the daily upload check and what it found."""
     if args.switch is not None:
         uploads.switch(args.switch)
     if args.now:
@@ -125,16 +123,23 @@ def _layout(args) -> int:
 
 
 def _find(args) -> int:
-    """``poolhouse models find``: repositories matching some words."""
+    """``poolhouse models find``: repositories matching some words, with the builds each holds."""
     prefer = tuple(p.strip() for p in args.prefer.split(",") if p.strip())
-    found = hub.find(" ".join(args.words), prefer=prefer, gguf=not args.all,
-                     limit=args.limit)
+    found = hub.search(" ".join(args.words), hub.Filters(max_bytes=int(args.max_size * 1e9), quant=args.quant,
+                                                         limit=args.limit, prefer=prefer, gguf=not args.all))
+    if args.json:
+        say(json.dumps([{"id": r.id, "downloads": r.downloads, "gated": r.gated,
+                         "builds": [{"build": b, "bytes": s, "shards": n, "quantization": q} for b, s, n, q in r.builds()]}
+                        for r in found], indent=2))
+        return 0
     if not found:
         warn("nothing matched")
         return 1
     for one in found:
-        say(f"{one.downloads:>10}  {one.repo}")
-    say(f"\npoolhouse models files {found[0].repo}")
+        say(f"{one.downloads:>10}  {one.id}" + ("  (gated)" if one.gated else ""))
+        for build, size, shards, quant in one.builds()[:6]:
+            say(f"{'':>12}{human_bytes(size):>8}  {quant or '-':8} {build}" + (f"  {shards} shards" if shards > 1 else ""))
+    say(f"\npoolhouse models files {found[0].id}")
     return 0
 
 
@@ -156,20 +161,6 @@ def _card(args) -> int:
             f"nobody has chosen one, so the caller's default stands.")
     if args.full:
         say("\n" + text)
-    return 0
-
-
-def _fetch(args) -> int:
-    """``poolhouse models fetch``: every shard of each reference, with what came down."""
-    for one in args.refs:
-        path = hub.fetch(one)
-        total = 0
-        for shard in hub.shards_beside(path):
-            size = shard.stat().st_size if shard.exists() else 0
-            total += size
-            say(f"{human_bytes(size):>8}  {shard}")
-        if _SHARD.search(path.name):
-            say(f"{human_bytes(total):>8}  in all")
     return 0
 
 
@@ -219,7 +210,7 @@ def _builds(repo: str, ending: str, listing: list[tuple[str, int]]) -> None:
         if hub.aside(name):
             say(f"{human_bytes(size):>8}  {hub.ref(repo, name)}  (alongside)")
     if unlike:
-        say(f"\nDIFFERS: `poolhouse models fetch hf:{repo}/<file>` downloads what the repository serves now.")
+        say(f"\nDIFFERS: `poolhouse models pull hf:{repo}/<file>` downloads what the repository serves now.")
     say(f"\npoolhouse models files {repo} --every  for individual files")
 
 
@@ -269,8 +260,7 @@ def main(argv: list[str] | None = None, extend: Callable[[Any], None] | None = N
     """``poolhouse models`` -- find a model on the Hub and print how to serve it. ``extend``
     adds subcommands to the parser and ``more`` maps each to its function."""
     args = _parser(extend).parse_args(argv)
-    ran = {"layout": _layout, "find": _find, "card": _card, "fetch": _fetch,
-           "files": _files, "updates": _updates, **(more or {})}[args.cmd]
+    ran = {"layout": _layout, "find": _find, "card": _card, "files": _files, "check": _check, **(more or {})}[args.cmd]
     try:
         return ran(args)
     except Exception as exc:  # noqa: BLE001 - the Hub is somebody else's machine

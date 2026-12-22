@@ -47,7 +47,7 @@ Reads run without asking: `serve_status`, `models_find`, `models_files`, `models
 `doctor`, `jobs_status`, `jobs_wait`, and `review_view` (status, held items, events, hosts,
 downloads, scanners of the security review, as JSON).
 
-Each of these changes something or costs something, and nothing asks anyone: `serve_up`, `serve_down`, `serve_escalate`, `models_fetch`,
+Each of these changes something or costs something, and nothing asks anyone: `serve_up`, `serve_down`, `serve_escalate`, `models_pull`,
 `bench_run`, `bench_standard`, `bench_speed`, `bench_compare`, `bench_animate`. A call runs at once when a saved always rule allows it or
 the plan the model stated before it names it (the plan goes at once and covers each call it names once), and is refused at once, with the
 reason, otherwise. Always and never rules are saved only from your own typed `/rules` command, and an always rule is not accepted for a downloaded
@@ -104,9 +104,9 @@ allow it? 1) allow this time  3) never allow  [Enter = no] > 1
 It is starting; serve_status will say when it answers.
 
 you> pull the Q4_K_M quince-2b
--> models_fetch(reference="hf:unsloth/quince-2b-GGUF/quince-2b-Q4_K_M.gguf")
+-> models_pull(reference="hf:unsloth/quince-2b-GGUF/quince-2b-Q4_K_M.gguf")
 
-! models_fetch(...): models_fetch will start a download into the model cache.
+! models_pull(...): models_pull will start a download into the model cache.
 allow it? 1) allow this time  2) always allow  3) never allow  [Enter = no] > 1
 ...
 

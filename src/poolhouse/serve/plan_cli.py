@@ -1,5 +1,6 @@
 """``poolhouse serve plan``: where a model's tensors go on a machine, from its GGUF headers
-alone -- no server, no GPU -- and the same placement for ``up --plan auto``."""
+alone -- no server, no GPU -- and the same placement for ``up --plan auto``. With ``--users N`` it places models across
+the devices of the pool instead (`poolhouse.fleet.compute_cli`)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from pathlib import Path
 
 from poolhouse import hub
 from poolhouse.command import flag
+from poolhouse.fleet.plan import PREFERENCES
 from poolhouse.hub.probe import MachineMemory, machine_memory
 from poolhouse.kvtype import DEFAULT_KV_CACHE
 from poolhouse.log import say, warn
@@ -25,7 +27,15 @@ from poolhouse.units import human_bytes, span
 __all__ = ["OPTIONS", "Ask", "auto_fields", "cmd_plan", "hardware_of", "plan_for", "render"]
 
 OPTIONS = [
-    flag("model", help="path to the first .gguf file of the model"),
+    flag("model", nargs="?", default="", help="path to the first .gguf file of the model (leave it out with --users)"),
+    flag("--users", type=int, default=None, metavar="N",
+         help="place models across the pool's devices for N users at once, each with --context tokens"),
+    flag("--prefer", choices=sorted(PREFERENCES), default="quality",
+         help="--users: the best measured model that fits each device (default), or the one that slots the most users"),
+    flag("--apply", action="store_true", help="--users: have each device serve what the plan chose"),
+    flag("--root", default=None, help="--users: the daemon's state folder (default: the installed one)"),
+    flag("--port", type=int, default=8770, help="--users: this device's daemon port"),
+    flag("--timeout", type=float, default=2.0, help="--users: seconds to wait for each device"),
     flag("--vram", type=float, default=None, metavar="GB",
          help="the GPU's memory, for a machine with a separate card"),
     flag("--ram", type=float, default=None, metavar="GB",
@@ -41,7 +51,8 @@ OPTIONS = [
          help="the card's memory bandwidth (default: %(default)s, an assumption)"),
     flag("--context", type=int, default=0, metavar="TOKENS",
          help="tokens across all slots the cache is sized for (default: the most this "
-              "placement holds on the machine, up to the model's trained window)"),
+              "placement holds on the machine, up to the model's trained window); with --users, "
+              "the tokens each user gets"),
     flag("--parallel", type=int, default=1, metavar="N", help="slots (default: 1)"),
     flag("--cache-type-k", default=DEFAULT_KV_CACHE, choices=CACHE_TYPES,
          help="how the K cache is stored (default: %(default)s). Quantised K costs more "
@@ -254,7 +265,17 @@ def _as_dict(plan: Plan) -> dict[str, object]:
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
-    """``poolhouse serve plan MODEL`` -- the placement for a machine, from headers alone."""
+    """``poolhouse serve plan MODEL`` -- the placement for a machine, from headers alone; ``--users`` -- for the pool."""
+    if args.users is not None:
+        if args.model or args.context <= 0:
+            warn("--users places the pool's models: give --context TOKENS for each user, and no MODEL")
+            return 2
+        from poolhouse.fleet import compute_cli
+
+        return compute_cli.cmd_plan(args)
+    if not args.model:
+        warn("name a MODEL to place on a machine, or give --users N --context TOKENS to place models across the pool")
+        return 2
     model = str(hub.located(args.model) or args.model)
     try:
         plan = plan_for(model, hardware_of(args), Ask(

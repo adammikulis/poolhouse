@@ -761,7 +761,7 @@ def _():
     from poolhouse.mcp import TOOLS
     names = {t.name for t in TOOLS}
     need = {"serve_up", "serve_down", "serve_status", "models_find", "models_files",
-            "models_fetch", "bench_run", "bench_status", "fleet_members", "world_make",
+            "models_pull", "bench_run", "bench_status", "fleet_members", "world_make",
             "setup_look", "doctor", "speech_providers", "speech_transcribe", "speech_say"}
     missing = need - names
     assert not missing, f"missing MCP tools: {sorted(missing)}"

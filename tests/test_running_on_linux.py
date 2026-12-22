@@ -12,11 +12,14 @@ import ast
 import os
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 from types import CodeType, FunctionType
 
 import yaml
+
+from poolhouse import pinned
 
 REPO = Path(__file__).resolve().parents[1]
 RUNNER = REPO / "scripts" / "test-on-linux"
@@ -151,3 +154,17 @@ def test_offline_skips_the_checks_that_reach_the_internet():
     for area, claim in network_checks:
         offline_check(area, claim, network=True)(external_check)
     assert scope["RESULTS"] == [(area, claim, None, "needs the internet") for area, claim in network_checks]
+
+
+def test_ci_installs_the_claude_agent_sdk_the_lock_holds():
+    """CI reads the version out of the lock, so a lock upgrade moves every job with it and none keeps an old pin."""
+    held = next(e.version for e in pinned.entries() if e.name == "claude-agent-sdk")
+    lines = [line.strip() for job in workflows()["jobs"].values() for step in job.get("steps", [])
+             for line in str(step.get("run", "")).splitlines()
+             if "pip install" in line and "claude-agent-sdk" in line]
+    assert len(lines) == 4, lines
+    for line in lines:
+        asked = re.search(r'"\$\((.*)\)"', line)
+        assert asked, f"CI writes its own version instead of reading the lock: {line}"
+        ran = subprocess.run(["bash", "-c", asked.group(1)], cwd=REPO, capture_output=True, text=True, check=True)
+        assert ran.stdout.strip() == f"claude-agent-sdk=={held}", line

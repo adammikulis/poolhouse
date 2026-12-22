@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import threading
+import time
 
 import pytest
 
@@ -52,6 +54,25 @@ def test_pause_and_resume_preserve_the_actual_server_running_job_policy(device, 
     assert not schedule.paused and stopped == expected
 
 
+def test_pause_for_a_time_ends_by_itself_and_says_so_as_json(device, capsys):
+    start, schedule, _ = device
+    port = str(start("finish"))
+    assert cli.main(["device", "pause", "--port", port, "--for", "soon-ish"]) == 2
+    assert not schedule.paused
+    capsys.readouterr()
+    before = time.time()
+    assert cli.main(["device", "pause", "--port", port, "--for", "2h", "--json"]) == 0
+    (said,) = json.loads(capsys.readouterr().out)
+    assert said["ok"] and said["is_self"] and "paused until" in said["said"]
+    assert 7100 < schedule.paused_until - before < 7300
+
+
+def test_one_device_and_every_device_are_not_asked_for_at_once(capsys):
+    for verb in ("pause", "resume"):
+        assert cli.main(["device", verb, "--all", "--name", "larch"]) == 2
+    assert "not both" in capsys.readouterr().err
+
+
 def test_schedule_read_and_named_operations_use_the_same_authenticated_api(device):
     start, schedule, stopped = device
     port = start("stop")
@@ -60,6 +81,13 @@ def test_schedule_read_and_named_operations_use_the_same_authenticated_api(devic
     assert [window.busy for window in schedule.windows] == [True, False]
     assert cli.main(["device", "schedule", "clear", "--port", port]) == 0
     assert schedule.windows == [] and stopped == []
+
+
+def test_an_owner_token_this_process_cannot_read_is_not_reported_as_a_daemon_that_never_started(monkeypatch, capsys):
+    """A sandbox keeps the token from what an agent starts; starting `poolhouse` would not help there."""
+    monkeypatch.setattr(roster, "owner_token", lambda root=None: "")
+    assert cli.main(["device", "pause"]) == 2
+    assert "sandboxed process" in capsys.readouterr().err
 
 
 def test_bad_authentication_cannot_change_schedule_or_stop_work(device, tmp_path):

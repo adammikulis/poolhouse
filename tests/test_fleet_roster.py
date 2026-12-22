@@ -1,4 +1,4 @@
-"""The devices a node lists for the pool: who ``poolhouse pool plan | pause | resume`` and the fleet bench reach.
+"""The devices a node lists for the pool: who ``poolhouse serve plan --users``, ``poolhouse device pause --all`` and the fleet bench reach.
 
 Real daemons answer over TLS pinned to the certificate the node vouches for. The node's own answer about
 PLUMBING ONLY: the node's answers about the pool are canned at its wire (`service_pool.node_health.call`), as in tests/test_fleet_tls.py; a node that is not running is a real one that is absent.
@@ -12,8 +12,8 @@ import threading
 import pytest
 from test_fleet_tls import stop
 
-from poolhouse import node_health, pool_cli
-from poolhouse.fleet import roster, service_pool, tls
+from poolhouse import node_health
+from poolhouse.fleet import device_cli, roster, service_pool, tls
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.availability import Availability
 from poolhouse.fleet.daemon import load_or_create_token
@@ -118,14 +118,14 @@ def test_pause_and_resume_reach_each_device_of_the_pool(tmp_path, service_author
     larch = serve(tmp_path, ident, service_authority, name="larch")
     argv = ["--root", str(tmp_path / "root"), "--port", str(free_port()), "--timeout", "1", "--json"]
     try:
-        assert pool_cli.main(["pause", "--for", "30m", "--reason", "away", *argv]) == 0
+        assert device_cli.main(["pause", "--all", "--for", "30m", "--reason", "away", *argv]) == 0
         paused = json.loads(capsys.readouterr().out)
         assert [(one["name"], one["ok"]) for one in paused] == [("larch", True)]
         assert "paused until" in paused[0]["said"]
-        assert pool_cli.main(["resume", *argv]) == 0
+        assert device_cli.main(["resume", "--all", *argv]) == 0
         resumed = json.loads(capsys.readouterr().out)
         assert [(one["name"], one["ok"], one["said"]) for one in resumed] == [("larch", True, "taking work again")]
-        assert pool_cli.main(["pause", "--for", "soon-ish", *argv]) == 2
+        assert device_cli.main(["pause", "--all", "--for", "soon-ish", *argv]) == 2
     finally:
         stop(*larch[:2])
 
@@ -138,10 +138,10 @@ def test_pause_names_a_device_that_stopped_answering_since_it_was_last_met(tmp_p
     kept = serve(tmp_path, first, service_authority, name="first")
     leaving = serve(tmp_path, second, service_authority, name="second")
     try:
-        assert pool_cli.main(["pause", *argv]) == 0
+        assert device_cli.main(["pause", "--all", *argv]) == 0
         capsys.readouterr()
         stop(*leaving[:2])
-        assert pool_cli.main(["pause", *argv]) == 1
+        assert device_cli.main(["pause", "--all", *argv]) == 1
         said = {one["name"]: one for one in json.loads(capsys.readouterr().out)}
         assert said["first"]["ok"] and said["second"]["ok"] is False and "did not answer" in said["second"]["said"]
     finally:

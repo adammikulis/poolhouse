@@ -46,7 +46,7 @@ class ModelSet:
 
     @property
     def reference(self) -> str:
-        """The ``hf:`` reference of the first file, which `poolhouse models fetch` takes."""
+        """The ``hf:`` reference of the first file, which `poolhouse models pull` takes."""
         return f"hf:{self.repo}/{self.directory}/{self.files[0].name}"
 
     @property

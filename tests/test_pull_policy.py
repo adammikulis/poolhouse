@@ -132,8 +132,8 @@ def test_the_command_line_has_no_way_to_say_who_asked(stand, an_agent, capsys):
             models_cli.run(["pull", ref(), *flag])
         assert refused.value.code == 2
     capsys.readouterr()
-    for command in ("pull", "fetch"):
-        assert models_cli.run([command, ref()]) != 0
+    for command in (["pull"], ["pull", "--snapshot"]):
+        assert models_cli.run([*command, ref() if command == ["pull"] else "maker/thing-GGUF"]) != 0
         assert "Not fetched for an agent" in capsys.readouterr().err
     assert server.downloads == {}
 
@@ -232,14 +232,14 @@ def test_a_model_pulled_from_an_unlisted_publisher_is_served_by_path_without_a_q
     assert pins()[str(got.resolve())].note.startswith("This model is from maker")
 
 
-# -- `poolhouse models snapshot` of a model repository ------------------------------------------------
+# -- `poolhouse models pull --snapshot` of a model repository ------------------------------------------------
 def snapshot_repos(name: str = "maker/thing", file: str = FILE):
     return {name: {"config.json": b'{"model_type": "llama"}', file: gguf_bytes(extra=4096)}}
 
 
 def test_the_snapshot_command_fetches_and_pins_the_files_for_a_person(stand, capsys, tmp_path):
     server = stand(snapshot_repos())
-    assert models_cli.run(["snapshot", "maker/thing"]) == 0
+    assert models_cli.run(["pull", "--snapshot", "maker/thing"]) == 0
     folder = tmp_path / "hub" / "models--maker--thing" / "snapshots" / server.commit("maker/thing")
     assert capsys.readouterr().out.strip() == str(folder) and (folder / FILE).is_file()
     (pin,) = pins().values()
@@ -251,7 +251,7 @@ def test_the_snapshot_command_fetches_and_pins_the_files_for_a_person(stand, cap
 
 def test_the_snapshot_command_fetches_a_shipped_publisher_with_nothing_to_note(stand, tmp_path):
     stand(snapshot_repos("unsloth/thing"))
-    assert models_cli.run(["snapshot", "unsloth/thing"]) == 0
+    assert models_cli.run(["pull", "--snapshot", "unsloth/thing"]) == 0
     (pin,) = pins().values()
     assert (pin.publisher, pin.source_ref, pin.note) == ("unsloth", f"unsloth/thing/{FILE}", "")
 
@@ -265,21 +265,21 @@ def test_the_snapshot_command_notes_the_names_and_the_hub_for_a_person_and_refus
     repo, file, official, said = case
     server = stand(snapshot_repos(repo, file), official=official)
     monkeypatch.setenv("CLAUDECODE", "1")
-    assert models_cli.run(["snapshot", repo]) != 0
+    assert models_cli.run(["pull", "--snapshot", repo]) != 0
     assert said in capsys.readouterr().err and server.downloads == {} and pins() == {}
     monkeypatch.delenv("CLAUDECODE")
-    assert models_cli.run(["snapshot", repo]) == 0
+    assert models_cli.run(["pull", "--snapshot", repo]) == 0
     assert any(said in p.note for p in pins().values())
 
 
 def test_a_snapshot_refuses_bytes_the_hub_lists_for_a_commit_it_listed_other_bytes_for(stand, capsys):
     held = snapshot_repos("unsloth/thing")
     server = stand(held)
-    assert models_cli.run(["snapshot", "unsloth/thing"]) == 0
+    assert models_cli.run(["pull", "--snapshot", "unsloth/thing"]) == 0
     before = dict(server.downloads)
     capsys.readouterr()
     held["unsloth/thing"][FILE] = gguf_bytes(extra=9000)
-    assert models_cli.run(["snapshot", "unsloth/thing"]) != 0
+    assert models_cli.run(["pull", "--snapshot", "unsloth/thing"]) != 0
     said = capsys.readouterr().err
     assert "the file you have is unchanged" in said and "quarantined" not in said and server.downloads == before
 

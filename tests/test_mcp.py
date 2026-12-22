@@ -19,7 +19,7 @@ from poolhouse import mcp as server
 from poolhouse.workspace import tools as workspace_tools
 
 EXPECTED = {"serve_status", "serve_up", "serve_down", "serve_escalate", "models_find",
-            "models_files", "models_fetch", "bench_run", "bench_status", "bench_history",
+            "models_files", "models_pull", "bench_run", "bench_status", "bench_history",
             "bench_show", "fleet_members", "world_make", "setup_look", "doctor",
             "speech_providers", "speech_transcribe", "speech_say", "decide",
             "conversation_compact", *workspace_tools.NAMES}
@@ -166,7 +166,7 @@ class TestTheTools:
         def down(*a, **k):
             raise RuntimeError("the Hub is somebody else's machine")
 
-        monkeypatch.setattr(hub, "find", down)
+        monkeypatch.setattr(hub, "search", down)
         (reply,) = drive(rpc(1, "tools/call", name="models_find", arguments={"words": "larch"}))
         assert reply["result"]["isError"]
         assert "somebody else's machine" in reply["result"]["content"][0]["text"]
