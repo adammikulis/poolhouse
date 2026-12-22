@@ -229,7 +229,7 @@ def test_a_fixture_asked_for_under_another_name_keeps_the_tests_that_ask_for_it(
 def test_a_fixture_registered_by_assignment_for_every_test_keeps_every_test_of_the_helper(repo) -> None:
     extended(repo, "\n\ndef prepare():\n    return 5\n\n\neverywhere = pytest.fixture(autouse=True)(prepare)\n")
     edit(repo, "tests/kit.py", "return 5", "return 6")
-    assert KIT_USERS <= selected(repo, "tests/kit.py")
+    assert selected(repo, "tests/kit.py") >= KIT_USERS
 
 
 @pytest.mark.parametrize("more", ["\n\nBUILT = terminal(1)\n", "\n\ndef later(built=read(1)):\n    return built\n",
@@ -237,12 +237,12 @@ def test_a_fixture_registered_by_assignment_for_every_test_keeps_every_test_of_t
 def test_a_call_made_on_import_into_a_changed_function_keeps_every_test_of_the_helper(repo, more) -> None:
     extended(repo, more)
     edit(repo, "tests/kit.py", "return leader", "return leader + 0")
-    assert KIT_USERS <= selected(repo, "tests/kit.py")
+    assert selected(repo, "tests/kit.py") >= KIT_USERS
 
 
 def test_a_new_definition_that_calls_on_import_keeps_every_test_of_the_helper(repo) -> None:
     edit(repo, "tests/kit.py", "def terminal(leader):", "BUILT = read(2)\n\n\ndef terminal(leader):")
-    assert KIT_USERS <= selected(repo, "tests/kit.py")
+    assert selected(repo, "tests/kit.py") >= KIT_USERS
 
 
 def test_a_removed_name_another_helper_still_imports_keeps_that_helpers_tests(repo) -> None:

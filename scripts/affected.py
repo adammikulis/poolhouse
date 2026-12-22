@@ -30,7 +30,7 @@ INERT = {"CHANGELOG.md", "HANDOFF.md", "README.md", "LICENSE", "NOTICE", "CLAUDE
 EVERYTHING = {"pyproject.toml", "budgets.json", "tests/conftest.py", "tests/known-fixtures.txt"}
 DEPTH = 1
 LIMIT = 150
-"""The most test files a change picks by itself (`bounded`): more is nearly the whole suite, which only a release runs."""
+"""Past this many test files only those that cover the change run (`bounded`), however many those are."""
 REAL_DEVICE = frozenset({"tests/test_fleet_ui.py", "tests/test_fleet_uninstall.py"})
 """Tests that delete the scheduled task of the device they run on."""
 HOOK_TESTS = ("tests/test_hookcheck.py", "tests/test_bash_guard.py", "tests/test_harness_guards.py", "tests/test_subagent_register.py")
@@ -591,52 +591,50 @@ def runnable(root: Path, picked: Selection) -> list[str]:
     return bounded(root, picked, files)[0]
 
 
-def covering(root: Path, picked: Selection) -> dict[str, int]:
-    """Each test that covers a changed path itself, with how closely: 0 a changed test, 1 one that imports or names the path, 2 a
-    hook guard where a hook reaches the path, 3 one named after it."""
+def covering(root: Path, picked: Selection) -> set[str]:
+    """The tests that cover a changed path itself: a changed test, one that imports or names the path, a hook guard where a hook
+    reaches it, one named after it, and the tree-wide guards."""
     tests = test_files(root)
     known = index(root)
     reverse, _raws = reverse_graph(root, known, memo_path(root))
     scripts = None
-    rank: dict[str, int] = {}
-
-    def put(names, value: int) -> None:
-        for name in names:
-            rank[name] = min(value, rank.get(name, value))
-
+    out = {f"tests/{name}" for name in GUARDS}
     for rel in picked.changed:
-        put([rel] if rel in tests else [], 0)
+        out.update([rel] if rel in tests else [])
         module = module_of(rel)
-        put((f"tests/{name[6:]}.py" for name in reverse.get(module, ()) if name.startswith("tests.")) if module else (), 1)
-        put(mentioning(root, rel, tests), 1)
+        if module:
+            out.update(f"tests/{name[6:]}.py" for name in reverse.get(module, ()) if name.startswith("tests."))
+        said = mentioning(root, rel, tests)
+        if Path(rel).stem in ("__init__", "__main__"):    # every package has one: only the whole path names this one
+            said = [name for name in said if rel in (root / name).read_text(encoding="utf-8", errors="replace")]
+        out.update(said)
         if rel.startswith("scripts/"):
             scripts = scripts or rules.ReferenceIndex(rules.corpus(root))
             users = [name for name, _reason in scripts.referrers(rel)]
-            put((name for name in users if name in tests), 1)
+            out.update(name for name in users if name in tests)
             if rel.startswith("scripts/hooks/") or any(name.startswith("scripts/hooks/") for name in users):
-                put(HOOK_TESTS, 2)
+                out.update(HOOK_TESTS)
         stem = Path(rel).stem.removeprefix("test_")
         if stem not in ("__init__", "__main__"):
-            put((name for name in tests if re.fullmatch(rf"test_{re.escape(stem)}(_.*)?\.py", Path(name).name)), 3)
-    put((f"tests/{name}" for name in GUARDS), 2)
-    return rank
+            out.update(name for name in tests if re.fullmatch(rf"test_{re.escape(stem)}(_.*)?\.py", Path(name).name))
+    return out
 
 
 def bounded(root: Path, picked: Selection, files: set[str]) -> tuple[list[str], str]:
     """What runs of the selected ``files``, and a note naming what is left out ("" when nothing is).
 
     A test of `REAL_DEVICE` changes the device it runs on, so only CI picks it. Past `LIMIT` files only those that cover the change
-    itself run (`covering`), closest first, at most `LIMIT` of them."""
+    itself run (`covering`), every one of them: what is left out reaches the change only through something else, and no covering test
+    is dropped for where its name sorts."""
     notes = []
     if not os.environ.get("CI") and (real := sorted(files & REAL_DEVICE)):
         files = files - REAL_DEVICE
         notes.append(f"left out, since they change the real device they run on and only CI picks them: {' '.join(real)}")
     kept = sorted(files)
     if len(files) > LIMIT:
-        rank = covering(root, picked)
-        kept = sorted(sorted(files & rank.keys(), key=lambda name: (rank[name], name))[:LIMIT])
-        notes.append(f"the change reaches {len(files)} test files, over the {LIMIT} one change may pick (that is nearly the whole suite, "
-                     f"which only a release runs): {len(kept)} that cover it run. Left out: {' '.join(sorted(files - set(kept)))}. "
+        kept = sorted(files & covering(root, picked))
+        notes.append(f"the change reaches {len(files)} test files, over {LIMIT}: the {len(kept)} that cover it run, and the rest, which "
+                     f"only a release runs, are left out: {' '.join(sorted(files - set(kept)))}. "
                      "Name any the change needs: poolhouse test all tests/<file>.py")
     return kept, ". ".join(notes)
 
