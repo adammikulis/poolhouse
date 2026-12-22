@@ -134,13 +134,19 @@ def test_fresh_rl_workflow_requires_no_dataset(joined, open_page):
 ])
 def test_running_model_badge_preserves_theme_contrast(joined, open_page, theme):
     page, errors = open_page(joined, cookie=joined.cookie, path='/ui/#models')
-    page.wait_for_function("() => window.fleetModel.route === 'models'")
+    row = {'id': 'theme-model', 'name': 'Theme model', 'path': '/tmp/theme.gguf', 'family': 'Qwen', 'format': 'gguf',
+           'quantization': 'Q4', 'kind': 'text', 'status': 'installed', 'servable': True, 'size_bytes': 1, 'shards': 1,
+           'is_complete': True, 'files': []}
+    # the page reads its models again every two seconds, so the running model arrives the way a real one does
+    page.route('**/ui/models', lambda route: route.fulfill(json={
+        'ok': True, 'library': [row], 'here': [], 'elsewhere': [], 'getting': [], 'unfinished': [],
+    }))
+    page.route('**/ui/serving', lambda route: route.fulfill(json={
+        'ok': True, 'running': [{'models': ['/tmp/theme.gguf'], 'port': 12345}], 'can_serve': True,
+    }))
+    expect(page.locator('models-library .model-running')).to_have_count(1)
     page.evaluate("""theme => {
       for (const [key,value] of Object.entries(theme)) document.documentElement.style.setProperty(key,value);
-      const library=document.querySelector('models-library');
-      library.update([{id:'theme-model',name:'Theme model',path:'/tmp/theme.gguf',family:'Qwen',
-        format:'gguf',quantization:'Q4',kind:'text',status:'installed',servable:true,size_bytes:1,
-        shards:1,is_complete:true,files:[]}],{can_serve:true,running:[{models:['/tmp/theme.gguf'],port:12345}]},()=>{},()=>{});
     }""", theme)
     contrast = page.locator('models-library .model-running').evaluate("""node => {
       const style=getComputedStyle(node),canvas=document.createElement('canvas');canvas.width=canvas.height=1;

@@ -150,7 +150,7 @@ def distrust(session: Session, key: Signs, subject: str, reason: str = "") -> di
     status = session.client.call("pool_status", "", session.token)
     listed = {a["fingerprint"]: a for a in status["governance"].get("admins", [])}
     if subject not in listed:
-        raise RuntimeError("this pool does not list that key: `poolhouse-workspace pool status` shows the admin keys it lists")
+        raise RuntimeError("this pool does not list that key")
     return dict(session.client.call("grant_distrust", "", session.token, **sign_distrust(key, status["pool"], subject, listed[subject]["since"], reason)))
 
 

@@ -23,7 +23,6 @@ from poolhouse import (
     provision,
     runtime,
 )
-from poolhouse.board import client as board_client
 from poolhouse.fleet import daemon, frozen_dispatch, launch
 from tests.kit.ports import free_port
 
@@ -203,7 +202,6 @@ def test_a_missing_node_is_an_error_the_commands_print_not_a_traceback(monkeypat
     def refuse(state, **_):
         raise missing
     monkeypatch.setattr(node_launch, "ensure_node", refuse)
-    monkeypatch.setattr(board_client.Client, "_exchange", lambda self, request: refuse(self.state))
     assert pool_cli.main(["join", "--host", "192.0.2.1", "a-code"]) == 1
     assert "no node binary" in capsys.readouterr().out
 

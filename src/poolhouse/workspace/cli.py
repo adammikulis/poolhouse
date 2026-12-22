@@ -32,7 +32,6 @@ from poolhouse.workspace import (
     mail_cli,
     notes_cli,
     nudge,
-    pool_cli,
     project_cli,
     rooms_cli,
     scratch_cli,
@@ -112,8 +111,6 @@ COMMANDS.add("approval", approval_cli.COMMAND, options=[*NODE_COMMON, *approval_
              help="ask for grants (request): decided at once by policy, this device's key signs what the caller may have and the rest is refused with the reason")
 COMMANDS.add("project", project_cli.COMMAND, options=[*NODE_COMMON, *project_cli.OPTIONS],
              help="list the projects of this computer, or remove one at once (a launch registers the project it works in by itself)")
-COMMANDS.add("pool", pool_cli.COMMAND, options=[*NODE_COMMON, *pool_cli.OPTIONS],
-             help="found this device's pool (found): this computer's own key governs it, made automatically")
 COMMANDS.add("nudge", board_cli.guarded(board_cli.nudging), hidden=True,
              help="print one line summarising what waits for you (nothing when nothing does); for hooks",
              options=[*NODE_COMMON, flag("--hook", default="", choices=("", *nudge.EVENTS),

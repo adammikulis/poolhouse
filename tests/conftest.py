@@ -69,6 +69,28 @@ def _no_desktop_notifications() -> None:
     os.environ["PATH"] = f"{shims}{os.pathsep}{os.environ.get('PATH', '')}"
 
 
+def _commands_run_this_checkout() -> None:
+    """A command a test starts by name (a hook runs ``poolhouse-workspace`` from PATH) runs this checkout, in the test's own environment.
+    The launcher installed on a device sets ``POOLHOUSE_HOME`` to the account's state, so a test that reached it added its temporary
+    projects to the device's real node. On Windows a script is not found by a bare name, so nothing is put there."""
+    if os.name == "nt":
+        return
+    import shlex
+    import tempfile
+    import tomllib
+
+    commands = Path(tempfile.mkdtemp(prefix="poolhouse-commands-"))
+    src = shlex.quote(str(REPO / "src"))
+    for name, target in tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"].items():
+        module, function = target.split(":")
+        code = f"import sys; from {module} import {function}; sys.argv[0] = {name!r}; sys.exit({function}())"
+        shim = commands / name
+        shim.write_text(f'#!/bin/sh\nPYTHONPATH={src}${{PYTHONPATH:+:$PYTHONPATH}} exec {shlex.quote(sys.executable)} -c {shlex.quote(code)} "$@"\n')
+        shim.chmod(0o755)
+    os.environ["PATH"] = f"{commands}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
+_commands_run_this_checkout()
 _no_desktop_notifications()
 os.environ["POOLHOUSE_AUTHORITY_FLOOR"] = "person"
 """Every gate reads as a person's in the suite and its children; a test of delegation clears it."""

@@ -42,8 +42,15 @@ def authorize(s: Session, base: Path, worker: str, task: str, *, parent_may: boo
     if not ((spec["created_by"] == s.name and named) or (parent_may and s.name == parent)):
         raise Denied("only the creator of a task that names the worker manages it")
     source = la.check_project(runner.project, base)
-    if not source or not worktreerules.checkouts(source) or place.at_path(s.client, Path(source)) != s.board:
-        raise Denied("the saved worker source must be a checkout of this board's project")
+    refused = "the saved worker source must be a checkout of this board's project"
+    if not source or not worktreerules.checkouts(source):
+        raise Denied(refused)
+    try:
+        board = place.at_path(s.client, Path(source))
+    except Denied as why:   # the node holds no project at the source
+        raise Denied(f"{refused}: {why}") from why
+    if board != s.board:
+        raise Denied(refused)
     probe = {"from": s.name, "state": "clear", "type": "task", "to": runner.identity}
     if not la.obeys(s, runner, probe):
         raise Denied("the worker must already take orders from the one that manages it")
