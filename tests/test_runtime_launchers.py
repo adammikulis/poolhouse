@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import home, runtime, runtime_cli, runtime_deploy, runtime_launchers, runtime_store
+from tests.kit import launchers
 
 
 @pytest.fixture
@@ -223,3 +224,15 @@ def test_only_this_accounts_moved_aside_launchers_are_swept(commands, monkeypatc
     monkeypatch.setattr(runtime_launchers, "owned", owned)
     runtime_launchers.install(folder)
     assert foreign.read_bytes() == other.read_bytes() == b"not ours"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to rename a file a process holds open")
+def test_a_running_console_command_does_not_hold_its_own_launcher(tmp_path):
+    runtime.protect(tmp_path)
+    with launchers.running(tmp_path, "poolhouse-holding", "poolhouse") as (target, process):
+        runtime.protect(target)
+        new = tmp_path / "new.tmp"
+        new.write_bytes(b"MZ new")
+        runtime.protect(new)
+        runtime_launchers.replace_files({target: new})
+        assert process.poll() is None and target.read_bytes() == b"MZ new"

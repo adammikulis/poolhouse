@@ -125,6 +125,15 @@ _PUT_BACK_WAIT_S = 0.1
 """A scanner or an indexer holds a new file for a moment; a step that undoes a change waits that out."""
 
 
+def held(directory: Path) -> list[str]:
+    """The commands in `directory` whose launcher a process holds open, so that no swap can touch it (Windows only)."""
+    if os.name != "nt" or not directory.is_dir():
+        return []
+    from poolhouse import files_windows
+
+    return sorted(path.name for path in directory.glob("poolhouse*.exe") if files_windows.held_open(path))
+
+
 def staging(directory: Path) -> Path:
     """An empty file in `directory` for a launcher's new contents, to be handed to `replace_files`."""
     fd, made = tempfile.mkstemp(dir=directory, suffix=".tmp")

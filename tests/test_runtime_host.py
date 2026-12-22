@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler
@@ -18,9 +19,10 @@ from types import SimpleNamespace
 import pytest
 from test_runtime_deploy import builder, commit, plan_for, world  # noqa: F401
 
-from poolhouse import runtime, runtime_cli, runtime_deploy, runtime_host
-from poolhouse.fleet import daemon_service, handover
+from poolhouse import runtime, runtime_cli, runtime_deploy, runtime_host, runtime_launchers
+from poolhouse.fleet import daemon_control, daemon_service, handover
 from poolhouse.http import Server
+from tests.kit import launchers
 
 pytestmark = pytest.mark.slow
 pytest_plugins = ["node_kit"]
@@ -297,3 +299,36 @@ def test_every_ensure_sees_that_the_installed_host_runs(monkeypatch, capsys):
     monkeypatch.setattr(runtime_host, "keep_running", lambda _port, _root: "host         was not running")
     assert runtime_cli._ensure(SimpleNamespace(hook_refresh=False, automatic_from="")) == 0
     assert "was not running" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to rename a file a process holds open")
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_host_that_holds_its_launcher_is_stopped_for_the_swap_and_started_again(tmp_path, monkeypatch, refused):
+    """A host of an earlier build reads metadata with its launcher on sys.path and holds the file: the real lock, with stand-ins
+    (PLUMBING ONLY) for the host's control plane and its unit."""
+    runtime.protect(tmp_path)
+    monkeypatch.setattr(daemon_control, "owns", lambda _root, _port, _running: True)
+    unit = Unit("a" * 40)
+    with launchers.running(tmp_path, "poolhouse-holding") as (target, host):
+        new = tmp_path / "new.tmp"
+        new.write_bytes(b"MZ new")
+        for path in (target, new):
+            runtime.protect(path)
+
+        def stop(*_args, **_kwargs):
+            if refused:
+                raise daemon_control.ControlError("not this launcher's daemon")
+            launchers.stop(host)
+            return {}
+
+        seams = runtime_host.Seams(spawn=Spawner(), held=lambda _port: False, unit=lambda _port, _root: unit, stop=stop,
+                                   health=lambda _port: {"commit": "old"} if host.poll() is None else None)
+        swap = runtime_host.released(8770, tmp_path, tmp_path, "a" * 40, seams=seams)
+        if refused:
+            with pytest.raises(PermissionError), swap:
+                runtime_launchers.replace_files({target: new})
+            assert host.poll() is None and unit.started == 0
+        else:
+            with swap:
+                runtime_launchers.replace_files({target: new})
+            assert target.read_bytes() == b"MZ new" and unit.started == 1
