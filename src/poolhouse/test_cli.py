@@ -15,8 +15,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
 import poolhouse
-from poolhouse import platform, testentry
+from poolhouse import installed, platform, provision, testentry
 from poolhouse.command import Group, flag, option
 from poolhouse.log import warn
 from poolhouse.testfarm import cli as project_cli, devices
@@ -85,10 +88,31 @@ def _in_process(root: Path, argv: list[str]) -> int:
     sys.argv = [str(root / testentry.RUNNER), *argv]
     sys.path.insert(0, str(root / testentry.RUNNER.parent))
     if (root / testentry.RUNNER.parent / "envcheck.py").is_file():   # the standard library alone: it speaks before the runner imports pytest
-        status, text = _load(root / testentry.RUNNER.parent / "envcheck.py", "envcheck").report(["dev", "gate"] if argv[:1] == ["gate"] else ["dev"])
+        check = _load(root / testentry.RUNNER.parent / "envcheck.py", "envcheck")
+        purposes = ["dev", "gate"] if argv[:1] == ["gate"] else ["dev"]
+        status, text = check.report(purposes)
+        if status and testentry.carries(root):
+            _supply(check.extra_requirements("test", root))
+            status, text = check.report(purposes)
         if status:
             raise SystemExit(text)
     return _load(root / testentry.RUNNER, "testrun").main(argv)
+
+
+def _supply(wanted: list[str]) -> None:
+    """Install, as at first use, each library of a full install (`installed.STANDARD`) that the test requirements ``wanted`` name and this
+    interpreter lacks. What cannot be installed is warned about with why, and the preflight then reports it."""
+    named = _names(wanted)
+    for capability in installed.missing():
+        if named & _names(provision.requirements(capability.extra)):
+            try:
+                provision.ensure(capability.extra, capability.module)
+            except provision.Unavailable as why:
+                warn(f"poolhouse test: {why}")
+
+
+def _names(requirements: list[str]) -> set[str]:
+    return {canonicalize_name(Requirement(line).name) for line in requirements}
 
 
 def _finder(root: Path) -> ModuleType | None:
