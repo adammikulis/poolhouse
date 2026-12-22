@@ -247,7 +247,7 @@ def keep(wanted: list[str], holds: list, python: Path) -> None:
         where = memo(wanted)
         partial = where.with_suffix(f".{os.getpid()}")
         partial.write_text(json.dumps({"facts": holds, "python": str(python)}), encoding="utf-8")
-        os.replace(partial, where)
+        partial.replace(where)
 
 
 def forget(wanted: list[str]) -> None:
