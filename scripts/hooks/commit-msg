@@ -89,7 +89,7 @@ if bad:
     sys.exit(1)
 PY
 
-# a guard, authority or red-team test may not lose strength without a Reviewed-by-second: or Owner-order: line. Reported here and
+# a guard, authority or red-team test or a test helper may not lose strength without a Reviewed-by-second: or Owner-order: line. Reported here and
 # never stopping a commit: the pull request's gates job runs the same check and decides it before the work merges
 "$PY" "$here/weakened-assertions" --staged --message "$MSG" ||
     echo "commit-msg: weakened-assertions reported, not refused: the commit goes ahead and the pull request's gates job decides it" >&2
