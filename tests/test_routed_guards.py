@@ -22,7 +22,7 @@ KEY = "~/.poolhouse/person/harness-sessions.json"
 @pytest.mark.parametrize("command", [
     "poolhouse workspace mint",
     "/opt/bin/poolhouse workspace mint other",
-    "poolhouse workspace --board b mint",
+    "poolhouse workspace --json mint",
     "poolhouse serve up m.gguf --anyway",
     "/opt/bin/poolhouse serve up m.gguf --no-broker",
 ])
