@@ -293,7 +293,7 @@ class Jobs:
         """
         key, follower = extra.get("key"), extra.get("follower")
         extra = {k: v for k, v in extra.items() if k not in ("key", "follower")}
-        if refusal := testscope.tier_refusal(argv[0], argv[1:], root) if argv else "":
+        if refusal := testscope.tier_refusal(argv, root):
             raise Refused(refusal)
         if not valid_owner(owner):
             raise Refused("this run has no valid local or workspace owner record, so it is not queued")

@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--deadline", type=float, default=None, help="minutes after which a run that has not ended is ended (exit status 5)")
     parser.add_argument("files", nargs="*", help="test files; none is the whole suite")
     args = parser.parse_args(argv)
-    if refusal := testscope.tier_refusal("all", args.files, ROOT):
+    if refusal := testscope.tier_refusal(["all", *args.files], ROOT):
         print(f"{NAME}: {refusal}", file=sys.stderr)
         return 4
     if sys.platform != "darwin":
