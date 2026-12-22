@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from poolhouse import coding_policy, worktreerules
@@ -138,9 +138,10 @@ def after_downloads(decision: Decision, name: str, args: dict[str, Any] | None, 
 
 
 def _runs_workspace(words: Sequence[str], at: int) -> bool:
-    """Whether the workspace command starts at ``words[at]``: `poolhouse workspace`, or its own script."""
-    name = Path(words[at]).name
-    return name == "poolhouse-workspace" or (name == "poolhouse" and list(words[at + 1:at + 2]) == ["workspace"])
+    """Whether the workspace command starts at ``words[at]``: `poolhouse workspace` however the program is named (its script, the
+    Windows executable, the module under Python), or the workspace command's own script."""
+    name = PureWindowsPath(words[at]).name.lower().removesuffix(".exe")
+    return name == "poolhouse-workspace" or (name in ("poolhouse", "poolhouse.cli") and list(words[at + 1:at + 2]) == ["workspace"])
 
 
 def workspace_authority(line: str, actor: str) -> Decision | None:

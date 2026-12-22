@@ -32,6 +32,8 @@ _FORBIDDEN = (
 _PROTECTED: set[str] = set()
 _STATE_DIR = re.compile(r"poolhouse/+sentinel")
 _ACTIVITY = re.compile(r"\bpoolhouse log\b")
+_PROGRAM = re.compile(r"\bpoolhouse(?:\.exe|\.cli)(?![\w.])")
+"""The Windows executable and the module under Python, each read as the command."""
 _VERBS = re.compile(r"\b(?:release|purge|unquarantine|disable|mode|baseline)\b")
 
 
@@ -88,7 +90,8 @@ def _flatten(value: Any) -> str:
         text = str(value)
     text = text.replace("\\\\ ", " ")  # a shell-escaped space (`poolhouse\ security`) is a space
     text = text.replace("\\\\", "/").replace("\\", "").replace('"', " ").replace("'", " ").replace(",", " ")
-    return re.sub(r"\s+", " ", re.sub(r"/+", "/", text)).strip().lower()
+    flat = re.sub(r"\s+", " ", re.sub(r"/+", "/", text)).strip().lower()
+    return _PROGRAM.sub("poolhouse", flat)
 
 
 def agent_may(tool: str, arguments: Mapping[str, Any] | None = None) -> str:

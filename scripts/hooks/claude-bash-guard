@@ -52,7 +52,10 @@ PUSH_FLAGS = (PUSHER + GIT_PUSH + r"[^;&|\n]*(--all\b|--mirror\b|--tags\b|--dele
               r"|--force|\s-f\b|\s-d\b|\s['\"]?\+?:[^\s;&|])"
               r"|\bPOOLHOUSE_DELETE_BRANCH=")
 """A deletion however it is spelled, and the variable `scripts/close-work` marks its own proven deletion with."""
-MINT = RUN + r"(\S*/)?poolhouse(-|\s+)workspace\s+(-\S+\s+)*(mint|delegate)\b"
+POOLHOUSE = (r"[\"']?((\S*[/\\])?python[\d.]*(?i:\.exe)?[\"']?\s+(-[A-Za-z]+\s+)*-m\s+poolhouse(\.cli)?"
+             r"|(\S*[/\\])?poolhouse(?i:\.exe)?[\"']?)")
+"""The program, however a command names it: its script, the Windows executable, or the module under Python."""
+MINT = RUN + POOLHOUSE + r"(-|\s+)workspace(?i:\.exe)?[\"']?\s+(-\S+\s+)*(mint|delegate)\b"
 HOME_ITSELF = (r"(~|\$\{?(HOME|USERPROFILE)\}?|" + re.escape(Path.home().as_posix())
                + r"|(/[a-zA-Z]|[a-zA-Z]:)?[\\/](Users|home)[\\/][^\\/\s\"';&|]+)")
 # A harness settings folder that is the home folder or the account's own `.claude`; a folder of a task's own is free to name.
@@ -83,7 +86,7 @@ REFUSE = [
      "`poolhouse serve down MODEL` to end it."),
     (r"\bPOOLHOUSE_BROKER_LOCAL=",
      "POOLHOUSE_BROKER_LOCAL is for the tests: ask the machine's broker with `poolhouse serve up MODEL`."),
-    (RUN + r"(\S*/)?poolhouse(-|\s+)serve\s+up\b[^;&|\n]*\s(--direct|--no-broker|--no-lease|--anyway|"
+    (RUN + POOLHOUSE + r"(-|\s+)serve(?i:\.exe)?[\"']?\s+up\b[^;&|\n]*\s(--direct|--no-broker|--no-lease|--anyway|"
      r"--unmanaged|--no-queue)\b",
      "No flag skips the broker: drop it and run `poolhouse serve up MODEL --context N` (--no-wait returns while queued)."),
     (r"\bpkill\b[^|;]*llama|\bkillall\b[^|;]*llama",
@@ -201,7 +204,7 @@ def unidentified(why: Exception) -> int:
 
 
 ACTS_AS_A_SESSION = re.compile(
-    r"(?:^|[\s;&|(`'\"=]|bin/)poolhouse(?:-[a-z]+)*(?=$|[\s;&|)`'\"<>])|-m\s*poolhouse\b|\bgit\b[^;&|\n]*\b(?:commit|push)\b"
+    r"(?:^|[\s;&|(`'\"=]|bin/|Scripts[/\\])poolhouse(?:-[a-z]+)*(?i:\.exe)?(?=$|[\s;&|)`'\"<>])|-m\s*poolhouse\b|\bgit\b[^;&|\n]*\b(?:commit|push)\b"
     r"|\blead-review\b|\bclose-work\b", re.M)
 """A command that acts as a session: it runs a poolhouse program or module, commits or pushes (whose hooks do), reviews a pull
 request (`scripts/lead-review` refuses the author, so it must know who runs it) or closes work (`scripts/close-work` releases the
