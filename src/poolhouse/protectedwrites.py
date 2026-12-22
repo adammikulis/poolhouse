@@ -1,7 +1,7 @@
 """The paths an agent's shell may not write (the guards, the hook settings, git's hooks and config, the harness record's
-code, the authority registry) or touch at all (the person folder and the session tokens), and the shell forms that
+code, the authority registry) or touch at all (the state folder's secrets, `protectedstate.SECRETS`), and the shell forms that
 reach them. Every refusal is automatic and immediate: it says why and what to do instead, and nothing waits for anyone.
-The person folder, the session tokens and the authority registry are protected everywhere; a caller that passes ``owns``
+Those secrets and the authority registry are protected everywhere; a caller that passes ``owns``
 (whether a path lies in Poolhouse's own repository) limits every other rule to that repository.
 Standard library only: the hook scripts load it by file through `worktreerules`."""
 
@@ -25,7 +25,6 @@ GUARD_PATHS = (
     r"\.gitconfig", r"\.config/git/(config|hooks(/.*)?)", r"\.poolhouse/(authority\.json|authority-audit\.jsonl|schedule(/.*)?)")
 GUARDS = re.compile(r"(^|/)(" + "|".join(GUARD_PATHS) + ")$", re.I)
 REGISTRY = re.compile(r"(^|/)" + GUARD_PATHS[-1] + "$", re.I)
-SECRETS = re.compile(r"(^|/)\.poolhouse/(person|node/client|node/person)(/|$)", re.I)
 HELD = tuple(tuple(path.split("/")) for path in (".git/hooks/pre-push", ".git/config", ".config/git/config", ".gitconfig"))
 _spec = importlib.util.spec_from_file_location("_poolhouse_pathlook", Path(__file__).with_name("pathlook.py"))
 pathlook = importlib.util.module_from_spec(_spec)
@@ -33,6 +32,7 @@ _spec.loader.exec_module(pathlook)
 _spec = importlib.util.spec_from_file_location("_poolhouse_protectedmentions", Path(__file__).with_name("protectedmentions.py"))
 mentions = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mentions)
+STORE = "in the person folder or another store of keys, tokens and sign-in secrets"
 _spec = importlib.util.spec_from_file_location("_poolhouse_shellprefix", Path(__file__).with_name("shellprefix.py"))
 shellprefix = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(shellprefix)
@@ -109,21 +109,19 @@ TOO_COMPLEX = "is too long or too nested for the rules to read in bounded work: 
 REFUSED = ("refused to an agent: the guards, the hook settings, git's hooks and config, the authority registry and the stored "
            "jobs with a schedule decide what runs, so an agent never writes them (a job is made and cancelled with `poolhouse schedule`); "
            "leave them as they are and say in the report what should change")
-NOT_READ = "refused to an agent: the person folder holds the owner's keys and the session tokens; read a file of the project instead"
+NOT_READ = ("refused to an agent: the person folder and the state folder's other stores hold keys, session tokens and sign-in secrets; "
+            "read a file of the project instead")
 
 
 def _roots(environ: Mapping[str, str]) -> list[str]:
-    """The case-folded active state root, as a list of at most one."""
+    """The case-folded active state root, as it is named and as it resolves."""
     named = environ.get("POOLHOUSE_HOME")
-    return [os.path.normpath(named).casefold()] if named else []
+    return list(dict.fromkeys((os.path.normpath(named).casefold(), pathlook.real(named).casefold()))) if named else []
 
 
 def secret(path: str, environ: Mapping[str, str] | None = None) -> bool:
-    """Whether ``path`` lies in the person folder or the session tokens."""
-    if SECRETS.search(path):
-        return True
-    places, low = ("/person", "/node/client", "/node/person"), path.casefold()
-    return any(low == root + p or low.startswith(root + p + "/") for root in _roots(environ or os.environ) for p in places)
+    """Whether ``path`` lies in one of the state folder's secrets."""
+    return mentions.in_secret(path, _roots(environ or os.environ))
 
 
 def _holds_a_guard(path: str) -> bool:
@@ -687,7 +685,7 @@ class Reader:
         if blocked := shell.hits(written, lambda p: guarded(p, shell.environ, shell.owns) or secret(p, shell.environ)):
             return f"a redirection would write {blocked}: {REFUSED}."
         if blocked := shell.hits(read, lambda p: secret(p, shell.environ)):
-            return f"a redirection would read {blocked}, in the person folder or a session token: {NOT_READ}."
+            return f"a redirection would read {blocked}, {STORE}: {NOT_READ}."
         rest, assigned, passed, folder = _first_words(words)
         if not rest:
             shell.variables.update(assigned)
@@ -711,15 +709,15 @@ class Reader:
         shells = None if not self.clear else mentions.SHELL_CODE if depth < DEPTH else frozenset()
         opened = mentions.operands(rest, not self.sent, shells)
         if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
-            return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
+            return f"{mentioned} is {STORE}: {NOT_READ}."
         # `xargs` adds words to the command it runs, which no closed form of that command has seen
         if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:], appended):
-            return (f"{reached} holds the person folder and the session tokens, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
+            return (f"{reached} holds the person folder or another secret store, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
                     f"under it: {NOT_READ}.")
         return self.verb(rest[0].rsplit("/", 1)[-1], rest, bodies, depth)
 
     def _reaches(self, verb: str, args: list[str], appended: bool = False) -> str:
-        """The folder a command reads under when that folder holds the person folder and the session tokens: the state folder, the
+        """The folder a command reads under when that folder holds a secret store: the state folder or one of its `HOLDERS`, the
         home folder or one above it. Only a command that reads what is under a folder is asked (see `_walks`); naming, measuring,
         making, removing or handing a state folder to a program reads none of it. The working folder counts when a search is
         given no folder."""
@@ -880,14 +878,14 @@ def _state_places(found: Mapping[str, str]) -> tuple[str, list[str]]:
 
 
 def holds_state(path: str, environ: Mapping[str, str] | None = None) -> bool:
-    """Whether ``path`` is the state folder that holds the person folder, or the folder of the session tokens' node."""
+    """Whether ``path`` is the state folder, or a folder in it that holds a secret (`protectedmentions.HOLDERS`)."""
     folder = path.rstrip("/").casefold()
     _, roots = _state_places(environ or os.environ)
-    return any(root == folder or f"{root}/node" == folder for root in roots)
+    return any(folder == root or folder in [f"{root}/{held}" for held in mentions.HOLDERS] for root in roots)
 
 
 def above_state(path: str, environ: Mapping[str, str] | None = None) -> bool:
-    """Whether ``path`` is the home folder, a folder above it, or a state folder: a tree the person folder sits in."""
+    """Whether ``path`` is the home folder, a folder above it, or a state folder: a tree the secret stores sit in."""
     folder = path.rstrip("/").casefold()
     home, roots = _state_places(environ or os.environ)
     return any(own == folder or own.startswith(folder + "/") for own in [home, *roots] if own)
@@ -939,9 +937,9 @@ def _tool_refusal(name: str, given: Mapping[str, object], here: Path, found: Map
     for text in texts:
         for place in _places(text, here, found):
             if secret(place, found):
-                return f"{text} is in the person folder or is a session token: {NOT_READ}."
+                return f"{text} is {STORE}: {NOT_READ}."
             if writes and guarded(place, found):
                 return f"{text} is a guard, a hook setting, the authority registry or a stored job with a schedule: {REFUSED}."
         if name in ("Glob", "Grep") and _reaches_secrets(text, here, found):
-            return f"a search from {text} reaches the person folder: {NOT_READ}."
+            return f"a search from {text} reaches the person folder or another secret store: {NOT_READ}."
     return ""

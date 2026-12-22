@@ -83,6 +83,13 @@ def test_schedule_read_and_named_operations_use_the_same_authenticated_api(devic
     assert schedule.windows == [] and stopped == []
 
 
+def test_an_owner_token_this_process_cannot_read_is_not_reported_as_a_daemon_that_never_started(monkeypatch, capsys):
+    """A sandbox keeps the token from what an agent starts; starting `poolhouse` would not help there."""
+    monkeypatch.setattr(roster, "owner_token", lambda root=None: "")
+    assert cli.main(["device", "pause"]) == 2
+    assert "sandboxed process" in capsys.readouterr().err
+
+
 def test_bad_authentication_cannot_change_schedule_or_stop_work(device, tmp_path):
     start, schedule, stopped = device
     port = start("stop")
