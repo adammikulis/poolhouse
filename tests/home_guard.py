@@ -17,14 +17,23 @@ SERVICES = (".config/systemd/user", "Library/LaunchAgents", "AppData/Roaming/Mic
 """The folders of an account's home that start programs: systemd user units, launch agents and the Windows Startup folder."""
 FOLLOW_HOME = (("USERPROFILE", ()), ("APPDATA", ("AppData", "Roaming")), ("LOCALAPPDATA", ("AppData", "Local")))
 """The Windows variables that name the home or a folder below it."""
+TOOL_HOMES = (("RUSTUP_HOME", "USERPROFILE", (".rustup",)), ("CARGO_HOME", "USERPROFILE", (".cargo",)),
+              ("UV_CACHE_DIR", "LOCALAPPDATA", ("uv", "cache")), ("UV_PYTHON_INSTALL_DIR", "APPDATA", ("uv", "python")),
+              ("PIP_CACHE_DIR", "LOCALAPPDATA", ("pip", "Cache")), ("npm_config_cache", "LOCALAPPDATA", ("npm-cache",)))
+"""What installed tools find below a variable of `FOLLOW_HOME` on Windows: the tool's variable, what it defaults below, and where."""
 ACCOUNT = home.account_home()
 """The account's own home, whatever the environment says; read before anything moves it."""
 
 
 def move_home(mp: pytest.MonkeyPatch, away: Path) -> None:
     """Make ``away`` the home for as long as ``mp`` holds. On Windows every later ``monkeypatch.setenv("HOME", ...)`` moves the variables
-    of `FOLLOW_HOME` with it, so a test names its home once for every platform."""
+    of `FOLLOW_HOME` with it, so a test names its home once for every platform. The toolchains of `TOOL_HOMES` stay where they were:
+    a run builds with the account's installed ones."""
     if os.name == "nt":
+        for name, base, below in TOOL_HOMES:
+            if not os.environ.get(name):
+                root = ACCOUNT if base == "USERPROFILE" else Path(os.environ.get(base) or ACCOUNT / "AppData" / dict(FOLLOW_HOME)[base][-1])
+                mp.setenv(name, str(root.joinpath(*below)))
         set_one = pytest.MonkeyPatch.setenv
 
         def setenv(self, name, value, prepend=None):
