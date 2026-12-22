@@ -6,7 +6,7 @@
 # NAMES_FIXTURES, PYTHON. With no database configured, only ~/.config/pii-deny.txt is refused; with no
 # names at all the hook prints that the check is inactive.
 #
-# Install:  scripts/install-hooks.py
+# Install:  python scripts/install-hooks.py
 # Override: SKIP_NAME_CHECK=1 git commit ...   only after reading what it flagged.
 MSG="$1"
 self=$0

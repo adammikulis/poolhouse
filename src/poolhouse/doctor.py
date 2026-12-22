@@ -108,7 +108,7 @@ def _running_hooks(repo: Path) -> Finding:
     A repair that edits the repository config is only written in the note, for a person to run.
     """
     problems = hookcheck.inspect(repo)
-    installable = bool(problems) and all(p.kind == "install" and p.repair for p in problems)
+    installable = bool(problems) and all("install-hooks.py" in p.repair for p in problems)  # a chmod is not its work
     return Finding(
         name=f"{repo.name}: hooks", good=not problems,
         said=f"installed, from {hookcheck.SCRIPTS}" if not problems else "; ".join(p.what for p in problems),

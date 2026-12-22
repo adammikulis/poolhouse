@@ -98,6 +98,16 @@ def test_hooks_not_installed_is_named_with_the_installer_as_the_fix(tmp_path):
     assert (found.fix, found.cwd) == ([sys.executable, "scripts/install-hooks.py"], str(repo))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows runs a hook whatever its mode says")
+def test_a_hook_that_is_not_executable_is_not_offered_the_installer_which_leaves_it_alone(tmp_path):
+    repo = make_repo(tmp_path / "quenlow")
+    for hook, script in (("pre-commit", "no-real-names"), ("commit-msg", "commit-msg"), ("pre-push", "pre-push")):
+        _script(repo / ".git" / "hooks" / hook, f'exec "$(git rev-parse --show-toplevel)/scripts/hooks/{script}" "$@"\n')
+    (repo / ".git" / "hooks" / "pre-commit").chmod(0o644)
+    found = hooks_of(repo)
+    assert not found.good and found.fix == [] and "chmod +x" in found.note, found
+
+
 def test_the_offered_fix_installs_them_and_the_next_look_is_good(tmp_path, monkeypatch):
     """The fix runs where ``python3`` is a new Python with none of the packages the preflight asks for: it takes the project's own."""
     repo = make_repo(tmp_path / "quenlow")
