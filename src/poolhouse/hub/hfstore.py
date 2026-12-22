@@ -83,7 +83,7 @@ def blob_name(one: remote.RemoteFile) -> str:
 
 def link(target: Path, blob: Path) -> None:
     """Make the snapshot file ``target`` a relative symlink to ``blob``. A link already right stays,
-    a real file there (one ``poolhouse models snapshot`` wrote) is left, a wrong link is replaced."""
+    a real file there (one ``poolhouse models pull --snapshot`` wrote) is left, a wrong link is replaced."""
     target.parent.mkdir(parents=True, exist_ok=True)
     want = os.path.relpath(blob, target.parent)
     if target.is_symlink():

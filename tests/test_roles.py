@@ -259,7 +259,7 @@ def test_globs_match_but_a_pattern_that_matches_everything_is_not_an_always_rule
 
 
 @pytest.mark.parametrize("name,args", [
-    ("models_fetch", {"reference": "hf:o/r/f.gguf"}),
+    ("models_pull", {"reference": "hf:o/r/f.gguf"}),
     ("bench_compare", {"args": ["--export", "/etc/x.json"]}),
     ("serve_up", {"model": "*"})])
 def test_no_always_rule_can_cover_downloads_outside_paths_or_wildcards(name, args):
@@ -273,7 +273,7 @@ def test_no_always_rule_can_cover_downloads_outside_paths_or_wildcards(name, arg
 def test_the_prompt_says_why_an_always_rule_was_not_saved():
     rules = saved.Rules()
     assert "no always rule covers a download" in saved.run_command(
-        rules, ["always", "models_fetch", "reference=hf:o/r/f.gguf"])
+        rules, ["always", "models_pull", "reference=hf:o/r/f.gguf"])
     assert "wildcard" in saved.run_command(rules, ["always", "serve_up", "model=*"])
     assert "is not ARGUMENT=VALUE" in saved.run_command(rules, ["always", "serve_up", "quince"])
     assert "is not a tool a rule may cover" in saved.run_command(

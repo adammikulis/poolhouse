@@ -1,7 +1,7 @@
 """One pause, sent to every machine in the pool, and what each of them said.
 
 There is no pool-wide switch. `pause_fleet` asks each member the same thing
-``poolhouse pool`` asks one -- ``POST /availability`` -- so every machine still owns its
+``poolhouse device pause`` asks one -- ``POST /availability`` -- so every machine still owns its
 own answer. A machine that is off never receives the message; `seen` remembers the ones
 this machine has met so `pause_table` can name it.
 
@@ -42,6 +42,7 @@ __all__ = [
     "pause_table",
     "remember_seen",
     "seen",
+    "until",
 ]
 
 SEEN_FILE = "fleet-seen.json"
@@ -111,7 +112,7 @@ def minutes_of(span: str) -> float | None:
     return seconds / 60 if seconds else None
 
 
-def _until(said: dict[str, Any]) -> str:
+def until(said: dict[str, Any]) -> str:
     """What one machine's availability reply means, in a few words."""
     if not said.get("paused"):
         return "taking work again"
@@ -139,7 +140,7 @@ def pause_fleet(what: Fanout, rows: Sequence[dict[str, Any]]) -> list[Answer]:
             out.append(Answer(name, False, "this device holds no credential for this machine", mine))
             continue
         try:
-            out.append(Answer(name, True, _until(member.availability(action, **fields)),
+            out.append(Answer(name, True, until(member.availability(action, **fields)),
                               mine))
         except (MemberError, OSError, ValueError) as exc:
             told = str(exc)

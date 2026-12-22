@@ -17,7 +17,7 @@ $ poolhouse models files unsloth/gemma-4-E4B-it-qat-GGUF
 Publishers in `PREFER` are ranked first — the Hub's own ordering puts whatever is popular
 at the top, which for a model released last week is somebody's remix rather than the
 release. The printed reference is what `poolhouse serve up` takes; Poolhouse fetches it into the
-Hub cache on first use through the same pull as `poolhouse models fetch` (llama-server is handed the
+Hub cache on first use through the same pull as `poolhouse models pull` (llama-server is handed the
 file, never a reference), so there is no separate fetching step. A repository whose publisher is
 not in `PREFER`, or whose name says the model was altered, waits for a person's approval first
 (`docs/model-discovery.md`, "Publisher trust").
@@ -367,7 +367,7 @@ chat) rejects an `--iq` word in `extra`, reports a strict refusal instead of sta
 process, and `up` takes no abbreviation of its flags. The Broker wire drops an `iq` option, so
 a broker uses its own `POOLHOUSE_IQ`; a client's strict mode is applied in the client before the
 call, and a client's `off` or `warn` never reaches a broker. A spec or ask carrying `iq` is
-refused. `suggest`, `recommend` and the chat default rank an IQ build after an otherwise equal
+refused. `models recommend` and the chat default rank an IQ build after an otherwise equal
 build on Apple silicon (a tie-break, never an exclusion) and its note says it may be slower on
 Metal.
 
@@ -504,7 +504,7 @@ fit what `poolhouse setup` says this machine may use, and that every flag the sp
 is one the build accepts — one fast read of a GGUF's own header, never the tensors, so a
 fault that used to surface at the far end of an 87G load surfaces before anything is
 spawned. `poolhouse serve up --preflight-only` runs the same report and exits 0 or 1 without
-starting or adopting anything; `poolhouse models fetch hf:owner/repo/file.gguf` downloads
+starting or adopting anything; `poolhouse models pull hf:owner/repo/file.gguf` downloads
 every shard of a build into the same cache ahead of time (the standard Hugging Face hub cache,
 `blobs/<digest>` with a `snapshots/<commit>/` link, the same one `hf` uses; the file a server is
 started on is that snapshot link, and sentinel's pin from the pull is kept on the blob it points
@@ -794,8 +794,8 @@ is never touched. Select it with `poolhouse serve up --build NAME` (which resolv
 binary through the named link), `find_binary(build=NAME)` for a direct library caller, or
 `$POOLHOUSE_LLAMA_BUILD=NAME` for one with no `build=` to pass — all three outrank `current`
 but never an explicit path or `$LLAMA_CPP_SERVER`. `poolhouse serve build --list` shows
-`current` and every named build with commit, age and repo; `poolhouse doctor` (or
-`poolhouse setup --checkouts`) lists them too, beside `current`'s own age.
+`current` and every named build with commit, age and repo; `poolhouse doctor` lists them too,
+beside `current`'s own age.
 
 Measured on this machine 2026-09-01, from the newest unsloth release
 (`b10715-mix-86bd2d3`, a macOS arm64 asset, `--from release` — no compile):

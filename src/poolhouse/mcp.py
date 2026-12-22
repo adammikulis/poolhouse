@@ -1,7 +1,7 @@
 """``poolhouse-mcp`` -- the commands as MCP tools over stdio, for an agent to drive.
 
 Each tool calls the same function the matching command calls -- `serve.cli.look`,
-`hub.find`, `bench.underway.detach`, `setup.look`,
+`hub.search`, `bench.underway.detach`, `setup.look`,
 `setup.look_checkouts` -- so what an agent is told is what a person at the terminal
 would be told, and nothing is reimplemented here. Anything long -- a model load, a download, a
 measurement -- never blocks the call: it is started in its own session, owned by no
@@ -257,10 +257,10 @@ def serve_escalate(port: int = 8080, add: int = 1) -> dict[str, Any]:
 def models_find(words: str, limit: int = 12, gguf_only: bool = True) -> list[dict[str, Any]]:
     """Search the Hub for repositories matching ``words``, the trusted publishers first
     (``poolhouse models find``); a model newer than the assistant remembers is found here."""
-    from poolhouse.hub import find
+    from poolhouse.hub import Filters, publishers, search
 
-    return [{"repo": f.repo, "downloads": f.downloads, "likes": f.likes}
-            for f in find(words, gguf=gguf_only, limit=limit)]
+    return [{"repo": f.id, "downloads": f.downloads, "likes": f.likes}
+            for f in search(words, Filters(files=False, gguf=gguf_only, limit=limit, prefer=publishers.ORDER))]
 
 
 def models_files(repo: str, ending: str = ".gguf") -> list[dict[str, Any]]:
@@ -272,11 +272,11 @@ def models_files(repo: str, ending: str = ".gguf") -> list[dict[str, Any]]:
              "alongside": bool(aside(name))} for name, size in files(repo, ending=ending)]
 
 
-def models_fetch(reference: str) -> dict[str, Any]:
+def models_pull(reference: str) -> dict[str, Any]:
     """Download an ``hf:owner/repo/file.gguf`` reference -- every shard -- into the cache
-    without serving it (``poolhouse models fetch``), detached; returns the log and pid."""
-    return detached("poolhouse.hub", ["fetch", "--", _not_an_option(reference, "reference")],
-                    name=f"fetch-{reference.rsplit('/', 1)[-1]}")
+    without serving it (``poolhouse models pull``), detached; returns the log and pid."""
+    return detached("poolhouse.cli", ["models", "pull", "--", _not_an_option(reference, "reference")],
+                    name=f"pull-{reference.rsplit('/', 1)[-1]}")
 
 
 _BENCH_COMMANDS = ("sweep", "run")
@@ -457,7 +457,7 @@ _TOOLS: list[Tool] = [
          models_find),
     Tool("models_files", "The files in one Hub repository, with the hf: reference for each.",
          models_files),
-    Tool("models_fetch", "Download an hf: reference into the cache, detached.", models_fetch),
+    Tool("models_pull", "Download an hf: reference into the cache, detached.", models_pull),
     Tool("bench_run", "Start a measurement in the background; returns its log and pid.",
          bench_run),
     Tool("bench_status", "What is measuring now, or that nothing is.", bench_status),
@@ -500,7 +500,7 @@ _HINTS: dict[str, dict[str, bool]] = {
     "serve_up": _hints(read_only=False, idempotent=True, open_world=True),
     "serve_down": _hints(read_only=False, destructive=True, idempotent=True),
     "serve_escalate": _hints(read_only=False),
-    "models_fetch": _hints(read_only=False, idempotent=True, open_world=True),
+    "models_pull": _hints(read_only=False, idempotent=True, open_world=True),
     "bench_run": _hints(read_only=False),
     "world_make": _hints(read_only=False, idempotent=True),
     "speech_say": _hints(read_only=False),

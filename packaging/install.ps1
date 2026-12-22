@@ -18,7 +18,7 @@
 #   -Uninstall  takes it off, and leaves the model cache alone
 #
 # Every step past the install is a poolhouse command, not PowerShell: poolhouse serve build,
-# poolhouse setup, poolhouse models fetch, poolhouse pool join, poolhouse doctor.
+# poolhouse setup, poolhouse models pull, poolhouse pool join, poolhouse doctor.
 #
 # Unattended: POOLHOUSE_MODE, POOLHOUSE_NAME, POOLHOUSE_JOIN_HOST, POOLHOUSE_JOIN_CODE,
 # POOLHOUSE_JOIN_PORT, POOLHOUSE_JOIN_FINGERPRINT,
@@ -337,8 +337,8 @@ function Fetch-Models {
     $pick = & $py -m poolhouse.fleet.autostart choose --room $room --want $want 2>$null
     if (-not $pick) { Write-Host "no measured model fits this machine; none fetched"; return }
     Write-Host "fetching $pick into the one cache on this machine"
-    # poolhouse models fetch checks every download's sha256 and refuses a mismatch.
-    & (Join-Path $script:bin "poolhouse.exe") models fetch @($pick -split "\s+")
+    # poolhouse models pull checks every download's sha256 and refuses a mismatch.
+    & (Join-Path $script:bin "poolhouse.exe") models pull @($pick -split "\s+")
 }
 
 function Join-Fleet {

@@ -1,20 +1,18 @@
 """``poolhouse models``: what is installed, what fits and what to pull -- list, where, info,
-which, fit, suggest, pull, search, recommend, machine and remove -- beside the Hub commands."""
+which, fit, pull, recommend, machine, adopt and remove -- beside the Hub commands."""
 
 from __future__ import annotations
 
 import argparse
 import json
 from collections.abc import Callable
+from pathlib import Path
 
 from poolhouse import hub
 from poolhouse.hub import cli as hub_cli, hf_cache, origins, removal, uploads
 from poolhouse.log import say, warn
 from poolhouse.serve import estimate as est, models_adopt, suggest as pick
 from poolhouse.units import human_bytes
-
-COMMANDS = ("list", "where", "info", "which", "fit", "suggest", "pull", "snapshot", "search",
-            "recommend", "machine", "adopt", "remove")
 
 
 def _emit(args: argparse.Namespace, payload: object, text: Callable[[], None]) -> int:
@@ -42,14 +40,11 @@ def add(sub: argparse._SubParsersAction) -> None:
     lst.add_argument("--all", action="store_true", help="include projectors and draft heads")
     make("where", "the folders searched and what each holds")
     make("info", "one installed model in full", arg="model")
-    make("which", "the file a name would be served from, or the best model that fits",
-         arg="model", optional=True)
+    make("which", "the file a name would be served from", arg="model")
     fit = make("fit", "what serving a model costs in memory, and whether it fits",
                arg="model")
-    suggest = make("suggest", "the settings that suit a model on this machine", arg="model")
-    for one in (fit, suggest):
-        one.add_argument("--goal", choices=("agent", "chat", "long-context", "fast"),
-                         default="agent")
+    fit.add_argument("--goal", choices=("agent", "chat", "long-context", "fast"),
+                     default="agent")
     fit.add_argument("--context", type=int, default=0,
                      help="tokens per slot (default: what `poolhouse serve up` serves, the "
                           "largest this machine holds for the model)")
@@ -57,21 +52,21 @@ def add(sub: argparse._SubParsersAction) -> None:
     fit.add_argument("--kv", default=est.DEFAULT_KV, help="cache type, e.g. q8_0 or q8_0/f16")
     fit.add_argument("--ngl", default="auto", help="layers on the GPU, or auto")
     fit.add_argument("--batch", type=int, default=512)
-    suggest.add_argument("--max-verdict", choices=("green", "yellow", "red"), default="green")
-    pull = make("pull", "download hf:owner/repo[/file.gguf][:QUANT]", arg="ref")
+    pull = sub.add_parser("pull", help="download hf:owner/repo[/file.gguf][:QUANT] references into the cache, without "
+                                       "serving them -- every shard of a sharded model; --snapshot takes a whole repository")
+    pull.add_argument("refs", nargs="+", metavar="REF", help="hf:owner/repo/file.gguf, one or more; owner/repo with --snapshot")
     pull.add_argument("--dest", help="plain folder to download into (default: the Hugging Face hub cache)")
-    snapshot = make("snapshot", "download a public Hub model or dataset into the persistent Hugging Face cache",
-                    arg="repo")
-    snapshot.add_argument("--repo-type", choices=("model", "dataset"), default="model")
-    snapshot.add_argument("--revision", default="main")
-    find = make("search", "GGUF repositories on the Hub", arg="query")
-    find.add_argument("--max-size", type=float, default=0, help="largest build, in GB")
-    find.add_argument("--quant", default="")
-    find.add_argument("--limit", type=int, default=10)
-    rec = make("recommend", "models ranked for this machine")
+    pull.add_argument("--snapshot", action="store_true",
+                      help="every file of a public model or dataset revision, into the persistent Hugging Face cache")
+    pull.add_argument("--repo-type", choices=("model", "dataset"), default="model", help="with --snapshot")
+    pull.add_argument("--revision", default="main", help="with --snapshot")
+    pull.add_argument("--json", action="store_true", help="print JSON")
+    rec = make("recommend", "models ranked for this machine, or with MODEL the settings that suit it",
+               arg="model", optional=True)
     rec.add_argument("--goal", choices=("agent", "chat", "long-context", "fast"),
                      default="agent")
-    rec.add_argument("--query", default="", help="also rank what the Hub offers for this")
+    rec.add_argument("--query", default="", help="without MODEL: also rank what the Hub offers for this")
+    rec.add_argument("--max-verdict", choices=("green", "yellow", "red"), default="green", help="with MODEL")
     make("machine", "the memory this machine has for a model")
     gone = make("remove", "remove a model's files from the Hugging Face cache: every shard of the build each reference names")
     gone.add_argument("refs", nargs="+", metavar="REF", help="hf:owner/repo/file.gguf")
@@ -144,14 +139,6 @@ def _info(args: argparse.Namespace) -> int:
 
 
 def _which(args: argparse.Namespace) -> int:
-    if not args.model:
-        ranked = pick.recommend(goal="agent", limit=1)
-        got = ranked[0].choice.candidate if ranked else None
-        out = {"model": got.name if got else "", "path": str(got.path) if got and got.path
-               else "", "verdict": ranked[0].choice.verdict if ranked else "none"}
-        return _emit(args, out, lambda: say(
-            f"best installed model for this machine: {out['model']} ({out['verdict']})\n"
-            f"  {out['path']}" if got else "no installed model fits"))
     ref = args.model
     local = hub.installed_for(ref) if ref.startswith("hf:") else None
     one = local or _one(ref)
@@ -190,43 +177,52 @@ def _fit(args: argparse.Namespace) -> int:
     return _emit(args, out, text)
 
 
-def _suggest(args: argparse.Namespace) -> int:
-    got = pick.suggest(args.model, goal=args.goal, max_verdict=args.max_verdict)
-    return _emit(args, got.as_dict(), lambda: [say(
-        f"context {got.context}  slots {got.parallel}  gpu layers {got.n_gpu_layers}  "
-        f"kv {got.kv_cache_type}  batch {got.batch}  flash {got.flash_attn}  -> {got.verdict}"),
-        *[say(f"  {r}") for r in got.reasons],
-        *[say(f"  alternative, {o.label}: {o.verdict}") for o in got.alternatives]])
-
-
 def _pull(args: argparse.Namespace) -> int:
     def show(p: hub.Progress) -> None:
         if p.phase != "downloading" or p.file_total:
             warn(f"\r{p.phase:11} {p.fraction:6.1%}  {human_bytes(p.bytes_per_second)}/s  "
                  f"{p.file}", end="", flush=True)
 
-    got = hub.pull(args.ref, args.dest, show)
-    warn("")
-    return _emit(args, {"path": str(got)}, lambda: say(str(got)))
+    if args.snapshot:
+        if args.dest:
+            warn("--dest is for references; --snapshot writes the persistent Hugging Face cache")
+            return 2
+        return _snapshot(args)
+    if args.repo_type != "model" or args.revision != "main":
+        warn("--repo-type and --revision belong to --snapshot; a reference names its revision as hf:owner/repo@REVISION")
+        return 2
+    done: list[dict[str, str]] = []
+    for ref in args.refs:
+        got = hub.pull(ref, args.dest, show)
+        warn("")
+        done.append({"ref": ref, "path": str(got)})
+    if args.json:
+        say(json.dumps(done, indent=2))
+        return 0
+    for one in done:
+        path = Path(one["path"])
+        shards = hub.shards_beside(path) if path.is_file() else []
+        for shard in shards:
+            say(f"{human_bytes(shard.stat().st_size if shard.exists() else 0):>8}  {shard}")
+        if len(shards) > 1:
+            say(f"{human_bytes(sum(s.stat().st_size for s in shards if s.exists())):>8}  in all")
+        if not shards:
+            say(str(path))
+    return 0
 
 
-def _search(args: argparse.Namespace) -> int:
-    found = hub.search(args.query, hub.Filters(max_bytes=int(args.max_size * 1e9),
-                                               quant=args.quant, limit=args.limit))
-    payload = [{"id": r.id, "downloads": r.downloads, "gated": r.gated,
-                "builds": [{"build": b, "bytes": s, "shards": n, "quantization": q}
-                           for b, s, n, q in r.builds()]} for r in found]
-
-    def text() -> None:
-        for r in found:
-            say(f"{r.downloads:>10}  {r.id}" + ("  (gated)" if r.gated else ""))
-            for build, size, shards, quant in r.builds()[:6]:
-                say(f"{'':>12}{human_bytes(size):>8}  {quant or '-':8} {build}"
-                    + (f"  {shards} shards" if shards > 1 else ""))
-    return _emit(args, payload, text)
+def _snapshot(args: argparse.Namespace) -> int:
+    done = []
+    for repo in args.refs:
+        path = hf_cache.fetch(repo, revision=args.revision, repo_type=args.repo_type)
+        done.append({"repo": repo, "repo_type": args.repo_type, "requested_revision": args.revision,
+                     "resolved_revision": path.name, "path": str(path)})
+    return _emit(args, done, lambda: [say(one["path"]) for one in done])
 
 
 def _recommend(args: argparse.Namespace) -> int:
+    if args.model:
+        return _settings(args)
     got = pick.recommend(goal=args.goal, query=args.query)
     payload = [{"name": r.choice.candidate.name, "ref": r.ref, "installed": r.installed,
                 "verdict": r.choice.verdict, "size_bytes": r.choice.candidate.size_bytes}
@@ -235,6 +231,15 @@ def _recommend(args: argparse.Namespace) -> int:
         [[r["verdict"], str(r["name"])[:50], human_bytes(float(r["size_bytes"])),
           "installed" if r["installed"] else "download", str(r["ref"])[:60]] for r in payload],
         ["FIT", "NAME", "SIZE", "", "REF"]))
+
+
+def _settings(args: argparse.Namespace) -> int:
+    got = pick.suggest(args.model, goal=args.goal, max_verdict=args.max_verdict)
+    return _emit(args, got.as_dict(), lambda: [say(
+        f"context {got.context}  slots {got.parallel}  gpu layers {got.n_gpu_layers}  "
+        f"kv {got.kv_cache_type}  batch {got.batch}  flash {got.flash_attn}  -> {got.verdict}"),
+        *[say(f"  {r}") for r in got.reasons],
+        *[say(f"  alternative, {o.label}: {o.verdict}") for o in got.alternatives]])
 
 
 def _machine(args: argparse.Namespace) -> int:
@@ -247,14 +252,6 @@ def _adopt(args: argparse.Namespace) -> int:
     return models_adopt.command(args.action, as_json=args.json, offline=args.offline)
 
 
-def _snapshot(args: argparse.Namespace) -> int:
-    path = hf_cache.fetch(args.repo, revision=args.revision, repo_type=args.repo_type)
-    return _emit(args, {"repo": args.repo, "repo_type": args.repo_type,
-                        "requested_revision": args.revision,
-                        "resolved_revision": path.name, "path": str(path)},
-                 lambda: say(str(path)))
-
-
 def _remove(args: argparse.Namespace) -> int:
     done = [removal.remove(ref, dry_run=args.dry_run) for ref in args.refs]
     return _emit(args, [{"ref": one.ref, "files": [str(path) for path in one.files], "bytes": one.bytes,
@@ -264,8 +261,7 @@ def _remove(args: argparse.Namespace) -> int:
 
 RUN: dict[str, Callable[[argparse.Namespace], int]] = {
     "list": _list, "where": _where, "info": _info, "which": _which, "fit": _fit,
-    "suggest": _suggest, "pull": _pull, "search": _search, "recommend": _recommend,
-    "machine": _machine, "snapshot": _snapshot, "adopt": _adopt, "remove": _remove,
+    "pull": _pull, "recommend": _recommend, "machine": _machine, "adopt": _adopt, "remove": _remove,
 }
 
 

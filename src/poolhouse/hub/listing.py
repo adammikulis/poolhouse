@@ -1,56 +1,14 @@
-"""What a repository on the Hub holds: searching it, listing its builds, downloading one."""
+"""What a repository on the Hub holds: listing its builds, downloading one."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 
 from poolhouse import errors, hub
-from poolhouse.hub import publishers, remote
+from poolhouse.hub import remote
 from poolhouse.hub.admission import Trust
 from poolhouse.hub.naming import _SHARD, _precision
 from poolhouse.hub.transfer import pull
-
-# The known publishers, best first; the first one that has a model wins. Override with --prefer;
-# pass --prefer '' to rank by downloads alone. Ranking never admits a repository: `admission` does.
-PREFER = publishers.ORDER
-
-
-@dataclass(frozen=True)
-class Found:
-    """One repository that looks like it holds the model asked for."""
-
-    repo: str
-    downloads: int = 0
-    likes: int = 0
-
-    @property
-    def owner(self) -> str:
-        return self.repo.split("/")[0]
-
-
-def find(query: str, *, prefer: tuple[str, ...] = PREFER, gguf: bool = True,
-         limit: int = 12) -> list[Found]:
-    """Repositories matching ``query``, the trusted publishers first.
-
-    The Hub's own relevance ordering puts whatever is popular first, which for a new model
-    is usually somebody's uncensored remix rather than the release. Ranking by publisher
-    fixes that without pretending to know which repo is "official".
-    """
-    seen: dict[str, Found] = {}
-    for term in (query, f"{query} GGUF") if gguf else (query,):
-        for model in remote.models(term, 100):
-            name = str(model["id"])
-            if gguf and "gguf" not in name.lower():
-                continue
-            seen[name] = Found(repo=name, downloads=int(model.get("downloads") or 0),
-                               likes=int(model.get("likes") or 0))
-
-    def rank(one: Found) -> tuple[int, int]:
-        where = prefer.index(one.owner) if one.owner in prefer else len(prefer)
-        return (where, -one.downloads)
-
-    return sorted(seen.values(), key=rank)[:limit]
 
 
 def files(repo: str, *, ending: str = ".gguf") -> list[tuple[str, int]]:

@@ -549,18 +549,20 @@ class TestBuildFlag:
         assert calls[0].get("build") == "unsloth"
 
 
-class TestModelsFetch:
-    def test_fetch_downloads_and_prints_each_reference(self, monkeypatch, capsys):
+class TestModelsPull:
+    def test_pull_downloads_and_prints_every_shard_of_each_reference(self, monkeypatch, capsys):
         import struct
 
-        import poolhouse.hub as hub
+        from poolhouse.serve import models_cli
         from poolhouse.testing.fakehub import fake_hub
 
         body = b"GGUF" + struct.pack("<IQQ", 3, 0, 0) + b"\0" * 40
-        with fake_hub({"maker/thing-GGUF": {"thing-Q4_K_M.gguf": body}}) as server:
+        shards = {f"thing-Q8_0-0000{n}-of-00002.gguf": body for n in (1, 2)}
+        with fake_hub({"maker/thing-GGUF": {"thing-Q4_K_M.gguf": body, **shards}}) as server:
             server.point(monkeypatch)
-            assert hub.main(["fetch", "hf:maker/thing-GGUF/thing-Q4_K_M.gguf"]) == 0
-        assert "thing-Q4_K_M.gguf" in capsys.readouterr().out
+            assert models_cli.run(["pull", "hf:maker/thing-GGUF/thing-Q4_K_M.gguf", "hf:maker/thing-GGUF/thing-Q8_0-00001-of-00002.gguf"]) == 0
+        said = capsys.readouterr().out
+        assert "thing-Q4_K_M.gguf" in said and all(name in said for name in shards) and "in all" in said
 
 
 def test_preflight_only_resolves_a_draft_named_by_file(monkeypatch, tmp_path, capsys):
