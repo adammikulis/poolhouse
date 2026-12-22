@@ -164,7 +164,7 @@ def test_an_old_copy_that_could_not_be_put_back_is_kept_and_the_next_run_restore
 
     with monkeypatch.context() as patched:
         _refusing(patched, refused)
-        patched.setattr(runtime_launchers.time, "sleep", lambda _seconds: None)
+        patched.setattr("time.sleep", lambda _seconds: None)
         with pytest.raises(PermissionError, match="held"):
             runtime_launchers.install(first.parent)
     assert any(each.read_bytes() == b"old " + first.name.encode() for each in first.parent.iterdir()), "the only old copy is kept"
@@ -188,7 +188,7 @@ def test_putting_a_launcher_back_is_tried_again_while_it_is_held(commands, monke
         return False
 
     _refusing(monkeypatch, refused)
-    monkeypatch.setattr(runtime_launchers.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
     with pytest.raises(PermissionError):
         runtime_launchers.install(first.parent)
     assert [each.read_bytes() for each in commands] == [b"old " + each.name.encode() for each in commands]

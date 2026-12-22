@@ -276,7 +276,7 @@ def test_a_host_is_not_started_while_a_restart_holds_the_handover_claim(selected
 
 
 @pytest.mark.parametrize(("result", "ended"), [("267014", True), ("1", False), ("267009", False)])
-def test_the_task_scheduler_tells_a_task_a_person_ended_from_one_that_failed(result, ended):
+def test_windows_tells_a_unit_a_person_ended_from_one_that_failed(result, ended):
     row = ",".join(f'"{word}"' for word in ("HOST", "task", "N/A", "Ready", "Interactive only", "today", result))
     backend = SimpleNamespace(platform="win32", unit_state=lambda label: [label], runner=lambda _argv: (0, row))
     assert daemon_service.Service(backend, "com.poolhouse.traind").stopped_on_purpose() is ended
