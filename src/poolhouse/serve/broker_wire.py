@@ -21,10 +21,9 @@ import socketserver
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
-
-import psutil
 
 from poolhouse import home, jobs, maintenance, optional, procscan, runtime_age, spawned
 from poolhouse.files import read_json, write_json
@@ -415,22 +414,29 @@ def _upkeep(broker: Broker, done: threading.Event, server: _Server, quiet_s: flo
     gone or it has had nothing to supervise for ``quiet_s``.
 
     A step that raises is reported and tried again on a later pass: this is the only thing
-    that takes a dead server off the list, so nothing that fails in it may end it."""
-    looked = busy = checked = time.monotonic()
+    that takes a dead server off the list, so nothing that fails in it may end it. Each step
+    runs on a thread of its own, whose future holds whatever it raised."""
     failing: dict[str, str] = {}
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="upkeep-step") as steps:
 
-    def tried(name: str, step: Callable[[], Any]) -> Any:
-        try:
-            done_with = step()
-        except (OSError, RuntimeError, ValueError, TypeError, KeyError, psutil.Error) as why:
+        def tried(name: str, step: Callable[[], Any]) -> Any:
+            ran = steps.submit(step)
+            if (why := ran.exception()) is None:
+                failing.pop(name, None)
+                return ran.result()
             line = f"broker upkeep: {name} failed and is tried again: {type(why).__name__}: {why}"
             if failing.get(name) != line:
                 failing[name] = line
                 broker.say(line)
             return None
-        failing.pop(name, None)
-        return done_with
 
+        _passes(broker, done, server, quiet_s, tried)
+
+
+def _passes(broker: Broker, done: threading.Event, server: _Server, quiet_s: float,
+            tried: Callable[[str, Callable[[], Any]], Any]) -> None:
+    """The upkeep's passes until the broker stops, each step run by ``tried``."""
+    looked = busy = checked = time.monotonic()
     while not done.wait(REAP_EVERY_S) and not server.closing.is_set():
         tried("reap", broker.reap)
         now = time.monotonic()
@@ -535,12 +541,17 @@ def replace_stale() -> str:
     one on the selected runtime, which takes in the servers and their holders), or ``"busy"`` (it has work it cannot hand
     over; a newer broker asks again by itself every ``ADOPT_EVERY_S`` and goes when that work ends, and one too old to know
     that is kept until it is idle, like any other retirement).
+
+    A request for cores goes first: the broker drops the grants of processes that have ended as it answers one, and a
+    broker whose upkeep has died would otherwise hold them, and stay busy, for good.
     """
     record = _answering()
     if record is None:
         return "no broker"
     if not runtime_age.is_older(record["pid"]):
         return "current"
+    with contextlib.suppress(BrokerError, OSError, RuntimeError, ValueError):   # one already retiring refuses it
+        give_back_cores(cores(1)["lease"])
     born = record.get("pid_started")
     reply = _send(record, {"op": "idle-retire", "carrying": True, "pid": os.getpid()}, timeout=5.0,
                   expected={"pid": record["pid"], "started": born} if born is not None else None)

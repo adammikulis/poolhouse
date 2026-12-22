@@ -249,7 +249,15 @@ def _retiring(broker, _monkeypatch):
     return lambda: setattr(broker, "_retiring", False)
 
 
-@pytest.mark.parametrize("fault", [_table_down, _retiring])
+def _node_start_timed_out(broker, monkeypatch):
+    """Starting the node outlasts its timeout, which is neither an OSError nor a RuntimeError."""
+    def late(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("poolhouse.node_launch ensure", 90)
+    monkeypatch.setattr(node_memory, "keep", late)
+    return lambda: None
+
+
+@pytest.mark.parametrize("fault", [_table_down, _retiring, _node_start_timed_out])
 def test_the_upkeep_outlives_a_failed_pass_and_drops_the_server_that_died(broker, models, holders, monkeypatch, fault):
     said: list[str] = []
     grant = broker.lease(ask(models[0], holders().pid), timeout=30)
@@ -285,6 +293,36 @@ def test_a_start_that_fails_any_way_leaves_nothing_listed_as_loading(broker, mod
     with pytest.raises(Exception, match="llama-server not found"):
         broker.lease(missing, timeout=30)
     assert not broker.servers
+
+
+@pytest.mark.parametrize("step", ["_in_use", "_stop"])
+def test_an_eviction_that_fails_leaves_nothing_loading_and_keeps_the_server_it_did_not_stop(broker, models, holders, monkeypatch, step):
+    first = broker.lease(ask(models[0], holders().pid), timeout=30)
+    broker.release(first.lease)
+
+    def failed(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("a step of the eviction", 1)
+
+    monkeypatch.setattr(broker, step, failed)
+    with pytest.raises(subprocess.TimeoutExpired):
+        broker.lease(ask(models[1], holders().pid), timeout=30)
+    assert [(port, held.loading) for port, held in broker.servers.items()] == [(first.port, False)]
+
+
+def test_a_server_that_started_is_granted_when_who_holds_it_cannot_be_written(broker, models, holders, monkeypatch):
+    write = broker._write_held
+
+    def full_disk():
+        if broker.servers:
+            raise OSError("no space left on the device")
+        write()
+
+    said: list[str] = []
+    broker.say = said.append
+    monkeypatch.setattr(broker, "_write_held", full_disk)
+    grant = broker.lease(ask(models[0], holders().pid), timeout=30)
+    assert not broker.servers[grant.port].loading
+    assert any("no space left" in line for line in said)
 
 
 def test_a_server_nobody_holds_and_nothing_loads_is_not_said_to_be_loading():

@@ -501,18 +501,35 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
             if isinstance(turn, Grant):
                 return turn
             placeholder, evicted = turn
-            if not self._all_unused(placeholder, evicted, ask.pid):
-                continue   # one is in use: nothing is loaded in its place, and the ask waits and plans again
-            for held in evicted:
-                said = f"to make room for {ask.models[0]} ({ask.purpose})"
-                self.say(f"stopping port {held.port} ({held.model}) {said}")
-                self._stop(held, f"nothing else uses it; stopped {said}", asker=caller)
+            left = list(evicted)
             try:
+                if not self._all_unused(placeholder, evicted, ask.pid):
+                    continue   # one is in use: nothing is loaded in its place, and the ask waits and plans again
+                for held in evicted:
+                    said = f"to make room for {ask.models[0]} ({ask.purpose})"
+                    self.say(f"stopping port {held.port} ({held.model}) {said}")
+                    self._stop(held, f"nothing else uses it; stopped {said}", asker=caller)
+                    left.remove(held)
                 return self._start(waiting, placeholder)
             except Measuring as why:
-                if time.monotonic() >= deadline:
-                    raise BrokerError(f"waited for {ask.purpose} ({ask.models[0]}): {why}") from why
-                time.sleep(POLL_S)
+                measured = why
+            finally:
+                self._unplace(placeholder, left)
+            if time.monotonic() >= deadline:
+                raise BrokerError(f"waited for {ask.purpose} ({ask.models[0]}): {measured}") from measured
+            time.sleep(POLL_S)
+
+    def _unplace(self, placeholder: Held, left: list[Held]) -> None:
+        """After `_place`, however it ended: a placeholder still loading goes, since nothing is loading it, and the servers
+        it was to replace that were not stopped are listed again. A start that succeeded leaves nothing to do."""
+        with self._cond:
+            if not placeholder.loading:
+                return
+            if self.servers.get(placeholder.port) is placeholder:
+                del self.servers[placeholder.port]
+            for held in left:
+                self.servers.setdefault(held.port, held)
+            self._cond.notify_all()
 
     def release(self, lease: str) -> bool:
         """Let go of ``lease``. False when nothing held it."""
@@ -668,30 +685,25 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         return placeholder, evict
 
     def _start(self, waiting: Waiting, placeholder: Held) -> Grant:
-        """Load what ``placeholder`` stands for. However the start fails, the placeholder goes: nothing is listed as
-        loading that no thread is loading."""
         spec = waiting.ask.server_spec(placeholder.port)
         try:
             with bound(ASKING, waiting.ask.pid), grant.broker_grant():
                 info = self._launcher_for(waiting.ask.options).start(spec, how=Starting(roam=False, who=waiting.ask.label))
             params = serving_params(info.base_url)
+            names = (str(spec.model), *reported_models(info.base_url))
             self._hand_to(waiting.ask.pid, info.pid)
-            with self._cond:
-                placeholder.info, placeholder.pid = info, info.pid
-                placeholder.names = (str(spec.model), *reported_models(info.base_url))
-                placeholder.loaded_file = params.model if params else None
-                placeholder.loading = False
-                self._write_held()
-                self._cond.notify_all()
         except Measuring:
             raise
         except (ServerFailed, PreflightFailed, OSError, TypeError, ValueError) as exc:
             raise BrokerError(f"{spec.model} did not start on port {spec.port}: {exc}") from exc
-        finally:
-            if placeholder.loading:
-                with self._cond:
-                    self.servers.pop(placeholder.port, None)
-                    self._cond.notify_all()
+        with self._cond:
+            placeholder.info, placeholder.pid, placeholder.loading = info, info.pid, False
+            placeholder.names, placeholder.loaded_file = names, params.model if params else None
+            try:
+                self._write_held()
+            except (OSError, RuntimeError, ValueError) as why:   # it is up: the lease is granted, and reap writes the file again
+                self.say(f"port {placeholder.port}: who holds it was not written yet: {why}")
+            self._cond.notify_all()
         ask = waiting.ask
         return Grant(lease=waiting.lease, purpose=ask.purpose, model=placeholder.model,
                      port=placeholder.port, base_url=info.base_url, shared=False,
