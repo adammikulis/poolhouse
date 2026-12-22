@@ -26,6 +26,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | Talk to the local model from the phone | Check app chat from the phone against a pool device's model | `src/poolhouse/fleet/chat_routes.py` |
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
 | Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/schedules.md`, `src/poolhouse/schedule/checks.py` |
+| `poolhouse doctor --live` proves the installed setup works | One command on the installed build starts the daemon's job path, leases a real model through the broker, sends one chat and stops it. `scripts/test` stays the only test command and tests the checkout's code | `src/poolhouse/doctor.py` |
 | The local model's jobs never run dry | Mechanical jobs (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/jobs/` |
 
 | Release step, after the flows | Next | Where |
