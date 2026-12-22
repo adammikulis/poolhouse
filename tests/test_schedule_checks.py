@@ -8,11 +8,14 @@ paths are the real ones.
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import shutil
 import signal
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import psutil
@@ -27,7 +30,15 @@ from test_schedule import (  # noqa: F401 - unboxed is the fixture these tests u
 )
 from test_schedule_runner import Clock, drive
 
-from poolhouse import agent_job_record, daily_checks, features, jobs, schedule_record as record
+from poolhouse import (
+    agent_job_record,
+    daily_checks,
+    features,
+    home,
+    jobs,
+    schedule_record as record,
+)
+from poolhouse.fleet import launch
 from poolhouse.schedule import checks, cli, execute, keeper, notice, steps
 from poolhouse.serve import broker_holds
 from poolhouse.serve.broker import Ask
@@ -78,26 +89,92 @@ def test_the_host_check_is_skipped_with_its_reason_when_there_is_no_installed_ru
 
 # -- the app answers on its port and its log has no traceback since it started ------------------------------------------------
 
-START = '  device {"name": "x"}\n'
+HOST, EARLIER = "c" * 32, "d" * 32
+
+
+def started(host: str) -> str:
+    """The line a host logs once it has started."""
+    return f'  device {{"name": "x", "launcher_control": "{host}"}}\n'
+
+
+def answer() -> dict:
+    return {"commit": SELECTED, "launcher_control": HOST}
+
+
+START = started(HOST)
 TRACE = 'Traceback (most recent call last):\n  File "x.py", line 1, in f\nKeyError: \'room\'\n'
 
 
 def test_the_app_check_fails_on_a_traceback_after_the_hosts_start_and_not_on_one_before_it(tmp_path):
     log = tmp_path / "traind.log"
     log.write_text(TRACE + START + "listening\n", encoding="utf-8")
-    assert checks.app_answers(health=lambda: {"commit": SELECTED}, log=log)[0] == "ok"
+    assert checks.app_answers(health=answer, log=log)[0] == "ok"
     log.write_text(START + TRACE, encoding="utf-8")
-    state, why = checks.app_answers(health=lambda: {"commit": SELECTED}, log=log)
+    state, why = checks.app_answers(health=answer, log=log)
     assert state == "failed" and "KeyError" in why, why
     assert checks.app_answers(health=lambda: None, log=log)[0] == "failed"
 
 
 def test_the_app_check_is_skipped_with_its_reason_when_the_log_cannot_be_read(tmp_path):
-    state, why = checks.app_answers(health=lambda: {"commit": SELECTED}, log=tmp_path / "none.log")
+    state, why = checks.app_answers(health=answer, log=tmp_path / "none.log")
     assert state == "skipped" and "no daemon log" in why
     (tmp_path / "old.log").write_text("no start line here\n", encoding="utf-8")
-    state, why = checks.app_answers(health=lambda: {"commit": SELECTED}, log=tmp_path / "old.log")
+    state, why = checks.app_answers(health=answer, log=tmp_path / "old.log")
     assert state == "skipped" and "start line" in why
+
+
+def test_the_app_check_holds_no_other_hosts_traceback_against_the_one_that_answers(tmp_path):
+    log = tmp_path / "traind.log"
+    log.write_text(started(EARLIER) + TRACE, encoding="utf-8")
+    state, why = checks.app_answers(health=answer, log=log)
+    assert state == "skipped" and "start line" in why, why
+
+
+def test_the_app_check_reads_the_log_the_answering_host_writes_among_those_an_installer_sets_up(tmp_path, monkeypatch):
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
+    stale = home.home() / "traind.log"
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text(started(EARLIER) + TRACE, encoding="utf-8")
+    current = home.state("autostart", "logs", "pool-daemon.log")
+    current.parent.mkdir(parents=True, exist_ok=True)
+    current.write_text(started(HOST) + "listening\n", encoding="utf-8")
+    state, why = checks.app_answers(health=answer)
+    assert state == "ok", why
+    current.write_text(started(HOST) + TRACE, encoding="utf-8")
+    state, why = checks.app_answers(health=answer)
+    assert state == "failed" and "KeyError" in why, why
+
+
+def test_a_host_that_answers_slowly_is_asked_again_and_not_reported_absent(monkeypatch):
+    asked = []
+
+    class SlowOnce(BaseHTTPRequestHandler):
+        """A plumbing stand-in for the daemon's /health: the first answer comes after the quick probe gave up."""
+
+        def do_GET(self):
+            asked.append(self.path)
+            if len(asked) == 1:
+                time.sleep(launch.HEALTH_TIMEOUT_S + 1.0)
+            body = json.dumps({"commit": SELECTED}).encode()
+            with contextlib.suppress(OSError):   # the first asker has hung up
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        def log_message(self, *_words):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), SlowOnce)
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+    try:
+        monkeypatch.setattr(launch, "HTTP_PORT", server.server_address[1])
+        state, why = checks.host_runtime(selected=SELECTED, wait_s=0.0)
+        assert state == "ok", why
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 # -- an ordinary test run signals no process outside itself -------------------------------------------------------------------
