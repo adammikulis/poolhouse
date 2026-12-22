@@ -29,8 +29,7 @@ because that is what its version was tested against.
 
 `python scripts/install-hooks.py` installs the Git hooks using that Python interpreter, or, where it lacks what the checks need, the project's `.venv` or the installed runtime's,
 including on Windows, and preserves hooks managed by someone else. Run it from your clone using the prepared virtual environment. Maintainers refresh it from the
-primary checkout after landing installer changes. The POSIX `scripts/install-hooks.sh` remains
-available for existing shell setups. Installed hooks run the checks in the invoking checkout:
+primary checkout after landing installer changes. Installed hooks run the checks in the invoking checkout:
 `no-real-names` refuses a commit whose staged files carry a person's name, `commit-msg`
 refuses one whose message does. A third hook there is for Claude Code rather than git:
 `scripts/hooks/claude-bash-guard` is a PreToolUse hook on Bash that refuses the shells

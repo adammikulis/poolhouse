@@ -21,7 +21,7 @@
 #
 # The current checkout's source tree takes precedence over an installed package.
 #
-# Install:  scripts/install-hooks.sh
+# Install:  scripts/install-hooks.py
 #           activate the project environment; then run:
 #           python -m pip install '.[privacy]' && python -m spacy download en_core_web_sm
 # Override: SKIP_NAME_CHECK=1 git commit ...   only after reading what it flagged.

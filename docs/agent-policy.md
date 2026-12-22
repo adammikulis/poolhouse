@@ -907,7 +907,7 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 - A write is never held back for code quality. Claude Code's edit guard (`scripts/hooks/claude-edit-guard`) tells the
   agent beside the edit when it adds a function whose body already exists elsewhere, a raw HTTP call, a docstring over
   twelve lines or a signature over eight parameters, or takes a file over its line limit or makes an already-over file
-  longer; the gates judge it before the work merges (`scripts/install-hooks.sh` installs the pre-commit chain).
+  longer; the gates judge it before the work merges (`scripts/install-hooks.py` installs the pre-commit chain).
 
 ## 6. Models and GPU
 

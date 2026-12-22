@@ -10,9 +10,9 @@ import authority_kit
 import pytest
 from node_kit import node_binary, workspace_node  # noqa: F401
 
-from poolhouse import agent_hooks, authority
+from poolhouse import agent_hooks, authority, doctor
 from poolhouse.caller import AgentRefused
-from poolhouse.workspace import cli, hooks_cli, onboard
+from poolhouse.workspace import cli, hooks_cli
 
 CODEX_BEFORE = '''model = "gpt-6.1-sol"
 
@@ -249,11 +249,12 @@ def test_the_install_command_runs_directly_for_a_process_with_no_agent_marker_ev
     assert row["who"].startswith("user ")
 
 
-def test_the_workspace_doctor_does_not_look_for_hooks(machine, workspace_node):  # noqa: F811
-    session = workspace_node.session(workspace_node.member("doctor"))
-    found = onboard.doctor(session)
-    assert found and all(f.ok for f in found), [f.what for f in found if not f.ok]
-    assert not [f for f in found if "hooks" in f.what]
+def test_the_session_doctor_does_not_look_for_hooks(machine, workspace_node, monkeypatch):  # noqa: F811
+    for key, value in workspace_node.env(workspace_node.member("doctor")).items():
+        monkeypatch.setenv(key, value)
+    found = doctor.session_findings()
+    assert found and all(f.good for f in found), [f.said for f in found if not f.good]
+    assert not [f for f in found if "hooks" in f.name]
 
 
 @pytest.mark.parametrize('foreign', ['echo "poolhouse-workspace nudge"',

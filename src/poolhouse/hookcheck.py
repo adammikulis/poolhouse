@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shlex
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -135,8 +136,8 @@ def inspect(repo: Path) -> list[Problem]:
     if top is None or directory is None or common is None:
         return [Problem(f"{repo} is not a git checkout", kind="config")]
     configured = _config(Path(top), Path(common))
-    installer = Path(top) / "scripts" / "install-hooks.sh"
-    install = f"sh {shlex.quote(str(installer))}" if installer.is_file() and not any(p.what.startswith("core.hooksPath") for p in configured) else ""
+    installer = Path(top) / "scripts" / "install-hooks.py"
+    install = f"{shlex.quote(sys.executable)} {shlex.quote(str(installer))}" if installer.is_file() and not any(p.what.startswith("core.hooksPath") for p in configured) else ""
     return [*configured, *_hooks(Path(top), Path(directory), Path(common), install), *_scripts(Path(top))]
 
 

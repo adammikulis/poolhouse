@@ -1,6 +1,7 @@
 """What the checkouts and the working state are in. It runs nothing from a repository, installs nothing and changes nothing.
 
-`look_checkouts()` reads the repositories (hooks, working tree, branch, worktrees), the bench store and the managed llama.cpp builds. Each is a `Finding`.
+`look_checkouts()` reads the repositories (hooks, working tree, branch, worktrees), the bench store and the managed llama.cpp builds;
+`session_findings()` asks the node about the workspace session that runs this. Each is a `Finding`.
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from poolhouse import hook_diagnostics, hookcheck, node_pool, optional
+from poolhouse import errors, hook_diagnostics, hookcheck, node_pool, optional
+from poolhouse.board import session as board_session
 from poolhouse.checks import Finding, show
 from poolhouse.command import Group, flag
 from poolhouse.home import state
@@ -25,7 +27,7 @@ from poolhouse.serve.build_report import manifest_of
 from poolhouse.serve.process import measuring, measuring_file
 
 __all__ = ["HOOKS", "STALE_BUILD_DAYS", "ahead_of", "bench_of", "builds_of",
-           "hooks_of", "look_checkouts", "main", "repositories", "status_of",
+           "hooks_of", "look_checkouts", "main", "repositories", "session_findings", "status_of",
            "worktrees_of"]
 
 STALE_BUILD_DAYS = 14
@@ -85,9 +87,9 @@ def hooks_of(repo: Path) -> Finding | None:
     common = hookcheck.look(repo, "rev-parse", "--git-common-dir") or ""
     hooks = Path(common) if Path(common).is_absolute() else repo / common
     missing = [h for h in HOOKS if (repo / shipped / h).exists() and not _installed(hooks / "hooks" / h, shipped)]
-    installer = repo / "scripts" / "install-hooks.sh"
+    installer = repo / "scripts" / "install-hooks.py"
     if installer.is_file():
-        fix = ["sh", "scripts/install-hooks.sh"]
+        fix = [sys.executable, "scripts/install-hooks.py"]
     else:
         fix = ["ln", "-sf", *[f"../../{shipped}/{h}" for h in missing], ".git/hooks/"]
     return Finding(
@@ -106,11 +108,11 @@ def _running_hooks(repo: Path) -> Finding:
     A repair that edits the repository config is only written in the note, for a person to run.
     """
     problems = hookcheck.inspect(repo)
-    installable = bool(problems) and all(p.kind == "install" and p.repair.startswith("sh ") for p in problems)
+    installable = bool(problems) and all(p.kind == "install" and p.repair for p in problems)
     return Finding(
         name=f"{repo.name}: hooks", good=not problems,
         said=f"installed, from {hookcheck.SCRIPTS}" if not problems else "; ".join(p.what for p in problems),
-        fix=["sh", "scripts/install-hooks.sh"] if installable else [], cwd=str(repo),
+        fix=[sys.executable, "scripts/install-hooks.py"] if installable else [], cwd=str(repo),
         note="; ".join(f"a person runs: {p.repair}" for p in problems if p.repair))
 
 
@@ -338,9 +340,25 @@ def look_checkouts(repos: list[Path] | None = None, *, bench_home: Path | None =
     return out
 
 
+def session_findings() -> list[Finding]:
+    """Whether the node accepts the token of the workspace session that runs this, and the board's logs are whole."""
+    try:
+        session = board_session.connect()
+        damaged = session.status()["damaged"]
+    except (errors.Error, OSError, ValueError) as exc:
+        return [Finding(name="session: token", good=False, said=str(exc))]
+    return [Finding(name="session: token", good=True, said=f"the node accepts this session's token as {session.name}"),
+            Finding(name="session: board logs", good=not damaged, said="damaged" if damaged else "whole",
+                    fix=["poolhouse-workspace", "status"] if damaged else [])]
+
+
 def _findings(args) -> int:
     if args.action == "hooks":
         return hook_diagnostics.inspect(args)
+    if args.action == "session":
+        findings = session_findings()
+        show(findings)
+        return 0 if all(f.good for f in findings) else 1
     say("poolhouse: the repositories and the working state\n")
     pool = node_pool.status()
     findings = node_pool.build_findings(pool) + node_pool.reach_findings(pool) + look_checkouts(
@@ -355,7 +373,8 @@ COMMAND = Group(
     "Check what poolhouse setup does not: the checkouts (hooks, working tree, branch, "
     "worktrees), the bench store (empty runs, a dead lock, a log "
     "with no run) and the managed llama.cpp. Shows the fix for what has one and runs none; never pushes.",
-    options=[flag("action", nargs="?", choices=("hooks",), help="inspect local hook failures"),
+    options=[flag("action", nargs="?", choices=("hooks", "session"),
+                  help="hooks: inspect local hook failures; session: check the workspace session that runs this"),
              flag("id", nargs="?", help="hook diagnostic ID; omitted lists recent failures"),
              flag("--repo", action="append", metavar="PATH",
                   help="a checkout to look at; may repeat. Default: those "
@@ -364,7 +383,8 @@ COMMAND = Group(
                   help="the bench's home (default: where python -m poolhouse.bench keeps its store)")],
     run=_findings,
     epilog="poolhouse doctor hooks [ID] inspects local hook failures, first occurrence, "
-           "checkout branch and installed runtime revision.")
+           "checkout branch and installed runtime revision. poolhouse doctor session checks "
+           "whether the node accepts this session's token and the board's logs are whole.")
 
 
 main = COMMAND.run
