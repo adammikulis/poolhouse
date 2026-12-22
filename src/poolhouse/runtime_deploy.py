@@ -31,7 +31,6 @@ from poolhouse import (
     runtime_launchers,
     runtime_store,
 )
-from poolhouse.files import writing
 from poolhouse.fleet import runtime_wheel
 from poolhouse.fleet.environment import Environment
 from poolhouse.lock import Busy, only_one
@@ -233,13 +232,18 @@ def _restore(directory: Path | None, original: dict[Path, tuple[bytes, int]]) ->
     if directory is None:
         return
     with suppress(OSError):
-        for path in directory.glob("poolhouse*"):
-            if path not in original and path.is_file() and not path.is_symlink():
-                path.unlink()
-        for path, (data, mode) in original.items():
-            with writing(path) as temporary:
+        changes: dict[Path, Path | None] = {path: None for path in directory.glob("poolhouse*")
+                                            if path not in original and path.is_file() and not path.is_symlink()}
+        try:
+            for path, (data, mode) in original.items():
+                temporary = changes[path] = runtime_launchers.staging(directory)
                 temporary.write_bytes(data)
                 temporary.chmod(mode)
+            runtime_launchers.replace_files(changes)
+        finally:
+            for temporary in changes.values():
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
 
 
 def build_and_switch(plan: Plan, builder: Builder = build) -> runtime.Runtime:

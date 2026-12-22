@@ -223,7 +223,7 @@ for d in ph.test.devices():
         print(d.name, r.summary, r.failures)
 ```
 
-`scripts/test TIER --on DEVICE` in this repository adds content-keyed reuse, `quick` selection and splitting one
+`poolhouse test TIER --on DEVICE` in this repository adds content-keyed reuse, `quick` selection and splitting one
 run between devices.
 
 ## ph.models and ph.serve: what the pool computes with

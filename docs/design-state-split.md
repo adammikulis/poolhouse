@@ -78,7 +78,7 @@ a day in the 7.49-day tally.
 
 | State | Where, writer, reader | Target |
 | --- | --- | --- |
-| Test permits, cores for pytest workers | `~/.cache/dev-test-slots`; `testslots*.py`, `testqueue.py`, `testing/cores.py`, broker `cores`; read by `runstatus.py`, `scripts/test status`, `queue_doctor.py` | `test` jobs, a `cpu_slots` grant (S5) |
+| Test permits, cores for pytest workers | `~/.cache/dev-test-slots`; `testslots*.py`, `testqueue.py`, `testing/cores.py`, broker `cores`; read by `runstatus.py`, `poolhouse test status`, `queue_doctor.py` | `test` jobs, a `cpu_slots` grant (S5) |
 | Jobs of kind test, reuse marks | job folders (`testkind.py`, 3 days), `inflight/*.json` (`testreuse_run.py`) | `test` jobs and one `hold` per run; logs and junit files stay (S5) |
 | Worktree locks and ownership | `git worktree lock`, `worktree-lifecycle.json`, `local-agents/*.assigned` (`trees.py`, `job_worktrees.py`, `harness_claims.py`) | `work` and `tidy` jobs; the git lock mirrors the job (S6) |
 | Landing locks and history, primary sync | `<git-common>/land/*.lock`, `landings.jsonl`, `primary-sync.*` (`land_steps.py`, `primary_sync.py`) | `land` and `sync` jobs; `landings.jsonl` stays (S7) |
@@ -144,7 +144,7 @@ quotas) is superseded, 10 becomes S10. Slice S8, the ask, is new.
 
 - `scripts/status` prints its this-device section from one `job_list` call, with the queue, running and `work` jobs and the age
   of each;
-- the test queue (`scripts/test`, `status`, `wait`, `cancel`) is the `test` jobs of that table in the order `lease/policy.rs`
+- the test queue (`poolhouse test`, `status`, `wait`, `cancel`) is the `test` jobs of that table in the order `lease/policy.rs`
   gives;
 - `scripts/worktrees` adds to git's landed or work the open job on each tree and its last owner; `sweep` removes a landed tree
   with no open job;
@@ -391,7 +391,7 @@ post with one `idem`, an ask).
   a claim of `/` or of a planted `~/.git` home is refused, a sleep gap ends no job, a restart folds to the same table. Cost: start
   fold of 1,024 open and 1,024 ended jobs per kind under 50 ms; a job call under 5 ms with 4,096 leases.
 - **S5 Test permits and jobs of kind test.** design-job-log slices 4 and 5, retargeted. Tests as there; plus a gate run of 920 files
-  writes 0 log rows. Cost: reaching the node from `scripts/test` as in design-job-log slice 4.
+  writes 0 log rows. Cost: reaching the node from `poolhouse test` as in design-job-log slice 4.
 - **S6 Worktrees.** design-job-log slice 6.
 - **S7 CI watcher and landing.** design-job-log slices 7 (without its status part) and 8.
 - **S8 The ask.** Section 3: the `ask` op, `device_ask`, the grants `expose_state` (per asker) and `expose_state_all`, the other-devices

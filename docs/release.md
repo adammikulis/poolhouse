@@ -120,7 +120,7 @@ outside this profile. Plain conversation history opens without installing search
 After building the standalone daemon, run its socket lifecycle check through the shared broker:
 
 ```sh
-POOLHOUSE_FROZEN_BINARY=dist/bundle/poolhouse-headless python scripts/test slow -n 1 tests/test_packaging_conversations.py
+POOLHOUSE_FROZEN_BINARY=dist/bundle/poolhouse-headless poolhouse test slow -n 1 tests/test_packaging_conversations.py
 ```
 
 Use the executable with the `.exe` suffix on Windows. The test uses isolated daemon and workspace
@@ -139,7 +139,7 @@ absolute path of `packaging/launcher-headless.py` as its entry point. Build that
 PyInstaller in the standalone build environment, then run:
 
 ```sh
-POOLHOUSE_FROZEN_CODING_BINARY=/path/to/proof/poolhouse-headless python scripts/test slow -n 1 tests/test_packaging_coding.py
+POOLHOUSE_FROZEN_CODING_BINARY=/path/to/proof/poolhouse-headless poolhouse test slow -n 1 tests/test_packaging_coding.py
 ```
 
 Keep that fixture hook out of production bundles. Actual local-model acceptance is a separate,

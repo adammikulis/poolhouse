@@ -207,7 +207,7 @@ def test_a_child_older_than_its_parent_belongs_to_an_earlier_owner_of_that_numbe
 
 
 def test_shared_helpers_and_what_they_start_are_neither_measured_nor_ended(monkeypatch):
-    table = Table({100: (50.0, "python.exe", ["python", "scripts/test"]),
+    table = Table({100: (50.0, "python.exe", ["python", "-m", "poolhouse.cli", "test"]),
                    101: (60.0, "python.exe", ["python", "-m", "pytest"]),
                    102: (60.0, "mspdbsrv.exe", []), 103: (60.0, "sccache", []),
                    104: (60.0, "poolhouse-node.exe", []),

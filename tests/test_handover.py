@@ -37,7 +37,8 @@ class World:
     def __init__(self, base: Path) -> None:
         self.port = free_port()
         self.base, self.root = base, base / "root"
-        self.env = {**os.environ, "POOLHOUSE_HOME": str(base / "home"), "HOME": str(base / "home"), "PYTHONPATH": str(REPO / "src"),
+        self.env = {**os.environ, "POOLHOUSE_HOME": str(base / "home"), "HOME": str(base / "home"), "USERPROFILE": str(base / "home"),
+                    "PYTHONPATH": str(REPO / "src"),
                     "PYTHONUNBUFFERED": "1", "POOLHOUSE_RUNTIME_ENSURE": "off"}
         self.logs = 0
 
@@ -100,6 +101,20 @@ def test_a_restart_whose_successor_cannot_start_leaves_the_previous_daemon_answe
     assert after["launcher_control"] != before["launcher_control"], "the previous daemon was started again, it is not the one that was told to stop"
     assert "the previous daemon answers again" in _text(log)
     assert code == 1, "a restart that did not happen says so in its status"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="elsewhere the launcher starts the daemon itself, as the tests around this one do")
+def test_a_restart_on_windows_replaces_a_daemon_run_natively_not_the_wsl_one(world):
+    with (world.base / "daemon.log").open("ab") as out:
+        first = subprocess.Popen([sys.executable, "-m", "poolhouse.cli.daemon", "--port", str(world.port), "--root", str(world.root)],
+                                 env=world.env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    before = world.up(first)
+
+    restart, log = world.launch("--restart")
+
+    assert restart.wait(timeout=UP_S) == 0, "the restart did not end with the new daemon answering:\n" + _text(log)[-1500:]
+    after = world.answering()
+    assert after is not None and after["launcher_control"] != before["launcher_control"], _text(log)[-1500:]
 
 
 def test_a_daemon_records_how_it_was_started_so_a_failed_replacement_can_start_it_again(world):

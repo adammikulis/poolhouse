@@ -69,7 +69,7 @@ def test_a_subagent_may_not_name_the_native_session_of_the_one_that_started_it(c
     'grep -rn "CLAUDE_CODE_SESSION_ID" src scripts',
     "unset POOLHOUSE_SESSION_ID",
     "CODEX_THREAD_ID= python3 -m pytest",
-    "env POOLHOUSE_SESSION_ID= scripts/test fast",
+    "env POOLHOUSE_SESSION_ID= poolhouse test fast",
     "export CLAUDE_CODE_SESSION_ID=",
     "grep -n 'POOLHOUSE_SESSION_ID=x' README.md",
     "echo POOLHOUSE_SESSION_ID=x > notes.txt",

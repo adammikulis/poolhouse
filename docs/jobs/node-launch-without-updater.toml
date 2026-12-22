@@ -27,6 +27,6 @@ HANDOFF.md stays, other jobs of it remain. Landing deletes this job's file; add 
 read = ["src/poolhouse/lazy.py", "src/poolhouse/node_supervise.py:1-45", "src/poolhouse/node_supervise.py:170-180", "src/poolhouse/node_supervise.py:255-270", "src/poolhouse/node_supervise.py:424-434"]
 write = ["src/poolhouse/node_supervise.py", "tests/test_node_launch_imports.py"]
 creates = ["tests/test_node_launch_imports.py"]
-check = "scripts/test all tests/test_node_launch_imports.py tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+check = "poolhouse test all tests/test_node_launch_imports.py tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 step = 2
 memory = false

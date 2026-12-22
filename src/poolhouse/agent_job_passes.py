@@ -88,7 +88,7 @@ never read again what the conversation already holds. Two of them reach {lead}:
 SHELL_WORK = """\
 shell runs in the folder itself, with no sandbox, as this account's other agent sessions do. A call that reads a credential, writes outside the
 folder, changes the user's global configuration, force-pushes or deletes something on a remote is refused, and you never push or merge: your lead
-lands your work. Run tests with `scripts/test quick` where the project has it (elsewhere the project's own affected-test command), name test
+lands your work. Run tests with `poolhouse test quick` where the project has it (elsewhere the project's own affected-test command), name test
 files only to reproduce a failure, and never a whole tier; a check your task names is run as written. A command is ended only when for {default}s it has printed nothing and used no processor time (`timeout`, in milliseconds, sets
 another, from {default}s to {most}s), however long it has run, and it never runs in the background. What you change is changed in the folder at once: change only what
 the task asks.{committed}

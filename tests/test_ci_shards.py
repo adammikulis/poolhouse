@@ -132,7 +132,7 @@ def test_a_file_marked_real_model_throughout_is_in_no_shard(tmp_path):
 
 
 def test_no_shard_of_the_real_tree_holds_a_file_scripts_test_refuses_to_be_asked_for():
-    """The nightly run as an agent runs it passes a shard's files to ``scripts/test all``, which refuses a whole-file real_model one with exit 4."""
+    """The nightly run as an agent runs it passes a shard's files to ``poolhouse test all``, which refuses a whole-file real_model one with exit 4."""
     for group in ci_shards.shard_files(REPO, 16):
         for name in group:
             testselectors.refuse_unrequested(REPO / name, name, [])

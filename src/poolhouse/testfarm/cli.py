@@ -1,4 +1,4 @@
-"""``scripts/test init|check|list``: describe a project to the runner (``init``), validate that description (``check``) and list its units (``list``)."""
+"""``poolhouse test init|check|list``: describe a project to the runner (``init``), validate that description (``check``) and list its units (``list``)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ import json
 from pathlib import Path
 
 from poolhouse import home
+from poolhouse.command import Group, flag, option
 from poolhouse.log import say, warn
+from poolhouse.testfarm import devices
 from poolhouse.testfarm.core import project, select, state
 from poolhouse.testfarm.model import ConfigError, exitcodes, ids
 
@@ -50,7 +52,7 @@ def init(args: argparse.Namespace) -> int:
     except FileExistsError:
         warn(ids.one_line(f"test: {target} exists and is left as it is"))
         return exitcodes.REFUSED
-    say(ids.one_line(f"wrote {target}: put your own LIST and RUN commands in it, then run `scripts/test check`"))
+    say(ids.one_line(f"wrote {target}: put your own LIST and RUN commands in it, then run `poolhouse test check`"))
     return exitcodes.OK
 
 
@@ -77,3 +79,14 @@ def listing(args: argparse.Namespace) -> int:
     else:
         say("\n".join(unit.name + (f"  ({len(unit.ids)} ids)" if len(unit.ids) > 1 else "") for unit in chosen))
     return exitcodes.OK
+
+
+COMMANDS = Group("poolhouse test", "Describe a project's tests to the runner, and see which devices of the pool take them.")
+"""The words of `poolhouse test` that need no runner in the project (`poolhouse.test_cli`)."""
+_ROOT = flag("--root", default=".", help="the project directory")
+COMMANDS.add("init", init, help="write a testfarm.toml to fill in", options=(_ROOT,))
+COMMANDS.add("check", check, help="validate the project's testfarm.toml and run its LIST", options=(_ROOT,))
+COMMANDS.add("list", listing, help="the units LIST gives", options=(_ROOT, option("json"), flag("select", nargs="*")))
+COMMANDS.add("devices", devices.run, help="the pool's devices and whether each takes tests",
+             options=(option("json"), flag("device", nargs="?", default="all")))
+WORDS = tuple(each.name for each in COMMANDS.commands)

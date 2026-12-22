@@ -125,6 +125,14 @@ from tests.kit.attribution import (  # noqa: E402
     settings_bytes,
     truncated_logs,
 )
+from tests.kit.bench import (  # noqa: E402,F401  (fixtures)
+    bench_files,
+    reached,
+    served,
+    slots,
+    store,
+)
+from tests.kit.page import open_page, vendored  # noqa: E402,F401  (fixtures)
 
 loopback_window.install()   # in a coding box the suite binds no port itself: the launcher binds one of the box's window and hands it over
 
@@ -635,7 +643,7 @@ def _no_real_cache_or_ports(monkeypatch, tmp_path):
 
 
 from real_machine_guard import _keyring_never_resolves_a_real_backend  # noqa: E402, F401
-from testagentenv_pytest import _no_agent_markers  # noqa: E402, F401  (without `scripts/test` too)
+from testagentenv_pytest import _no_agent_markers  # noqa: E402, F401  (bare pytest too)
 
 REAL_KEYSTORES = (("macOS", "Keyring"), ("SecretService", "Keyring"), ("Windows", "WinVaultKeyring"),
                   ("kwallet", "DBusKeyring"), ("libsecret", "Keyring"))
@@ -821,7 +829,7 @@ def _testmon_ignores_scripts_without_a_suffix() -> None:
 
 
 def pytest_configure(config):
-    testbox.hand_over(config, REPO)   # in a coding box a bare pytest becomes the fenced `scripts/test` run (scripts/testbox.py)
+    testbox.hand_over(config, REPO)   # in a coding box a bare pytest becomes the fenced `poolhouse test` run (scripts/testbox.py)
     testsecrets.withhold_credentials()
     testsecrets.hide_environment(config.option)
     _testmon_ignores_scripts_without_a_suffix()

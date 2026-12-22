@@ -88,7 +88,7 @@ What runs today:
 
 ### 1.5 Test broker
 
-- `python scripts/test fast|full|slow|all|quick [paths]` runs as a background job through a shared admission
+- `poolhouse test fast|full|slow|all|quick [paths]` runs as a background job through a shared admission
   broker: CPU permits, heavy lane, FIFO queue, `scripts/testslots.py status` (`docs/test-execution.md` [D];
   scripts present [V]). The supervisor binds loopback.
 - Passing files are reused when the file, config, platform and installed plugins match
@@ -125,7 +125,7 @@ Rank is by how much of the goal a missing item blocks, first item first.
 ### 2.1 Any device as a test runner
 
 1. **No pool-wide dispatch of tests.** `fleet/commands.py:allowed` refuses pytest [V]. Needed: a runner role
-   whose job is `scripts/test ... --label` on a device checkout at a named commit, outside the bench
+   whose job is `poolhouse test ... --label` on a device checkout at a named commit, outside the bench
    allowlist, with its own admission. The target must hold the same commit; the bench path already refuses a
    commit mismatch (`docs/fleet.md` [D]), the same refusal applies. Security: this is remote code execution on
    a device, so it needs a person grant per project and device, never an agent token (section 2.4 rule).
@@ -275,7 +275,7 @@ branch landed before the next starts. Dependencies name slice numbers.
 | 2 | Device capability block in `Daemon.report()` (test capacity, platform key, checkouts, awake/asleep) and a `Requires` filter on it | S-M | none | `fleet/pool.py`, `fleet/daemon.py:report`, `scripts/testslots.py status` |
 | 3 | Board-fed landing reviews (built: `land-review`, the push hook) | done | none (single device) | `docs/landing.md`; `docs/node.md`; `workspace/job_integration.py` |
 | 4 | Phone person credential: device-key enrollment from the owner page, named capabilities, expiry, revoke, read-only status and board | M-L | 1 | `docs/person-delegation.md` |
-| 5 | Remote test runner: a person-granted job kind for `scripts/test` on a named commit, result posted as evidence by the runner's own agent | L | 2, 3 | `fleet/commands.py`, `docs/test-execution.md`, `docs/test-reuse.md`, `workspace/testruns.py`; branches `docs/linux-wsl-current`, `fix/linux-admission-stdio-current`, `fix/linux-immutable-runner` to be reviewed first |
+| 5 | Remote test runner: a person-granted job kind for `poolhouse test` on a named commit, result posted as evidence by the runner's own agent | L | 2, 3 | `fleet/commands.py`, `docs/test-execution.md`, `docs/test-reuse.md`, `workspace/testruns.py`; branches `docs/linux-wsl-current`, `fix/linux-admission-stdio-current`, `fix/linux-immutable-runner` to be reviewed first |
 | 6 | Replica board: logs between devices, outbox, no agent-settable host (built by the node) | done | none, but ahead of any N>2 claim | `docs/node.md`; `docs/board-replication.md` (the design record) |
 | 7 | Lease through a remote broker under the asker's identity; `plan --apply` becomes a lease with reason | M | 2, 4 | `serve/broker_wire.py`, `serve/leases.py`, `fleet/api.py` `/serve` |
 | 8 | Phone capabilities: approve/deny, start/stop lease, submit test, read results | M | 4, 5, 7 | `docs/person-delegation.md` sections 7 and 12 |

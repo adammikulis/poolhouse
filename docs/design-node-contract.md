@@ -50,7 +50,7 @@ limit in prose. The copies already disagreed: the local client's reply parser la
   the client run `poolhouse runtime ensure` and reconnect; it refuses with one sentence only when that fails. No old kind is mapped
   and no missing field defaulted. The digest is a build check and authenticates nothing.
 - **What verifies the Rust:** `cargo test --locked` runs only in the Windows CI job, and the Python drift check compares generated
-  Rust as text. So the verification is a local `scripts/test` that builds the node, a live conformance test against that binary
+  Rust as text. So the verification is a local `poolhouse test` that builds the node, a live conformance test against that binary
   (a missing binary is a failure, not a skip) and the Windows crate tests.
 
 ## Slices (each landable alone, data first, security last)

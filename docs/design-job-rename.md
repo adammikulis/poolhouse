@@ -76,7 +76,7 @@ it changes a command or a folder. No step raises a budget.
 
 | Step | Target | What it touches | How a reviewer verifies it |
 |---|---|---|---|
-| J0 | `0.3dev` | `docs/glossary.md`, this document, the retired-word rules and allowlist, `retired-words` and `job-types` gates, `contracts/command-names.toml`, `contracts/state-folders.toml`, `tests/test_console_scripts.py`. No code moves | `scripts/test gate`; `scripts/budgets` shows `retired-words` and `job-types` at today's counts; each new gate has a test that a planted violation fails |
+| J0 | `0.3dev` | `docs/glossary.md`, this document, the retired-word rules and allowlist, `retired-words` and `job-types` gates, `contracts/command-names.toml`, `contracts/state-folders.toml`, `tests/test_console_scripts.py`. No code moves | `poolhouse test gate`; `scripts/budgets` shows `retired-words` and `job-types` at today's counts; each new gate has a test that a planted violation fails |
 | J1 | `integration/jobs` | `poolhouse/jobs.py`: the one `Job` and `Run`, the check, outcomes `done`, `failed`, `stopped`, the store layout; the old per-kind pid record becomes `KindRecord` until J4, and the compile's parameter bundle `serve/llamacpp_compile.Job` is renamed `Build` (it is not a record of work) | `job-types` falls; `tests/test_jobs.py` covers retries, resume and a run that ends without its check holding |
 | J2 | `integration/jobs` | the one runner (process group start, log, stop as one unit) taking over `fleet/jobs.py`'s runner, `detach` and `scripts/testjobs.py`'s runner | one process-group test on macOS and Windows; "Windows Job object" gone from text; no second runner remains (`duplicates` gate) |
 | J3 | `integration/jobs` | `poolhouse job` command; `poolhouse-agent` and `poolhouse-jobs` removed from `pyproject.toml`, the registry and the launchers | `tests/test_console_scripts.py` and the command-names test; `poolhouse job --help` in an isolated state |
@@ -86,7 +86,7 @@ it changes a command or a folder. No step raises a budget.
 | J7 | `integration/jobs` | kinds `setup`, `check`, `sequence`; steps; member placement | setup journeys (`tests/test_fleet_setup_*.py`) pass; `setup-job` and `member-job` landed |
 | J8 | `integration/jobs` | kind `studio`: a Studio run is a job, its resume a run and each node's execution a step (`studio/run_records.py`); the graph keeps no run, child or active-index record | Studio browser tests pass; no second node-run record |
 | J9 | `integration/jobs` | the board's `tasks.*` to `jobs.*`: `contracts/node`, the Rust node, `poolhouse.api`, the app, the apps' Tasks view; the job-state words; the `task` rule is widened to every use that means a unit of work and its ordinary-English uses are allowlisted | the node's contract tests, the cargo tests and the contract-equality gates; `task` widened and landed, `job-state` landed |
-| J10 | `integration/jobs`, then `0.3dev` | every rule `landed = true`, the retired budgets deleted, `job-types` at 1, the docs sweep, this document's status | `scripts/test gate` green; one install on the owner's setup, checked live: a job of each kind runs, stops and shows in the app |
+| J10 | `integration/jobs`, then `0.3dev` | every rule `landed = true`, the retired budgets deleted, `job-types` at 1, the docs sweep, this document's status | `poolhouse test gate` green; one install on the owner's setup, checked live: a job of each kind runs, stops and shows in the app |
 
 ## The gates J0 adds
 

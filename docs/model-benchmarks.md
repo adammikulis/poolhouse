@@ -319,7 +319,7 @@ Run 2026-10-08 by the lead session. One attempt per model per task, each in its 
 from `0.2dev` at `b9f28265`, identical brief per pair, no branch landed. Models `claude-haiku-5-5` and
 `claude-sonnet-5-5`. Source of the targets: `scripts/budgets --show ruff-other` on that commit. Checks the
 lead re-ran in each worktree (not the workers' reports): `ruff check <files> --output-format concise` and
-`scripts/test all -n 1 <test files>`. A blind Sonnet reviewer (model labels shuffled, commit messages hidden)
+`poolhouse test all -n 1 <test files>`. A blind Sonnet reviewer (model labels shuffled, commit messages hidden)
 scored the diffs and ran a differential test of old against new code.
 
 | Task | Target | Haiku 5.5 | Sonnet 5.5 |

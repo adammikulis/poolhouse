@@ -629,7 +629,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
 **Landing, step by step.** These steps are the whole procedure, in this order (docs/landing.md).
 
 1. **Prepare.** In your own worktree beside the primary checkout: fetch, merge `origin/<dev>`, run the change's own
-   tests with `scripts/test all <files>`, commit by named files.
+   tests with `poolhouse test all <files>`, commit by named files.
 2. **Open a pull request.** `git push origin HEAD` (your own branch), then `gh pr create --base <dev>`. The commit
    hook records the authoring agent in each commit message. Never merge your own. The pre-push hook guards refs only.
 3. **Review.** The agent that spawned the author, or any other session than its authors, reads the diff and records its verdict on that commit:
@@ -707,8 +707,8 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   under its own git name whose message has a `Reviewed-by-second: NAME` line. Any such session may
   attest; the check refuses a line that names an author (an `Author-agent:` or `Co-Authored-By:` of a commit or of the description, compared without case) and a commit by the git
   identity of a commit that changed files. The reviewer sets its own git name for that one empty commit, since all sessions here share one:
-  `git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty` with `Reviewed-by-second: NAME` in the message. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
-- Code on the default path of `scripts/test` or a hook has a measured fixed cost and a test that bounds it.
+  `git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty` with `Reviewed-by-second: NAME` in the message; the commit hook adds no `Author-agent:` line to it. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
+- Code on the default path of `poolhouse test` or a hook has a measured fixed cost and a test that bounds it.
 
 ### Cleanup
 
@@ -772,7 +772,7 @@ reads only what it flags.
 
 ### Scoped merge gates and background verification
 
-For maintenance of this repository, agents test changed behavior through `scripts/test` with reviewed explicit selectors.
+For maintenance of this repository, agents test changed behavior through `poolhouse test` with reviewed explicit selectors.
 This is repository workflow guidance, not a runtime prerequisite for library consumers or their test commands.
 Use `scripts/affected.py` to identify relevant importers and checks, then choose the smallest useful scope that covers
 the changed behavior, including browser, subprocess, packaging and platform checks where relevant. Its selection
@@ -810,7 +810,7 @@ test file. The available `quick` and `gate` commands serve relevant verification
 
 Mechanics: tests/README.md, docs/test-execution.md, docs/test-reuse.md, docs/agent-rules.md ("Running the tests").
 
-- This repository's maintained test runs use the test broker (`scripts/test`, `scripts/test-on-linux`; shared CPU admission,
+- This repository's maintained test runs use the test broker (`poolhouse test`, `scripts/test-on-linux`; shared CPU admission,
   `scripts/testslots.py status`; model-backed work also needs the model/GPU grant). Do not bypass a queue or a lease,
   start a competing full run, disable platform isolation, grant container privileges, or extend a temporary preview
   pause indefinitely to get a quiet gate. Ordinary pytest commands are not intercepted or required to register a workspace. A CPU lease is not

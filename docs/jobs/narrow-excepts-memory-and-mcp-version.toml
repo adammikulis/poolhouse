@@ -59,6 +59,6 @@ open no pull request. The row of HANDOFF.md stays: it is the standing queue. Lan
 read = ["src/poolhouse/hub/memory.py:1-100", "src/poolhouse/mcp.py:505-532"]
 write = ["src/poolhouse/hub/memory.py", "src/poolhouse/mcp.py", "tests/test_narrowed_excepts_memory.py"]
 creates = ["tests/test_narrowed_excepts_memory.py"]
-check = "scripts/test all tests/test_narrowed_excepts_memory.py tests/test_startup_models.py tests/test_serve_lease_provenance.py tests/test_board_messages.py tests/test_rules_of_jobs_more.py::test_hub_memory_keeps_its_five_handlers_and_each_narrowed_one_names_real_exceptions tests/test_rules_of_jobs_more.py::test_the_mcp_version_handler_names_one_exception_the_tool_call_handler_stays_broad_and_the_module_keeps_its_six_handlers tests/test_rules_of_jobs_more.py::test_the_memory_and_mcp_test_is_the_one_the_task_gives"
+check = "poolhouse test all tests/test_narrowed_excepts_memory.py tests/test_startup_models.py tests/test_serve_lease_provenance.py tests/test_board_messages.py tests/test_rules_of_jobs_more.py::test_hub_memory_keeps_its_five_handlers_and_each_narrowed_one_names_real_exceptions tests/test_rules_of_jobs_more.py::test_the_mcp_version_handler_names_one_exception_the_tool_call_handler_stays_broad_and_the_module_keeps_its_six_handlers tests/test_rules_of_jobs_more.py::test_the_memory_and_mcp_test_is_the_one_the_task_gives"
 step = 1
 memory = false

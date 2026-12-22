@@ -39,7 +39,7 @@ def collected_files(root: Path = ROOT) -> list[str]:
     """Every test file the shards run, from ``tests/``, sorted, as repository-relative paths.
 
     A file whose every test is marked ``real_model`` is in no shard: a shard runs without ``--real-model``, so it would deselect all of it,
-    and ``scripts/test`` refuses to be asked for such a file. The ``real-model`` job of ``ci.yml`` names the ones that run on a runner.
+    and ``poolhouse test`` refuses to be asked for such a file. The ``real-model`` job of ``ci.yml`` names the ones that run on a runner.
     """
     return sorted(p.relative_to(root).as_posix() for p in (root / "tests").rglob("test_*.py")
                   if not testselectors.marks_every_test_real_model(p))
