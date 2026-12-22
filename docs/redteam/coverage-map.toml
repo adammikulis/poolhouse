@@ -1238,7 +1238,7 @@ tests = [
 
 # -- command line --------------------------------------------------------------------------
 [[group]]
-match = ["cli:poolhouse security", "cli:poolhouse memory", "cli:poolhouse-workspace"]
+match = ["cli:poolhouse-security", "cli:poolhouse-memory", "cli:poolhouse-workspace"]
 status = "covered"
 tests = [
   "tests/test_redteam_automatic_floor.py::test_a_protected_command_refuses_an_agent_at_once_with_a_reason_and_changes_nothing",
@@ -1250,18 +1250,18 @@ status = "covered"
 tests = ["tests/test_redteam_mcp.py::test_hostile_json_rpc_gets_an_error_and_runs_nothing"]
 
 [[group]]
-match = ["cli:poolhouse graph"]
+match = ["cli:poolhouse-graph"]
 status = "covered"
 tests = ["tests/test_redteam_graph_serve.py::test_the_page_server_answers_hostile_requests_without_failing_or_leaking"]
 
 [[group]]
-match = ["cli:poolhouse chat", "cli:poolhouse-job"]
+match = ["cli:poolhouse-chat", "cli:poolhouse-job"]
 status = "partial"
 tests = ["tests/test_roles.py", "tests/test_redteam_chat.py"]
 note = "roles, rules and the taint rail are attacked; hostile --resume session files are tested only for shape in tests/test_chat.py"
 
 [[group]]
-match = ["cli:poolhouse-traind", "cli:poolhouse pool"]
+match = ["cli:poolhouse-traind", "cli:poolhouse-pool"]
 status = "partial"
 tests = ["tests/test_redteam_fleet.py"]
 note = "the daemon's handler and the join exchange are attacked; the join and member-book argument parsing are not"
@@ -1273,7 +1273,7 @@ tests = ["tests/test_credentials.py::test_a_name_that_is_not_a_name_is_refused",
          "tests/test_credentials.py::test_a_symlink_out_of_the_config_directory_is_refused"]
 
 [[group]]
-match = ["cli:poolhouse log"]
+match = ["cli:poolhouse-log"]
 status = "covered"
 tests = ["tests/test_redteam_activity.py::test_text_recorded_in_the_log_reaches_an_agent_only_fenced_and_inert",
          "tests/test_redteam_activity.py::test_a_model_that_obeys_everything_cannot_read_edit_truncate_or_disable_the_log",
