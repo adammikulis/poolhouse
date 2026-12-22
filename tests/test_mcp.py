@@ -110,10 +110,11 @@ class TestTheTools:
         assert "--threads" not in captured[1] and "--context" not in captured[1]
 
     def test_serve_status_calls_the_look_the_command_calls(self, monkeypatch):
-        from poolhouse.serve import ops
+        from poolhouse import mcp
+        from poolhouse.serve import status_cli
 
-        monkeypatch.setattr(ops, "recorded_servers", lambda state: {8083: {"model": "x"}})
-        monkeypatch.setattr(ops, "look", lambda port, records: ops.Snapshot(
+        monkeypatch.setattr(mcp, "recorded_servers", lambda state: {8083: {"model": "x"}})
+        monkeypatch.setattr(status_cli, "look", lambda port, records: status_cli.Snapshot(
             port=port, base_url=f"http://127.0.0.1:{port}", model="quince-2b.gguf",
             context=8192, slots=1, recorded=port in records) if port == 8083 else None)
         (reply,) = drive(rpc(1, "tools/call", name="serve_status", arguments={"port": 8080}))

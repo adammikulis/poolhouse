@@ -33,18 +33,20 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+import shlex
 import signal
 import subprocess
 import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import bench, joblines, procscan
+from poolhouse import bench, jobfile, procscan
 from poolhouse.log import say
 from poolhouse.platform import end_child
 
@@ -55,9 +57,13 @@ SUMMARY = "=== {clock} step {n}/{total}: {words} -- {state} ({seconds:.0f}s)"
 WORDS = 4
 
 
-QueueError = joblines.LineError
-"""A queue file that cannot be run as written -- said with the line it is on, before
-anything is measured, because a typo found an hour in has cost an hour."""
+_SET = re.compile(r"^set\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
+_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+class QueueError(ValueError):
+    """A queue file that cannot be run as written -- said with the line it is on, before
+    anything is measured, because a typo found an hour in has cost an hour."""
 
 
 @dataclass
@@ -87,19 +93,55 @@ class Step:
 
 # -- reading the file ----------------------------------------------------------------------
 
+def _expand(text: str, variables: dict[str, str], *, line: int) -> str:
+    """``${NAME}`` replaced from ``variables``, else from the environment.
+
+    An unset name is refused rather than expanded to nothing: a queue whose `${FX}` went
+    missing would otherwise serve the default model for six hours and call it a result.
+    """
+    found = {**os.environ, **variables}
+    if missing := [name for name in _VAR.findall(text) if name not in found]:
+        raise QueueError(f"line {line}: nothing sets " + ", ".join(f"${{{n}}}" for n in missing))
+    return _VAR.sub(lambda m: found[m.group(1)], text)
+
+
+def _lines(text: str) -> Iterator[tuple[int, str]]:
+    """The numbered lines of ``text`` that run something, expanded; a ``set`` line keeps its value for the ones under it."""
+    variables: dict[str, str] = {}
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if named := _SET.match(line):
+            variables[named.group(1)] = _expand(named.group(2).strip(), variables, line=number)
+        else:
+            yield number, _expand(line, variables, line=number)
+
+
 def parse(text: str, *, validate: bool = True) -> list[Step]:
-    """The steps a queue file names, in order, with its `set` lines expanded (`poolhouse.joblines`).
+    """The steps a queue file names, in order, with its `set` lines expanded; `smoke:` and `then:` as `jobfile.paired` reads them.
 
     Every line is checked against ``python -m poolhouse.bench``'s own parser as it is read, so a flag
     that does not exist is a refusal before the first model is loaded rather than a
     traceback after the fourth.
     """
     steps: list[Step] = []
-    for line in joblines.read_lines(text):
-        step = Step(n=len(steps) + 1, line=line.number, kind=line.kind, argv=line.argv)
-        if validate:
-            step.label = label_of(line.argv, where=f"line {line.number}")
-        steps.append(step)
+    try:
+        for number, role, line in jobfile.paired(_lines(text), "line"):
+            try:
+                argv = shlex.split(line, comments=True)
+            except ValueError as why:                       # an unbalanced quote
+                raise QueueError(f"line {number}: {why}") from None
+            if argv[:3] == ["python", "-m", "poolhouse.bench"]:     # written out in full: allowed, ignored
+                argv = argv[3:]
+            if not argv:
+                raise QueueError(f"line {number}: nothing to run")
+            step = Step(n=len(steps) + 1, line=number, kind=role, argv=argv)
+            if validate:
+                step.label = label_of(argv, where=f"line {number}")
+            steps.append(step)
+    except ValueError as why:
+        raise QueueError(str(why)) from None
     return steps
 
 

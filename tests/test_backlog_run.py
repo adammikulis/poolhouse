@@ -161,6 +161,7 @@ def ended(name: str, state: str = "done", *, changes: dict | None = None, checke
     store.save_result(name, {"state": state, "input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
                              "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"agent/{name}", "commit": commit}})
     store.set_status(name, state)
+    jobs.finish(jobs.latest(jobs.load(name)), "done" if state == "done" else "failed")
     return commit
 
 
@@ -700,7 +701,8 @@ def test_an_ended_run_is_settled_by_whoever_looks_first_with_no_runner_polling(r
     ended("run-1")
     kind, _text = backlog_run.watch(root, computer.host())
     assert kind == "settled" and states(root)["junk-job"] == "review" and backlog_run.watch(root, computer.host()) is None
-    assert backlog_ledger.read(root)["ran"] == {"at": computer.host().clock(), "spec": "junk-job", "state": "review"}, "the check of local compute reads it"
+    over = jobs.epoch(jobs.latest(jobs.load("run-1")).ended)
+    assert backlog_ledger.ran(root) == {"at": over, "spec": "junk-job", "state": "review"}, "the check of local compute reads it"
 
 
 def test_a_job_added_or_changed_since_the_release_waits_for_the_next_one(root):

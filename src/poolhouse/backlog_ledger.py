@@ -13,7 +13,7 @@ from collections.abc import Callable, Collection, Iterator
 from pathlib import Path
 from typing import Any
 
-from poolhouse import files, home, jobs, lock
+from poolhouse import agent_job_record, files, home, jobs, lock
 from poolhouse.lock import Busy
 
 __all__ = [
@@ -59,7 +59,7 @@ def _file(project: Path) -> Path:
 
 def read(project: Path) -> dict[str, Any]:
     """The ledger of ``project``: ``hold`` (a lead's reason, or empty) and when it began (``held_at``), ``release``, ``jobs`` (each job's entry
-    by id), ``ran`` (the latest run to end with an outcome: ``at``, ``job``, ``state``) and ``watch`` (what `since` keeps)."""
+    by id) and ``watch`` (what `since` keeps)."""
     found = files.read_json(_file(project), {})
     found = found if isinstance(found, dict) and found.get("version") == VERSION else {}
     specs = found.get("jobs")
@@ -67,7 +67,6 @@ def read(project: Path) -> dict[str, Any]:
             "held_at": number(found.get("held_at")),
             "release": found.get("release") if isinstance(found.get("release"), dict) else {},
             "jobs": specs if isinstance(specs, dict) else {},
-            "ran": found.get("ran") if isinstance(found.get("ran"), dict) else {},
             "watch": found.get("watch") if isinstance(found.get("watch"), dict) else {}}
 
 
@@ -88,10 +87,23 @@ def hold(project: Path, why: str, at: float) -> None:
     edit(project, lambda ledger: ledger.update(hold=why, held_at=at))
 
 
-def ran(project: Path, spec: str, state: str, at: float) -> None:
-    """Keep that a run on ``job`` ended with an outcome (``state``: `review` or `returned`) at ``at``: the one record of whether the device's
-    model is at work, which outlives the job (a landed job's entry is dropped)."""
-    edit(project, lambda ledger: ledger.update(ran={"at": at, "spec": spec, "state": state}))
+def ran(project: Path) -> dict[str, Any]:
+    """The latest run of a job of ``project`` to end with an outcome, as the job store records it: ``at``, ``spec`` (the job's id) and
+    ``state`` (what the job came to, else how the agent's run ended); ``{}`` for none. A run that was stopped is no outcome of the work."""
+    where, entries, newest = project.resolve(), read(project)["jobs"], {}
+    for name in agent_job_record.names():
+        kept = agent_job_record.held(name, agent_job_record.RECORD)
+        spec, source = str(kept.get("spec") or ""), str(kept.get("source") or "")
+        if not spec or not source or Path(source).resolve() != where:
+            continue
+        job = agent_job_record.job(name)
+        run = jobs.latest(job) if job else None
+        if run is None or run.outcome not in ("done", "failed") or jobs.epoch(run.ended) <= newest.get("at", 0.0):
+            continue
+        entry = entries.get(spec, {})
+        state = str((entry.get("state") if entry.get("agent") == name else "") or agent_job_record.state_of(name)[0])
+        newest = {"at": jobs.epoch(run.ended), "spec": spec, "state": state}
+    return newest
 
 
 def since(project: Path, kind: str, now: float) -> float:

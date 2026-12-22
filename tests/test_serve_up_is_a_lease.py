@@ -8,10 +8,11 @@ import socket
 import time
 
 import pytest
+from conftest import commands_use
 
 from poolhouse import caller, hub
 from poolhouse.ownership import lease_file
-from poolhouse.serve import cli, holding, ops
+from poolhouse.serve import cli, holding, lifecycle_cli
 from poolhouse.serve.backend import LlamaServerBackend
 from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.manager import ServerManager
@@ -44,14 +45,14 @@ def machine(tmp_path, monkeypatch):
             made["m"] = m
         return made["m"]
 
-    monkeypatch.setattr(ops, "manager_for", manager_for)
+    commands_use(monkeypatch, manager_for)
     monkeypatch.setattr(hub, "room", lambda: memory.budget)
     monkeypatch.setattr(hub, "total_memory", lambda: 64 * 1024 * MIB)
     yield memory
     for hold in holding.holds():
         holding.down([hold], manager=manager_for(), wait_s=20)
     if "m" in made:
-        made["m"].stop_all()
+        made["m"].broker.stop_all()
 
 
 def gguf(tmp_path, name, size_mib=600):
@@ -154,7 +155,7 @@ def test_down_withdraws_a_queued_lease_at_once_and_a_grant_that_still_comes_is_l
     assert [h.model for h in holding.holds()] == [first] and time.monotonic() - began < 10
     assert cli.main(["down", "first"]) == 0
     machine.free = 65536 * MIB   # this broker runs in this process, which lives on: its grant of the withdrawn ask arrives
-    broker = ops.manager_for().broker
+    broker = lifecycle_cli.manager_for().broker
     deadline = time.monotonic() + 30
     while (seen := broker.snapshot())["queue"] or seen["servers"]:
         assert time.monotonic() < deadline, seen
@@ -166,7 +167,7 @@ def test_an_agents_down_leaves_a_server_another_lease_still_holds(tmp_path, mach
     monkeypatch.setattr(caller, "marked", lambda env=None: "claude")
     model = gguf(tmp_path, "shared.gguf")
     held = json.loads(up(capsys, model, "--json")[1])
-    manager = ops.manager_for()
+    manager = lifecycle_cli.manager_for()
     other = manager.broker.lease(
         Ask(purpose=f"serve:{holding.holds()[0].shape}", models=(model,), pid=os.getppid(), label="another client"),
         timeout=5)
@@ -231,7 +232,7 @@ def test_a_larger_context_is_never_served_by_a_smaller_server(tmp_path, machine)
     from poolhouse.serve.broker import Ask
 
     model = gguf(tmp_path, "ctx.gguf")
-    manager = ops.manager_for()
+    manager = lifecycle_cli.manager_for()
     broker = manager.broker
     small = broker.lease(Ask(purpose="chat", models=(model,), pid=os.getppid(),
                              spec={"context": 4096}), timeout=30)

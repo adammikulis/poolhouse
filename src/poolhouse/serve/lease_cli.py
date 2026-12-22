@@ -13,8 +13,9 @@ from typing import Any
 from poolhouse.command import flag
 from poolhouse.log import say
 from poolhouse.ownership import lease_file
-from poolhouse.serve import holding, lease_history, ops, provenance
+from poolhouse.serve import holding, lease_history, provenance
 from poolhouse.serve.broker import BrokerError
+from poolhouse.serve.manager import manager_for
 from poolhouse.units import parse_duration
 
 __all__ = ["OPTIONS_HISTORY", "OPTIONS_LEASES", "cmd_history", "cmd_leases", "other_holders"]
@@ -52,7 +53,7 @@ def since_epoch(text: str, *, now: float | None = None) -> float:
 def snapshot() -> dict[str, Any]:
     """The servers, holders and queue of the broker this machine uses; raises `BrokerError`
     or ``OSError`` when none is running."""
-    return dict(ops.manager_for().broker.snapshot())
+    return dict(manager_for().broker.snapshot())
 
 
 def other_holders(servers: list[Mapping[str, Any]], port: int, *, besides: str = "") -> list[Mapping[str, Any]]:

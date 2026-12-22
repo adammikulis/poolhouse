@@ -1,7 +1,7 @@
 """The daily checks of Poolhouse's core flows, which the device runs itself as jobs with a schedule (HANDOFF.md, section 0).
 
-The definitions are data in the repository: ``daily/*.job`` are job files of `check NAME` lines, and `CHECKS` says what each name
-is, which job holds it and whether it needs the device to itself. The daemon installs each file as a job that repeats every day
+The definitions are data in the repository: ``daily/*.toml`` are job files of kind `sequence` whose steps are `check NAME`, and `CHECKS`
+says what each name is, which job holds it and whether it needs the device to itself. The daemon installs each file as a job that repeats every day
 (`poolhouse.schedule.keeper.install`), so a device keeps checking after a restart or an update with no session open and nobody asked. A check answers one of
 `ok`, `failed` or `skipped` with the reason (a step's own states); a check that cannot be made says why and fails nothing.
 `report` is what each check last came to, which the app lists.
@@ -245,7 +245,7 @@ def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], lis
     model = min(installed, key=lambda one: one.size_bytes)
     asked = {"models": [str(model.path)], "task": TASK, "project": str(run.folder / "work"), "edit": False, "kind": "check",
              "name": "daily-check", "no_review": True, "hours": TASK_HOURS}
-    return execute._one_agent_job(run, asked, str(model.path), f"daily-check-{run.job['id'][-4:]}-{step['n']}")
+    return execute._one_agent_job(run, asked, str(model.path), f"daily-check-{run.job.id[-4:]}-{step['n']}")
 
 
 # -- the definitions and what the device does with them ----------------------------------------------------------------------

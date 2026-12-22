@@ -13,7 +13,7 @@ from poolhouse.hub import hf_cache
 from poolhouse.hub.probe import GIB, MachineMemory
 from poolhouse.serve import models_cli
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
-from poolhouse.serve.manager import reusing_installed
+from poolhouse.serve.fitted import reusing_installed
 from poolhouse.serve.suggest import suggest_meta
 from poolhouse.testing.fakes import fake_binary
 

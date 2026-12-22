@@ -465,5 +465,5 @@ def test_a_projector_that_no_longer_matches_its_pin_is_refused_at_load(tmp_path)
                             state_file=tmp_path / "servers.json")
     spec = ServerSpec(context=4096, model=model, mmproj=projector, port=free_port())
     with pytest.raises(guarded.SentinelRefused, match="does not match its pin"):
-        manager.lease(spec, roam=False, timeout=30.0, check_flags=False, preflight=False,
+        manager.broker.take(spec, roam=False, timeout=30.0, check_flags=False, preflight=False,
                       warmup_request=False)

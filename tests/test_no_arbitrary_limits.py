@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 import pytest
+from schedule_kit import sequence
 
 from poolhouse import (
     agent_job_review as review,
@@ -20,7 +21,6 @@ from poolhouse import (
     backlog_keep,
     backlog_run,
     harness,
-    joblines,
     pi,
 )
 from poolhouse.schedule import steps
@@ -50,11 +50,11 @@ def test_no_command_that_runs_a_local_model_takes_a_count_of_turns(parse):
 
 
 def test_a_scheduled_agent_step_takes_no_count_of_turns_and_no_time_unless_its_line_names_one(tmp_path):
-    [plain] = steps.parse(f"{STEP} --model m --task do-it\n", base=tmp_path)
+    [plain] = steps.parse(sequence(f"{STEP} --model m --task do-it"), base=tmp_path)
     assert "max_turns" not in plain[STEP] and plain[STEP]["hours"] is None
-    with pytest.raises(joblines.LineError):
-        steps.parse(f"{STEP} --model m --task do-it --max-turns 3\n", base=tmp_path)
-    [named] = steps.parse(f"{STEP} --model m --task do-it --hours 2\n", base=tmp_path)
+    with pytest.raises(ValueError, match="max-turns"):
+        steps.parse(sequence(f"{STEP} --model m --task do-it --max-turns 3"), base=tmp_path)
+    [named] = steps.parse(sequence(f"{STEP} --model m --task do-it --hours 2"), base=tmp_path)
     assert named[STEP]["hours"] == 2
 
 

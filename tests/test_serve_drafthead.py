@@ -27,6 +27,7 @@ from poolhouse.serve import (
     mtp,
     profile,
 )
+from poolhouse.serve.broker_launch import Launcher
 from poolhouse.serve.preflight import PreflightFailed
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakehub import fake_hub
@@ -127,7 +128,7 @@ def coding(model: Path, **asked) -> ServerSpec:
 
 
 def up(manager: ServerManager, spec: ServerSpec):
-    return manager.lease(spec, timeout=60, preflight=False, warmup_request=False)
+    return manager.broker.take(spec, timeout=60, preflight=False, warmup_request=False)
 
 
 @pytest.mark.parametrize("case", [([0, 4, 0], 1, "qwen4exp", True), ([0, 4, 4], 1, "qwen4exp", False),
@@ -206,7 +207,7 @@ def test_a_replacement_the_server_will_not_start_with_gives_way_to_the_held_head
         info = leased(manager, held[MODEL], draft=str(asked), spec_type=mtp.KIND)
         assert Path(after(argv_of(program), "-md")).read_bytes() == new
         assert Path(record(manager, info)["draft"]).read_bytes() == new
-        manager.release(info)
+        manager.broker.drop(info)
 
 
 def test_the_head_served_is_the_one_verified(shelf, machine, tmp_path, stop):  # noqa: F811
@@ -314,17 +315,17 @@ def test_a_start_waiting_on_a_loading_server_takes_it_when_it_is_up(shelf, machi
     running = manager._mine[str(first.port)]
     chosen = {"served": running["draft"], "asked": asked.draft, "chosen otherwise": "/elsewhere/mtp-thing.gguf"}[case]
     manager._mine[str(first.port)] = {**running, "pid": None, "pending": True}
-    manager._save()
+    manager.save()
 
     def finish() -> None:
         manager._mine[str(first.port)] = running
-        manager._save()
+        manager.save()
 
     later = threading.Timer(1.0, finish)
     later.start()
     second = ServerManager(LlamaServerBackend(), state_file=lease_file())
     try:
-        got = second._admitted(replace(asked, port=free_port(), draft=chosen), reuse=True, load_s=30,
+        got = Launcher(second)._admitted(replace(asked, port=free_port(), draft=chosen), reuse=True, load_s=30,
                                asked=replace(asked, port=free_port()))
     finally:
         later.join()

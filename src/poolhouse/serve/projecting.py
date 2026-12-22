@@ -1,11 +1,9 @@
-"""The projector half of a start (`ServerManager`): which one a server is given before it starts."""
+"""The projector half of a start (the broker's `Launcher`): which one a server is given before it starts."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from dataclasses import replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from poolhouse.ownership import recorded_servers
@@ -20,23 +18,20 @@ from poolhouse.serve.backend import (
 )
 from poolhouse.serve.preflight import PreflightFailed
 
+if TYPE_CHECKING:
+    from poolhouse.serve.manager import ServerManager
+
 __all__ = ["Projecting"]
 
 logger = logging.getLogger(__name__)
 
 
 class Projecting:
-    """Mixed into the manager."""
+    """Mixed into the broker's `Launcher`."""
 
-    state_file: Path
-    say: Callable[[str], None] | None
+    manager: ServerManager
     if TYPE_CHECKING:
-        def reclaim(self, port: int) -> bool: ...
-
-    if TYPE_CHECKING:
-        def _forget(self, port: int, *, grace_s: float = 5.0) -> None: ...
         def _launched(self, spec: ServerSpec, **given: Any) -> tuple[ServerInfo, ServerSpec]: ...
-        def _load(self) -> dict: ...
 
     def _launch(self, spec: ServerSpec, *, timeout: float, **starting: Any) -> tuple[ServerInfo, ServerSpec]:
         """Start ``spec`` (`_launched`) with the projector it is given, and again with the one chosen for the model's own file when this start has
@@ -46,7 +41,7 @@ class Projecting:
         try:
             return self._launched(projected, timeout=timeout, given=projector.Asked(spec, picked, spare), **starting)
         except projector.Fetched as got:   # chosen, verified and admitted again with the model's file, as any model on this machine
-            self._forget(projected.port)
+            self.manager.forget(projected.port)
             return self._launch(replace(spec, model=got.model), timeout=timeout, spare=spare, **starting)
 
     def _counted(self, given: projector.Asked, spec: ServerSpec, first: ServerSpec) -> dict[str, ServerSpec]:
@@ -57,17 +52,17 @@ class Projecting:
     def _differs(self, spec: ServerSpec) -> bool:
         """Whether the server recorded on ``spec.port`` runs another engine, or pictures other than ``spec`` asks for: a server somebody holds is
         never relaunched to add or take away its pictures."""
-        entry = self._load().get(str(spec.port)) or {}
+        entry = self.manager.load().get(str(spec.port)) or {}
         return bool(admission.engine_difference(spec.engine, entry) or projector.unlike(spec, entry))
 
     def _projected(self, spec: ServerSpec) -> tuple[ServerSpec, bool]:
         """``spec`` as it starts, and whether its projector was picked by default."""
-        seen = projector.chosen(spec, recorded_servers(self.state_file))
+        seen = projector.chosen(spec, recorded_servers(self.manager.state_file))
         if seen.note:
             self._tell(spec, seen.note)
         if seen.picked:
             try:
-                guarded.verify(seen.spec.mmproj, state_file=self.state_file, stop=self.reclaim)
+                guarded.verify(seen.spec.mmproj, state_file=self.manager.state_file, stop=self.manager.reclaim)
             except guarded.SentinelRefused as refused:
                 self._tell(spec, f"serving without the vision projector: {refused}")
                 seen = projector.Chosen(replace(seen.spec, mmproj=None, vision=False))
@@ -88,4 +83,4 @@ class Projecting:
         return replace(info, mmproj=str(spec.mmproj)) if spec.mmproj else info
 
     def _tell(self, spec: ServerSpec, line: str) -> None:
-        (self.say or logger.warning)(f"port {spec.port}: {line}")
+        (self.manager.say or logger.warning)(f"port {spec.port}: {line}")
