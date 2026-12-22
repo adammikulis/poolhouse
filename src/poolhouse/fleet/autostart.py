@@ -106,6 +106,11 @@ def _args(slots: int = 1, labels: tuple[str, ...] = (), report: str = "") -> lis
     return out
 
 
+def daemon_log(log_dir: Path) -> Path:
+    """Where a daemon `install` sets up writes its output, under ``log_dir``."""
+    return log_dir / "traind.log"
+
+
 # -- macOS ---------------------------------------------------------------
 def _mac_path(mode: str) -> Path:
     if mode == "boot":
@@ -120,8 +125,8 @@ def _mac_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
         "ProgramArguments": runtime_identity.launch_argv(argv) if Path(argv[0]).name == SERVICE else argv,
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},
-        "StandardOutPath": str(log_dir / "traind.log"),
-        "StandardErrorPath": str(log_dir / "traind.log"),
+        "StandardOutPath": str(daemon_log(log_dir)),
+        "StandardErrorPath": str(daemon_log(log_dir)),
         "WorkingDirectory": str(home.user_home()),
         "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
     }
@@ -205,7 +210,7 @@ def _windows_wrapper(log_dir: Path) -> Path:
 
 def _windows_wrapper_body(argv: list[str], log_dir: Path) -> str:
     quoted = _quote(argv)
-    return f'@echo off\r\n{quoted} >> "{log_dir / "traind.log"}" 2>&1\r\n'
+    return f'@echo off\r\n{quoted} >> "{daemon_log(log_dir)}" 2>&1\r\n'
 
 
 def _quote(argv: list[str]) -> str:
@@ -257,7 +262,7 @@ def _windows_install(mode: str, argv: list[str], log_dir: Path, *, start_now: bo
                            capture_output=True, check=False)
         return Autostart(mode, installed=True, path=wrapper,
                          note=f"scheduled task {LOGIN_TASK!r} runs it at logon; "
-                              f"log at {log_dir / 'traind.log'}")
+                              f"log at {daemon_log(log_dir)}")
     # The Startup folder needs no schtasks and no permission; it starts the daemon in a
     # visible console window, which is the price.
     path = _windows_startup()
