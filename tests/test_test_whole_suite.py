@@ -121,8 +121,8 @@ def table(tmp_path, scratch, monkeypatch):
 
 
 def submit(table, argv):
-    jobs, script, root = table
-    job = jobs.submit(argv, {"id": "worker"}, root, script, {})
+    jobs, _, root = table
+    job = jobs.submit(argv, {"id": "worker"}, root, {})
     assert jobs.stop(job, "worker") == f"job {job} stopped"
     return job
 

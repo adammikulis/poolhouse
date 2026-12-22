@@ -774,12 +774,16 @@ def _waiting(path: Path, notes: Notes, say, asked: tuple[int, int, int], seen: t
     return used, ahead
 
 
+ON_WAIT = contextvars.ContextVar("test_on_wait", default=None)
+"""How a wait on behalf of another process tells that process, or None for a wait of this one; set by the admission server."""
 BEAT_ENV = "DEV_TEST_STALL_BEAT"
 """The file a waiter touches, which tells the run's stall watch (`teststall`) that it waits for its turn and is not stuck."""
 
 
 def beat() -> None:
-    if path := os.environ.get(BEAT_ENV):
+    if tell := ON_WAIT.get():
+        tell()
+    elif path := os.environ.get(BEAT_ENV):
         with contextlib.suppress(OSError):
             Path(path).touch()
 
