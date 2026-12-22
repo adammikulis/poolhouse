@@ -36,6 +36,7 @@ from poolhouse.serve import (
     build_source,
     build_verify,
 )
+from tests.kit.procs import executable
 
 _REAL_RUN = subprocess.run   # captured before any test patches subprocess.run
 
@@ -49,13 +50,12 @@ VERSION = "llama-server 0.3.0-dev (build 1, commit abc1234)"
 def _fake_server_script(path: Path, *, help_text: str = HELP, version: str = VERSION) -> None:
     """A real, tiny executable standing in for the compiled binary -- real enough that
     `flags_of` and `--version` run it for real rather than being told what it says."""
-    path.write_text(
-        "#!/bin/sh\n"
-        "case \"$1\" in\n"
-        f"  --help) cat <<'HELP'\n{help_text}HELP\n  ;;\n"
-        f"  --version) echo '{version}' ;;\n"
-        "esac\nexit 0\n")
-    path.chmod(0o755)
+    executable(path,
+               "#!/bin/sh\n"
+               "case \"$1\" in\n"
+               f"  --help) cat <<'HELP'\n{help_text}HELP\n  ;;\n"
+               f"  --version) echo '{version}' ;;\n"
+               "esac\nexit 0\n")
 
 
 def _fake_libllama(path: Path, arches: set[str]) -> None:
@@ -117,6 +117,31 @@ def _isolated(tmp_path, monkeypatch):
     yield
 
 
+def _host(monkeypatch, system: str, machine: str) -> None:
+    monkeypatch.setattr(platform, "system", lambda: system)
+    monkeypatch.setattr(platform, "machine", lambda: machine)
+
+
+def _baseline(arches: set[str], folder: Path | None = None) -> Path:
+    """A build reading ``arches`` that ``current`` points at (beside the managed builds, or ``folder``)."""
+    folder = folder or build.root().parent / "baseline"
+    folder.mkdir(parents=True)
+    _fake_server_script(folder / build_platform.server_name())
+    _fake_libllama(folder / "libllama-old.dylib", arches)
+    build_verify.relink(build.current_link(), folder)
+    return folder
+
+
+@pytest.fixture
+def toolchain(monkeypatch):
+    """``toolchain(**kw)``: a `FakeToolchain` in place of `subprocess.run`."""
+    def start(**kw) -> FakeToolchain:
+        chain = FakeToolchain(**kw)
+        monkeypatch.setattr(subprocess, "run", chain.run)
+        return chain
+    return start
+
+
 def _args(**over):
     base = {"commit": "", "threads": 0, "source": "", "force": False, "check": False,
             "rollback": False, "persist": False, "source_kind": "source", "adopt": "",
@@ -126,10 +151,8 @@ def _args(**over):
 
 
 class TestSourceBuild:
-    def test_a_fresh_checkout_is_cloned_then_configured_then_compiled_then_installed(
-            self, monkeypatch):
-        chain = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain.run)
+    def test_a_fresh_checkout_is_cloned_then_configured_then_compiled_then_installed(self, toolchain):
+        chain = toolchain()
 
         code = build.cmd_build(_args())
         assert code == 0
@@ -149,11 +172,9 @@ class TestSourceBuild:
         assert manifest["source"] == "source"
         assert "built_at" in manifest and manifest["version"]
 
-    def test_an_existing_checkout_is_fetched_and_fast_forwarded_not_cloned(
-            self, monkeypatch):
+    def test_an_existing_checkout_is_fetched_and_fast_forwarded_not_cloned(self, toolchain):
         (build.src_dir() / ".git").mkdir(parents=True)
-        chain = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain.run)
+        chain = toolchain()
 
         assert build.cmd_build(_args()) == 0
         git_calls = [c[1:] for c in chain.calls if Path(c[0]).name == "git"]
@@ -162,21 +183,19 @@ class TestSourceBuild:
         assert ["reset", "--hard", "origin/master"] in git_calls
         assert not any(c[0] == "clone" for c in git_calls)
 
-    def test_a_fresh_clone_is_shallow(self, monkeypatch):
+    def test_a_fresh_clone_is_shallow(self, toolchain):
         """llama.cpp's full history is a large, slow clone that buys nothing here --
         matching how `ensure_converter` elsewhere in this codebase already clones."""
-        chain = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain.run)
+        chain = toolchain()
         assert build.cmd_build(_args()) == 0
         clone_call = next(c[1:] for c in chain.calls
                           if Path(c[0]).name == "git" and c[1] == "clone")
         assert "--depth" in clone_call and "1" in clone_call
 
-    def test_a_commit_is_fetched_by_name_and_checked_out_after_syncing(self, monkeypatch):
+    def test_a_commit_is_fetched_by_name_and_checked_out_after_syncing(self, toolchain):
         """A shallow clone has only master's tip -- a requested commit is fetched by name
         rather than assumed to already be present locally."""
-        chain = FakeToolchain(commit="deadbee")
-        monkeypatch.setattr(subprocess, "run", chain.run)
+        chain = toolchain(commit="deadbee")
 
         assert build.cmd_build(_args(commit="deadbee")) == 0
         git_calls = [c[1:] for c in chain.calls if Path(c[0]).name == "git"]
@@ -184,37 +203,26 @@ class TestSourceBuild:
         assert ["checkout", "FETCH_HEAD"] in git_calls
         assert (build.builds_dir() / "deadbee").is_dir()
 
-    def test_an_already_built_commit_is_not_rebuilt_without_force(self, monkeypatch):
-        chain = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain.run)
+    def test_an_already_built_commit_is_not_rebuilt_without_force(self, toolchain):
+        toolchain()
         assert build.cmd_build(_args()) == 0
 
-        chain2 = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain2.run)
+        chain2 = toolchain()
         assert build.cmd_build(_args()) == 0
         assert not any(Path(c[0]).name == "cmake" for c in chain2.calls), \
             "already built at this commit -- nothing should be compiled again"
 
-        chain3 = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain3.run)
+        chain3 = toolchain()
         assert build.cmd_build(_args(force=True)) == 0
         assert any(Path(c[0]).name == "cmake" for c in chain3.calls), \
             "--force must rebuild the same commit"
 
 
 class TestVerificationGatesTheSwitch:
-    def test_a_build_that_reads_fewer_architectures_than_the_current_one_is_refused(
-            self, monkeypatch, capsys):
+    def test_a_build_that_reads_fewer_architectures_than_the_current_one_is_refused(self, toolchain, capsys):
         """The whole point: a new build must not cost an architecture the old one read."""
-        baseline_dir = build.root().parent / "baseline"
-        baseline_dir.mkdir(parents=True)
-        _fake_server_script(baseline_dir / build_platform.server_name())
-        _fake_libllama(baseline_dir / "libllama-old.dylib", {"gemma4", "qwen4exp", "phi9"})
-        build_verify.relink(build.current_link(), baseline_dir)
-
-        chain = FakeToolchain(arches={"gemma4", "qwen4exp"})   # missing phi9
-        monkeypatch.setattr(subprocess, "run", chain.run)
-
+        baseline_dir = _baseline({"gemma4", "qwen4exp", "phi9"})
+        toolchain(arches={"gemma4", "qwen4exp"})   # missing phi9
         code = build.cmd_build(_args())
         assert code == 2
         err = capsys.readouterr().err
@@ -231,8 +239,7 @@ class TestVerificationGatesTheSwitch:
             if args and args[0] == "-B":
                 return _ok()
             path = bin_dir / build_platform.server_name()
-            path.write_text("#!/bin/sh\nexit 0\n")
-            path.chmod(0o755)
+            executable(path)
             return _ok()
 
         monkeypatch.setattr(chain, "_cmake", silent_cmake)
@@ -243,24 +250,16 @@ class TestVerificationGatesTheSwitch:
         assert "did not answer --help" in capsys.readouterr().err
         assert not build.current_link().exists() and not build.current_link().is_symlink()
 
-    def test_a_build_that_reads_a_superset_becomes_current(self, monkeypatch, capsys):
-        baseline_dir = build.root().parent / "baseline"
-        baseline_dir.mkdir(parents=True)
-        _fake_server_script(baseline_dir / build_platform.server_name())
-        _fake_libllama(baseline_dir / "libllama-old.dylib", {"gemma4"})
-        build_verify.relink(build.current_link(), baseline_dir)
-
-        chain = FakeToolchain(arches={"gemma4", "qwen4exp"})
-        monkeypatch.setattr(subprocess, "run", chain.run)
-
+    def test_a_build_that_reads_a_superset_becomes_current(self, toolchain, capsys):
+        _baseline({"gemma4"})
+        toolchain(arches={"gemma4", "qwen4exp"})
         assert build.cmd_build(_args()) == 0
         assert build.current_link().is_symlink()
         assert build.current_link().resolve() == (build.builds_dir() / "abc1234").resolve()
         out = capsys.readouterr().out
         assert "superset of the current 1" in out
 
-    def test_a_dylib_string_that_only_shares_a_family_prefix_does_not_block_the_switch(
-            self, monkeypatch):
+    def test_a_dylib_string_that_only_shares_a_family_prefix_does_not_block_the_switch(self, toolchain):
         """Measured for real: `phi4` turns up in libllama and reads exactly like an
         architecture, but master's own llama-arch.cpp defines no LLM_ARCH_PHI4 -- it names
         a chat template, not a model architecture. A source checkout is what tells the
@@ -271,35 +270,25 @@ class TestVerificationGatesTheSwitch:
             '{ LLM_ARCH_GEMMA4,   "gemma4"   },\n'
             '{ LLM_ARCH_QWEN4EXP, "qwen4exp" },\n')
 
-        baseline_dir = build.root().parent / "baseline"
-        baseline_dir.mkdir(parents=True)
-        _fake_server_script(baseline_dir / build_platform.server_name())
         # The baseline has the false-positive string too -- exactly the real machine.
-        _fake_libllama(baseline_dir / "libllama-old.dylib", {"gemma4", "phi4"})
-        build_verify.relink(build.current_link(), baseline_dir)
-
-        chain = FakeToolchain(arches={"gemma4", "qwen4exp"})   # no "phi4" -- correctly so
-        monkeypatch.setattr(subprocess, "run", chain.run)
-
+        _baseline({"gemma4", "phi4"})
+        toolchain(arches={"gemma4", "qwen4exp"})   # no "phi4" -- correctly so
         assert build.cmd_build(_args()) == 0
         assert build.current_link().resolve() == (build.builds_dir() / "abc1234").resolve()
 
 
 class TestRollback:
-    def test_rolling_back_points_current_at_the_previous_build(self, monkeypatch):
+    def test_rolling_back_points_current_at_the_previous_build(self, toolchain):
         for commit in ("first01", "second2"):
-            chain = FakeToolchain(commit=commit)
-            monkeypatch.setattr(subprocess, "run", chain.run)
+            toolchain(commit=commit)
             assert build.cmd_build(_args()) == 0
 
         assert build.current_link().resolve() == (build.builds_dir() / "second2").resolve()
         assert build.cmd_build(_args(rollback=True)) == 0
         assert build.current_link().resolve() == (build.builds_dir() / "first01").resolve()
 
-    def test_rolling_back_with_nothing_earlier_fails_rather_than_doing_nothing_silently(
-            self, monkeypatch, capsys):
-        chain = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain.run)
+    def test_rolling_back_with_nothing_earlier_fails_rather_than_doing_nothing_silently(self, toolchain, capsys):
+        toolchain()
         assert build.cmd_build(_args()) == 0
 
         code = build.cmd_build(_args(rollback=True))
@@ -308,51 +297,34 @@ class TestRollback:
 
 
 class TestFindBinaryPrefersTheManagedBuild:
-    def test_it_wins_over_path_but_not_over_the_env_var_or_an_explicit_path(
-            self, tmp_path, monkeypatch):
+    def test_it_wins_over_path_but_not_over_the_env_var_or_an_explicit_path(self, tmp_path, monkeypatch):
 
         monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
         managed = binary_module.managed_current()
-        managed.mkdir(parents=True)
-        (managed / "llama-server").write_text("#!/bin/sh\nexit 0\n")
-        (managed / "llama-server").chmod(0o755)
+        executable(managed / "llama-server")
 
-        on_path = tmp_path / "path-bin" / "llama-server"
-        on_path.parent.mkdir()
-        on_path.write_text("#!/bin/sh\nexit 0\n")
-        on_path.chmod(0o755)
+        on_path = executable(tmp_path / "path-bin" / "llama-server")
         monkeypatch.setenv("PATH", str(on_path.parent))
         monkeypatch.delenv("LLAMA_CPP_SERVER", raising=False)
         monkeypatch.delenv("LLAMA_CPP_DIR", raising=False)
 
         assert binary_module.find_binary("llama-server") == managed / "llama-server"
 
-        explicit = tmp_path / "explicit" / "llama-server"
-        explicit.parent.mkdir()
-        explicit.write_text("#!/bin/sh\nexit 0\n")
-        explicit.chmod(0o755)
+        explicit = executable(tmp_path / "explicit" / "llama-server")
         assert binary_module.find_binary("llama-server", explicit=explicit) == explicit
 
-        env_pick = tmp_path / "env" / "llama-server"
-        env_pick.parent.mkdir()
-        env_pick.write_text("#!/bin/sh\nexit 0\n")
-        env_pick.chmod(0o755)
+        env_pick = executable(tmp_path / "env" / "llama-server")
         monkeypatch.setenv("LLAMA_CPP_SERVER", str(env_pick))
         assert binary_module.find_binary("llama-server") == env_pick
 
-    def test_a_named_build_wins_over_current_but_not_over_explicit_or_the_env_var(
-            self, tmp_path, monkeypatch):
+    def test_a_named_build_wins_over_current_but_not_over_explicit_or_the_env_var(self, tmp_path, monkeypatch):
 
         monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
         current = binary_module.managed_current()
-        current.mkdir(parents=True)
-        (current / "llama-server").write_text("#!/bin/sh\nexit 0\n")
-        (current / "llama-server").chmod(0o755)
+        executable(current / "llama-server")
 
         unsloth = binary_module.managed_named() / "unsloth"
-        unsloth.mkdir(parents=True)
-        (unsloth / "llama-server").write_text("#!/bin/sh\nexit 0\n")
-        (unsloth / "llama-server").chmod(0o755)
+        executable(unsloth / "llama-server")
 
         monkeypatch.delenv("LLAMA_CPP_SERVER", raising=False)
         monkeypatch.delenv("LLAMA_CPP_DIR", raising=False)
@@ -371,17 +343,11 @@ class TestFindBinaryPrefersTheManagedBuild:
         assert binary_module.find_binary("llama-server") == unsloth / "llama-server"
 
         # An explicit path, or $LLAMA_CPP_SERVER, still wins over a named build.
-        explicit = tmp_path / "explicit" / "llama-server"
-        explicit.parent.mkdir()
-        explicit.write_text("#!/bin/sh\nexit 0\n")
-        explicit.chmod(0o755)
+        explicit = executable(tmp_path / "explicit" / "llama-server")
         assert binary_module.find_binary("llama-server", explicit=explicit,
                                          build="unsloth") == explicit
 
-        env_pick = tmp_path / "env" / "llama-server"
-        env_pick.parent.mkdir()
-        env_pick.write_text("#!/bin/sh\nexit 0\n")
-        env_pick.chmod(0o755)
+        env_pick = executable(tmp_path / "env" / "llama-server")
         monkeypatch.setenv("LLAMA_CPP_SERVER", str(env_pick))
         assert binary_module.find_binary("llama-server", build="unsloth") == env_pick
 
@@ -403,9 +369,8 @@ class TestCheck:
         monkeypatch.setattr(build_report, "find_binary", lambda *a, **k: None)
         assert build.cmd_build(_args(check=True)) == 1
 
-    def test_a_managed_build_reports_its_commit_and_age(self, monkeypatch, capsys):
-        chain = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain.run)
+    def test_a_managed_build_reports_its_commit_and_age(self, toolchain, capsys):
+        toolchain()
         assert build.cmd_build(_args()) == 0
 
         assert build.cmd_build(_args(check=True)) == 0
@@ -431,13 +396,8 @@ class TestAdopt:
         _fake_libllama(source / "libllama.dylib", arches or {"gemma4", "qwen4exp"})
         return source
 
-    def test_a_directory_with_a_superset_is_adopted_and_becomes_current(
-            self, tmp_path, monkeypatch):
-        baseline_dir = tmp_path / "baseline"
-        baseline_dir.mkdir()
-        _fake_server_script(baseline_dir / build_platform.server_name())
-        _fake_libllama(baseline_dir / "libllama-old.dylib", {"gemma4"})
-        build_verify.relink(build.current_link(), baseline_dir)
+    def test_a_directory_with_a_superset_is_adopted_and_becomes_current(self, tmp_path, monkeypatch):
+        _baseline({"gemma4"}, tmp_path / "baseline")
 
         source = self._existing_dir(tmp_path, arches={"gemma4", "qwen4exp"})
         code = build.cmd_build(_args(adopt=str(source)))
@@ -451,15 +411,10 @@ class TestAdopt:
         assert (dest / build_platform.server_name()).is_file()
         assert (dest / "libllama.dylib").is_file()
 
-    def test_a_directory_missing_an_architecture_the_current_build_has_is_refused(
-            self, tmp_path, monkeypatch):
+    def test_a_directory_missing_an_architecture_the_current_build_has_is_refused(self, tmp_path, monkeypatch):
         """The exact case hit for real against ~/.local/llama-next: newer in one
         architecture, older in another -- not a strict superset, so it must not switch."""
-        baseline_dir = tmp_path / "baseline"
-        baseline_dir.mkdir()
-        _fake_server_script(baseline_dir / build_platform.server_name())
-        _fake_libllama(baseline_dir / "libllama-old.dylib", {"gemma4", "phi4"})
-        build_verify.relink(build.current_link(), baseline_dir)
+        baseline_dir = _baseline({"gemma4", "phi4"}, tmp_path / "baseline")
 
         source = self._existing_dir(tmp_path, arches={"gemma4", "qwen4exp"})   # no phi4
         code = build.cmd_build(_args(adopt=str(source)))
@@ -475,15 +430,13 @@ class TestAdopt:
         assert build.cmd_build(_args(adopt=str(source))) == 0
         assert (build.builds_dir() / "c1d0e7a00").is_dir()
 
-    def test_a_version_with_no_commit_falls_back_to_a_slug_rather_than_failing(
-            self, tmp_path, monkeypatch):
+    def test_a_version_with_no_commit_falls_back_to_a_slug_rather_than_failing(self, tmp_path, monkeypatch):
         source = self._existing_dir(tmp_path, version="llama-server v9.9.9")
         assert build.cmd_build(_args(adopt=str(source))) == 0
         made = list(build.builds_dir().iterdir())
         assert len(made) == 1 and made[0].name
 
-    def test_a_directory_with_no_server_binary_fails_rather_than_adopting_nothing(
-            self, tmp_path, monkeypatch, capsys):
+    def test_a_directory_with_no_server_binary_fails_rather_than_adopting_nothing(self, tmp_path, monkeypatch, capsys):
         empty = tmp_path / "empty"
         empty.mkdir()
         code = build.cmd_build(_args(adopt=str(empty)))
@@ -496,8 +449,7 @@ class TestAdopt:
 
 
 class TestPersist:
-    def test_on_macos_it_writes_a_launchagent_that_reruns_the_build_weekly(
-            self, monkeypatch):
+    def test_on_macos_it_writes_a_launchagent_that_reruns_the_build_weekly(self, monkeypatch):
         monkeypatch.setattr(platform, "system", lambda: "Darwin")
         calls = []
         monkeypatch.setattr(subprocess, "run",
@@ -543,8 +495,7 @@ class TestPersist:
         tr = argv[argv.index("/TR") + 1]
         assert "poolhouse-serve" in tr and "build" in tr
 
-    def test_a_refused_launchctl_job_fails_rather_than_pretending_to_be_installed(
-            self, monkeypatch):
+    def test_a_refused_launchctl_job_fails_rather_than_pretending_to_be_installed(self, monkeypatch):
         monkeypatch.setattr(platform, "system", lambda: "Darwin")
         monkeypatch.setattr(subprocess, "run",
                             lambda *a, **k: _ok(returncode=1, stderr="nope"))
@@ -567,8 +518,7 @@ class TestPlatformSelection:
         assert build_platform.can_build_from_source() is True
 
     def test_windows_asset_glob_prefers_cuda_then_vulkan_then_cpu(self, monkeypatch):
-        monkeypatch.setattr(platform, "system", lambda: "Windows")
-        monkeypatch.setattr(platform, "machine", lambda: "AMD64")
+        _host(monkeypatch, "Windows", "AMD64")
 
         monkeypatch.setattr(safelaunch, "which", lambda name: None)
         monkeypatch.delenv("VULKAN_SDK", raising=False)
@@ -583,8 +533,7 @@ class TestPlatformSelection:
         assert build_release._release_asset_globs()[0] == "llama-*-bin-win-cuda-12.4-x64.zip"
 
     def test_macos_and_linux_asset_globs_are_tar_gz_not_zip(self, monkeypatch):
-        monkeypatch.setattr(platform, "machine", lambda: "arm64")
-        monkeypatch.setattr(platform, "system", lambda: "Darwin")
+        _host(monkeypatch, "Darwin", "arm64")
         assert build_release._release_asset_globs() == ["llama-*-bin-macos-arm64.tar.gz"]
 
         monkeypatch.setattr(platform, "system", lambda: "Linux")
@@ -608,10 +557,8 @@ class TestNamedBuild:
     instead of replacing it -- e.g. unslothai/llama.cpp, whose MTP heads mainline cannot
     load yet."""
 
-    def test_a_named_source_build_is_linked_and_current_is_untouched(self, monkeypatch):
-        chain = FakeToolchain(commit="86bd2d3", arches={"gemma4", "qwen4exp"})
-        monkeypatch.setattr(subprocess, "run", chain.run)
-
+    def test_a_named_source_build_is_linked_and_current_is_untouched(self, toolchain):
+        toolchain(commit="86bd2d3", arches={"gemma4", "qwen4exp"})
         code = build.cmd_build(
             _args(repo="unslothai/llama.cpp", ref="b10715-mix-86bd2d3", name="unsloth"))
         assert code == 0
@@ -627,19 +574,11 @@ class TestNamedBuild:
         assert not build.current_link().exists() and not build.current_link().is_symlink(), \
             "a named build must never become 'current'"
 
-    def test_a_named_build_missing_an_architecture_the_baseline_has_is_linked_anyway(
-            self, monkeypatch, capsys):
+    def test_a_named_build_missing_an_architecture_the_baseline_has_is_linked_anyway(self, toolchain, capsys):
         """The whole point of --name: a fork is not required to be a superset of master's
         own build, unlike the default build a bare 'poolhouse-serve build' would replace."""
-        baseline_dir = build.root().parent / "baseline"
-        baseline_dir.mkdir(parents=True)
-        _fake_server_script(baseline_dir / build_platform.server_name())
-        _fake_libllama(baseline_dir / "libllama-old.dylib", {"gemma4", "qwen4exp"})
-        build_verify.relink(build.current_link(), baseline_dir)
-
-        chain = FakeToolchain(arches={"gemma4"})   # missing qwen4exp -- fine for --name
-        monkeypatch.setattr(subprocess, "run", chain.run)
-
+        baseline_dir = _baseline({"gemma4", "qwen4exp"})
+        toolchain(arches={"gemma4"})   # missing qwen4exp -- fine for --name
         code = build.cmd_build(_args(repo="unslothai/llama.cpp", name="unsloth"))
         assert code == 0
         out = capsys.readouterr().out
@@ -652,10 +591,8 @@ class TestNamedBuild:
         assert code == 2
         assert "--repo" in capsys.readouterr().err
 
-    def test_a_named_release_build_downloads_the_forks_own_asset_naming(
-            self, monkeypatch, tmp_path):
-        monkeypatch.setattr(platform, "system", lambda: "Darwin")
-        monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    def test_a_named_release_build_downloads_the_forks_own_asset_naming(self, monkeypatch, tmp_path):
+        _host(monkeypatch, "Darwin", "arm64")
 
         releases = [{"tag_name": "b10715-mix-86bd2d3", "assets": [
             {"name": "app-b10715-mix-86bd2d3-windows-x64-cpu.zip"},   # not this machine
@@ -663,24 +600,7 @@ class TestNamedBuild:
         ]}]
         monkeypatch.setattr(build_release, "_releases_for", lambda repo, **kw: releases)
 
-        archive_dir = tmp_path / "archive"
-        archive_dir.mkdir()
-        payload = archive_dir / "payload"
-        payload.mkdir()
-        _fake_server_script(payload / build_platform.server_name())
-        _fake_libllama(payload / "libllama.dylib", {"gemma4"})
-        archive = archive_dir / "llama-b10715-mix-86bd2d3-bin-macos-arm64.tar.gz"
-        with tarfile.open(archive, "w:gz") as tf:
-            tf.add(payload, arcname=payload.name)
-
-        downloaded = []
-
-        def fake_download(asset, into, **kw):
-            downloaded.append(asset["name"])
-            return archive
-
-        import poolhouse.fleet.updates as gh_updates
-        monkeypatch.setattr(gh_updates, "download", fake_download)
+        downloaded = _serve_archive(monkeypatch, tmp_path, "llama-b10715-mix-86bd2d3-bin-macos-arm64", {"gemma4"})
 
         code = build.cmd_build(_args(repo="unslothai/llama.cpp", name="unsloth",
                                      source_kind="release"))
@@ -692,13 +612,11 @@ class TestNamedBuild:
         assert manifest["source"] == "release"
         assert manifest["repo"] == "unslothai/llama.cpp"
 
-    def test_list_shows_current_and_every_named_build(self, monkeypatch, capsys):
-        chain = FakeToolchain(commit="abc1234")
-        monkeypatch.setattr(subprocess, "run", chain.run)
+    def test_list_shows_current_and_every_named_build(self, toolchain, capsys):
+        toolchain(commit="abc1234")
         assert build.cmd_build(_args()) == 0
 
-        chain2 = FakeToolchain(commit="86bd2d3")
-        monkeypatch.setattr(subprocess, "run", chain2.run)
+        toolchain(commit="86bd2d3")
         assert build.cmd_build(
             _args(repo="unslothai/llama.cpp", ref="b10715-mix-86bd2d3", name="unsloth")) == 0
 
@@ -721,13 +639,11 @@ class TestNamedReleaseAssetGlobs:
     2026-09-01 -- a different shape from ggml-org/llama.cpp's own releases."""
 
     def test_macos_matches_the_same_shape_mainline_uses(self, monkeypatch):
-        monkeypatch.setattr(platform, "system", lambda: "Darwin")
-        monkeypatch.setattr(platform, "machine", lambda: "arm64")
+        _host(monkeypatch, "Darwin", "arm64")
         assert build_release._release_asset_globs(fork=True) == ["llama-*-bin-macos-arm64.tar.gz"]
 
     def test_windows_uses_the_forks_app_bundle_naming_not_llama_bin(self, monkeypatch):
-        monkeypatch.setattr(platform, "system", lambda: "Windows")
-        monkeypatch.setattr(platform, "machine", lambda: "AMD64")
+        _host(monkeypatch, "Windows", "AMD64")
         monkeypatch.setattr(safelaunch, "which", lambda name: None)
         monkeypatch.delenv("VULKAN_SDK", raising=False)
         assert build_release._release_asset_globs(fork=True) == ["app-*-windows-x64-cpu.zip"]
@@ -736,8 +652,7 @@ class TestNamedReleaseAssetGlobs:
 def _serve_a_release(monkeypatch, tmp_path, tag: str, arches: set[str],
                      defined: set[str] | None = None) -> list[str]:
     """Fake GitHub releases holding one real macOS arm64 archive; returns the downloads made."""
-    monkeypatch.setattr(platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    _host(monkeypatch, "Darwin", "arm64")
     name = f"llama-{tag}-bin-macos-arm64"
     releases = [
         {"tag_name": "b999999", "assets": [{"name": "llama-b999999-ui.tar.gz"}]},  # no match
@@ -748,6 +663,11 @@ def _serve_a_release(monkeypatch, tmp_path, tag: str, arches: set[str],
         monkeypatch.setattr(build_release, "arches_at",
                             lambda ref, **k: set(defined) if ref == tag else set())
 
+    return _serve_archive(monkeypatch, tmp_path, name, arches)
+
+
+def _serve_archive(monkeypatch, tmp_path, name: str, arches: set[str]) -> list[str]:
+    """A real release archive ``name``.tar.gz that every download answers with; returns the downloads made."""
     archive_dir = tmp_path / "archive"
     payload = archive_dir / name
     payload.mkdir(parents=True)
@@ -790,8 +710,7 @@ def test_the_names_llama_cpp_defines_are_read_whatever_family_they_belong_to(tmp
 
 
 class TestReleaseInstall:
-    def test_the_newest_release_with_a_matching_asset_is_downloaded_and_installed(
-            self, monkeypatch, tmp_path):
+    def test_the_newest_release_with_a_matching_asset_is_downloaded_and_installed(self, monkeypatch, tmp_path):
         downloaded = _serve_a_release(monkeypatch, tmp_path, "b998", {"gemma4"},
                                       defined={"gemma4", "qwen4exp"})
 
@@ -805,8 +724,7 @@ class TestReleaseInstall:
         assert manifest["source"] == "release"
         assert manifest["arches"] == ["gemma4", "qwen4exp"]
 
-    def test_a_first_build_becomes_current_whatever_llama_server_is_on_path(
-            self, monkeypatch, tmp_path):
+    def test_a_first_build_becomes_current_whatever_llama_server_is_on_path(self, monkeypatch, tmp_path):
         on_path = tmp_path / "homebrew" / "bin"
         on_path.mkdir(parents=True)
         _fake_server_script(on_path / build_platform.server_name())
@@ -821,8 +739,7 @@ class TestReleaseInstall:
         assert build.cmd_build(_args(source_kind="release")) == 0
         assert build.current_link().resolve() == (build.builds_dir() / "b11147").resolve()
 
-    def test_a_chat_template_name_in_the_current_build_is_not_an_architecture_lost(
-            self, monkeypatch, tmp_path):
+    def test_a_chat_template_name_in_the_current_build_is_not_an_architecture_lost(self, monkeypatch, tmp_path):
         _current_build("b10621", {"gemma4", "phi4"}, defined={"gemma4"})
         _serve_a_release(monkeypatch, tmp_path, "b11147", {"gemma4", "qwen4exp"},
                          defined={"gemma4", "qwen4exp"})
@@ -840,10 +757,8 @@ class TestReleaseInstall:
         assert "missing olmo9," in err and "phi4" not in err
         assert build.current_link().resolve() == old.resolve()
 
-    def test_no_matching_asset_in_recent_releases_fails_rather_than_silently_picking_one(
-            self, monkeypatch):
-        monkeypatch.setattr(platform, "system", lambda: "Darwin")
-        monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    def test_no_matching_asset_in_recent_releases_fails_rather_than_silently_picking_one(self, monkeypatch):
+        _host(monkeypatch, "Darwin", "arm64")
         monkeypatch.setattr(build_release, "_llama_releases",
                             lambda *a, **k: [{"tag_name": "b1", "assets": []}])
         code = build.cmd_build(_args(source_kind="release"))
@@ -918,10 +833,9 @@ class TestPatches:
         with pytest.raises(build.BuildFailed, match="does not apply"):
             build_source._apply_patches(source)
 
-    def test_the_stamp_names_the_build_directory(self, tmp_path, monkeypatch):
+    def test_the_stamp_names_the_build_directory(self, toolchain, tmp_path, monkeypatch):
         monkeypatch.setenv("POOLHOUSE_LLAMA_PATCHES", str(self._patch(tmp_path, self.BODY)))
-        chain = FakeToolchain()
-        monkeypatch.setattr(subprocess, "run", chain.run)
+        toolchain()
         monkeypatch.setattr(build_source, "_apply_patches", lambda source: ["0001-x.patch"])
         dest, tag = build_source.build_from_source(_args())
         assert tag.endswith("-" + build.patch_stamp())

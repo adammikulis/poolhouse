@@ -1,8 +1,6 @@
-"""Server lifecycle: argv construction, port ownership, adoption, state merge.
+"""Server lifecycle: port ownership, adoption, state merge. The argv is `tests/test_serve_command.py`'s.
 
-The parts that can be tested without a GGUF are tested without one. ``command()`` is split
-out from ``start()`` precisely so the argv is checkable with no model on disk, and the
-adoption path is exercised against a real HTTP server standing in for a live llama-server.
+The parts that can be tested without a GGUF are tested without one, and the adoption path is exercised against a real HTTP server standing in for a live llama-server.
 """
 
 from __future__ import annotations
@@ -41,6 +39,8 @@ from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakes import fake_binary
 from poolhouse.testing.registry import record_server
 from tests.conftest import leased
+from tests.kit.procs import sleeping
+from tests.kit.waiting import wait_until
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -52,10 +52,7 @@ def wait_until_exited(pid: int, *, timeout: float = 10.0) -> None:
     ``psutil`` calls a Linux thread group's leader a zombie while the rest of its threads
     are still exiting, which is before ``waitpid`` will report the group at all.
     """
-    deadline = time.monotonic() + timeout
-    while not _exited(pid):
-        assert time.monotonic() < deadline, f"pid {pid} never exited"
-        time.sleep(0.005)
+    wait_until(lambda: _exited(pid), timeout, 0.005, what=f"pid {pid} has exited")
 
 
 def _exited(pid: int) -> bool:
@@ -66,6 +63,11 @@ def _exited(pid: int) -> bool:
 
     # os.waitid is missing on macOS before 3.13
     return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+
+
+def info_at(port: int, pid: int | None = None, **more) -> ServerInfo:
+    """What `record` is handed for a llama.cpp server on loopback ``port``."""
+    return ServerInfo(base_url=f"http://127.0.0.1:{port}", port=port, pid=pid, backend="llama.cpp", **more)
 
 
 @pytest.fixture
@@ -80,56 +82,6 @@ def gguf(tmp_path):
     path = tmp_path / "model.gguf"
     path.write_bytes(b"GGUF" + b"\x00" * 64)
     return path
-
-
-class TestCommand:
-    def test_uses_long_flags_only(self, binary, gguf):
-        """Short forms are ambiguous across llama-server versions -- `-a` is `--alias`,
-        so a stale short flag misconfigures silently instead of erroring."""
-        argv = LlamaServerBackend(binary=binary).command(ServerSpec(context=4096, model=gguf, port=1234))
-        assert "--host" in argv and "--port" in argv
-        assert "-a" not in argv and "-p" not in argv
-        assert argv[argv.index("--port") + 1] == "1234"
-
-    def test_binds_loopback_not_all_interfaces(self, binary, gguf):
-        """A local model server on 0.0.0.0 is an unauthenticated inference endpoint on
-        every network the machine is attached to."""
-        argv = LlamaServerBackend(binary=binary).command(ServerSpec(context=4096, model=gguf))
-        assert argv[argv.index("--host") + 1] == "127.0.0.1"
-
-    def test_hf_reference_is_refused_rather_than_downloaded_by_the_server(self, binary):
-        """llama-server is handed paths only; the reference is fetched through `poolhouse.hub`."""
-        with pytest.raises(ServerFailed, match="must be fetched before serving"):
-            LlamaServerBackend(binary=binary).command(
-                ServerSpec(context=4096, model="hf:owner/repo/weights-Q4_K_M.gguf"))
-
-    def test_hf_reference_without_a_file_is_refused_too(self, binary):
-        with pytest.raises(ServerFailed, match="must be fetched before serving"):
-            LlamaServerBackend(binary=binary).command(ServerSpec(context=4096, model="hf:owner/repo"))
-
-    def test_a_download_flag_in_the_extra_arguments_is_refused(self, binary, gguf):
-        for flag in ("-hf", "--hf-repo", "-hfd", "--model-url", "--mmproj-url=http://x/y.gguf"):
-            with pytest.raises(ServerFailed, match="is not a flag Poolhouse passes"):
-                LlamaServerBackend(binary=binary).command(
-                    ServerSpec(context=4096, model=gguf, extra_args=(flag, "owner/repo")))
-
-    def test_malformed_hf_reference_is_rejected(self, binary):
-        with pytest.raises(ServerFailed, match="malformed HF reference"):
-            LlamaServerBackend(binary=binary).command(ServerSpec(context=4096, model="hf:justowner"))
-
-    def test_embedding_mode_drops_the_chat_template(self, binary, gguf):
-        """An embedding server has no chat turn to template."""
-        argv = LlamaServerBackend(binary=binary).command(
-            ServerSpec(context=4096, model=gguf, embedding=True)
-        )
-        assert "--embeddings" in argv
-        assert "--jinja" not in argv
-
-    def test_extra_args_land_last_so_they_can_override(self, binary, gguf):
-        argv = LlamaServerBackend(binary=binary).command(
-            ServerSpec(context=4096, model=gguf, extra_args=("--cache-reuse", "256"))
-        )
-        assert argv[-2:] == ["--cache-reuse", "256"]
 
 
 class TestStartGuards:
@@ -216,12 +168,8 @@ class TestPorts:
 
 class TestProcess:
     def test_a_live_process_exists(self):
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        try:
+        with sleeping(30) as proc:
             assert procscan.alive(proc.pid)
-        finally:
-            proc.kill()
-            proc.wait()
 
     def test_a_zombie_does_not_count_as_alive(self):
         """A zombie keeps its pid until someone reaps it, so 'the pid is in the table' is
@@ -333,22 +281,21 @@ class TestModelMatches:
         assert not model_matches(reported, wanted, loaded_file=loaded_file)
 
 
-class TestAdoption:
-    def _manager(self, tmp_path, binary, instance=None, model="model.gguf"):
-        if instance is not None:
-            record_server(tmp_path / "servers.json", instance.port, model=model)
-        return ServerManager(
-            LlamaServerBackend(binary=binary),
-            state_file=tmp_path / "servers.json",
-        )
+def recorded_manager(tmp_path, binary, instance=None, model="model.gguf"):
+    """A manager whose state file records ``instance`` as serving ``model``."""
+    if instance is not None:
+        record_server(tmp_path / "servers.json", instance.port, model=model)
+    return ServerManager(LlamaServerBackend(binary=binary), state_file=tmp_path / "servers.json")
 
+
+class TestAdoption:
     def test_nothing_running_means_nothing_to_adopt(self, tmp_path, binary):
-        manager = self._manager(tmp_path, binary)
+        manager = recorded_manager(tmp_path, binary)
         assert manager.adopt(ServerSpec(context=4096, model="m.gguf", port=free_port())) is None
 
     def test_a_matching_server_is_adopted(self, server, tmp_path, binary):
         instance = server(lambda m, p, b: json_reply({"data": [{"id": "model.gguf"}]}))
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance)
 
         info = manager.adopt(ServerSpec(context=4096, model="model.gguf", port=instance.port))
         assert info is not None and info.adopted
@@ -357,7 +304,7 @@ class TestAdoption:
         """'Something answers on this port' and 'it serves what I asked for' are
         different facts. Adopting on the first silently benchmarks the wrong weights."""
         instance = server(lambda m, p, b: json_reply({"data": [{"id": "some-other.gguf"}]}))
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance)
 
         with pytest.raises(ServerFailed, match="model: asked for 'model.gguf'"):
             manager.adopt(ServerSpec(context=4096, model="model.gguf", port=instance.port))
@@ -382,7 +329,7 @@ class TestAdoption:
         the Q4_K_M and reports only its repository must not be handed out for the F16 --
         that mismatch served @@@@@@@@ from the wrong weights."""
         instance = server(self._repo_handler("/models/gpt-oss-20b-Q4_K_M.gguf"))
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance)
 
         with pytest.raises(ServerFailed, match="model:"):
             manager.adopt(ServerSpec(context=4096, 
@@ -393,7 +340,7 @@ class TestAdoption:
         """The same repository, asked for the exact file /props says is loaded, is
         shared rather than loaded a second time."""
         instance = server(self._repo_handler("/models/gpt-oss-20b-Q4_K_M.gguf"))
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance)
 
         info = manager.adopt(ServerSpec(context=4096, 
             model="hf:unsloth/gpt-oss-20b-GGUF/gpt-oss-20b-Q4_K_M.gguf", port=instance.port))
@@ -402,7 +349,7 @@ class TestAdoption:
     def test_release_leaves_an_adopted_server_running(self, server, tmp_path, binary):
         """Terminate only what you launched."""
         instance = server(lambda m, p, b: json_reply({"data": [{"id": "model.gguf"}]}))
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance)
 
         info = manager.adopt(ServerSpec(context=4096, model="model.gguf", port=instance.port))
         manager.broker.drop(info)
@@ -413,18 +360,15 @@ class TestAdoption:
         assert is_healthy(instance.base_url)
 
     def test_release_of_an_unowned_info_does_not_raise(self, tmp_path, binary):
-        manager = self._manager(tmp_path, binary)
-        manager.broker.drop(ServerInfo(base_url="http://127.0.0.1:1", port=1, pid=None,
-                                   backend="llama.cpp", adopted=False))
+        manager = recorded_manager(tmp_path, binary)
+        manager.broker.drop(info_at(1, None, adopted=False))
 
 
 class TestNegativeCache:
     def test_a_failed_start_is_not_retried_immediately(self, tmp_path, binary):
         """A caller polling on every frame must not re-pay the connect timeout each time
         once the answer is known to be 'no'."""
-        manager = ServerManager(
-            LlamaServerBackend(binary=binary), state_file=tmp_path / "s.json"
-        )
+        manager = ServerManager(LlamaServerBackend(binary=binary), state_file=tmp_path / "s.json")
         spec = ServerSpec(context=4096, model=tmp_path / "absent.gguf", port=free_port())
 
         with pytest.raises(ServerFailed, match="no model file"):
@@ -434,6 +378,22 @@ class TestNegativeCache:
         with pytest.raises(ServerFailed, match="negative cache"):
             manager.broker.take(spec, timeout=1.0)
         assert time.monotonic() - started < 0.5
+
+
+class FakeBackend(ServerBackend):
+    """Starts nothing: keeps what it was asked to start, with what timeout, and says it is up."""
+    name = "fake"
+
+    def __init__(self, pid: int = 1) -> None:
+        self.pid, self.specs, self.timeouts = pid, [], []
+
+    def command(self, spec):
+        return ["fake"]
+
+    def start(self, spec, *, lease, timeout=300.0, **starting):
+        self.specs.append(spec)
+        self.timeouts.append(timeout)
+        return ServerInfo(base_url=f"http://127.0.0.1:{spec.port}", port=spec.port, pid=self.pid, backend="fake")
 
 
 class TestScaledTimeout:
@@ -450,36 +410,22 @@ class TestScaledTimeout:
         # 200 GiB -> 60 + 300 = 360s, past the floor
         assert scaled_timeout(200 * 1024**3) == pytest.approx(360.0, abs=0.5)
 
-    def _fake_backend(self, started: list):
-        class Backend(ServerBackend):
-            name = "fake"
-
-            def command(self, spec):
-                return ["fake"]
-
-            def start(self, spec, *, lease, timeout=300.0, **starting):
-                started.append(timeout)
-                return ServerInfo(base_url=f"http://127.0.0.1:{spec.port}", port=spec.port,
-                                  pid=1, backend="fake")
-
-        return Backend()
-
     def test_an_explicit_timeout_is_passed_through_untouched(self, tmp_path):
-        started: list[float] = []
-        manager = ServerManager(self._fake_backend(started), state_file=tmp_path / "s.json")
+        backend = FakeBackend()
+        manager = ServerManager(backend, state_file=tmp_path / "s.json")
         manager.broker.take(ServerSpec(context=4096, model=tmp_path / "big.gguf", port=free_port()), timeout=12.5)
-        assert started == [12.5]
+        assert backend.timeouts == [12.5]
 
     def test_none_scales_from_the_weights_already_on_disk(self, tmp_path, monkeypatch):
         from poolhouse.serve import broker_launch
         from poolhouse.serve.weights import scaled_timeout
 
         monkeypatch.setattr(broker_launch, "weight_of", lambda model: 200 * 1024**3)
-        started: list[float] = []
-        manager = ServerManager(self._fake_backend(started), state_file=tmp_path / "s.json")
+        backend = FakeBackend()
+        manager = ServerManager(backend, state_file=tmp_path / "s.json")
         manager.broker.take(ServerSpec(context=4096, model=tmp_path / "big.gguf", port=free_port()))
-        assert started == [scaled_timeout(200 * 1024**3)]
-        assert started[0] > 300.0
+        assert backend.timeouts == [scaled_timeout(200 * 1024**3)]
+        assert backend.timeouts[0] > 300.0
 
 
 class TestStateFile:
@@ -511,8 +457,7 @@ class TestStateFile:
         log line to be grepped for later."""
         state = tmp_path / "servers.json"
         manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
-        info = ServerInfo(base_url="http://127.0.0.1:9999", port=9999, pid=1,
-                          backend="llama.cpp", load_s=12.5, warmup_s=0.8)
+        info = info_at(9999, 1, load_s=12.5, warmup_s=0.8)
         manager.record(ServerSpec(context=4096, model="m.gguf", port=9999), info)
 
         entry = json.loads(state.read_text())["9999"]
@@ -527,10 +472,8 @@ class TestDetach:
         dead owners does not throw the entry away."""
         state = tmp_path / "servers.json"
         manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        try:
-            info = ServerInfo(base_url="http://127.0.0.1:9101", port=9101, pid=proc.pid,
-                              backend="llama.cpp")
+        with sleeping(30) as proc:
+            info = info_at(9101, proc.pid)
             manager.record(ServerSpec(context=4096, model="m.gguf", port=9101), info)
             manager.broker.detach(info)
 
@@ -539,25 +482,17 @@ class TestDetach:
             # a fresh process saving its own view keeps the entry
             ServerManager(LlamaServerBackend(binary=binary), state_file=state).save()
             assert 9101 in recorded_servers(state)
-        finally:
-            proc.kill()
-            proc.wait()
 
     def test_a_detached_server_is_not_stopped_by_stop_all(self, tmp_path, binary):
         state = tmp_path / "servers.json"
         manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        try:
-            info = ServerInfo(base_url="http://127.0.0.1:9102", port=9102, pid=proc.pid,
-                              backend="llama.cpp")
+        with sleeping(30) as proc:
+            info = info_at(9102, proc.pid)
             manager.record(ServerSpec(context=4096, model="m.gguf", port=9102), info)
             manager.broker.detach(info)
 
             assert manager.broker.stop_all() == []
             assert proc.poll() is None
-        finally:
-            proc.kill()
-            proc.wait()
 
 
 class TestRecord:
@@ -567,8 +502,7 @@ class TestRecord:
         url = "http://127.0.0.1:9105"
         chat._FAMILY_BY_URL[url] = "stale"
         chat._NO_SPECULATIVE.add(url)
-        manager = ServerManager(LlamaServerBackend(binary=binary),
-                                state_file=tmp_path / "servers.json")
+        manager = ServerManager(LlamaServerBackend(binary=binary), state_file=tmp_path / "servers.json")
         manager.record(ServerSpec(context=4096, model="m.gguf", port=9105),
                         ServerInfo(base_url=url, port=9105, pid=None, backend="llama.cpp"))
 
@@ -579,55 +513,40 @@ class TestRecord:
 class TestStopAll:
     def test_stop_all_stops_a_server_this_process_started(self, tmp_path, binary):
         state = tmp_path / "servers.json"
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        try:
+        with sleeping(30) as proc:
             manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
-            info = ServerInfo(base_url="http://127.0.0.1:9103", port=9103, pid=proc.pid,
-                              backend="llama.cpp", process=proc)
+            info = info_at(9103, proc.pid, process=proc)
             manager.record(ServerSpec(context=4096, model="m.gguf", port=9103), info)
             manager.broker.stop_all()
             assert proc.wait(timeout=10) is not None
             assert 9103 not in recorded_servers(state)
-        finally:
-            proc.kill()
-            proc.wait()
 
     def test_a_server_only_adopted_survives_stop_all(self, tmp_path, binary):
         state = tmp_path / "servers.json"
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        try:
+        with sleeping(30) as proc:
             state.write_text(json.dumps({"9104": {"port": 9104, "pid": proc.pid,
                                                   "owner_pid": proc.pid, "model": "m.gguf"}}))
             ServerManager(LlamaServerBackend(binary=binary), state_file=state).broker.stop_all()
             assert proc.poll() is None
-        finally:
-            proc.kill()
-            proc.wait()
 
     def test_drop_all_finishes_while_another_start_writes_a_record(self, tmp_path, binary, monkeypatch):
         """A start may add its record while the leases are being given back: the children are still stopped and the
         registry is still written."""
         state = tmp_path / "servers.json"
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        try:
+        with sleeping(30) as proc:
             manager = ServerManager(LlamaServerBackend(binary=binary), state_file=state)
-            info = ServerInfo(base_url="http://127.0.0.1:9105", port=9105, pid=proc.pid,
-                              backend="llama.cpp", process=proc)
+            info = info_at(9105, proc.pid, process=proc)
             manager.record(ServerSpec(context=4096, model="m.gguf", port=9105), info)
             given_back = manager.given_back
 
             def while_another_starts(entry):
-                manager.record(ServerSpec(context=4096, model="m.gguf", port=9106),
-                               ServerInfo(base_url="http://127.0.0.1:9106", port=9106, pid=None, backend="llama.cpp"))
+                manager.record(ServerSpec(context=4096, model="m.gguf", port=9106), info_at(9106, None))
                 given_back(entry)
 
             monkeypatch.setattr(manager, "given_back", while_another_starts)
             manager.drop_all()
             assert proc.wait(timeout=10) is not None
             assert not {9105, 9106} & set(recorded_servers(state))
-        finally:
-            proc.kill()
-            proc.wait()
 
 
 def test_tail_reports_a_missing_log_rather_than_raising(tmp_path):
@@ -676,8 +595,7 @@ class TestShapeMismatch:
         refusing = "{%- if x %}{{- raise_exception('System message must be at the beginning') }}{%- endif %}"
         params = ServingParams(n_ctx=4096, total_slots=1, chat_template=refusing)
         plain = ServerSpec(model="a-model.gguf", context=4096, parallel=1)
-        patched = ServerSpec(model="a-model.gguf", context=4096, parallel=1,
-                             chat_template_file="a-model.jinja")
+        patched = ServerSpec(model="a-model.gguf", context=4096, parallel=1, chat_template_file="a-model.jinja")
         assert serving_mismatch(plain, ["a-model.gguf"], params) == []
         assert serving_mismatch(patched, ["a-model.gguf"], params) == [
             "chat template: asked for one that renders a late system message, "
@@ -690,53 +608,40 @@ class TestShapeMismatch:
 class TestAdoptingTheWrongShape:
     """The right model in the wrong shape is still the wrong server."""
 
-    def _manager(self, tmp_path, binary, instance=None):
-        if instance is not None:
-            record_server(tmp_path / "servers.json", instance.port, model="a-model.gguf")
-        return ServerManager(
-            LlamaServerBackend(binary=binary),
-            state_file=tmp_path / "servers.json",
-        )
-
     def test_a_running_server_with_too_few_slots_is_refused(
             self, canned_servers, tmp_path, binary):
         instance = canned_servers("a-model.gguf", context=4096, slots=1)
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance, model="a-model.gguf")
 
         with pytest.raises(ServerFailed, match="slots: asked for 4, serving 1"):
-            manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
-                                     context=4096, parallel=4))
+            manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port, context=4096, parallel=4))
 
     def test_a_running_server_with_a_smaller_context_is_refused(
             self, canned_servers, tmp_path, binary):
         """A caller that asked for 32k and gets 4k has its prompts truncated instead."""
         instance = canned_servers("a-model.gguf", context=4096, slots=1)
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance, model="a-model.gguf")
 
         with pytest.raises(ServerFailed,
                            match="context: asked for 32768 per slot, serving 4096"):
-            manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
-                                     context=32768))
+            manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port, context=32768))
 
     def test_context_is_compared_one_slot_at_a_time(self, canned_servers, tmp_path, binary):
         """llama-server splits --ctx-size across -np, and reports one slot's share."""
         instance = canned_servers("a-model.gguf", context=32768, slots=2)
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance, model="a-model.gguf")
 
-        adopted = manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
-                                           context=65536, parallel=2))
+        adopted = manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port, context=65536, parallel=2))
         assert adopted is not None and adopted.adopted
 
         with pytest.raises(ServerFailed, match="context: asked for 65536 per slot"):
-            manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
-                                     context=65536, parallel=1))
+            manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port, context=65536, parallel=1))
 
     def test_the_shape_that_was_asked_for_is_adopted(self, canned_servers, tmp_path, binary):
         instance = canned_servers("a-model.gguf", context=4096, slots=1)
-        manager = self._manager(tmp_path, binary, instance)
+        manager = recorded_manager(tmp_path, binary, instance, model="a-model.gguf")
 
-        info = manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port,
-                                        context=4096, parallel=1))
+        info = manager.adopt(ServerSpec(model="a-model.gguf", port=instance.port, context=4096, parallel=1))
         assert info is not None and info.adopted
 
     def test_a_server_that_will_not_say_is_adopted_anyway(self, monkeypatch):
@@ -751,45 +656,6 @@ class TestAdoptingTheWrongShape:
         assert ServerManager().adopt(ServerSpec(context=4096, model="a-model.gguf", port=8099, parallel=4))
 
 
-class TestDrafting:
-    """A small model guesses ahead and the large one checks the guesses in one pass.
-
-    The flags are not the main model's: `-hfd` takes owner/repo[:quant] as one argument,
-    where the model itself takes `--hf-repo` and `--hf-file` separately. Getting that wrong
-    is a server that starts without a draft and is simply slower, which nothing reports.
-    """
-
-    def backend(self, tmp_path):
-        binary = tmp_path / "llama-server"
-        binary.write_text("#!/bin/sh\nexit 0\n")
-        binary.chmod(0o755)
-        return LlamaServerBackend(binary=binary)
-
-    def test_a_local_draft_is_passed_as_a_path(self, tmp_path):
-        argv = self.backend(tmp_path).command(
-            ServerSpec(context=4096, model=tmp_path / "big.gguf", draft=tmp_path / "small.gguf"))
-        assert "-md" in argv and argv[argv.index("-md") + 1].endswith("small.gguf")
-
-    def test_a_draft_named_by_reference_is_refused_until_it_is_fetched(self, tmp_path):
-        """Neither a repository (`-hfd`) nor a file reference reaches llama-server: both are fetched
-        through `poolhouse.hub` first (`LlamaServerBackend.resolved_draft`) and served by path."""
-        for draft in ("hf:unsloth/gemma-4-E2B-it-qat-GGUF", "hf:unsloth/gemma-4-E2B-it-qat-GGUF/small.gguf"):
-            with pytest.raises(ServerFailed, match="must be fetched before serving"):
-                self.backend(tmp_path).command(ServerSpec(context=4096, 
-                    model=tmp_path / "big.gguf", draft=draft))
-        argv = self.backend(tmp_path).command(ServerSpec(context=4096, 
-            model=tmp_path / "big.gguf", draft=tmp_path / "small.gguf"))
-        assert "-hfd" not in argv and "-md" in argv
-
-    def test_no_draft_asks_for_none(self, tmp_path):
-        argv = self.backend(tmp_path).command(ServerSpec(context=4096, model=tmp_path / "big.gguf"))
-        assert "-md" not in argv and "-hfd" not in argv
-
-    def test_a_malformed_reference_says_so_rather_than_serving_without_it(self, tmp_path):
-        with pytest.raises(ServerFailed, match="malformed HF reference"):
-            self.backend(tmp_path).command(ServerSpec(context=4096, model="m.gguf", draft="hf:onlyowner"))
-
-
 class TestServingBeside:
     """A small model does not need a large one evicted, and should not need a person either.
 
@@ -799,34 +665,23 @@ class TestServingBeside:
     picking another port by hand is work a machine can do.
     """
 
-    def manager(self, tmp_path, started):
-        class Backend(ServerBackend):
-            name = "fake"
-
-            def command(self, spec):
-                return ["fake"]
-
-            def start(self, spec, *, lease, timeout=300.0, **starting):
-                started.append(spec)
-                return ServerInfo(base_url=f"http://127.0.0.1:{spec.port}", port=spec.port,
-                                  pid=4242, backend="fake")
-
-        return ServerManager(backend=Backend(), state_file=tmp_path / "servers.json")
+    def manager(self, tmp_path, backend=None):
+        return ServerManager(backend=backend or FakeBackend(pid=4242), state_file=tmp_path / "servers.json")
 
     def test_a_busy_port_is_served_beside_rather_than_refused(self, canned_servers, tmp_path):
         instance = canned_servers("somethingelse.gguf")
-        started: list[ServerSpec] = []
-        held = self.manager(tmp_path, started)
+        backend = FakeBackend(pid=4242)
+        held = self.manager(tmp_path, backend)
         info = held.broker.take(ServerSpec(context=4096, model=tmp_path / "mine.gguf", port=instance.port))
         assert info.port != instance.port, "it should have moved rather than refused"
-        assert started and started[0].port == info.port
+        assert backend.specs and backend.specs[0].port == info.port
         from poolhouse.client import is_healthy
 
         assert is_healthy(instance.base_url), "the other server is untouched"
 
     def test_a_caller_that_needs_that_port_still_gets_the_refusal(self, canned_servers, tmp_path):
         instance = canned_servers("somethingelse.gguf")
-        held = self.manager(tmp_path, [])
+        held = self.manager(tmp_path)
         with pytest.raises(ServerFailed, match="poolhouse did not start"):
             held.broker.take(ServerSpec(context=4096, model=tmp_path / "mine.gguf", port=instance.port), roam=False)
 
@@ -836,147 +691,9 @@ class TestServingBeside:
         big.write_bytes(b"0" * 4096)
         instance = canned_servers("somethingelse.gguf")
         monkeypatch.setattr("poolhouse.serve.broker_launch.free_memory", lambda: 1024)
-        held = self.manager(tmp_path, [])
+        held = self.manager(tmp_path)
         with pytest.raises(ServerFailed, match="poolhouse did not start"):
             held.broker.take(ServerSpec(context=4096, model=big, port=instance.port))
-
-
-def test_a_projector_reference_is_refused_and_a_path_stays_a_path(binary):
-    """`--mmproj` takes a file on disk: a reference is fetched through `poolhouse.hub` first,
-    never turned into a URL for llama-server to download from `main`."""
-    from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
-
-    backend = LlamaServerBackend(binary=binary)
-
-    with pytest.raises(ServerFailed, match=r"projector.*must be fetched before serving"):
-        backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1,
-                                   mmproj="hf:maker/thing-GGUF/mmproj-F32.gguf"))
-
-    argv = backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1, mmproj="/m/mmproj-F32.gguf"))
-    assert "--mmproj-url" not in argv
-    assert argv[argv.index("--mmproj") + 1] == "/m/mmproj-F32.gguf"
-
-    assert "--mmproj" not in backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1))
-
-
-def test_the_most_precise_projector_is_taken_not_the_first_alphabetically():
-    """A projector is a fraction of the weights and carries all of the seeing, so quantising
-    it is a false economy -- and sorted by name, `mmproj-BF16` beats `mmproj-F32` on B."""
-    import tempfile
-    from pathlib import Path
-
-    from poolhouse.serve.resolving import alongside
-
-    with tempfile.TemporaryDirectory() as d:
-        where = Path(d)
-        for name in ("mmproj-BF16.gguf", "mmproj-F32.gguf", "mmproj-Q8_0.gguf"):
-            (where / name).write_bytes(b"x")
-        model = where / "thing-Q4_K_M.gguf"
-        model.write_bytes(b"x")
-
-        assert sorted(where.glob("mmproj-*.gguf"))[0].name == "mmproj-BF16.gguf"
-        assert alongside(str(model), "auto", "mmproj-", best=True).endswith("mmproj-F32.gguf")
-        # a draft head is the other way about and takes what is there
-        (where / "mtp-thing-Q4_0.gguf").write_bytes(b"x")
-        assert alongside(str(model), "auto", "mtp-").endswith("mtp-thing-Q4_0.gguf")
-
-
-def test_the_speculative_knobs_reach_the_command_line_and_stay_off_until_asked(binary):
-    """`--spec-type` defaults to `none` on the server. An n-gram kind needs no second model,
-    proposing tokens already seen in the prompt -- which is what suits work that copies from
-    its context, and costs no weights and no memory where a draft head costs both."""
-    from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
-
-    backend = LlamaServerBackend(binary=binary)
-
-    bare = backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1))
-    for flag in ("--spec-type", "--spec-draft-n-max", "--spec-ngram-mod-n-min",
-                 "--spec-draft-ngl"):
-        assert flag not in bare, f"{flag} should not appear unless asked for"
-
-    argv = backend.command(ServerSpec(context=4096, 
-        model="/m/w.gguf", port=1, spec_type="ngram-mod", spec_draft_max=5,
-        spec_draft_min=1, spec_ngram_min=32, spec_ngram_max=64, spec_draft_ngl=99))
-    pairs = dict(zip(argv, argv[1:], strict=False))
-    assert pairs["--spec-type"] == "ngram-mod"
-    assert pairs["--spec-draft-n-max"] == "5" and pairs["--spec-draft-n-min"] == "1"
-    assert pairs["--spec-ngram-mod-n-min"] == "32" and pairs["--spec-ngram-mod-n-max"] == "64"
-    # a draft left on the CPU is slower than the model it guesses for, which is a loss
-    assert pairs["--spec-draft-ngl"] == "99"
-
-    # zero is a choice and must survive, where None means "leave the server's default"
-    assert "--spec-draft-n-min" in backend.command(
-        ServerSpec(context=4096, model="/m/w.gguf", port=1, spec_draft_min=0))
-
-
-def test_the_lookup_cache_reaches_the_command_line(binary):
-    """Only the ngram-cache kind keeps a table on disk. The other n-gram kinds look up the
-    prompt they already hold and store nothing, which is why none of this is set by default."""
-    from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
-
-    backend = LlamaServerBackend(binary=binary)
-    bare = backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1, spec_type="ngram-simple"))
-    assert "--lookup-cache-dynamic" not in bare and "--lookup-cache-static" not in bare
-
-    argv = backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1, spec_type="ngram-cache",
-                                      lookup_static="/c/seed.bin",
-                                      lookup_dynamic="/c/learnt.bin"))
-    pairs = dict(zip(argv, argv[1:], strict=False))
-    assert pairs["--lookup-cache-static"] == "/c/seed.bin"
-    assert pairs["--lookup-cache-dynamic"] == "/c/learnt.bin"
-
-
-def test_tensors_can_be_kept_off_the_gpu_by_pattern(binary):
-    """Qwen3.8-Flash-Next's N-gram Embedding is 51B of lookup table whose addresses are known
-    in advance, meant to sit in host memory and be prefetched rather than hold GPU. Naming
-    its tensors is how that is arranged -- and it is a different thing from n-gram
-    *speculation*, which is a decoding trick and touches no weights at all."""
-    from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
-
-    backend = LlamaServerBackend(binary=binary)
-    bare = backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1))
-    assert "--override-tensor" not in bare and "--cpu-moe" not in bare
-
-    argv = backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1,
-                                      override_tensor=("ngram.*=CPU", "blk.0.*=CPU"),
-                                      n_cpu_moe=12))
-    assert argv.count("--override-tensor") == 2
-    assert argv[argv.index("--override-tensor") + 1] == "ngram.*=CPU"
-    assert argv[argv.index("--n-cpu-moe") + 1] == "12"
-
-    assert "--cpu-moe" in backend.command(
-        ServerSpec(context=4096, model="/m/w.gguf", port=1, cpu_moe=True))
-
-
-def test_the_serving_knobs_that_shorten_a_run(binary):
-    """A benchmark sends the same system prompt and tool schemas ahead of every question, so
-    the prefix is reprocessed twenty or thirty times a run without --cache-reuse. Reusing it
-    is free: the tokens are identical, so the cache is valid.
-
-    `--kv-unified-per-slot` says the per-slot context directly. The alternative is a total
-    divided by the slot count, done at the call site, which was got wrong here once: a model
-    served at 8k per slot against everything else at 32k, and the only thing that said so
-    was the table printing the context on every line."""
-    from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
-
-    backend = LlamaServerBackend(binary=binary)
-    bare = backend.command(ServerSpec(context=4096, model="/m/w.gguf", port=1))
-    for flag in ("--cache-reuse", "--no-warmup", "--kv-unified-per-slot"):
-        assert flag not in bare, f"{flag} must be asked for, not assumed"
-
-    argv = backend.command(ServerSpec(model="/m/w.gguf", port=1, cache_reuse=256,
-                                      warmup=False, context_per_slot=32768))
-    pairs = dict(zip(argv, argv[1:], strict=False))
-    assert pairs["--cache-reuse"] == "256"
-    assert pairs["--kv-unified-per-slot"] == "32768"
-    assert "--no-warmup" in argv
-
-    # warmup on is the server's own default and passes no flag either way
-    assert "--no-warmup" not in backend.command(
-        ServerSpec(context=4096, model="/m/w.gguf", port=1, warmup=True))
-    # zero is a choice: reuse nothing, which is not the same as leaving it unset
-    assert "--cache-reuse" in backend.command(
-        ServerSpec(context=4096, model="/m/w.gguf", port=1, cache_reuse=0))
 
 
 def test_already_up_names_the_recorded_server_that_holds_the_same_weights(tmp_path, monkeypatch):
@@ -1008,29 +725,21 @@ def test_no_test_finds_the_llama_server_this_machine_happens_to_have(binary):
     assert find_binary("llama-server", explicit=binary) == binary
 
 
-def test_one_slot_says_so_rather_than_leaving_it_to_the_server(binary):
-    """llama-server's own --parallel default is -1, auto, which picked 4 on a 128 GB Mac."""
-    from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
-
-    argv = LlamaServerBackend(binary=binary).command(
-        ServerSpec(model="model.gguf", port=8080, context=32768))
-    assert "-np" in argv and argv[argv.index("-np") + 1] == "1"
-
-    four = LlamaServerBackend(binary=binary).command(
-        ServerSpec(model="model.gguf", port=8080, context=32768, parallel=4))
-    assert four[four.index("-np") + 1] == "4"
-
-
-@pytest.fixture
-def running(tmp_path):
-    """A manager holding one real, healthy stand-in server, stopped at the end."""
+def started_stand_in(tmp_path):
+    """A manager holding one real, healthy stand-in server."""
     model = tmp_path / "model.gguf"
     model.write_bytes(b"GGUF" + b"\x00" * 64)
     manager = ServerManager(backend=LlamaServerBackend(binary=canned_binary(tmp_path)),
                             state_file=tmp_path / "servers.json")
     info = manager.broker.take(ServerSpec(context=4096, model=model, port=free_port()), roam=False,
-                         timeout=30.0, check_flags=False, preflight=False,
-                         warmup_request=False)
+                               timeout=30.0, check_flags=False, preflight=False, warmup_request=False)
+    return manager, info
+
+
+@pytest.fixture
+def running(tmp_path):
+    """`started_stand_in`, stopped at the end."""
+    manager, info = started_stand_in(tmp_path)
     try:
         yield manager, info
     finally:
@@ -1059,13 +768,7 @@ class TestTheStartedProcess:
             return real(*args, **kwargs)
 
         monkeypatch.setattr(backend_module, "wait_for_health", watching)
-        model = tmp_path / "model.gguf"
-        model.write_bytes(b"GGUF" + b"\x00" * 64)
-        manager = ServerManager(backend=LlamaServerBackend(binary=canned_binary(tmp_path)),
-                                state_file=tmp_path / "servers.json")
-        info = manager.broker.take(ServerSpec(context=4096, model=model, port=free_port()), roam=False,
-                             timeout=30.0, check_flags=False, preflight=False,
-                             warmup_request=False)
+        manager, info = started_stand_in(tmp_path)
         try:
             names = [os.path.basename(one) for one in open_during[0]]
             assert info.log_path.name not in names
