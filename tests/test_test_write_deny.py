@@ -59,6 +59,7 @@ def test_combined_status_is_the_first_failure_else_pass_else_nothing_ran():
     assert deny.combined([5, 5]) == 5
     assert deny.combined([1, 0]) == 1
     assert deny.combined([0, 2]) == 2
+    assert deny.combined([1, 139]) == 139, "a pass that crashed is not hidden by an earlier pass whose tests failed"
 
 
 def test_junit_files_merge_testcases_and_counts(tmp_path):

@@ -77,7 +77,50 @@ def test_a_test_that_fails_once_under_load_and_passes_alone_is_named_and_not_hel
     done = landing(repo, tmp_path / "log")
     assert done.returncode == 0, done.stderr
     assert "failed for the load and are not held against the push" in done.stderr
+    assert done.stderr.rstrip().endswith("affected-tests: passed: 1 test(s) failed first and passed alone")
     assert "FAILED tests/test_untouched.py::test_value" in done.stderr
+
+
+def scripted(repo: Path, *runs: tuple[int, str]) -> None:
+    """A runner whose Nth run prints and exits as ``runs[N]`` says, pushed; then a change of the tested module."""
+    stub = ("import json, os\n\n\ndef main(argv):\n    with open(os.environ['STUB_LOG'], 'a+') as log:\n        log.write('x\\n')\n"
+            f"        log.seek(0)\n        status, said = {list(runs)!r}[len(log.readlines()) - 1]\n    print(said)\n    return status\n")
+    (repo / "scripts" / "testrun.py").write_text(stub)
+    git(repo, "commit", "-q", "-am", "runner")
+    git(repo, "push", "-q", "origin", "0.9dev")
+    commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 11\n")
+
+
+NAMED = "FAILED tests/test_untouched.py::test_value - boom"
+
+
+@pytest.mark.parametrize("alone", [(4, ""), (1, ""), (70, "FAILED tests/test_untouched.py::test_value - boom"), (1, "ERROR tests/test_untouched.py")],
+                         ids=["refused", "names-nothing", "did-not-finish", "names-another"])
+def test_a_run_alone_that_fails_without_accounting_for_each_failure_passes_none(repo, tmp_path, alone):
+    scripted(repo, (1, NAMED), (0, ""), alone)
+    done = landing(repo, tmp_path / "log")
+    assert done.returncode != 0, done.stderr
+    assert f"the run alone exited {alone[0]} and does not account for each failure" in done.stderr
+    assert "failed for the load" not in done.stderr
+
+
+def test_a_first_run_that_did_not_finish_is_refused_though_the_named_test_passes_alone(repo, tmp_path):
+    scripted(repo, (130, NAMED), (0, ""), (0, ""))
+    done = landing(repo, tmp_path / "log")
+    assert done.returncode != 0, done.stderr
+    assert "poolhouse test exited 130, so the run did not finish" in done.stderr
+
+
+def test_a_logged_error_of_a_test_that_passes_alone_is_not_read_as_another_test(repo, tmp_path):
+    noisy = ("import logging\nimport os\nfrom pathlib import Path\n\nfrom poolhouse import mod\n\n"
+             "SEEN = Path(os.environ['STUB_LOG']).with_suffix('.seen')\n\n\n"
+             "def test_value():\n    first = not SEEN.exists()\n    SEEN.touch()\n    logging.error('noise')\n    assert mod.VALUE == 1 and not first\n")
+    commit(repo, "tests/test_untouched.py", noisy)
+    git(repo, "push", "-q", "origin", "0.9dev")
+    commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 12\n")
+    done = landing(repo, tmp_path / "log")
+    assert done.returncode == 0, done.stderr
+    assert "affected-tests: passed: 1 test(s) failed first and passed alone\n" in done.stderr
 
 
 def test_a_test_that_was_already_red_before_the_push_is_named_and_not_held_against_it(repo, tmp_path):

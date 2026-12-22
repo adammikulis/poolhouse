@@ -4,12 +4,15 @@ The selection is the import graph from each pushed path to the test files that r
 glossary and the switch table) when a path they scan changed, and the tree-wide guards. The run is ``poolhouse test full FILES`` in the
 pushing checkout, so a file whose tree already passed is reused and the broker admits the rest. A test that fails is run again on a
 checkout of the commit the push is measured from: one that fails there too was red before this push and is named, not held against
-it. A selection or a run that cannot be made refuses the push with its cause; nothing passes because the check could not run.
+it. One that fails in the big run and passes when run alone is named and counted, not held against the push; only a run that accounts for
+every failure shows that. A selection or a run that cannot be made refuses the push with its cause; nothing passes because the check
+could not run.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,7 +32,10 @@ TIER = "all"
 FLAGS = ("--redteam",)
 """The tier and flags the selected files run with: every test of them, the slow ones, the whole-tree scans and the red-team ones too.
 A test marked ``real_model`` needs a served model under a lease, which a push never takes; it is named in a warning instead."""
-FAILED = ("FAILED ", "ERROR ")
+NAMED = re.compile(r"(FAILED|ERROR) (?! )")
+"""The start of a summary line naming a test; a captured log record (``ERROR    name:file``) pads its level and is not one."""
+TESTS_FAILED = 1
+"""The exit status of a run that finished with failing tests. Any other failure status is a run that did not finish."""
 
 
 def say(text: str) -> None:
@@ -113,7 +119,7 @@ def run_tests(root: Path, selectors: list[str], echo: bool = True) -> tuple[int,
         for line in child.stdout:
             if echo:
                 print(line, end="", file=sys.stderr, flush=True)
-            if line.startswith(FAILED):
+            if NAMED.match(line):
                 failing.append(line.rstrip())
         return child.wait(), failing
 
@@ -153,9 +159,18 @@ def split_old(root: Path, start: str, failing: list[str]) -> tuple[list[str], li
 
 def still_failing(root: Path, lines: list[str]) -> tuple[list[str], list[str]]:
     """The failing ``lines`` that fail again when run alone on the pushed tree, and those that pass: a test that fails among
-    hundreds on a loaded machine and passes alone failed for the load, which the push did not cause."""
+    hundreds on a loaded machine and passes alone failed for the load, which the push did not cause.
+
+    None passes unless the run shows it: it succeeds, or it finishes with failures that are all among ``lines``."""
     say(f"running the {len(lines)} new failure(s) again, alone, on the tree being pushed, to tell a break from a failure under load")
-    again = {test_id(line) for line in run_tests(root, [test_id(line) for line in lines], echo=False)[1]}
+    ids = [test_id(line) for line in lines]
+    status, named = run_tests(root, ids, echo=False)
+    again = {test_id(line) for line in named}
+    finished = not again if status == 0 else status == TESTS_FAILED and bool(again) and again <= set(ids)
+    if not finished:
+        say(f"the run alone exited {status} and does not account for each failure"
+            f"{f' (it named {chr(44).join(sorted(again))})' if again else ' (it named no test)'}, so none counts as passed")
+        return lines, []
     return [line for line in lines if test_id(line) in again], [line for line in lines if test_id(line) not in again]
 
 
@@ -206,6 +221,7 @@ def check(dev: str, base: str, tip: str) -> int:
     say(f"running {len(files)} test file(s) the pushed paths reach, a file whose tree already passed is reused: {named}")
     status, failing = run_tests(root, files)
     if status == 0:
+        say("passed: 0 test(s) failed first and passed alone")
         return 0
     if not failing:
         return refuse(f"poolhouse test exited {status} without naming a failing test (see its output above)", rerun(files))
@@ -214,6 +230,7 @@ def check(dev: str, base: str, tip: str) -> int:
         say(f"warning: {len(old)} test(s) were already red before this push and are not held against it:")
         for line in old:
             say(f"  {line}")
+    passed: list[str] = []
     if new:
         new, passed = still_failing(root, new)
         if passed:
@@ -221,6 +238,10 @@ def check(dev: str, base: str, tip: str) -> int:
             for line in passed:
                 say(f"  {line}")
     if not new:
+        if status != TESTS_FAILED:
+            return refuse(f"poolhouse test exited {status}, so the run did not finish and the tests it never ran are not known to pass",
+                          rerun(files))
+        say(f"passed: {len(passed)} test(s) failed first and passed alone" + (f", {len(old)} already red before this push" if old else ""))
         return 0
     say("these tests fail on the tree being pushed and passed before it:")
     for line in new:

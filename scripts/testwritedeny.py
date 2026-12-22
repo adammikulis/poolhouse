@@ -279,8 +279,10 @@ def merge_junit(into: Path, other: Path) -> None:
 
 
 def combined(statuses: list[int]) -> int:
-    """One exit status for several passes: the first real failure, else 0 if any ran a test, else 5."""
+    """One exit status for several passes: the first pass that did not finish, else 1 if any test failed, else 0 if any ran a test, else 5."""
     for status in statuses:
-        if status not in (0, 5):
+        if status not in (0, 1, 5):
             return status
+    if 1 in statuses:
+        return 1
     return 0 if 0 in statuses else 5
