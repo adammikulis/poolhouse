@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -53,6 +54,7 @@ REACH_S = 15.0
 ADOPT_S = 2.5
 """How long a starting daemon listens for a pause before it takes work."""
 POOL_PAUSE = "the pool was paused while this machine was away"
+_SPAN = re.compile(r"(?:\s*\d+(?:\.\d+)?\s*(?:d|days?|h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)(?![a-z]))+\s*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,17 +107,17 @@ def remember_seen(rows: Sequence[dict[str, Any]], root: Path | str) -> Path:
 
 
 def minutes_of(span: str) -> float | None:
-    """``'2h 30m'`` as minutes; None when it is not a length of time."""
+    """``'2h 30m'`` or ``'1d'`` as minutes; None when it is not a length of time, a number with no unit included."""
     from poolhouse.units import parse_duration
 
-    seconds = parse_duration(span) if span else None
+    seconds = parse_duration(span) if _SPAN.fullmatch(span) else None
     return seconds / 60 if seconds else None
 
 
 def until(said: dict[str, Any]) -> str:
     """What one machine's availability reply means, in a few words."""
     if not said.get("paused"):
-        return "taking work again"
+        return "taking work again" if said.get("available", True) else f"still not taking work: {said.get('unavailable_because')}"
     when = said.get("paused_until")
     if not when:
         return "paused until it is resumed"

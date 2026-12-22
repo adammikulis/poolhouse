@@ -108,7 +108,7 @@ store = ["ladybug>=0.20.4,<0.24"]
 scrape = ["playwright>=1.48"]
 # searching the web beside the graph: ddgs is keyless and rate-limited, SearXNG is not
 web = ["ddgs>=9", "trafilatura>=2"]
-# poolhouse-models fetch and hub.located read and fill the Hub cache through this
+# poolhouse models pull and hub.located read and fill the Hub cache through this
 hub = ["huggingface_hub>=1.32"]
 vision = ["numpy>=1.24", "pillow>=10.0"]
 # a book is a source like any other: `poolhouse.sources.pdf` reads one into sections through
