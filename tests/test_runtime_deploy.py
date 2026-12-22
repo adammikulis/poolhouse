@@ -858,7 +858,8 @@ def test_automatic_refresh_refuses_a_changed_epoch_without_building(world):
 
 
 def test_the_installed_launchers_are_swapped_inside_the_release_of_a_host_that_holds_one(world):
-    repo, _launchers = world
+    repo, _launchers, _ = world
+    commit(repo, "a")
     seen = []
 
     @contextmanager
