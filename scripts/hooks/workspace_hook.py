@@ -58,20 +58,6 @@ def run(command: list[str], stage: str, *, environment: dict | None = None, time
     return done
 
 
-def primary_checkout(source: Path) -> Path:
-    """The primary checkout of the repository holding `source`, read from its .git file without running git."""
-    link = source / '.git'
-    try:
-        text = link.read_text().strip() if link.is_file() else ''
-    except (OSError, ValueError):
-        return source
-    if text.startswith('gitdir:'):
-        gitdir = Path(text.split(':', 1)[1].strip())
-        if gitdir.parent.name == 'worktrees':
-            return gitdir.parent.parent.parent
-    return source
-
-
 def refresh_runtime(stage: str, checkout: Path | None = None, agent: str = '') -> None:
     """Compatibility helper: notifications never build or update installed software."""
     return None
