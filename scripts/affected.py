@@ -400,6 +400,10 @@ class Importers:
 def helpers_of(root: Path, known: dict[str, str], reverse: dict[str, set[str]], base: str) -> symbols.Helpers:
     """What a change since ``base`` reaches through this checkout's test helpers."""
     forwards = functools.cache(lambda: reexports(root, known))
+    if symbols.CONFTEST in known:    # the graph gives the conftest no edges; the names it carries need them
+        text = (root / known[symbols.CONFTEST]).read_text(encoding="utf-8", errors="replace")
+        used = references(text, symbols.CONFTEST, False, known, forwards())
+        reverse = {**reverse, **{name: reverse.get(name, set()) | {symbols.CONFTEST} for name in used}}
     return symbols.Helpers(root, known, reverse, symbols.text_before(root, base),
                            lambda source, helper, module: bound_from(source, helper, module, known, forwards()))
 

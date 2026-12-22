@@ -2,10 +2,12 @@
 
 A test runs a helper's code through a name it writes: an import, an attribute, a fixture parameter or a word in a string. So of the
 tests the import graph reaches only through a helper (``tests/*.py`` that is not a test file), one that writes none of the names the
-change reaches does not run the changed code. Whatever names cannot say keeps the graph's answer: a statement that runs on import,
-an autouse fixture, a pytest hook, a decorator that may register, a helper handed on as a value, a star import, or no base text to
-compare with. A test that imports a product module itself is never narrowed: the product calls itself back through callbacks,
-registries and objects that names do not follow.
+change reaches does not run the changed code. Whatever names cannot say keeps the graph's answer: a statement or a call that runs on
+import, a removed name something still takes on import, an autouse fixture, a pytest hook, a decorator that may register, a helper
+handed on as a value, a star import, or no base text to compare with. The conftest carries names like a helper where it uses one or
+the changed module, and a method the product also gives a class may stand in for it, so it is followed by its class too. A test that
+imports a product module itself is never narrowed: the product calls itself back through callbacks, registries and objects that
+names do not follow.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 INERT_DECORATORS = frozenset({"property", "setter", "deleter", "staticmethod", "classmethod", "cached_property", "contextmanager",
                               "cache", "lru_cache", "wraps", "dataclass"})
 """Decorators that leave a definition reachable only by its own name."""
+METHOD = re.compile(r"^[ \t]+(?:async[ \t]+)?def[ \t]+(\w+)", re.MULTILINE)
+CONFTEST = "tests.conftest"
 
 
 @dataclass
@@ -49,7 +53,7 @@ class Module:
 
 def is_helper(module: str) -> bool:
     """Whether ``module`` is a test helper: under ``tests``, neither a test file nor the conftest."""
-    return module.startswith("tests.") and not module.startswith("tests.test_") and module != "tests.conftest"
+    return module.startswith("tests.") and not module.startswith("tests.test_") and module != CONFTEST
 
 
 def prose(node: ast.stmt) -> bool:
@@ -131,41 +135,85 @@ def written_in(source: str) -> set[str]:
     return written([tree]) if tree else set()
 
 
-def names_of(key: str, module: Module) -> set[str] | None:
-    """The names the definition ``key`` is used by; None where it can run without any test naming it."""
+def asked_for(node: ast.AST) -> set[str] | None:
+    """The other names the fixtures ``node`` registers are asked for by; None where one runs for tests that never name it."""
+    out: set[str] = set()
+    for call in node.decorator_list if isinstance(node, DEFS) else ast.walk(node):
+        if not isinstance(call, ast.Call) or ast.unparse(call.func).split(".")[-1] != "fixture":
+            continue
+        for keyword in call.keywords:
+            if keyword.arg in (None, "autouse"):
+                return None
+            if keyword.arg == "name":
+                if not (isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)):
+                    return None
+                out.add(keyword.value.value)
+    return out
+
+
+def names_of(key: str, module: Module, stand_ins: frozenset[str] = frozenset()) -> set[str] | None:
+    """The names the definition ``key`` is used by; None where it can run without any test naming it. ``stand_ins`` are the method
+    names the product gives its own classes."""
     if key.startswith("pytest_") or key == "__getattr__":
         return None
+    aliases: set[str] = set()
     for node in module.defs.get(key, ()):
         for decorator in getattr(node, "decorator_list", ()):
             name = ast.unparse(decorator.func if isinstance(decorator, ast.Call) else decorator)
-            if name.split(".")[-1] == "fixture":
-                if isinstance(decorator, ast.Call) and any(k.arg == "autouse" for k in decorator.keywords):
-                    return None
-            elif not (name.split(".")[-1] in INERT_DECORATORS or name.startswith("pytest.mark.")):
+            if not (name.split(".")[-1] in {*INERT_DECORATORS, "fixture"} or name.startswith("pytest.mark.")):
                 return None
+        more = asked_for(node)
+        if more is None:
+            return None
+        aliases |= more
     owner, _, method = key.partition(".")
     if not method:
-        return {key}
-    if owner in module.based or (method.startswith("__") and method.endswith("__")):
-        return {owner, method}    # a base class or the language calls it: any use of the class may run it
-    return {method}
+        return {key} | aliases
+    # A base class, the language, or product code handed a stand-in calls it: any use of the class may run it.
+    called_unnamed = owner in module.based or (method.startswith("__") and method.endswith("__")) or method in stand_ins
+    return ({owner, method} if called_unnamed else {method}) | aliases
 
 
-def closed(module: Module, seeds: set[str]) -> set[str] | None:
+def calls(nodes: list[ast.AST]) -> list[ast.Call]:
+    """The calls that importing the module makes to define ``nodes``: of a function its defaults, of a class or a value all of it."""
+    out: list[ast.Call] = []
+    for node in nodes:
+        if isinstance(node, DEFS):
+            parts = [*node.args.defaults, *filter(None, node.args.kw_defaults)]
+        else:
+            parts = [] if isinstance(node, (ast.Import, ast.ImportFrom)) else [node]
+        out += [found for part in parts for found in ast.walk(part) if isinstance(found, ast.Call)]
+    return out
+
+
+def closed(module: Module, seeds: set[str], stand_ins: frozenset[str] = frozenset()) -> set[str] | None:
     """``seeds`` and the names of every definition of ``module`` that writes one of them, until nothing grows; None where a statement
-    that runs on import writes one, or a definition that does can run unnamed."""
+    or a call that runs on import writes one, or a definition that does can run unnamed."""
     names = set(seeds)
     while True:
         more: set[str] = set()
         for key, held in module.words.items():
             if held & names:
-                used = names_of(key, module)
+                used = names_of(key, module, stand_ins)
                 if used is None:
                     return None
                 more |= used - names
         if not more:
-            return None if module.rest_words & names else names
+            runs = module.rest_words & names or any(written([call]) & names for held in module.defs.values() for call in calls(held))
+            return None if runs else names
         names |= more
+
+
+def takes_on_import(module: Module, gone: set[str], stem: str) -> bool:
+    """Whether importing ``module`` still takes a name of ``gone``, removed from the helper ``stem``."""
+    for held in module.defs.values():
+        for node in held:
+            if isinstance(node, ast.ImportFrom):
+                if (node.module or "").split(".")[-1] == stem and {alias.name for alias in node.names} & gone:
+                    return True
+            elif not isinstance(node, (ast.Import, *DEFS)) and written([node]) & gone:
+                return True
+    return False
 
 
 def dumped(nodes: list[ast.AST] | None) -> list[str]:
@@ -288,6 +336,12 @@ class Helpers:
     def text(self, module: str) -> str:
         return (self.root / self.known[module]).read_text(encoding="utf-8", errors="replace")
 
+    @functools.cached_property
+    def stand_ins(self) -> frozenset[str]:
+        """Every method name the product gives a class (or a function nested in one of its functions)."""
+        return frozenset(name for module in self.known if module.partition(".")[0] == "poolhouse"
+                         for name in METHOD.findall(self.text(module)))
+
     def behind(self, module: str) -> set[str]:
         """The helpers that are ``module`` or depend on it, directly or through other helpers."""
         out = {module} if is_helper(module) else set()
@@ -310,26 +364,33 @@ class Helpers:
         if old is None or new is None:
             return None
         names: set[str] = set()
+        gone: set[str] = set()
         if is_helper(module):
             changed = changed_definitions(old, new)
             if changed is None:
                 return None
             for key in changed:
-                used = names_of(key, new if key in new.defs else old)
-                if used is None:
+                used = names_of(key, new if key in new.defs else old, self.stand_ins)
+                if used is None or calls(new.defs.get(key, [])):
                     return None
                 names |= used
+                gone |= used if key not in new.defs else set()
         elif not same_on_import(old, new):
             return None
-        modules = {name: self.helper(name) for name in helpers}
+        carriers = set(helpers)
+        if any(CONFTEST in self.reverse.get(name, ()) for name in {module, *helpers}):
+            carriers.add(CONFTEST)
+        modules = {name: self.helper(name) for name in carriers}
+        if gone and any(held is None or takes_on_import(held, gone, module.removeprefix("tests.")) for held in modules.values()):
+            return None
         # A product module's change can be anywhere in it, so every use of what a helper imports from it counts; a helper's is named.
         importers = set() if is_helper(module) else self.reverse.get(module, set())
-        seeds = {name: self.bound(self.text(name), name, module) if name in importers else set() for name in helpers}
+        seeds = {name: self.bound(self.text(name), name, module) if name in importers else set() for name in carriers}
         grew = True
         while grew:
             grew = False
             for name, held in modules.items():
-                got = closed(held, names | seeds[name]) if held else None
+                got = closed(held, names | seeds[name], self.stand_ins) if held else None
                 if got is None:
                     return None
                 if more := got - seeds[name] - names:

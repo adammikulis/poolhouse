@@ -202,6 +202,78 @@ def test_a_helper_that_runs_the_changed_module_on_import_keeps_every_test_behind
     assert {"tests/test_make.py", "tests/test_plain.py"} <= chosen(repo, "src/poolhouse/home.py")
 
 
+def committed(root: Path, **files: str) -> None:
+    """Add or replace files of the base; a key is a path with ``__`` for ``/`` and no ``.py``."""
+    for name, text in files.items():
+        path = root / f"{name.replace('__', '/')}.py"
+        path.write_text(text, encoding="utf-8")
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "more of the base")
+
+
+def extended(root: Path, more: str, **files: str) -> None:
+    committed(root, tests__kit=KIT + more, **files)
+
+
+def selected(root: Path, *changed: str) -> set[str]:
+    return affected.select(root, list(changed)).files
+
+
+def test_a_fixture_asked_for_under_another_name_keeps_the_tests_that_ask_for_it(repo) -> None:
+    extended(repo, '\n\n@pytest.fixture(name="served")\ndef served_fixture():\n    return 5\n',
+             tests__test_served="pytest_plugins = ['kit']\n\n\ndef test_it(served):\n    assert served\n")
+    edit(repo, "tests/kit.py", "return 5", "return 6")
+    assert selected(repo, "tests/kit.py") == {"tests/test_served.py"}
+
+
+def test_a_fixture_registered_by_assignment_for_every_test_keeps_every_test_of_the_helper(repo) -> None:
+    extended(repo, "\n\ndef prepare():\n    return 5\n\n\neverywhere = pytest.fixture(autouse=True)(prepare)\n")
+    edit(repo, "tests/kit.py", "return 5", "return 6")
+    assert KIT_USERS <= selected(repo, "tests/kit.py")
+
+
+@pytest.mark.parametrize("more", ["\n\nBUILT = terminal(1)\n", "\n\ndef later(built=read(1)):\n    return built\n",
+                                  "\n\nclass Held:\n    built = read(1)\n"], ids=["assignment", "default", "class-body"])
+def test_a_call_made_on_import_into_a_changed_function_keeps_every_test_of_the_helper(repo, more) -> None:
+    extended(repo, more)
+    edit(repo, "tests/kit.py", "return leader", "return leader + 0")
+    assert KIT_USERS <= selected(repo, "tests/kit.py")
+
+
+def test_a_new_definition_that_calls_on_import_keeps_every_test_of_the_helper(repo) -> None:
+    edit(repo, "tests/kit.py", "def terminal(leader):", "BUILT = read(2)\n\n\ndef terminal(leader):")
+    assert KIT_USERS <= selected(repo, "tests/kit.py")
+
+
+def test_a_removed_name_another_helper_still_imports_keeps_that_helpers_tests(repo) -> None:
+    committed(repo, tests__named_kit="from kit import other\n\n\ndef one():\n    return 1\n",
+              tests__test_one="from named_kit import one\n\n\ndef test_it():\n    assert one()\n")
+    edit(repo, "tests/kit.py", "def other():", "def another():")
+    assert "tests/test_one.py" in selected(repo, "tests/kit.py")
+
+
+@pytest.mark.parametrize("autouse", [False, True], ids=["asked-for", "autouse"])
+def test_a_conftest_fixture_that_calls_a_helper_carries_its_names(repo, autouse) -> None:
+    decorator = "@pytest.fixture(autouse=True)" if autouse else "@pytest.fixture"
+    committed(repo, tests__conftest=f"import pytest\n\n\n{decorator}\ndef world():\n    from kit import read\n\n    return read(1)\n",
+              tests__test_other="from kit import other\n\n\ndef test_it(world):\n    assert other()\n")
+    edit(repo, "tests/kit.py", "return leader", "return leader + 0")
+    assert "tests/test_other.py" in selected(repo, "tests/kit.py")
+
+
+def test_a_conftest_that_runs_the_changed_source_module_for_every_test_keeps_them(repo) -> None:
+    committed(repo, tests__conftest="import pytest\n\n\n@pytest.fixture(autouse=True)\ndef world():\n"
+                                    "    from poolhouse import home\n\n    home.expand('x')\n")
+    edit(repo, "src/poolhouse/home.py", "return path", "return path or ''")
+    assert "tests/test_plain.py" in selected(repo, "src/poolhouse/home.py")
+
+
+def test_a_method_the_product_also_names_may_stand_in_for_it_and_keeps_every_user_of_the_class(repo) -> None:
+    committed(repo, src__poolhouse__real="class Real:\n    def screen(self):\n        return 0\n")
+    edit(repo, "tests/kit.py", "return 2\n\n\nclass Handler", "return 3\n\n\nclass Handler")
+    assert selected(repo, "tests/kit.py") >= {"tests/test_screen.py", "tests/test_start.py"}
+
+
 def test_a_changed_helper_of_the_real_tree_keeps_every_test_that_imports_the_changed_name() -> None:
     """An oracle built another way: for each definition of the widest real helper, the tests that import that name from it."""
     import ast
