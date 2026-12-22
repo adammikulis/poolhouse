@@ -70,6 +70,5 @@ green; then rebase the next wave. After each wave, prove it live on the installe
 
 ## 5 Lock it in
 
-When the files over the limit are under it, widen `scripts/gates/deep_files.py` to the new roots in the same change
-that brings the last one under, so the gate never lands red. End by running the scan again and report the before and
+End by running the scan again and report the before and
 after: lines, files over and near the limit, console scripts, and the rows that remain with the reason each stays.

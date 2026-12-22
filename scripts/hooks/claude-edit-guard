@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Refuse an edit of a protected path, and report beside an edit under src/poolhouse what the
-merge gates will count in it: a routine the tree already has, a file over its line limit.
+"""Refuse an edit of a protected path, and report beside an edit what the merge gates will count
+in it: a file over its line limit, and under src/poolhouse a routine the tree already has.
 
 Claude Code runs this before every Write, Edit, MultiEdit and NotebookEdit. The protected paths
 (src/poolhouse/worktreerules.py) are refused with an exit code of 2, which blocks the edit and
@@ -92,20 +92,20 @@ def refuse(message: str, hard: bool = False) -> int:
     return BLOCKED
 
 
-def library_root(path: Path) -> Path | None:
-    """The checkout a src/poolhouse file sits in."""
+def checkout_root(path: Path) -> Path | None:
+    """The poolhouse checkout a file sits in."""
     parts = path.parts
     for i in range(len(parts) - 1):
         if parts[i] == "src" and parts[i + 1] == "poolhouse":
             return Path(*parts[:i]) if i else Path("/")
-    return None
+    return next((above for above in path.parents if (above / "src" / "poolhouse").is_dir()), None)
 
 
 def line_limits() -> dict[str, tuple[int, str]]:
     """Suffix -> (the line limit for it, the metric that counts what is over)."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from gates import deep_components, deep_files
-    limits = {".py": (deep_files.LIMIT, deep_files.NAME)}
+    limits = dict.fromkeys(deep_files.SUFFIXES, (deep_files.LIMIT, deep_files.NAME))
     for suffix in deep_components.SUFFIXES:
         limits[suffix] = (deep_components.LIMIT, deep_components.NAME)
     return limits
@@ -113,14 +113,15 @@ def line_limits() -> dict[str, tuple[int, str]]:
 
 def too_long(here: str, current: str, proposed: str,
              limits: dict[str, tuple[int, str]]) -> str:
-    """Why this write leaves the file over its line limit, empty when it does not."""
+    """Why this write leaves the file over its line limit, empty when it does not or the gate leaves the file out."""
+    from gates import deep_files
     limit, metric = limits[Path(here).suffix]
     was, now = len(current.splitlines()), len(proposed.splitlines())
-    if now <= was:
+    counted = deep_files.covers(here, proposed) if metric == deep_files.NAME else here.startswith("src/poolhouse/")
+    if now <= was or not counted:
         return ""
     if now <= limit:
-        from gates import deep_files
-        if Path(here).suffix != ".py" or now <= deep_files.WARN:
+        if metric != deep_files.NAME or now <= deep_files.WARN:
             return ""
         return f"{here} would be {now} lines: over {deep_files.WARN} is a warning, and the limit is {limit}."
     if was > limit:
@@ -158,7 +159,7 @@ def check(tool: str, given: dict, findings: list[str]) -> None:
     limits = line_limits()
     if path.suffix not in limits:
         return
-    root = library_root(path)
+    root = checkout_root(path)
     if root is None:
         return
     here = "/".join(path.parts[len(root.parts):])
@@ -171,7 +172,7 @@ def check(tool: str, given: dict, findings: list[str]) -> None:
     if outgrown:
         findings.append(outgrown)
 
-    if path.suffix != ".py" or path.name.startswith("test_"):
+    if not here.startswith("src/poolhouse/") or path.suffix != ".py" or path.name.startswith("test_"):
         return
 
     dup = load_duplicates()
