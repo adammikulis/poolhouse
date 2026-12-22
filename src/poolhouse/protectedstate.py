@@ -8,11 +8,14 @@ __all__ = ["GUARD_ONLY", "HOOK_CLOSED", "HOOK_READ", "SANDBOX_ONLY", "SECRETS"]
 
 SECRETS = ("person", "node/client", "node/person", "node/hook-credentials", "traind/launch", "traind/token", "traind/launcher-control",
            "traind/app-identity", "traind/studio-authority/studio-webhooks", "keystore", "pool.key", "server-keys.json", "server-keys.d",
-           "engine-runs", "credentials.toml", "onboard")
+           "engine-runs", "credentials.toml", "onboard", "guest/identity", "node/device.key", "node/device.key.enc", "node/device.key.wrapped",
+           "node/phone.key", "runtime/windows-network.json")
 """Keys, tokens and sign-in secrets: refused to an agent's file tools, shell commands and sandboxed commands alike. `traind/launch` holds
 the daemon's launch secret, which signs its holder in as the page's own window; `traind/token` is the daemon owner's credential, whose
 jobs run outside any box; `traind/launcher-control` holds what asks the daemon to stop for a replacement; `traind/app-identity` is what
-the daemon proves it is itself with; `studio-webhooks` holds each webhook source's signing key."""
+the daemon proves it is itself with; `studio-webhooks` holds each webhook source's signing key; `guest/identity` holds this computer's guest
+key, `node/device.key*` the node's device key in each form it is kept in, `node/phone.key` the key of the node's phone endpoint and
+`windows-network.json` the token of the bridge a Windows launcher opens for its WSL daemon."""
 
 HOOK_READ = ("person",)
 """Of `SECRETS`, what a sandbox leaves readable and only keeps from being written: `scripts/hooks/pre-push` reads the record of harness

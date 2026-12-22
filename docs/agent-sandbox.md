@@ -47,19 +47,21 @@ outside the sandbox, so the same paths are also refused by `permissions.deny` ru
 | launchd, cron, at persistence | LaunchAgents and systemd dirs denied; `cron` and `at` spools are root-owned system paths, not listed | same | closed: the account's own crontab is the agent's |
 | pip install into runtimes | `~/.poolhouse/runtimes` and `~/.pyenv/versions` denied | same | closed |
 | gh and ssh credentials | `~/.config/gh`, `~/.ssh`, `SSH_AUTH_SOCK` denied or scrubbed | same | closed: nothing to read |
-| Residual | a command can read the node's key files that are not denied (below) | same | the agent still holds the token of its own session |
+| Residual | a command can read the key material the list leaves readable (below) | same | the agent still holds the token of its own session |
 
 Recommendation: install the built-in sandbox now (all of it is one root-owned file, and
 `scripts/agent-sandbox prepare` already produces it). Use sandbox-runtime for the local-model
-harness, which Claude Code's setting does not reach. Revisit a separate account for the node's key files
-(below), which a sandbox that reads broadly does not hide.
+harness, which Claude Code's setting does not reach. Revisit a separate account for the node's files
+(below): a sandbox that reads broadly hides only what is listed.
 
 ## Residual gaps the sandbox does not close
 
 - **The node's files.** The node writes the boards, the lease table and the token hashes under `~/.poolhouse/node`, and
   `poolhouse-workspace` asks it over its socket; that folder is not on the write list, so a sandboxed command cannot
-  edit them. The profile lists `node/client`, `node/person`, `node/hook-credentials` and `hooks` for read denial;
-  the node's device key and its enrolment secret are not on that list.
+  edit them. The profile lists `node/client`, `node/person`, `node/hook-credentials`, `node/device.key` (with its
+  `.enc` and `.wrapped` forms), `node/phone.key` and `hooks` for read denial; the rest of the folder is readable.
+- **Keys a sandboxed command uses.** `broker.json` holds the broker's token, which a command needs to lease a model,
+  and the `.key` files beside the sentinel's sealed records are needed to read those records. Both stay readable.
 - **The session tokens.** `~/.poolhouse/node/client/<board>/` holds a `<name>.token` file and a `<name>.parent`
   file for every session of the node, and the read cursors of each. The folder is listed for read and write denial
   for Bash commands and in file-tool permission rules. Whether the installed wrapper enforces those rules and protects
@@ -91,7 +93,7 @@ The values come from `scripts/agent_sandbox_profile.py`; the file the person ins
 | `sandbox.allowUnsandboxedCommands`, `autoAllowBashIfSandboxed` | `false` |
 | `sandbox.filesystem.allowWrite` | every checkout from `git worktree list` (explicit paths: Linux does not expand wildcards), the primary `.git`, the scratch and temp directories, `~/.poolhouse/{workspace,logs,activity,requests,holds,hook-diagnostics}` and the broker, server and lock files, `~/.cache/{dev-test-slots,test-reuse-sandbox,test-cargo-sandbox,poolhouse,huggingface,pip,ms-playwright}` (`test-reuse-sandbox` holds the stored passes of the sandbox's test runs and `test-cargo-sandbox` its Rust build folder and node binary; the owner's `~/.cache/test-reuse` and `~/.cache/test-cargo` are not listed, so a sandboxed command cannot write what the owner's runs and the task evidence read and run) |
 | `sandbox.filesystem.denyWrite` | per checkout `scripts/hooks`, `.claude`, `.mcp.json`, `.githooks`, `.git/config`, `.git/hooks`; in the primary `.git`: `config`, `hooks`, `info`, `worktrees/*/config.worktree`, `worktrees/*/hooks`; `~/.claude`, `~/.codex`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, shell rc files, `~/.pyenv/{versions,shims}`, `~/.local/bin`, `~/Library/LaunchAgents` (macOS) or the systemd user and autostart directories (Linux); under `~/.poolhouse`: everything `denyRead` names there, and `person`, `authority.json`, `runtimes`, `gate`, `guard`, `machine-id` |
-| `sandbox.filesystem.denyRead` | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, browser profiles (Chrome, Firefox, Safari, Keychains, Cookies), and under `~/.poolhouse`: `SECRETS` (but `HOOK_READ`), `HOOK_CLOSED` and `SANDBOX_ONLY` of `src/poolhouse/protectedstate.py`, the list the guards read too (keys, session tokens, the daemon's launch secret `traind/launch`, owner token `traind/token`, launcher control and app identity, webhook signing keys, the local user's proof `person/ui.secret`, pool keys `person/pools`, hooks, decoys) |
+| `sandbox.filesystem.denyRead` | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, browser profiles (Chrome, Firefox, Safari, Keychains, Cookies), and under `~/.poolhouse`: `SECRETS` (but `HOOK_READ`), `HOOK_CLOSED` and `SANDBOX_ONLY` of `src/poolhouse/protectedstate.py`, the list the guards read too (keys, session tokens, the daemon's launch secret `traind/launch`, owner token `traind/token`, launcher control and app identity, webhook signing keys, the guest, device and phone keys, the WSL bridge token, the local user's proof `person/ui.secret`, pool keys `person/pools`, hooks, decoys) |
 | `sandbox.filesystem.allowRead` | none |
 | `sandbox.network.allowedDomains` | `huggingface.co`, `*.huggingface.co`, `hf.co`, `*.hf.co` (hub, CDN, LFS and xet hosts), `github.com`, `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `raw.githubusercontent.com`, `pypi.org`, `files.pythonhosted.org`, `127.0.0.1:8770` |
 | `sandbox.network.allowLocalBinding` | `true` on macOS only |
