@@ -1,4 +1,4 @@
-"""How much of the suite an agent may run locally: the files it changed, any number of them, never the whole suite."""
+"""How much of the suite an agent may run locally: the files it changed, any number of them, never the whole suite, which runs only for a release."""
 from __future__ import annotations
 
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 
 WHOLE_TIERS = ("fast", "full", "slow", "all")
 AGENT_MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "CODEX_THREAD_ID", "CODEX_SESSION_ID")
-REFUSAL = "the whole suite runs on a schedule and on pull requests; name the test files your change affects (scripts/test all <files>)"
+REFUSAL = "the whole suite runs only for a release, on GitHub; name the test files your change affects (scripts/test all <files>)"
 
 
 class Refused(ValueError):

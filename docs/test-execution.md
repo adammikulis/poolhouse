@@ -101,10 +101,28 @@ plugin imported by every pytest process (`testcommand.UNUSED_PLUGINS`), the hook
 every xdist worker (now `tests/git_hooks.py`, once, by the controller, and a machine-local wrapper counts as installed), and a
 second selector validation in the job process.
 
-CPU capacity defaults to the logical CPU count minus one, with a minimum of
-one. `DEV_TEST_RESERVED_CORES` changes that reservation. This reserves capacity;
-it does not pin execution to a particular efficiency core. `DEV_TEST_BUDGET`
-sets an explicit owner override. The capacity does not change with the machine's load.
+CPU capacity defaults to the logical CPU count minus two, with a minimum of
+one, for all agents together. `DEV_TEST_RESERVED_CORES` changes that reservation. This reserves capacity;
+it does not pin execution to a particular efficiency core. `DEV_TEST_BUDGET` can only lower the budget of the
+machine-wide broker folder (a private folder takes any value). The capacity does not change with the machine's load.
+
+Memory is admitted too (`scripts/testmemory.py`). A permit is granted when the measured room covers what its work is
+expected to use: the room is the memory the machine can still give (Windows: the smaller of free physical memory and free
+commit; Linux: `MemAvailable`; macOS: free memory, halved under warning pressure and none under critical pressure; one
+implementation, `poolhouse.hub.memory.headroom`) less a reserve (`DEV_TEST_MEMORY_RESERVE_MB`, default the larger of 2 GiB
+and a thirty-second of what is installed) and less what the running permits are still expected to grow by. What a permit is
+expected to use is the largest of the last eight peaks measured for that kind of work (a test file, a collection, a run's
+coordinator, a build) in `memory.json` beside the leases, shared by every checkout; only work never measured takes a stated
+default. Each granted permit's process tree is measured about every second while it runs. Nothing is refused: a request whose
+role (coordinator, test, build) has nothing running is granted whatever the memory, so one job always runs on an idle machine
+and a running run is never stalled behind one that cannot start. A request that waits says why, with the figure that limits
+it, in its queued line, in `scripts/testslots.py status` and in the wait-limit error. The pool of workers a run starts is cut
+to what the room holds. Cargo builds started by the repo's scripts get `CARGO_BUILD_JOBS` equal to the permits they were
+granted (a quarter of the cores asked for), and the Android build's Gradle `--max-workers` is its grant.
+
+A process the broker saw below a lease holder that has since died is ended, by the start time it was seen with and never by
+its name: the next waiting request, `scripts/testslots.py status` or a run's start does it, and the queue doctor ends the job
+whose runner is gone (also a job with no owner, and a stopping one).
 Existing active permits finish before new work enters. A run that waits for its first permit is told
 how many permits are in use and `N run(s) ahead` with their labels; the seconds it waited are in its run record
 and in the job status as `queued_s`, so a time limit on the run counts from the grant. The gate's

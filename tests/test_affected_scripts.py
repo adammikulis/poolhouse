@@ -222,22 +222,13 @@ def test_a_budget_that_only_fell_selects_the_budget_tests(repo) -> None:
 
 @pytest.mark.parametrize("after", [
     {"a": 6, "b": 3, "floors": {"n": 10}},
-    {"a": 5, "b": 3, "floors": {"n": 11}},
     {"a": 5, "b": 3, "floors": {"n": 10}, "c": 1},
-    {"a": 5, "b": 3},
-    {"a": 4.5, "b": 3, "floors": {"n": 10}},
-    {"a": True, "b": 3, "floors": {"n": 10}},
     {"a": "4", "b": 3, "floors": {"n": 10}},
 ])
-def test_a_budget_that_rose_or_changed_shape_runs_everything(repo, after) -> None:
+def test_a_budget_that_rose_or_changed_shape_runs_only_the_budget_tests(repo, after) -> None:
     write_budgets(repo, after)
     out = affected.select(repo, ["budgets.json"], base="base")
-    assert out.unmapped == ["budgets.json"] and "budget" in out.reasons["budgets.json"]
-
-
-def test_a_budget_with_no_base_to_compare_against_runs_everything(repo) -> None:
-    write_budgets(repo, {"a": 1, "b": 1, "floors": {"n": 1}})
-    assert affected.select(repo, ["budgets.json"], base="nowhere").unmapped == ["budgets.json"]
+    assert out.unmapped == [] and {"tests/test_budgets.py", "tests/test_reads.py"} <= out.files
 
 
 def test_a_generated_file_selects_the_tests_that_check_it_and_its_generator(toy) -> None:

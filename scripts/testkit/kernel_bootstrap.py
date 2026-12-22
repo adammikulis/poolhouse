@@ -50,7 +50,7 @@ def probe(manifest: dict) -> list[str]:
     endpoint = runpy.run_path(manifest["helper"])
     with endpoint["connection"](manifest["admission"], manifest["identity"]) as connection, connection.makefile("rwb") as stream:
         stream.write(json.dumps({"operation": "ping", "token": manifest["token"], "parent": None,
-                                 "label": "precollection", "phase": "collection", "heavy": False}).encode() + b"\n")
+                                 "label": "precollection", "phase": "collection", "heavy": False, "pid": os.getpid()}).encode() + b"\n")
         stream.flush()
         if json.loads(stream.readline(4097)) != {"ping": True}:
             raise RuntimeError("test confinement: authenticated admission ping failed")

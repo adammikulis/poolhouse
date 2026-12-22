@@ -15,6 +15,7 @@ from pathlib import Path
 
 import psutil
 import testkind
+import testmemory
 import testqueue
 import testscope
 import testslots
@@ -232,6 +233,7 @@ def prepare_pytest(command, environment, admission, launch, prepared):
     confined = terminals = None
     maximum = int(environment.get("DEV_TEST_BUDGET", "0")) or testslots.base_budget()
     workers = min(prepared.want or testslots.pool_for(testslots.estimate_of(environment), maximum), maximum)
+    workers = testmemory.pool_cap(testslots.slots_dir(), workers)
     processes = 0 if workers == 1 and not prepared.want and launch is None and not confining(environment) else workers
     environment.update(DEV_TEST_SLOTS_DIR=str(testslots.slots_dir().resolve()), DEV_TEST_WORKERS=str(workers),
                        DEV_TEST_PYTEST_ENDPOINT=admission.endpoint, DEV_TEST_PYTEST_TOKEN=admission.token,

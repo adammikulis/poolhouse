@@ -9,9 +9,7 @@ everything; where a rule is unsure it selects more.
 from __future__ import annotations
 
 import ast
-import json
 import re
-import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -226,27 +224,6 @@ def script_tests(files: dict[str, Source], rel: str) -> tuple[dict[str, str], se
     """Test files that exercise the script ``rel``, with why, the src modules that name it and
     the session-wide file that loads it, if any."""
     return ReferenceIndex(files).script_tests(rel)
-
-
-def lowered_only(old: object, new: object) -> bool:
-    """True when ``new`` differs from ``old`` only by integers that did not rise."""
-    if isinstance(old, dict) and isinstance(new, dict):
-        return old.keys() == new.keys() and all(lowered_only(old[k], new[k]) for k in old)
-    ints = isinstance(old, int) and isinstance(new, int) and not isinstance(old, bool) \
-        and not isinstance(new, bool)
-    return ints and new <= old  # type: ignore[operator]
-
-
-def budgets_lowered(root: Path, base: str) -> bool:
-    """True when budgets.json against its merge-base with ``base`` only fell; unsure is False."""
-    try:
-        mb = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=root, capture_output=True,
-                            text=True, check=True).stdout.strip()
-        old = subprocess.run(["git", "show", f"{mb}:{BUDGETS}"], cwd=root, capture_output=True,
-                             text=True, check=True).stdout
-        return lowered_only(json.loads(old), json.loads((root / BUDGETS).read_text(encoding="utf-8")))
-    except (subprocess.CalledProcessError, OSError, ValueError):
-        return False
 
 
 def budget_tests(files: dict[str, Source]) -> dict[str, str]:

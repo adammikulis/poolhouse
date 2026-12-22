@@ -8,6 +8,7 @@ import os
 import sys
 
 from poolhouse import hub
+from poolhouse.platform import sysctl_number
 
 
 class _MemoryStatus(ctypes.Structure):
@@ -23,8 +24,8 @@ class _MemoryStatus(ctypes.Structure):
                 ("ullAvailExtendedVirtual", ctypes.c_ulonglong))
 
 
-def _windows_memory() -> tuple[int, int] | None:
-    """``(installed, free)`` in bytes on Windows, or None anywhere else."""
+def _windows_memory() -> tuple[int, int, int] | None:
+    """``(installed, free, commit free)`` in bytes on Windows, or None anywhere else."""
     if sys.platform != "win32":
         return None
     try:
@@ -32,7 +33,7 @@ def _windows_memory() -> tuple[int, int] | None:
         status.dwLength = ctypes.sizeof(_MemoryStatus)
         if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             return None
-        return int(status.ullTotalPhys), int(status.ullAvailPhys)
+        return int(status.ullTotalPhys), int(status.ullAvailPhys), int(status.ullAvailPageFile)
     except (AttributeError, OSError, ValueError):
         return None
 
@@ -64,6 +65,32 @@ def free_memory() -> int | None:
         pass
     both = _windows_memory()
     return both[1] if both is not None else None
+
+
+def _macos_pressure() -> int:
+    """The kernel's memory pressure level: 1 normal, 2 warning, 4 critical; 1 when it will not say."""
+    try:
+        return sysctl_number("kern.memorystatus_vm_pressure_level")
+    except (OSError, AttributeError):  # AttributeError: a C library with no sysctlbyname
+        return 1
+
+
+def headroom() -> tuple[int, str] | None:
+    """Bytes a new program can take now without the machine swapping or refusing it, with the name of the figure that
+    limits it, or None when nothing says. Windows: the smaller of free physical memory and free commit. Linux:
+    ``MemAvailable``. macOS: free and inactive memory, halved under warning pressure and nothing under critical."""
+    both = _windows_memory()
+    if both is not None:
+        physical, commit = both[1], both[2]
+        return (commit, "commit headroom") if commit < physical else (physical, "available physical memory")
+    free = free_memory()
+    if free is None:
+        return None
+    if sys.platform == "darwin":
+        level = _macos_pressure()
+        if level >= 2:
+            return (0 if level >= 4 else free // 2), "memory pressure"
+    return free, "available memory"
 
 
 def machine_room() -> int:

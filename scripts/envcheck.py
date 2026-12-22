@@ -60,10 +60,9 @@ def pyproject(root: Path = ROOT) -> dict:
 
 
 def local_module(root: Path, here: Path, dotted: str) -> Path | None:
-    """The file in this checkout that ``import dotted`` binds: under src/, beside the importing file, in scripts/ or scripts/hooks/, in
-    tests/ (which pytest puts on the path) or at the root (the ``tests`` package)."""
+    """The file in this checkout that ``import dotted`` binds: under src/, beside the importing file, at the root, or in tests/, scripts/ or scripts/hooks/."""
     parts = dotted.split(".")
-    for base in (root / "src", here.parent, root / "scripts", root / "scripts" / "hooks", root / "tests", root):
+    for base in (root / "src", here.parent, root, root / "tests", root / "scripts", root / "scripts" / "hooks"):
         for candidate in (base.joinpath(*parts).with_suffix(".py"), base.joinpath(*parts, "__init__.py"), base.joinpath(*parts)):
             if candidate.is_file():
                 return candidate
@@ -115,7 +114,7 @@ def stamps(files: set[Path]) -> dict[str, list[int]]:
 
 def third_party(entries: tuple[str, ...], root: Path = ROOT) -> dict[str, str]:
     """`walk`'s names, remembered in the temp directory until a file it read changes (the walk parses ~600 files)."""
-    key = hashlib.sha256(f"{root}\0{entries}\0{Path(__file__).stat().st_mtime_ns}".encode()).hexdigest()[:16]
+    key = hashlib.sha256(f"{root}\0{entries}".encode()).hexdigest()[:16]
     memo = Path(tempfile.gettempdir()) / f"poolhouse-preflight-{key}.json"
     try:
         held = json.loads(memo.read_text(encoding="utf-8"))

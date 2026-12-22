@@ -71,17 +71,6 @@ def gates_job_installs() -> list[str]:
     return words
 
 
-def test_a_package_at_the_checkout_root_is_the_checkouts_own_not_a_missing_distribution(tmp_path) -> None:
-    (tmp_path / "tests" / "kit").mkdir(parents=True)
-    (tmp_path / "tests" / "__init__.py").write_text("")
-    (tmp_path / "tests" / "kit" / "__init__.py").write_text("")
-    (tmp_path / "tests" / "kit" / "attribution.py").write_text("import boundwalk\n")
-    (tmp_path / "tests" / "boundwalk.py").write_text("")
-    (tmp_path / "tests" / "conftest.py").write_text("from tests.kit import thing, attribution\n")
-    found, _ = envcheck.walk(("tests/conftest.py",), tmp_path)
-    assert found == {}
-
-
 def test_the_test_extra_installs_everything_the_suite_imports_at_collection() -> None:
     brought = installable(envcheck.pyproject(REPO)["project"]["dependencies"] + envcheck.extra_requirements("test", REPO))
     missing = {dist: by for dist, by in needed(envcheck.ENTRY_FILES["dev"]).items() if dist not in brought}
@@ -167,3 +156,9 @@ def test_a_branch_cut_from_an_old_tip_is_told_how_far_behind_it_is(tmp_path: Pat
 @pytest.mark.parametrize("purpose", envcheck.PURPOSES)
 def test_every_purpose_is_known_to_gaps(purpose: str) -> None:
     assert isinstance(envcheck.gaps(purpose, REPO), list)
+
+
+def test_the_tests_package_is_this_checkout_and_not_something_to_install() -> None:
+    """`tests/conftest.py` imports `tests.kit`; a preflight that calls `tests` third-party refuses every interpreter without a package of that name."""
+    found, _ = envcheck.walk(envcheck.ENTRY_FILES["dev"], REPO)
+    assert "tests" not in found, found.get("tests")
