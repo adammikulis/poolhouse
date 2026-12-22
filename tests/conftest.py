@@ -98,6 +98,10 @@ from environ_guard import (  # noqa: E402,F401  (autouse fixtures)
     environment_is_restored,
     nodes_stop_with_this_process,
 )
+from home_guard import (  # noqa: E402,F401  (an autouse fixture)
+    account_services_untouched,
+    move_home,
+)
 from machine_guard import installed_ports, signals_refused  # noqa: E402,F401  (an autouse fixture)
 from network_guard import nothing_beyond_loopback  # noqa: E402,F401  (an autouse fixture)
 from schtasks_guard import scheduled_tasks_unchanged  # noqa: E402,F401  (an autouse fixture)
@@ -1006,7 +1010,7 @@ def _real_home(tmp_path_factory):
         if (account / ".lbdb" / "extension").is_dir():
             (away / ".lbdb").mkdir()
             link_or_copy(account / ".lbdb" / "extension", away / ".lbdb" / "extension")
-        mp.setenv("HOME", str(away))
+        move_home(mp, away)
         mp.setenv("POOLHOUSE_HOME", str(away / ".poolhouse"))
         mp.setenv("POOLHOUSE_CACHE", str(away / ".cache" / "poolhouse"))
         mp.setenv("DEV_TEST_REUSE_DIR", str(away / ".cache" / "test-reuse"))
