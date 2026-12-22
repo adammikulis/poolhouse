@@ -20,6 +20,7 @@ import socket
 import socketserver
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -409,20 +410,37 @@ def _upkeep(broker: Broker, done: threading.Event, server: _Server, quiet_s: flo
     """Reap every second, take in servers started since the last look every
     ``ADOPT_EVERY_S``, hand over when the selected runtime is newer than the code it runs
     and nothing it holds is lost by that, and stop the server once the broker's record is
-    gone or it has had nothing to supervise for ``quiet_s``."""
+    gone or it has had nothing to supervise for ``quiet_s``.
+
+    A step that raises is reported and tried again on a later pass: this is the only thing
+    that takes a dead server off the list, so nothing that fails in it may end it."""
     looked = busy = checked = time.monotonic()
-    while not done.wait(REAP_EVERY_S):
-        broker.reap()
+    failing: dict[str, str] = {}
+
+    def tried(name: str, step: Callable[[], Any]) -> Any:
+        try:
+            done_with = step()
+        except Exception as why:  # whatever it is, the next pass still has to run
+            line = f"broker upkeep: {name} failed and is tried again: {type(why).__name__}: {why}"
+            if failing.get(name) != line:
+                failing[name] = line
+                broker.say(line)
+            return None
+        failing.pop(name, None)
+        return done_with
+
+    while not done.wait(REAP_EVERY_S) and not server.closing.is_set():
+        tried("reap", broker.reap)
         now = time.monotonic()
         if now - looked >= ADOPT_EVERY_S:
-            broker.adopt()
-            broker.keep_leases()
+            tried("adopt", broker.adopt)
+            tried("keeping the leases", broker.keep_leases)
             looked = now
         if broker.supervising():
             busy = now
         if now - checked >= ADOPT_EVERY_S:
             checked = now
-            if runtime_age.is_older() and server.retiring(carrying=True):
+            if tried("handing over", lambda: runtime_age.is_older() and server.retiring(carrying=True)):
                 broker.say("broker handing over: the selected runtime is newer than the code it runs; "
                            "the next call starts one on the selected runtime and its holders are taken in")
                 return

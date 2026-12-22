@@ -12,13 +12,19 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
+from dataclasses import replace
 
 import psutil
 import pytest
 from machine_guard import stop_started
 
+from poolhouse import leasetable
+from poolhouse.files import write_json
 from poolhouse.platform import end_child, exit_said
+from poolhouse.serve import broker_wire, node_memory
+from poolhouse.serve.broker import Broker, Held
 from poolhouse.serve.process import kill_process_tree
 from tests.test_serve_broker import ask, broker, holders, llama_binary, models
 
@@ -227,3 +233,60 @@ def test_the_machine_s_broker_leaves_no_defunct_server_behind_a_kill_and_reports
         stop_started(broker_wire.status().get("servers", []))
         kill_process_tree(daemon)
 
+
+
+def _table_down(broker, monkeypatch):
+    """The node table stops answering: what a broker's adoption met on the machine this was found on."""
+    def down(*_args, **_kwargs):
+        raise leasetable.TableDown("no node answers and it did not start")
+    monkeypatch.setattr(node_memory, "keep", down)
+    return lambda: None
+
+
+def _retiring(broker, _monkeypatch):
+    """A retirement being weighed seals the broker, and unseals it when the broker has work after all."""
+    broker._retiring = True
+    return lambda: setattr(broker, "_retiring", False)
+
+
+@pytest.mark.parametrize("fault", [_table_down, _retiring])
+def test_the_upkeep_outlives_a_failed_pass_and_drops_the_server_that_died(broker, models, holders, monkeypatch, fault):
+    said: list[str] = []
+    grant = broker.lease(ask(models[0], holders().pid), timeout=30)
+    pid = broker.servers[grant.port].pid
+    broker.say = said.append
+    monkeypatch.setattr(broker_wire, "REAP_EVERY_S", 0.02)
+    monkeypatch.setattr(broker_wire, "ADOPT_EVERY_S", 0.0)
+    monkeypatch.setattr(broker_wire.runtime_age, "is_older", lambda *_: False)
+    server = broker_wire._Server(broker)
+    write_json(broker_wire.record_path(), {"pid": os.getpid()})
+    done = threading.Event()
+    clear = fault(broker, monkeypatch)
+    upkeep = threading.Thread(target=broker_wire._upkeep, args=(broker, done, server, 3600.0), daemon=True)
+    upkeep.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not any("upkeep" in line for line in said) and upkeep.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        clear()
+        os.kill(pid, signal.SIGKILL)
+        while grant.port in broker.servers and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert grant.port not in broker.servers, "the dead server is still listed"
+        assert upkeep.is_alive()
+    finally:
+        done.set()
+        upkeep.join(timeout=10)
+        server.server_close()
+
+
+def test_a_start_that_fails_any_way_leaves_nothing_listed_as_loading(broker, models, holders, tmp_path):
+    missing = replace(ask(models[0], holders().pid), options={"backend": {"binary": str(tmp_path / "absent" / "llama-server")}})
+    with pytest.raises(Exception, match="llama-server not found"):
+        broker.lease(missing, timeout=30)
+    assert not broker.servers
+
+
+def test_a_server_nobody_holds_and_nothing_loads_is_not_said_to_be_loading():
+    assert Broker._held_said(Held(port=8080, model="m")).endswith("held by nobody")
+    assert Broker._held_said(Held(port=8080, model="m", loading=True)).endswith("held by loading")

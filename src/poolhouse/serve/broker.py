@@ -632,7 +632,7 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         if why := held.spared_why():
             return f"port {held.port} serves {held.model}, left running: {why}"
         who =", ".join(f"pid {pid}" + (f" ({label})" if label else "")
-                        for pid, label in held.holders.values()) or "loading"
+                        for pid, label in held.holders.values()) or ("loading" if held.loading else "nobody")
         return f"port {held.port} serves {held.model} for {held.purpose or 'no purpose'}, held by {who}"
 
     def _share(self, waiting: Waiting, held: Held) -> Grant:
@@ -668,28 +668,30 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         return placeholder, evict
 
     def _start(self, waiting: Waiting, placeholder: Held) -> Grant:
+        """Load what ``placeholder`` stands for. However the start fails, the placeholder goes: nothing is listed as
+        loading that no thread is loading."""
         spec = waiting.ask.server_spec(placeholder.port)
         try:
             with bound(ASKING, waiting.ask.pid), grant.broker_grant():
                 info = self._launcher_for(waiting.ask.options).start(spec, how=Starting(roam=False, who=waiting.ask.label))
-        except Measuring:
+            params = serving_params(info.base_url)
+            self._hand_to(waiting.ask.pid, info.pid)
             with self._cond:
-                self.servers.pop(placeholder.port, None)
+                placeholder.info, placeholder.pid = info, info.pid
+                placeholder.names = (str(spec.model), *reported_models(info.base_url))
+                placeholder.loaded_file = params.model if params else None
+                placeholder.loading = False
+                self._write_held()
                 self._cond.notify_all()
+        except Measuring:
             raise
         except (ServerFailed, PreflightFailed, OSError, TypeError, ValueError) as exc:
-            with self._cond:
-                self.servers.pop(placeholder.port, None)
-                self._cond.notify_all()
             raise BrokerError(f"{spec.model} did not start on port {spec.port}: {exc}") from exc
-        params = serving_params(info.base_url)
-        self._hand_to(waiting.ask.pid, info.pid)
-        with self._cond:
-            placeholder.info, placeholder.pid, placeholder.loading = info, info.pid, False
-            placeholder.names = (str(spec.model), *reported_models(info.base_url))
-            placeholder.loaded_file = params.model if params else None
-            self._write_held()
-            self._cond.notify_all()
+        finally:
+            if placeholder.loading:
+                with self._cond:
+                    self.servers.pop(placeholder.port, None)
+                    self._cond.notify_all()
         ask = waiting.ask
         return Grant(lease=waiting.lease, purpose=ask.purpose, model=placeholder.model,
                      port=placeholder.port, base_url=info.base_url, shared=False,
