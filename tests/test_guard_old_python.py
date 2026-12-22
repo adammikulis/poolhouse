@@ -113,7 +113,7 @@ GUARD_FILES = [*sorted(HOOKS.glob("claude-*")),
                                            "shell_identity.py", "review_verdicts.py", "workspace_hook.py", "tree_watch.py",
                                            "child_watch.py", "stuck_verdict.py", "merge_history.py",
                                            "find_python.py")),
-               *(ROOT / "src" / "poolhouse" / name for name in ("worktreerules.py", "protectedwrites.py", "protectedmentions.py",
+               *(ROOT / "src" / "poolhouse" / name for name in ("worktreerules.py", "protectedwrites.py", "protectedmentions.py", "protectedstate.py",
                                                                "pathlook.py", "shellcalls.py", "shellprefix.py")),
                *(ROOT / "scripts" / "gates" / name for name in ("__init__.py", "_util.py", "_perfile.py", "duplicates.py",
                                                                 "deep_files.py", "deep_components.py"))]
