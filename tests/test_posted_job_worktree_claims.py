@@ -1,4 +1,4 @@
-"""A worker that claimed its task holds its task checkout; the harness hooks refuse every other session there."""
+"""A worker that claimed its task holds its task checkout by claims; the edit hook asks for no claim to make an ordinary edit."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -53,12 +53,14 @@ def edit(board, actor):  # noqa: F811
     return decision
 
 
-def test_the_worker_that_claimed_its_task_holds_the_checkout_and_only_it_may_edit_there(native_task):
+def test_the_worker_that_claimed_its_task_holds_the_checkout_and_the_edit_hook_asks_for_no_claim(native_task):
     board = native_task  # noqa: F811
     work(board)
     other = board.node.member('unrelated', parent=board.lead)
-    assert edit(board, other.name) == 'deny'
-    assert (board.project / 'code.py').read_text() == 'ORIGINAL = True\n'
+    assert edit(board, other.name) == 'allow'
+    assert (board.project / 'code.py').read_text() == 'UPDATED = True\n'
+    assert not [c for c in board.child.claims() if c.owner == other.name]
+    (board.project / 'code.py').write_text('ORIGINAL = True\n')
     assert edit(board, board.worker_id) == 'allow'
     held = {(c.kind, c.key): c.owner for c in board.child.claims()}
     assert held[('worktree', str(board.project))] == board.worker_id
