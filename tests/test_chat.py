@@ -66,7 +66,7 @@ def registry(seen: list, **answers) -> list[mcp.Tool]:
     return [recording("serve_up", seen, model=str, port=int),
             recording("serve_down", seen, port=int),
             recording("serve_escalate", seen, port=int),
-            recording("models_fetch", seen, reference=str),
+            recording("models_pull", seen, reference=str),
             recording("bench_run", seen, argv=list[str]),
             recording("bench_standard", seen, args=list[str]),
             recording("bench_speed", seen, args=list[str]),
@@ -180,7 +180,7 @@ def test_the_security_view_reads_the_real_store_and_changes_nothing(tmp_path):
 
 ASKING = {
     "serve_up": {"model": "quince-2b.gguf"}, "serve_down": {"port": 8080},
-    "serve_escalate": {"port": 8080}, "models_fetch": {"reference": "hf:o/r/f.gguf"},
+    "serve_escalate": {"port": 8080}, "models_pull": {"reference": "hf:o/r/f.gguf"},
     "bench_run": {"argv": ["sweep", "--smoke"]}, "bench_standard": {"args": ["--limit", "1"]},
     "bench_speed": {"args": ["x.gguf"]}, "bench_compare": {"args": ["--last"]},
     "bench_animate": {"args": ["c.json"]},
@@ -212,7 +212,7 @@ def test_a_stated_plan_that_names_the_call_runs_it_at_once_in_plan_and_go(tool):
     assert "go?" not in out.getvalue() and "allow it?" not in out.getvalue()
 
 
-@pytest.mark.parametrize("tool", sorted(set(ASKING) - {"models_fetch"}))
+@pytest.mark.parametrize("tool", sorted(set(ASKING) - {"models_pull"}))
 def test_a_saved_always_rule_runs_exactly_that_call_in_approve_first(tool):
     rule = saved.Rules().add(tool, ASKING[tool], "always", "")
     chat_, _model, seen, _ = session([call(tool, **ASKING[tool]), "started"])
@@ -486,7 +486,7 @@ def test_with_no_moe_the_best_downloaded_is_used_and_said_not_to_be_one(monkeypa
 def test_with_nothing_downloaded_it_says_what_to_pull(monkeypatch):
     monkeypatch.setattr(suggest, "recommend", lambda **kw: [rec("x.gguf", installed=False)])
     ref, why = chat.default_model()
-    assert ref == "" and "Qwen4-35B-A3B" in why and "Flash-Next" not in why and "poolhouse models fetch" in why
+    assert ref == "" and "Qwen4-35B-A3B" in why and "Flash-Next" not in why and "poolhouse models pull" in why
 
 
 def run_main(argv, stdin: str, out) -> int:
@@ -507,7 +507,7 @@ def test_no_model_anywhere_ends_with_what_to_pull(monkeypatch):
     monkeypatch.setattr(suggest, "recommend", lambda **kw: [])
     out = io.StringIO()
     assert run_main([], "", out) == 1
-    assert "poolhouse models fetch" in out.getvalue()
+    assert "poolhouse models pull" in out.getvalue()
 
 
 def test_a_chat_over_a_running_server_streams_saves_and_resumes(monkeypatch):

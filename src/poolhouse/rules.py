@@ -3,8 +3,10 @@
 A rule names a tool, a pattern for each of the call's arguments, a verdict and optionally a
 role. Only the ``/rules`` commands the owner types change the file; no tool reaches it. An always
 rule lets exactly that call run in a role that runs calls only under rules; a never rule refuses
-it in every role. A file that cannot be read whole, or whose mode is open to others, matches
-nothing, so no call is covered and each acting call is refused at once.
+it in every role. A file that cannot be read, or whose mode is open to others, matches nothing,
+so no call is covered and each acting call is refused at once. A file that holds a rule that cannot
+be applied covers no call either, and its other never rules still refuse: one bad row never lifts a
+refusal.
 """
 
 from __future__ import annotations
@@ -41,6 +43,8 @@ READABLE_VERSIONS = (1, SCHEMA_VERSION)
 FILE = "agent-rules.json"
 EVENTS = "agent-rules-events.jsonl"
 VERDICTS = ("always", "never")
+RENAMED = {"models_fetch": "models_pull"}
+"""A tool's former name in a saved never rule: the refusal holds under the tool's name of now. An old name never allows anything."""
 
 
 @dataclass(frozen=True)
@@ -80,7 +84,7 @@ def describe(rule: Rule) -> str:
 
 def blocked_reason(call_name: str, arguments: Mapping[str, Any]) -> str:
     """Why an always rule cannot cover this call; empty when it can."""
-    if call_name == "models_fetch":
+    if call_name == "models_pull":
         return "no always rule covers a download: its size is not known before it starts"
     if _outside_state(dict(arguments)):
         return "it names a path outside poolhouse's state"
@@ -103,7 +107,8 @@ def _valid(row: Any) -> Rule:
     role = row.get("role", "")
     if not isinstance(role, str) or (role and role not in ROLE_NAMES):
         raise ValueError(f"role {role!r}")
-    rule = Rule(str(row.get("tool")), tuple(sorted(match.items())), str(row.get("verdict")), role,
+    tool, verdict = str(row.get("tool")), str(row.get("verdict"))
+    rule = Rule(RENAMED.get(tool, tool) if verdict == "never" else tool, tuple(sorted(match.items())), verdict, role,
                 str(row.get("created") or ""), int(row.get("fired") or 0), bool(row.get("tainted_ok", False)))
     if rule.verdict not in VERDICTS:
         raise ValueError(f"verdict {rule.verdict!r}")
@@ -129,7 +134,7 @@ class Rules:
         return self._path or home.state(FILE)
 
     def load(self) -> None:
-        """Read the file; on any fault ``broken`` says why and no rule matches."""
+        """Read the file; on any fault ``broken`` says why and no call is covered. A fault in one rule keeps the never rules that do read."""
         self.rules, self.broken = [], ""
         path = self.path
         if not path.exists():
@@ -145,7 +150,15 @@ class Rules:
                 raise ValueError("unknown schema_version")
             if data.get("version", data.get("schema_version")) not in READABLE_VERSIONS:
                 raise ValueError("unknown schema_version")
-            self.rules = [_valid(r) for r in data.get("rules") or []]
+            read, faults = [], []
+            for row in data.get("rules") or []:
+                try:
+                    read.append(_valid(row))
+                except (ValueError, TypeError) as exc:
+                    faults.append(str(exc))
+            self.rules = [r for r in read if not faults or r.verdict == "never"]
+            if faults:
+                self.broken = f"{path.name} has a rule that cannot be applied, so it covers no call and only its never rules count: {faults[0]}"
         except (OSError, ValueError, TypeError) as exc:
             self.rules, self.broken = [], f"{path.name} is not used, no call is covered: {exc}"
 
@@ -177,7 +190,7 @@ class Rules:
         """The rule that decides this call: a never rule first, then an always rule that
         applies (not one barred by outside text unless it says ``tainted_ok``)."""
         self.load()
-        if arguments is None or self.broken or role not in ROLE_NAMES:
+        if arguments is None or role not in ROLE_NAMES:
             return None
         found = [r for r in self.rules if r.tool == name and r.role in ("", role)
                  and {k for k, _ in r.match} == set(arguments)
@@ -189,6 +202,8 @@ class Rules:
         return ok[0] if ok else None
 
     def fire(self, rule: Rule) -> None:
+        if self.broken:
+            return  # a rewrite from what was read would drop the rows that were not
         at = self.rules.index(rule)
         self.rules[at] = replace(rule, fired=rule.fired + 1)
         self._save()
@@ -212,6 +227,8 @@ class Rules:
         return rule
 
     def _at(self, number: int) -> int:
+        if self.broken:
+            raise ValueError(self.broken)
         if not 1 <= number <= len(self.rules):
             raise ValueError(f"there is no rule {number}")
         return number - 1

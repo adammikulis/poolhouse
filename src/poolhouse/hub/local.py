@@ -159,7 +159,7 @@ def repo_of(model: str | Path) -> str:
 
     An `hf:` reference names it outright. A path inside the Hub cache names it too --
     the cache keeps one directory per repository, `models--owner--name/snapshots/<rev>/`,
-    so a file downloaded through `poolhouse models fetch` or a lease still knows where it
+    so a file downloaded through `poolhouse models pull` or a lease still knows where it
     came from and can be asked what shipped with it. A bare filename is looked up with
     `located`. A path anywhere else came from nowhere the Hub can say.
     """

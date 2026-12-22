@@ -81,11 +81,23 @@ def test_file_and_installation_commands_run_in_the_onboard_module(monkeypatch):
     assert calls == ["bootstrap", "share"]
 
 
-def test_compute_commands_run_in_the_compute_module(monkeypatch):
+@pytest.mark.parametrize("verb", ["plan", "pause", "resume"])
+def test_placement_and_pauses_are_not_membership_commands(verb, capsys):
     from poolhouse import pool_cli
+
+    with pytest.raises(SystemExit):
+        pool_cli.parser().parse_args([verb])
+    assert "invalid choice" in capsys.readouterr().err
+
+
+def test_serve_plan_with_users_places_models_across_the_pool(monkeypatch, capsys):
     from poolhouse.fleet import compute_cli
+    from poolhouse.serve import cli
 
     calls = []
     monkeypatch.setattr(compute_cli, "cmd_plan", lambda args: calls.append((args.users, args.context, args.apply)) or 3)
-    assert pool_cli.main(["plan", "--users", "2", "--context", "4096", "--apply"]) == 3
+    assert cli.main(["plan", "--users", "2", "--context", "4096", "--apply"]) == 3
     assert calls == [(2, 4096, True)]
+    for wrong in (["plan", "--users", "2"], ["plan", "model.gguf", "--users", "2", "--context", "4096"], ["plan"]):
+        assert cli.main(wrong) == 2
+    assert calls == [(2, 4096, True)] and "--context" in capsys.readouterr().err

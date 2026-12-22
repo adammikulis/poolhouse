@@ -165,7 +165,7 @@ def look() -> list[Finding]:
         out.append(Finding(
             name="a GGUF on disk", good=bool(gguf),
             said=f"{len(gguf)} file(s)" if gguf else "none",
-            fix=[] if gguf else ["poolhouse", "models", "fetch", "hf:owner/repo/file.gguf"],
+            fix=[] if gguf else ["poolhouse", "models", "pull", "hf:owner/repo/file.gguf"],
             note="" if gguf else "llama-server serves GGUF only; a safetensors checkpoint "
                                  "on disk is not enough to load"))
     except OSError as exc:
@@ -224,7 +224,7 @@ def _speech_findings() -> list[Finding]:
 
 def _fleet_findings(*, port: int | None = None) -> list[Finding]:
     """Whether this machine is in a pool its node answers for, its daemon answers, the pool lists it
-    among the devices ``poolhouse pool plan`` would place work on, and its port is free or held by
+    among the devices ``poolhouse serve plan --users`` would place work on, and its port is free or held by
     that same daemon.
 
     Stops naming fleet findings at the first thing that is wrong: a daemon cannot answer
@@ -478,33 +478,16 @@ def explain() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``poolhouse setup`` -- what this machine can do, and its checkouts with
-    ``--checkouts``. Exit 1 when any finding is not good."""
+    """``poolhouse setup`` -- what this machine can do. Exit 1 when any finding is not good."""
     ap = argparse.ArgumentParser(
         prog="poolhouse setup",
         description="Check the handful of machine facts that serving depends on and "
-                    "nothing announces; --checkouts adds the repositories and working "
-                    "state poolhouse doctor checks on their own.")
+                    "nothing announces; poolhouse doctor checks the repositories and working state.")
     ap.add_argument("--quiet", action="store_true",
                     help="skip the list of things that happen without being asked")
-    ap.add_argument("--checkouts", action="store_true",
-                    help="also check the repositories and the working state")
-    ap.add_argument("--repo", action="append", metavar="PATH",
-                    help="a checkout to look at with --checkouts; may repeat. Default: "
-                         "those $POOLHOUSE_CHECKOUTS lists, separated by "
-                         f"{os.pathsep!r}")
-    ap.add_argument("--bench-home", metavar="PATH",
-                    help="the bench's home to check with --checkouts (default: where "
-                         "python -m poolhouse.bench keeps its store)")
     args = ap.parse_args(argv)
     say("poolhouse: what this machine can do\n")
     findings = look()
-    if args.checkouts:
-        from poolhouse.doctor import look_checkouts, repositories
-
-        findings = findings + look_checkouts(
-            repositories(args.repo) if args.repo else None,
-            bench_home=Path(args.bench_home).expanduser() if args.bench_home else None)
     show(findings)
     if not args.quiet:
         explain()

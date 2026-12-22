@@ -39,7 +39,7 @@ def _arguments(spec: ServerSpec) -> tuple[str, list[str]]:
     named = str(never_downloaded(spec.model, "model"))
     if not Path(named).exists():
         raise ServerFailed(f"the model {named} must be fetched before serving; an engine is never "
-                           f"asked to download by repository name (`poolhouse models fetch`)")
+                           f"asked to download by repository name (`poolhouse models pull`)")
     if flag := unlisted_flag(list(spec.extra_args), PYTHON_ENGINE_FLAGS):
         raise ServerFailed(f"{flag} is not a flag Poolhouse passes to {spec.engine or 'an engine'}")
     return named, list(spec.extra_args)

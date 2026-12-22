@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import threading
+import time
 
 import pytest
 
@@ -50,6 +52,25 @@ def test_pause_and_resume_preserve_the_actual_server_running_job_policy(device, 
     assert schedule.paused and stopped == expected
     assert cli.main(["device", "resume", "--port", port]) == 0
     assert not schedule.paused and stopped == expected
+
+
+def test_pause_for_a_time_ends_by_itself_and_says_so_as_json(device, capsys):
+    start, schedule, _ = device
+    port = str(start("finish"))
+    assert cli.main(["device", "pause", "--port", port, "--for", "soon-ish"]) == 2
+    assert not schedule.paused
+    capsys.readouterr()
+    before = time.time()
+    assert cli.main(["device", "pause", "--port", port, "--for", "2h", "--json"]) == 0
+    (said,) = json.loads(capsys.readouterr().out)
+    assert said["ok"] and said["is_self"] and "paused until" in said["said"]
+    assert 7100 < schedule.paused_until - before < 7300
+
+
+def test_one_device_and_every_device_are_not_asked_for_at_once(capsys):
+    for verb in ("pause", "resume"):
+        assert cli.main(["device", verb, "--all", "--name", "larch"]) == 2
+    assert "not both" in capsys.readouterr().err
 
 
 def test_schedule_read_and_named_operations_use_the_same_authenticated_api(device):

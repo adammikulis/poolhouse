@@ -50,14 +50,11 @@ if TYPE_CHECKING:  # what the names below resolve to, for readers and type check
     )
     from poolhouse.hub.kinds import KINDS as KINDS
     from poolhouse.hub.listing import (
-        PREFER,
-        Found,
         beside,
         build_files,
         builds,
         fetch,
         files,
-        find,
         ref,
     )
     from poolhouse.hub.local import (
@@ -112,7 +109,6 @@ _HOME = {
     "DRAFT_KINDS": ("poolhouse.hub.naming", "DRAFT_KINDS"),
     "DRAFT_MARK": ("poolhouse.hub.naming", "DRAFT_MARK"),
     "Filters": ("poolhouse.hub.remote", "Filters"),
-    "Found": ("poolhouse.hub.listing", "Found"),
     "GatedRepo": ("poolhouse.hub.transfer", "GatedRepo"),
     "Gpu": ("poolhouse.hub.probe", "Gpu"),
     "Head": ("poolhouse.hub.drafts", "Head"),
@@ -122,7 +118,6 @@ _HOME = {
     "NotEnoughSpace": ("poolhouse.hub.transfer", "NotEnoughSpace"),
     "NotFound": ("poolhouse.hub.transfer", "NotFound"),
     "PERSON": ("poolhouse.hub.admission", "PERSON"),
-    "PREFER": ("poolhouse.hub.listing", "PREFER"),
     "Progress": ("poolhouse.hub.transfer", "Progress"),
     "QUANT": ("poolhouse.hub.naming", "QUANT"),
     "Repo": ("poolhouse.hub.remote", "Repo"),
@@ -148,7 +143,6 @@ _HOME = {
     "drafts_for": ("poolhouse.hub.drafts", "drafts_for"),
     "fetch": ("poolhouse.hub.listing", "fetch"),
     "files": ("poolhouse.hub.listing", "files"),
-    "find": ("poolhouse.hub.listing", "find"),
     "forks": ("poolhouse.hub.drafts", "forks"),
     "free_memory": ("poolhouse.hub.memory", "free_memory"),
     "head_choice": ("poolhouse.hub.drafts", "head_choice"),
@@ -185,7 +179,6 @@ __all__ = [
     "FORMATS",
     "NO_HEAD",
     "PERSON",
-    "PREFER",
     "QUANT",
     "SHARD",
     "WEIGHT_SUFFIXES",
@@ -194,7 +187,6 @@ __all__ = [
     "ChecksumMismatch",
     "Chosen",
     "Filters",
-    "Found",
     "GatedRepo",
     "Gpu",
     "Head",
@@ -223,7 +215,6 @@ __all__ = [
     "drafts_for",
     "fetch",
     "files",
-    "find",
     "forks",
     "free_memory",
     "head_choice",
