@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from poolhouse import test_cli
 from poolhouse.isolation.serving import IDLE_SECONDS
 from poolhouse.isolation.spec import HARNESSES
 from poolhouse.loopback_window import ENV as WINDOW_PORTS
@@ -48,7 +49,7 @@ bridge allows a frame it is about a quarter of the window, and one command canno
 ALWAYS = ("PATH", "HOME", "TMPDIR", "TMPPREFIX", "SHELL","LANG", "POOLHOUSE_AGENT", "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_NOSYSTEM")
 """Set for every harness. ``POOLHOUSE_AGENT`` marks the tools the harness runs; no person check relies on it (3.5). ``GIT_CONFIG_NOSYSTEM``
 keeps git from the system's configuration: Homebrew's lies in its `etc`, which no session reads, and git ends with an error when it cannot."""
-TESTS = "POOLHOUSE_TESTS"
+TESTS = test_cli.BOX
 DERIVED = ("PYTHONPATH", WINDOW_PORTS, TESTS)
 """Set only where the launcher derives the value from what it made, and never from anyone's environment: ``PYTHONPATH`` names the launch's own
 ``sitecustomize`` and the working copy's source ahead of a linked environment's installed packages, the next the box's window of ports, and

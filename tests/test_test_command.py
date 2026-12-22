@@ -19,7 +19,7 @@ RUNNER = "import json, sys\n\n\ndef main(argv):\n    print('ran', json.dumps([sy
 CLIENT = "import json, sys\nprint('asked', json.dumps(sys.argv[1:]))\n"
 HOSTILE = ["quick", "$(touch pwned)", "; echo no", "a b", "--on=x && y", "\"quoted\""]
 MOVING = ("import sys; from poolhouse import test_cli; test_cli._ready = lambda *_: False; "
-          "raise SystemExit(test_cli.main(sys.argv[1:]))")
+          "raise SystemExit(test_cli.run(sys.argv[1:]))")
 """Run the command as it runs when the checkout wants another process than the one asked."""
 
 

@@ -1,4 +1,27 @@
-"""``poolhouse test``: the one way to run a checkout's tests.
+"""``poolhouse test``: the one way to run a checkout's tests (`USAGE` says each word).
+
+The runner is the checkout's own, ``scripts/testrun.py`` of the folder the command is run in or of one above it, run over that checkout's
+``src`` by a Python that has pytest. ``init``, ``check``, ``list`` and ``devices`` need no runner.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+from types import ModuleType
+
+import poolhouse
+from poolhouse import platform
+from poolhouse.log import say, warn
+from poolhouse.testfarm import cli as project_cli
+
+__all__ = ["BOX", "RUNNER", "USAGE", "checkout", "command", "environment", "run"]
+
+USAGE = """Run a checkout's tests.
 
     poolhouse test quick     only the tests a change reaches; the full suite is CI's
     poolhouse test fast      every test not marked slow, gate or heavy
@@ -25,35 +48,15 @@ Every pytest run is admitted by the shared host broker (scripts/testslots_runner
 docs/test-execution.md): worker startup, collection and each test take CPU permits.
 
 Arguments after the tier go to pytest.
-
-The runner is the checkout's own, `scripts/testrun.py` of the folder the command is run in or of one above it, run over that checkout's
-``src`` by a Python that has pytest. `init`, `check`, `list` and `devices` need no runner.
 """
-
-from __future__ import annotations
-
-import argparse
-import importlib.util
-import json
-import os
-import subprocess
-import sys
-from collections.abc import Mapping
-from pathlib import Path
-from types import ModuleType
-
-import poolhouse
-from poolhouse.log import warn
-
-__all__ = ["RUNNER", "checkout", "command", "environment", "main"]
 
 RUNNER = Path("scripts") / "testrun.py"
 """Where a checkout keeps its test runner: a module with ``main(argv)``, started by this command and by nothing else."""
-PROJECT_COMMANDS = ("init", "check", "list", "devices")
-"""The commands the package answers itself, so they work on a project that has no runner."""
 MOVED = "POOLHOUSE_TEST_MOVED"
 """Set for the process this command starts to run a checkout's runner, which removes it: that process is never moved again."""
 NO_CHECKOUT = 4
+BOX = "POOLHOUSE_TESTS"
+"""In a coding box, the client's command line as JSON, to which a test command is appended (`isolation.environment`)."""
 
 
 def command(*words: str, python: str = "") -> list[str]:
@@ -90,9 +93,14 @@ def _load(path: Path, name: str) -> ModuleType:
     return module
 
 
-def _run(root: Path, argv: list[str]) -> int:
-    """Run the runner of ``root`` in this process, as the program it was started as."""
+def _in_process(root: Path, argv: list[str]) -> int:
+    """Run the runner of ``root`` in this process, as the program it was started as, saying first what its environment lacks."""
     sys.argv = [str(root / RUNNER), *argv]
+    sys.path.insert(0, str(root / RUNNER.parent))
+    if (root / RUNNER.parent / "envcheck.py").is_file():   # the standard library alone: it speaks before the runner imports pytest
+        status, text = _load(root / RUNNER.parent / "envcheck.py", "envcheck").report(["dev", "gate"] if argv[:1] == ["gate"] else ["dev"])
+        if status:
+            raise SystemExit(text)
     return _load(root / RUNNER, "testrun").main(argv)
 
 
@@ -132,7 +140,7 @@ def _replace(line: list[str], env: Mapping[str, str]) -> int:
     sys.stderr.flush()
     if os.name == "posix":
         os.execve(line[0], line, dict(env))  # noqa: S606
-    with subprocess.Popen(line, env=dict(env)) as child:
+    with platform.start_grouped(line, env=dict(env)) as child:
         while True:   # a console's Ctrl+C reaches the child too, which cancels its job: it is waited for, never ended here
             try:
                 return child.wait()
@@ -140,42 +148,26 @@ def _replace(line: list[str], env: Mapping[str, str]) -> int:
                 continue
 
 
-def _project(argv: list[str]) -> int:
-    """init, check, list (a project's testfarm.toml) and devices (the pool's devices that take tests)."""
-    parser = argparse.ArgumentParser(prog="poolhouse test")
-    parser.add_argument("tier", choices=PROJECT_COMMANDS)
-    parser.add_argument("--root", default=".", help="init/check/list: the project directory")
-    parser.add_argument("--json", action="store_true", help="list/devices: print JSON")
-    args, rest = parser.parse_known_args(argv)
-    args.select, args.device = rest, rest[0] if rest else "all"
-    if args.tier == "devices":
-        from poolhouse.testfarm import devices
-        return devices.run(args)
-    from poolhouse.testfarm import cli
-    return {"init": cli.init, "check": cli.check, "list": cli.listing}[args.tier](args)
-
-
-def main(argv: list[str] | None = None) -> int:
+def run(argv: list[str] | None = None) -> int:
     """Run ``poolhouse test ARGV``."""
     argv = list(sys.argv[1:] if argv is None else argv)
     moved = os.environ.pop(MOVED, None)
-    from poolhouse.isolation.environment import TESTS
-    if client := os.environ.get(TESTS):
+    if client := os.environ.get(BOX):
         # In a coding box, which cannot nest a sandbox, bind a port or reach a node: the launcher runs this same command outside it, on a
         # copy of the working copy, and this prints what it printed and exits with its status (poolhouse.isolation.test_run).
         words = json.loads(client)
         return _replace([*words, "poolhouse", "test", *argv], os.environ)   # the launcher wrote the command
     if argv[:1] in (["-h"], ["--help"]) or not argv:
-        print(__doc__)
+        say(USAGE)
         return 0
-    if argv[0] in PROJECT_COMMANDS:
-        return _project(argv)
+    if argv[0] in project_cli.WORDS:
+        return project_cli.COMMANDS.run(argv)
     root = checkout(Path.cwd().resolve())
     if root is None:
         warn(f"poolhouse test: no {RUNNER.as_posix()} in {Path.cwd()} or above it, so there are no tests to run here")
         return NO_CHECKOUT
     if moved:
-        return _run(root, argv)
+        return _in_process(root, argv)
     finder = _finder(root)
     python = _interpreter(finder)
-    return _run(root, argv) if _ready(root, python) else _move(root, python, finder, argv)
+    return _in_process(root, argv) if _ready(root, python) else _move(root, python, finder, argv)

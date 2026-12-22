@@ -178,7 +178,7 @@ def test_a_checkout_without_the_runner_refuses_the_push_with_its_cause(repo, tmp
     commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 7\n")
     done = landing(repo, tmp_path / "log")
     assert done.returncode != 0
-    assert "poolhouse test is missing" in done.stderr
+    assert "scripts/testrun.py is missing" in done.stderr
 
 
 def test_a_push_of_a_commit_that_is_not_checked_out_is_refused_with_the_command_that_works(repo, tmp_path):

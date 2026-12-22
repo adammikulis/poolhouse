@@ -14,14 +14,6 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-import envcheck  # stdlib only: it runs before the imports below, which need pytest and numpy
-
-_status, _text = envcheck.report(["dev", "gate"] if sys.argv[1:2] == ["gate"] else ["dev"])
-if _status:
-    raise SystemExit(_text)
-
 import affected
 import gaterun
 import gatescope
@@ -49,10 +41,10 @@ import testtime
 
 from poolhouse import sandbox, test_cli
 from poolhouse.activity import reuse
-from poolhouse.devbranch import development_branch
-from poolhouse.platform import quit_signals
 from poolhouse.activity.gate import Run, read_counts, record_run
 from poolhouse.board.jobs import Jobs
+from poolhouse.devbranch import development_branch
+from poolhouse.platform import quit_signals
 from poolhouse.workspace import testboard, testruns
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -183,17 +175,46 @@ def launch(command: list[str], env: dict[str, str] | None = None, tier: str = ""
             artifacts.close()
 
 
-def execute_run(command, environment, tier, record: OutputRecord):
-    junit, artifacts, artifact_output = record.junit, record.artifacts, record.strict
-    shown = list(command) if record.given else [*command, f"--junitxml={junit}"]
-    if not artifact_output:
-        print("+", " ".join(command), flush=True)
+def brokered(shown: list[str], environment: dict[str, str]) -> int:
+    """Put this checkout on the run's path and the runner's plugins on its command, and leave the worker count to the broker: the
+    count that was asked for."""
     environment["PYTHONPATH"] = os.pathsep.join(
         (str(ROOT / "src"), str(ROOT / "scripts"), environment.get("PYTHONPATH", "")))
     index = shown.index("-n")
     want = int(shown[index + 1])
     shown[index + 1] = "{workers}"
     shown.extend(["-p", "testslots_pytest", "-p", "testdurations", "-p", "testagentenv_pytest", "-p", "testphases", "-p", "testinterrupt"])
+    return want
+
+
+def judged(status: int, command: list[str], executed_tree: str, record: OutputRecord) -> int:
+    """pytest's status, or 4 (said why) where it cannot stand: a node selector that matched nothing, a tree that moved under the run, or
+    a pass with no junit result that shows one."""
+    if status == 5 and any("::" in value for value in command):
+        report_run(record, "test: the explicit node selector matched no tests")
+        status = 4
+    if tree_hash(ROOT) != executed_tree:
+        moved = testprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT).stdout.split("\n")
+        report_run(record, "test: source tree changed during the run; the result does not describe the tree "
+                   "(changed now: " + ", ".join(line[3:] for line in moved[:5] if line) + ")")
+        status = 4
+    if status == 0 and "--collect-only" not in command:
+        try:
+            counts = read_counts(record.junit)
+            if not sum(counts.values()) or counts["failed"] or counts["errors"]:
+                raise ValueError("junit does not describe a passing run")
+        except (OSError, ValueError):
+            report_run(record, "test: the run produced no valid junit result")
+            status = 4
+    return status
+
+
+def execute_run(command, environment, tier, record: OutputRecord):
+    junit, artifacts, artifact_output = record.junit, record.artifacts, record.strict
+    shown = list(command) if record.given else [*command, f"--junitxml={junit}"]
+    if not artifact_output:
+        print("+", " ".join(command), flush=True)
+    want = brokered(shown, environment)
     phases_fd, phases_name = tempfile.mkstemp(suffix=".phases.json")
     os.close(phases_fd)
     phases_file = Path(phases_name)
@@ -214,23 +235,8 @@ def execute_run(command, environment, tier, record: OutputRecord):
         status, failure = 4, exc
     if order:
         Path(order).unlink(missing_ok=True)
-    if status == 5 and any("::" in value for value in command):
-        report_run(record, "test: the explicit node selector matched no tests")
-        status = 4
-    if tree_hash(ROOT) != executed_tree:
-        moved = testprocess.run(["git", "status", "--short", "--untracked-files=all"], cwd=ROOT).stdout.split("\n")
-        report_run(record, "test: source tree changed during the run; the result does not describe the tree "
-                   "(changed now: " + ", ".join(line[3:] for line in moved[:5] if line) + ")")
-        status = 4
     collected_only = "--collect-only" in command   # a collection: it ends well when pytest does, and is evidence of no test
-    if status == 0 and not collected_only:
-        try:
-            counts = read_counts(junit)
-            if not sum(counts.values()) or counts["failed"] or counts["errors"]:
-                raise ValueError("junit does not describe a passing run")
-        except (OSError, ValueError):
-            report_run(record, "test: the run produced no valid junit result")
-            status = 4
+    status = judged(status, command, executed_tree, record)
     wall = time.monotonic() - began
     phases = testphases.read(phases_file)
     phases_file.unlink(missing_ok=True)
@@ -595,10 +601,9 @@ def build_node(files: list[str] | None = None) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Parse the tier and run it."""
-    argv = sys.argv[1:] if argv is None else argv
-    parser = argparse.ArgumentParser(prog="poolhouse test", description=test_cli.__doc__,
+def tier_parser() -> argparse.ArgumentParser:
+    """The words and options of a run."""
+    parser = argparse.ArgumentParser(prog="poolhouse test", description=test_cli.USAGE,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS])
     parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
@@ -621,6 +626,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
     parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse the tier and run it."""
+    argv = sys.argv[1:] if argv is None else argv
+    parser = tier_parser()
     args, rest = parser.parse_known_args(argv)
     if args.tier == "quick" and args.explain:
         return explain(args.base)

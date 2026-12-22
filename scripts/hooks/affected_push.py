@@ -199,8 +199,8 @@ def check(dev: str, base: str, tip: str) -> int:
         say(f"warning: {note}")
     if not files:
         return 0
-    if not (root / RUNNER).is_file():
-        return refuse(f"{RUNNER} is missing from {root}, so the {len(files)} selected test file(s) cannot run")
+    if not (root / test_cli.RUNNER).is_file():
+        return refuse(f"{test_cli.RUNNER.as_posix()} is missing from {root}, so the {len(files)} selected test file(s) cannot run")
     named = ", ".join(files[:SHOWN]) + (f" and {len(files) - SHOWN} more" if len(files) > SHOWN else "")
     say(f"running {len(files)} test file(s) the pushed paths reach, a file whose tree already passed is reused: {named}")
     status, failing = run_tests(root, files)

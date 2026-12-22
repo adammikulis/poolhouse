@@ -164,7 +164,7 @@ def git_probe() -> Result:
 
 def test_probe(checkout: Path) -> Result:
     """Run this tree's own sandbox tests through the broker."""
-    code, line = run([sys.executable, "-m", "poolhouse.cli", "test", "all", "-n", "1", "tests/test_agent_sandbox.py"], checkout)
+    code, line = run(["python3", "-m", "poolhouse.cli", "test", "all", "-n", "1", "tests/test_agent_sandbox.py"], checkout)
     return Result("poolhouse test on the sandbox tests", PASS if code == 0 else FAIL, line)
 
 

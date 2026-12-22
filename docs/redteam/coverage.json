@@ -828,7 +828,7 @@
   {
    "id": "cli:poolhouse-test",
    "kind": "cli",
-   "source": "poolhouse.test_cli:main",
+   "source": "poolhouse.test_cli:run",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
