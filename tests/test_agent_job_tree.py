@@ -12,7 +12,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from agent_job_kit import agent_names, killed, said, started
+from agent_job_kit import agent_names, came_of, killed, said, started
 from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
 
 from poolhouse import (
@@ -56,7 +56,7 @@ def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_a
     assert rec.source == str(project) and "1 uncommitted file(s)" in said(capsys)
     assert not (Path(rec.workdir) / "draft.txt").exists()
     assert agent_job_run.run(name) == 0, agent_job_record.result(name)
-    row = agent_job_record.result(name)
+    row = came_of(name)
     sha = row["tree"]["commit"]
     assert sha == git(project, "rev-parse", rec.branch) and row["tree"]["branch"] == rec.branch, row
     assert kept(project, before[0], rec.branch) == WRITTEN
@@ -85,7 +85,7 @@ def test_a_run_that_is_not_accepted_keeps_its_changes_on_its_branch(leading, mon
         detail = said(capsys)
     else:
         assert agent_job_run.run(name) == 1
-        row = agent_job_record.result(name)
+        row = came_of(name)
         state = "stopped" if how == "signalled" else how
         assert row["state"] == state and row["tree"] == {"branch": rec.branch, "commit": git(project, "rev-parse", rec.branch)}, row
         detail = row["detail"]

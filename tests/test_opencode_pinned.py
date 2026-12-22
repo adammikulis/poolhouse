@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent_job_kit import agent_names, started
+from agent_job_kit import agent_names, came_of, started
 from confined_kit import repository
 
 from poolhouse import (
@@ -124,7 +124,7 @@ def delegated(lead_node, release, served, monkeypatch, request):
         [name] = agent_names(node, lead)
         node.session(lead).post(name, "status", "PLUMBING word from the lead")
         status = agent_job_run.run(name)
-        return SimpleNamespace(name=name, status=status, row=agent_job_record.result(name), log=agent_job_record.log_file(name).read_text(errors="replace"), heard=heard)
+        return SimpleNamespace(name=name, status=status, row=came_of(name), log=agent_job_record.log_file(name).read_text(errors="replace"), heard=heard)
 
     yield SimpleNamespace(project=project, run=run)
     signal.signal(signal.SIGTERM, before)

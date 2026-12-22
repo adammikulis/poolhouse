@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 import pytest
-from agent_job_kit import agent_names, started
+from agent_job_kit import agent_names, came_of, started
 
 from poolhouse import agent_job_record, agent_job_run
 from poolhouse.isolation import ancestry, policy as policies
@@ -158,8 +158,8 @@ def ran_agent_job(world, tmp_path, depth: int) -> tuple[dict[str, str], str, str
     [name] = agent_names(node, lead)
     ran = subprocess.run([sys.executable, "-m", agent_job_run.__name__, name], capture_output=True, text=True, timeout=240, check=False,
                          env={**os.environ, "PYTHONPATH": os.pathsep.join((str(patches), kit.SOURCE))})
-    row = agent_job_record.result(name)
-    assert row.get("state") == "done", (row, ran.stdout, ran.stderr[-2000:], agent_job_record.log_file(name).read_text())
+    row = came_of(name)
+    assert row["state"] == "done", (row, ran.stdout, ran.stderr[-2000:], agent_job_record.log_file(name).read_text())
     return heard(row["text"]), own.read_text(), twin.read_text()
 
 

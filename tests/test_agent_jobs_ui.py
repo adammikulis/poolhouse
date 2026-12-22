@@ -18,6 +18,7 @@ from browser_expect import expect
 from poolhouse import (
     agent_job_record,
     harnesshook,
+    jobs,
     lead_bridge,
     lead_mcp,
 )
@@ -232,9 +233,10 @@ def test_a_run_with_no_step_record_says_so_and_shows_why_it_failed_and_what_was_
     """A run from before records were kept has its task, state and answer and no ``events.jsonl``."""
     agent_job_record.save(agent_job_record.AgentJob(NAME, "lead-1", "board", "make the PLUMBING tests pass", "/tmp/work", "Plumbing-Q4.gguf", edit=True))
     why = "broke: PLUMBING the harness reported an error; all 3 attempt(s) are used"
+    began(NAME)
     agent_job_record.end(NAME, "failed", why)
     (agent_job_record.folder(NAME) / agent_job_record.FILE).unlink()
-    agent_job_record.save_result(NAME, {"state": "failed", "text": f"{CANNED} half way", "error": why})
+    agent_job_record.save_result(NAME, {"text": f"{CANNED} half way", "error": why})
     with playwright.chromium.launch(headless=True) as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-jobs")
@@ -296,9 +298,7 @@ def test_the_agent_jobs_view_lists_the_runs_follows_one_live_and_shows_box_text_
 @pytest.mark.slow
 def test_a_run_that_ended_long_ago_is_in_history_and_not_in_the_list(serving, playwright):
     agent_job_record.save(agent_job_record.AgentJob(NAME, "lead-1", "board", "PLUMBING old task", "/tmp/work", "Plumbing-Q4.gguf"))
-    agent_job_record.end(NAME, "done")
-    status = agent_job_record.folder(NAME) / "status.json"
-    status.write_text(json.dumps({**json.loads(status.read_text()), "beat": time.time() - 3 * 86400}))
+    jobs.finish(began(NAME), "done", now=time.time() - 3 * 86400)
     with playwright.chromium.launch(headless=True) as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.goto(f"http://127.0.0.1:{serving.port}/ui/#agent-jobs")

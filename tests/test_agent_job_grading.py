@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent_job_kit import agent_names, said, started
+from agent_job_kit import agent_names, came_of, said, started
 
 from poolhouse import (
     agent_job_grade,
@@ -136,7 +136,7 @@ def test_a_run_made_before_runs_had_a_grading_record_still_reads_and_can_be_grad
         del record[field]
     (folder / agent_job_record.RECORD).write_text(json.dumps(record))
     (folder / "grading.json").unlink()
-    agent_job_record.save_result(name, {"state": "done", "text": f"{CANNED} old", "error": "", "turns": 1, "input_tokens": 3, "output_tokens": 1,
+    agent_job_record.save_result(name, {"text": f"{CANNED} old", "error": "", "turns": 1, "input_tokens": 3, "output_tokens": 1,
                              "cache_read_tokens": 0, "model_seconds": 1.0, "seconds": 2.0})
     agent_job_record.end(name, "done")
     assert (agent_job_record.load(name).review_rounds, agent_job_record.load(name).resumes) == (0, 0)
@@ -216,7 +216,7 @@ def test_a_review_reads_a_copy_and_rejected_changes_stay_in_the_folder_with_a_pa
         assert agent_job_run.run(name) == 1
     finally:
         signal.signal(signal.SIGTERM, before)
-    row = agent_job_record.result(name)
+    row = came_of(name)
     assert row["state"] == "rejected", (row, agent_job_record.log_file(name).read_text())
     [found] = row["review"]["findings"]
     assert found["evidence"] == "folder-is-project=False made=x = 1 instructed=the project's own tools=read,glob,grep diff=True", found

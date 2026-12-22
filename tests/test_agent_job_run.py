@@ -21,7 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent_job_kit import agent_names, said, started, this_process_runs
+from agent_job_kit import agent_names, came_of, said, started, this_process_runs
 
 from poolhouse import (
     agent_job_memory,
@@ -165,11 +165,6 @@ def delegating(lead_node, detached, tmp_path, monkeypatch):
     yield node, lead, project, outside
     signal.signal(signal.SIGTERM, before)
     lead_bridge.STOPPED.clear()
-
-
-def came_of(name):
-    """What the run of agent ``name`` left as its result, with ``state``: the one word for how it ended."""
-    return {**agent_job_record.result(name), "state": agent_job_record.ended_as(name)}
 
 
 def ran(node, lead, *words, state="done"):

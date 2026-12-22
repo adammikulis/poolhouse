@@ -17,7 +17,7 @@ from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
-from agent_job_kit import agent_names, said, started
+from agent_job_kit import agent_names, came_of, said, started
 
 from poolhouse import (
     agent_job_passes,
@@ -292,7 +292,7 @@ def ran(world, mode, *words):
     assert started("--task", f"mode:{mode} add the feature", "--project", str(world.project), "--edit", *words, checked=True) == 0
     [name] = agent_names(world.node, world.lead)
     status = agent_job_run.run(name)
-    row = agent_job_record.result(name)
+    row = came_of(name)
     rounds = [each for each in agent_job_record.graded(name)["grades"] if each["kind"] == "self-check"]
     passes = [(each["phase"], each["round"], each["attempt"]) for each in row.get("phases", [])]
     return SimpleNamespace(name=name, status=status, row=row, rounds=rounds, passes=passes)
@@ -324,7 +324,8 @@ def test_a_rejected_edit_is_fixed_and_done_only_once_a_reviewer_accepts_it(check
 
 def test_work_no_reviewer_accepts_ends_rejected_keeps_a_patch_and_says_so_with_the_open_findings(checked, capsys):
     run = ran(checked, "never", "--review-rounds", "2")
-    assert run.status == 1 and run.row["state"] == "rejected" == agent_job_record.status(run.name)["state"], run.row
+    state, why = agent_job_record.state_of(run.name)
+    assert run.status == 1 and (run.row["state"], state) == ("rejected", "failed") and why.startswith("rejected: "), (run.row, state, why)
     assert run.passes == [("work", 0, 0), ("review", 1, 0), ("fix", 1, 0), ("review", 2, 0)], "no fix follows the last round"
     assert b"src/feature.py" in (agent_job_record.folder(run.name) / "rejected.patch").read_bytes() and (checked.project / "src" / "feature.py").exists()
     assert "did not accept it after 2 of 2 round(s), 1 open finding(s)" in run.row["detail"]

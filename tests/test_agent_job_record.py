@@ -277,7 +277,7 @@ def test_stop_says_what_the_run_came_to_and_where_its_changes_are_kept(lead_node
     node, lead, _project = lead_node
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
-    agent_job_record.save_result(name, {"state": "stopped", "turns": 91, "input_tokens": 600, "output_tokens": 42, "text": "", "error": "stopped by the lead",
+    agent_job_record.save_result(name, {"turns": 91, "input_tokens": 600, "output_tokens": 42, "text": "", "error": "stopped by the lead",
                              "detail": "kept patches: /PLUMBING/kept.patch"})
     agent_job_record.end(name, "stopped", "stopped by the lead")
     capsys.readouterr()
@@ -290,7 +290,7 @@ def test_stop_of_a_run_on_the_folder_itself_says_its_changes_are_there(lead_node
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
     agent_job_record.save(dataclasses.replace(agent_job_record.load(name), edit=True, branch=""))
-    agent_job_record.save_result(name, {"state": "done", "turns": 3, "input_tokens": 6, "output_tokens": 4, "text": "", "error": "", "detail": ""})
+    agent_job_record.save_result(name, {"turns": 3, "input_tokens": 6, "output_tokens": 4, "text": "", "error": "", "detail": ""})
     agent_job_record.end(name, "done")
     capsys.readouterr()
     assert job_cli.main(["stop", name]) == 0
@@ -310,7 +310,7 @@ def test_stop_removes_nothing_of_a_run_that_has_not_ended(lead_node, detached, m
     assert job_cli.main(["stop", name]) == 1
     shown = said(capsys)
     assert "still ending" in shown and f"stopped {name}" not in shown and not removed, shown
-    assert agent_job_record.status(name)["state"] == "working" and agent_job_record.graded(name)["run"].get("state") is None
+    assert agent_job_record.state_of(name)[0] == "working" and agent_job_record.graded(name)["run"].get("state") is None
 
 
 def posted(node, lead, name):

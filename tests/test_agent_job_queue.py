@@ -119,7 +119,7 @@ def test_an_agent_job_behind_another_is_queued_until_that_one_ends_or_it_is_stop
 
     def act_when_queued():
         deadline = time.time() + 60
-        while time.time() < deadline and agent_job_record.status(name).get("state") != "queued":
+        while time.time() < deadline and agent_job_record.state_of(name)[0] != "queued":
             time.sleep(0.05)
         job_cli.main(["status", name])
         seen.extend([agent_job_record.status(name).get("detail"), len(LEASED)])
@@ -135,9 +135,9 @@ def test_an_agent_job_behind_another_is_queued_until_that_one_ends_or_it_is_stop
     assert seen == ["position 1 in the queue for the model's slot", 0]
     assert " queued " in capsys.readouterr().out
     if end == "it is stopped":
-        assert (agent_job_record.result(name)["state"], len(LEASED), ahead.poll()) == ("stopped", 0, None)
+        assert (agent_job_record.ended_as(name), len(LEASED), ahead.poll()) == ("stopped", 0, None)
     else:
-        assert len(LEASED) == 1 and agent_job_record.result(name)["state"] != "stopped"
+        assert len(LEASED) == 1 and agent_job_record.ended_as(name) != "stopped"
 
 
 @pytest.mark.parametrize("edit", [True, False])

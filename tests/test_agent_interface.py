@@ -72,7 +72,7 @@ def test_another_spelling_of_a_state_a_runner_limits_is_no_other_state(tmp_path,
 def test_one_agent_command_exposes_foreground_and_background_tasks():
     commands = registry(Path(__file__).resolve().parents[1] / "pyproject.toml")
     assert "delegate" not in commands
-    assert commands["job"].target == "poolhouse.agent_jobs:main" and "agent" not in commands and "jobs" not in commands
+    assert commands["job"].target == "poolhouse.job_cli:main" and "agent" not in commands and "jobs" not in commands
     parser = job_cli.COMMANDS.parser()
     foreground = parser.parse_args(["ask", "describe the project", "--model", "Qwen3.8-Flash-Next"])
     background = parser.parse_args(["start", "--task", "describe the project"])

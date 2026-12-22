@@ -117,5 +117,10 @@ def started(*words: str, checked: bool = False, tree: bool = False, resumes: int
     return job_cli.main(["start", *words, *plain, *(() if tree else ("--in-place",))])
 
 
+def came_of(name: str) -> dict:
+    """What the run of agent ``name`` left as its result, with ``state``: the one word for how it ended."""
+    return {**agent_job_record.result(name), "state": agent_job_record.ended_as(name)}
+
+
 def agent_names(node, lead):
     return [a.name for a in node.session(lead).agents() if a.parent == lead.name]

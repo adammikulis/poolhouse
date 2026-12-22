@@ -172,7 +172,7 @@ def test_warm_hands_start_every_argument_a_start_reads(monkeypatch):
     monkeypatch.setattr(cli, "start", lambda args: seen.append(args) or 0)
     assert cli.warm(argparse.Namespace(model="", edit=False)) == 0
     parsed = job_cli.COMMANDS.parser().parse_args(["start", "--task", "t"])
-    assert set(vars(parsed)) - set(vars(seen[0])) <= {"cmd", "run"}, set(vars(parsed)) - set(vars(seen[0]))
+    assert set(vars(parsed)) - set(vars(seen[0])) <= {"cmd", "job", "run"}, set(vars(parsed)) - set(vars(seen[0]))
 
 
 def test_a_file_too_large_to_push_and_what_a_run_holds_past_its_bound_stay_in_the_worktree_and_are_said(leading, origin, monkeypatch):
