@@ -15,7 +15,8 @@ def _member(args: argparse.Namespace) -> Member:
         return Member.find_one(name=args.name)
     token = roster.owner_token()
     if not token:
-        raise OSError("this device's own daemon has made no owner token to present; start it with `poolhouse`")
+        raise OSError("there is no owner token of this device's own daemon to present: a sandboxed process is kept from it, and a daemon "
+                      "that never started has made none (`poolhouse` starts it)")
     return Member(f"http://127.0.0.1:{args.port}", token)
 
 

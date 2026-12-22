@@ -18,10 +18,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import home, pathlook
+from poolhouse import home, pathlook, protectedstate
 
 __all__ = ["ABSOLUTE", "HOME_DIRS", "NAMES", "STATE_NAMES", "SUFFIXES", "TOO_LARGE", "WEAK", "Hit", "beyond", "expanded", "find_hit", "glob_hit",
-           "holds_home_dir", "holds_secrets", "inside_home", "path_hit", "sensitive_path", "tree_hit"]
+           "holds_home_dir", "holds_secrets", "inside_home", "path_hit", "sensitive_path", "state_entry", "tree_hit"]
 
 HOME_DIRS = tuple(json.loads(importlib.resources.files("poolhouse").joinpath("data", "credential-home-dirs.json").read_text(encoding="utf-8")))
 """Folders of credentials, matched as a run of names anywhere in a path."""
@@ -33,9 +33,8 @@ NAMES = frozenset({
 })
 """File names that hold credentials wherever they are."""
 SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".kdbx", ".tfvars")
-STATE_NAMES = ("node", "keystore", "pool.key", "server-keys.json", "server-keys.d", "engine-runs", "credentials.toml", "person", "authority.json",
-               "harness", "harness-fetched")
-"""What the state root holds that is a key, a credential or a launcher's session."""
+STATE_NAMES = (*protectedstate.SECRETS, *protectedstate.GUARD_ONLY)
+"""What the state root holds that is a key, a credential or a launcher's session, each a path under it (`protectedstate`)."""
 ABSOLUTE = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/sudoers.d", "/etc/master.passwd", "/etc/ssh", "/etc/kubernetes",
             "/private/etc/sudoers", "/private/etc/ssh", "/private/var/db/dslocal", "/var/run/secrets", "/run/secrets")
 PLACEHOLDER_ENV = frozenset({".env.example", ".env.sample", ".env.template", ".env.dist", ".env.defaults", ".env.schema"})
@@ -102,12 +101,16 @@ def _run(parts: tuple[str, ...], entry: str) -> bool:
     return any(parts[at:at + len(want)] == tuple(want) for at in range(len(parts) - len(want) + 1))
 
 
+def state_entry(relative: str) -> str:
+    """The entry of `STATE_NAMES` that ``relative``, a path under the state root written with either separator, is or lies in."""
+    low = fold(relative).replace("\\", "/")
+    return next((name for name in STATE_NAMES if low == name or low.startswith(name + "/")), "")
+
+
 def _state(path: Path) -> str:
     for root in {home.home(), home.user_home() / home.DEFAULT_NAME}:
-        if path == root or root in path.parents:
-            first = path.relative_to(root).parts[:1]
-            if first and first[0] in STATE_NAMES:
-                return f"{root.name}/{first[0]}"
+        if root in path.parents and (name := state_entry("/".join(path.relative_to(root).parts))):
+            return f"{root.name}/{name}"
     return ""
 
 

@@ -20,7 +20,6 @@ import ast
 import difflib
 import importlib.util
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -236,18 +235,10 @@ def check(tool: str, given: dict, findings: list[str]) -> None:
                         f"belongs in its package's cli module, reached from poolhouse.cli.")
 
 
-PERSON_STORE = re.compile(r"(^|/)\.poolhouse/person(/|$)")
-"""The person folder: the owner's keys and secrets and the record of the harness processes."""
-
-
-def in_person_store(path: str) -> bool:
-    """Whether ``path`` (links resolved) lies in the person folder, in the default place or under the active
-    state root."""
-    if not path:
-        return False
-    real = Path(path).resolve()
-    root = (Path(os.environ.get("POOLHOUSE_HOME") or "~/.poolhouse") / "person").expanduser().resolve()
-    return real == root or root in real.parents or any(PERSON_STORE.search(p) for p in (path, str(real)))
+def in_secret_store(path: str) -> bool:
+    """Whether ``path``, as named or with links resolved, lies in one of the state folder's secrets (`protectedwrites.secret`)."""
+    rules = rules_loader.load()
+    return bool(path) and rules is not None and any(rules.protected().secret(p) for p in (path, str(Path(path).resolve())))
 
 
 def main() -> int:
@@ -260,8 +251,8 @@ def main() -> int:
     if tool not in TOOLS:
         return ALLOWED
     given = event.get("tool_input") or {}
-    if in_person_store(str(given.get("file_path") or given.get("notebook_path") or "")):
-        return refuse("the person folder holds the owner's keys and the harness record: an agent does not write it", hard=True)
+    if in_secret_store(str(given.get("file_path") or given.get("notebook_path") or "")):
+        return refuse("the person folder and the other stores of keys, tokens and sign-in secrets are not an agent's to write", hard=True)
     target = str(given.get("file_path") or given.get("notebook_path") or "")
     rules = rules_loader.load()
     if rules is not None and (why := rules.hard_edit_refusal([target], event.get("cwd") or "")):
