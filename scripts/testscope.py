@@ -27,7 +27,7 @@ def named_files(words: list[str], root: Path) -> set[str]:
 
     Nothing else is a name: not an option, not the value of one that leaves a path out, and not a file that holds no tests."""
     found: set[str] = set()
-    for before, word in zip(["", *words], words):
+    for before, word in zip(["", *words], words, strict=False):   # each word with the one before it
         if word.startswith("-") or before in LEAVE_OUT:
             continue
         path = root / word.split("::", 1)[0]
