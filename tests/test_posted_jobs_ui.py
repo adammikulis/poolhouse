@@ -5,12 +5,11 @@ from collections import Counter
 import pytest
 from browser_expect import expect
 
+from poolhouse import node_health
 from tests.kit.daemon import Serving
 
 pytest_plugins = ['node_kit']
 pytestmark = pytest.mark.slow
-
-from poolhouse import node_health
 
 NO_ETA = 'No verified numeric progress measurements.'
 
