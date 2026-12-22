@@ -265,6 +265,11 @@ fn a_session_the_worker_started_does_not_review_its_job_by_the_call_or_by_the_en
     let (helper, token) = (made["name"].as_str().unwrap().to_string(), made["token"].as_str().unwrap().to_string());
     let job = proposed(&mut n, &t, "helper");
     assert_eq!(code(&judge(&mut n, &token, &job, accepted())), "denied", "a session the worker started does not review its job");
+    // A later record of the helper that names no parent does not make it a stranger to the worker that started it.
+    let parentless = json!({"name": helper, "parent": "", "family": "qwen", "model": "qwen3", "model_state": "claimed", "harness": "pi"});
+    n.host("demo").unwrap().board.append(Kind::Identity, &helper, parentless, "").unwrap();
+    assert!(n.view("demo").unwrap().iter().any(|e| e.kind == Kind::Identity && e.actor == helper && e.fields["parent"] == ""), "the record counts");
+    assert_eq!(code(&judge(&mut n, &token, &job, accepted())), "denied", "who started a session is what was first recorded");
     let held = get(&mut n, &t.lead.1, &job);
     written_past_the_call(&mut n, &helper, &held);
     written_past_the_call(&mut n, &t.kid.0, &held);

@@ -120,7 +120,7 @@ pub struct Board {
     pub held: Vec<String>,
     /// When each lease of this device's table ends.
     pub deadlines: BTreeMap<String, u64>,
-    /// Who started each session, as its identity entries say: (device, name) to the parent's name on that device.
+    /// Who started each session, as the first of its identity entries to name a parent says: (device, name) to that name on the device.
     pub parents: BTreeMap<(String, String), String>,
 }
 
@@ -366,8 +366,9 @@ pub fn fold(node: &mut Node, board: &str) -> Result<Board> {
     let writers = crate::device_trust::writers(node, board)?;
     let own = node.host(board)?.board.origin().to_string();
     let mut out = Board { own: own.clone(), now: node.leases.now(), ..Board::default() };
-    for e in entries.iter().filter(|e| e.kind == Kind::Identity) {
-        out.parents.insert((e.origin.clone(), e.actor.clone()), field(e, "parent").to_string());
+    // A session revived or moved later is recorded again, with another parent or none: it was still started by the first.
+    for e in entries.iter().filter(|e| e.kind == Kind::Identity && !field(e, "parent").is_empty()) {
+        out.parents.entry((e.origin.clone(), e.actor.clone())).or_insert_with(|| field(e, "parent").to_string());
     }
     for e in entries.iter().filter(|e| e.kind == Kind::Job) {
         if e.origin == own || writers.trusted.contains(&e.origin) {
