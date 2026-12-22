@@ -17,6 +17,7 @@ from types import ModuleType
 
 import poolhouse
 from poolhouse import platform, testentry
+from poolhouse.command import Group, flag
 from poolhouse.log import warn
 from poolhouse.testfarm import cli as project_cli
 
@@ -133,30 +134,29 @@ def _replace(line: list[str], env: Mapping[str, str]) -> int:
 def parser(base: str = "") -> argparse.ArgumentParser:
     """The words and options of a run, which the command and the checkout's runner both read; ``base`` is what ``quick``
     diffs against."""
-    words = argparse.ArgumentParser(prog="poolhouse test", description=USAGE,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    words.add_argument("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS])
-    words.add_argument("--update", action="store_true", help="ratchet: record a lower time")
-    words.add_argument("--allow-increase", action="store_true",
-                        help="ratchet --update: record a higher time (refused for an agent)")
-    words.add_argument("--over", type=float, default=12.0, help="heavy: seconds per module")
-    words.add_argument("-n", "--workers", type=int, default=0,
-                        help="xdist worker ceiling (default: 0 = automatic pool up to what the broker grants); -n 1 runs sequentially")
-    words.add_argument("--background", action="store_true",
-                        help="admit this run as background: interactive runs go first and it runs at lower CPU priority")
-    words.add_argument("--no-reuse", action="store_true",
-                        help="execute every named test file again, stored pass or not; only for watching a mutated test fail")
-    words.add_argument("--timeout", type=float, default=3600.0, help="wait: seconds to wait")
-    words.add_argument("--task", default="", help="submit/tier runs: the task whose watchers hear how the job ends; subscribe: the task to follow")
-    words.add_argument("--base", default=base, help="branch quick diffs against")
-    words.add_argument("--slow", action="store_true", help="quick: include slow tests")
-    words.add_argument("--full", action="store_true", help="gate: run every check even when the diff reaches none")
-    words.add_argument("--explain", action="store_true", help="quick: say what it would run and why, and run nothing")
-    words.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
-    words.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
-    words.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
-    words.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
-    return words
+    return Group("poolhouse test", USAGE, formatter_class=argparse.RawDescriptionHelpFormatter, options=(
+        flag("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS]),
+        flag("--update", action="store_true", help="ratchet: record a lower time"),
+        flag("--allow-increase", action="store_true",
+                            help="ratchet --update: record a higher time (refused for an agent)"),
+        flag("--over", type=float, default=12.0, help="heavy: seconds per module"),
+        flag("-n", "--workers", type=int, default=0,
+                            help="xdist worker ceiling (default: 0 = automatic pool up to what the broker grants); -n 1 runs sequentially"),
+        flag("--background", action="store_true",
+                            help="admit this run as background: interactive runs go first and it runs at lower CPU priority"),
+        flag("--no-reuse", action="store_true",
+                            help="execute every named test file again, stored pass or not; only for watching a mutated test fail"),
+        flag("--timeout", type=float, default=3600.0, help="wait: seconds to wait"),
+        flag("--task", default="", help="submit/tier runs: the task whose watchers hear how the job ends; subscribe: the task to follow"),
+        flag("--base", default=base, help="branch quick diffs against"),
+        flag("--slow", action="store_true", help="quick: include slow tests"),
+        flag("--full", action="store_true", help="gate: run every check even when the diff reaches none"),
+        flag("--explain", action="store_true", help="quick: say what it would run and why, and run nothing"),
+        flag("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them"),
+        flag("--split", action="store_true", help="--on: divide the test files between this machine and the devices"),
+        flag("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts"),
+        flag("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel"),
+    )).parser()
 
 
 def run(argv: list[str] | None = None) -> int:
