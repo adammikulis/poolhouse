@@ -21,6 +21,9 @@ from poolhouse import runtime, windows_private
 from poolhouse.files import promote
 from poolhouse.log import warn
 
+if os.name == "nt":
+    from poolhouse import files_windows
+
 
 def owned(path: Path) -> None:
     """Verify an existing launcher belongs to the current account."""
@@ -129,8 +132,6 @@ def held(directory: Path) -> list[str]:
     """The commands in `directory` whose launcher a process holds open, so that no swap can touch it (Windows only)."""
     if os.name != "nt" or not directory.is_dir():
         return []
-    from poolhouse import files_windows
-
     return sorted(path.name for path in directory.glob("poolhouse*.exe") if files_windows.held_open(path))
 
 
