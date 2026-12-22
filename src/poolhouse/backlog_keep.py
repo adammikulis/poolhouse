@@ -4,7 +4,7 @@ for, what it tells a live lead, and the start of a runner where one is wanted an
 Nothing here decides anything a lead decides. A release records what may run and who leads it (`poolhouse.backlog_cli`); a grade decides the work
 (`poolhouse.backlog_ledger.graded`). The runner's own session is the board parent of the agents it starts, so a run outlives the session that
 released it, and an agent's question waits in that session's inbox until its own wait is over (`poolhouse.lead_bridge.NO_ANSWER`). That session
-grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.agent_jobs`).
+grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.job_cli`).
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def code() -> str:
 def reexec() -> None:
     """Run this process again on the code `code` names, with the same arguments and process id: the selected runtime when it is another, else
     the same interpreter, which reads the source again."""
-    if not runtime.forward("poolhouse.agent_jobs", sys.argv[1:]):
+    if not runtime.forward("poolhouse.job_cli", sys.argv[1:]):
         os.execv(sys.executable, sys.orig_argv)   # noqa: S606 - the same interpreter and arguments this process was started with
 
 

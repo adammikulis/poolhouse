@@ -167,7 +167,7 @@ def reviews_with_gh(args: list[str]) -> bool:
 def grades(words: list[str]) -> bool:
     """Whether ``words`` run `poolhouse job grade`."""
     for i, word in enumerate(words):
-        agent = name(word) in ("poolhouse.agent_jobs",) or (word == "job" and i > 0 and name(words[i - 1]) == "poolhouse")
+        agent = name(word) == "poolhouse.job_cli" or (word == "job" and i > 0 and name(words[i - 1]) == "poolhouse")
         if agent and [a for a in words[i + 1:] if not a.startswith("-")][:1] == ["grade"]:
             return True
     return False

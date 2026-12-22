@@ -26,7 +26,6 @@ import psutil
 from poolhouse import (
     agent_job_queue,
     agent_job_record,
-    agent_job_store as store,
     agent_job_tree,
     backlog,
     backlog_board,
@@ -320,8 +319,8 @@ def outcome(root: Path, host: Host, spec: backlog.Spec, name: str) -> dict[str, 
     """What the ended run of agent ``name`` on ``job`` came to: the ledger fields of a job in `review`, or `returned` with why. Its commit
     has to stay within the job and the job's check has to pass on it, run here; what the run's record says of a check counts for nothing."""
     state, detail = agent_job_record.state_of(name)
-    result, events = store.result(name), agent_job_record.every(name)
-    tree, rec = result.get("tree") or {}, store.load(name)
+    result, events = agent_job_record.result(name), agent_job_record.every(name)
+    tree, rec = result.get("tree") or {}, agent_job_record.load(name)
     commit = str(tree.get("commit") or "")
     peak = _peak(events)   # a context that reached the window was compacted by the harness and the run went on: no size of it sends work back
     if state != "done":
@@ -332,7 +331,7 @@ def outcome(root: Path, host: Host, spec: backlog.Spec, name: str) -> dict[str, 
         why = "it changed nothing"
     else:
         why = (backlog_check.outside(root, spec, rec.commit, commit)
-               or host.recheck(root, spec, commit, name, store.folder(name) / "recheck.log"))
+               or host.recheck(root, spec, commit, name, agent_job_record.folder(name) / "recheck.log"))
     return {"state": "returned" if why else "review", "why": why, "branch": tree.get("branch") or "", "commit": commit,
             "peak": peak, "window": _window(events), "tokens": {key: result.get(key, 0) for key in ("input_tokens", "output_tokens", "cache_read_tokens")}}
 
@@ -507,7 +506,7 @@ def _watched(root: Path, host: Host, each: Standing) -> tuple[str, str]:
     now = spec_digest(root, each.spec)
     if now != each.entry.get("spec"):
         came: dict[str, Any] = {"state": "returned", "why": "its job changed while it ran",
-                                "branch": str((store.result(name).get("tree") or {}).get("branch") or "")}
+                                "branch": str((agent_job_record.result(name).get("tree") or {}).get("branch") or "")}
     else:
         came = outcome(root, host, each.spec, name)
     _record(root, each.spec.id, **came, spec=now, yielding="")
@@ -538,15 +537,15 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     reasons = [str(one) for one in each.entry.get("reasons") or []]
     pinned = spec_digest(root, spec)
     task = backlog.brief(root, spec, lead, reasons)
-    before = set(store.names())
+    before = set(agent_job_record.names())
     earlier = str(each.entry.get("agent") or each.entry.get("before") or "")   # the run of this job before, which a stop by the runner left too
-    went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_job_tree.continuable(prior)   # its branch holds work: go on from it
+    went_on = bool(earlier) and (prior := agent_job_record.load(earlier)) is not None and agent_job_tree.continuable(prior)   # its branch holds work: go on from it
     words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "backlog", "--spec", spec.id, "--model", model,
              *(["--continue", earlier] if went_on else []),
              *(["--memory", "--about", f"{spec.title} {' '.join(spec.write)}"] if spec.memory else [])]
     with contextlib.chdir(root):   # a start from the project's own folder works on that project, as a lead's does
         status = host.start(words)
-    new = [name for name in store.names() if name not in before and (rec := store.load(name)) and rec.spec == spec.id]
+    new = [name for name in agent_job_record.names() if name not in before and (rec := agent_job_record.load(name)) and rec.spec == spec.id]
     if status or not new:
         return _held_for(root, f"{spec.id}: no agent started under {lead}; a lead releases the runner again once what it said is settled")
     _record(root, spec.id, state="running", agent=new[-1], why="", spec=pinned, memory=spec.memory, landing={}, accepted_by="",

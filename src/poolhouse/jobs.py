@@ -84,6 +84,7 @@ __all__ = [
     "running",
     "runs",
     "save",
+    "set_phase",
     "stamp",
     "standing",
     "start",
@@ -258,7 +259,8 @@ class Run:
     capacity_held: bool = False
     """That the run's process may still hold the device and nothing can say it does not (an owner that cannot be verified)."""
     phase: str = ""
-    """What a run that has no process yet waits for: ``launching`` (a runner is about to start it) or ``preparing`` (another process will)."""
+    """What a run with no outcome does now (`set_phase`): one with no process yet waits for it, ``launching`` (a runner is about to start it) or
+    ``preparing`` (another process will); an agent's run is ``queued``, ``loading``, ``working`` or ``asking``."""
     due: float = 0.0
     """When the run was to start, for a job with a schedule; 0 for any other."""
     home: Path = field(default_factory=home_dir)
@@ -422,6 +424,14 @@ def _open(run: Run) -> tuple[Job, Run]:
     if current is None or current.outcome:
         raise ValueError(f"run {run.number} of job {run.job} has ended")
     return job, current
+
+
+def set_phase(run: Run, phase: str) -> Run:
+    """Record what ``run`` does now (``Run.phase``); ValueError once it has ended."""
+    job, _ = _open(run)
+    with _held(job):
+        _, current = _open(run)
+        return write_run(replace(current, phase=phase))
 
 
 def record_process(run: Run, pid: int) -> Run:
@@ -661,13 +671,16 @@ def conclude(run: Run, child: subprocess.Popen) -> Run:
 
 def stop_run(run: Run, *, reason: str = "", grace_s: float = STOP_WAIT) -> Run:
     """End ``run`` `stopped` and its process group with it (`stop_group`): the outcome is written first, so the process that is
-    waiting for the run (`conclude`) finds it ended and leaves it so. A run that has ended is returned as it is."""
+    waiting for the run (`conclude`) finds it ended and leaves it so. A run `stopped` before whose process still lives (that stop was cut off
+    in its wait) has its group ended too; any other run that has ended is returned as it is."""
     try:
         stopped = finish(run, "stopped", reason)
     except ValueError:
-        return _current(run)
-    if procscan.alive(run.pid, run.process_started):
-        stop_group(run.pid, grace_s=grace_s)
+        stopped = _current(run)
+        if stopped.outcome != "stopped":
+            return stopped
+    if procscan.alive(stopped.pid, stopped.process_started):
+        stop_group(stopped.pid, grace_s=grace_s)
     return stopped
 
 

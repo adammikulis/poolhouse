@@ -17,7 +17,7 @@ from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
-from agent_job_kit import agent_names, said, started
+from agent_job_kit import agent_names, came_of, said, started
 
 from poolhouse import (
     agent_job_passes,
@@ -25,10 +25,9 @@ from poolhouse import (
     agent_job_resume,
     agent_job_review,
     agent_job_run,
-    agent_job_store as store,
     agent_job_stream,
-    agent_jobs,
     harness,
+    job_cli,
     lead_bridge,
 )
 from tests import isolation_kit as kit
@@ -293,8 +292,8 @@ def ran(world, mode, *words):
     assert started("--task", f"mode:{mode} add the feature", "--project", str(world.project), "--edit", *words, checked=True) == 0
     [name] = agent_names(world.node, world.lead)
     status = agent_job_run.run(name)
-    row = store.result(name)
-    rounds = [each for each in store.graded(name)["grades"] if each["kind"] == "self-check"]
+    row = came_of(name)
+    rounds = [each for each in agent_job_record.graded(name)["grades"] if each["kind"] == "self-check"]
     passes = [(each["phase"], each["round"], each["attempt"]) for each in row.get("phases", [])]
     return SimpleNamespace(name=name, status=status, row=row, rounds=rounds, passes=passes)
 
@@ -314,29 +313,30 @@ def test_a_rejected_edit_is_fixed_and_done_only_once_a_reviewer_accepts_it(check
     assert (run.row["turns"], run.row["input_tokens"]) == (4, 40) and all(each["input_tokens"] == 10 for each in run.row["phases"])
     assert "taken-up=True" in run.rounds[1]["checks"][0]["result"], "the second round goes on in the reviewer's own session"
     capsys.readouterr()
-    assert agent_jobs.main(["result", run.name]) == 0
+    assert job_cli.main(["result", run.name]) == 0
     shown = said(capsys)
     assert "accepted in round 2" in shown and "review 1: reject, 1 finding(s)" in shown and "fix 1;" in shown
     assert "- feature returns 0" in shown, "an accepted run still shows what the rejected round found"
-    assert agent_jobs.main(["status", run.name]) == 0
+    assert job_cli.main(["status", run.name]) == 0
     status = said(capsys)
     assert "review 1: reject" in status and "- feature returns 0" in status and "review 2: accept" in status, status
 
 
 def test_work_no_reviewer_accepts_ends_rejected_keeps_a_patch_and_says_so_with_the_open_findings(checked, capsys):
     run = ran(checked, "never", "--review-rounds", "2")
-    assert run.status == 1 and run.row["state"] == "rejected" == store.status(run.name)["state"], run.row
+    state, why = agent_job_record.state_of(run.name)
+    assert run.status == 1 and (run.row["state"], state) == ("rejected", "failed") and why.startswith("rejected: "), (run.row, state, why)
     assert run.passes == [("work", 0, 0), ("review", 1, 0), ("fix", 1, 0), ("review", 2, 0)], "no fix follows the last round"
-    assert b"src/feature.py" in (store.folder(run.name) / "rejected.patch").read_bytes() and (checked.project / "src" / "feature.py").exists()
+    assert b"src/feature.py" in (agent_job_record.folder(run.name) / "rejected.patch").read_bytes() and (checked.project / "src" / "feature.py").exists()
     assert "did not accept it after 2 of 2 round(s), 1 open finding(s)" in run.row["detail"]
     assert "the changes are in the folder itself" in run.row["detail"], run.row["detail"]
     told = "\n".join(e.text for e in checked.node.session(checked.lead).read(limit=100).entries if e.sender == run.name)
     assert "rejected: " in told and "open finding: feature returns 0" in told, told
     capsys.readouterr()
-    assert agent_jobs.main(["result", run.name]) == 1
+    assert job_cli.main(["result", run.name]) == 1
     shown = said(capsys)
     assert "not accepted after 2 of 2 round(s)" in shown and "- feature returns 0" in shown
-    assert agent_jobs.main(["status", run.name]) == 0
+    assert job_cli.main(["status", run.name]) == 0
     assert "self-check not accepted, 1 open finding(s), round 2/2" in said(capsys)
 
 
@@ -509,7 +509,7 @@ def test_a_verdict_at_odds_with_its_findings_is_not_asked_again_and_a_new_review
 
 def test_a_reviewer_reads_only_and_its_brief_says_so(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    rec = store.AgentJob("canned-agent_jobs", "lead", "board", "task", str(tmp_path), "m", source=str(tmp_path), edit=True, review_rounds=1)
+    rec = agent_job_record.AgentJob("canned-agent_jobs", "lead", "board", "task", str(tmp_path), "m", source=str(tmp_path), edit=True, review_rounds=1)
     asked = agent_job_review.review(rec, 1, ("", "", ""), 8192, agent_job_review.Before())
     assert (asked.tools, asked.tier) == (("read", "glob", "grep"), "read-only")
     flat = " ".join(asked.brief.split())

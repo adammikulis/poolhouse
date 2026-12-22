@@ -15,7 +15,7 @@ from conftest import commands_use
 
 from poolhouse import (
     agent_job_passes,
-    agent_job_store as store,
+    agent_job_record,
     agent_jobs,
     harness,
     harnessing,
@@ -34,8 +34,8 @@ MIB = 1024 * 1024
 iso_env = importlib.import_module("poolhouse.isolation.environment")
 
 
-def an_agent_job(name: str, lead: str = "claude-lead", edit: bool = False) -> store.AgentJob:
-    return store.AgentJob(name, lead, "board", "read the tests", "/tmp/work", "Qwen3.8-Flash-Next-UD-IQ2_XS", "", "", edit)
+def an_agent_job(name: str, lead: str = "claude-lead", edit: bool = False) -> agent_job_record.AgentJob:
+    return agent_job_record.AgentJob(name, lead, "board", "read the tests", "/tmp/work", "Qwen3.8-Flash-Next-UD-IQ2_XS", "", "", edit)
 
 
 def test_the_attribution_line_that_changes_every_request_is_turned_off():
@@ -147,7 +147,7 @@ def test_only_a_session_jobs_agent_job_leases_a_server_already_up_and_nothing_el
     monkeypatch.setattr(harnessing, "binary_for", lambda _name, pinned=False: "/bin/true")
     for name, spec in (("claude-plain1", ""), ("claude-job01", "junk-job")):
         rec = dataclasses.replace(an_agent_job(name, edit=True), spec=spec)
-        store.save(rec)
+        agent_job_record.save(rec)
         with pytest.raises(RuntimeError, match="the lease was asked for"):
             agent_job_passes.converse(rec, None, None, lambda _line: None)
     assert asked == [{}, {"adopt_only": True}]

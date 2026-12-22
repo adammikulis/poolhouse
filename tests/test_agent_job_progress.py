@@ -15,9 +15,9 @@ from test_opencode_harness import heard_by, node_runs
 
 from poolhouse import (
     agent_job_passes,
+    agent_job_record,
     agent_job_resume,
     agent_job_review,
-    agent_job_store as store,
     harness,
     opencode,
     runtime,
@@ -56,8 +56,8 @@ def test_a_model_that_cannot_be_taken_is_waited_for_however_long_it_takes(monkey
 
 def test_the_same_findings_on_a_reworded_answer_end_the_rounds_for_want_of_progress(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    rec = store.AgentJob("canned-agent-job", "lead", "board", "task", str(tmp_path), "m", review_rounds=None)
-    store.save(rec)
+    rec = agent_job_record.AgentJob("canned-agent-job", "lead", "board", "task", str(tmp_path), "m", review_rounds=None)
+    agent_job_record.save(rec)
     ran: list[str] = []
 
     class Bench:
