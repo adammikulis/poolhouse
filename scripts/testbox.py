@@ -1,8 +1,8 @@
-"""A bare ``pytest`` or ``python -m pytest`` in a coding box is the same fenced run as ``scripts/test``.
+"""A bare ``pytest`` or ``python -m pytest`` in a coding box is the same fenced run as ``poolhouse test``.
 
 A box cannot nest a sandbox, bind a port or reach a test node, so a test run there is made by the launcher outside it
-(`poolhouse.isolation.test_run`), which runs ``scripts/test`` and nothing else. `tests/conftest.py` calls `hand_over` as pytest starts: in a box it
-replaces that process with the client that asks the launcher for the ``scripts/test`` line of the same selection, which prints what the run
+(`poolhouse.isolation.test_run`), which runs ``poolhouse test`` and nothing else. `tests/conftest.py` calls `hand_over` as pytest starts: in a box it
+replaces that process with the client that asks the launcher for the ``poolhouse test`` line of the same selection, which prints what the run
 printed and exits with its status. A run that names nothing of this checkout, and one that runs no test (``--help``), stays where it is.
 """
 
@@ -27,7 +27,7 @@ TAKES = frozenset(("-k", "-m", "-p", "-c", "-o", "-W", "-r", "--rootdir", "--con
 
 
 def command(arguments: Sequence[str], folder: Path, root: Path) -> list[str] | None:
-    """The ``scripts/test`` line that runs what ``pytest ARGUMENTS`` in ``folder`` would, over the checkout ``root``: its test files named from
+    """The ``poolhouse test`` line that runs what ``pytest ARGUMENTS`` in ``folder`` would, over the checkout ``root``: its test files named from
     the root, the slow ones only where ``--slow`` is given (``all``), else as pytest alone leaves them out (``full``). None where the run is
     not of this checkout or runs no test."""
     root, folder = root.resolve(), folder.resolve()
@@ -49,9 +49,9 @@ def command(arguments: Sequence[str], folder: Path, root: Path) -> list[str] | N
                 value, at = following, at + 1
             else:
                 value = value or word[2:]
-            if value.isdigit():   # `auto` and `logical` are the broker's to say, as for a run of `scripts/test` that names none
+            if value.isdigit():   # `auto` and `logical` are the broker's to say, as for a run of `poolhouse test` that names none
                 options += ["-n", value]
-        elif name == "--timeout":   # `scripts/test` has a `--timeout` of its own, for waiting on a job
+        elif name == "--timeout":   # `poolhouse test` has a `--timeout` of its own, for waiting on a job
             if not equals:
                 value, at = following, at + 1
             options += ["-o", f"timeout={value}"]
@@ -74,7 +74,7 @@ def command(arguments: Sequence[str], folder: Path, root: Path) -> list[str] | N
         if not folder.is_relative_to(root):
             return None
         files.append(folder.relative_to(root).as_posix())
-    return ["scripts/test", "all" if slow else "full", *files, *options]
+    return ["poolhouse", "test", "all" if slow else "full", *files, *options]
 
 
 def hand_over(config: object, root: Path) -> None:

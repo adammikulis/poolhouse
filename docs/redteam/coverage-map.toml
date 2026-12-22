@@ -1343,6 +1343,13 @@ tests = ["tests/test_node_app.py::test_a_hostile_path_is_one_argument_in_every_c
 note = "Poolhouse.app is built, signed and launched with argv lists only (codesign, security, openssl, open, the bundle executable); a hostile path or member address is one argument, and the certificate name, bundle id and requirement are constants"
 
 [[group]]
+match = ["spawn:test_cli.py:_replace"]
+status = "covered"
+tests = ["tests/test_test_command.py::test_the_runner_of_the_checkout_above_gets_every_word_as_it_was_typed_and_its_status_is_the_commands",
+         "tests/test_test_command.py::test_in_a_coding_box_the_whole_command_goes_to_the_launcher_each_word_as_typed"]
+note = "the interpreter is this one or one the checkout names, the box client is the launcher's own, and each word typed is one argument with no shell"
+
+[[group]]
 match = ["spawn:worktreerules.py:*"]
 status = "covered"
 tests = ["tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"]
@@ -1351,7 +1358,7 @@ note = "git, gh and the release check's Python are run with argv only; the paths
 [[group]]
 match = ["spawn:activity/gate.py:tree_hash", "spawn:activity/gate.py:_seed_index"]
 status = "n/a"
-note = "fixed git argv over the checkout scripts/test is run in, in a throwaway index; no model, member or file name reaches it"
+note = "fixed git argv over the checkout poolhouse test is run in, in a throwaway index; no model, member or file name reaches it"
 
 [[group]]
 match = ["spawn:platform.py:launch", "spawn:fleet/wsl.py:_read", "spawn:fleet/wsl.py:prepare"]

@@ -4,7 +4,7 @@ holds and every checkout shares.
 The folder is named by a key: the cargo workspace's files (``app/Cargo.toml``, ``app/Cargo.lock``, the node crate and the app
 crate) and the compiler that builds them. The runner stages those files at a fixed path under the cache and builds there, in a
 cargo target folder of its own, so a build never writes under a checkout and every checkout reuses the dependencies another
-compiled. ``scripts/testnode.py build`` prints the binary's path for a run that is not started by ``scripts/test``.
+compiled. ``scripts/testnode.py build`` prints the binary's path for a run that is not started by ``poolhouse test``.
 
 A run that may not write the account's build folder, since others execute what is there (`isolation.test_fence`), builds in one of its own
 and is told the account's as a seed: what its folder lacks is first cloned from it, copy on write (`seeded`).

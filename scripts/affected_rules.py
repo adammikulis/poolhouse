@@ -170,9 +170,9 @@ PLUGINS = re.compile(r"""["']-p["'],\s*["'](\w+)["']""")
 def infrastructure(files: Mapping[str, Source]) -> dict[str, str]:
     """Files that run in every test session: conftest, the package marker and the ``-p`` plugins."""
     out = {"tests/conftest.py": "tests/conftest.py", "tests/__init__.py": "tests/__init__.py"}
-    runner = files.get("scripts/test")
+    runner = files.get("scripts/testrun.py")
     for name in PLUGINS.findall(runner.text) if runner else ():
-        out[f"scripts/{name}.py"] = f"the {name} plugin that scripts/test loads"
+        out[f"scripts/{name}.py"] = f"the {name} plugin that scripts/testrun.py loads"
     return out
 
 

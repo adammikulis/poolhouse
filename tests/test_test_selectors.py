@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from poolhouse import testentry
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def runner():
-    loader = importlib.machinery.SourceFileLoader('tier_runner', str(ROOT / 'scripts' / 'test'))
+    loader = importlib.machinery.SourceFileLoader('tier_runner', str(ROOT / 'scripts' / 'testrun.py'))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[loader.name] = module
@@ -23,7 +25,7 @@ def runner():
 def test_starting_a_run_does_not_scan_or_signal_unrelated_processes(monkeypatch):
     module = runner()
     monkeypatch.delenv('DEV_TEST_ID', raising=False)
-    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py'])
+    monkeypatch.setattr(sys, 'argv', ['scripts/testrun.py', 'all', 'tests/test_test_selectors.py'])
     monkeypatch.setattr(module.testboard, 'acting', lambda: None)
     monkeypatch.setattr(module.queue_doctor, 'check', lambda *args, **kwargs: None)
     monkeypatch.setattr(module, 'follow', lambda *args: 0)
@@ -60,7 +62,7 @@ def test_starting_a_run_does_not_signal_a_simulated_stale_supervisor(monkeypatch
 
     module = runner()
     monkeypatch.delenv('DEV_TEST_ID', raising=False)
-    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py'])
+    monkeypatch.setattr(sys, 'argv', ['scripts/testrun.py', 'all', 'tests/test_test_selectors.py'])
     monkeypatch.setattr(module.testboard, 'acting', lambda: None)
     monkeypatch.setattr(module.queue_doctor, 'check', lambda *args, **kwargs: None)
     monkeypatch.setattr(module, 'follow', lambda *args: 0)
@@ -74,8 +76,8 @@ def test_starting_a_run_does_not_signal_a_simulated_stale_supervisor(monkeypatch
 @pytest.mark.parametrize('path', ['tests/no-such-file.py', 'tests/no-such-directory',
                                   'tests/no-such-file.py::test_missing'])
 def test_missing_explicit_path_is_rejected_before_broker(path):
-    result = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'test'), 'all', path, '-n', '2'],
-                            cwd=ROOT, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([*testentry.command(), 'all', path, '-n', '2'],
+                            cwd=ROOT, env=testentry.environment(ROOT), capture_output=True, text=True, timeout=30)
     assert result.returncode == 4
     assert 'test path does not exist' in result.stderr
     assert '+ ' not in result.stdout
@@ -100,7 +102,7 @@ def test_runner_defaults_to_the_brokers_automatic_pool_and_preserves_explicit_li
     module = runner()
     calls = []
     monkeypatch.setenv('DEV_TEST_ID', 'inline')
-    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py', *options])
+    monkeypatch.setattr(sys, 'argv', ['scripts/testrun.py', 'all', 'tests/test_test_selectors.py', *options])
     judged = []
     monkeypatch.setattr(module, 'build_node', lambda files=None: judged.append(files) or 0)
     monkeypatch.setattr(module, 'run', lambda command, **kwargs: calls.append(command) or 0)
@@ -117,7 +119,7 @@ def test_a_test_path_in_the_checkout_reaches_the_runner_spelled_from_its_root(mo
     module = runner()
     calls = []
     monkeypatch.setenv('DEV_TEST_ID', 'inline')
-    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', spelled, '-k', 'not slow and absolute'])
+    monkeypatch.setattr(sys, 'argv', ['scripts/testrun.py', 'all', spelled, '-k', 'not slow and absolute'])
     judged = []
     monkeypatch.setattr(module, 'build_node', lambda files=None: judged.append(files) or 0)
     monkeypatch.setattr(module, 'run', lambda command, **kwargs: calls.append(command) or 0)
@@ -132,8 +134,8 @@ def test_a_test_path_outside_the_checkout_is_refused_before_the_broker(tmp_path)
     """The runner's root, store and node build are this checkout's: a file of another tree would be run as if it were this one's."""
     outside = tmp_path / 'test_outside.py'
     outside.write_text('def test_x():\n    pass\n', encoding='utf-8')
-    result = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'test'), 'all', str(outside), '-n', '2'],
-                            cwd=ROOT, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([*testentry.command(), 'all', str(outside), '-n', '2'],
+                            cwd=ROOT, env=testentry.environment(ROOT), capture_output=True, text=True, timeout=30)
     assert result.returncode == 4
     assert 'outside this checkout' in result.stderr
     assert '+ ' not in result.stdout
@@ -141,8 +143,8 @@ def test_a_test_path_outside_the_checkout_is_refused_before_the_broker(tmp_path)
 
 def test_a_rust_test_file_is_refused_before_the_broker_and_names_the_test_that_runs_it():
     """Pytest was handed the .rs path, loaded no conftest and ended with "unrecognized arguments: --slow", exit 4, whose cause was not in it."""
-    result = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'test'), 'all', 'app/poolhouse-node/tests/grants_authority.rs', '-n', '2'],
-                            cwd=ROOT, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([*testentry.command(), 'all', 'app/poolhouse-node/tests/grants_authority.rs', '-n', '2'],
+                            cwd=ROOT, env=testentry.environment(ROOT), capture_output=True, text=True, timeout=30)
     assert result.returncode == 4
     assert 'not a Python test file' in result.stderr and 'tests/test_governed_grants_native.py' in result.stderr
     assert '+ ' not in result.stdout

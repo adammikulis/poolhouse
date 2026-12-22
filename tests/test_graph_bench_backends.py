@@ -564,12 +564,10 @@ def test_a_run_of_speed_or_none_kind_has_no_questions_in_the_answering_table(tmp
 
 # -- the sweep over more than one program -----------------------------------------------
 
-def test_a_sweep_serves_without_the_head_and_labels_the_runs_so(tmp_path, monkeypatch):
+def test_a_sweep_serves_without_the_head_and_labels_the_runs_so(monkeypatch, served):
     """``--no-draft`` is the profile's shape minus its head, and ``--serve-label`` names
     the stem, so the three configurations are three labels a reader tells apart."""
     from dataclasses import replace
-
-    from test_graph_bench import _serving
 
     import poolhouse.bench as bench
     from poolhouse.serve.profile import record
@@ -578,7 +576,7 @@ def test_a_sweep_serves_without_the_head_and_labels_the_runs_so(tmp_path, monkey
                       draft="/models/mtp-tiny.gguf", spec_type="draft-mtp", spec_draft_max=4)
     monkeypatch.setattr("poolhouse.serve.profile.profile_for",
                         lambda m, **_: replace(measured, served=str(m)))
-    seen = _serving(monkeypatch, tmp_path)
+    seen = served()
     assert bench._main(["sweep", "--serve", "tiny.gguf", "--no-draft", "--serve-label", "flash",
                         "--plain-only", "--smoke", *seen["common"]]) == 0
     kw = seen["kwargs"][0]
@@ -631,7 +629,7 @@ def test_a_sweep_on_an_ollama_url_builds_the_client_for_it_and_records_what_serv
     monkeypatch.setattr("poolhouse.client.Client", Ollama)
     kept = tmp_path / "runs.ladybug"
     graph = tmp_path / "g.json"
-    from test_graph_bench import TINY
+    from tests.kit.bench import TINY
 
     graph.write_text(json.dumps(TINY))
     questions = tmp_path / "q.jsonl"

@@ -53,7 +53,7 @@ from poolhouse.fleet import runtime_wheel
 from poolhouse.fleet.launch import HTTP_PORT
 from poolhouse.fleet.runtime_paths import default_root
 from poolhouse.home import expand
-from poolhouse.lock import held_by
+from poolhouse.lock import Busy, held_by, only_one
 from poolhouse.log import say, warn
 from poolhouse.serve import broker_wire
 
@@ -175,12 +175,26 @@ def _node_on_selection() -> None:
         say(f"node {moved['action']}: {moved['detail']}")
 
 
+def _repair_launchers() -> None:
+    """Put back a command a killed or failed swap left missing (`runtime_launchers.repair`), also when this ensure builds nothing;
+    a deploy that holds the lock is swapping now and is left to it."""
+    folder = runtime_launchers.directory()
+    if not folder.is_dir():
+        return
+    with contextlib.suppress(Busy), only_one(runtime_deploy.prepare_root() / "deploy.lock", wait=False, note="repairing launchers"):
+        for name in runtime_launchers.repair(folder):
+            say(f"put back the launcher {name}")
+
+
 def _ensure(args: argparse.Namespace) -> int:
     if getattr(args, "hook_refresh", False) and session_identity.is_live_child(
             cwd=_checkout(args.checkout), asserted_name=args.agent):
         return 0
     follow_up = bool(args.automatic_from)   # the build a background ensure started: that command answers for its caller
+    _repair_launchers()
     code = _updated(args)   # a refusal raises, so nothing below runs after one
+    if said := runtime_host.keep_running(HTTP_PORT, default_root()):
+        say(said)
     if not follow_up:   # last, so a command run from the copy this replaces has already imported what it needs
         _repair_checkout_environments(args)
     return code

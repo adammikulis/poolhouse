@@ -183,7 +183,7 @@ def test_a_script_the_conftest_imports_runs_everything_and_says_why(toy) -> None
 
 
 def test_a_plugin_the_runner_loads_runs_everything_and_so_does_what_it_imports(toy) -> None:
-    (toy / "scripts/test").write_text("ARGS = ['-p', 'plug']\n", encoding="utf-8")
+    (toy / "scripts/testrun.py").write_text("ARGS = ['-p', 'plug']\n", encoding="utf-8")
     (toy / "scripts/plug.py").write_text("import beta\n", encoding="utf-8")
     assert affected.select(toy, ["scripts/plug.py"]).unmapped == ["scripts/plug.py"]
     assert affected.select(toy, ["scripts/beta.py"]).unmapped == ["scripts/beta.py"]

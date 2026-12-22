@@ -92,6 +92,9 @@ def _account(user: str) -> str:
     return win32api.GetUserNameEx(2)  # NameSamCompatible
 
 
+BATTERY_SETTINGS = ("DisallowStartIfOnBatteries", "StopIfGoingOnBatteries")
+
+
 def _task(role: Role, user: str) -> bytes:
     """The task, naming the user it logs on and runs as: a logon trigger for no one in particular is refused to a standard account."""
     ET.register_namespace("", _NS)
@@ -116,6 +119,8 @@ def _task(role: Role, user: str) -> bytes:
     settings = _sub(task, "Settings")
     _sub(settings, "MultipleInstancesPolicy", "IgnoreNew")
     _sub(settings, "StartWhenAvailable", "true")
+    for name in BATTERY_SETTINGS:   # both default to true: a host that stops on battery is not one that is always running
+        _sub(settings, name, "false")
     _sub(settings, "ExecutionTimeLimit", "PT0S" if role.role == "pool-daemon" else "PT2H")
     if role.role == "pool-daemon":
         again = _sub(settings, "RestartOnFailure")

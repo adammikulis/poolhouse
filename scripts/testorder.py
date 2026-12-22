@@ -2,7 +2,7 @@
 
 xdist hands tests out in collection order. A run that reaches a 200 s test late finishes 200 s
 after that, while every other worker idles. ``DEV_TEST_ORDER`` names a snapshot (written once by
-``scripts/test`` before the workers start, so each worker orders alike) of the seconds each file and
+``poolhouse test`` before the workers start, so each worker orders alike) of the seconds each file and
 each long test took in the history store; the files are reordered by it, longest first, and a long
 test moves to the front of its own file. Tests inside a file keep their order otherwise, so a
 module-scoped fixture is still built once per stretch of a file, and a run without the snapshot

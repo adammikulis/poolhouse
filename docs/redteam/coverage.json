@@ -1,10 +1,10 @@
 {
- "surfaces": 944,
+ "surfaces": 946,
  "by_status": {
-  "covered": 621,
+  "covered": 622,
   "partial": 177,
   "uncovered": 51,
-  "n/a": 95,
+  "n/a": 96,
   "unmapped": 0
  },
  "by_kind": {
@@ -19,7 +19,7 @@
    "covered": 7,
    "partial": 4,
    "uncovered": 0,
-   "n/a": 21,
+   "n/a": 22,
    "unmapped": 0
   },
   "context": {
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 123,
+   "covered": 124,
    "partial": 70,
    "uncovered": 0,
    "n/a": 3,
@@ -819,6 +819,16 @@
    "id": "cli:poolhouse-store",
    "kind": "cli",
    "source": "poolhouse.graph.store_cli:main",
+   "trust": "the person at a terminal; arguments may carry text from outside",
+   "attacker": "hostile argument text or path reaches the command",
+   "status": "n/a",
+   "tests": [],
+   "note": "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"
+  },
+  {
+   "id": "cli:poolhouse-test",
+   "kind": "cli",
+   "source": "poolhouse.test_cli:run",
    "trust": "the person at a terminal; arguments may carry text from outside",
    "attacker": "hostile argument text or path reaches the command",
    "status": "n/a",
@@ -10849,7 +10859,7 @@
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "n/a",
    "tests": [],
-   "note": "fixed git argv over the checkout scripts/test is run in, in a throwaway index; no model, member or file name reaches it"
+   "note": "fixed git argv over the checkout poolhouse test is run in, in a throwaway index; no model, member or file name reaches it"
   },
   {
    "id": "spawn:activity/gate.py:_written",
@@ -13183,6 +13193,19 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:test_cli.py:_replace",
+   "kind": "spawn",
+   "source": "test_cli.py:_replace",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_test_command.py::test_the_runner_of_the_checkout_above_gets_every_word_as_it_was_typed_and_its_status_is_the_commands",
+    "tests/test_test_command.py::test_in_a_coding_box_the_whole_command_goes_to_the_launcher_each_word_as_typed"
+   ],
+   "note": "the interpreter is this one or one the checkout names, the box client is the launcher's own, and each word typed is one argument with no shell"
   },
   {
    "id": "spawn:tidy.py:claimed",
