@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -854,3 +855,19 @@ def test_automatic_refresh_refuses_a_changed_epoch_without_building(world):
     outcome = runtime_deploy.ensure(replace(plan_for(repo, launchers), automatic_from=baseline),
                                    builder=lambda *a: pytest.fail("must not build"))
     assert outcome.action == "superseded" and runtime.selected() == chosen
+
+
+def test_the_installed_launchers_are_swapped_inside_the_release_of_a_host_that_holds_one(world):
+    repo, _launchers, _ = world
+    commit(repo, "a")
+    seen = []
+
+    @contextmanager
+    def release(directory, commit_id):
+        seen.append(("enter", directory, commit_id, runtime.available()))
+        yield
+        seen.append(("exit", runtime.available().commit))
+
+    directory = runtime_launchers.directory()
+    built = runtime_deploy.build_and_switch(replace(plan_for(repo, directory), release=release), builder())
+    assert seen == [("enter", directory, built.commit, None), ("exit", built.commit)]

@@ -21,6 +21,9 @@ from poolhouse import runtime, windows_private
 from poolhouse.files import promote
 from poolhouse.log import warn
 
+if os.name == "nt":
+    from poolhouse import files_windows
+
 
 def owned(path: Path) -> None:
     """Verify an existing launcher belongs to the current account."""
@@ -123,6 +126,13 @@ _COPY = re.compile(rf"\.(?P<command>poolhouse(?:-[a-z0-9-]+)?(?:\.exe)?)\.[0-9a-
 _PUT_BACK_TRIES = 5
 _PUT_BACK_WAIT_S = 0.1
 """A scanner or an indexer holds a new file for a moment; a step that undoes a change waits that out."""
+
+
+def held(directory: Path) -> list[str]:
+    """The commands in `directory` whose launcher a process holds open, so that no swap can touch it (Windows only)."""
+    if os.name != "nt" or not directory.is_dir():
+        return []
+    return sorted(path.name for path in directory.glob("poolhouse*.exe") if files_windows.held_open(path))
 
 
 def staging(directory: Path) -> Path:
