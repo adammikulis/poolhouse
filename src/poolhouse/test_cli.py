@@ -17,9 +17,10 @@ from types import ModuleType
 
 import poolhouse
 from poolhouse import platform, testentry
-from poolhouse.command import Group, flag
+from poolhouse.command import Group, flag, option
 from poolhouse.log import warn
 from poolhouse.testfarm import cli as project_cli
+from poolhouse.testfarm import devices
 
 __all__ = ["FOREGROUND", "JOB_COMMANDS", "USAGE", "checkout", "parser", "run"]
 
@@ -55,6 +56,10 @@ Arguments after the tier go to pytest.
 MOVED = "POOLHOUSE_TEST_MOVED"
 """Set for the process this command starts to run a checkout's runner, which removes it: that process is never moved again."""
 NO_CHECKOUT = 4
+project_cli.COMMANDS.add("devices", devices.run, help="the pool's devices and whether each takes tests",
+                         options=(option("json"), flag("device", nargs="?", default="all")))
+NO_RUNNER = tuple(each.name for each in project_cli.COMMANDS.commands)
+"""The words that need no runner in the project."""
 FOREGROUND = ("quick", "fast", "full", "slow", "all", "gate")
 JOB_COMMANDS = ("submit", "status", "wait", "result", "stop", "subscribe", "_job")
 
@@ -168,7 +173,7 @@ def run(argv: list[str] | None = None) -> int:
         # copy of the working copy, and this prints what it printed and exits with its status (poolhouse.isolation.test_run).
         words = json.loads(client)
         return _replace([*words, "poolhouse", "test", *argv], os.environ)   # the launcher wrote the command
-    if argv[:1] and argv[0] in project_cli.WORDS:
+    if argv[:1] and argv[0] in NO_RUNNER:
         return project_cli.COMMANDS.run(argv)
     parser().parse_known_args(argv or ["--help"])   # --help and a word that is none are answered here, with no checkout
     root = checkout(Path.cwd().resolve())
