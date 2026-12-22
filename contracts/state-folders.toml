@@ -1,10 +1,15 @@
-# Every folder poolhouse keeps under its state root (`~/.poolhouse`), read from the literal first part of each
-# `home.state("...")` and `home.guarded("...")` under src/poolhouse. tests/test_state_folders.py holds this file equal to that
-# scan.
+# Every folder poolhouse keeps under its state root (`~/.poolhouse`), read from the first part of each
+# `home.state("...")` and `home.guarded("...")` under src/poolhouse, a literal or a string constant.
+# tests/test_state_folders.py holds this file equal to that scan.
 
 [[folder]]
 name = "activity"
 concept = "the activity log: what agents, people and the stack did, one folder per account"
+via = ["state"]
+
+[[folder]]
+name = "agent-rules.json"
+concept = "the owner's always and never rules for the calls an agent makes that act"
 via = ["state"]
 
 [[folder]]
@@ -95,6 +100,11 @@ via = ["state"]
 [[folder]]
 name = "harness"
 concept = "the coding-harness sessions this device registered"
+via = ["state"]
+
+[[folder]]
+name = "harness-fetched"
+concept = "the files each harness session downloaded, one log per session"
 via = ["state"]
 
 [[folder]]

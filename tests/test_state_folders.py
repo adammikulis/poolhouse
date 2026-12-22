@@ -1,8 +1,9 @@
 """contracts/state-folders.toml names every folder poolhouse keeps under its state root, and says what each one holds.
 
-The scan is an AST walk of `src/poolhouse` for `home.state("...")` and `home.guarded("...")` (the module, or the two functions
-imported from it): the literal first part of the path is the folder. A folder the code starts using is not in the file until
-someone writes down its concept, and a folder the file keeps after the code stopped using it is refused too.
+The scan is an AST walk of `src/poolhouse` for `home.state(...)` and `home.guarded(...)` (the module, or the two functions
+imported from it): the first part of the path is the folder, written as a literal or as a string constant of the module or of
+`home`. A folder the code starts using is not in the file until someone writes down its concept, and a folder the file keeps
+after the code stopped using it is refused too.
 """
 
 from __future__ import annotations
@@ -33,12 +34,34 @@ def _imports(tree: ast.AST) -> tuple[set[str], dict[str, str]]:
     return modules | {"home", "_home"}, functions
 
 
+def _constants(tree: ast.Module) -> dict[str, str]:
+    """The module-level names bound to a string literal, with the string."""
+    return {target.id: node.value.value for node in tree.body
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+            for target in node.targets if isinstance(target, ast.Name)}
+
+
+HOME = _constants(ast.parse((SRC / "home.py").read_text(encoding="utf-8")))
+
+
+def _folder(first: ast.expr, own: dict[str, str], modules: set[str]) -> str | None:
+    """The folder a call's first argument names: a literal, a constant of the module or one of `home`'s; None when computed."""
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        return first.value
+    if isinstance(first, ast.Name):
+        return own.get(first.id)
+    if isinstance(first, ast.Attribute) and isinstance(first.value, ast.Name) and first.value.id in modules:
+        return HOME.get(first.attr)
+    return None
+
+
 def folders(root: Path = SRC) -> dict[str, set[str]]:
-    """Folder (the literal first part of a state path) -> the functions that name it (`state`, `guarded`)."""
+    """Folder (the first part of a state path) -> the functions that name it (`state`, `guarded`)."""
     found: dict[str, set[str]] = {}
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         modules, functions = _imports(tree)
+        own = _constants(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call) or not node.args:
                 continue
@@ -50,9 +73,8 @@ def folders(root: Path = SRC) -> dict[str, set[str]]:
                 how = functions[func.id]
             else:
                 continue
-            first = node.args[0]
-            if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                found.setdefault(first.value, set()).add(how)
+            if (name := _folder(node.args[0], own, modules)) is not None:
+                found.setdefault(name, set()).add(how)
     return found
 
 
@@ -79,7 +101,9 @@ def test_a_folder_named_by_new_code_is_found(tmp_path: Path) -> None:
     (tmp_path / "one.py").write_text('from poolhouse import home\nhome.state("fresh", "x")\nhome.guarded("sealed")\n')
     (tmp_path / "two.py").write_text('from poolhouse.home import state as where\nwhere("loose.json")\nwhere(name)\n')
     (tmp_path / "three.py").write_text('def state(x):\n    return x\nstate("not-home")\n')
-    assert folders(tmp_path) == {"fresh": {"state"}, "sealed": {"guarded"}, "loose.json": {"state"}}
+    (tmp_path / "four.py").write_text('from poolhouse import home\nKEPT = "held"\nhome.guarded(KEPT, "x")\nhome.state(home.DAEMON)\n')
+    assert folders(tmp_path) == {"fresh": {"state"}, "sealed": {"guarded"}, "loose.json": {"state"}, "held": {"guarded"},
+                                 "traind": {"state"}}
 
 
 def test_the_scan_reaches_the_folders_of_this_tree() -> None:
