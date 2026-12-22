@@ -58,6 +58,22 @@ def test_a_cut_selection_keeps_every_test_that_covers_a_changed_file(tmp_path, m
     assert kept == sorted(covering) and "tests/test_other.py" in note
 
 
+def test_a_cut_selection_keeps_the_tests_that_check_a_changed_file_by_rule(tmp_path, monkeypatch):
+    """A test a rule picks because it reads the changed file would fail on it, though it neither imports nor names it."""
+    monkeypatch.setattr(affected, "LIMIT", 1)
+    files = {"src/poolhouse/__init__.py": "",
+             "src/poolhouse/store.py": "def add(parser):\n    parser.add_argument('--root')\n",
+             "tests/test_a.py": "from poolhouse import store\n",
+             "tests/test_commands.py": "PAGE = 'docs/commands.md'\n",
+             "tests/test_documented_env_vars.py": "def test_it():\n    pass\n",
+             "tests/test_loads.py": "import importlib\n\n\ndef test_it(name):\n    importlib.import_module(name)\n"}
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    picked = affected.select(tmp_path, ["src/poolhouse/store.py"])
+    assert set(affected.runnable(tmp_path, picked)) == {rel for rel in files if rel.startswith("tests/")}
+
+
 def importing(module: str) -> set[str]:
     """The test files with an import of ``poolhouse.<module>``, found without the selector."""
     out = set()
