@@ -1,4 +1,8 @@
-"""Independently reviewed task branches land through the maintained development gates."""
+"""Independently reviewed task branches reach development only by pull request, after the maintained development gates.
+
+The gated commit of a task's branch is opened as a pull request and left for its review; asking again once that is merged brings the
+checkout to it and cleans up. Where there is no origin to open one on, the branch waits for whoever reviews it to land it. The checks
+of work another device posted run only in a box."""
 
 from __future__ import annotations
 
@@ -6,6 +10,8 @@ import hashlib
 import re
 import subprocess
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -29,7 +35,7 @@ __all__ = ["DevelopmentIntegration", "integrate", "public", "reviewed"]
 
 IMMUTABLE = ('task', 'owner', 'source_commit', 'review_id', 'review_hash')
 PUBLIC = ('task', 'state', 'owner', 'worker', 'review_id', 'review_hash', 'proposal_hash', 'source_commit', 'commit',
-          'development', 'policy', 'at', 'blocking_owner', 'publish_requested', 'publication_verified', 'cleanup_verified')
+          'development', 'policy', 'at', 'blocking_owner', 'publication_verified', 'cleanup_verified')
 CLAIM_S = 4 * 3600
 
 
@@ -96,7 +102,7 @@ def _load(base: Path, ident: str) -> dict[str, Any]:
 def public(record: dict[str, Any], base: Path) -> dict[str, Any]:
     """What the board shows of an integration: its state and exact bindings, never a private path or a credential."""
     shown = {key: record[key] for key in PUBLIC if key in record}
-    if record.get('reason'):
+    if 'reason' in record:   # an empty one too: the board keeps what a later record of the same integration does not say
         reason = re.sub(re.escape(str(base)) + r'[^\s"\']*', '[workspace private path]', str(record['reason']))
         if record.get('candidate'):
             reason = reason.replace(record['candidate'], '[integration candidate]')
@@ -128,11 +134,12 @@ def _owner(s: Session, kind: str, key: str) -> str:
 
 
 class DevelopmentIntegration:
-    """Own a candidate checkout, gate its combined tree and publish only development."""
+    """Own a candidate checkout, gate its combined tree and propose it to development."""
 
-    def __init__(self, s: Session, base: Path, task_id: str, *, publish: bool = False):
-        self.s, self.base, self.publish_requested = s, base, publish
+    def __init__(self, s: Session, base: Path, task_id: str):
+        self.s, self.base = s, base
         self.task, self.worktree = reviewed(s, task_id)
+        self.boxed = self.task.get('posted_elsewhere') is not False   # work another device sent stays boxed (agent-policy.md, section 3)
         self.source, self.commit = _source(self.task, self.worktree)
         self.primary, self.development, self.before = repo.repository(self.source, require_clean=False)
         self.preserved = integration_staging.files(self.primary, self.commit)
@@ -150,7 +157,7 @@ class DevelopmentIntegration:
                        'development': self.development, 'before': self.before,
                        'candidate': str(self.candidate), 'branch': self.branch,
                        'primary': str(self.primary), 'source': str(self.source),
-                       'source_branch': self.worktree['branch'], 'publish_requested': publish,
+                       'source_branch': self.worktree['branch'],
                        'preserved': self.preserved, 'policy': 'development-integration-v1'}
 
     def _claim(self, kind: str, key: str) -> None:
@@ -195,9 +202,10 @@ class DevelopmentIntegration:
             repo.git(self.primary, 'worktree', 'lock', '--reason', self.ident, str(self.source))
         if self.candidate.exists():
             raise Denied('the owned candidate already exists; inspect its recorded outcome before retrying')
-        repo.git(self.primary, 'worktree', 'add', '-b', self.branch, str(self.candidate), self.before)
+        hooks = not self.boxed   # a hook runs from the candidate's own tree, which would hold what the other device wrote
+        repo.git(self.primary, 'worktree', 'add', '-b', self.branch, str(self.candidate), self.before, hooks=hooks)
         repo.git(self.primary, 'worktree', 'lock', '--reason', self.ident, str(self.candidate))
-        repo.git(self.candidate, 'merge', '--no-edit', self.commit)
+        repo.git(self.candidate, 'merge', '--no-edit', self.commit, hooks=hooks)
         tip = repo.git(self.candidate, 'rev-parse', 'HEAD')
         repo.reviewed_files(self.candidate, tip, self.task['proposal']['artifacts'])
 
@@ -215,34 +223,35 @@ class DevelopmentIntegration:
         repo.clean(self.candidate)
         repo.remote_baseline(self.primary, self.development, self.before)
         tip = repo.git(self.candidate, 'rev-parse', 'HEAD')
-        if self.publish_requested and repo.requires_pull_request(self.primary, self.development):
-            self.record = _event(self.s, self.base, self.record, 'blocked', commit=tip, checks=checks, pull_request='')
-            return self.proposed()
-        for name in self.preserved:
-            self._claim('area', str(self.primary / name))
-        integration_staging.verify(self.primary, tip, self.preserved)
-        if integration_staging.merge_state(self.primary, tip):
-            repo.git(self.primary, 'merge', '--quit')
-        repo.git(self.primary, 'merge', '--ff-only', tip)
-        _event(self.s, self.base, self.record, 'integrated', commit=tip, checks=checks)
-        if repo.git(self.primary, 'rev-parse', 'HEAD') != tip:
-            raise Denied('development moved after its fast-forward; publication must be rechecked')
-        return self.finish(tip, checks)
+        self.record = _event(self.s, self.base, self.record, 'blocked', commit=tip, checks=checks, pull_request='')
+        return self.proposed()
 
     def proposed(self) -> dict:
-        """An integration into a development branch that takes work only by pull request: open it once, and finish when its
-        merge has reached origin."""
+        """Development takes this work only by pull request: open it once, and finish when its merge has reached origin, or, where there
+        is no origin to open one on, when whoever reviewed the branch has landed it."""
         tip, checks = self.record['commit'], self.record['checks']
         if repo.published(self.primary, self.development, tip):
             return self.merged(tip, checks)
-        url = self.record['pull_request'] or repo.open_pull_request(
-            self.primary, tip, self.branch, self.development,
-            f"Reviewed task {self.record['task']}.\n\nAuthor-agent: {self.record['worker']}")
-        for kind, key in (('branch', self.development),
-                          *(('area', str(self.primary / name)) for name in self.record.get('preserved', []))):
-            if _owner(self.s, kind, key) == self.record['owner']:
-                self.s.release(kind, key)
-        reason = f'{self.development} takes work only by pull request: have {url} reviewed and merged, then integrate again'
+        url, unopened = self.record.get('pull_request') or '', ''
+        try:
+            if not url and repo.has_origin(self.primary):
+                unrun = '' if checks else ('\n\nNo check of it ran on this computer: another device posted the work and nothing here '
+                                           'can box a run of it.')
+                url, unopened = repo.open_pull_request(self.primary, tip, self.branch, self.development,
+                                                       f"Reviewed task {self.record['task']}.{unrun}\n\nAuthor-agent: {self.record['worker']}")
+        finally:   # whatever came of it, only a reviewed merge moves development: hold no other integration off it
+            for kind, key in (('branch', self.development),
+                              *(('area', str(self.primary / name)) for name in self.record.get('preserved', []))):
+                if _owner(self.s, kind, key) == self.record['owner']:
+                    self.s.release(kind, key)
+        why = f' (no pull request could be opened from here: {unopened})' if unopened else ''
+        if url:
+            how = f'have {url} reviewed and merged'
+        elif unopened:
+            how = f'have {self.branch}, pushed to origin, reviewed and merged there'
+        else:
+            how = f'this repository has no origin to open one on, so the lead reviews and lands {self.branch}'
+        reason = f'{self.development} takes work only by pull request: {how}, then integrate again{why}'
         return _event(self.s, self.base, self.record, 'blocked', pull_request=url, reason=reason)
 
     def merged(self, tip: str, checks: list[dict]) -> dict:
@@ -267,15 +276,8 @@ class DevelopmentIntegration:
         if repo.git(self.primary, 'branch', '--show-current') != self.development \
                 or not repo.ancestor(self.primary, tip, repo.git(self.primary, 'rev-parse', 'HEAD')):
             raise Denied('the task commit is not landed on the current development branch')
-        if self.publish_requested and not self.record.get('publication_verified'):
-            repo.remote_baseline(self.primary, self.development, tip)
-            repo.git(self.primary, 'push', 'origin', f'{tip}:refs/heads/{self.development}')
-            remote = repo.git(self.primary, 'ls-remote', 'origin', f'refs/heads/{self.development}').split()[0]
-            if remote != tip:
-                raise Denied('remote development did not confirm the exact gated commit')
-            self.record = _event(self.s, self.base, self.record, 'publication_confirmed', commit=tip,
-                                 checks=checks, publication_verified=True)
-        _event(self.s, self.base, self.record, 'cleanup_required', commit=tip, checks=checks)
+        # What it was last blocked on, its own wait for the merge among them, is over.
+        self.record = _event(self.s, self.base, self.record, 'cleanup_required', commit=tip, checks=checks, reason='')
         for path, branch in ((self.source, self.worktree['branch']), (self.candidate, self.branch)):
             if path.exists() and _owner(self.s, 'worktree', str(path)) != self.record['owner']:
                 raise Denied('cleanup requires the live worktree claim of this integration owner')
@@ -296,31 +298,44 @@ class DevelopmentIntegration:
         for name in self.record.get('preserved', []):
             if _owner(self.s, 'area', str(self.primary / name)) == self.record['owner']:
                 self.s.release('area', str(self.primary / name))
-        return _event(self.s, self.base, self.record, 'published' if self.publish_requested else 'completed',
-                      commit=tip, checks=checks, cleanup_verified=True)
+        return _event(self.s, self.base, self.record, 'published', commit=tip, checks=checks, cleanup_verified=True)
+
+    def _recorded(self, step: Callable[[], dict]) -> dict:
+        """What ``step`` comes to, a failure of it recorded as the reason this integration is blocked."""
+        try:
+            return step()
+        except (Denied, NodeError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            details: dict[str, Any] = {'reason': str(error)}
+            if isinstance(error, repo.GateFailed):
+                details['checks'] = error.checks
+            if isinstance(error, Conflict):
+                details['blocking_owner'] = str(error).rpartition(' is held by ')[2] or str(error)
+            return _event(self.s, self.base, self.record, 'blocked', **details)
+
+    def _gated(self) -> dict:
+        self.prepare()
+        _event(self.s, self.base, self.record, 'candidate')
+        return self.publish(repo.gates(self.candidate, self.before, boxed=self.boxed))
 
     def run(self) -> dict:
         with held(self.primary / '.git' / 'poolhouse-integration.lock'):
             try:
-                self.prepare()
-                _event(self.s, self.base, self.record, 'candidate')
-                checks = repo.gates(self.candidate, self.before)
-                return self.publish(checks)
-            except (Denied, NodeError, OSError, RuntimeError, subprocess.SubprocessError) as error:
-                details: dict[str, Any] = {'reason': str(error)}
-                if isinstance(error, repo.GateFailed):
-                    details['checks'] = error.checks
-                if isinstance(error, Conflict):
-                    details['blocking_owner'] = str(error).rpartition(' is held by ')[2] or str(error)
-                return _event(self.s, self.base, self.record, 'blocked', **details)
+                return self._recorded(self._gated)
             finally:
                 area = str(self.primary / '.poolhouse-integration')
                 if _owner(self.s, 'area', area) == self.record['owner']:
                     self.s.release('area', area)
 
+    def resume(self) -> dict:
+        """Take up an integration that has its gated commit: look for its merge, or finish cleaning up after it."""
+        with held(self.primary / '.git' / 'poolhouse-integration.lock'):
+            if not self.record.get('publication_verified'):
+                return self._recorded(self.proposed)
+            return self._recorded(partial(self.finish, self.record['commit'], self.record['checks']))
 
-def integrate(s: Session, base: Path, task_id: str, *, publish: bool = False) -> dict:
-    """Land and clean a reviewed task; publication requires explicit authorization."""
+
+def integrate(s: Session, base: Path, task_id: str) -> dict:
+    """Propose a reviewed task to development by pull request and, once that is merged, finish and clean it."""
     task, worktree = reviewed(s, task_id)
     previous = _load(base, 'integration:' + _digest(s, task))
     if previous and previous.get('cleanup_verified'):
@@ -335,16 +350,13 @@ def integrate(s: Session, base: Path, task_id: str, *, publish: bool = False) ->
                         for line in registered):
                     raise Denied('a completed task checkout, registration or branch reappeared; preserve it before completion')
             return previous
-    if previous and previous['state'] in ('integrated', 'publication_confirmed', 'cleanup_required', 'blocked') \
+    if previous and previous['state'] in ('publication_confirmed', 'cleanup_required', 'blocked') \
             and previous.get('commit'):
         operation = DevelopmentIntegration.__new__(DevelopmentIntegration)
         operation.s, operation.base, operation.task, operation.worktree = s, base, task, worktree
         operation.record = previous
         operation.source, operation.primary = Path(previous['source']), Path(previous['primary'])
         operation.candidate, operation.branch = Path(previous['candidate']), previous['branch']
-        operation.development, operation.publish_requested = previous['development'], publish
-        with held(operation.primary / '.git' / 'poolhouse-integration.lock'):
-            if 'pull_request' in previous and not previous.get('publication_verified'):
-                return operation.proposed()
-            return operation.finish(previous['commit'], previous['checks'])
-    return DevelopmentIntegration(s, base, task_id, publish=publish).run()
+        operation.development = previous['development']
+        return operation.resume()
+    return DevelopmentIntegration(s, base, task_id).run()

@@ -12826,18 +12826,19 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
-   "id": "spawn:workspace/integration_git.py:gates",
+   "id": "spawn:workspace/integration_git.py:_unboxed",
    "kind": "spawn",
-   "source": "workspace/integration_git.py:gates",
+   "source": "workspace/integration_git.py:_unboxed",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
     "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
     "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"
+    "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes",
+    "tests/test_posted_job_integration_boxed.py::test_checks_on_work_another_device_posted_run_boxed"
    ],
-   "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
+   "note": "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run, and those of work another device posted do not take this path: they run in the test fence"
   },
   {
    "id": "spawn:workspace/notes_cli.py:verify",

@@ -60,7 +60,7 @@ pub fn job(board: &Board, t: &Job) -> Value {
     }
     let deps: Vec<Value> = t.list("deps").iter().map(|d| json!(board.find(d).map_or(d.as_str(), |x| x.shown.as_str()))).collect();
     let dependencies: Vec<Value> = t.list("deps").iter().filter_map(|d| board.find(d)).map(|d| json!({"id": d.shown, "title": d.text("title"), "state": d.state})).collect();
-    let more = json!({"id": t.shown, "entry": t.id, "created_by": t.by, "created_at": t.at, "state": t.state, "failures": t.failures, "deps": deps,
+    let more = json!({"id": t.shown, "entry": t.id, "created_by": t.by, "posted_elsewhere": t.device != board.here(), "created_at": t.at, "state": t.state, "failures": t.failures, "deps": deps,
         "blocked_seconds": t.blocked_ms / 1000, "blocked_ms": t.blocked_ms, "blocked_at": t.blocked_at, "blocked_reason": t.blocked_reason,
         "blocked_kind": t.blocked_kind, "worker": t.worker, "started_at": t.started_at, "lease": l, "dependencies": dependencies, "proposal": t.proposal(),
         "review": t.review(), "checkpoints": t.checkpoints, "artifacts": artifacts(t), "reviews": t.reviews, "scope": t.scope, "landed_commit": t.landed,

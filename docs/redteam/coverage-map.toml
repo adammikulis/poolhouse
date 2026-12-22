@@ -1337,13 +1337,14 @@ tests = [
 note = "shell metacharacters remain argv values; the WSL installer wheel path is one pip argument"
 
 [[group]]
-match = ["spawn:workspace/integration_git.py:gates"]
+match = ["spawn:workspace/integration_git.py:_unboxed"]
 status = "covered"
 tests = [
   "tests/test_posted_job_integration.py::test_reviewed_artifact_names_stay_literal_git_arguments_and_cannot_escape",
   "tests/test_posted_job_integration.py::test_stale_sources_and_release_target_are_refused_before_gates",
-  "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes"]
-note = "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run"
+  "tests/test_posted_job_integration.py::test_failed_merge_or_gate_preserves_candidate_and_never_publishes",
+  "tests/test_posted_job_integration_boxed.py::test_checks_on_work_another_device_posted_run_boxed"]
+note = "real isolated repositories exercise literal hostile paths, exact reviewed ancestry, gate failure and the maintained publication hook; only fixed gate command forms run, and those of work another device posted do not take this path: they run in the test fence"
 
 [[group]]
 match = ["spawn:fleet/autostart.py:_windows_owner"]

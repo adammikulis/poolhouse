@@ -138,8 +138,9 @@ gate.
 - The primary development checkout may receive reviewed changes through a fast-forward merge or authorized direct
   edits and named-file commits; resolve conflicts in an isolated worktree. The retained primary checkout is never
   removed as temporary-worktree cleanup. Coding tasks own their worktree lifecycle: assignment reserves the path and
-  branch, claiming creates the checkout, independent review accepts the proposal, and gated integration lands the
-  work and verifies cleanup before completion (docs/tasks.md); a worker report cannot bypass its completion gate.
+  branch, claiming creates the checkout, independent review accepts the proposal, and gated integration opens its
+  pull request and, once that is merged, verifies cleanup before completion (docs/tasks.md); a worker report cannot
+  bypass its completion gate.
 
 ### Landed trees, work trees and nested trees
 
