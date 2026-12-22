@@ -33,11 +33,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import merge_history
 import renames
+from attestation import AUTHOR, COAUTHOR, SECOND, names_in
 
 NAMES = ("test_redteam_*", "test_*guard*", "test_*auth*")
 ORDER = re.compile(r"^Owner-order:\s*\S", re.M)
-SECOND = re.compile(r"^Reviewed-by-second:[ \t]*([A-Za-z0-9][A-Za-z0-9_.-]*)", re.M)
-AUTHOR = re.compile(r"^[ \t]*Author-agent:[ \t]*([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t\r]*$", re.M | re.I)
 ASSERT = re.compile(r"^\s*(assert\b|self\.assert\w*\(|with pytest\.raises\b|pytest\.raises\()")
 DEF = re.compile(r"^\s*(?:async\s+)?def (test\w*)\(")
 SKIP = re.compile(r"pytest\.(mark\.(skip|skipif|xfail)\b|skip\(|xfail\(|importorskip\()")
@@ -169,13 +168,6 @@ def commits(rev: str) -> list[Commit]:
         same = tree.returncode == 0 and len(set(tree.stdout.split())) == 1
         out.append(Commit(author, message, same))
     return out
-
-
-COAUTHOR = re.compile(r"^Co-authored-by:[ \t]*(.+?)[ \t]*(?:<[^>]*>)?[ \t]*$", re.M | re.I)
-
-
-def names_in(pattern: re.Pattern, text: str) -> set[str]:
-    return {name.lower() for name in pattern.findall(text)}
 
 
 def attested(message: str, authors: set[str]) -> bool:
