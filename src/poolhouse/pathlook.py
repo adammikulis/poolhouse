@@ -3,7 +3,7 @@ too long, a NUL byte, half a character) is answered, never raised. A hook allows
 let every command after it on the line pass.
 
 Ask here, or `os.path.lexists`, and not the `pathlib.Path` methods of these names, which raise before Python 3.14. Standard library
-only: `worktreerules` and `protectedwrites` load this file by path."""
+only: the hooks load `worktreerules` and `protectedwrites` by path, and these load this file the same way."""
 
 from __future__ import annotations
 

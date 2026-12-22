@@ -16,9 +16,12 @@ from pathlib import Path
 __all__ = ["AGENT_MARKERS", "bash_refusal", "checkouts", "commit_refusal", "edit_refusal", "hard_bash_refusal",
            "hard_edit_refusal", "in_poolhouse", "patch_paths", "project_rules", "protected", "switched_off"]
 
-_spec = importlib.util.spec_from_file_location("_poolhouse_pathlook", Path(__file__).with_name("pathlook.py"))
-pathlook = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(pathlook)
+if __package__:  # imported from the package, which may be a wheel holding no file to load
+    from poolhouse import pathlook
+else:  # a hook loaded this file by path, where the package may not be importable
+    _spec = importlib.util.spec_from_file_location("_poolhouse_pathlook", Path(__file__).with_name("pathlook.py"))
+    pathlook = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(pathlook)
 
 AGENT_MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")
 CHANGES_THE_TREE = frozenset({"add", "commit", "checkout", "switch", "reset", "restore", "stash",
