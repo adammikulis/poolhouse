@@ -17,7 +17,8 @@ from pathlib import Path
 
 from testcommand import CONFINED_PLUGINS
 
-from poolhouse.activity.source_snapshot import actual_git, git_environment
+from poolhouse import runtime_git
+from poolhouse.activity.source_snapshot import actual_git
 from poolhouse.sandbox.path_language import exact_language
 from poolhouse.sandbox.policy import Net, Policy
 from poolhouse.sandbox.seatbelt import Seatbelt, quote
@@ -187,7 +188,7 @@ class ConfinedRun:
         repo = Path(__file__).resolve().parents[2]
         self.environment = filtered_environment(environment)
         config_keys = {"GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"}
-        self.environment.update({key: value for key, value in git_environment().items() if key in config_keys})
+        self.environment.update({key: value for key, value in runtime_git.environment().items() if key in config_keys})
         self.environment.update(HOME=str(roots["home"]), POOLHOUSE_HOME=str(roots["state"]),
                                 XDG_CACHE_HOME=str(roots["cache"]), POOLHOUSE_CACHE=str(roots["cache"]), TMPDIR=str(roots["tmp"]),
                                 PYTHONPATH=os.pathsep.join((str(repo / "src"), str(repo / "scripts"))),

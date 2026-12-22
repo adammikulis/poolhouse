@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -29,6 +28,7 @@ from poolhouse import (
     node_launch,
     paths,
     runtime,
+    runtime_git,
 )
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client, NodeError
@@ -74,8 +74,8 @@ def code() -> str:
     it runs from. A runner whose answer has changed since it started runs old code."""
     source = paths.source_checkout()
     if source is not None:   # git reads a packed ref and a worktree's `.git` file as any checkout holds them
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            done = subprocess.run(["git", "-C", str(source), "rev-parse", "--verify", "HEAD"], capture_output=True, text=True, timeout=10, check=False)
+        done = runtime_git.run(source, "rev-parse", "--verify", "HEAD", env=runtime_git.environment(account=True), timeout=10)
+        if done.returncode not in (124, 127):   # a git that stalled or could not start says nothing of the code
             return f"source {done.stdout.strip() or done.stderr.strip()}"
     return f"runtime {runtime.selection_prefix() or sys.prefix}"
 

@@ -8,7 +8,6 @@ agent's session for a rollback or a reviewed deploy is `runtime_cli`'s, and this
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -60,15 +59,11 @@ def primary_for(supplied: Path, *, deploying: bool = True) -> Path:
     raise DeployError(f"{supplied} is not a worktree of the recorded repository {recorded}; another source repository is named from a terminal outside the agent")
 
 
-def _git(primary: Path, *words: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(primary), *words], capture_output=True, text=True, timeout=60, env=runtime_git.environment())
-
-
 def tip(primary: Path) -> str:
     """The commit the primary checkout's development branch points at."""
-    if _git(primary, "symbolic-ref", "-q", "HEAD").returncode:
+    if runtime_git.run(primary, "symbolic-ref", "-q", "HEAD").returncode:
         raise DeployError(f"{primary} is on a detached HEAD; check out the development branch")
-    done = _git(primary, "rev-parse", "HEAD")
+    done = runtime_git.run(primary, "rev-parse", "HEAD")
     if done.returncode:
         raise DeployError(f"git rev-parse HEAD failed in {primary}: {done.stderr.strip()[:200]}")
     return done.stdout.strip()

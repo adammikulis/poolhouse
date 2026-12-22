@@ -12,8 +12,7 @@ import urllib.parse
 from collections.abc import Sequence
 from pathlib import Path
 
-from poolhouse import safelaunch
-from poolhouse.activity.source_snapshot import git_environment
+from poolhouse import runtime_git, safelaunch
 from poolhouse.httpguard import Refused
 from poolhouse.net import policy as hosts, provenance
 from poolhouse.net.hold import staging_dir
@@ -120,10 +119,10 @@ def _execute(args, cwd, env):
 
 def _source_environment(cwd: Path) -> dict[str, str]:
     """Exclude inherited Git configuration, selectors and external helpers for source materialization."""
-    env = git_environment()
+    env = runtime_git.environment()
     if 'SYSTEMROOT' in env:
         env.update(TEMP=str(cwd.parent), TMP=str(cwd.parent))
-    env.update(GIT_NO_REPLACE_OBJECTS='1', GIT_CONFIG_COUNT='3',
+    env.update(GIT_CONFIG_COUNT='3',
                GIT_CONFIG_KEY_0='core.hooksPath', GIT_CONFIG_VALUE_0=os.devnull,
                GIT_CONFIG_KEY_1='core.fsmonitor', GIT_CONFIG_VALUE_1='false',
                GIT_CONFIG_KEY_2='commit.gpgsign', GIT_CONFIG_VALUE_2='false')

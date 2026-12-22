@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.redact import audit, hook
+from poolhouse import runtime_git
+from poolhouse.redact import added, audit, hook
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "audit-pii"
 
@@ -233,3 +234,9 @@ def test_a_wrong_flag_is_refused_with_the_usage(capsys):
         audit.main(["--what"])
     assert left.value.code == 2
     assert "usage:" in capsys.readouterr().err
+
+
+def test_the_name_check_stops_where_git_cannot_be_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_git, "program", lambda: "")
+    with pytest.raises(RuntimeError, match="git is not installed"):
+        added.read(str(tmp_path), "diff", "--cached", "--name-only")

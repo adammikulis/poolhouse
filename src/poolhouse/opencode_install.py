@@ -4,7 +4,7 @@ A launch runs the copy this module keeps under the state root for the pinned tag
 ``opencode`` on PATH never stands in for it, and a later pin names another folder, so it takes effect at the next launch. ripgrep, which OpenCode's
 search tools run and would otherwise download from inside the confinement (where there is no network), is kept beside it at its own pinned release,
 so the one folder a session may read and run holds both. Both are fetched through the same net pipeline `poolhouse-serve build` uses
-(`fleet.updates.download`: the asset is checked against the sha256 recorded in `PINNED`, format-checked and scanned, and refused when none is
+(`fleet.releases.download`: the asset is checked against the sha256 recorded in `PINNED`, format-checked and scanned, and refused when none is
 recorded), unpacked with `safenames.unpack` and kept read-only to everything but this user. Nothing is run to install them and nothing is asked of
 a person.
 """
@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 
 from poolhouse import files, home, net, provision
-from poolhouse.fleet import updates
+from poolhouse.fleet import releases
 from poolhouse.http import ServerError
 from poolhouse.lock import only_one
 from poolhouse.log import say
@@ -145,10 +145,10 @@ def keep(url: str, want: str, member: str, target: Path, *, sha256: str) -> None
     say(f"fetching {want}")
     with tempfile.TemporaryDirectory(prefix="poolhouse-tool-") as scratch:
         try:
-            archive = updates.download(asset, scratch, pinned=True)
+            archive = releases.download(asset, scratch, pinned=True)
             staging = Path(scratch) / "unpacked"
             unpack(archive, staging)
-        except (updates.UpdateError, Unsafe) as why:
+        except (releases.UpdateError, Unsafe) as why:
             raise InstallFailed(f"{want} was not installed: {why}") from None
         found = next((p for p in staging.rglob(member) if p.is_file()), None)
         if found is None:

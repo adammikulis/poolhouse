@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import agent_job_candidate, provision, safelaunch
+from poolhouse import agent_job_candidate, provision, runtime_git, safelaunch
 from poolhouse.fleet import environment as environments, llama, measuring
 from poolhouse.gguf import tools as gguf
 from poolhouse.gym import catalog
@@ -151,11 +151,13 @@ def planted(tmp_path, monkeypatch):
     return SimpleNamespace(where=project, ran=mark.exists)
 
 
-def test_no_git_is_taken_from_where_the_caller_stands(planted, tmp_path):
+def test_no_git_is_taken_from_where_the_caller_stands(planted, tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_git, "APPLE_GIT", tmp_path / "no-git-of-the-system")
     with pytest.raises(netgit.GitFailed, match="not on PATH"):
         netgit._git()
     with pytest.raises(ValueError, match="not installed"):
         agent_job_candidate.git(tmp_path, "status")
+    assert runtime_git.run(tmp_path, "status", env=runtime_git.environment(account=True)).returncode == 127
     assert profile._git_directory() == () and not capability._trusted_git() and not planted.ran()
 
 

@@ -57,12 +57,12 @@ def sample_fits():
 @pytest.fixture(autouse=True)
 def no_release_lookup(monkeypatch):
     """The settings view asks the daemon for the newest release; a test does not ask GitHub."""
-    from poolhouse.fleet import updates
+    from poolhouse.fleet import releases
 
     def offline(*args, **kwargs):
-        raise updates.UpdateError("no network in tests")
+        raise releases.UpdateError("no network in tests")
 
-    monkeypatch.setattr(updates, "check", offline)
+    monkeypatch.setattr(releases, "check", offline)
 
 
 @pytest.fixture

@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from test_runtime_deploy import builder, commit, plan_for, world  # noqa: F401
 
-from poolhouse import runtime, runtime_deploy, runtime_launchers
-from poolhouse.fleet import runtime_wheel, updates
+from poolhouse import build_update, runtime, runtime_deploy, runtime_launchers
+from poolhouse.fleet import runtime_wheel
 
 pytestmark = pytest.mark.slow
 pytest_plugins = ["node_kit"]
@@ -129,9 +129,9 @@ def test_the_launcher_directory_with_shell_punctuation_is_one_path(world, tmp_pa
     assert untouched(tmp_path)
 
 
-def test_the_tracker_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument(tmp_path, monkeypatch):
+def test_the_build_update_hands_a_hostile_checkout_path_to_the_runtime_command_as_one_argument(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(updates.subprocess, "run",
+    monkeypatch.setattr(build_update.subprocess, "run",
                         lambda argv, **kwargs: seen.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
-    updates.pip_install(tmp_path / HOSTILE)
+    build_update.rebuild(tmp_path / HOSTILE)
     assert seen[0][-2:] == ["--checkout", str(tmp_path / HOSTILE)] and "sh" not in seen[0][:2]
