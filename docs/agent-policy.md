@@ -702,7 +702,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   behaviour it drops. A feature is not landed until a person can reach it in the interface.
 - A conflict resolution does not weaken an authority, locality or verification check by accident; a weakening the owner
   ordered is made on purpose and named in the commit message. A diff removing or weakening an assertion in a red-team, guard or
-  authority test fails the pull request's `gates` job (`scripts/hooks/weakened-assertions`, which the commit-msg hook only
+  authority test, or in a helper file under `tests/` (not a `test_*.py` module), fails the pull request's `gates` job (`scripts/hooks/weakened-assertions`, which the commit-msg hook only
   reports) unless the pull request carries an attestation: a reviewer other than the authors reads it and pushes one empty commit
   under its own git name whose message has a `Reviewed-by-second: NAME` line. Any such session may
   attest; the check refuses a line that names an author (an `Author-agent:` or `Co-Authored-By:` of a commit or of the description, compared without case) and a commit by the git
@@ -869,7 +869,7 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
   a number rises or falls unrecorded). A commit is never stopped for a quality check: the pre-commit and commit-msg hooks
   report a new budgeted site (`scripts/hooks/budgets`), a `budgets.json` number that rose
   (`scripts/hooks/budgets-only-fall`) and a guard, authority or red-team test that lost strength
-  (`scripts/hooks/weakened-assertions`), and the commit goes ahead. The merge decides: the `gates` job of `ci.yml`, a
+  (`scripts/hooks/weakened-assertions`, test helpers included), and the commit goes ahead. The merge decides: the `gates` job of `ci.yml`, a
   required check on the development branch, runs `scripts/budgets` over the tree and all three with `--against` the pull
   request's base. A data file, a real person's name and an agent's commit on `main` or a development branch where
   `scripts/hooks/primary-only` refuses it still stop a commit.

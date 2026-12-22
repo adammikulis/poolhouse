@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Report a diff that weakens a guard, authority or red-team test, unless a second reviewer signed.
+"""Report a diff that weakens a guard, authority or red-team test or a test helper, unless a second reviewer signed.
 
     weakened-assertions --staged --message FILE   the staged diff (commit-msg)
     weakened-assertions --against REV             REV..HEAD and its messages (CI)
 
-Covers tests/ files named test_redteam_*, test_*guard* or test_*auth*, and files that use the
-redteam marker. Weakening is fewer assertions than before, a removed test function, or an added
-skip, skipif or xfail. An `Owner-order:` line in a commit message accepts the diff. So does a `Reviewed-by-second: NAME` line that a
+Covers tests/ files named test_redteam_*, test_*guard* or test_*auth*, files that use the redteam marker, and every helper file
+under tests/ (a Python file that is not a test_*.py module) that holds an assertion, so an assertion a split moved into a kit is
+still watched. An assertion is `assert`, `self.assert*`, `pytest.raises`, `pytest.fail` or `raise AssertionError`. Weakening is
+fewer assertions than before, a removed test function, or an added skip, skipif or xfail. A test that left a covered file for one
+that is not covered is named where it arrived, with the skips that file gained. An `Owner-order:` line in a commit message accepts the diff. So does a `Reviewed-by-second: NAME` line that a
 reviewer other than the authors wrote: any session may attest, none of the authors may (``attested``). Over a range (CI) the line
 counts only in an empty commit (no change of any file) whose git author is none of the authors of the range's other commits and
 whose NAME is none of the `Author-agent:` names in the range's messages and the pull request's description (environment
@@ -36,8 +38,9 @@ import renames
 from attestation import AUTHOR, COAUTHOR, SECOND, names_in
 
 NAMES = ("test_redteam_*", "test_*guard*", "test_*auth*")
+TEST_MODULE = "test_*.py"
 ORDER = re.compile(r"^Owner-order:\s*\S", re.M)
-ASSERT = re.compile(r"^\s*(assert\b|self\.assert\w*\(|with pytest\.raises\b|pytest\.raises\()")
+ASSERT = re.compile(r"^\s*(assert\b|self\.assert\w*\(|with pytest\.raises\b|pytest\.raises\(|pytest\.fail\(|raise AssertionError\b)")
 DEF = re.compile(r"^\s*(?:async\s+)?def (test\w*)\(")
 SKIP = re.compile(r"pytest\.(mark\.(skip|skipif|xfail)\b|skip\(|xfail\(|importorskip\()")
 MARK = re.compile(r"mark\.redteam\b|^pytestmark\b.*redteam", re.M)
@@ -48,10 +51,13 @@ DIFF = ("-c", "core.quotePath=false", "diff", "--text", "--no-ext-diff", "--no-t
 
 
 def guarded(path: str, text: str) -> bool:
-    """Whether a test file is one whose assertions this check protects."""
+    """Whether a file under tests/ is one whose assertions this check protects; ``text`` is what it holds."""
     if not path.startswith("tests/") or not path.endswith(".py"):
         return False
-    return any(fnmatch.fnmatch(Path(path).name, n) for n in NAMES) or bool(MARK.search(text))
+    name = Path(path).name
+    if any(fnmatch.fnmatch(name, n) for n in NAMES) or MARK.search(text):
+        return True
+    return not fnmatch.fnmatch(name, TEST_MODULE) and bool(count(text))
 
 
 def split(diff: str) -> dict[str, tuple[list[str], list[str]]]:
@@ -132,10 +138,12 @@ def check(path: str, removed: list[str], added: list[str],
     new = {m.group(1) for x in added if (m := DEF.match(x))}
     for name in sorted(old - new - set(renamed_tests)):
         out.append(f"{path}: test function {name} removed")
-    for line in added:
-        if SKIP.search(line):
-            out.append(f"{path}: added {SKIP.search(line).group(0).rstrip('(')}")
-    return out
+    return out + new_skips(path, added)
+
+
+def new_skips(path: str, added: list[str]) -> list[str]:
+    """The skips, skipifs and xfails this file's change adds."""
+    return [f"{path}: added {m.group(0).rstrip('(')}" for line in added if (m := SKIP.search(line))]
 
 
 class Unread(RuntimeError):
@@ -345,11 +353,21 @@ def weakened(diff: str, read) -> list[str]:
     out = []
     origin = moved(diff)
     swaps = swapped(diff)
-    for path, (removed, added) in split(diff).items():
+    changed = split(diff)
+    covered: set[str] = set()
+    left: set[str] = set()
+    for path, (removed, added) in changed.items():
         old = origin.get(path, path)
-        text = read(old) + "\n".join(added)
+        text = f"{read(old)}\n" + "\n".join(added)
         if guarded(path, text) or guarded(old, text):
+            covered.add(path)
             out.extend(check(path, removed, added, swaps.get(path, set())))
+            left |= names("\n".join(removed)) - names("\n".join(added)) - swaps.get(path, set())
+    for path, (_, added) in changed.items():
+        if path not in covered and (came := sorted(left & names("\n".join(added)))):
+            out.extend(f"{path}: {name} moved here from a covered file, and this file is not covered "
+                       f"(covered names: {', '.join(NAMES)})" for name in came)
+            out.extend(new_skips(path, added))
     return out
 
 
@@ -379,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not found or ORDER.search(message) or second:
         return 0
-    print("weakened-assertions: a guard, authority or red-team test lost strength", file=sys.stderr)
+    print("weakened-assertions: a guard, authority or red-team test or a test helper lost strength", file=sys.stderr)
     for line in found:
         print(f"  {line}", file=sys.stderr)
     print("  a reviewer other than the authors reads the change and pushes an empty commit under its own git identity "
