@@ -9,6 +9,7 @@ files a run would have written and says in every word it returns that it is `[CA
 from __future__ import annotations
 
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
@@ -38,7 +39,7 @@ def asked(*_):
     while not pathlib.Path({release!r}).exists():
         time.sleep(0.02)
     sys.exit(143)
-signal.signal(getattr(signal, "SIGBREAK", signal.SIGTERM), asked)
+signal.signal(signal.SIGTERM, asked)
 pathlib.Path({ready!r}).touch()
 time.sleep(300)
 """
@@ -256,6 +257,7 @@ def test_a_wait_returns_when_the_agent_job_asks_and_again_when_it_ends(leading, 
     assert "a review is waiting" in said(capsys)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a hidden runner cannot be sent Ctrl+Break on Windows: `stop` ends it at once")
 def test_stop_removes_nothing_of_a_run_that_has_not_ended(leading, tmp_path, monkeypatch, capsys):
     node, lead, project = leading
     asked, release, ready = tmp_path / "asked", tmp_path / "release", tmp_path / "ready"
