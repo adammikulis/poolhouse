@@ -12,7 +12,7 @@
 
 [ratchet]
 uncovered = 51
-partial = 164
+partial = 163
 
 [[group]]
 match = ["egress:guest/gateway.py:Gateway._ask"]
