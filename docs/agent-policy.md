@@ -707,7 +707,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   under its own git name whose message has a `Reviewed-by-second: NAME` line. Any such session may
   attest; the check refuses a line that names an author (an `Author-agent:` or `Co-Authored-By:` of a commit or of the description, compared without case) and a commit by the git
   identity of a commit that changed files. The reviewer sets its own git name for that one empty commit, since all sessions here share one:
-  `git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty` with `Reviewed-by-second: NAME` in the message. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
+  `git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty` with `Reviewed-by-second: NAME` in the message; the commit hook adds no `Author-agent:` line to it. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
 - Code on the default path of `poolhouse test` or a hook has a measured fixed cost and a test that bounds it.
 
 ### Cleanup
