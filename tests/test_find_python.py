@@ -130,6 +130,14 @@ def test_the_launcher_loads_none_of_the_package():
     assert done.stdout.strip() == "[]"
 
 
+def test_finding_where_the_hooks_keep_their_memory_loads_no_slow_module(machine):
+    """Every hook and every shell of a session does it: with `logging` it took longer than asking for the interpreter anew."""
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import hook_state; hook_state.state_dir(); "
+            "print(sorted({'logging', 'datetime', 'ctypes'} & set(sys.modules)))")
+    done = subprocess.run([sys.executable, "-S", "-c", code, str(HOOKS)], capture_output=True, text=True, timeout=60, check=False)
+    assert done.stdout.strip() == "[]", done.stderr
+
+
 def test_a_python_that_has_the_dependencies_runs_the_hook_itself(machine, tmp_path):
     probe = tmp_path / "probe-hook"
     probe.write_text(f"import sys\nsys.path.insert(0, {str(HOOKS)!r})\nimport find_python\nfind_python.ensure('Probe')\n"
