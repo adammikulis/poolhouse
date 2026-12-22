@@ -183,7 +183,10 @@ LEFT_BEHIND_STATUS = 4
 
 def ended(process) -> int:
     """The status of the ended run ``process``, which is `LEFT_BEHIND_STATUS` when it ended well and left processes of its own group running: they
-    are named and ended with the group, and the run fails, because every process a test starts has an owner and ends with it."""
+    are named and ended with the group, and the run fails, because every process a test starts has an owner and ends with it.
+
+    A run a signal ended has the status a shell gives it, 128 and the signal: every status is then 0 or a positive failure, so none
+    ranks below a success where statuses are compared."""
     while process.poll() is None:
         time.sleep(.02)
     _gone, left = psutil.wait_procs(procscan.in_group(process.pid), timeout=procscan.SETTLE_S)   # an exiting helper gets to end
@@ -192,6 +195,8 @@ def ended(process) -> int:
         with contextlib.suppress(*procscan.UNREADABLE):
             names.append(procscan.process_line(each))
     status = process.wait()
+    if status < 0:
+        return 128 - status
     if names and status == 0:
         print(f"test: the run ended well and left {len(names)} process(es) running, which are stopped now: {'; '.join(names)}", flush=True)
         return LEFT_BEHIND_STATUS

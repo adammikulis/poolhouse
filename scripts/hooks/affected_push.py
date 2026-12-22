@@ -32,8 +32,9 @@ TIER = "all"
 FLAGS = ("--redteam",)
 """The tier and flags the selected files run with: every test of them, the slow ones, the whole-tree scans and the red-team ones too.
 A test marked ``real_model`` needs a served model under a lease, which a push never takes; it is named in a warning instead."""
-NAMED = re.compile(r"(FAILED|ERROR) (?! )")
-"""The start of a summary line naming a test; a captured log record (``ERROR    name:file``) pads its level and is not one."""
+NAMED = re.compile(r"(FAILED|ERROR) (?=tests/|\S+\.py\b)")
+"""The start of a summary line naming a test: a path under ``tests/`` or a ``.py`` one. A captured line that only starts with the
+word (a log record, printed output) is not one."""
 TESTS_FAILED = 1
 """The exit status of a run that finished with failing tests. Any other failure status is a run that did not finish."""
 

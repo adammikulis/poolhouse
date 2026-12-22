@@ -114,7 +114,7 @@ def test_a_first_run_that_did_not_finish_is_refused_though_the_named_test_passes
 def test_a_logged_error_of_a_test_that_passes_alone_is_not_read_as_another_test(repo, tmp_path):
     noisy = ("import logging\nimport os\nfrom pathlib import Path\n\nfrom poolhouse import mod\n\n"
              "SEEN = Path(os.environ['STUB_LOG']).with_suffix('.seen')\n\n\n"
-             "def test_value():\n    first = not SEEN.exists()\n    SEEN.touch()\n    logging.error('noise')\n    assert mod.VALUE == 1 and not first\n")
+             "def test_value():\n    first = not SEEN.exists()\n    SEEN.touch()\n    logging.error('noise')\n    print('ERROR something went wrong')\n    assert mod.VALUE == 1 and not first\n")
     commit(repo, "tests/test_untouched.py", noisy)
     git(repo, "push", "-q", "origin", "0.9dev")
     commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 12\n")
