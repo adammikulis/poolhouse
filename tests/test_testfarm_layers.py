@@ -11,7 +11,6 @@ from test_layers import REPO, ROOT, _loaded, imported
 
 from poolhouse import home
 from poolhouse.testfarm import cli
-from poolhouse.testfarm.core import state
 from poolhouse.testfarm.model import ConfigError
 
 FARM = ROOT / "testfarm"
@@ -84,7 +83,7 @@ def test_only_one_module_starts_a_command_of_a_project():
 
 
 def test_importing_the_runner_loads_no_fleet_board_numpy_or_pytest():
-    for module in ("poolhouse.testfarm", "poolhouse.testfarm.model", "poolhouse.testfarm.api", "poolhouse.testfarm.cli"):
+    for module in ("poolhouse.testfarm", "poolhouse.testfarm.model", "poolhouse.testfarm.cli"):
         loaded = _loaded(module)
         heavy = {name for name in loaded if name.startswith(("poolhouse.fleet", "poolhouse.board", "poolhouse.workspace"))}
         assert not heavy, f"{module} loads {sorted(heavy)}"
@@ -101,12 +100,12 @@ def test_the_state_path_is_not_under_the_pool_home(tmp_path, monkeypatch):
     monkeypatch.delenv("XDG_STATE_HOME", raising=False)
     for platform in ("darwin", "linux"):
         monkeypatch.setattr(sys, "platform", platform)
-        found = state.state_dir(home.user_home())
+        found = cli.state_dir(home.user_home())
         assert found.name == "poolhouse-testfarm" and found.is_relative_to(tmp_path)
         for pool in (home.state(), home.account_roots()[0], tmp_path / ".poolhouse"):
             assert not found.is_relative_to(pool) and not pool.is_relative_to(found), (found, pool)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
-    assert state.state_dir(home.user_home()) == tmp_path / "xdg" / "poolhouse-testfarm"
+    assert cli.state_dir(home.user_home()) == tmp_path / "xdg" / "poolhouse-testfarm"
 
 
 def test_a_pool_home_that_contains_the_state_path_is_refused_not_used(tmp_path, monkeypatch):

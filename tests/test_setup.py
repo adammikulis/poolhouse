@@ -260,7 +260,7 @@ def test_every_command_the_package_installs_is_looked_for_on_path(monkeypatch, t
 
     import poolhouse.setup as setup
 
-    monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
+    monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     monkeypatch.setattr(shutil, "which",
                         lambda name, *a, **k: None if name == "poolhouse-store"
                         else f"/opt/bin/{name}")
@@ -286,7 +286,7 @@ def test_the_commands_are_read_from_the_install_and_the_checkouts_pyproject(monk
         '[project]\nname = "poolhouse"\n[project.scripts]\n'
         'poolhouse-serve = "poolhouse.serve.cli:main"\n'
         'poolhouse-newthing = "poolhouse.newthing:main"\n')
-    monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
+    monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     names = setup._scripts()
     assert {"poolhouse-serve", "poolhouse-setup", "poolhouse-store"} <= set(names)
     assert "poolhouse-newthing" in names, "named in the checkout, not yet installed"
@@ -298,7 +298,7 @@ def test_the_printed_report_names_the_missing_command_and_offers_no_install(monk
 
     import poolhouse.setup as setup
 
-    monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
+    monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     monkeypatch.setattr(shutil, "which",
                         lambda name, *a, **k: None if name == "poolhouse-chat"
                         else f"/opt/bin/{name}")
@@ -622,6 +622,6 @@ def test_a_checkout_with_no_installed_metadata_reads_its_pyproject(monkeypatch, 
 
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "poolhouse"\n[project.scripts]\npoolhouse-newthing = "m:main"\n')
-    monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
+    monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     monkeypatch.setattr(setup, "distribution", not_installed)
     assert setup._scripts() == ["poolhouse-newthing"]

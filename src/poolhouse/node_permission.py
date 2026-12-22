@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from poolhouse import node_app, node_key, node_launch
+from poolhouse import node_app, node_health, node_key
 from poolhouse.command import Group, flag
 from poolhouse.log import say, warn
 
@@ -106,7 +106,7 @@ WHERE = {"keystore": "the keystore", "passphrase": "a file under a passphrase (w
 
 def _key_command(args) -> int:
     """``poolhouse local-network key``: say where the device key is kept."""
-    state = Path(args.state) if args.state else node_launch.default_state()
+    state = Path(args.state) if args.state else node_health.default_state()
     say(f"the device key is kept in {WHERE.get(node_key.status(state)['custody'], 'an unknown place')}")
     return 0
 

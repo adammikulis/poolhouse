@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from poolhouse import home, safelaunch
+from poolhouse import home, platform as host, safelaunch
 from poolhouse.files import promote, read_json, sha256_file, write_json
 from poolhouse.lock import only_one
 from poolhouse.serve.backend import ServerFailed
@@ -54,12 +54,12 @@ def home_of(pin: dict) -> Path:
 
 def platform_kind() -> str:
     """``metal`` on Apple silicon, ``cuda`` on 64-bit Windows; `ServerFailed` on anything else."""
-    system, machine = platform.system(), platform.machine().lower()
-    if system == "Darwin" and machine in ("arm64", "aarch64"):
+    system, arch = platform.system(), host.arch()
+    if system == "Darwin" and arch == "arm64":
         return "metal"
-    if system == "Windows" and machine in ("amd64", "x86_64"):
+    if system == "Windows" and arch == "x64":
         return "cuda"
-    raise ServerFailed(f"Poolhouse serves Strata on Apple silicon and on 64-bit Windows with an NVIDIA card, not on {system} {machine}")
+    raise ServerFailed(f"Poolhouse serves Strata on Apple silicon and on 64-bit Windows with an NVIDIA card, not on {system} {platform.machine()}")
 
 
 def content_digest(entries: Iterable[tuple[str, str]]) -> str:

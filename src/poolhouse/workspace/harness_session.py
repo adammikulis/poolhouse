@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import credentials, place
 from poolhouse.board.client import Client, NodeError
 from poolhouse.board.session import Entry, Native, Session
@@ -23,7 +23,7 @@ class BoardUnavailable(Denied):
 def _authenticated(actor, cwd) -> tuple[Session, str]:
     """Construct and authenticate this launcher actor on the project's board."""
     try:
-        node = Client(node_launch.default_state())
+        node = Client(node_health.default_state())
         board = place.at_path(node, Path(cwd))
     except (NodeError, OSError) as error:
         raise BoardUnavailable(f'the board of {Path(cwd).name} is not reachable as {actor}: {error}') from error
@@ -80,7 +80,7 @@ class HarnessSession:
 
     def session(self) -> Session:
         """The session's own token on its board."""
-        node = Client(self.state or node_launch.default_state())
+        node = Client(self.state or node_health.default_state())
         lead, native = self.parent, self.native
         return Session(node, self.board, credentials.load(node.state, self.board, self.name), self.name,
                        renew=(lambda: lead.register(native).token) if lead is not None and native is not None else None)

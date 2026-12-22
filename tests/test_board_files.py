@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import caller
+from poolhouse import caller, node_health
 
 pytest_plugins = ["node_kit"]
 
@@ -203,14 +203,13 @@ def page(team, monkeypatch):
     import keyring
     from onboard_support import FileKeyring
 
-    from poolhouse import node_launch
     from poolhouse.board import person
     from poolhouse.workspace import boardroute
 
     monkeypatch.setenv("POOLHOUSE_TEST_KEYRING", team.keys["POOLHOUSE_TEST_KEYRING"])
     previous = keyring.get_keyring()
     keyring.set_keyring(FileKeyring())
-    monkeypatch.setattr(node_launch, "default_state", lambda: team.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: team.state)
     server = boardroute.serve(lambda: person.session(Path.cwd(), team.client), 0)
     server.start()
 

@@ -58,7 +58,6 @@ if TYPE_CHECKING:  # what the names below resolve to, for readers and type check
         fetch,
         files,
         find,
-        mmproj_for,
         ref,
     )
     from poolhouse.hub.local import (
@@ -163,7 +162,6 @@ _HOME = {
     "machine_memory": ("poolhouse.hub.probe", "machine_memory"),
     "machine_room": ("poolhouse.hub.memory", "machine_room"),
     "main": ("poolhouse.hub.cli", "main"),
-    "mmproj_for": ("poolhouse.hub.listing", "mmproj_for"),
     "on_disk": ("poolhouse.hub.local", "on_disk"),
     "pretty_name": ("poolhouse.hub.naming", "pretty_name"),
     "pull": ("poolhouse.hub.transfer", "pull"),
@@ -241,7 +239,6 @@ __all__ = [
     "machine_memory",
     "machine_room",
     "main",
-    "mmproj_for",
     "on_disk",
     "pretty_name",
     "pull",

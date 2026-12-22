@@ -26,7 +26,7 @@ import find_python  # noqa: E402
 find_python.rerun()
 
 from poolhouse import node_join  # noqa: E402
-from poolhouse.node_launch import default_state  # noqa: E402
+from poolhouse.node_health import default_state  # noqa: E402
 from poolhouse.node_join_check import Check, summary, walk  # noqa: E402
 
 

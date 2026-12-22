@@ -33,6 +33,7 @@ from poolhouse import (
     leasetable,
     modelid,
     opencode_install,
+    pinned_tool,
     provision,
     runtime,
     safetext,
@@ -220,8 +221,8 @@ def binary_for(name: str, *, pinned: bool = False) -> str:
 
 FETCHED: dict[str, Callable[[], object]] = {
     "claude": lambda: provision.ensure("claude", "claude_agent_sdk"),
-    "codex": lambda: codex_install.ensure(),
-    "opencode": lambda: opencode_install.ensure(),
+    "codex": lambda: pinned_tool.ensure(codex_install.tool()),
+    "opencode": lambda: pinned_tool.ensure(opencode_install.tool()),
 }
 """The harnesses Poolhouse can install, each with what installs it. Pi has none: it is an npm package with no lock here."""
 

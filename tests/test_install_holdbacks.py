@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import home, keystore, lock, opencode_install, provision
+from poolhouse import home, keystore, lock, opencode_install, pinned_tool, provision
 from poolhouse.fleet import autostart_check, environment as environments, llama, runtime_paths
 from poolhouse.fleet.settings import Settings
 from poolhouse.serve import binary, build_recover
@@ -52,9 +52,9 @@ def test_a_daemon_with_its_own_root_is_held_to_the_settings_saved_there(monkeypa
 
 
 def test_opencode_is_not_downloaded_when_held_back(held_back, monkeypatch):
-    monkeypatch.setattr(opencode_install, "keep", lambda *a, **k: pytest.fail("downloaded"))
-    with pytest.raises(opencode_install.InstallFailed, match=held_back):
-        opencode_install.ensure()
+    monkeypatch.setattr(pinned_tool, "keep", lambda *a, **k: pytest.fail("downloaded"))
+    with pytest.raises(pinned_tool.InstallFailed, match=held_back):
+        pinned_tool.ensure(opencode_install.tool())
 
 
 def test_the_app_server_is_not_downloaded_when_held_back(held_back, monkeypatch, tmp_path):

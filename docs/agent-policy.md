@@ -885,7 +885,7 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 - **Install what can be installed.** Nothing fails, refuses or quietly does less for want of a library, tool, browser,
   runtime or built artifact that Poolhouse can install or build: it does so the first time it is needed, with the
   installers it has (`poolhouse.provision` for a declared extra, `serve.build_recover` for llama.cpp,
-  `opencode_install.keep` for a pinned release asset, `fleet.environment.provide` for the job environment). It goes
+  `pinned_tool.keep` for a pinned release asset, `fleet.environment.provide` for the job environment). It goes
   into Poolhouse's state or the project's environment (never a system Python or the account's own settings), says what
   it is doing, is done by one process while the others go on with what is already here, works offline once cached, and
   never happens at upgrade time. `POOLHOUSE_INSTALL_AT_NEED=off` and a LAN-only download source stop every download
