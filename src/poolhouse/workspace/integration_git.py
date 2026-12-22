@@ -1,16 +1,24 @@
 """Bounded argv-only Git operations for reviewed development integration."""
 
+import contextlib
 import hashlib
-import json
 import re
 import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 
 from poolhouse import runtime_git, testentry, trees, worktreerules
 from poolhouse.errors import Denied
+from poolhouse.isolation import test_run
 from poolhouse.sentinel.redaction import redact
 
 COMMIT = re.compile(r'[0-9a-f]{40}')
+CHECK_S = 900.0
+"""The longest one check of a candidate goes on."""
 
 
 class GateFailed(Denied):
@@ -19,16 +27,16 @@ class GateFailed(Denied):
         self.checks = checks
 
 
-def _run(root: Path, *arguments: str, timeout: float = 120, binary: bool = False) -> subprocess.CompletedProcess:
+def _run(root: Path, *arguments: str, timeout: float = 120, binary: bool = False, hooks: bool = True) -> subprocess.CompletedProcess:
     """Git on the person's repository: their configuration, credentials and hooks; a push says an agent makes it."""
     env = runtime_git.environment(account=True, protocols=runtime_git.TRANSPORTS)
     if arguments[0] == 'push':
         env['CLAUDECODE'] = '1'
-    return runtime_git.run(root, *arguments, env=env, timeout=timeout, hooks=True, decode=None if binary else ("utf-8", "replace"))
+    return runtime_git.run(root, *arguments, env=env, timeout=timeout, hooks=hooks, decode=None if binary else ("utf-8", "replace"))
 
 
-def git(root: Path, *arguments: str, binary: bool = False):
-    result = _run(root, *arguments, binary=binary)
+def git(root: Path, *arguments: str, binary: bool = False, hooks: bool = True):
+    result = _run(root, *arguments, binary=binary, hooks=hooks)
     if result.returncode:
         detail = result.stderr.decode(errors='replace') if binary else result.stderr
         raise RuntimeError(f'Git {arguments[0]} failed (exit {result.returncode}): {redact(detail)[-2000:]}')
@@ -93,28 +101,71 @@ def repository(source: Path, *, require_clean: bool = True) -> tuple[Path, str, 
     return primary, branch, git(primary, 'rev-parse', 'HEAD')
 
 
-def gates(candidate: Path, baseline: str) -> list[dict]:
-    outcomes = []
+def can_box() -> bool:
+    """Whether a check run here can be held in a box: `isolation.test_run` fences its runs with macOS's Seatbelt."""
+    return sys.platform == 'darwin'
+
+
+def _unboxed(candidate: Path, arguments: list[str]) -> tuple[int, str]:
+    result = subprocess.run(testentry.command(*arguments), cwd=candidate, env=testentry.environment(candidate), capture_output=True,
+                            check=False, timeout=CHECK_S)
+    return result.returncode, hashlib.sha256(result.stdout + result.stderr).hexdigest()
+
+
+@contextlib.contextmanager
+def _box(candidate: Path) -> Iterator[Callable[[list[str]], tuple[int, str]]]:
+    """Checks of ``candidate``'s commit in a box (`isolation.test_run`), each on a copy of a clone of it: no run reads this account's
+    credentials, writes outside its own folder, the checkouts included, or takes the launcher's environment."""
+    env = runtime_git.environment(protocols='file')
+    with tempfile.TemporaryDirectory(prefix='poolhouse-integration-') as made:
+        stage = Path(made) / 'stage'
+        runtime_git.git(None, 'clone', '-q', '--no-hardlinks', '--no-checkout', str(candidate), str(stage), env=env, timeout=600)
+        runtime_git.git(stage, 'checkout', '-q', '--detach', git(candidate, 'rev-parse', 'HEAD'), env=env, timeout=600)
+        runs = test_run.Runs(str(stage), python=sys.executable)
+
+        def run(arguments: list[str]) -> tuple[int, str]:
+            until = time.monotonic() + CHECK_S
+            answer = runs([*test_run.OWN, *arguments])
+            ident = runs.went[-1] if answer['exit'] == test_run.STILL else ''
+            while answer['exit'] == test_run.STILL and (left := until - time.monotonic()) >= 1:
+                answer = runs([*test_run.OWN, 'wait', ident, '--timeout', str(int(left))])
+            if answer['exit'] == test_run.STILL:
+                answer = runs([*test_run.OWN, 'cancel', ident])
+            return answer['exit'], answer['digest']
+
+        try:
+            yield run
+        finally:
+            runs.stop()
+
+
+def gates(candidate: Path, baseline: str, *, boxed: bool = False) -> list[dict]:
+    """The candidate's three maintained checks. Those of work another device sent run only in a box (docs/agent-policy.md, section 3);
+    where nothing here can box them none runs, and none is listed."""
+    if boxed and not can_box():
+        return []
+    outcomes: list[dict] = []
     before = git(candidate, 'rev-parse', 'HEAD')
-    for arguments in (['quick', '--base', baseline], ['gate'],
-                      ['all', 'tests/test_serve_no_bypass.py', '--redteam']):
-        command = testentry.command(*arguments)
-        result = subprocess.run(command, cwd=candidate, env=testentry.environment(candidate), capture_output=True,
-                                check=False, timeout=900)
-        outcomes.append({'command': command, 'passed': result.returncode == 0,
-                         'exit': result.returncode,
-                         'output_hash': hashlib.sha256(result.stdout + result.stderr).hexdigest()})
-        if result.returncode:
-            raise GateFailed(arguments[0], outcomes)
+    with _box(candidate) if boxed else contextlib.nullcontext(partial(_unboxed, candidate)) as run:
+        for arguments in (['quick', '--base', baseline], ['gate'],
+                          ['all', 'tests/test_serve_no_bypass.py', '--redteam']):
+            status, digest = run(arguments)
+            outcomes.append({'command': testentry.command(*arguments), 'passed': status == 0, 'exit': status, 'output_hash': digest})
+            if status:
+                raise GateFailed(arguments[0], outcomes)
     clean(candidate)
     if git(candidate, 'rev-parse', 'HEAD') != before:
         raise Denied('the candidate commit changed during its gates')
     return outcomes
 
 
+def has_origin(root: Path) -> bool:
+    return 'origin' in git(root, 'remote').splitlines()
+
+
 def remote_baseline(root: Path, branch: str, baseline: str) -> None:
     """Refuse a baseline behind or diverged from freshly fetched development."""
-    if 'origin' not in git(root, 'remote').splitlines():
+    if not has_origin(root):
         return
     git(root, 'fetch', 'origin', branch)
     remote = git(root, 'rev-parse', 'FETCH_HEAD')
@@ -129,18 +180,6 @@ def _gh(root: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
-def requires_pull_request(root: Path, branch: str) -> bool:
-    """Whether GitHub's rules on ``branch`` of origin take work only by pull request. False when origin is not on GitHub or its
-    rules cannot be read: a push the server then refuses blocks the integration with the server's reason."""
-    if 'origin' not in git(root, 'remote').splitlines() or 'github.com' not in git(root, 'config', '--get', 'remote.origin.url'):
-        return False
-    try:
-        rules = json.loads(_gh(root, 'api', 'repos/{owner}/{repo}/rules/branches/' + branch))
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-        return False
-    return isinstance(rules, list) and any(isinstance(rule, dict) and rule.get('type') == 'pull_request' for rule in rules)
-
-
 def open_pull_request(root: Path, tip: str, head: str, base: str, body: str) -> str:
     """Push ``tip`` to origin as the branch ``head`` and open its pull request into ``base``; the pull request's address."""
     git(root, 'push', 'origin', f'{tip}:refs/heads/{head}')
@@ -149,9 +188,10 @@ def open_pull_request(root: Path, tip: str, head: str, base: str, body: str) -> 
 
 
 def published(root: Path, branch: str, commit: str) -> bool:
-    """Whether origin's ``branch``, freshly fetched, contains ``commit``; the fetched tip is left in FETCH_HEAD."""
-    if 'origin' not in git(root, 'remote').splitlines():
-        return False
+    """Whether origin's ``branch``, freshly fetched, contains ``commit``, the fetched tip left in FETCH_HEAD; with no origin, whether
+    the checkout's own HEAD does, where whoever reviewed it landed it."""
+    if not has_origin(root):
+        return ancestor(root, commit, 'HEAD')
     git(root, 'fetch', 'origin', branch)
     return ancestor(root, commit, 'FETCH_HEAD')
 

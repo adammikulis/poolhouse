@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import types
 
 import pytest
 from agent_job_kit import said
@@ -20,6 +21,8 @@ from poolhouse import (
     backlog_run,
 )
 from poolhouse.board import public
+from poolhouse.board.jobs import Jobs
+from poolhouse.workspace import job_scheduler
 
 pytest_plugins = ["node_kit", "agent_job_kit"]
 
@@ -56,6 +59,15 @@ def test_a_job_is_posted_to_the_board_with_its_lead_as_requester_and_the_runner_
     assert found.check in row.acceptance[0], "the board says what the work is checked by"
     assert backlog_run.post_job(runner, made, root, found)["job"] == posted["job"], "a second post names the same request"
     assert len(on_the_board(runner)) == 1
+
+
+def test_a_posted_backlog_job_is_the_runners_and_no_other_registered_worker_takes_it(released):
+    _node, lead, root, made, runner = released
+    [found] = [each for each in backlog.load(root)[0] if each.id == "junk-job"]
+    posted = backlog_run.post_job(runner, made, root, found)
+    assert Jobs(runner).get(posted["job"])["assignees"] == [runner.named], "the board job is the runner's own run of it"
+    another = types.SimpleNamespace(identity="another-worker", profile="coding")
+    assert job_scheduler._ready(Jobs(runner).list()["jobs"], another, lead.name, "any-model", "") == [], "a worker would run it a second time"
 
 
 def test_the_runner_posts_the_ready_job_once_before_it_starts_it(released, monkeypatch, capsys):

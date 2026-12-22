@@ -344,9 +344,11 @@ class Runs:
     made afresh and prepared before the run starts, so no run writes another's copy. They are kept until `stop`, so a job a run submitted still
     has its tree when the session waits for it; ``ran`` is every run as the launcher made it, in order."""
 
-    def __init__(self, stage: str, reads: Sequence[str] = ()) -> None:
+    def __init__(self, stage: str, reads: Sequence[str] = (), python: str = "python3") -> None:
         sweep()
         self.stage = Path(stage)
+        self.python = python
+        """The Python a copy that carries the package runs it on: by name, the first on the run's ``PATH``, its own environment's."""
         self.reads = tuple(reads)
         """What every run reads beside what it needs (`test_fence.Fence.reads`): what the session's own box was given."""
         self.secrets = _secrets(self.stage)
@@ -504,9 +506,9 @@ class Runs:
         if words[0] != ENTRY:
             if not (copy / RUNNER).is_file():
                 raise ValueError(f"`{' '.join(OWN)}` runs outside the box only where the project carries {RUNNER}")
-            # a copy that holds the package runs it on its own environment's Python (first on the fence's ``PATH``); any other copy has
-            # no such package there, so the launcher's Python and package run it
-            words = testentry.command(*_asked(words), python="python3" if testentry.carries(copy) else "")
+            # a copy that holds the package runs it on `python`; any other copy has no such package there, so the launcher's Python and
+            # package run it
+            words = testentry.command(*_asked(words), python=self.python if testentry.carries(copy) else "")
             env = testentry.environment(copy, env)
         argv = test_fence.wrapped(words, fence, self.marker) if sys.platform == "darwin" else words
         env["DEV_TEST_WRITE_DENY"] = "0"   # the fence denies more already, and the run's own state is what is left to write
