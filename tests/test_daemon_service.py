@@ -19,6 +19,7 @@ from poolhouse.fleet.runtime_paths import default_root
 
 LABEL = "com.poolhouse.traind"
 UID = 501
+REAL_GETUID = getattr(os, "getuid", None)
 LAUNCHER = "/Users/x/.poolhouse/bin/poolhouse-traind"
 CODE = "import sys;sys.argv[0]='poolhouse-traind';from poolhouse.cli.daemon import main;sys.exit(main())"
 STARTED_BY_HAND = ["/usr/bin/python3", "-I", "-m", "poolhouse.fleet.launch", "--restart", "--no-browser", "--lan", "--port=8770"]
@@ -368,7 +369,12 @@ def test_a_task_a_person_disabled_is_not_registered_again():
     assert not registered_task(scheduler).allow_battery() and scheduler.registered == []
 
 
-def test_a_host_the_battery_stopped_is_started_and_the_one_a_person_ended_is_not(tmp_path):
+def test_a_host_the_battery_stopped_is_started_and_the_one_a_person_ended_is_not(tmp_path, monkeypatch):
+    # the start is claimed with a lock file, whose owner is checked against the real user, not launchd's stand-in above
+    if REAL_GETUID is None:
+        monkeypatch.delattr(os, "getuid")
+    else:
+        monkeypatch.setattr(os, "getuid", REAL_GETUID)
     for scheduler, started in ((Task(result="267014"), True),
                                (Task("".join(f"<{name}>false</{name}>" for name in autostart_units.BATTERY_SETTINGS), "267014"), False)):
         service = registered_task(scheduler)
