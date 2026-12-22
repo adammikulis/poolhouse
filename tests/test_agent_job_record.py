@@ -298,6 +298,21 @@ def test_stop_of_a_run_on_the_folder_itself_says_its_changes_are_there(lead_node
     assert "done: 3 turn(s), 6 read, 4 written; whatever it changed is in the folder itself" in shown and "nothing was kept" not in shown, shown
 
 
+def test_who_reads_a_runs_new_phase_reads_the_detail_of_that_phase(monkeypatch):
+    name = a_run()
+    began(name)
+    written, seen = agent_job_record.jobs.set_phase, []
+
+    def then_read(run, phase):
+        written(run, phase)
+        seen.append(agent_job_record.state_of(name))   # what another process reads at this moment
+
+    monkeypatch.setattr(agent_job_record.jobs, "set_phase", then_read)
+    agent_job_record.set_phase(name, "queued", "position 1")
+    agent_job_record.set_phase(name, "asking", "which file")
+    assert seen == [("queued", "position 1"), ("asking", "which file")]
+
+
 def test_a_run_that_ended_partial_is_shown_partial_and_not_as_failed():
     name = a_run()
     began(name)

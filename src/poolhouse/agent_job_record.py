@@ -294,11 +294,11 @@ def set_phase(name: str, phase: str, detail: str = "") -> None:
         now = time.time()
         changed = (run.phase, progress.get("detail", "")) != (phase, detail)
         since = progress.get("since", now) if run.phase == phase else now
+        _write(name, "status.json", {**progress, "detail": detail, "since": since, "beat": now, **({"heard": now} if changed else {})})
         try:
-            jobs.set_phase(run, phase)
+            jobs.set_phase(run, phase)   # after its detail: who reads the new phase reads what it is of
         except ValueError:   # it ended meanwhile
             return
-        _write(name, "status.json", {**progress, "detail": detail, "since": since, "beat": now, **({"heard": now} if changed else {})})
     if changed:
         append(name, "state", state=phase, detail=detail)
 
