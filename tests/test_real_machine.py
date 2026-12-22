@@ -127,7 +127,7 @@ def test_every_other_backend_keyring_ships_counts_as_real():
 def test_a_test_that_resolves_the_real_keyring_fails_there():
     from keyring.backends import fail
 
-    from tests.conftest import real_keystore_classes
+    from tests.kit.keystore_guards import real_keystore_classes
 
     for cls in real_keystore_classes():
         try:

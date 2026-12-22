@@ -6,7 +6,6 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.fleet import serving
 from poolhouse.fleet.api import Daemon, make_handler
@@ -18,6 +17,7 @@ from poolhouse.fleet.serving import Hosting, Serving
 from poolhouse.http import Server
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.engines import ENGINES
+from tests.kit.gguf import write_gguf
 from tests.kit.ports import free_port
 
 

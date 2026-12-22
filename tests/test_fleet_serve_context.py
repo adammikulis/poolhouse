@@ -3,10 +3,10 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
 
 from poolhouse.fleet import serving
+from tests.kit.gguf import write_gguf
 
 
 @pytest.fixture

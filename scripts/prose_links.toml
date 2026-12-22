@@ -35,8 +35,8 @@ evidence = ["scripts/gates/refusal_stubs.py::NAME = \"refusal-stubs\"", "budgets
 source = "AGENTS.md"
 match = "tests use isolated temporary state"
 verdict = "partly"
-evidence = ["tests/conftest.py::def _real_home(", "tests/conftest.py::def _no_real_keychain(",
-            "tests/conftest.py::def _no_public_network("]
+evidence = ["tests/conftest.py::def _real_home(", "tests/kit/keystore_guards.py::def _no_real_keychain(",
+            "tests/kit/net_guards.py::def _no_public_network("]
 note = "held inside pytest; a script or a manual run outside the suite is not covered by these fixtures"
 
 [[link]]

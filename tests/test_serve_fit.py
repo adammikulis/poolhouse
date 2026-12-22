@@ -11,12 +11,12 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.serve import fit as fit_mod, loadlog, measuring
 from poolhouse.serve.fit import Fit, parse_room, records, render
 from poolhouse.serve.loadlog import Measured, parse_load_log
 from tests.kit.fit import GIB, MIB, keep, run_fit
+from tests.kit.gguf import write_gguf
 from tests.kit.loadlogs import DENSE_LOG, ISWA_LOG, WEIGHTS_LOG
 
 pytest_plugins = ["tests.kit.fit_fixtures"]

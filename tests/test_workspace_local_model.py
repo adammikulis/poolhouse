@@ -149,10 +149,9 @@ def test_model_identity_keeps_valid_claims_and_bounds_display_names(name, expect
 
 
 def test_a_local_agent_is_served_at_the_largest_context_its_model_and_machine_allow(tmp_path, monkeypatch):
-    from conftest import write_gguf
-
     from poolhouse.hub.probe import GIB
     from poolhouse.serve import largest, suggest
+    from tests.kit.gguf import write_gguf
 
     path = write_gguf(tmp_path / "agent-Q4_K_M.gguf", {
         "general.architecture": "llama", "llama.block_count": 32, "llama.context_length": 131072,

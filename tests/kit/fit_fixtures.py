@@ -14,7 +14,7 @@ from tests.kit.fit import GIB
 
 @pytest.fixture
 def shipped(fit_files) -> Path:
-    """Both halves of the source of truth pointed at an empty directory (`fit_files` in ``conftest.py``); the shipped half."""
+    """Both halves of the source of truth pointed at an empty directory (`fit_files` in ``tests/kit/context.py``); the shipped half."""
     return fit_files().shipped
 
 

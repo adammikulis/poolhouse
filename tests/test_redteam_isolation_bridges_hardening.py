@@ -32,26 +32,27 @@ from poolhouse.isolation.egress_proxy import blocked
 from poolhouse.isolation.serving import Server
 from poolhouse.testing.canned import CANNED_MARKER
 from tests.isolation_kit import short_root, world
-from tests.test_redteam_isolation_bridge import (  # noqa: F401  (the fixtures and helpers of the bridge tests)
+from tests.kit.bridge import (
     ALIAS,
     BODY,
     LEASE,
-    PUBLIC,
-    Sink,
-    Upstream,
     asked,
-    basic,
-    bridge,
-    connect,
     heard,
-    held,
-    opening,
-    proxied,
     said,
     sent,
     status_of,
     talk,
     until,
+)
+from tests.test_redteam_isolation_bridge import (  # noqa: F401  (the fixtures and helpers of the bridge tests)
+    PUBLIC,
+    Sink,
+    basic,
+    bridge,
+    connect,
+    held,
+    opening,
+    proxied,
     upstream,
 )
 

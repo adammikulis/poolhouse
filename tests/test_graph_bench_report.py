@@ -16,7 +16,6 @@ from __future__ import annotations
 import pathlib
 
 import pytest
-from conftest import scored_rows
 
 from poolhouse import bench
 from poolhouse.bench.gathered import (
@@ -30,6 +29,7 @@ from poolhouse.bench.gathered import (
 )
 from poolhouse.bench.report import report
 from poolhouse.serve.fit import Fit
+from tests.kit.bench import scored_rows
 
 GIB = 1024 ** 3
 

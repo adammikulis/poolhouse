@@ -83,20 +83,6 @@ pw = optional("playwright.sync_api")
 PLAYWRIGHT = pytest.mark.needs("playwright.sync_api", reason="poolhouse[scrape]")
 
 
-@pytest.fixture
-def daemon(tmp_path, monkeypatch):
-    """A daemon on a real socket that has not been set up, and a cache to walk it from."""
-    from tests.kit.daemon import Serving
-
-    monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
-    served = Serving(tmp_path)
-    try:
-        yield served
-    finally:
-        served.httpd.shutdown()
-        served.httpd.server_close()
-
-
 def walked(served, tmp_path, play, screens=FLEET, **over):
     """Walk that daemon, skipping when no Chromium will launch."""
     what = Walk(page="fleet", base=f"http://127.0.0.1:{served.port}",
@@ -111,8 +97,8 @@ def walked(served, tmp_path, play, screens=FLEET, **over):
 @PLAYWRIGHT
 class TestWalkingTheDaemon:
     def test_the_wizard_is_walked_as_far_as_it_goes_without_changing_the_machine(
-            self, daemon, tmp_path, playwright):
-        stops = walked(daemon, tmp_path, playwright)
+            self, serving, tmp_path, playwright):
+        stops = walked(serving, tmp_path, playwright)
         by_name = {stop.screen: stop for stop in stops}
 
         assert [s.screen for s in stops if s.shot] == ["device"]
@@ -121,14 +107,14 @@ class TestWalkingTheDaemon:
         assert "preferences" in by_name["model"].skipped
         assert "first-run" in by_name["pool"].skipped
 
-    def test_every_screen_it_walked_left_a_picture(self, daemon, tmp_path, playwright):
-        stops = walked(daemon, tmp_path, playwright)
+    def test_every_screen_it_walked_left_a_picture(self, serving, tmp_path, playwright):
+        stops = walked(serving, tmp_path, playwright)
         for stop in stops:
             if stop.shot:
                 assert stop.shot.exists() and stop.shot.stat().st_size > 0
 
-    def test_naming_two_screens_walks_only_those(self, daemon, tmp_path, playwright):
-        stops = walked(daemon, tmp_path, playwright,
+    def test_naming_two_screens_walks_only_those(self, serving, tmp_path, playwright):
+        stops = walked(serving, tmp_path, playwright,
                        screens=ops.screens_of("fleet", ["model", "device"]), setup=True)
         assert [stop.screen for stop in stops] == ["device", "model"]
         assert "Make this device ready" in stops[1].text

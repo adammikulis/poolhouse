@@ -7,12 +7,12 @@ Nothing serves a model or reads the real home.
 from __future__ import annotations
 
 import pytest
-from conftest import scored_rows
 
 from poolhouse.bench import _parser, derived, invented_digest, pareto, ranking, rates, runs, save
 from poolhouse.bench.efficiency import HALF_THE_TOKENS, relative
 from poolhouse.bench.frontier import AXES, UNITS
 from poolhouse.bench.score import COSTS
+from tests.kit.bench import scored_rows
 
 
 def _run(label: str, hits: int, generated: int | None, *, questions: int = 10) -> dict:

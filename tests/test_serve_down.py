@@ -14,7 +14,6 @@ import subprocess
 import sys
 
 import pytest
-from conftest import commands_use
 
 from poolhouse import caller, hub, procscan
 from poolhouse.ownership import cmdline_digest, lease_file, recorded_servers
@@ -39,6 +38,7 @@ from poolhouse.serve.ports import free_port
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.registry import record_server
+from tests.kit.context import commands_use
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")

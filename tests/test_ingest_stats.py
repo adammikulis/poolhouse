@@ -7,11 +7,11 @@ Every source, unit and call here is invented, and nothing opens a port.
 from __future__ import annotations
 
 import pytest
-from test_ingest import a_part_read_source, a_read
 
 from poolhouse import ingest
 from poolhouse.ingest.stats import run_stats, status
 from poolhouse.telemetry import Call
+from tests.kit.ingest import a_part_read_source, a_read
 
 SLUG = "velthorne-open-texts"
 

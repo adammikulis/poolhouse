@@ -376,9 +376,8 @@ def test_a_linux_machine_without_nvidia_smi_has_hardware_and_no_gpu(boundary, mo
 
 def test_a_saved_run_keeps_the_system_at_both_ends_and_show_prints_it(
         boundary, tmp_path, capsys):
-    from conftest import a_row
-
     import poolhouse.bench as bench
+    from tests.kit.bench import a_row
 
     store = tmp_path / "runs.ladybug"
     system.note_start()
