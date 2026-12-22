@@ -21,7 +21,6 @@ from poolhouse.log import say, warn
 from . import (
     launch_health,
     launch_open,
-    remove_ml_stack,
     wsl_network,
     wsl_registration,
     wsl_startup,
@@ -280,15 +279,6 @@ def main(argv: list[str] | None = None, *,
     if daemon_main is None and known.restart:
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
 
-    linux_executable = None
-    try:
-        if remove_ml_stack.present():
-            if sys.platform == "win32":
-                linux_executable = prepare()   # the old install goes only once this one can start
-            remove_ml_stack.remove()
-    except (WSLError, OSError) as exc:
-        warn(f"{exc} ml-stack stays installed until Poolhouse can start.")
-        return 1
     try:
         with contextlib.ExitStack() as held:
             if sys.platform != "win32":
@@ -302,7 +292,7 @@ def main(argv: list[str] | None = None, *,
     if daemon_main is None and not known.restart:
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
 
-    if sys.platform == "win32" and linux_executable is None:
+    if sys.platform == "win32":
         try:
             linux_executable = prepare()
         except (WSLError, OSError) as exc:
