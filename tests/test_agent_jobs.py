@@ -117,6 +117,7 @@ def test_the_run_holds_how_the_agent_stands_and_status_json_only_its_progress(le
     [name] = agent_names(node, lead)
     agent_job_record.set_phase(name, "asking", "waiting for the lead")
     assert jobs.latest(jobs.load(name)).phase == "asking"
+    agent_job_record.save_result(name, {"text": CANNED, "error": ""})
     agent_job_record.end(name, "partial", "2 writes were refused")
     ended = jobs.latest(jobs.load(name))
     assert (ended.outcome, ended.reason) == ("failed", "partial: 2 writes were refused") and agent_job_record.ended_as(name) == "partial"
