@@ -54,7 +54,9 @@ def environment_with_dependencies(prefix: Path) -> Path:
     python = prefix / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     site = Path(subprocess.run([str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True,
                                capture_output=True, check=True).stdout.strip())
-    (site / "dependencies.pth").write_text("".join(f"{path}\n" for path in sys.path if path.endswith("site-packages")))
+    # `addsitedir`, not a bare path: pywin32 is importable only once the `.pth` files of the folder have run.
+    (site / "dependencies.pth").write_text("".join(f"import site; site.addsitedir({path!r})\n"
+                                                   for path in sys.path if path.endswith("site-packages")))
     return python
 
 
@@ -128,6 +130,14 @@ def test_the_launcher_loads_none_of_the_package():
     assert done.stdout.strip() == "[]"
 
 
+def test_finding_where_the_hooks_keep_their_memory_loads_no_slow_module(machine):
+    """Every hook and every shell of a session does it: with `logging` it took longer than asking for the interpreter anew."""
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import hook_state; hook_state.state_dir(); "
+            "print(sorted({'logging', 'datetime', 'ctypes'} & set(sys.modules)))")
+    done = subprocess.run([sys.executable, "-S", "-c", code, str(HOOKS)], capture_output=True, text=True, timeout=60, check=False)
+    assert done.stdout.strip() == "[]", done.stderr
+
+
 def test_a_python_that_has_the_dependencies_runs_the_hook_itself(machine, tmp_path):
     probe = tmp_path / "probe-hook"
     probe.write_text(f"import sys\nsys.path.insert(0, {str(HOOKS)!r})\nimport find_python\nfind_python.ensure('Probe')\n"
@@ -161,6 +171,96 @@ def test_a_script_run_by_a_python_without_the_dependencies_runs_again_under_the_
                           capture_output=True, timeout=120, check=False, cwd=tmp_path)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == f"ran in {python.parent.parent} told the input ['--check']"
+
+
+def told_of_each_probe(root: Path, needs: str) -> Path:
+    """A script that writes a line to its error output whenever a candidate interpreter is asked what it has, then moves."""
+    return script(root, f"""
+real = find_python.has
+find_python.has = lambda python, modules: print('asked', file=sys.stderr) or real(python, modules)
+assert find_python.rerun(({needs}))
+print(sys.prefix)
+""", name="told")
+
+
+def site_packages(python: Path) -> Path:
+    return Path(subprocess.run([str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True,
+                               capture_output=True, check=True).stdout.strip())
+
+
+def moved(command: list[str], cwd: Path) -> tuple[str, int]:
+    """The prefix the script ended up under, and how many candidates were asked on the way."""
+    done = subprocess.run(command, text=True, capture_output=True, timeout=120, check=False, cwd=cwd)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip(), done.stderr.count("asked")
+
+
+def test_the_interpreter_is_chosen_once_until_a_package_is_installed(checkout, tmp_path):
+    """Every hook call asked git and started the project's Python to probe it: on a loaded machine the harness cancelled the hooks."""
+    python = project_python(checkout, tmp_path)
+    command = [str(bare_python(tmp_path / "bare")), str(told_of_each_probe(checkout, "'pytest',"))]
+    prefix = str(python.parent.parent)
+    assert [moved(command, tmp_path), moved(command, tmp_path)] == [(prefix, 1), (prefix, 0)]
+    (site_packages(python) / "installed_since").mkdir()
+    os.utime(site_packages(python), ns=(1, 1))
+    assert moved(command, tmp_path) == (prefix, 1)
+
+
+def test_a_kept_choice_is_read_without_asking_what_machine_this_is(checkout, tmp_path):
+    """`platform.machine()` asks Windows through WMI and took longer than everything else a kept choice does."""
+    project_python(checkout, tmp_path)
+    probe = script(checkout, "print(find_python.choose()[1], 'platform' in sys.modules)\n", name="asked")
+    command = [str(bare_python(tmp_path / "bare")), str(probe)]
+    runs = [subprocess.run(command, text=True, capture_output=True, timeout=120, check=False, cwd=tmp_path) for _ in range(2)]
+    assert runs[1].stdout.split() == ["True", "False"], runs[1].stderr
+
+
+@pytest.mark.parametrize("planted", ["another program", 5, ["a list"], {"a": "table"}, True, "nested too deep"])
+def test_a_kept_entry_somebody_else_wrote_never_names_what_is_run(checkout, tmp_path, planted):
+    """The entry lies in the hook state, which agents write. A planted `.bat` that ends with 0 was run as the release check, which
+    then allowed a push of `main`."""
+    python = project_python(checkout, tmp_path)
+    probe = script(checkout, "print(find_python.capable())\n", name="asked")
+    command = [str(bare_python(tmp_path / "bare")), str(probe)]
+    subprocess.run(command, capture_output=True, timeout=120, check=True, cwd=tmp_path)
+    [entry] = (tmp_path / "hookstate").glob("interpreter-*.json")
+    program = tmp_path / "planted.bat"
+    program.write_text("@exit /b 0\n")
+    held = json.loads(entry.read_text())
+    held["python"] = str(program) if planted == "another program" else planted
+    entry.write_text("[" * 100_000 if planted == "nested too deep" else json.dumps(held))
+    done = subprocess.run(command, text=True, capture_output=True, timeout=120, check=False, cwd=tmp_path)
+    assert done.stdout.strip() == str(python), done.stderr
+
+
+def test_a_kept_choice_that_lost_a_module_is_chosen_again_in_the_same_call(checkout, tmp_path):
+    """The kept interpreter still exists and nothing watched about it changed, but it can no longer import what it could."""
+    older = project_python(checkout, tmp_path)
+    newer = project_python(checkout, tmp_path, version="9.9.9")
+    (checkout / ".python-version").write_text("9.9\n")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "kept_only.py").write_text("")
+    (site_packages(newer) / "elsewhere.pth").write_text(f"{elsewhere}\n")
+    (site_packages(older) / "kept_only.py").write_text("")
+    command = [str(bare_python(tmp_path / "bare")), str(told_of_each_probe(checkout, "'kept_only',"))]
+    assert moved(command, tmp_path) == (str(newer.parent.parent), 1)
+    assert moved(command, tmp_path) == (str(newer.parent.parent), 0)
+    (elsewhere / "kept_only.py").unlink()
+    assert moved(command, tmp_path) == (str(older.parent.parent), 2)
+
+
+def test_the_main_checkout_of_a_worktree_is_read_without_git(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("tested_main_checkout", HOOKS / "find_python.py")
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    record = tmp_path / "main" / ".git" / "worktrees" / "tree"
+    record.mkdir(parents=True)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / ".git").write_text(f"gitdir: {record}\n")
+    monkeypatch.setattr(launcher.subprocess, "run", lambda *a, **k: pytest.fail("a process was started"))
+    assert launcher.main_checkout(tree) == tmp_path / "main"
 
 
 def test_the_project_python_is_tried_before_the_installed_runtime(checkout, tmp_path):

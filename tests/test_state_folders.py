@@ -62,16 +62,10 @@ def recorded() -> dict[str, dict]:
     return {r["name"]: r for r in rows}
 
 
-def unnamed(held: dict[str, dict], seen: dict[str, set[str]]) -> list[str]:
-    """The folders the file lists that no code names and that are not retired: a retired folder stays, with `via = []`, only for the install-time
-    reset that removes it (docs/design-job-rename.md)."""
-    return sorted(name for name in set(held) - set(seen) if not (held[name].get("retired") and held[name]["via"] == []))
-
-
 def test_the_file_equals_the_folders_the_code_names() -> None:
     held, seen = recorded(), folders()
     assert sorted(set(seen) - set(held)) == [], "state folders the file does not list (add each with its concept)"
-    assert unnamed(held, seen) == [], "state folders the file lists that no code names any more (a retired one keeps `via = []`)"
+    assert sorted(set(held) - set(seen)) == [], "state folders the file lists that no code names any more"
 
 
 def test_each_folder_says_which_function_names_it_and_what_it_holds() -> None:
@@ -79,12 +73,6 @@ def test_each_folder_says_which_function_names_it_and_what_it_holds() -> None:
     for name, row in recorded().items():
         assert row["concept"].strip(), name
         assert sorted(row["via"]) == sorted(seen.get(name, ())), f"{name}: named through {sorted(seen.get(name, ()))}"
-        assert isinstance(row.get("retired", False), bool), name
-
-
-def test_a_retired_folder_that_no_code_names_may_stay_for_the_reset_and_no_other_may() -> None:
-    held = {"old": {"retired": True, "via": []}, "kept": {"retired": True, "via": ["state"]}, "stale": {"via": []}, "stale-retired": {"retired": True, "via": ["state"]}}
-    assert unnamed(held, {"kept": {"state"}}) == ["stale", "stale-retired"]
 
 
 def test_a_folder_named_by_new_code_is_found(tmp_path: Path) -> None:
