@@ -83,10 +83,8 @@ class Service:
         settings off; whether it did. A task a person disabled is left as it is."""
         if self.backend.platform != "win32":
             return False
-        code, out = self.backend.runner(["schtasks", "/Query", "/TN", self.label, "/XML"])
-        task = out.replace("\x00", "")
-        if (code != 0 or "<Task" not in task or all(f"<{name}>false</{name}>" in task for name in autostart_units.BATTERY_SETTINGS)
-                or re.search(r"<Settings>(?:(?!</Settings>).)*<Enabled>false</Enabled>", task, re.DOTALL)):
+        task = self._task()
+        if not task or _disabled(task) or all(f"<{name}>false</{name}>" in task for name in autostart_units.BATTERY_SETTINGS):
             return False
         try:
             row = autostart_ledger.read()["installed"][ROLE]
@@ -98,10 +96,16 @@ class Service:
         except (KeyError, TypeError, ManifestError, OSError):
             return False
 
+    def _task(self) -> str:
+        """The registered Windows task's definition, or "" when the scheduler does not give one."""
+        code, out = self.backend.runner(["schtasks", "/Query", "/TN", self.label, "/XML"])
+        task = out.replace("\x00", "")
+        return task if code == 0 and "<Task" in task else ""
+
     def stopped_on_purpose(self) -> bool:
-        """Whether a person ended the unit, which nothing automatic undoes. Windows only: a launchd job a person stops is unloaded, which
-        leaves no unit to start."""
-        return self.backend.platform == "win32" and self._last_result() == TASK_TERMINATED
+        """Whether a person ended or disabled the unit, which nothing automatic undoes. Windows only: a launchd job a person stops is
+        unloaded, which leaves no unit to start."""
+        return self.backend.platform == "win32" and (self._last_result() == TASK_TERMINATED or _disabled(self._task()))
 
     def _last_result(self) -> str | None:
         code, out = self.backend.runner(self.backend.unit_state(self.label))
@@ -112,6 +116,10 @@ class Service:
         except (StopIteration, csv.Error):
             return None
         return row[6] if len(row) > 6 else None
+
+
+def _disabled(task: str) -> bool:
+    return re.search(r"<Settings>(?:(?!</Settings>).)*<Enabled>false</Enabled>", task, re.DOTALL) is not None
 
 
 class Replaced(NamedTuple):

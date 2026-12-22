@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import time
@@ -116,7 +117,8 @@ def plan_from(args: argparse.Namespace, *, deploying: bool = True) -> runtime_de
         raise runtime_deploy.DeployError("invalid automatic runtime selection snapshot")
     return runtime_deploy.Plan(primary, commit, _launchers(args.launchers), runtime_trust.floor(primary), args.timeout, args.agent,
                                allow_unmerged=exception, automatic_from=tuple(baseline) if baseline is not None else None,
-                               boundary_wait_s=getattr(args, "boundary_wait", 0.0))
+                               boundary_wait_s=getattr(args, "boundary_wait", 0.0),
+                               release=functools.partial(runtime_host.released, HTTP_PORT, default_root()))
 
 
 def _start_background(argv: list[str]) -> None:
