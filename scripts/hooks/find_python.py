@@ -233,13 +233,18 @@ def memo(wanted: list[str]) -> Path:
     return hook_state.state_dir() / f"interpreter-{hashlib.sha256(asked.encode()).hexdigest()[:16]}.json"
 
 
-def recall(wanted: list[str], holds: list) -> str:
-    """The interpreter kept for ``wanted`` while everything in ``holds`` is as it was then, else an empty string."""
+def recall(wanted: list[str], holds: list, candidates: list[Path]) -> Path | None:
+    """The one of ``candidates`` kept for ``wanted`` while everything in ``holds`` is as it was then, else None.
+
+    Agents can write the file, and what is returned here is run and believed (the release check), so it only ever picks among
+    ``candidates`` and never names a program of its own; an entry that cannot be read counts as none."""
     try:
         kept = json.loads(memo(wanted).read_text(encoding="utf-8"))
-        return kept["python"] if kept["facts"] == holds else ""
-    except (ImportError, OSError, ValueError, KeyError, TypeError):
-        return ""
+        if kept["facts"] != holds:
+            return None
+        return next((each for each in candidates if str(each) == kept["python"]), None)
+    except (ImportError, OSError, ValueError, KeyError, TypeError, RecursionError):
+        return None
 
 
 def keep(wanted: list[str], holds: list, python: Path) -> None:
@@ -262,12 +267,14 @@ def choose(needs: tuple[str, ...] = ()) -> tuple[Path | None, bool]:
     wanted = [*REQUIRED, *needs]
     projects = project_pythons()
     holds = [facts(python) for python in projects]
+    candidates = list(projects)
     for selection in sorted(runtimes().glob("*/selected.json")):  # every platform's: telling them apart costs more than watching
         python = candidate(selection)
         holds.append([changed(selection), facts(python) if python else None])
-    kept = recall(wanted, holds)
+        candidates += [python] if python else []
+    kept = recall(wanted, holds, candidates)
     if kept:
-        return Path(kept), True
+        return kept, True
     python = next((each for each in projects if has(each, wanted)), None)
     if python is None:
         python = installed_python()

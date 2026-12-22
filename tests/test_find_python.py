@@ -215,6 +215,24 @@ def test_a_kept_choice_is_read_without_asking_what_machine_this_is(checkout, tmp
     assert runs[1].stdout.split() == ["True", "False"], runs[1].stderr
 
 
+@pytest.mark.parametrize("planted", ["another program", 5, ["a list"], {"a": "table"}, True, "nested too deep"])
+def test_a_kept_entry_somebody_else_wrote_never_names_what_is_run(checkout, tmp_path, planted):
+    """The entry lies in the hook state, which agents write. A planted `.bat` that ends with 0 was run as the release check, which
+    then allowed a push of `main`."""
+    python = project_python(checkout, tmp_path)
+    probe = script(checkout, "print(find_python.capable())\n", name="asked")
+    command = [str(bare_python(tmp_path / "bare")), str(probe)]
+    subprocess.run(command, capture_output=True, timeout=120, check=True, cwd=tmp_path)
+    [entry] = (tmp_path / "hookstate").glob("interpreter-*.json")
+    program = tmp_path / "planted.bat"
+    program.write_text("@exit /b 0\n")
+    held = json.loads(entry.read_text())
+    held["python"] = str(program) if planted == "another program" else planted
+    entry.write_text("[" * 100_000 if planted == "nested too deep" else json.dumps(held))
+    done = subprocess.run(command, text=True, capture_output=True, timeout=120, check=False, cwd=tmp_path)
+    assert done.stdout.strip() == str(python), done.stderr
+
+
 def test_a_kept_choice_that_lost_a_module_is_chosen_again_in_the_same_call(checkout, tmp_path):
     """The kept interpreter still exists and nothing watched about it changed, but it can no longer import what it could."""
     older = project_python(checkout, tmp_path)
