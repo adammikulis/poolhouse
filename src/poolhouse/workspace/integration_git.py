@@ -180,11 +180,15 @@ def _gh(root: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
-def open_pull_request(root: Path, tip: str, head: str, base: str, body: str) -> str:
-    """Push ``tip`` to origin as the branch ``head`` and open its pull request into ``base``; the pull request's address."""
+def open_pull_request(root: Path, tip: str, head: str, base: str, body: str) -> tuple[str, str]:
+    """Push ``tip`` to origin as the branch ``head`` and open its pull request into ``base``: the pull request's address and no
+    reason, or, the branch pushed and none opened (an origin that is not GitHub, `gh` missing or signed out), none and why."""
     git(root, 'push', 'origin', f'{tip}:refs/heads/{head}')
     title = git(root, 'log', '-1', '--no-merges', '--format=%s', tip)
-    return _gh(root, 'pr', 'create', '--base', base, '--head', head, '--title', title, '--body', body).splitlines()[-1]
+    try:
+        return _gh(root, 'pr', 'create', '--base', base, '--head', head, '--title', title, '--body', body).splitlines()[-1], ''
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        return '', str(error)
 
 
 def published(root: Path, branch: str, commit: str) -> bool:

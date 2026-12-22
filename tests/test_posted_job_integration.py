@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import harness_claims_kit as harness_claims
 import pytest
-from github_support import REPO, serve
+from github_support import REPO, serve, sign_out
 from jobboard_kit import accepted, board as _board_fixture
 from node_kit import node_binary, workspace_node  # noqa: F401
 
@@ -174,7 +174,6 @@ def claims_of(kit, who=None):
     return {(c.kind, c.key): c.owner for c in (who or kit.parent).claims()}
 
 
-@pytest.mark.redteam
 def test_reviewed_work_reaches_development_only_through_a_pull_request(board, project):
     review = board.board.review(board.task['id'], accepted())
     before = repo.git(project['primary'], 'rev-parse', 'HEAD')
@@ -210,9 +209,36 @@ def test_reviewed_work_reaches_development_only_through_a_pull_request(board, pr
     assert not project['source'].exists()
     assert (('worktree', str(project['source']))) not in claims_of(board)
     assert task['state'] == 'completed' and task['landed_commit'] == done['commit']
+    assert repo.ancestor(project['primary'], project['baseline'], task['landed_commit'])
+    heads = repo.git(project['origin'], 'for-each-ref', '--format=%(refname)', 'refs/heads').splitlines()
+    assert set(heads) == {'refs/heads/0.2dev', f'refs/heads/{head}'}, 'origin gets development and the branch of the pull request'
 
 
-@pytest.mark.redteam
+def test_where_gh_opens_no_pull_request_the_pushed_branch_waits_for_the_lead(board, project, monkeypatch):
+    board.board.review(board.task['id'], accepted())
+    sign_out(monkeypatch)
+    waiting = integrate(board)
+    head = head_branch(project)
+    assert waiting['state'] == 'blocked' and head, waiting.get('reason') or waiting['state']
+    assert f'have {head}, pushed to origin, reviewed and merged there' in waiting['reason'], waiting['reason']
+    assert 'gh auth login' in waiting['reason'], 'why there is no pull request'
+    assert repo.git(project['origin'], 'rev-parse', head) == waiting['commit']
+    assert ('branch', '0.2dev') not in claims_of(board), 'a waiting review holds no other integration'
+    merge_on_origin(project)
+    done = integrate(board)
+    assert done['state'] == 'published' and not project['source'].exists(), done.get('reason')
+
+
+def test_a_refused_push_holds_no_other_integration(board, project):
+    board.board.review(board.task['id'], accepted())
+    hook = project['origin'] / 'hooks' / 'pre-receive'
+    hook.write_text('#!/bin/sh\nexit 1\n')
+    hook.chmod(0o755)
+    blocked = integrate(board)
+    assert blocked['state'] == 'blocked' and 'Git push failed' in blocked['reason'], blocked.get('reason') or blocked['state']
+    assert ('branch', '0.2dev') not in claims_of(board)
+
+
 def test_with_no_origin_the_reviewed_branch_waits_for_the_lead_to_land_it(board, project):
     board.board.review(board.task['id'], accepted())
     repo.git(project['primary'], 'remote', 'remove', 'origin')

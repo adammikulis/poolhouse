@@ -83,9 +83,11 @@ same independent-review and idempotent outcome adapter as the person UI; a locke
 review intact and reports pending credit.
 
 A review is counted by the node from a registered session other than the worker and the sessions it started. When a job
-another device posted was done here, or one posted here was done elsewhere, the posting device does not review it. The node
-refuses the call, and ignores such a review, and another device's change of the checkout or completion of a job allocated
-here, when they arrive in its log.
+another device posted was done here, or one posted here was done elsewhere, the posting device does not review it. A device
+is the key that signs its logs, so a second log of its own is the same device. The node refuses the call, and ignores such a
+review when it arrives in a log. What a device allocates is its own: only that device claims it, another device lists no
+such assignment, the checkout it names is never the job's `scope` elsewhere, and only the device that did the work, or this
+one, completes it.
 
 Reviewed native work reaches development only by pull request, through
 `job_integration.integrate(session, base, task_id)`, `poolhouse-workspace job-integrate ID` or the
@@ -98,7 +100,9 @@ pushes the candidate branch, opens the pull request with an `Author-agent` line 
 integration `blocked` with its address. It neither pushes development nor moves the checkout. Once the pull request is
 merged, the same request fast-forwards the checkout to origin's development branch and cleans up. With no origin there
 is no pull request to open: the candidate branch is left for whoever reviews it to land, and the same request then cleans
-up. The scheduler makes one attempt for each accepted review, which opens the pull request; it does not watch for the
+up. Where the branch is pushed and `gh` opens no pull request (an origin that is not GitHub, `gh` missing or signed out), the
+reason names the branch and why, and it is reviewed and merged there. However publishing ends, the integration holds no claim
+on development while it waits. The scheduler makes one attempt for each accepted review, which opens the pull request; it does not watch for the
 merge.
 The checks of work another device posted run only in a box (docs/agent-policy.md, section 3), on a copy of the
 candidate that writes nothing outside its own folder and reads no credential, and no hook of the candidate's tree runs.

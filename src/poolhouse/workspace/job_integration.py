@@ -232,19 +232,26 @@ class DevelopmentIntegration:
         tip, checks = self.record['commit'], self.record['checks']
         if repo.published(self.primary, self.development, tip):
             return self.merged(tip, checks)
-        url = self.record.get('pull_request') or ''
-        if not url and repo.has_origin(self.primary):
-            unrun = '' if checks else ('\n\nNo check of it ran on this computer: another device posted the work and nothing here '
-                                       'can box a run of it.')
-            url = repo.open_pull_request(self.primary, tip, self.branch, self.development,
-                                         f"Reviewed task {self.record['task']}.{unrun}\n\nAuthor-agent: {self.record['worker']}")
-        for kind, key in (('branch', self.development),
-                          *(('area', str(self.primary / name)) for name in self.record.get('preserved', []))):
-            if _owner(self.s, kind, key) == self.record['owner']:
-                self.s.release(kind, key)
-        how = (f'have {url} reviewed and merged' if url else
-               f'this repository has no origin to open one on, so the lead reviews and lands {self.branch}')
-        reason = f'{self.development} takes work only by pull request: {how}, then integrate again'
+        url, unopened = self.record.get('pull_request') or '', ''
+        try:
+            if not url and repo.has_origin(self.primary):
+                unrun = '' if checks else ('\n\nNo check of it ran on this computer: another device posted the work and nothing here '
+                                           'can box a run of it.')
+                url, unopened = repo.open_pull_request(self.primary, tip, self.branch, self.development,
+                                                       f"Reviewed task {self.record['task']}.{unrun}\n\nAuthor-agent: {self.record['worker']}")
+        finally:   # whatever came of it, only a reviewed merge moves development: hold no other integration off it
+            for kind, key in (('branch', self.development),
+                              *(('area', str(self.primary / name)) for name in self.record.get('preserved', []))):
+                if _owner(self.s, kind, key) == self.record['owner']:
+                    self.s.release(kind, key)
+        why = f' (no pull request could be opened from here: {unopened})' if unopened else ''
+        if url:
+            how = f'have {url} reviewed and merged'
+        elif unopened:
+            how = f'have {self.branch}, pushed to origin, reviewed and merged there'
+        else:
+            how = f'this repository has no origin to open one on, so the lead reviews and lands {self.branch}'
+        reason = f'{self.development} takes work only by pull request: {how}, then integrate again{why}'
         return _event(self.s, self.base, self.record, 'blocked', pull_request=url, reason=reason)
 
     def merged(self, tip: str, checks: list[dict]) -> dict:
