@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import caller, node_launch, runtime, schedule_record as record
+from poolhouse import caller, jobs, node_launch, runtime, schedule_record as record
 from poolhouse.board import place
 from poolhouse.board.client import Client, NodeError
 from poolhouse.command import Group, flag, option
@@ -85,7 +85,7 @@ def autostart_note(state: str) -> str:
 
 
 def _prepare(job: dict[str, Any], *, checkout: str, python: str, cwd: Path) -> Callable[[Path], None]:
-    """Fill a job's folder: the copy of the code, the checked bench lines and the copies of their input files."""
+    """Fill a job's folder: the copy of the code, the checked bench steps and the copies of their input files."""
     def fill(where: Path) -> None:
         if not any(step["kind"] == "bench" for step in job["steps"]):
             return
@@ -146,18 +146,17 @@ def _check_period(asked: Asked) -> None:
         raise ValueError("--window is no longer than --every: a run may start until the next one is due")
 
 
-def named(name: str, folder: str) -> list[dict[str, Any]]:
+def named(name: str, folder: str) -> list[record.Record]:
     """The jobs that repeat, have not ended, are called ``name`` and were added from ``folder``."""
-    return [one for one in record.jobs() if one.get("every") and one.get("name") == name and one["state"] not in record.ENDED
-            and (one.get("by") or {}).get("cwd") == folder]
+    return [one for one in record.jobs() if one.every and one.name == name and one.state not in jobs.OUTCOMES and one.by.get("cwd") == folder]
 
 
-def _replace(made: Mapping[str, Any], by: str) -> None:
+def _replace(made: record.Record, by: str) -> None:
     """Cancel each older job that ``made``, which repeats, does from now on the work of: same name, same folder."""
-    for one in named(made["name"], made["by"]["cwd"]):
-        if one["id"] != made["id"] and one["created"] <= made["created"]:
-            record.cancel(one["id"], f"{by}, replaced by {made['id']}")
-            say(f"{made['id']} replaces {one['id']}, which is cancelled")
+    for one in named(made.name, made.by["cwd"]):
+        if one.id != made.id and one.created <= made.created:
+            record.cancel(one.id, f"{by}, replaced by {made.id}")
+            say(f"{made.id} replaces {one.id}, which is cancelled")
 
 
 def _unrunnable() -> str:
@@ -179,7 +178,7 @@ def _said_blockers() -> None:
 
 
 def add_job(file: Path, asked: Asked, *, identity: Mapping[str, Any] | None = None, cwd: Path | None = None,
-            begin: Callable[[str], None] = spawn.begin) -> dict[str, Any]:
+            begin: Callable[[str], None] = spawn.begin) -> record.Record:
     """Schedule the job of ``file``, decided now for this caller (`who.admit`), audited, and held by its own process before this
     returns; `ValueError` when no process holds it (`spawn.begin`). One that repeats then replaces the older ones of its name."""
     identity = who.admit("scheduling a job") if identity is None else identity
@@ -194,31 +193,30 @@ def add_job(file: Path, asked: Asked, *, identity: Mapping[str, Any] | None = No
     found = steps.parse(file.read_text(encoding="utf-8"), base=here)
     who.agent_job_gates(found, identity.get("sessions") or [])
     board, agent = _told(identity, asked.notify, here)
-    job = {"name": asked.name or file.stem, "at": asked.at, "latest": asked.latest, "every": asked.every,
-           "max_hours": asked.max_hours,
-           "created": time.time(), "steps": found,
-           "by": {"who": identity["who"], "sessions": identity.get("sessions") or [], "board": board, "agent": agent,
-                  "cwd": str(here)}, "code": {}, "pins": {}, "child": None, "env": spawn.stored()}
-    made = record.create(job, _prepare(job, checkout=asked.checkout, python=asked.python or sys.executable, cwd=here))
-    digest = hashlib.sha256(json.dumps(made["steps"], sort_keys=True).encode()).hexdigest()
-    caller.record("schedule.create", job=made["id"], by=identity["who"], agent=agent, at=record.when(asked.at),
-                  latest=record.when(asked.latest), steps=[step["words"] for step in made["steps"]], steps_sha256=digest,
-                  every=record.period(asked.every), commit=made["code"].get("commit", ""))
-    begin(made["id"])
+    side = {"max_hours": asked.max_hours, "steps": found,
+            "by": {"who": identity["who"], "sessions": identity.get("sessions") or [], "board": board, "agent": agent,
+                   "cwd": str(here)}, "code": {}, "pins": {}, "env": spawn.stored()}
+    made = record.create(side, name=asked.name or file.stem, times=(asked.at, asked.latest, asked.every),
+                         prepare=_prepare(side, checkout=asked.checkout, python=asked.python or sys.executable, cwd=here))
+    digest = hashlib.sha256(json.dumps(made.steps, sort_keys=True).encode()).hexdigest()
+    caller.record("schedule.create", job=made.id, by=identity["who"], agent=agent, at=record.when(asked.at),
+                  latest=record.when(asked.latest), steps=[step["words"] for step in made.steps], steps_sha256=digest,
+                  every=record.period(asked.every), commit=made.side["code"].get("commit", ""))
+    begin(made.id)
     if asked.every:
         _replace(made, identity["who"])
     return made
 
 
-def _listed(job: Mapping[str, Any]) -> None:
-    for step in job["steps"]:
+def _listed(found: list[dict[str, Any]]) -> None:
+    for step in found:
         mark = {"smoke": "smoke:", "then": "then: "}.get(step["role"], "      ")
         words = " ".join(step["argv"]) if step["kind"] == "bench" else step["words"]
         say(f"  {step['n']:>2}  {mark} {step['kind']:<12} {words}")
 
 
 @COMMANDS.command("add", help="schedule the job a file describes", options=[
-    flag("file", help="the job file: bench queue lines, `agent-job`, `check` and `remove-model` lines"),
+    flag("file", help="the job file: a TOML job of kind `sequence` whose steps are bench, `agent-job`, `check` and `remove-model` lines"),
     flag("--at", required=True, help="when it may start: 2026-11-28 23:07, 23:07, +30m or now"),
     flag("--window", default="", help=f"how long after its time it may still start (default: {WINDOW}, or --every)"),
     flag("--every", default="", metavar="SPAN", help="run again this often (90m, 24h) until cancelled; replaces the one of its name added from this folder"),
@@ -244,9 +242,9 @@ def add(args: argparse.Namespace) -> int:
             (Path(held) / "work").mkdir()
             _prepare(job, checkout=args.code, python=args.python or sys.executable, cwd=here)(Path(held))
             say(f"{file}: {len(job['steps'])} step(s), start {record.when(at)}, latest start {record.when(latest)}{repeats}")
-            _listed(job)
+            _listed(job["steps"])
         for one in named(args.name or file.stem, str(here)) if every else []:
-            say(f"would replace {one['id']}, which repeats under that name from this folder")
+            say(f"would replace {one.id}, which repeats under that name from this folder")
         found = job.get("code") or {}
         if found.get("copied"):
             say(f"code: {found.get('commit', '?')[:12] or 'no commit'} of {found.get('checkout')}"
@@ -258,12 +256,12 @@ def add(args: argparse.Namespace) -> int:
         say("nothing was scheduled: --dry-run")
         return 0
     made = add_job(file, Asked(at, latest, args.name, args.code, args.python, args.notify, args.max_hours, every))
-    say(f"scheduled {made['id']} ({made['name']}): start {record.when(at)}, latest start {record.when(latest)}{repeats}")
-    _listed(made)
-    if holder := record.view(record.load(made["id"]) or made)["holder"]:
-        say(f"held by pid {holder['pid']} ({holder['python']}); `poolhouse schedule show {made['id']} --json` says \"held\": true "
+    say(f"scheduled {made.id} ({made.name}): start {record.when(at)}, latest start {record.when(latest)}{repeats}")
+    _listed(made.steps)
+    if holder := record.view(record.load(made.id) or made)["holder"]:
+        say(f"held by pid {holder['pid']} ({holder['python']}); `poolhouse schedule show {made.id} --json` says \"held\": true "
             f"while it is")
-    say(f"the notice goes to {made['by']['agent'] or '#announcements'}; `poolhouse schedule show {made['id']}`")
+    say(f"the notice goes to {made.by['agent'] or '#announcements'}; `poolhouse schedule show {made.id}`")
     say(autostart_note(autostart_check.state_word()))
     _said_blockers()
     return 0
@@ -323,11 +321,11 @@ def cancel(args: argparse.Namespace) -> int:
     before = record.load(args.job)
     if before is None:
         raise ValueError(f"no schedule for job {args.job}; `poolhouse schedule list` names them")
-    if before["state"] in record.ENDED:
-        say(f"{args.job} had already ended {before['state']}")
+    if before.state in jobs.OUTCOMES:
+        say(f"{args.job} had already ended {before.state}")
         return 0
     found = record.cancel(args.job, identity["who"])
-    say(f"{args.job}: " + ("cancelled" if found["state"] == "cancelled" else "asked to cancel; it stops within seconds"))
+    say(f"{args.job}: " + ("cancelled" if found.state == "stopped" else "asked to cancel; it stops within seconds"))
     spawn.ensure()
     return 0
 

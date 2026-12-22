@@ -921,7 +921,7 @@ def test_a_run_whose_pid_is_another_process_now_is_never_signalled(tmp_path):
         assert ingest.wait(say=lambda _: None) == 0
         assert ingest.stop(say=lambda _: None) == 1
         assert child.poll() is None, "the unrelated process was left alone"
-        assert jobs.standing(job) == "running", "a run nothing can be told of is not ended on its word"
+        assert jobs.standing(job) == "unfinished", "the process the run recorded is gone, so the run is not running"
     finally:
         child.terminate()
         child.wait(timeout=10)

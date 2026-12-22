@@ -24,12 +24,13 @@ from poolhouse.serve import (
     cli as serve_cli,
     engines,
     lifecycle_cli,
-    ops,
     python_runtime,
+    status_cli,
     unmanaged,
     weights,
 )
 from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerSpec
+from poolhouse.serve.broker_launch import Launcher
 from poolhouse.serve.fitted import fitted
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.serving import Serving
@@ -306,10 +307,10 @@ class TestEngine:
             engines.named("nope")
 
     def test_status_reports_the_drafter_the_engine_said_it_loaded(self):
-        got = ops._drafting("http://127.0.0.1:9", {"backend": "strata", "mtp": "mtp", "mtp_note": "drafting with mtp: why"},
+        got = status_cli._drafting("http://127.0.0.1:9", {"backend": "strata", "mtp": "mtp", "mtp_note": "drafting with mtp: why"},
                             None, None)
         assert got.loaded and got.own == "mtp" and "why" in got.note
-        none = ops._drafting("http://127.0.0.1:9", {"backend": "strata", "mtp": "", "mtp_note": "no drafting: why"}, None, None)
+        none = status_cli._drafting("http://127.0.0.1:9", {"backend": "strata", "mtp": "", "mtp_note": "no drafting: why"}, None, None)
         assert not none.loaded and "no drafting" in none.note
 
 
@@ -342,7 +343,7 @@ class TestProof:
 
     def test_a_server_that_runs_no_model_fails_the_proof(self, canned):
         manager, files = canned
-        info = manager.lease(ServerSpec(model=files[0], engine="strata", port=18433), timeout=60)
+        info = manager.broker.take(ServerSpec(model=files[0], engine="strata", port=18433), timeout=60)
         held = proof.Proof(info.base_url, serverkeys.for_url(info.base_url))
         assert proof.run(held) is False
         assert held.rows and not all(row["passed"] for row in held.rows)
@@ -365,7 +366,7 @@ def canned(tmp_path, monkeypatch, serve_leases):
     monkeypatch.delenv("POOLHOUSE_SANDBOX_SERVE", raising=False)
     manager = ServerManager(state_file=tmp_path / "servers.json")
     yield manager, files
-    manager.stop_all()
+    manager.broker.stop_all()
 
 
 def asked(port: int, path: str) -> tuple[int, dict]:
@@ -383,7 +384,7 @@ class TestSessions:
     def up(self, canned, monkeypatch, port: int):
         """The CANNED server leased on ``port``, and the harness reading that lease file."""
         manager, files = canned
-        info = manager.lease(ServerSpec(model=files[0], engine="strata", port=port, context=131072), timeout=60)
+        info = manager.broker.take(ServerSpec(model=files[0], engine="strata", port=port, context=131072), timeout=60)
         monkeypatch.setattr(harnessing, "recorded_servers", lambda: ownership.recorded_servers(manager.state_file))
         return manager, files, info
 
@@ -395,7 +396,7 @@ class TestSessions:
         taken = harnessing.adopted(str(files[0]), harnessing.Want(port=first.port), template, said.append)
         assert taken is not None, said
         assert (taken.port, taken.serving.engine, taken.serving.slot_context) == (first.port, "strata", 131072)
-        again = manager.lease(ServerSpec(model=files[0], chat_template_file=template, **taken.lease()), timeout=60)
+        again = manager.broker.take(ServerSpec(model=files[0], chat_template_file=template, **taken.lease()), timeout=60)
         assert (again.port, again.pid) == (first.port, first.pid)
 
     def test_a_session_asking_for_an_engine_does_not_take_another_ones_server(self, canned, monkeypatch):
@@ -445,7 +446,7 @@ class TestSharing:
 
     def test_a_llama_cpp_lease_is_not_given_the_strata_server_on_its_port(self, canned):
         manager, files = canned
-        manager.lease(ServerSpec(model=files[0], engine="strata", port=18438, context=131072), timeout=60)
+        manager.broker.take(ServerSpec(model=files[0], engine="strata", port=18438, context=131072), timeout=60)
         with pytest.raises(ServerFailed, match="the server runs strata"):
             manager.adopt(ServerSpec(model=files[0], port=18438, context=131072))
 
@@ -467,7 +468,7 @@ class TestSharing:
         said: list[str] = []
         try:
             spec = ServerSpec(model=files[0], engine="strata", port=server.port, context=131072)
-            assert manager._unmanaged_on(spec, said.append) is None
+            assert Launcher(manager)._unmanaged_on(spec, said.append) is None
             assert any("strata was asked for" in line for line in said)
         finally:
             server.close()
@@ -486,7 +487,7 @@ class TestSharing:
 class TestLease:
     def test_the_server_starts_on_loopback_with_the_issued_key_offline_and_stops_with_its_lease(self, canned):
         manager, files = canned
-        info = manager.lease(ServerSpec(model=files[0], engine="strata", port=18431), timeout=60)
+        info = manager.broker.take(ServerSpec(model=files[0], engine="strata", port=18431), timeout=60)
         run = serverkeys.run_folder(info.port)
         argv = json.loads((run / "argv.json").read_text())
         held = json.loads((run / "config.json").read_text())
@@ -504,17 +505,17 @@ class TestLease:
         assert held["model_name"] == "qwen3.8-flash-next-iq3_s" and files[0].name in held["aliases"]
         record = json.loads(manager.state_file.read_text())[str(info.port)]
         assert record["backend"] == "strata" and record["engine"] == "strata" and record["mtp"] == "mtp"
-        manager.stop_all()
+        manager.broker.stop_all()
         with pytest.raises(OSError):
             asked(info.port, "/health")
 
     def test_the_run_folder_is_protected_and_keeps_no_key_after_the_server_stops(self, canned):
         manager, files = canned
-        info = manager.lease(ServerSpec(model=files[0], engine="strata", port=18439), timeout=60)
+        info = manager.broker.take(ServerSpec(model=files[0], engine="strata", port=18439), timeout=60)
         run = serverkeys.run_folder(info.port)
         assert secretpaths.path_hit(str(run / "config.json")), "the guard keeps an agent off the file that holds the key"
         (run / "config.json.bak").write_bytes((run / "config.json").read_bytes())   # as Strata's own settings route copies it
-        manager.stop_all()
+        manager.broker.stop_all()
         assert not list(run.glob("config.json*"))
 
     def test_what_a_client_stored_through_an_earlier_server_is_gone_at_the_next_start(self, canned):
@@ -522,7 +523,7 @@ class TestLease:
         stored = serverkeys.run_folder(18440) / "config.shared-settings.json"
         stored.parent.mkdir(parents=True)
         stored.write_text('{"max_tokens": 1}', encoding="utf-8")
-        manager.lease(ServerSpec(model=files[0], engine="strata", port=18440), timeout=60)
+        manager.broker.take(ServerSpec(model=files[0], engine="strata", port=18440), timeout=60)
         assert not stored.exists()
 
     def test_a_manager_asked_to_run_sandboxed_starts_no_unconfined_strata(self, canned):
@@ -530,13 +531,13 @@ class TestLease:
         confined = ServerManager(LlamaServerBackend(sandboxed=True), state_file=manager.state_file)
         try:
             with pytest.raises(ServerFailed, match="sandbox cannot hold"):
-                confined.lease(ServerSpec(model=files[0], engine="strata", port=18441), timeout=60)
+                confined.broker.take(ServerSpec(model=files[0], engine="strata", port=18441), timeout=60)
         finally:
-            confined.stop_all()
+            confined.broker.stop_all()
 
     def test_a_dflash2_start_keeps_the_window_and_confidence_the_spec_names(self, canned):
         manager, files = canned
-        info = manager.lease(ServerSpec(model=files[0], engine="strata", port=18437, context=131072, spec_type="dflash2",
+        info = manager.broker.take(ServerSpec(model=files[0], engine="strata", port=18437, context=131072, spec_type="dflash2",
                                         spec_draft_max=8, extra_args=("--draft-conf", "0.6")), timeout=60)
         held = json.loads((serverkeys.run_folder(info.port) / "config.json").read_text())
         assert held["drafting"] == "dflash2" and held["user_args"] == ["--spec", "8", "--draft-conf", "0.6"]
@@ -546,7 +547,7 @@ class TestLease:
         manager, files = canned
         template = tmp_path / "late-system.jinja"
         template.write_text("CANNED template\n", encoding="utf-8")
-        info = manager.lease(ServerSpec(model=files[0], engine="strata", port=18434, context=131072, chat_template_file=template),
+        info = manager.broker.take(ServerSpec(model=files[0], engine="strata", port=18434, context=131072, chat_template_file=template),
                              timeout=60, escalate=True)
         record = json.loads(manager.state_file.read_text())[str(info.port)]
         assert record["backend"] == "strata" and not record["chat_template_file"]
@@ -556,5 +557,5 @@ class TestLease:
     def test_images_and_paths_a_spec_names_are_refused_before_anything_starts(self, canned, asking):
         manager, files = canned
         with pytest.raises(ServerFailed, match="not offered"):
-            manager.lease(ServerSpec(model=files[0], engine="strata", port=18432, **asking), timeout=30)
+            manager.broker.take(ServerSpec(model=files[0], engine="strata", port=18432, **asking), timeout=30)
         assert not (serverkeys.run_folder(18432) / "argv.json").exists()

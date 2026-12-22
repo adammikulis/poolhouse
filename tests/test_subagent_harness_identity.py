@@ -233,8 +233,10 @@ def test_a_subagent_the_board_cannot_register_is_told_and_so_is_the_board(scene)
     assert any("has no identity" in line for line in heard)
 
 
-def test_the_stamp_removes_the_leads_name_for_a_subagent_the_board_never_registered(scene):
-    done = scene.run("ghost", "poolhouse-workspace whoami")
+def test_the_stamp_removes_the_leads_name_for_a_subagent_the_board_never_registered(scene, tmp_path):
+    # An event from outside every project has no board to register the subagent on, so it stays unregistered.
+    scene.allow("ghost", "poolhouse-workspace whoami", cwd=tmp_path)
+    done = scene.shell("poolhouse-workspace whoami")
     assert done.returncode == 3 and "no name on the board" in done.stderr
     env = scene.run("ghost", "env")
     assert scene.lead.name not in env.stdout and "POOLHOUSE_SUBAGENT=ghost" in env.stdout

@@ -256,11 +256,11 @@ class Real:
         if wanted.companion is not None and "mmproj" not in fields:
             fields["mmproj"] = self.projector(use)
         held = ServerManager(LlamaServerBackend(binary=binary, sandboxed=sandboxed))
-        info = held.lease(ServerSpec(model=model, port=free_port(), **fields), timeout=LEASE_S)
+        info = held.broker.take(ServerSpec(model=model, port=free_port(), **fields), timeout=LEASE_S)
         try:
             yield Served(info, model, binary, use)
         finally:
-            held.release(info)
+            held.broker.drop(info)
 
     @contextmanager
     def pointer(self) -> Iterator[str]:
@@ -292,7 +292,7 @@ class Real:
         try:
             yield held
         finally:
-            held.close()
+            held.broker.stop_all()
 
 
 @pytest.fixture

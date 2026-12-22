@@ -65,7 +65,7 @@ def test_a_server_killed_from_outside_is_waited_on_and_reported_with_its_exit_st
     assert [(one["pid"], one["code"], one["said"], one["expected"]) for one in broker.snapshot()["exits"]] \
         == [(pid, -signal.SIGKILL, "killed by SIGKILL", False)]
     assert any(f"port {grant.port}" in line and "died on its own" in line and "SIGKILL" in line for line in said)
-    assert str(grant.port) not in broker.manager._load(), "the dead server is still on the lease record"
+    assert str(grant.port) not in broker.manager.load(), "the dead server is still on the lease record"
 
 
 def test_a_server_the_broker_stops_is_waited_on_and_its_exit_status_kept(broker, models, holders):
@@ -122,7 +122,7 @@ def test_every_server_a_manager_closes_is_waited_on(broker, models, holders):
     second = broker.lease(ask(models[1], holders().pid, purpose="other"), timeout=30)
     pids = [broker.servers[first.port].pid, broker.servers[second.port].pid]
 
-    broker.manager.close()
+    broker.stop_all()
 
     assert not set(pids) & set(defunct()) and not any(psutil.pid_exists(pid) for pid in pids)
 
@@ -132,10 +132,10 @@ def test_a_detached_server_that_dies_later_is_still_waited_on(broker, models):
     from poolhouse.serve.ports import free_port
 
     manager = broker.manager
-    info = manager.lease(ServerSpec(model=models[0], port=free_port(), context=512), roam=False, timeout=30,
+    info = manager.broker.take(ServerSpec(model=models[0], port=free_port(), context=512), roam=False, timeout=30,
                          check_flags=False, preflight=False, warmup_request=False)
-    manager.detach(info)
-    manager.close()
+    manager.broker.detach(info)
+    manager.broker.stop_all()
     assert psutil.pid_exists(info.pid) and info.pid not in defunct(), "close() stopped a detached server"
     killed_from_outside(info.pid)
 

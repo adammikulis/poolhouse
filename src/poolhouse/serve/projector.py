@@ -57,7 +57,7 @@ class Fetched(Exception):
 def shipped(model: str | Path) -> str:
     """The most precise projector that belongs to the local file ``model``, '' for none: in the Hub cache one of the model's own revision, in a
     plain folder one beside it, and for a store's blob the one `hub.discover` pairs with it."""
-    from poolhouse.serve.ops import alongside
+    from poolhouse.serve.resolving import alongside
 
     path = home.expand(str(model))
     if str(model).startswith("hf:") or not path.is_file():

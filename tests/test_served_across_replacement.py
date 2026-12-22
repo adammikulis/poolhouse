@@ -83,7 +83,7 @@ def test_the_successor_takes_back_only_the_server_that_was_handed_over(tmp_path)
     """One that has gone is not made up for with another server of the same model, which is someone else's."""
     hosting, served, pid = hosted(tmp_path)
     hosting.hand_over()
-    other = hosting.manager.lease(replace(hosting.specs[served], port=free_port()), roam=False)
+    other = hosting.manager.broker.take(replace(hosting.specs[served], port=free_port()), roam=False)
     assert other.pid != pid
     kill_process_tree(pid)
     assert until(lambda: not procscan.alive(pid))
@@ -92,7 +92,7 @@ def test_the_successor_takes_back_only_the_server_that_was_handed_over(tmp_path)
     try:
         assert successor.leases == {} and procscan.alive(other.pid)
     finally:
-        hosting.manager.release(other)
+        hosting.manager.broker.drop(other)
 
 
 def test_the_served_model_is_still_up_and_held_by_the_daemon_that_replaced_its_own(tmp_path, monkeypatch):

@@ -5,20 +5,34 @@ from __future__ import annotations
 
 import argparse
 import platform
-from dataclasses import replace
+import struct
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
-from poolhouse import home
-from poolhouse.command import flag, option
+from poolhouse import home, hub
+from poolhouse.command import Refused, flag, option
 from poolhouse.log import say, warn
-from poolhouse.serve import charts, fit as fit_mod, ops
-from poolhouse.serve.backend import ServerSpec
+from poolhouse.serve import (
+    charts,
+    fit as fit_mod,
+    kvcache,
+    measuring,
+    preflight,
+    tensors as tensors_mod,
+)
+from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
+from poolhouse.serve.binary import BinaryNotFound
 from poolhouse.serve.contextsize import parse_context
+from poolhouse.serve.fitted import fitted
 from poolhouse.serve.kvcache import DEFAULT_KV_CACHE
-from poolhouse.serve.ops import Refused
+from poolhouse.serve.resolving import drafted
 from poolhouse.serve.serving import split_cache_type
+from poolhouse.serve.weights import weight_of
+from poolhouse.units import human_bytes
 
-__all__ = ["OPTIONS", "cmd_fit"]
+__all__ = ["FIT_HEAD", "OPTIONS", "Recorded", "cmd_fit", "fit_markdown", "fit_page", "measure", "tensors"]
 
 _SPEC = ServerSpec(model="")
 DEFAULT_PORT = _SPEC.port
@@ -121,11 +135,118 @@ OPTIONS = [
 ]
 
 
+@dataclass(frozen=True, slots=True)
+class Recorded:
+    """One model measured at load, what it said, and the file it was written to."""
+
+    model: str
+    said: str
+    where: Path
+
+
+def tensors(models: Iterable[str]) -> list[str]:
+    """What each model file is made of, from its GGUF header alone."""
+    out = []
+    for one in models:
+        try:
+            out.append(tensors_mod.render_tensors(str(hub.located(one) or one)))
+        except (OSError, ValueError, struct.error) as exc:
+            raise Refused(f"cannot read {one}: {exc}") from exc
+    return out
+
+
+def measure(names: Sequence[str], *, spec: ServerSpec, backend: LlamaServerBackend,
+            timeout: float | None = None, room: int = 0, draft: str = "",
+            resident: tuple[int, int] = (0, 0)) -> list[Recorded]:
+    """Serve each named model once at ``-lv 4`` and record what it allocated."""
+    out: list[Recorded] = []
+    for named in names:
+        model = str(hub.located(named) or named)
+        # told which binary serves, as `up` is: a head that borrows its target's embeddings
+        # is offered to a fork build and withheld from mainline
+        try:
+            serving_binary: Path | None = backend.binary
+        except (BinaryNotFound, OSError):
+            serving_binary = None
+        head = drafted(model, draft, binary=serving_binary)
+        kind = ""
+        if head:
+            from poolhouse.hub import spec_for
+
+            kind = spec_for(head)
+        one, _fit = fitted(replace(spec, model=model, draft=head or None, spec_type=kind))
+        try:
+            measured = measuring.measure(one, backend=backend, timeout=timeout)
+        except Exception as exc:
+            raise Refused(f"could not measure {Path(model).name}: {exc}") from exc
+        if not measured.measured:
+            raise Refused(f"{Path(model).name} loaded but its log said nothing about a "
+                          "cache. That is what a build too old for `-lv 4` looks like; "
+                          "nothing was recorded.")
+        record = fit_mod.Fit.of(
+            # named as the person named it: a bare file name, the file in an hf: reference,
+            # or a path's last part -- never the Hub cache's blob hash
+            measured, model=Path(str(named).rsplit("/", 1)[-1]).name,
+            weights=weight_of(hub.located(named) or model),
+            draft=preflight._ref_bytes(head or None), room=room,
+            cache_type=kvcache.effective(one).said or measured.cache_type, spec=kind,
+            context=one.context, parallel=one.parallel,
+            # from the header, not the log: how much of this file is a gathered table
+            table_bytes=tensors_mod.table_bytes(model),
+            resident_peak=int(resident[0]), resident_after=int(resident[1]))
+        out.append(Recorded(record.model, measured.said(), fit_mod.add(record)))
+    return out
+
+
+FIT_HEAD = (
+    "# What fits\n\nMeasured at load, not estimated -- see "
+    "`src/poolhouse/data/fit.json`.\n"
+    "\nA model is smaller in memory than it is on disk, and the gap is tens of "
+    "gigabytes on the models worth serving. llama.cpp mmaps the GGUF and copies "
+    "into a device buffer only the tensors the backend takes; the rest stay mapped "
+    "in the file and are paged, so they never appear in 'Real Mem'. Where a block "
+    "below says *on disk / in GPU memory / mapped on the CPU*, those three numbers "
+    "come from the load log's own `load_tensors: ... model buffer size` lines, and "
+    "the one that has to fit beside the KV cache is the middle one.\n"
+    "\nThe usual culprits are a lookup table that is gathered rather than "
+    "multiplied (`Qwen3.8-Flash-Next`'s `per_layer_token_embd.weight` is a single "
+    "26.8G n-gram table, paged a row at a time as distinct n-grams turn up), a "
+    "tensor type the backend has no kernel for, an output layer that was not "
+    "offloaded, and anything past `--n-gpu-layers`. "
+    "`poolhouse-serve fit MODEL --tensors` totals a file's tensors by type and by "
+    "what they are for, and needs nothing running.\n")
+
+
+def fit_markdown(contexts: Sequence[int], rooms: Sequence[int], *, here: int,
+                 drawn: str = "") -> str:
+    """Every measured record as Markdown: this machine first, then a section per room."""
+    every = fit_mod.records()
+    head = FIT_HEAD
+    if drawn:
+        # The chart sits beside the file it is named in, so the Markdown refers to it by
+        # name alone and the pair can be moved together.
+        head += f"\n![How many fit, and what it costs]({Path(drawn).name})\n"
+    parts = [head + f"\n## This machine ({human_bytes(here)})\n\n"
+             + fit_mod.render(every, list(contexts), here, True)]
+    for asked in rooms:
+        if asked != here:
+            parts.append(f"## A machine with {human_bytes(asked)}\n\n"
+                         + fit_mod.render(every, list(contexts), asked, True))
+    return "\n\n".join(parts) + "\n"
+
+
+def fit_page(name: str = "") -> Any:
+    """The fit page on loopback: the same routes the app mounts, on a free port."""
+    from poolhouse.fleet.ui import serve_page
+
+    return serve_page(name=name or platform.node() or "this machine")
+
+
 def _fit_ui() -> int:
     """``fit --ui``: the interactive page, on loopback, until Ctrl-C."""
     from poolhouse.platform import open_path
 
-    server = ops.fit_page()
+    server = fit_page()
     where = f"http://127.0.0.1:{server.server_port}/ui/fit"
     warn(f"the fit page is at {where}\n(loopback only; Ctrl-C to stop)")
     warn(f"opened with {open_path(where)}")
@@ -140,8 +261,6 @@ def _fit_ui() -> int:
 
 def _measure_each(args: argparse.Namespace, *, room: int) -> int:
     """Serve each named model once and record what it allocated. Returns an exit code."""
-    from poolhouse.serve.backend import LlamaServerBackend
-
     binary = str(getattr(args, "binary", "") or "")
     build_name = str(getattr(args, "build", "") or "")
     backend = (LlamaServerBackend(binary=binary or None, build=build_name or None)
@@ -157,7 +276,7 @@ def _measure_each(args: argparse.Namespace, *, room: int) -> int:
     if draft.lower() == "none":
         draft, spec = "", replace(spec, mtp=False)
     try:
-        recorded = ops.measure(
+        recorded = measure(
             list(args.model), spec=spec, backend=backend, timeout=args.timeout, room=room,
             draft=draft,
             resident=(int(getattr(args, "resident_peak", 0) or 0),
@@ -190,7 +309,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
             warn("error: --tensors needs a model to look inside")
             return 2
         try:
-            for said in ops.tensors(named):
+            for said in tensors(named):
                 say(said)
         except Refused as no:
             warn(f"error: {no.lines[0]}")
@@ -261,7 +380,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
     where = str(getattr(args, "write", "") or "")
     if where:
         home.expand(where).write_text(
-            ops.fit_markdown(contexts, asked_rooms, here=machine_room(), drawn=drawn),
+            fit_markdown(contexts, asked_rooms, here=machine_room(), drawn=drawn),
             encoding="utf-8")
         warn(f"\nwrote {where}")
     return 0

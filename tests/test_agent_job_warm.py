@@ -11,6 +11,7 @@ import socket
 import time
 
 import pytest
+from conftest import commands_use
 
 from poolhouse import (
     agent_job_passes,
@@ -21,7 +22,7 @@ from poolhouse import (
     hub,
 )
 from poolhouse.ownership import lease_file, recorded_servers
-from poolhouse.serve import cli, holding, ops
+from poolhouse.serve import cli, holding
 from poolhouse.serve.backend import LlamaServerBackend, ServerFailed
 from poolhouse.serve.broker import Broker
 from poolhouse.serve.manager import ServerManager, serve
@@ -77,13 +78,13 @@ def machine(tmp_path, monkeypatch, serve_leases, named_context):
             made["m"] = m
         return made["m"]
 
-    monkeypatch.setattr(ops, "manager_for", manager_for)
+    commands_use(monkeypatch, manager_for)
     monkeypatch.setattr(hub, "room", lambda: 65536 * MIB)
     monkeypatch.setattr(hub, "total_memory", lambda: 64 * 1024 * MIB)
     yield manager_for()
     for hold in holding.holds():
         holding.down([hold], manager=manager_for(), wait_s=20)
-    made["m"].stop_all()
+    made["m"].broker.stop_all()
     cli.main(["down", "--orphans"])
 
 

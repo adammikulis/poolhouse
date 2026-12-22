@@ -390,10 +390,10 @@ def test_a_server_put_up_by_hand_is_held_by_itself_and_never_reaped(
 
     manager = ServerManager(LlamaServerBackend(binary=llama_binary),
                             state_file=tmp_path / "servers.json")
-    info = manager.lease(ServerSpec(model=models[0], port=free_port(), context=512),
+    info = manager.broker.take(ServerSpec(model=models[0], port=free_port(), context=512),
                          roam=False, timeout=30.0, check_flags=False, preflight=False,
                          warmup_request=False)
-    manager.detach(info)
+    manager.broker.detach(info)
     said: list[str] = []
     watcher = Broker(ServerManager(LlamaServerBackend(binary=llama_binary),
                                    state_file=tmp_path / "servers.json"),
@@ -433,7 +433,7 @@ def test_a_lease_waits_out_a_measurement_instead_of_failing(broker, models, hold
     """The card being measured is a holder like any other: the lease waits for it."""
     from poolhouse.serve.manager import Measuring
 
-    started = broker.manager._start_server
+    started = broker.launcher.start
     refusals = {"left": 2}
 
     def measuring_first(spec, **kwargs):
@@ -442,7 +442,7 @@ def test_a_lease_waits_out_a_measurement_instead_of_failing(broker, models, hold
             raise Measuring("the card is being measured by poolhouse-bench (pid 1)")
         return started(spec, **kwargs)
 
-    broker.manager._start_server = measuring_first
+    broker.launcher.start = measuring_first
     grant = broker.lease(ask(models[0], holders().pid), timeout=30)
     assert refusals["left"] == 0
     assert grant.model == models[0] and not grant.shared
@@ -616,12 +616,12 @@ def test_direct_native_start_reserves_gpu_until_its_lease_is_recorded(broker, mo
     from poolhouse.serve.ports import free_port
 
     entered, resume = threading.Event(), threading.Event()
-    native_start = broker.manager._start_server
+    native_start = broker.launcher.start
     def delayed_start(*args, **kwargs):
         entered.set()
         assert resume.wait(10)
         return native_start(*args, **kwargs)
-    monkeypatch.setattr(broker.manager, '_start_server', delayed_start)
+    monkeypatch.setattr(broker.launcher, 'start', delayed_start)
     owner, trainer = holders(), holders()
     got = {}
     thread = threading.Thread(target=lambda: got.setdefault('server', broker.start(
