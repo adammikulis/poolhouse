@@ -338,7 +338,7 @@ def test_the_daemon_follows_the_selected_runtime_only_when_idle(world, monkeypat
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(updates.selected_commit()) or "restarted")
     stop = threading.Event()
     updates.follow_runtime(in_the_way=lambda: '' if idle else 'a job is running',
-                           schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0, retry_after_s=60), stop=stop)
+                           every=0.05, first_after_s=0, retry_after_s=60, stop=stop)
     time.sleep(0.4)
     assert restarts == []
     idle.append(True)

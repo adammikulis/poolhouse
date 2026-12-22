@@ -15,7 +15,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
-from poolhouse import paths
+from poolhouse import paths, runtime_git
 from poolhouse.home import expand
 from poolhouse.schedule import spawn
 
@@ -61,15 +61,10 @@ def snapshot(code: Path, into: Path) -> dict[str, Any]:
 
 def revision(code: Path) -> dict[str, Any]:
     """The commit of the checkout, in full and short, and whether it holds changes that are in no commit."""
-    def git(*words: str) -> str:
-        try:
-            done = subprocess.run(["git", "-C", str(code), *words], capture_output=True, text=True, timeout=60, check=False)
-        except (OSError, subprocess.SubprocessError):
-            return ""
-        return done.stdout.strip() if done.returncode == 0 else ""
-
-    return {"checkout": str(code), "commit": git("rev-parse", "HEAD"), "short": git("rev-parse", "--short", "HEAD"),
-            "uncommitted": bool(git("status", "--porcelain", "--", *PARTS))}
+    account = {"env": runtime_git.environment(account=True), "check": False}
+    return {"checkout": str(code), "commit": runtime_git.git(code, "rev-parse", "HEAD", **account),
+            "short": runtime_git.git(code, "rev-parse", "--short", "HEAD", **account),
+            "uncommitted": bool(runtime_git.git(code, "status", "--porcelain", "--", *PARTS, **account))}
 
 
 def environment(copy: Path | None) -> dict[str, str]:

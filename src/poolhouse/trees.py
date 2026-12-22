@@ -22,7 +22,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import branches, gitstate, leftovers, procscan
+from poolhouse import branches, gitstate, leftovers, procscan, runtime_git
 from poolhouse.gitstate import Unsaved, git
 
 WORKERS = 8
@@ -181,7 +181,7 @@ def finished(root: Path | str) -> dict[str, tuple[float, str]]:
 def remove_build_output(path: Path) -> int:
     """Delete the ignored files of the tree ``path`` that a build or a test run recreates (``gitstate.REBUILDABLE``) and the
     folders that leaves empty; how many files went."""
-    listed = gitstate.run(path, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")
+    listed = git(path, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", strip=False).split("\0")
     names = [name for name in listed if name and gitstate.rebuildable(name)]
     for name in names:
         (path / name).unlink(missing_ok=True)
@@ -221,10 +221,12 @@ def salvage(primary: Path, tree: Path, row: dict) -> list[Path]:
     names = [*unsaved.changed, *unsaved.hidden, *unsaved.ignored]
     stem, written = _stem(primary, row), []
     try:
-        diff = gitstate.run(tree, "diff", "HEAD", "--binary")
-        if diff:
+        read = runtime_git.run(tree, "diff", "HEAD", "--binary", env=runtime_git.environment(account=True), timeout=20, decode=None)
+        if read.returncode:
+            raise RuntimeError(f"git diff failed (exit {read.returncode}): {read.stderr.decode(errors='replace').strip()[-500:]}")
+        if read.stdout:
             written.append(stem.with_suffix(".dirty.diff"))
-            written[-1].write_text(diff)
+            written[-1].write_bytes(read.stdout)
         present = [name for name in names if (tree / name).is_symlink() or (tree / name).exists()]
         if present:
             written.append(stem.with_suffix(".dirty.tar"))

@@ -33,7 +33,7 @@ from typing import Any
 
 import psutil
 
-from poolhouse import files, home as state_home, platform, procscan, secretpaths, testentry
+from poolhouse import files, home as state_home, platform, procscan, runtime_git, secretpaths, testentry
 from poolhouse.isolation import test_fence
 from poolhouse.isolation.environment import BOX_WALL_MAX_S, TESTS as ENV
 from poolhouse.sandbox import process_tree
@@ -190,8 +190,7 @@ def _git_of(copy: Path) -> Iterator[dict[str, str] | None]:
 
 def _listed(env: dict[str, str]) -> list[tuple[bytes, bytes, str, bytes]]:
     """Each file the index of ``env`` (`_git_of`) holds: its tag (``S`` where it is skip-worktree), mode, object name and path."""
-    listed = subprocess.run(["git", "ls-files", "-z", "-s", "-v"], check=False, capture_output=True, timeout=120, env=env,
-                            cwd=env["GIT_DIR"]).stdout
+    listed = runtime_git.run(env["GIT_DIR"], "ls-files", "-z", "-s", "-v", env=env, timeout=120, decode=None).stdout
     rows = (row.partition(b" ") for row in listed.split(b"\0"))
     split = ((tag, rest.partition(b"\t")) for tag, _, rest in rows)
     return [(tag, meta.split(b" ")[0], meta.split(b" ")[1].decode(), name) for tag, (meta, _, name) in split if name]
@@ -254,13 +253,15 @@ def _given_back(copy: Path) -> None:
             if folder is None:
                 continue
             try:
-                data = subprocess.run(["git", "cat-file", "blob", blob], check=True, capture_output=True, timeout=120, env=env,
-                                      cwd=env["GIT_DIR"]).stdout
+                read = runtime_git.run(env["GIT_DIR"], "cat-file", "blob", blob, env=env, timeout=120, decode=None)
+                if read.returncode:
+                    continue
+                data = read.stdout
                 made = os.open(Path(os.fsdecode(name)).name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                0o755 if mode == b"100755" else 0o644, dir_fd=folder)
                 with os.fdopen(made, "wb") as out:
                     out.write(data)
-            except (FileExistsError, subprocess.CalledProcessError):
+            except FileExistsError:
                 pass
             finally:
                 os.close(folder)
@@ -275,8 +276,7 @@ def _named(copy: Path, origin: str) -> None:
         config.unlink()
     with _git_of(copy) as env:
         clean = env or {"PATH": os.environ.get("PATH", os.defpath), "HOME": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
-        subprocess.run(["git", "config", "--file", str(config), "remote.origin.url", origin], check=True, capture_output=True, timeout=60,
-                       env=clean, cwd=copy)
+        runtime_git.git(copy, "config", "--file", str(config), "remote.origin.url", origin, env=clean, timeout=60)
 
 
 def _forwards(stage: Path) -> bool:
@@ -403,7 +403,7 @@ class Runs:
             _without(copy, self.secrets)
             _given_back(copy)
             _named(copy, self.origin)
-        except subprocess.SubprocessError as why:   # the bridge answers an OSError with its fixed sentence, and the detail goes to its log
+        except (subprocess.SubprocessError, RuntimeError) as why:   # the bridge answers an OSError with its fixed sentence, and the detail goes to its log
             raise OSError(f"the stage could not be copied for a test run: {why}") from why
         fence = test_fence.Fence(folder, programs=self.root, reads=self.reads)
         with self._lock:

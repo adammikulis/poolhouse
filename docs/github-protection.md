@@ -447,7 +447,7 @@ specific lines record which paths decide what the gates accept: `.github/`, `.cl
 `pyproject.toml`, `budgets.json`, `scripts/hooks/`, `scripts/gates/`, `scripts/budgets`, `scripts/sealed_git*`, `scripts/primary_sync.py`, `scripts/ci_watch.py`,
 `scripts/test*`, `scripts/release-key`, `scripts/github-protection*`, `scripts/audit_gate.py`, `scripts/notices.py`,
 `tests/known-fixtures.txt`, the three gate tests, `release-please-config.json`, `.release-please-manifest.json`,
-`src/poolhouse/fleet/signing.py`, `src/poolhouse/fleet/updates.py`, `src/poolhouse/guard/`, `src/poolhouse/redact/`,
+`src/poolhouse/fleet/signing.py`, `src/poolhouse/fleet/updates.py`, `src/poolhouse/fleet/releases.py`, `src/poolhouse/guard/`, `src/poolhouse/redact/`,
 `src/poolhouse/worktreerules.py` and `src/poolhouse/board/person.py`.
 `scripts/github-protection` holds the same list and reports a tracked path that falls under the `*` rule, and a listed
 pattern that matches nothing. A pull request that lowers a number in `budgets.json` is reviewed like any other.

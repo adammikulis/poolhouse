@@ -247,8 +247,6 @@ function Install-Headless {
         Write-Host "installing poolhouse[$extras] at $want"
         & $pip install --quiet --upgrade "poolhouse[$extras] @ git+$gitUrl@$want"
         if ($LASTEXITCODE -ne 0) { throw "pip could not install poolhouse" }
-        # The ref decides how it keeps itself current: a tag follows releases, main follows main.
-        if ($want -in @("main", "master")) { $script:track = $want }
     }
     Show-PathHint $script:bin
     Open-Firewall
@@ -384,10 +382,7 @@ function Last-Screen {
     $py = Join-Path $script:bin "python.exe"
     if (-not (Test-Path $py)) { Write-Host "skipped"; return }
     $name = $(if ($env:POOLHOUSE_NAME) { $env:POOLHOUSE_NAME } else { $env:COMPUTERNAME })
-    # PowerShell 5 drops an empty argument, which would leave --track without its value.
-    $track = @()
-    if ($script:track) { $track = @("--track", $script:track) }
-    & $py -m poolhouse.fleet.autostart done --name $name @track
+    & $py -m poolhouse.fleet.autostart done --name $name
 }
 
 function Remove-Poolhouse {

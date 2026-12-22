@@ -5,14 +5,13 @@ from __future__ import annotations
 import hashlib
 import os
 import shlex
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import home
+from poolhouse import home, runtime_git, worktreerules
 from poolhouse.files import read_json, write_json
 
-__all__ = ["HOOKS", "Problem", "context", "digest", "inert", "inspect", "line", "remember", "remembered"]
+__all__ = ["HOOKS", "Problem", "context", "digest", "inspect", "line", "look", "remember", "remembered"]
 
 HOOKS = ("pre-commit", "commit-msg", "pre-push", "post-merge", "post-commit")
 SCRIPTS = "scripts/hooks"
@@ -30,15 +29,15 @@ class Problem:
     kind: str = "install"
 
 
-def inert(repo: Path) -> tuple[list[str], dict[str, str]]:
-    """The words and environment of a `git` that looks at ``repo`` and starts no program the repository supplies: no filesystem
-    monitor, no filter its own configuration names, and no index write that would run one of its hooks."""
-    words = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(repo)]
-    listed = subprocess.run([*words, "config", "--list", "--show-scope", "--name-only", "-z"], capture_output=True, text=True, timeout=30)
+def look(repo: Path, *args: str, strip: bool = True) -> str | None:
+    """What git says about ``repo``, or None when it refuses, starting no program the repository supplies: no filesystem monitor, no
+    filter its own configuration names, and no index write that would run one of its hooks. git runs in the environment a hook of
+    this process would, so that where it would look for hooks is what is reported."""
+    env = {**worktreerules._git_environment(), "GIT_OPTIONAL_LOCKS": "0"}
+    listed = runtime_git.run(repo, "config", "--list", "--show-scope", "--name-only", "-z", env=env, hooks=True, timeout=30)
     items = listed.stdout.split("\0")
     drivers = sorted({key.rpartition(".")[0] for scope, key in zip(items[::2], items[1::2], strict=False)
                       if scope in ("local", "worktree") and key.startswith("filter.") and key.count(".") > 1})
-    env = dict(os.environ)
     first = int(env.get("GIT_CONFIG_COUNT") or 0)
     off = [(f"{driver}.{what}", value) for driver in drivers
            for what, value in (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false"))]
@@ -46,20 +45,15 @@ def inert(repo: Path) -> tuple[list[str], dict[str, str]]:
         env[f"GIT_CONFIG_KEY_{number}"], env[f"GIT_CONFIG_VALUE_{number}"] = key, value
     if off:
         env["GIT_CONFIG_COUNT"] = str(first + len(off))
-    return words, env
-
-
-def _git(repo: Path, *args: str) -> str | None:
-    words, env = inert(repo)
-    done = subprocess.run([*words, *args], capture_output=True, text=True, timeout=30, env=env)
-    return done.stdout.strip() if done.returncode == 0 else None
+    done = runtime_git.run(repo, *args, env=env, hooks=True, timeout=30)
+    if done.returncode:
+        return None
+    return done.stdout.strip() if strip else done.stdout
 
 
 def _entries(repo: Path, scope: str) -> list[tuple[str, str]]:
-    done = subprocess.run(["git", "-C", str(repo), "config", f"--{scope}", "--list", "-z"], capture_output=True, text=True, timeout=30)
-    if done.returncode:
-        return []
-    pairs = (item.partition("\n") for item in done.stdout.split("\0") if item)
+    listed = look(repo, "config", f"--{scope}", "--list", "-z", strip=False) or ""
+    pairs = (item.partition("\n") for item in listed.split("\0") if item)
     return [(key, value) for key, _, value in pairs]
 
 
@@ -121,12 +115,12 @@ def _hooks(top: Path, directory: Path, common: Path, install: str) -> list[Probl
 
 def _scripts(top: Path) -> list[Problem]:
     found: list[Problem] = []
-    for row in (_git(top, "ls-tree", "-r", "HEAD", "--", SCRIPTS) or "").splitlines():
+    for row in (look(top, "ls-tree", "-r", "HEAD", "--", SCRIPTS) or "").splitlines():
         meta, _, path = row.partition("\t")
         mode, _, blob, *_ = meta.split()
         if mode == "120000":
             continue
-        actual = _git(top, "hash-object", "--", path) if (top / path).is_file() else None
+        actual = look(top, "hash-object", "--", path) if (top / path).is_file() else None
         if actual != blob:
             what = "is missing" if actual is None else "differs from HEAD"
             found.append(Problem(f"{path} {what}", f"git -C {shlex.quote(str(top))} restore --source=HEAD -- {shlex.quote(path)}", "tampered"))
@@ -135,9 +129,9 @@ def _scripts(top: Path) -> list[Problem]:
 
 def inspect(repo: Path) -> list[Problem]:
     """Every reason git may not run the hooks of the repository holding `repo`; empty when it will."""
-    top = _git(repo, "rev-parse", "--show-toplevel")
-    directory = _git(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
-    common = _git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    top = look(repo, "rev-parse", "--show-toplevel")
+    directory = look(repo, "rev-parse", "--path-format=absolute", "--git-path", "hooks")
+    common = look(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if top is None or directory is None or common is None:
         return [Problem(f"{repo} is not a git checkout", kind="config")]
     configured = _config(Path(top), Path(common))

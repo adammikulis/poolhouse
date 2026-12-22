@@ -17,7 +17,7 @@ import pytest
 from poolhouse import codex_install, harnessing, opencode_install, provision, web
 from poolhouse.datasheet import tooling
 from poolhouse.decide import router
-from poolhouse.fleet import environment as environments, updates
+from poolhouse.fleet import environment as environments, releases as fleet_releases
 from poolhouse.gguf import tools
 from poolhouse.graph import answers
 from poolhouse.serve import (
@@ -242,9 +242,9 @@ def test_a_pinned_digest_is_what_the_download_is_held_to(monkeypatch, tmp_path):
 
     def download(asset, into, **how):
         held.append(asset["digest"])
-        raise updates.UpdateError("stopped before any bytes: plumbing only")
+        raise fleet_releases.UpdateError("stopped before any bytes: plumbing only")
 
-    monkeypatch.setattr(updates, "download", download)
+    monkeypatch.setattr(fleet_releases, "download", download)
     with pytest.raises(opencode_install.InstallFailed):
         opencode_install.keep("https://api.github.com/x", "a.tar.gz", "a", tmp_path / "a", sha256="1" * 64)
     assert held == ["sha256:" + "1" * 64]

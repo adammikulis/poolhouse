@@ -683,8 +683,8 @@ def _serve_archive(monkeypatch, tmp_path, name: str, arches: set[str]) -> list[s
         downloaded.append(asset["name"])
         return archive
 
-    import poolhouse.fleet.updates as gh_updates
-    monkeypatch.setattr(gh_updates, "download", fake_download)
+    from poolhouse.fleet import releases as gh_releases
+    monkeypatch.setattr(gh_releases, "download", fake_download)
     return downloaded
 
 

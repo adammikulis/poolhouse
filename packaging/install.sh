@@ -229,11 +229,6 @@ install_headless() {
     say "installing poolhouse[$EXTRAS] at $WANT"
     "$BIN/pip" install --quiet --upgrade \
       "poolhouse[$EXTRAS] @ git+$GIT_URL@$WANT" || die "pip could not install poolhouse"
-    # The ref decides how it keeps itself current: a tag follows releases, main follows main.
-    case "$WANT" in
-      main|master) TRACK="$WANT" ;;
-      *)           TRACK="" ;;
-    esac
   fi
   link_scripts "$BIN"
 }
@@ -436,8 +431,7 @@ check_over() {
 last_screen() {
   step "done"
   [ -x "$BIN/python" ] || { say "skipped"; return 0; }
-  "$BIN/python" -m poolhouse.fleet.autostart done --name "${POOLHOUSE_NAME:-$(hostname)}" \
-    --track "$TRACK" || true
+  "$BIN/python" -m poolhouse.fleet.autostart done --name "${POOLHOUSE_NAME:-$(hostname)}" || true
 }
 
 do_uninstall() {

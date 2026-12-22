@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -38,6 +37,7 @@ from poolhouse import (
     devbranch,
     harnessing,
     lock,
+    runtime_git,
 )
 from poolhouse.board import session as sessions
 from poolhouse.client import counters
@@ -209,11 +209,8 @@ def landed_as(root: Path, spec: backlog.Spec) -> str:
     """The digest of ``job``'s file as the development branch on origin holds it: a change that lands there came by a pull request a lead
     reviewed, so a release covers it as it covers the jobs it recorded. Empty where git holds no such file."""
     branch = devbranch.development_branch(root)
-    try:
-        done = subprocess.run(["git", "-C", str(root), "show", f"refs/remotes/origin/{branch}:{backlog.FOLDER}/{spec.id}.toml"],
-                              capture_output=True, encoding="utf-8", errors="replace", timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    done = runtime_git.run(root, "show", f"refs/remotes/origin/{branch}:{backlog.FOLDER}/{spec.id}.toml",
+                           env=runtime_git.environment(account=True), timeout=30)
     return backlog.digest(done.stdout) if done.returncode == 0 else ""
 
 

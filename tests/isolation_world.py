@@ -6,6 +6,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from poolhouse import runtime_git
 from poolhouse.activity import source_snapshot as source
 from poolhouse.isolation.notices import Notice
 from poolhouse.isolation.reports import Reporter
@@ -19,7 +20,7 @@ FILES = {"src/app.py": TEXT, "src/lib.py": b"y = 2\n", "README.md": b"# project\
 
 def git(root: Path, *args: str) -> None:
     subprocess.run([str(source.actual_git()), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=root, check=True,
-                   capture_output=True, env={**source.git_environment(), "HOME": str(root)})
+                   capture_output=True, env={**runtime_git.environment(), "HOME": str(root)})
 
 
 @dataclass
