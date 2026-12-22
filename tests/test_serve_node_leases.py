@@ -106,7 +106,7 @@ def test_a_start_that_fails_gives_its_memory_back_at_once(tmp_path, models, serv
     manager = ServerManager(Failing(), state_file=tmp_path / "servers.json")
     port = free_port()
     with pytest.raises(ServerFailed, match="would not load"):
-        manager.lease(ServerSpec(model=models[0], port=port, context=512), preflight=False)
+        manager.broker.take(ServerSpec(model=models[0], port=port, context=512), preflight=False)
     assert of(serve_leases, admission.tag_of(port)) == []
 
 

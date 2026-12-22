@@ -107,8 +107,8 @@ def taken(job: str, *, former: int = 0) -> bool:
     while True:
         found = record.load(job)
         if found is not None:
-            pid = (found.get("runner") or {}).get("pid")
-            if found["state"] in record.ENDED or (pid and pid != former and record.alive(job)):
+            pid = (found.side.get("runner") or {}).get("pid")
+            if found.state in jobs.OUTCOMES or (pid and pid != former and record.alive(job)):
                 return True
         if time.monotonic() >= until:
             return False
@@ -131,16 +131,12 @@ def begin(job: str) -> None:
         start(job)
         if taken(job):
             return
-        why = f"no process took it within {HELD_WAIT_S:g}s: {_last_said(job)}"
+        why = f"{record.UNTAKEN} within {HELD_WAIT_S:g}s: {_last_said(job)}"
     except (OSError, ValueError, RuntimeError) as error:
-        why = f"no process took it: it could not be started: {error}"
-
-    def fail(found: dict) -> None:
-        if found["state"] == "waiting" and not (found.get("runner") and record.alive(job)):
-            now = time.time()
-            found.update(state="failed", why=why, ended=now, notice={"sent": now, "error": ""})
-
-    if record.update(job, fail)["state"] == "failed":
+        why = f"{record.UNTAKEN}: it could not be started: {error}"
+    found = record.end_waiting(job, "failed", why, lambda one: bool(one.side.get("runner")) and record.alive(job),
+                               notice={"sent": time.time(), "error": ""})
+    if found.state == "failed":
         caller.record("schedule.end", job=job, state="failed", why=why)
         raise ValueError(f"{job} was not scheduled: {why}")
 
@@ -155,13 +151,12 @@ def handover(job: str) -> bool:
     return taken(job, former=os.getpid())
 
 
-def _due(one: dict, now: float) -> bool:
-    if one.get("refused"):
+def _due(one: record.Record, now: float) -> bool:
+    if one.problem:
         return False
-    if one["state"] in record.ENDED:
-        notice = one.get("notice") or {}
-        return (not notice.get("sent") and now - float(notice.get("tried") or 0) >= NOTICE_AGAIN_S
-                and now - float(one.get("ended") or 0) < NOTICE_DAYS * 86400)
+    if one.state in jobs.OUTCOMES:
+        return (not one.notice.get("sent") and now - float(one.notice.get("tried") or 0) >= NOTICE_AGAIN_S
+                and now - one.ended < NOTICE_DAYS * 86400)
     return True
 
 
@@ -173,15 +168,15 @@ def ensure(*, begin: Callable[[str], None] | None = None, now: float | None = No
     moment = time.time() if now is None else now
     started = []
     for one in record.jobs():
-        if not _due(one, moment) or record.alive(one["id"]):
+        if not _due(one, moment) or record.alive(one.id):
             continue
-        mark = record.folder(one["id"]) / "spawned"
+        mark = record.folder(one.id) / "spawned"
         if mark.exists() and moment - mark.stat().st_mtime < AGAIN_S:
             continue
         try:
-            (begin or start)(one["id"])
+            (begin or start)(one.id)
         except (OSError, ValueError, RuntimeError) as why:
-            warn(f"the process of job with a schedule {one['id']} did not start: {why}")
+            warn(f"the process of job with a schedule {one.id} did not start: {why}")
             continue
-        started.append(one["id"])
+        started.append(one.id)
     return started

@@ -66,17 +66,17 @@ def test_shared_launchers_get_the_same_cached_template(monkeypatch, tmp_path):
 
 
 def test_resolved_launch_profile_uses_the_shared_template(monkeypatch, tmp_path):
-    from poolhouse.serve import chat_template, ops
+    from poolhouse.serve import chat_template, resolving
     from poolhouse.serve.backend import ServerSpec
     from poolhouse.serve.manager import ServerManager
 
     monkeypatch.setattr(chat_template, "template_of", lambda _: GUARD)
     model = tmp_path / "qwen.gguf"
     spec = ServerSpec(model=model, context=262144)
-    resolved = ops.resolve_spec(spec, manager=ServerManager())
+    resolved = resolving.resolve_spec(spec, manager=ServerManager())
     assert resolved.spec.chat_template_file == chat_template.written_beside(model)
     explicit = tmp_path / "manual.jinja"
     explicit.write_text("{{ messages }}")
-    resolved = ops.resolve_spec(replace(spec, chat_template_file=explicit),
+    resolved = resolving.resolve_spec(replace(spec, chat_template_file=explicit),
                                 manager=ServerManager())
     assert resolved.spec.chat_template_file == explicit

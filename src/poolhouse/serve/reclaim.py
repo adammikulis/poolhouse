@@ -2,7 +2,7 @@
 
 A server holds its weights and every slot's cache for as long as it runs, and a machine
 that answered one question at nine o'clock is still carrying ninety gigabytes at five. What
-is missing is not a way to stop one -- that is `ServerManager.release` -- it is knowing
+is missing is not a way to stop one -- that is the broker's `drop` -- it is knowing
 which one nobody wants.
 
 **Idleness is asked, not remembered by whoever asked last.** Writing down "last used"

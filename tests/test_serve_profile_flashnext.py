@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import harnessing
-from poolhouse.serve import cli as serve_cli, holding, ops as serve_ops
+from poolhouse.serve import cli as serve_cli, holding, lifecycle_cli
 
 pytestmark = pytest.mark.usefixtures("named_context")
 
@@ -41,7 +41,7 @@ def leases(monkeypatch):
                             parallel=spec.parallel, status="ready", port=1,
                             base_url="http://127.0.0.1:1", adopted=True)
 
-    monkeypatch.setattr(serve_ops, "ServerManager", Manager)
+    monkeypatch.setattr(lifecycle_cli, "manager_for", lambda *a, **k: Manager())
     monkeypatch.setattr(holding, "up", up)
     return seen
 

@@ -9,7 +9,7 @@ import json
 from poolhouse.command import flag, option
 from poolhouse.http import Options, ServerError, request_json
 from poolhouse.log import say, warn
-from poolhouse.serve import ops
+from poolhouse.serve.ports import base_url_for
 from poolhouse.serve.slotdump import SlotGuardRefused, restore_all, save_all
 
 __all__ = ["OPTIONS", "cmd_slots"]
@@ -34,13 +34,13 @@ def _slots(args: argparse.Namespace) -> dict[str, int]:
         named[name.strip()] = int(sid)
     if named:
         return named
-    rows = request_json(f"{ops.base_url_for(args.port)}/slots", method="GET", options=Options(timeout=10.0))
+    rows = request_json(f"{base_url_for(args.port)}/slots", method="GET", options=Options(timeout=10.0))
     return {f"slot{row['id']}": int(row["id"]) for row in rows}
 
 
 def cmd_slots(args: argparse.Namespace) -> int:
     """``poolhouse-serve slots save|restore`` -- exit 2 when the server or a guard refuses."""
-    base = ops.base_url_for(args.port)
+    base = base_url_for(args.port)
     move = save_all if args.action == "save" else restore_all
     try:
         dumps = move(base, _slots(args), directory=args.directory or None)

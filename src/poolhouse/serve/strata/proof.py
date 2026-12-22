@@ -197,16 +197,12 @@ OPTIONS = [
 
 def cmd_prove(args: argparse.Namespace) -> int:
     """``poolhouse-serve strata-proof MODEL``."""
-    manager = ServerManager()
     started = time.time()
-    info = manager.lease(ServerSpec(model=args.model, engine="strata", context=args.context, draft=args.draft or None),
-                         timeout=1800.0, reason="live proof of the Strata engine")
-    try:
+    with ServerManager().broker.leased(ServerSpec(model=args.model, engine="strata", context=args.context, draft=args.draft or None),
+                                       timeout=1800.0, reason="live proof of the Strata engine") as info:
         proof = Proof(info.base_url, serverkeys.for_url(info.base_url))
         say(f"server {info.base_url} loaded in {info.load_s or 0:.0f}s; {info.mtp_note}")
         passed = run(proof)
-    finally:
-        manager.release(info)
     where = home.state("strata", "proof", f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(started))}.json")
     where.parent.mkdir(parents=True, exist_ok=True)
     write_json(where, {"passed": passed, "model": args.model, "context": args.context, "drafting": info.mtp_note,

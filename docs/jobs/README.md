@@ -10,7 +10,7 @@ of the pool, with one claim for each job: [design-pool-jobs.md](../design-pool-j
 
 ## A job file, `docs/jobs/ID.toml`
 
-A job file is a job file, in the one format every job written in a repository shares (`poolhouse.jobfile`): `kind`, `title` and `check`
+A job file is a job file, in the one format every job written in a repository shares (`poolhouse.jobfile`): `kind` and `title`
 come first, and the kind says the rest. A job is a job of kind `agent`.
 
 | Field | Holds |

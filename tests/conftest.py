@@ -548,6 +548,12 @@ def scored_rows(label: str, *, questions: int, hits: int, seconds: float, **cont
 
 # -- a context named, for tests of what a flag does and not of what fits ------------------
 
+def commands_use(monkeypatch, manager_for):
+    """Every `poolhouse-serve` command that asks for a manager is handed ``manager_for``'s."""
+    for module in ("freeing", "lease_cli", "lifecycle_cli", "public"):
+        monkeypatch.setattr(f"poolhouse.serve.{module}.manager_for", manager_for)
+
+
 @pytest.fixture
 def named_context(monkeypatch):
     """Serve every spec that names no context at 4096, in the places that would fit one.
@@ -557,12 +563,12 @@ def named_context(monkeypatch):
     headers. Nothing outside the test module that asks for this fixture changes."""
     from dataclasses import replace
 
-    from poolhouse.serve import lifecycle_cli, manager, public
+    from poolhouse.serve import broker_leasing, lifecycle_cli, public
 
     def named(spec, machine=None):
         return (spec if spec.context else replace(spec, context=4096)), ""
 
-    for module in (lifecycle_cli, manager, public):
+    for module in (broker_leasing, lifecycle_cli, public):
         monkeypatch.setattr(module, "fitted", named)
 
 
@@ -1097,7 +1103,7 @@ def leased(backend, spec, **starting):
     """Start a server the only way the library allows: through a manager, on a temporary
     state file, so the record exists before the process does. A spec on the default port
     is given a free one -- a test never means port 8080. ``starting`` is what
-    `ServerManager.lease` forwards to the backend (timeout, check_flags, preflight,
+    `Broker.take` forwards to the launcher (timeout, check_flags, preflight,
     warmup_request)."""
     import tempfile
     from dataclasses import replace
@@ -1109,7 +1115,7 @@ def leased(backend, spec, **starting):
     if spec.port == 8080:
         spec = replace(spec, port=free_port())
     state = Path(tempfile.mkdtemp()) / "servers.json"
-    return ServerManager(backend=backend, state_file=state).lease(spec, roam=False, **starting)
+    return ServerManager(backend=backend, state_file=state).broker.take(spec, roam=False, **starting)
 
 
 @pytest.fixture(scope="module")

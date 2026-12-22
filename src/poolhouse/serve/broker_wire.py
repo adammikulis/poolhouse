@@ -32,10 +32,12 @@ from poolhouse.platform import on_quit, private_file
 from poolhouse.serve import broker_runtime, guarded, provenance
 from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.broker import IDLE_S, Ask, Broker, BrokerError, Grant, who
+from poolhouse.serve.broker_leasing import Leasing
 from poolhouse.serve.broker_lifecycle import retire
 from poolhouse.serve.decision_process import MAX_FRAME
 from poolhouse.serve.decision_residents import DecisionOwner, validate_record, validate_result
 from poolhouse.serve.events import Caller, Growth
+from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import DEFAULT_HOST
 from poolhouse.serve.process import owns_connection
 
@@ -203,7 +205,7 @@ class _Server(socketserver.ThreadingTCPServer):
         if op == "status":
             return {"ok": True, **self.broker.snapshot(), "runtime": self.runtime}
         if op == "stop":
-            return {"ok": True, **self.broker.stop(int(body["port"]), force=bool(body.get("force")))}
+            return {"ok": True, **self.broker.stop(int(body["port"]), str(body.get("why") or ""), force=bool(body.get("force")))}
         if op == "forget":
             self.broker.forget(int(body["port"]), body.get("server_pid"))
             return {"ok": True}
@@ -286,12 +288,13 @@ def wire_options(options: Any) -> None:
             options["backend"] = named_backend(options["backend"])
 
 
-class RemoteBroker:
-    """The machine's broker, reached over its socket, for a `ServerManager` to start
-    servers through."""
+class RemoteBroker(Leasing):
+    """The machine's broker, reached over its socket, for the servers of a `ServerManager` that keeps the machine's records."""
 
-    def __init__(self, backend: LlamaServerBackend) -> None:
-        self.options = {"backend": backend.options()}
+    def __init__(self, manager: ServerManager) -> None:
+        self.manager = manager
+        self.options = {"backend": manager.backend.options()}
+        self.taken = {}
 
     def start(self, spec: ServerSpec, caller: Caller | None = None, *,
               timeout: float | None = None, options: dict[str, Any] | None = None) -> ServerInfo:
@@ -317,9 +320,9 @@ class RemoteBroker:
         """Let go of a lease."""
         return bool(call("release", start=False, lease=lease_id)["released"])
 
-    def stop(self, port: int, *, force: bool = False) -> dict[str, Any]:
+    def stop(self, port: int, why: str = "", *, force: bool = False) -> dict[str, Any]:
         """Stop the server on ``port`` unless somebody still holds it."""
-        return call("stop", start=False, port=port, force=force)
+        return call("stop", start=False, port=port, why=why, force=force)
 
     def snapshot(self) -> dict[str, Any]:
         """The servers, holders and queue the machine's broker reports."""
@@ -327,6 +330,7 @@ class RemoteBroker:
 
     def drop(self, info: ServerInfo, *, grace_s: float = 5.0) -> None:
         """Let go of the lease ``info`` was granted under."""
+        self.taken.pop(info.lease, None)
         call("drop", info=info_dict(info), grace_s=grace_s, start=False)
 
     def escalate(self, spec: ServerSpec, growth: Growth, caller: Caller | None = None) -> ServerInfo:
@@ -338,6 +342,7 @@ class RemoteBroker:
 
     def detach(self, info: ServerInfo) -> None:
         """Record the server under its own pid."""
+        self.taken.pop(info.lease, None)
         call("detach", info=info_dict(info), start=False)
 
 
@@ -350,7 +355,12 @@ def broker_for(manager: Any) -> Any:
     if (os.environ.get(LOCAL_ENV) != "1" and type(backend) is LlamaServerBackend
             and Path(manager.state_file) == lease_file() and set(backend.options()) <= WIRE_BACKEND
             and backend.options().get("sandboxed") is not False):
-        return RemoteBroker(backend)
+        return RemoteBroker(manager)
+    return Broker(manager)
+
+
+def records_broker(manager: ServerManager) -> Broker:
+    """A broker in this process over ``manager``'s records, to stop a server no running broker holds."""
     return Broker(manager)
 
 
@@ -649,9 +659,9 @@ def status(*, start: bool = False) -> dict[str, Any]:
     return {**reply, "runtime": broker_runtime.reported(reply.get("runtime"))}
 
 
-def stop(port: int, *, force: bool = False) -> dict[str, Any]:
+def stop(port: int, why: str = "", *, force: bool = False) -> dict[str, Any]:
     """Stop the server on ``port``; refused while it is held, unless ``force``."""
-    return call("stop", start=False, port=port, force=force)
+    return call("stop", start=False, port=port, why=why, force=force)
 
 
 def forget(port: int, server_pid: int | None) -> None:

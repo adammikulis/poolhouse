@@ -410,13 +410,13 @@ class TestStartingAModelWithoutTheInterface:
 
         observed = []
         hosted, escalate, expected = scenario
-        lease = manager.lease
+        lease = manager.broker.take
 
         def tracked(spec, **kwargs):
             observed.append(kwargs['escalate'])
             return lease(spec, **kwargs)
 
-        monkeypatch.setattr(manager, 'lease', tracked)
+        monkeypatch.setattr(manager.broker, 'take', tracked)
         settings = ServeSettings(escalate=escalate)
         if hosted:
             hosting = Hosting(tmp_path, Serving(tmp_path / 'serving.json'), manager=manager)

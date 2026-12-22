@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import calendar
 import contextlib
 import json
 import os
 import signal
 import subprocess
 import sys
+import time
 from dataclasses import replace
 
+import psutil
 import pytest
 
 from poolhouse import jobs, procscan
 from poolhouse.lock import Busy
+from poolhouse.platform import process_group_kwargs
 from tests.kit.waiting import wait_until
 
 
@@ -202,6 +206,106 @@ def test_a_run_ends_done_failed_or_stopped_and_nothing_else(tmp_path):
     assert jobs.standing(job) == "stopped"
     with pytest.raises(ValueError, match="already ended"):
         jobs.finish(run, "done")
+
+
+def test_a_run_that_never_started_is_recorded_ended_in_one_write_with_when_it_was_due(tmp_path):
+    job = _job(tmp_path)
+    due = time.time() - 600
+    with pytest.raises(ValueError, match="cancelled"):
+        jobs.never_ran(job, "cancelled", "asked to stop", due=due)
+    run = jobs.never_ran(job, "failed", "missed: asleep", due=due, now=due + 500)
+    assert (run.number, run.outcome, run.reason, run.pid, run.steps) == (1, "failed", "missed: asleep", 0, ())
+    assert run.started == "" and jobs.epoch(run.ended) == pytest.approx(due + 500) and run.due == due
+    assert jobs.runs(job) == [run] and jobs.standing(job) == "failed"
+    assert jobs.never_ran(job, "stopped", "cancelled by a person").number == 2
+
+
+def test_a_run_takes_its_times_from_the_callers_clock(tmp_path):
+    job = _job(tmp_path)
+    run = jobs.begin(job, now=1000.0, due=990.0)
+    jobs.begin_step(run, "one", now=1001.0)
+    jobs.end_step(run, "done", "nothing to say", now=1002.0)
+    ended = jobs.finish(run, "done", now=1003.0)
+    [step] = ended.steps
+    assert [jobs.epoch(at) for at in (ended.started, step.started, step.ended, ended.ended)] == [1000.0, 1001.0, 1002.0, 1003.0]
+    assert jobs.runs(job)[0].due == 990.0 and step.reason == "nothing to say"
+
+
+def test_the_process_of_the_step_in_flight_is_recorded_on_the_open_run_and_cleared(tmp_path):
+    job = _job(tmp_path)
+    run = jobs.begin(job)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **process_group_kwargs())
+    try:
+        held = jobs.record_process(run, child.pid)
+        assert (held.pid, held.process_group) == (child.pid, child.pid) and held.process_started > 0
+        cleared = jobs.record_process(run, 0)
+        assert (cleared.pid, cleared.process_group, cleared.process_started) == (0, 0, 0.0)
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+    jobs.finish(run, "done")
+    with pytest.raises(ValueError, match="has ended"):
+        jobs.record_process(run, os.getpid())
+
+
+def _exited(pid: int) -> None:
+    """Wait until ``pid`` has exited and waits for its parent to collect it."""
+    wait_until(lambda: psutil.Process(pid).status() == psutil.STATUS_ZOMBIE, what=f"{pid} to exit")
+
+
+PARENT_COLLECTS = "only a POSIX parent collects an exit status once"
+EXITS_THREE = (sys.executable, "-c", "raise SystemExit(3)")
+
+
+@pytest.mark.skipif(os.name != "posix", reason=PARENT_COLLECTS)
+def test_recording_a_step_that_has_already_exited_leaves_its_exit_code_for_its_parent(tmp_path):
+    run = jobs.begin(_job(tmp_path))
+    child = jobs.launch(EXITS_THREE, log=tmp_path / "log", env=dict(os.environ))
+    _exited(child.pid)
+    jobs.record_process(run, child.pid)
+    assert child.wait(timeout=10) == 3
+
+
+@pytest.mark.skipif(os.name != "posix", reason=PARENT_COLLECTS)
+@pytest.mark.parametrize("kind", ["command", "sequence"])
+def test_a_command_that_fails_before_it_is_recorded_ends_failed(tmp_path, monkeypatch, kind):
+    launch = jobs.launch
+
+    def exited_at_once(*args, **kwargs):
+        child = launch(*args, **kwargs)
+        _exited(child.pid)
+        return child
+
+    monkeypatch.setattr(jobs, "launch", exited_at_once)
+    fields = {"argv": EXITS_THREE} if kind == "command" else {"kind": "sequence", "steps": (EXITS_THREE,)}
+    run = jobs.play(_job(tmp_path, **fields))
+    assert run.outcome == "failed" and jobs.exit_said(3) in run.reason
+
+
+@pytest.fixture
+def clocks_go_back(monkeypatch):
+    """A local time zone whose clocks go back an hour at 02:00 on 2026-11-01; the second 01:30 of that night."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("this system cannot take another time zone while it runs")
+    monkeypatch.setenv("TZ", "EST5EDT,M3.2.0,M11.1.0")
+    time.tzset()
+    yield calendar.timegm((2026, 11, 1, 6, 30, 0))
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_a_run_time_in_the_hour_a_clock_repeats_reads_back_as_the_moment_it_was(tmp_path, clocks_go_back):
+    second = clocks_go_back
+    run = jobs.begin(_job(tmp_path), now=second)
+    assert jobs.epoch(run.started) == second and jobs.epoch(jobs.stamp(second - 3600)) == second - 3600
+
+
+def test_the_newest_run_is_the_one_begun_last_when_a_clock_went_back_between_two(tmp_path, clocks_go_back):
+    second = clocks_go_back
+    before, after = _job(tmp_path, kind="bench"), _job(tmp_path, kind="bench")
+    jobs.begin(before, now=second - 3600 + 1200)   # 01:50, before the clocks went back
+    jobs.begin(after, now=second - 1200)           # 01:10, after: later, and earlier on the clock's face
+    assert jobs.newest("bench", home=tmp_path)[0].id == after.id
 
 
 def test_a_retry_is_a_new_run_of_the_same_job(tmp_path):

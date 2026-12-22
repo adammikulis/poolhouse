@@ -79,10 +79,10 @@ def test_the_record_of_a_server_that_started_without_its_head_names_no_head(tmp_
                       spec_type="draft-mtp", mtp=True)
     info = ServerInfo(base_url="http://127.0.0.1:65001", port=65001, pid=os.getpid(), backend="llama.cpp",
                       mtp="", mtp_note="MTP off: the server would not start with it")
-    manager._record(spec, info)
+    manager.record(spec, info)
     entry = recorded_servers(state)[65001]
     assert entry["draft"] == "" and entry["spec_type"] == ""
-    manager._record(spec, ServerInfo(base_url=info.base_url, port=65001, pid=os.getpid(),
+    manager.record(spec, ServerInfo(base_url=info.base_url, port=65001, pid=os.getpid(),
                                      backend="llama.cpp", mtp="mtp-shared.gguf"))
     assert recorded_servers(state)[65001]["draft"] == "/heads/mtp-shared.gguf"
 
@@ -132,6 +132,7 @@ def test_the_standing_server_of_2026_11_24_is_asked_for_as_it_runs(standing, tmp
     share it, roamed to a second copy and was refused for memory after 60s. Asked for by its own head and with no say
     on `mtp`, every generation of the broker's comparison takes it."""
     from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
+    from poolhouse.serve.broker_launch import Launcher
     from poolhouse.serve.manager import ServerManager
     from poolhouse.testing.fakes import fake_binary
 
@@ -146,7 +147,7 @@ def test_the_standing_server_of_2026_11_24_is_asked_for_as_it_runs(standing, tmp
     assert lease["context"] == 262144 and lease["port"] == fake.port
     manager = ServerManager(LlamaServerBackend(binary=fake_binary(tmp_path, help_text="")), state_file=lease_file())
     spec = ServerSpec(model=MODEL, **lease, chat_template_file=PATCHED)
-    assert manager._with_mtp(spec, False)[0] == spec, "the head the server runs is not replaced by a default pick"
+    assert Launcher(manager)._with_mtp(spec, False)[0] == spec, "the head the server runs is not replaced by a default pick"
     info = manager.adopt(spec)
     assert info is not None and info.adopted and info.port == fake.port
     from poolhouse.serve import admission
@@ -172,14 +173,15 @@ def test_a_server_that_differs_is_refused_naming_how_and_without_a_second_copy(s
     """A session that took the server up never starts another beside it: the refusal is at once, and it says how
     the server differs, not that the machine's memory is full."""
     from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerSpec
-    from poolhouse.serve.manager import ServerManager, Starting
+    from poolhouse.serve.broker_launch import Launcher, Starting
+    from poolhouse.serve.manager import ServerManager
     from poolhouse.testing.fakes import fake_binary
 
     fake = standing(mtp="mtp-x.gguf", draft="/heads/mtp-x.gguf", spec_type="draft-mtp")
     manager = ServerManager(LlamaServerBackend(binary=fake_binary(tmp_path, help_text="")), state_file=lease_file())
     spec = ServerSpec(model=MODEL, port=fake.port, context=256000, mtp=False, chat_template_file=PATCHED)
     with pytest.raises(ServerFailed) as refused:
-        manager._start_server(spec, how=Starting(roam=False))
+        Launcher(manager).start(spec, how=Starting(roam=False))
     assert str(fake.port) in str(refused.value) and "draft head" in str(refused.value)
     assert "no memory came free" not in str(refused.value)
 

@@ -36,10 +36,10 @@ def test_a_healthy_confined_server_keeps_its_run_until_it_is_stopped(tmp_path, m
     model.write_bytes(b"GGUF" + b"\x00" * 64)
     binary = canned_binary(tmp_path)
     manager = ServerManager(LlamaServerBackend(binary=binary, sandboxed=True), state_file=tmp_path / "leases.json")
-    info = manager.lease(ServerSpec(model=model, port=free_port(), context=512), timeout=60,
+    info = manager.broker.take(ServerSpec(model=model, port=free_port(), context=512), timeout=60,
                          preflight=False, warmup_request=False)
     try:
         assert not waited(lambda: recorder.finished, within=0.5)
     finally:
-        manager.release(info)
+        manager.broker.drop(info)
     assert waited(lambda: recorder.finished) and recorder.finished == ["served"]

@@ -34,7 +34,7 @@ schedule-view .schedule-job summary { cursor:pointer; color:var(--muted); font-s
 <script>
 (function(){
  const M=window.fleetModel,W=window.workspaceModel,E=M.el;
- const ENDED=['done','failed','missed','cancelled'],BAD=['failed','missed'];
+ const ENDED=['done','failed','stopped'],BAD=['failed'];
  class ScheduleView extends HTMLElement {
   connectedCallback(){
    if(this.wired)return;this.wired=true;

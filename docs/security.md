@@ -78,8 +78,8 @@ matches. The digest proves the bytes are what GitHub holds, not who built them.
 These apply to every consumer of the library without a switch.
 
 - A model server is started, reused and talked to through the machine's broker and nothing
-  else (`ServerManager.lease` goes to the broker; `tests/test_serve_no_bypass.py` reads the
-  source for any other way a process, a connection or the private start is reached). The broker
+  else (every lease is the broker's; `tests/test_serve_no_bypass.py` reads the
+  source for any other way a process, a connection or the broker's launcher is reached). The broker
   admits a server only when the machine has the memory for it and queues generation requests
   one at a time per pool.
 - An `Agent` runs with the built-in rails (tool policy, secrets, untrusted-text fencing, taint)
