@@ -7,6 +7,7 @@ from pathlib import Path
 
 import home_guard
 import pytest
+import testreuse_key as keys
 
 from poolhouse import home
 
@@ -53,3 +54,11 @@ def test_a_file_written_in_a_service_folder_is_reported(tmp_path):
     after = home_guard.service_files(tmp_path)
     assert [Path(p) for p in home_guard.written(before, after)] == sorted(Path(p) for p in written)
     assert home_guard.written(after, {}) == home_guard.written(before, after)
+
+
+def test_what_every_test_file_loads_leaves_its_result_storable():
+    """A name the reuse runner cannot observe, in a helper ``conftest.py`` imports, stops every test file's result being stored."""
+    root = Path(__file__).resolve().parents[1]
+    members, _ = keys.Closures(root).closure(["tests/conftest.py"])
+    assert "tests/home_guard.py" in members
+    assert [p for p in members if p.startswith("tests/") and keys.UNSEEN.search(keys.text_of(root / p))] == []

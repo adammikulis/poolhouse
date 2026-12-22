@@ -7,6 +7,7 @@ from poolhouse.interventions import Call
 
 
 def test_queue_is_reversible_only_in_authorized_isolated_worktree(tmp_path):
+    """Here a linked worktree; refused outside a checkout and with a runner that links elsewhere."""
     root = tmp_path / "worktree"
     (root / "scripts").mkdir(parents=True)
     (root / ".git").write_text("gitdir: elsewhere")
@@ -27,6 +28,21 @@ def test_queue_is_reversible_only_in_authorized_isolated_worktree(tmp_path):
     (root / "scripts/testrun.py").symlink_to(tmp_path / "outside")
     (tmp_path / "outside").write_text("other program")
     assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", call), roots=[str(root)]).action == "deny"
+
+
+def test_a_guarded_agent_runs_and_follows_the_tests_of_a_primary_checkout(tmp_path):
+    (tmp_path / ".git").mkdir()
+
+    def action(words):
+        call = Call("Bash", {"command": f"poolhouse test {words}".strip()})
+        return decide(coding_policy.Policy(coding_policy.GUARDED), call, roots=[str(tmp_path)]).action
+
+    job = "20260101-000000-abcd"
+    for words in ("fast", "quick", "full", "slow", "all tests/test_a.py", "gate", "submit all tests/test_a.py", "status",
+                  f"wait {job}", f"result {job}"):
+        assert action(words) == "allow", words
+    for words in ("", f"stop {job}", "init", "devices", "heavy", "ratchet --update"):
+        assert action(words) != "allow", words
 
 
 def test_inventory_and_policy_source_reads_do_not_request_mutation_authority():

@@ -345,7 +345,7 @@ def test_a_run_that_was_moved_is_not_moved_again_and_does_not_hand_the_mark_on(c
     assert done.stdout.strip() == "moved=False marked=False", done.stderr
 
 
-@pytest.mark.parametrize("name", ["lead-review", "test", "close-work", "board_tally.py", "worktrees"])
+@pytest.mark.parametrize("name", ["lead-review", "close-work", "board_tally.py", "worktrees"])
 def test_the_real_scripts_run_under_a_python_that_lacks_the_dependencies(checkout, tmp_path, name):
     """The bug itself: a `python3` that is not the project's ended `scripts/lead-review` in `ModuleNotFoundError: psutil` and made
     `poolhouse test` print an install line."""

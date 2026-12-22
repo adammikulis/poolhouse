@@ -87,12 +87,13 @@ def test_every_shard_runs_the_slow_tests_on_ubuntu():
 
 
 def test_no_push_waits_on_macos():
-    """A macOS run outlasts the gap between two pushes, so one on the push path is
-    cancelled by the next push and never reports."""
+    """A macOS run outlasts the gap between two pushes, so one that a later push cancels never reports. macOS runs for a release (a pull
+    request into `main` and a push to `main`) and by hand, never on the schedule, and a run of a push to `main` is left to finish."""
     assert ci()["runs-on"] == "ubuntu-latest"
     when = workflows()["jobs"]["macos"]["if"]
-    assert "github.event_name == 'schedule'" in when
-    assert "github.event_name == 'workflow_dispatch'" in when
+    assert when == ("github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || "
+                    "github.event_name == 'workflow_dispatch')")
+    assert "refs/heads/main" not in workflows()["concurrency"]["cancel-in-progress"]
     assert "inputs.ref" not in when, "a caller's ref never reaches a run that can be dispatched"
 
 

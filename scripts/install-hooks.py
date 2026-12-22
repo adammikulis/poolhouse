@@ -58,6 +58,12 @@ def install() -> None:
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         detail = str(exc) if isinstance(exc, ValueError) else "run this repository's installer from its own checkout"
         raise SystemExit(f"install-hooks: {detail}") from None
+    finder = Path(__file__).resolve().parent / "hooks"
+    if (finder / "find_python.py").is_file():   # as the hooks do: the preflight and the installed hooks take a Python that can run them
+        sys.path.insert(0, str(finder))
+        import find_python
+
+        find_python.rerun(("presidio_analyzer",))
     import envcheck
 
     status, text = envcheck.report(["commit"])

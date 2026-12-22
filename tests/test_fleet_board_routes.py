@@ -12,6 +12,7 @@ from launch_support import signed
 
 from poolhouse import agent_job_record, node_launch
 from poolhouse.board import person
+from poolhouse.fleet import extension_routes
 from tests.kit.daemon import Serving
 
 pytest_plugins = ["node_kit"]
@@ -172,6 +173,20 @@ def test_board_extension_is_registered_in_installed_distribution_metadata(board)
     assert entries[0].value == 'poolhouse.workspace.fleet_routes:route'
     assert callable(entries[0].load())
     assert server.call('/ui/board/boards')[0] == 200
+
+
+def test_a_source_checkout_serves_the_extensions_it_declares_over_stale_installed_metadata(tmp_path, monkeypatch):
+    """An editable install keeps the extensions of the day it was made, and the source that runs declares what it has now;
+    another distribution's extension stays."""
+    for name, entry in (("poolhouse", "gone = poolhouse.workspace.gone_routes:route"), ("quince", "quince = quince.routes:route")):
+        info = tmp_path / f"{name}-0.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 0.0\n")
+        (info / "entry_points.txt").write_text(f"[{extension_routes.GROUP}]\n{entry}\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    names = {entry.name for entry in extension_routes.entry_points(group=extension_routes.GROUP)}
+    assert {"jobs", "board", "quince"} <= names and "gone" not in names, names
+    assert extension_routes.load("jobs").__module__ == "poolhouse.workspace.job_routes"
 
 
 def test_a_response_header_with_a_line_break_is_refused():
