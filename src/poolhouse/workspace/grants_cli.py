@@ -169,7 +169,7 @@ def revoke_grant(args: argparse.Namespace, ctx: Ctx) -> Any:
 def distrust(args: argparse.Namespace, ctx: Ctx) -> Any:
     """Stop counting an admin key of this device's pool, at once, on every board; the pool's other admins remove it for good."""
     done = grants.distrust(ctx.carrier, _held(ctx), args.key, args.reason)
-    return {"distrusted": done["key"], "next": "an admin removal ends the key for good: `poolhouse-workspace pool status` shows the admin keys"}
+    return {"distrusted": done["key"], "next": "an admin removal ends the key for good"}
 
 
 def _leads(ctx: Ctx) -> dict[str, Any]:

