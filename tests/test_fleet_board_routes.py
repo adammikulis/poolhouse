@@ -10,7 +10,7 @@ import pytest
 from agent_job_kit import began
 from launch_support import signed
 
-from poolhouse import agent_job_record, node_launch
+from poolhouse import agent_job_record, node_health
 from poolhouse.board import person
 from poolhouse.fleet import extension_routes
 from tests.kit.daemon import Serving
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.redteam
 @pytest.fixture
 def board(tmp_path, monkeypatch, workspace_node):
     """A signed-in daemon, the node it reaches, the worker ``builder`` and the worker's typed session."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     workspace_node.worker = workspace_node.member("builder")
     server = signed(Serving(tmp_path))
     try:

@@ -15,6 +15,7 @@ from poolhouse.chatpolicy import READ_ONLY
 from poolhouse.client import families
 from poolhouse.fleet.conversations import Conversations
 from poolhouse.net import git
+from poolhouse.paths import source_checkout
 from poolhouse.workspace import (
     integration_git as repo,
     localagent as la,
@@ -120,8 +121,8 @@ def perform(s: Session, base: Path, agent, task, run: Run):
         'context': agent.ctx, 'draft': 'auto',
         'effort': agent.effort, 'max_effort': agent.max_effort, 'max_output_tokens': agent.max_output_tokens})
     turn, done = Turn(conversation.id), threading.Event()
-    root = Path(__file__).resolve().parents[3]
-    runtime_commit = git.head(root) if (root / '.git').exists() else f'installed {version("poolhouse")}'
+    root = source_checkout()
+    runtime_commit = git.head(root) if root else f'installed {version("poolhouse")}'
     environment = f'{sys.executable}; Python {sys.version.split()[0]}; runtime {runtime_commit}'
     checkpoint({'summary': 'Native coding turn starting', 'commit': git.head(project),
                 'environment': environment})

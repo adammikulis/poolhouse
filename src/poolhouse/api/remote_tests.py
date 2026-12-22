@@ -9,6 +9,7 @@ devices on top of this.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,9 +17,9 @@ from poolhouse import errors
 from poolhouse.api import _node
 from poolhouse.fleet.shard_spec import TEST_FILE
 from poolhouse.testfarm import report
-from poolhouse.testfarm.api import config, units
 from poolhouse.testfarm.client import ShardError, Shards, choose, pool_devices
-from poolhouse.testfarm.model import Config, Unit
+from poolhouse.testfarm.core import project, select as selection
+from poolhouse.testfarm.model import Config, ConfigError, Unit
 
 __all__ = ["Config", "Device", "Result", "Unit", "config", "devices", "run", "units"]
 
@@ -54,6 +55,25 @@ class Result:
     failures: tuple[str, ...]
     """The failing tests, one line each."""
     summary: str
+
+
+def config(root: str | Path = ".") -> Config:
+    """The validated testfarm.toml of the project at ``root``. Raises `Error` with one sentence when the file is missing or wrong."""
+    try:
+        return project.load(project.find_root(Path(root)))
+    except ConfigError as error:
+        raise errors.Error(str(error)) from error
+
+
+def units(root: str | Path = ".", select: Sequence[str] = ()) -> list[Unit]:
+    """The units the project's LIST prints, run confined, narrowed by ``select``: ``@NAME`` for a set, an id, a glob over ids or a unit
+    name. Raises `Error` when the file is wrong, LIST fails or prints nothing, or the selection matches no unit."""
+    try:
+        base = project.find_root(Path(root))
+        loaded = project.load(base)
+        return list(selection.select(project.list_units(base, loaded).units, loaded, select))
+    except ConfigError as error:
+        raise errors.Error(str(error)) from error
 
 
 def devices() -> list[Device]:

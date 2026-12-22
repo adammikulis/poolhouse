@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from poolhouse import authority, caller, node_launch
+from poolhouse import authority, caller, node_health, node_launch
 from poolhouse.board import client, session as sessions
 from poolhouse.caller import AgentRefused
 from poolhouse.session_identity import Unauthenticated
@@ -21,7 +21,7 @@ def native(workspace_node, monkeypatch):
     for name in (*caller.AGENT_MARKERS, authority.AGENT_ENV, authority.SUBAGENT_ENV):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("POOLHOUSE_BOARD", node.board)
-    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: node.state)
     actor = node.member("native-root", harness="codex")
     monkeypatch.setenv("CODEX_THREAD_ID", actor.session)
     return node, actor

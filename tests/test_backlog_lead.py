@@ -69,7 +69,7 @@ from poolhouse.isolation import ancestry
 deadline = time.monotonic() + 30
 while os.getppid() == int(sys.argv[1]) and time.monotonic() < deadline:   # the command that started it has not ended yet
     time.sleep(0.02)
-node_launch.default_state = lambda: Path(%(state)r)
+node_health.default_state = lambda: Path(%(state)r)
 
 
 agent_jobs.runner_argv = lambda _name: (sys.executable, "-c", "import time; time.sleep(300)")   # a stand-in, not a model: nothing leases one

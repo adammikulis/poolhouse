@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from poolhouse import net
+from poolhouse import net, platform as host
 from poolhouse.files import promote
 from poolhouse.fleet import releases as gh_releases
 from poolhouse.http import ServerError
@@ -75,8 +75,7 @@ def _release_asset_globs(*, fork: bool = False) -> list[str]:
     additionally needs a ``cudart-llama-*`` zip's DLLs alongside it; that is fetched
     separately by ``_cudart_companion``, keyed off the CUDA version named here.
     """
-    machine = platform.machine().lower()
-    arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
+    arch = host.arch() or "x64"
     system = platform.system()
     if system == "Windows":
         globs = []

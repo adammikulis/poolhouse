@@ -1326,7 +1326,7 @@ tests = ["tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and
 note = "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
 
 [[group]]
-match = ["spawn:platform.py:launch", "spawn:fleet/wsl.py:_read", "spawn:fleet/wsl.py:prepare"]
+match = ["spawn:fleet/wsl.py:_read", "spawn:fleet/wsl.py:prepare"]
 status = "covered"
 tests = [
   "tests/test_wsl_backend.py::test_owned_process_preserves_hostile_arguments_without_a_shell",
