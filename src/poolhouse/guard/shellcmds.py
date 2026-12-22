@@ -394,17 +394,22 @@ def _http(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
     return [Finding(S, f"{name} fetches a page")]
 
 
+TEST_WORDS = ("fast", "quick", "full", "slow", "all", "gate", "submit", "status", "wait", "result")
+"""The words of ``poolhouse test`` that run a project's tests or read how a run went; the others stay unknown to the classifier."""
+
+
 def _queued_tests(words, ctx):
-    """Whether ``poolhouse test WORDS`` runs the maintained test queue of the authorized isolated worktree."""
-    if not words or words[0] not in ("fast", "quick", "all", "full") or not ctx.roots:
+    """Whether ``poolhouse test WORDS`` runs, or reads a run of, the tests of the project: a git checkout, primary or linked, whose
+    runner is not a link to another program."""
+    if not words or words[0] not in TEST_WORDS or not ctx.roots:
         return False
     root = Path(ctx.roots[0]).resolve()
     runner = root / "scripts" / "testrun.py"
-    return runner.is_file() and runner.resolve() == runner and (root / ".git").is_file()
+    return (root / ".git").exists() and runner.resolve() == runner
 
 
 def _queued() -> list[Finding]:
-    return [Finding(R, "runs the maintained test queue in the authorized isolated worktree")]
+    return [Finding(R, "runs the project's tests with its own runner")]
 
 
 def _front_door(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
