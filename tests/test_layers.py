@@ -33,7 +33,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
               "markup", "sandbox",
               "branches", "backlog_ledger", "deciders", "agent_job_record","agent_job_testrun", "desktop", "devbranch", "leftovers", "media", "messages", "net", "node_health", "node_pool", "optional", "paths", "platform", "safenames", "redact", "sentinel",
               "real_machine", "records", "caller", "private_path", "private_counters", "process_facts", "procscan", "protectedmentions", "protectedwrites", "safelaunch", "safetext", "scopedflag", "secretpaths", "shellcalls",
-              "schedule_record", "serverkeys", "spawned", "state_reset",
+              "schedule_record", "serverkeys", "spawned",
               "studio_launch", "subscribers", "taint", "telemetry", "tool_schema", "trees", "ui", "unix_socket", "units", "win32", "windows_private", "worktreerules")),
     ("model", ("client", "decide", "hub", "spec", "speech")),
     ("graph", ("graph",)),
