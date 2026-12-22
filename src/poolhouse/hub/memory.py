@@ -67,12 +67,17 @@ def free_memory() -> int | None:
     return both[1] if both is not None else None
 
 
+def _sysctl(name: str) -> int:
+    """`sysctl_number`, or 0 where this system has no such value or no way to ask for one."""
+    try:
+        return sysctl_number(name)
+    except (OSError, AttributeError, TypeError):  # AttributeError: no sysctlbyname (Linux); TypeError: no CDLL(None) (Windows)
+        return 0
+
+
 def _macos_pressure() -> int:
     """The kernel's memory pressure level: 1 normal, 2 warning, 4 critical; 1 when it will not say."""
-    try:
-        return sysctl_number("kern.memorystatus_vm_pressure_level")
-    except (OSError, AttributeError):  # AttributeError: a C library with no sysctlbyname
-        return 1
+    return _sysctl("kern.memorystatus_vm_pressure_level") or 1
 
 
 def headroom() -> tuple[int, str] | None:
@@ -100,23 +105,14 @@ def machine_room() -> int:
     than `iogpu.wired_limit_mb`, and a model plus its KV cache has to fit under that. A
     limit of 0 is macOS saying nobody has set one, so Metal's own default share of
     `hw.memsize` stands. On a machine with a separate card it is that card's memory.
-    """
-    import subprocess
 
-    try:
-        got = subprocess.run(["sysctl", "-n", "iogpu.wired_limit_mb"],
-                             capture_output=True, text=True, timeout=5)
-        said = got.stdout.strip()
-        wired = int(said) if got.returncode == 0 and said.isdigit() else 0
-        if wired > 0:
-            return wired * 1024 * 1024
-        got = subprocess.run(["sysctl", "-n", "hw.memsize"],
-                             capture_output=True, text=True, timeout=5)
-        if got.returncode == 0 and got.stdout.strip().isdigit():
-            return int(int(got.stdout.strip()) * 0.75)   # Metal's own default share
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-    return 0
+    Read in this process: admission asks several times a second while a start waits for memory, and before it starts
+    anything.
+    """
+    wired = _sysctl("iogpu.wired_limit_mb")
+    if wired > 0:
+        return wired * 1024 * 1024
+    return int(_sysctl("hw.memsize") * 0.75)   # Metal's own default share
 
 
 def room() -> int:

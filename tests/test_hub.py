@@ -188,38 +188,41 @@ def test_a_subdirectory_does_not_make_something_a_companion():
 def test_room_is_what_can_be_served_not_what_is_installed(monkeypatch):
     """On unified memory this is the wired limit, not the whole of RAM: a model and its KV
     cache have to fit under what Metal will wire, and `free` does not report that."""
-    import subprocess
-
     import poolhouse.hub as hub
 
-    class Done:
-        def __init__(self, out): self.returncode, self.stdout = 0, out
-
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done("112640\n"))
+    monkeypatch.setattr("poolhouse.hub.memory.sysctl_number", lambda name: 112640)
     assert hub.room() == 112640 * 1024 * 1024
 
-    def refused(*a, **k):
-        raise OSError("no sysctl here")
+    for why in (OSError, AttributeError, TypeError):   # no such value, Linux, Windows
+        def refused(name, why=why):
+            raise why(name)
 
-    monkeypatch.setattr(subprocess, "run", refused)
-    assert hub.room() == 0, "a machine that will not say is not a machine with no memory"
+        monkeypatch.setattr("poolhouse.hub.memory.sysctl_number", refused)
+        assert hub.room() == 0, "a machine that will not say is not a machine with no memory"
 
 
 def test_an_unset_wired_limit_falls_through_to_the_default_share(monkeypatch):
     """macOS reports `iogpu.wired_limit_mb` as 0 until somebody sets one, which describes
-    a machine with 128G of memory, not a machine with none."""
+    a machine with 160G of memory, not a machine with none."""
+    import poolhouse.hub as hub
+
+    said = {"iogpu.wired_limit_mb": 0, "hw.memsize": 160 * 2**30}   # a size no Mac ships with, so the real one cannot pass for it
+    monkeypatch.setattr("poolhouse.hub.memory.sysctl_number", said.__getitem__)
+    assert hub.room() == int(160 * 2**30 * 0.75)
+
+
+def test_reading_the_machines_memory_starts_no_process(monkeypatch):
+    """Admission reads it before it starts anything, and a Mac answers from the kernel itself."""
     import subprocess
+    import sys
 
     import poolhouse.hub as hub
 
-    class Done:
-        def __init__(self, out): self.returncode, self.stdout = 0, out
+    def popen(*a, **k):
+        raise AssertionError("a process was started")
 
-    def sysctl(command, *a, **k):
-        return Done("0\n" if command[-1] == "iogpu.wired_limit_mb" else str(128 * 2**30))
-
-    monkeypatch.setattr(subprocess, "run", sysctl)
-    assert hub.room() == int(128 * 2**30 * 0.75)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert (hub.machine_room() > 0) == (sys.platform == "darwin")
 
 
 def test_a_listing_says_what_is_already_downloaded(monkeypatch, capsys):

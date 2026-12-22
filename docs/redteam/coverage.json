@@ -1,8 +1,8 @@
 {
- "surfaces": 907,
+ "surfaces": 906,
  "by_status": {
   "covered": 597,
-  "partial": 164,
+  "partial": 163,
   "uncovered": 51,
   "n/a": 95,
   "unmapped": 0
@@ -101,7 +101,7 @@
   },
   "spawn": {
    "covered": 99,
-   "partial": 57,
+   "partial": 56,
    "uncovered": 0,
    "n/a": 2,
    "unmapped": 0
@@ -11648,18 +11648,6 @@
     "tests/test_redteam_gym_worker.py"
    ],
    "note": "actual subprocess receives hostile arguments only inside JSON and closes malformed native control streams"
-  },
-  {
-   "id": "spawn:hub/memory.py:machine_room",
-   "kind": "spawn",
-   "source": "hub/memory.py:machine_room",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "partial",
-   "tests": [
-    "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
-   ],
-   "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
    "id": "spawn:hub/probe.py:_run",
