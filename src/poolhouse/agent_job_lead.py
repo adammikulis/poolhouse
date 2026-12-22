@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from poolhouse import agent_job_record, agent_job_store as store, files
+from poolhouse import agent_job_record, files
 from poolhouse.board.session import Native, Session
 
 __all__ = ["take_over"]
@@ -19,13 +19,13 @@ def _waits(name: str) -> bool:
     if agent_job_record.state_of(name)[0] in agent_job_record.LIVE:
         return True
     tree = agent_job_record.held(name, "result.json").get("tree")
-    return bool(isinstance(tree, dict) and tree.get("commit")) and not any(each.get("kind") == "grade" for each in store.graded(name)["grades"])
+    return bool(isinstance(tree, dict) and tree.get("commit")) and not any(each.get("kind") == "grade" for each in agent_job_record.graded(name)["grades"])
 
 
 def take_over(session: Session) -> list[str]:
     """Make ``session`` the lead of each waiting run of its board whose lead has ended; the names taken. A subagent, the person's session and a job
     runner's session take none."""
-    found = [rec for name in store.names() if (rec := store.load(name)) and rec.board == session.board and rec.lead != session.name and _waits(name)]
+    found = [rec for name in agent_job_record.names() if (rec := agent_job_record.load(name)) and rec.board == session.board and rec.lead != session.name and _waits(name)]
     if not found:
         return []
     agents = session.agents(True)
@@ -35,14 +35,14 @@ def take_over(session: Session) -> list[str]:
     taken = []
     for each in found:
         with agent_job_record.owner_lock(each.name):   # two sessions that look at once: the second reads the first's name
-            rec = store.load(each.name)
+            rec = agent_job_record.load(each.name)
             if rec is None or rec.lead not in gone:
                 continue
             identity = agent_job_record.execution_identity(rec.name, {"model": rec.model, "native": rec.native})
             native = Native(identity["model"], identity["harness"] or "unknown", f"{rec.name}/led-by/{session.name}", inherit_model=False)
             made = session.register(native)
             files.write_json(agent_job_record.folder(rec.name) / agent_job_record.LED, {"lead": session.name, "session": made.name})
-            store.save(replace(rec, lead=session.name, native=[native.model, native.harness, native.id], inherit_model=False))
+            agent_job_record.save(replace(rec, lead=session.name, native=[native.model, native.harness, native.id], inherit_model=False))
         asked = [str(e.get("text", "")) for e in agent_job_record.every(rec.name) if e.get("kind") == "unanswered"]
         state = agent_job_record.state_of(rec.name)[0]
         open_said = f"; {len(asked)} open question(s), the last: {' '.join(asked[-1].split())[:200]}" if asked else ""

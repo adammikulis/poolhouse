@@ -84,6 +84,7 @@ __all__ = [
     "running",
     "runs",
     "save",
+    "set_phase",
     "stamp",
     "standing",
     "start",
@@ -258,7 +259,8 @@ class Run:
     capacity_held: bool = False
     """That the run's process may still hold the device and nothing can say it does not (an owner that cannot be verified)."""
     phase: str = ""
-    """What a run that has no process yet waits for: ``launching`` (a runner is about to start it) or ``preparing`` (another process will)."""
+    """What a run with no outcome does now (`set_phase`): one with no process yet waits for it, ``launching`` (a runner is about to start it) or
+    ``preparing`` (another process will); an agent's run is ``queued``, ``loading``, ``working`` or ``asking``."""
     due: float = 0.0
     """When the run was to start, for a job with a schedule; 0 for any other."""
     home: Path = field(default_factory=home_dir)
@@ -422,6 +424,14 @@ def _open(run: Run) -> tuple[Job, Run]:
     if current is None or current.outcome:
         raise ValueError(f"run {run.number} of job {run.job} has ended")
     return job, current
+
+
+def set_phase(run: Run, phase: str) -> Run:
+    """Record what ``run`` does now (``Run.phase``); ValueError once it has ended."""
+    job, _ = _open(run)
+    with _held(job):
+        _, current = _open(run)
+        return write_run(replace(current, phase=phase))
 
 
 def record_process(run: Run, pid: int) -> Run:

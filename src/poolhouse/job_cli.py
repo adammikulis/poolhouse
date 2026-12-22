@@ -1,10 +1,20 @@
-"""``poolhouse job``'s verbs on the jobs of the one store (`poolhouse.jobs`): ``add``, ``list``, and ``start``, ``status``, ``follow``,
-``wait``, ``result`` and ``stop`` for a job named by its id or by its kind (the newest job of that kind, or the running one for ``wait`` and
-``stop``). The command itself is the group of the agent module, which also holds the verbs of a job of kind `agent` and sends a name that
-is no agent's here.
+"""``poolhouse job``: hand a task to a local coding agent on the model this machine serves and read what it sends back; and queue, run and
+stop the jobs of the one store (`poolhouse.jobs`), an agent's among them.
 
-A started job runs under a watcher of its own (`jobs.run_detached`), which starts the argv in a process group of its own and writes how the
-run ended, so the job outlives the terminal that started it and ``stop`` ends the group as one unit.
+    ask PROMPT     start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
+    add [--kind K] -- COMMAND...     list     start JOB [--wait]     grade NAME VERDICT --critique TEXT [--check "RUN => SAW"]     record NAME     summary
+
+This module has every verb. ``status``, ``wait``, ``follow``, ``result`` and ``stop`` take a job by its name: an agent's is answered by
+`AGENT` (`poolhouse.agent_jobs`, which also has the options only an agent takes) and every other by `COMMAND`, which names a job by its id or
+its kind (the newest job of that kind, or the running one for ``wait`` and ``stop``). A started command job runs under a watcher of its own
+(`jobs.run_detached`), which starts the argv in a process group of its own and writes how the run ended, so the job outlives the terminal that
+started it and ``stop`` ends the group as one unit.
+
+The agent is OpenCode, a subagent of the session that starts it, `read-only` unless the lead asks for more, and it runs on the folder itself as
+this account's other agent sessions do, with no sandbox. One that edits a git project works on a worktree and branch of its own, which keeps what
+it changed however the run ends and which a later run goes on from (``--continue``). Before delivery a fresh reviewer on the same model tries to
+prove the work wrong. Every run keeps a grading record and a record of each thing it did, which ``follow`` and the web page's Agents view read.
+Nothing waits on a person: a refusal says why (docs/harnesses.md).
 """
 
 from __future__ import annotations
@@ -13,15 +23,19 @@ import argparse
 import re
 import shlex
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
-from poolhouse import agent_job_record, isolation, jobs
-from poolhouse.command import flag
+from poolhouse import agent_job_record, agent_jobs, backlog_cli, harness, isolation, jobs
+from poolhouse.board.client import NodeError
+from poolhouse.command import Group, flag
+from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.platform import is_windows
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["ADD", "START", "add", "follow", "listing", "overview", "result", "start", "status", "stop", "wait"]
+__all__ = ["AGENT", "COMMAND", "COMMANDS", "Verbs", "main"]
 
 ID = re.compile(r"job-[0-9a-f]{10}")
 KIND = re.compile(r"[a-z][a-z0-9_-]*")
@@ -43,6 +57,7 @@ ADD = [
 ]
 START = flag("job", nargs="?", default="", metavar="JOB",
              help="a job of the store to run (`poolhouse job add` queues one); without it, --task starts an agent")
+NAME = flag("name")
 
 
 def _words(command: str) -> tuple[str, ...]:
@@ -84,7 +99,7 @@ def listing(_args: argparse.Namespace) -> int:
     return 0
 
 
-def overview() -> list[str]:
+def _others() -> list[str]:
     """The lines `status` adds to its agents: the jobs of the store that are no agent's."""
     rows = [_row(job) for job in jobs.listed() if job.kind != agent_job_record.KIND]
     return [nudge_fence.fenced(rows)] if rows else []
@@ -99,7 +114,7 @@ def _known(name: str) -> jobs.Job | None:
     raise ValueError(f"no agent or job {name}; `poolhouse job status` lists them")
 
 
-def status(args: argparse.Namespace) -> int:
+def _status(args: argparse.Namespace) -> int:
     """A job's line and how its last run ended, or the jobs of a kind with their pid, start and log."""
     if (job := _known(args.name)) is None:
         return jobs.describe(args.name)
@@ -110,8 +125,11 @@ def status(args: argparse.Namespace) -> int:
 
 
 def start(args: argparse.Namespace) -> int:
-    """Run the job's next run under a watcher that outlives this command, once the run is recorded; ``--wait`` then waits for it. The caller
-    (`start` of the command) has refused an unattended agent."""
+    """Without a job, start an agent on ``--task`` (`agent_jobs.start`); with one, run its next run under a watcher that outlives this command,
+    once the run is recorded, and with ``--wait`` then wait for it."""
+    if not args.job:
+        return agent_jobs.start(args)
+    isolation.require_attended("starting a job or an agent")   # an agent, and whatever it starts, hands no task on
     if args.task:
         raise ValueError("a job and --task are two different starts: give one of them")
     job = jobs.load(args.job)
@@ -146,7 +164,7 @@ def _wait(job: jobs.Job) -> int:
     return 0 if standing == "done" else 1
 
 
-def wait(args: argparse.Namespace) -> int:
+def _wait_for(args: argparse.Namespace) -> int:
     """Block until the job's run has an outcome, or every job of that kind has ended."""
     if (job := _known(args.name)) is None:
         return jobs.wait_kind(args.name)
@@ -166,7 +184,7 @@ def _said(data: bytes) -> str:
     return nudge_fence.clean(data.decode("utf-8", errors="replace")).rstrip()
 
 
-def follow(args: argparse.Namespace) -> int:
+def _follow(args: argparse.Namespace) -> int:
     """The log of the job's run as it grows, until the run has an outcome; ``--once`` prints what there is now."""
     job = _job(args.name)
     seen, number = 0, 0
@@ -195,7 +213,7 @@ def _job(name: str) -> jobs.Job:
     raise ValueError(f"no job of kind {name} has run: `poolhouse job status {name}` lists them")
 
 
-def result(args: argparse.Namespace) -> int:
+def _result(args: argparse.Namespace) -> int:
     """How the job's latest run ended, with the end of its log, fenced as data; exit 1 unless it is `done`."""
     job = _job(args.name)
     run = jobs.latest(job)
@@ -208,7 +226,7 @@ def result(args: argparse.Namespace) -> int:
     return 0 if run.outcome == "done" else 1
 
 
-def stop(args: argparse.Namespace) -> int:
+def _stop(args: argparse.Namespace) -> int:
     """End the job's running run and every process of its group, or the newest running job of that kind."""
     if (job := _known(args.name)) is None:
         return jobs.stop_kind(args.name)
@@ -219,3 +237,69 @@ def stop(args: argparse.Namespace) -> int:
     ended = jobs.stop_run(run, reason="stopped with `poolhouse job stop`")
     say(f"stopped {job.id} run {ended.number}")
     return 0
+
+
+class Verbs(NamedTuple):
+    """What the jobs of one kind answer each verb that takes a job's name with."""
+
+    status: Callable[[argparse.Namespace], int]
+    wait: Callable[[argparse.Namespace], int]
+    follow: Callable[[argparse.Namespace], int]
+    result: Callable[[argparse.Namespace], int]
+    stop: Callable[[argparse.Namespace], int]
+
+
+AGENT = Verbs(agent_jobs.status, agent_jobs.wait, agent_jobs.follow, agent_jobs.result, agent_jobs.stop)
+"""A job of kind `agent` (`poolhouse.agent_job_record.KIND`)."""
+COMMAND = Verbs(_status, _wait_for, _follow, _result, _stop)
+"""Every other kind, whose job runs a command."""
+
+
+def _by_name(verb: str) -> Callable[[argparse.Namespace], int]:
+    """The handler of ``verb``: that of the kind of the job ``args.name`` names."""
+    def run(args: argparse.Namespace) -> int:
+        verbs = AGENT if agent_job_record.load(args.name) is not None else COMMAND
+        return getattr(verbs, verb)(args)
+
+    return run
+
+
+def status(args: argparse.Namespace) -> int:
+    """The job named; with no name, one line per agent and then per job that is no agent's."""
+    if args.name:
+        return _by_name("status")(args)
+    return agent_jobs.status(args, _others())
+
+
+COMMANDS = Group(
+    "poolhouse job",
+    "Jobs: ask or start a local coding agent on the model this machine serves, queue and run a command, and read what each sends back.",
+    errors=(Denied, NodeError, OSError, RuntimeError, ValueError))
+main = COMMANDS.run
+COMMANDS.borrow(harness.parser, harness.ask)
+COMMANDS.add("add", add, help="queue a job: a command to run, and a check a run must pass", options=ADD)
+COMMANDS.add("list", listing, help="the jobs of the store, one line each")
+COMMANDS.add("start", start, help="start a queued job, or a local agent on a task (--task), and print what started",
+             options=[START, *agent_jobs.START])
+COMMANDS.add("wait", _by_name("wait"), options=[NAME],
+             help="return when the agent or job ends (an agent also when it asks or has something to tell: run this in the background to be woken then)")
+COMMANDS.add("warm", agent_jobs.warm, help="load the model and its shared prompt now, so the next agent starts at once", options=agent_jobs.WARM)
+COMMANDS.add("status", status, options=[flag("name", nargs="?", default="")],
+             help="one line per agent and job: what it is doing now and for how long, and how its last test run went or its last run ended")
+COMMANDS.add("follow", _by_name("follow"), help="an agent's run step by step, or a job's log, and each new step as it happens; a finished run in full",
+             options=[NAME, flag("--once", action="store_true", help="print what there is now and return")])
+COMMANDS.add("result", _by_name("result"), help="what the agent answered and what it cost, or how a job's last run ended", options=[NAME])
+COMMANDS.add("steer", agent_jobs.steer, help="send a running agent a message as your own workspace session", options=[NAME, flag("text")])
+COMMANDS.add("stop", _by_name("stop"), help="end the agent or the job's run and the processes of its run; what an agent changed is kept on its branch",
+             options=[NAME, *agent_jobs.STOP])
+COMMANDS.add("grade", lambda args: agent_jobs.grade(args, main), options=agent_jobs.GRADE,
+             help="grade an agent's work, as the lead or another agent; the run's own session never can")
+COMMANDS.add("backlog", lambda args: backlog_cli.command(args, main), options=backlog_cli.OPTIONS,
+             help="the backlog jobs of the project's backlog and the runner that works them (docs/jobs/README.md)")
+COMMANDS.add("record", agent_jobs.record, help="print an agent's grading record: the run, its passes, the self-check and the grades", options=[NAME])
+COMMANDS.add("summary", agent_jobs.summary, options=agent_jobs.SUMMARY,
+             help="runs by model and task kind: how they ended, the self-check, the grades, the success rate and the time")
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

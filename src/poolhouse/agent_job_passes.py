@@ -2,7 +2,7 @@
 sandbox or fence around it or its test runs and no switch for one.
 
 Every tier has OpenCode's own permission rules (`read-only` denies the shell and editing) and a hook before each tool call
-(`poolhouse.agent_job_guard`): the deterministic blocks and, below `yolo`, the tier's classifier. OpenCode keeps its settings in a folder of its own,
+(`poolhouse.harnesshook --agent-job`): the deterministic blocks and, below `yolo`, the tier's classifier. OpenCode keeps its settings in a folder of its own,
 so nothing of the user's is read as them or written. Its shell has this account's home, temporary folder and tool settings, no variable that carries
 a key or a login, and the agent's own name for git; the model's key stays in this process, behind a loopback bridge with a token of this run.
 None of this is a boundary: a program the model writes or runs reaches whatever the account reaches.
@@ -29,17 +29,17 @@ from typing import Any
 
 from poolhouse import (
     agent_job_candidate,
-    agent_job_guard,
+    agent_job_record,
     agent_job_recorder,
     agent_job_refusals,
     agent_job_resume,
     agent_job_review,
     agent_job_shell,
-    agent_job_store as store,
     agent_job_stream,
     agent_job_tree,
     coding_policy,
     harness,
+    harnesshook,
     harnessing,
     home,
     inplace,
@@ -123,7 +123,7 @@ def default_tier(edit: bool) -> str:
     return coding_policy.YOLO if edit else coding_policy.READ_ONLY
 
 
-def tier(rec: store.AgentJob) -> str:
+def tier(rec: agent_job_record.AgentJob) -> str:
     """The tier the work of ``rec`` runs under: the one the lead named, else `default_tier`."""
     return rec.permissions or default_tier(rec.edit)
 
@@ -153,19 +153,19 @@ def leased(model: str, say: Callable[[str], None], adopt_only: bool = False) -> 
         raise
 
 
-def told(rec: store.AgentJob, mine: Any, model: agent_job_resume.Model) -> None:
+def told(rec: agent_job_record.AgentJob, mine: Any, model: agent_job_resume.Model) -> None:
     """Record the model a run has leased: on its session and in its record."""
     mine.record_model(model.alias, "opencode", model.url)
     agent_job_recorder.of(rec.name).add("model", alias=model.alias, file=Path(model.found).name, window=model.window)
-    store.keep(rec.name, run={"harness": "opencode", "served": agent_job_review.served(model.found, model.alias, model.serving)})
+    agent_job_record.keep(rec.name, run={"harness": "opencode", "served": agent_job_review.served(model.found, model.alias, model.serving)})
 
 
-def with_memory(rec: store.AgentJob) -> bool:
+def with_memory(rec: agent_job_record.AgentJob) -> bool:
     """Whether ``rec`` has the memory tools: it asked for them and has a project."""
     return rec.memory and bool(rec.source)
 
 
-def brief_of(rec: store.AgentJob) -> str:
+def brief_of(rec: agent_job_record.AgentJob) -> str:
     """The system prompt of ``rec``: the same for every agent of one lead that does the same kind of work."""
     committed = COMMITTED if rec.branch else ""
     work = SHELL_WORK.format(committed=committed, default=int(SHELL_DEFAULT_S), most=int(SHELL_MAX_S)) if rec.edit else READ_WORK
@@ -176,7 +176,7 @@ def brief_of(rec: store.AgentJob) -> str:
         did="did" if rec.edit else "found") + remembered + lead_bridge.OWN_LEAD
 
 
-def work_pass(rec: store.AgentJob) -> agent_job_review.Pass:
+def work_pass(rec: agent_job_record.AgentJob) -> agent_job_review.Pass:
     """The first pass of ``rec``: its task, its prompt, its tools and its tier."""
     return agent_job_review.Pass("work", 0, rec.message(), brief_of(rec), tools_of(rec.edit, with_memory(rec)), tier(rec))
 
@@ -206,7 +206,7 @@ def shell_environment(name: str, binary: str = "") -> dict[str, str]:
             **agent_job_tree.identity(name)}
 
 
-def _written(rec: store.AgentJob, own: Path, bridged: tuple[tuple[str, str, int], str, str], ask: agent_job_review.Pass,
+def _written(rec: agent_job_record.AgentJob, own: Path, bridged: tuple[tuple[str, str, int], str, str], ask: agent_job_review.Pass,
              places: tuple[Path, list[list[str]]]) -> None:
     """The config, the plugin and the shell bound of one pass, in its own home ``own``; ``bridged`` is the model as the pass reaches it (address,
     name and window), its token and the harness's binary; ``places`` are the folder the pass is on and the paths earlier passes' prompts named, with
@@ -216,12 +216,12 @@ def _written(rec: store.AgentJob, own: Path, bridged: tuple[tuple[str, str, int]
     config, user = own / "config", str(home.user_home())
     for each in (config, own / "tmp"):
         each.mkdir(mode=0o700)
-    reaches = ("--board", rec.board, "--lead", rec.lead, "--name", rec.name)
-    hook = runtime.module_argv(agent_job_guard.__name__, folder, "--tier", ask.tier, "--root", str(folder), "--home", user,
-                               "--state", str(home.home()), "--scratch", str(own / "tmp"), "--calls", str(own / "calls.jsonl"),
-                               *(reaches if LEAD_TOOLS[0] in ask.tools else ()))   # a review is given none of what the lead sends the worker
+    of_lead = ("--board", rec.board, "--lead", rec.lead)
+    hook = runtime.module_argv(harnesshook.__name__, folder, harnesshook.AGENT_JOB, rec.name, "--tier", ask.tier, "--root", str(folder),
+                               "--home", user, "--state", str(home.home()), "--scratch", str(own / "tmp"), "--calls", str(own / "calls.jsonl"),
+                               *(of_lead if LEAD_TOOLS[0] in ask.tools else ()))   # a review is given none of what the lead sends the worker
     remembers = ("--home", user, "--source", rec.source) if MEMORY_TOOLS[0] in ask.tools else ()
-    lead = runtime.module_argv(lead_mcp.__name__, folder, "--state", str(home.home()), *reaches, *remembers)
+    lead = runtime.module_argv(lead_mcp.__name__, folder, "--state", str(home.home()), *of_lead, "--name", rec.name, *remembers)
     here = [[str(folder), "."], [str(own), "$HOME"]]   # what differs from pass to pass is kept out of the prompt, so the server reuses it
     settings: dict[str, Any] = {"hook": hook, "root": str(folder), "tools": list(ask.tools), "fixed": [*here, *earlier]}
     earlier.extend(here)
@@ -256,13 +256,13 @@ def _heard(path: Path, hooks: agent_job_stream.Hooks, record: agent_job_recorder
     return drain
 
 
-def converse(rec: store.AgentJob, bridge: Any, mine: Any, say: Callable[[str], None] = log) -> harness.Answer:
+def converse(rec: agent_job_record.AgentJob, bridge: Any, mine: Any, say: Callable[[str], None] = log) -> harness.Answer:
     """The task on the model, on the folder itself: the model leased, OpenCode started with a configuration of its own and read to its end, continued
     when something outside the task broke it off, and the work self-checked when the record asks for it. A run that fails, reaches its limit or runs
     without the plugin that asks the hook is ended; what it changed before that stays in the folder. A stop raises `agent_job_stream.Stopped` with
     what the run had come to. ``mine`` is the agent's own session."""
     binary = harnessing.binary_for("opencode", pinned=True) or opencode_install.ensure()
-    store.set_status(rec.name, "loading", rec.model)
+    agent_job_record.set_phase(rec.name, "loading", rec.model)
     only_up = {"adopt_only": True} if rec.spec else {}   # a job's agent never starts a server, at its start or when it is broken off
     taken = agent_job_resume.Model(lambda: leased(rec.model, say, **only_up), lambda model: told(rec, mine, model))
     with taken as model, tempfile.TemporaryDirectory(prefix="poolhouse-job-check-") as scratch:
@@ -273,7 +273,7 @@ class _Passes:
     """The passes of one agent on its folder (`agent_job_review.Bench`); ``scratch`` holds the copies a self-check compares and reads and the
     conversation of a pass broken off."""
 
-    def __init__(self, rec: store.AgentJob, binary: str, model: agent_job_resume.Model, say: Callable[[str], None], scratch: Path) -> None:
+    def __init__(self, rec: agent_job_record.AgentJob, binary: str, model: agent_job_resume.Model, say: Callable[[str], None], scratch: Path) -> None:
         self.rec, self.binary, self.model, self.say, self.scratch = rec, binary, model, say, scratch
         self.window = model.window
         self.last: harness.Answer | None = None
@@ -303,7 +303,7 @@ class _Passes:
                 if rec.edit and not rec.branch and not outcome.accepted:
                     outcome = replace(outcome, where=self._kept_patch())
         except (SystemExit, KeyboardInterrupt) as stop:
-            why = store.stop_why(rec.name)
+            why = agent_job_record.stop_why(rec.name)
             said = getattr(stop, "answer", None) if self.last is None else replace(self.last, is_error=True, why=why)
             said = said or harness.Answer("", harness.Usage(), is_error=True, why=why)
             raise agent_job_stream.Stopped(self._came_to(said, None)) from stop
@@ -409,11 +409,11 @@ class _Passes:
             drain()   # the hook recorded the call before the harness could say how it ended
             seen.ran(part)
 
-        record = agent_job_recorder.of(rec.name).of_pass(ask, lambda: store.status(rec.name).get("state") == "asking")
+        record = agent_job_recorder.of(rec.name).of_pass(ask, lambda: agent_job_record.state_of(rec.name)[0] == "asking")
         stream = agent_job_stream.Stream(ran, record)
 
         def progress() -> None:
-            store.set_progress(rec.name, stream.turns, nudge_fence.clean(hooks.tool or stream.tool))
+            agent_job_record.set_progress(rec.name, stream.turns, nudge_fence.clean(hooks.tool or stream.tool))
 
         hooks.moved, hooks.answered = progress, record.after(seen.asked)
         drain = _heard(own / "calls.jsonl", hooks, record)
@@ -424,7 +424,7 @@ class _Passes:
 
         def held() -> bool:
             drain()
-            return store.status(rec.name).get("state") == "asking" or hooks.running()
+            return agent_job_record.state_of(rec.name)[0] == "asking" or hooks.running()
 
         def over() -> str:
             drain()
@@ -435,12 +435,12 @@ class _Passes:
         taken_up = ("--session", ask.session) if ask.session else ()
         argv = (self.binary, "run", "--standalone", "--format", "json", "--model", f"{opencode.PROVIDER}/{alias}", *taken_up, "--title", "agent")
         running = inplace.Direct(argv, environment(own, self.binary), str(folder), bridge.busy, bridge.look)
-        store.set_phase(rec.name, ask.phase, ask.round)
-        store.set_status(rec.name, "working", alias)
+        agent_job_record.set_pass(rec.name, ask.phase, ask.round)
+        agent_job_record.set_phase(rec.name, "working", alias)
         record.started()
         status, why = 1, ""
         try:
-            with store.log_file(rec.name).open("ab") as errors:
+            with agent_job_record.log_file(rec.name).open("ab") as errors:
                 process = running.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
                 agent_job_stream.follow(running, process, ask.message.encode(), stream, (moved, held, over))
             status = process.returncode
@@ -448,7 +448,7 @@ class _Passes:
             why = f"{type(error).__name__}: {error}"
             self.say(why)
         except (SystemExit, KeyboardInterrupt) as stop:
-            raise agent_job_stream.Stopped(stream.answer(status, store.stop_why(rec.name))) from stop
+            raise agent_job_stream.Stopped(stream.answer(status, agent_job_record.stop_why(rec.name))) from stop
         finally:
             running.close()
         drain()
@@ -462,7 +462,7 @@ class _Passes:
         said = "the changes are in the folder itself"
         if self.before is None:
             return f"{said}; no patch of them was kept: {self.uncompared}"
-        patch = store.folder(self.rec.name) / "rejected.patch"
+        patch = agent_job_record.folder(self.rec.name) / "rejected.patch"
         patch.write_text(agent_job_candidate.diff(self.before.edits()) + "\n", encoding="utf-8")
         return f"{said}; what changed is kept at {patch}"
 

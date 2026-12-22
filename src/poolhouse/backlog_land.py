@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_job_store as store, backlog, backlog_ledger, devbranch, runtime_trust
+from poolhouse import agent_job_record, backlog, backlog_ledger, devbranch, runtime_trust
 
 __all__ = ["Run", "advance", "body", "merged", "note", "propose", "run"]
 
@@ -45,7 +45,7 @@ def _first(said: str) -> str:
 def note(name: str, reviewer: str) -> str:
     """The review note of agent ``name``'s work: the last checked grade ``reviewer`` gave it, its critique and what each check showed. ValueError
     unless that is a `correct` and the last checked grade of all is one too: the accept the review records is the reviewer's own."""
-    grades = [each for each in store.graded(name)["grades"] if each.get("kind") == "grade" and each.get("verified")]
+    grades = [each for each in agent_job_record.graded(name)["grades"] if each.get("kind") == "grade" and each.get("verified")]
     if not grades:
         raise ValueError(f"{name} has no checked grade: `poolhouse job grade {name} correct --critique TEXT --check \"RUN => SAW\"`")
     last = grades[-1]
@@ -114,7 +114,7 @@ def propose(root: Path, ident: str, reviewer: str, *, call: Run = run) -> str:
     code, said = call(["git", "push", "origin", f"refs/heads/{branch}:refs/heads/{branch}"], root)
     if code:
         raise ValueError(f"{branch} was not pushed: {_first(said)}")
-    rec = store.load(name)
+    rec = agent_job_record.load(name)
     number = _number(root, branch, dev, (f"job {spec.id}: {spec.title}", body(spec, name, rec.model if rec else "")), call)
     review = root / "scripts" / "lead-review"
     if not review.is_file():

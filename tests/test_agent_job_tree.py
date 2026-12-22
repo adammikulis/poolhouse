@@ -16,12 +16,13 @@ from agent_job_kit import agent_names, killed, said, started
 from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
 
 from poolhouse import (
+    agent_job_record,
     agent_job_review,
     agent_job_run,
-    agent_job_store as store,
     agent_job_tree,
     agent_jobs,
     harness,
+    job_cli,
 )
 
 pytest_plugins = ["node_kit", "agent_job_kit", "runs_kit"]
@@ -54,8 +55,8 @@ def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_a
     assert rec.branch == f"agent/{name}" and Path(rec.workdir) == project.parent / f"{project.name}-{name}" and Path(rec.workdir).is_dir()
     assert rec.source == str(project) and "1 uncommitted file(s)" in said(capsys)
     assert not (Path(rec.workdir) / "draft.txt").exists()
-    assert agent_job_run.run(name) == 0, store.result(name)
-    row = store.result(name)
+    assert agent_job_run.run(name) == 0, agent_job_record.result(name)
+    row = agent_job_record.result(name)
     sha = row["tree"]["commit"]
     assert sha == git(project, "rev-parse", rec.branch) and row["tree"]["branch"] == rec.branch, row
     assert kept(project, before[0], rec.branch) == WRITTEN
@@ -66,9 +67,9 @@ def test_an_accepted_change_is_committed_by_name_to_a_branch_left_for_the_lead_a
     [told] = [e for e in node.session(lead).read(inbox=True).entries if e.sender == name]
     assert told.fields["subject"] == "agent done (review waiting)"
     assert f"a review is waiting for you: branch {rec.branch} at {sha}" in told.text and "nothing was merged" in told.text and "is kept until it lands" in told.text, told.text
-    assert agent_jobs.main(["grade", name, "correct", "--critique", "reviewed the branch", "--check", "git show => two files"]) == 0
-    assert [(each["kind"], each["grader"]) for each in store.graded(name)["grades"]] == [("grade", lead.name)]
-    assert store.graded(name)["run"]["tree"]["commit"] == sha
+    assert job_cli.main(["grade", name, "correct", "--critique", "reviewed the branch", "--check", "git show => two files"]) == 0
+    assert [(each["kind"], each["grader"]) for each in agent_job_record.graded(name)["grades"]] == [("grade", lead.name)]
+    assert agent_job_record.graded(name)["run"]["tree"]["commit"] == sha
 
 
 @pytest.mark.parametrize("how", ["rejected", "failed", "signalled", "never-ran"])
@@ -80,11 +81,11 @@ def test_a_run_that_is_not_accepted_keeps_its_changes_on_its_branch(leading, mon
     capsys.readouterr()
     if how == "never-ran":   # the runner is gone before it could settle anything: `stop` does it
         written(rec.workdir)
-        assert agent_jobs.main(["stop", name]) == 0
+        assert job_cli.main(["stop", name]) == 0
         detail = said(capsys)
     else:
         assert agent_job_run.run(name) == 1
-        row = store.result(name)
+        row = agent_job_record.result(name)
         state = "stopped" if how == "signalled" else how
         assert row["state"] == state and row["tree"] == {"branch": rec.branch, "commit": git(project, "rev-parse", rec.branch)}, row
         detail = row["detail"]
@@ -96,7 +97,7 @@ def test_a_run_that_is_not_accepted_keeps_its_changes_on_its_branch(leading, mon
 def test_a_run_that_changed_nothing_leaves_no_worktree_and_no_branch(leading, capsys):
     node, lead, project = leading
     name, rec = run_one(node, lead, project)
-    assert agent_jobs.main(["stop", name]) == 0
+    assert job_cli.main(["stop", name]) == 0
     assert not Path(rec.workdir).exists() and git(project, "branch", "--list", "agent/*") == ""
 
 
@@ -105,16 +106,16 @@ def test_a_killed_run_has_its_changes_on_its_branch_at_the_next_look_and_nothing
     base = git(project, "rev-parse", "HEAD")
     name, rec = run_one(node, lead, project)
     written(rec.workdir)
-    store.set_status(name, "working")
+    agent_job_record.set_phase(name, "working")
     killed(name)   # the runner was killed: no result, no settling
     capsys.readouterr()
-    assert agent_jobs.main(["result", name]) == 1
+    assert job_cli.main(["result", name]) == 1
     told = said(capsys)
     sha = git(project, "rev-parse", rec.branch)
     assert kept(project, base, rec.branch) == WRITTEN and sha in told, told
     assert Path(rec.workdir, "made.py").exists(), "a look removes nothing"
-    assert agent_jobs.main(["status", name]) == 0 and git(project, "rev-parse", rec.branch) == sha, "looked at again, nothing more is committed"
-    assert agent_jobs.main(["stop", name]) == 0
+    assert job_cli.main(["status", name]) == 0 and git(project, "rev-parse", rec.branch) == sha, "looked at again, nothing more is committed"
+    assert job_cli.main(["stop", name]) == 0
     assert git(project, "rev-parse", rec.branch) == sha and Path(rec.workdir, "made.py").exists()
 
 
@@ -133,7 +134,7 @@ def test_commits_the_agent_job_made_itself_are_never_lost(leading, where):
     if where == "diverged":
         git(tree, "checkout", "--quiet", "--detach", "HEAD~1")
     (tree / "later.py").write_text("later\n")
-    assert agent_jobs.main(["stop", name]) == 0
+    assert job_cli.main(["stop", name]) == 0
     assert git(project, "show", f"{rec.branch}:own.py") == "own"
     later = f"{rec.branch}-head" if where == "diverged" else rec.branch
     assert git(project, "show", f"{later}:later.py") == "later" and tree.exists()
@@ -146,7 +147,7 @@ def test_what_cannot_go_into_a_commit_stays_in_the_worktree(leading, capsys):
     written(rec.workdir)
     Path(rec.workdir, ".env").write_text("PLUMBING=not-a-secret\n")
     capsys.readouterr()
-    assert agent_jobs.main(["stop", name]) == 0
+    assert job_cli.main(["stop", name]) == 0
     assert kept(project, base, rec.branch) == WRITTEN, "no credential name goes into git"
     assert Path(rec.workdir, ".env").exists() and rec.workdir in said(capsys)
 
@@ -180,7 +181,7 @@ def test_a_nested_checkout_with_uncommitted_work_survives_stop(leading, capsys, 
         with exclude.open("a") as stream:
             stream.write("\nnested/\n")
     capsys.readouterr()
-    assert agent_jobs.main(["stop", name]) == 0
+    assert job_cli.main(["stop", name]) == 0
     if state == "ignored-bare":
         assert (tree / "nested" / "refs" / "heads" / "unique").read_text().strip() == git(nested, "rev-parse", "HEAD")
     else:
@@ -201,7 +202,7 @@ def test_a_worktree_git_cannot_commit_is_left_as_it_is(leading, monkeypatch, cap
 
     monkeypatch.setattr(agent_job_tree.agent_job_candidate, "git", failing)
     capsys.readouterr()
-    assert agent_jobs.main(["stop", name]) == 0
+    assert job_cli.main(["stop", name]) == 0
     assert Path(rec.workdir, "made.py").exists() and git(project, "branch", "--list", rec.branch).endswith(rec.branch)
     told = said(capsys)
     assert "could not be committed" in told and rec.workdir in told, told
@@ -211,7 +212,7 @@ def test_in_place_and_an_agent_job_that_only_reads_make_no_worktree(leading):
     node, lead, project = leading
     assert started("--task", "edit here", "--project", str(project), "--edit") == 0
     assert started("--task", "read", "--project", str(project), tree=True) == 0
-    records = [store.load(name) for name in agent_names(node, lead)]
+    records = [agent_job_record.load(name) for name in agent_names(node, lead)]
     assert [(each.branch, each.workdir == each.source) for each in records] == [("", True), ("", True)], records
     assert git(project, "branch", "--list", "agent/*") == ""
 
@@ -221,11 +222,11 @@ def test_a_wait_returns_when_the_agent_job_asks_and_again_when_it_ends(leading, 
     working(monkeypatch)
     assert started("--task", "add made.py", "--project", str(project), "--edit", checked=True, tree=True) == 0
     [name] = agent_names(node, lead)
-    store.set_status(name, "asking", "waiting for the lead to answer message 7")
+    agent_job_record.set_phase(name, "asking", "waiting for the lead to answer message 7")
     capsys.readouterr()
-    assert agent_jobs.main(["wait", name]) == agent_jobs.ASKS
+    assert job_cli.main(["wait", name]) == agent_jobs.ASKS
     assert "asks you something" in said(capsys)
     assert agent_job_run.run(name) == 0
     capsys.readouterr()
-    assert agent_jobs.main(["wait", name]) == 0
+    assert job_cli.main(["wait", name]) == 0
     assert "a review is waiting" in said(capsys)

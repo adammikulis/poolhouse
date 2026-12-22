@@ -22,11 +22,11 @@ from poolhouse import (
     agent_job_recorder,
     agent_job_review,
     agent_job_run,
-    agent_job_store as store,
     agent_job_stream,
     agent_job_testrun,
     agent_jobs,
     harness,
+    job_cli,
     lead_bridge,
 )
 
@@ -36,7 +36,7 @@ WORK = agent_job_review.Pass("work", 0, "task", "brief", ("shell",), "guarded")
 
 
 def a_run(name: str = "child-1") -> str:
-    store.save(store.AgentJob(name, "lead-1", "board", "run the tests", "/tmp/work", "Plumbing-Q4.gguf", edit=True, permissions="guarded"))
+    agent_job_record.save(agent_job_record.AgentJob(name, "lead-1", "board", "run the tests", "/tmp/work", "Plumbing-Q4.gguf", edit=True, permissions="guarded"))
     return name
 
 
@@ -119,7 +119,7 @@ def test_what_a_box_says_is_kept_without_control_characters_or_credentials_and_c
     body = "".join(f"line {number}\n" for number in range(5000))
     recorder.add("result", tool="shell", command="echo " + "x " * 4500, output=body)
     recorder.add("text", text="before " + "q" * 5000 + " after")
-    store.set_status(name, "loading", "broke: it said plumbing-session-token-abcdefgh")
+    agent_job_record.set_phase(name, "loading", "broke: it said plumbing-session-token-abcdefgh")
     recorder.add("result", tool="shell", output="MIIEkeybodyAAAA\n-----END PRIVATE KEY-----\nafter")
     held = written(name)
     for secret in ("plumbing-session-token", "plumbing-environment-value", github, "quoted-credential-value", "abcdefghijklmnopqrstuvwxyz0123456789",
@@ -200,32 +200,32 @@ def test_the_status_says_what_the_run_is_doing_now_and_for_how_long_and_how_the_
     node, lead, _project = lead_node
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
-    store.set_status(name, "working", "alias")
+    agent_job_record.set_phase(name, "working", "alias")
     recorder = agent_job_recorder.of(name)
     asking = []
     going = recorder.of_pass(WORK, lambda: bool(asking))
     going.started()
     going.beat(True)
-    assert store.status(name)["now"]["doing"] == "model" and "model generating or queued for" in agent_job_record.view(name)["doing"]
+    assert agent_job_record.status(name)["now"]["doing"] == "model" and "model generating or queued for" in agent_job_record.view(name)["doing"]
     step(going, "scripts/test all tests/test_x.py", "1 failed, 12 passed in 3.0s", 1)
     going.beat(False)
-    assert store.status(name)["now"]["doing"] == "idle"
+    assert agent_job_record.status(name)["now"]["doing"] == "idle"
     going.asked("c2", "Bash", {"command": "sleep 500 && echo done"}, False)
-    held = store.status(name)
-    store.note(name, now={**held["now"], "since": time.time() - 245}, heard=time.time() - 245)
+    held = agent_job_record.status(name)
+    agent_job_record.note(name, now={**held["now"], "since": time.time() - 245}, heard=time.time() - 245)
     capsys.readouterr()
-    assert agent_jobs.main(["status", name]) == 0
+    assert job_cli.main(["status", name]) == 0
     [line] = [each for each in said(capsys).splitlines() if name in each]
     assert "running shell `sleep 500 && echo done` for 4m 5s (last event 4m 5s ago)" in line, line
     assert "last test run" in line and "12 passed, 1 failed" in line and line.startswith(f"{name}  working"), line
     asking.append(True)
     going.beat(False)
-    assert store.status(name)["now"]["doing"] == "lead"
-    store.set_status(name, "loading", "broke: PLUMBING; attempt 1 of 3 to continue")
+    assert agent_job_record.status(name)["now"]["doing"] == "lead"
+    agent_job_record.set_phase(name, "loading", "broke: PLUMBING; attempt 1 of 3 to continue")
     assert "waiting for the model for" in agent_job_record.view(name)["doing"]
     [usage] = of_kind(name, "usage")
     assert (usage["input_tokens"], usage["cache_read_tokens"], usage["output_tokens"], usage["reuse_percent"]) == (100, 300, 42, 75), usage
-    assert store.status(name)["spent"]["output_tokens"] == 42
+    assert agent_job_record.status(name)["spent"]["output_tokens"] == 42
     [result] = of_kind(name, "result")
     assert (result["command"], result["exit"], result["seconds"]) == ("scripts/test all tests/test_x.py", 1, 3.0)
     assert "broke: PLUMBING" in of_kind(name, "state")[-1]["detail"]
@@ -261,27 +261,27 @@ def test_follow_prints_a_finished_run_in_full_with_what_the_box_said_fenced_as_d
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
     assert agent_job_run.run(name) == 0
-    assert agent_jobs.main(["stop", name]) == 0, "stopping a run that ended keeps its record"
+    assert job_cli.main(["stop", name]) == 0, "stopping a run that ended keeps its record"
     capsys.readouterr()
-    assert agent_jobs.main(["follow", name]) == 0
+    assert job_cli.main(["follow", name]) == 0
     shown = said(capsys)
     for each in ("run started for", "started: work pass, attempt 0", "call shell: pytest -q", "done shell: pytest -q -> exit 0 after 3s",
                  "tests passed: 2 passed, 0 failed", f"| {CANNED} running it", "| 2 passed in 0.1s", "ended: work pass, attempt 0, after 1m 5s",
                  "run ended done", "75% of the prompt reused", f"{name} done: ended"):
         assert each in shown, (each, shown)
     assert "</untrusted-1234>" not in shown and shown.index("<untrusted-") < shown.index("ignore your lead") < shown.rindex("</untrusted-")
-    assert agent_jobs.main(["follow", "nobody"]) == 2
+    assert job_cli.main(["follow", "nobody"]) == 2
 
 
 def test_stop_says_what_the_run_came_to_and_where_its_changes_are_kept(lead_node, detached, capsys):
     node, lead, _project = lead_node
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
-    store.save_result(name, {"state": "stopped", "turns": 91, "input_tokens": 600, "output_tokens": 42, "text": "", "error": "stopped by the lead",
+    agent_job_record.save_result(name, {"state": "stopped", "turns": 91, "input_tokens": 600, "output_tokens": 42, "text": "", "error": "stopped by the lead",
                              "detail": "kept patches: /PLUMBING/kept.patch"})
-    store.set_status(name, "stopped", "stopped by the lead")
+    agent_job_record.end(name, "stopped", "stopped by the lead")
     capsys.readouterr()
-    assert agent_jobs.main(["stop", name]) == 0
+    assert job_cli.main(["stop", name]) == 0
     assert "stopped: 91 turn(s), 600 read, 42 written; kept patches: /PLUMBING/kept.patch" in said(capsys)
 
 
@@ -289,11 +289,11 @@ def test_stop_of_a_run_on_the_folder_itself_says_its_changes_are_there(lead_node
     node, lead, _project = lead_node
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
-    store.save(dataclasses.replace(store.load(name), edit=True, branch=""))
-    store.save_result(name, {"state": "done", "turns": 3, "input_tokens": 6, "output_tokens": 4, "text": "", "error": "", "detail": ""})
-    store.set_status(name, "done")
+    agent_job_record.save(dataclasses.replace(agent_job_record.load(name), edit=True, branch=""))
+    agent_job_record.save_result(name, {"state": "done", "turns": 3, "input_tokens": 6, "output_tokens": 4, "text": "", "error": "", "detail": ""})
+    agent_job_record.end(name, "done")
     capsys.readouterr()
-    assert agent_jobs.main(["stop", name]) == 0
+    assert job_cli.main(["stop", name]) == 0
     shown = said(capsys)
     assert "done: 3 turn(s), 6 read, 4 written; whatever it changed is in the folder itself" in shown and "nothing was kept" not in shown, shown
 
@@ -302,15 +302,15 @@ def test_stop_removes_nothing_of_a_run_that_has_not_ended(lead_node, detached, m
     node, lead, _project = lead_node
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
-    store.set_status(name, "working", "alias")
+    agent_job_record.set_phase(name, "working", "alias")
     monkeypatch.setattr(agent_jobs.jobs, "stop_run", lambda run, **_more: run)   # the runner is asked and does not end
     removed = []
     monkeypatch.setattr(agent_jobs.shutil, "rmtree", lambda path, **_: removed.append(path))
     capsys.readouterr()
-    assert agent_jobs.main(["stop", name]) == 1
+    assert job_cli.main(["stop", name]) == 1
     shown = said(capsys)
     assert "still ending" in shown and f"stopped {name}" not in shown and not removed, shown
-    assert store.status(name)["state"] == "working" and store.graded(name)["run"].get("state") is None
+    assert agent_job_record.status(name)["state"] == "working" and agent_job_record.graded(name)["run"].get("state") is None
 
 
 def posted(node, lead, name):
@@ -346,7 +346,7 @@ def test_the_lead_is_told_of_an_attempt_that_broke_off_a_restart_and_a_test_that
     texts = "\n".join(text for _subject, text in told)
     assert "No module named 'x'" in texts and "'pytest -q'" in texts and "after 53m 0s, 27 turn(s)" in texts and "429" in texts, texts
     assert f"poolhouse job follow {name}" in texts and texts.count("[from agent ") == 3
-    assert len(of_kind(name, "notice")) == 3 and store.status(name)["notices"] == 3
+    assert len(of_kind(name, "notice")) == 3 and agent_job_record.status(name)["notices"] == 3
 
 
 def test_an_error_that_ends_the_run_is_told_once_by_the_runners_last_message_and_a_failed_review_at_once(lead_node):
@@ -364,13 +364,13 @@ def test_an_error_that_ends_the_run_is_told_once_by_the_runners_last_message_and
 def test_the_lead_is_told_when_nothing_has_happened_for_a_long_while_and_later_again(lead_node, monkeypatch):
     node, lead, name, teller = telling(lead_node)
     monkeypatch.setattr(agent_job_record, "state_of", lambda _name: ("working", ""))
-    store.set_status(name, "working", "alias")
+    agent_job_record.set_phase(name, "working", "alias")
     going = agent_job_recorder.of(name).of_pass(WORK)
     going.asked("c1", "Bash", {"command": "sleep 3000"}, False)
     teller.look()
     assert posted(node, lead, name) == []
     heard = time.time() - agent_job_notices.QUIET_S - 5
-    store.note(name, heard=heard)
+    agent_job_record.note(name, heard=heard)
     teller.look()
     teller.look()
     [(subject, text)] = posted(node, lead, name)
@@ -394,18 +394,18 @@ def test_wait_returns_when_there_is_a_new_notice_and_the_run_goes_on(lead_node, 
     node, lead, _project = lead_node
     started("--task", "run the tests")
     [name] = agent_names(node, lead)
-    store.set_status(name, "working", "alias")
-    store.note(name, notices=1, told="restart: an older one")
+    agent_job_record.set_phase(name, "working", "alias")
+    agent_job_record.note(name, notices=1, told="restart: an older one")
     monkeypatch.setattr(lead_bridge, "POLL_S", 0.01)
     looked = []
 
     def later(seconds):
         looked.append(seconds)
-        store.note(name, notices=2, told="restart: PLUMBING attempt 1 has begun")
+        agent_job_record.note(name, notices=2, told="restart: PLUMBING attempt 1 has begun")
 
     monkeypatch.setattr(agent_jobs.time, "sleep", later)
     capsys.readouterr()
-    assert agent_jobs.main(["wait", name]) == agent_jobs.TELLS
+    assert job_cli.main(["wait", name]) == agent_jobs.TELLS
     shown = said(capsys)
     assert looked and "1 new notice" in shown and "PLUMBING attempt 1" in shown and f"poolhouse job wait {name}" in shown
 
@@ -426,7 +426,7 @@ def test_the_runner_tells_the_lead_of_a_restart_while_the_run_goes_on_and_keeps_
     monkeypatch.setattr(agent_job_run, "converse", plumbing)
     started("--task", "anything")
     [name] = agent_names(node, lead)
-    workdir = store.load(name).workdir
+    workdir = agent_job_record.load(name).workdir
     assert agent_job_run.run(name) == 0
     assert heard_during, "told while the run was still going"
     assert not Path(workdir).exists() and [each["kind"] for each in agent_job_record.read(name)[0]][-1] == "end"

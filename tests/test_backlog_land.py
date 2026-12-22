@@ -18,12 +18,12 @@ from test_backlog_run import Computer, ended, release
 from poolhouse import (
     agent_job_grade,
     agent_job_record,
-    agent_job_store as store,
     agent_jobs,
     backlog_cli,
     backlog_land,
     backlog_ledger,
     backlog_run,
+    job_cli,
 )
 
 
@@ -89,7 +89,7 @@ def accepted(tmp_path, monkeypatch):
     git(root, "branch", "agent/run-1", commit)
     backlog_run.step(root, computer.host())
     made = agent_job_grade.entry(("a-lead", "claude"), "correct", "the file is gone", ["test ! -e junk.txt => exit 0"], None)
-    store.keep("run-1", grade=made)
+    agent_job_record.keep("run-1", grade=made)
     assert "accepted" in backlog_ledger.graded(root, "junk-job", "run-1", made)
     return root, commit
 
@@ -203,7 +203,7 @@ def proposed(root: Path, commit: str, checks: str = "pass") -> GitHub:
 def graded(root: Path, grader: str, verdict: str, *, name: str = "run-1", checked: bool = True, **more) -> str:
     """What a lead's grade of agent_jobs ``name`` is kept as, and what it does to the job."""
     made = agent_job_grade.entry((grader, "claude"), verdict, "as it was read", ["test ! -e junk.txt => exit 0"] if checked else [], None)
-    store.keep(name, grade=made)
+    agent_job_record.keep(name, grade=made)
     return backlog_ledger.graded(root, "junk-job", name, made, **more)
 
 
@@ -216,7 +216,7 @@ def held(root: Path) -> None:
 
 
 def retried(root: Path) -> None:
-    assert agent_jobs.main(["backlog", "retry", "junk-job", "--project", str(root)]) == 0
+    assert job_cli.main(["backlog", "retry", "junk-job", "--project", str(root)]) == 0
 
 
 def dropped(root: Path) -> None:

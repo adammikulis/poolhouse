@@ -75,7 +75,7 @@ PINNED = review_scope.pinned_tests(ROOT)
 @pytest.mark.parametrize("path", [
     "src/poolhouse/isolation/launch.py", "src/poolhouse/authority.py", "src/poolhouse/workspace/landing.py",
     "src/poolhouse/workspace/release_check.py", "src/poolhouse/devbranch.py", "src/poolhouse/node_signing.py", "src/poolhouse/node_key.py",
-    "src/poolhouse/serverkeys.py", "src/poolhouse/decide/guards/x.py", "src/poolhouse/agent_job_guard.py", "src/poolhouse/harnesshook.py",
+    "src/poolhouse/serverkeys.py", "src/poolhouse/decide/guards/x.py", "src/poolhouse/harnesshook.py",
     "src/poolhouse/redteam/x.py", "src/poolhouse/anything_new.py", "contracts/x.json", "scripts/hooks/pre-push", "scripts/release-key",
     "scripts/github-protection-apply", "scripts/test", "scripts/dev-branch-rule", "AGENTS.md", "CLAUDE.md", "pyproject.toml",
     ".github/workflows/ci.yml", "app/poolhouse-node/src/lib.rs",

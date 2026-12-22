@@ -17,10 +17,11 @@ from test_agent_job_run import LEASED, delegating  # noqa: F401 - the fixture
 
 from poolhouse import (
     agent_job_passes,
+    agent_job_record,
     agent_job_run,
-    agent_job_store as store,
     agent_jobs,
     backlog_run,
+    job_cli,
 )
 
 pytest_plugins = ["node_kit", "agent_job_kit"]
@@ -112,19 +113,19 @@ def test_an_agent_job_behind_another_is_queued_until_that_one_ends_or_it_is_stop
     node, lead, project, _outside = delegating
     assert started("--task", "mode:retries", "--project", str(project), "--edit") == 0
     [name] = agent_names(node, lead)
-    ahead = asking("ahead", 0, store.load(name).model)
+    ahead = asking("ahead", 0, agent_job_record.load(name).model)
     assert heard(ahead) == "held"
     this_process_runs(monkeypatch, name)
     seen: list[object] = []
 
     def act_when_queued():
         deadline = time.time() + 60
-        while time.time() < deadline and store.status(name).get("state") != "queued":
+        while time.time() < deadline and agent_job_record.status(name).get("state") != "queued":
             time.sleep(0.05)
-        agent_jobs.main(["status", name])
-        seen.extend([store.status(name).get("detail"), len(LEASED)])
+        job_cli.main(["status", name])
+        seen.extend([agent_job_record.status(name).get("detail"), len(LEASED)])
         if end == "it is stopped":
-            agent_jobs.main(["stop", name])
+            job_cli.main(["stop", name])
         else:
             ahead.kill()
 
@@ -135,14 +136,14 @@ def test_an_agent_job_behind_another_is_queued_until_that_one_ends_or_it_is_stop
     assert seen == ["position 1 in the queue for the model's slot", 0]
     assert " queued " in capsys.readouterr().out
     if end == "it is stopped":
-        assert (store.result(name)["state"], len(LEASED), ahead.poll()) == ("stopped", 0, None)
+        assert (agent_job_record.result(name)["state"], len(LEASED), ahead.poll()) == ("stopped", 0, None)
     else:
-        assert len(LEASED) == 1 and store.result(name)["state"] != "stopped"
+        assert len(LEASED) == 1 and agent_job_record.result(name)["state"] != "stopped"
 
 
 @pytest.mark.parametrize("edit", [True, False])
 def test_every_local_agents_prompt_says_delivery_ends_with_the_merged_change_installed(edit):
-    said = agent_job_passes.brief_of(store.AgentJob("one", "lead", "board", "task", ".", MODEL, edit=edit))
+    said = agent_job_passes.brief_of(agent_job_record.AgentJob("one", "lead", "board", "task", ".", MODEL, edit=edit))
     for needed in ("merged into development and installed", "`git pull --ff-only` in the primary checkout", "`poolhouse runtime ensure`",
                    "poolhouse-traind", "Never install an unreviewed branch", "next step"):
         assert needed in said

@@ -10,7 +10,7 @@ import pytest
 from agent_job_kit import began
 from launch_support import signed
 
-from poolhouse import agent_job_record, agent_job_store as store, node_launch
+from poolhouse import agent_job_record, node_launch
 from poolhouse.board import person
 from tests.kit.daemon import Serving
 
@@ -113,9 +113,9 @@ def test_malformed_or_impersonating_post_does_not_deliver(board, doc):
 def test_only_the_signed_in_page_steers_a_running_agent_as_the_owner(board, attack):
     server, node, _worker = board
     child = node.member('claude-0b0b0b', harness='poolhouse', parent=node.worker)
-    store.save(store.AgentJob(child.name, node.worker.name, node.board, 'PLUMBING task', '/tmp/work', 'Plumbing-Q4.gguf'))
+    agent_job_record.save(agent_job_record.AgentJob(child.name, node.worker.name, node.board, 'PLUMBING task', '/tmp/work', 'Plumbing-Q4.gguf'))
     began(child.name)
-    store.set_status(child.name, 'working', 'alias')
+    agent_job_record.set_phase(child.name, 'working', 'alias')
 
     def steers():
         return [each for each in agent_job_record.every(child.name) if each['kind'] == 'steer']

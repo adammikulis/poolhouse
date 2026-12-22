@@ -17,8 +17,8 @@ from poolhouse import (
     agent_job_passes,
     agent_job_record,
     agent_job_steer,
-    agent_job_store as store,
     agent_jobs,
+    job_cli,
     lead_bridge,
 )
 from poolhouse.board import person, session as sessions
@@ -32,9 +32,12 @@ NAME = "claude-0a0a0a"
 def running(node, lead, state="working"):
     """A run on the board under a live lead, and the bridge that hands it what is sent to it."""
     child = node.member(NAME, harness="poolhouse", parent=lead)
-    store.save(store.AgentJob(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
+    agent_job_record.save(agent_job_record.AgentJob(child.name, lead.name, node.board, "PLUMBING task", "/tmp/work", "Plumbing-Q4.gguf"))
     began(child.name)
-    store.set_status(child.name, state, "alias")
+    if state in agent_job_record.LIVE:
+        agent_job_record.set_phase(child.name, state, "alias")
+    else:
+        agent_job_record.end(child.name, state)
     return child, lead_bridge.Bridge(node.session(child), lead.name, child.name)
 
 
@@ -60,7 +63,7 @@ def test_with_no_lead_the_run_is_told_it_leads_itself_once_and_a_question_does_n
     assert "you are now your own lead" in said and time.monotonic() - began < 30, said
     assert "recorded" in bridge.note("PLUMBING I chose main.py")
     assert [e["text"] for e in agent_job_record.every(child.name) if e["kind"] == "unanswered"] == ["PLUMBING which file?"]
-    assert "your own lead" in agent_job_passes.brief_of(store.load(child.name))
+    assert "your own lead" in agent_job_passes.brief_of(agent_job_record.load(child.name))
 
 
 def test_the_owners_message_reaches_a_run_whose_lead_has_ended(lead_node):
@@ -75,7 +78,7 @@ def test_the_owners_message_reaches_a_run_whose_lead_has_ended(lead_node):
 def test_the_leads_steer_command_sends_the_message_as_the_lead_and_never_as_the_owner(lead_node):
     node, lead, _project = lead_node
     child, bridge = running(node, lead)
-    assert agent_jobs.main(["steer", child.name, "PLUMBING from the command line"]) == 0
+    assert job_cli.main(["steer", child.name, "PLUMBING from the command line"]) == 0
     heard = bridge.news()
     assert heard.startswith(lead_bridge.FROM_LEAD.format(lead=lead.name) + "\nPLUMBING from the command line\n"), heard
     assert lead_bridge.FROM_OWNER not in heard, heard
@@ -90,7 +93,7 @@ def test_another_agents_steer_command_sends_the_message_as_that_agents(lead_node
     child, bridge = led(node, lead)
     other = node.member("other-main", model="gpt-5.6", harness="claude-code")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", other.session)
-    assert agent_jobs.main(["steer", child.name, "PLUMBING from another agent"]) == 0
+    assert job_cli.main(["steer", child.name, "PLUMBING from another agent"]) == 0
     heard = bridge.news()
     assert "PLUMBING from another agent" in heard and lead_bridge.FROM_OWNER not in heard, heard
     assert f"[from agent {other.name}" in heard, heard
@@ -105,7 +108,7 @@ def test_a_command_holding_the_persons_session_still_does_not_get_the_owners_lab
     own = person.on(node.client, node.board)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     monkeypatch.setenv(sessions.TOKEN_ENV, own.token)
-    assert agent_jobs.main(["steer", child.name, "PLUMBING with the token of the person"]) == 0
+    assert job_cli.main(["steer", child.name, "PLUMBING with the token of the person"]) == 0
     heard = bridge.news()
     assert "PLUMBING with the token of the person" in heard and lead_bridge.FROM_OWNER not in heard, heard
     assert sent_by(child.name) == (own.name, False)
@@ -119,7 +122,7 @@ def test_the_next_main_session_takes_the_run_over_is_told_once_and_answers_it(le
     successor = node.member("successor", model="gpt-5.6", harness="codex")
     board_cli.waiting(node.session(successor))
     board_cli.waiting(node.session(successor))
-    assert store.load(child.name).lead == successor.name
+    assert agent_job_record.load(child.name).lead == successor.name
     [notice] = [e for e in node.session(successor).read(inbox=True).entries if "you lead" in e.text]
     assert child.name in notice.text and "PLUMBING open question" in notice.text and "\n" not in notice.text
     assert f"{successor.name} is your lead now" in bridge.news()
@@ -167,7 +170,7 @@ def test_the_persons_board_message_to_an_ended_agent_is_only_a_message(lead_node
 def test_handover_preserves_the_recorded_model_and_executor(lead_node):
     node, lead, _project = lead_node
     child, _bridge = orphaned(node, lead)
-    store.keep(child.name, run={"harness": "opencode", "served": {"alias": "Qwen3.8-Flash-Next", "file": "Qwen3.8.gguf"}})
+    agent_job_record.keep(child.name, run={"harness": "opencode", "served": {"alias": "Qwen3.8-Flash-Next", "file": "Qwen3.8.gguf"}})
     successor = node.member("successor", model="gpt-5.6", harness="codex")
     session = node.session(successor)
     assert agent_job_lead.take_over(session) == [child.name]
@@ -185,5 +188,5 @@ def test_handover_without_model_evidence_does_not_inherit_the_new_leads_model(le
     continued = agent_job_record.held(child.name, agent_job_record.LED)["session"]
     identity = next(agent for agent in session.agents() if agent.name == continued)
     assert (identity.model, identity.model_state, identity.harness) == ("", "unknown", "unknown")
-    kept = store.load(child.name)
+    kept = agent_job_record.load(child.name)
     assert kept.inherit_model is False and kept.native[0] == ""

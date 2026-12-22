@@ -141,7 +141,7 @@ def stop_agent_job(run: Run, name: str, cwd: Path | None = None) -> None:
     if agent_job_record.state_of(name)[0] in agent_job_record.LIVE:
         added = run.job.by.get("cwd")
         where = cwd or (Path(added) if added and Path(added).is_dir() else run.folder / "work")
-        run.command(_own("poolhouse.agent_jobs", "stop", name), cwd=where, env=dict(os.environ), within=STOP_S)
+        run.command(_own("poolhouse.job_cli", "stop", name), cwd=where, env=dict(os.environ), within=STOP_S)
     if agent_job_record.state_of(name)[0] not in agent_job_record.LIVE:
         run.awaiting("")
 
@@ -152,7 +152,7 @@ def _one_agent_job(run: Run, asked: dict[str, Any], model: str, label: str) -> t
         return "failed", f"the folder {where} is gone"
     run.say(f"agent job to {model}")
     begin = run.log.tell()
-    code_, why = run.command(_own("poolhouse.agent_jobs", *start_words(asked, model, label)), cwd=where, env=dict(os.environ),
+    code_, why = run.command(_own("poolhouse.job_cli", *start_words(asked, model, label)), cwd=where, env=dict(os.environ),
                              within=STOP_S)
     if code_ or why:
         return _ended(code_, why)

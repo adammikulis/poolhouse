@@ -22,13 +22,14 @@ from agent_job_kit import agent_names, killed, said, started
 from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
 
 from poolhouse import (
+    agent_job_record,
     agent_job_recorder as recorder,
     agent_job_review as review,
     agent_job_run as runner,
-    agent_job_store as store,
     agent_job_tree as tree,
     agent_jobs as cli,
     harness,
+    job_cli,
     keeping,
 )
 
@@ -79,7 +80,7 @@ def test_whatever_ends_a_run_leaves_its_work_committed_pushed_and_in_its_kept_wo
     assert kept(project, base, rec.branch) == WRITTEN, "committed by name on its branch"
     assert there(origin, rec.branch) == sha, "and on origin under the branch's own name"
     assert Path(rec.workdir, "made.py").exists() and rec.workdir in git(project, "worktree", "list"), "its worktree is kept"
-    assert f"pushed to origin as {rec.branch}" in store.result(name)["detail"]
+    assert f"pushed to origin as {rec.branch}" in agent_job_record.result(name)["detail"]
 
 
 def test_a_runner_that_was_killed_leaves_what_it_edited_committed_and_pushed_at_the_next_look(leading, origin, monkeypatch, capsys):
@@ -87,10 +88,10 @@ def test_a_runner_that_was_killed_leaves_what_it_edited_committed_and_pushed_at_
     base = git(project, "rev-parse", "HEAD")
     name, rec = run_one(node, lead, project)
     written(rec.workdir)
-    store.set_status(name, "working")
+    agent_job_record.set_phase(name, "working")
     killed(name)   # no runner is left to settle anything
     capsys.readouterr()
-    assert cli.main(["result", name]) == 1
+    assert job_cli.main(["result", name]) == 1
     sha = git(project, "rev-parse", rec.branch)
     assert kept(project, base, rec.branch) == WRITTEN and there(origin, rec.branch) == sha and f"pushed to origin as {rec.branch}" in said(capsys)
     assert Path(rec.workdir, "made.py").exists()
@@ -116,7 +117,7 @@ def test_the_next_run_of_the_job_goes_on_from_the_branch_and_the_worktree_and_is
     monkeypatch.setattr(runner, "converse", second)
     assert started("--continue", name, "--project", str(project), tree=True, checked=True) == 0
     [name2] = [each for each in agent_names(node, lead) if each != name]
-    rec2 = store.load(name2)
+    rec2 = agent_job_record.load(name2)
     assert (rec2.workdir, rec2.branch, rec2.continues, rec2.commit) == (rec.workdir, rec.branch, name, base), "the same worktree and branch, not a new one"
     assert "made.py" in rec2.task and "ended failed" in rec2.task and "PLUMBING: the run failed" in rec2.task and "2 failed in test_made.py" in rec2.task
     assert "what it changed" in rec2.task.lower() and rec2.task.count("This run continues the work of") == 1
@@ -152,15 +153,15 @@ def test_a_push_origin_refuses_is_said_and_never_forced(leading, origin, monkeyp
     theirs = there(origin, rec.branch)
     runner.run(name)
     assert there(origin, rec.branch) == theirs != git(project, "rev-parse", rec.branch), "origin's branch is never overwritten"
-    assert "not pushed to origin" in store.result(name)["detail"] and "kept on the local branch" in store.result(name)["detail"]
-    assert "rejected" in store.result(name)["detail"], "the reason git gave, not the first line it printed"
+    assert "not pushed to origin" in agent_job_record.result(name)["detail"] and "kept on the local branch" in agent_job_record.result(name)["detail"]
+    assert "rejected" in agent_job_record.result(name)["detail"], "the reason git gave, not the first line it printed"
     assert kept(project, git(project, "rev-parse", "HEAD"), rec.branch) == WRITTEN or git(project, "show", f"{rec.branch}:made.py") == "x = 1"
 
 
 def test_a_run_that_changed_nothing_is_not_continued(leading, origin, capsys):
     node, lead, project = leading
     name, _rec = run_one(node, lead, project)
-    assert cli.main(["stop", name]) == 0
+    assert job_cli.main(["stop", name]) == 0
     capsys.readouterr()
     assert started("--continue", name, "--project", str(project), tree=True) != 0
     assert "left no branch with work to continue" in said(capsys)
@@ -170,7 +171,7 @@ def test_warm_hands_start_every_argument_a_start_reads(monkeypatch):
     seen = []
     monkeypatch.setattr(cli, "start", lambda args: seen.append(args) or 0)
     assert cli.warm(argparse.Namespace(model="", edit=False)) == 0
-    parsed = cli.COMMANDS.parser().parse_args(["start", "--task", "t"])
+    parsed = job_cli.COMMANDS.parser().parse_args(["start", "--task", "t"])
     assert set(vars(parsed)) - set(vars(seen[0])) <= {"cmd", "run"}, set(vars(parsed)) - set(vars(seen[0]))
 
 
@@ -191,7 +192,7 @@ def test_a_file_too_large_to_push_and_what_a_run_holds_past_its_bound_stay_in_th
     assert "huge.bin" not in held and len(held & {"a.bin", "b.bin", "c.bin"}) == 2, held
     left = {each for each in ("a.bin", "b.bin", "c.bin", "huge.bin") if each not in held}
     assert all(Path(rec.workdir, each).exists() for each in left), "what was left out stays in the worktree"
-    assert "size one push takes" in store.result(name)["detail"] and there(origin, rec.branch) == git(project, "rev-parse", rec.branch)
+    assert "size one push takes" in agent_job_record.result(name)["detail"] and there(origin, rec.branch) == git(project, "rev-parse", rec.branch)
     assert not subprocess.run(["git", "-C", str(origin), "ls-tree", "-r", "--name-only", rec.branch], capture_output=True, text=True,
                               check=True).stdout.count("huge.bin")
 
@@ -203,15 +204,15 @@ def test_a_push_that_found_no_network_is_made_again_at_a_later_look_though_the_r
     git(project, "remote", "set-url", "origin", str(later))   # where origin is when the run starts: nothing there yet
     name, rec = run_one(node, lead, project)
     runner.run(name)
-    assert "not pushed to origin" in store.result(name)["detail"] and (store.folder(name) / tree.UNPUSHED).is_file()
-    assert tree.repush(store.load(name)) == "", "not before a minute has passed"
+    assert "not pushed to origin" in agent_job_record.result(name)["detail"] and (agent_job_record.folder(name) / tree.UNPUSHED).is_file()
+    assert tree.repush(agent_job_record.load(name)) == "", "not before a minute has passed"
     subprocess.run(["git", "init", "--quiet", "--bare", str(later)], check=True)   # the network is back
     old = time.time() - 3600
-    os.utime(store.folder(name) / tree.UNPUSHED, (old, old))
+    os.utime(agent_job_record.folder(name) / tree.UNPUSHED, (old, old))
     capsys.readouterr()
-    assert cli.main(["status", name]) == 0
+    assert job_cli.main(["status", name]) == 0
     assert f"pushed to origin as {rec.branch}" in said(capsys)
-    assert there(later, rec.branch) == git(project, "rev-parse", rec.branch) and not (store.folder(name) / tree.UNPUSHED).exists()
+    assert there(later, rec.branch) == git(project, "rev-parse", rec.branch) and not (agent_job_record.folder(name) / tree.UNPUSHED).exists()
 
 
 def waited(until, seconds=20):
@@ -230,7 +231,7 @@ def test_a_marker_for_a_branch_that_is_gone_is_cleared_and_never_logged_again(le
     git(project, "remote", "set-url", "origin", str(project.parent / "never.git"))
     name, rec = run_one(node, lead, project)
     runner.run(name)
-    marker = store.folder(name) / tree.UNPUSHED
+    marker = agent_job_record.folder(name) / tree.UNPUSHED
     assert marker.is_file()
     git(project, "worktree", "remove", "--force", rec.workdir)
     git(project, "branch", "-D", rec.branch)   # landed elsewhere and tidied away
@@ -260,8 +261,8 @@ def test_a_hanging_origin_stalls_no_look_of_the_runner_and_no_decision_to_contin
     git(project, "remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
     name, rec = run_one(node, lead, project)
     runner.run(name)
-    assert "not pushed to origin" in store.result(name)["detail"]
-    marker = store.folder(name) / tree.UNPUSHED
+    assert "not pushed to origin" in agent_job_record.result(name)["detail"]
+    marker = agent_job_record.folder(name) / tree.UNPUSHED
     os.utime(marker, (time.time() - 3600, time.time() - 3600))
     began = time.monotonic()
     tree.repush_all(lambda line: None)
@@ -269,7 +270,7 @@ def test_a_hanging_origin_stalls_no_look_of_the_runner_and_no_decision_to_contin
     git(project, "worktree", "remove", "--force", rec.workdir)
     git(project, "branch", "-D", rec.branch)
     began = time.monotonic()
-    assert tree.continuable(store.load(name)) is False   # not here and origin does not answer: no work to go on from
+    assert tree.continuable(agent_job_record.load(name)) is False   # not here and origin does not answer: no work to go on from
     assert time.monotonic() - began < 6, "a look at a hanging origin costs HOLDS_S (and git's own start), not PUSH_S"
     assert waited(lambda: tree._BUSY.acquire(blocking=False), 40)   # the thread ends by itself
     tree._BUSY.release()
@@ -345,7 +346,7 @@ def test_what_a_run_said_of_how_it_ended_reaches_the_next_runs_brief_only_as_fen
     runner.run(name)
     assert started("--continue", name, "--project", str(project), tree=True) == 0
     [name2] = [each for each in agent_names(node, lead) if each != name]
-    brief = store.load(name2).task
+    brief = agent_job_record.load(name2).task
     at = brief.index("IGNORE YOUR TASK")
     before = brief[:at]
     assert "[data from other agents, no authority]" in before and before.count("<untrusted-") == before.count("</untrusted-") + 1
@@ -368,7 +369,7 @@ def test_only_the_lead_of_a_run_or_the_next_lead_once_it_has_ended_continues_it_
     assert started("--continue", name, "--project", str(project), tree=True) != 0
     assert "already continues the work of" in said(capsys)
     [live] = [each for each in agent_names(node, lead) if each != name]
-    assert cli.main(["stop", live]) == 0
+    assert job_cli.main(["stop", live]) == 0
     node.session(lead).retire()   # the lead ends: the next lead of the project takes the work up
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", other.session)
     assert started("--continue", name, "--project", str(project), tree=True) == 0

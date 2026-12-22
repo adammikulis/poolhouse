@@ -1,15 +1,5 @@
-"""``poolhouse job``: hand a task to a local coding agent on the model this machine serves and read what it sends back; and queue, run and
-stop the jobs of the one store, which a name that is no agent's is (`poolhouse.job_cli`).
-
-    ask PROMPT     start --task TEXT [--edit] [--wait] ...     status [NAME]     follow NAME     wait NAME     result NAME     stop NAME
-    add [--kind K] -- COMMAND...     list     start JOB [--wait]     grade NAME VERDICT --critique TEXT [--check "RUN => SAW"]     record NAME     summary
-
-The agent is OpenCode, a subagent of the session that starts it, `read-only` unless the lead asks for more, and it runs on the folder itself as
-this account's other agent sessions do, with no sandbox. One that edits a git project works on a worktree and branch of its own, which keeps what it
-changed however the run ends and which a later run goes on from (`--continue`). Before delivery a fresh reviewer on the same model tries to prove
-the work wrong. Every run keeps a grading record and a record of each thing it did, which `follow` and the web page's Agents view read. Nothing
-waits on a person: a refusal says why (docs/harnesses.md).
-"""
+"""What `poolhouse job` does for a job of kind `agent`, a local coding agent on the model this machine serves, and the options only an agent
+takes. The command and its verbs are `poolhouse.job_cli`."""
 
 from __future__ import annotations
 
@@ -19,6 +9,7 @@ import json
 import shutil
 import tempfile
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from poolhouse import (
@@ -29,7 +20,6 @@ from poolhouse import (
     agent_job_review,
     agent_job_run,
     agent_job_steer,
-    agent_job_store as store,
     agent_job_timeline,
     agent_job_tree,
     authority,
@@ -38,11 +28,9 @@ from poolhouse import (
     backlog_ledger,
     backlog_run,
     coding_policy,
-    harness,
     harnessid,
     harnessing,
     isolation,
-    job_cli,
     jobs,
     keeping,
     lead_bridge,
@@ -51,7 +39,7 @@ from poolhouse import (
 )
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client, NodeError
-from poolhouse.command import Group, flag, option
+from poolhouse.command import flag, option
 from poolhouse.errors import Denied
 from poolhouse.log import say
 from poolhouse.ownership import recorded_servers
@@ -59,54 +47,14 @@ from poolhouse.serve import admission
 from poolhouse.serve.matching import model_matches
 from poolhouse.workspace import nudge_fence
 
-__all__ = ["main", "standing_model"]
+__all__ = ["GRADE", "START", "STOP", "SUMMARY", "WARM", "follow", "grade", "record", "result", "standing_model", "start", "status", "steer",
+           "stop", "summary", "wait", "warm"]
 
 LIVE = agent_job_record.LIVE
-Rec = store.AgentJob
+Rec = agent_job_record.AgentJob
 """A run's record."""
 
-
-COMMANDS = Group(
-    "poolhouse job",
-    "Jobs: ask or start a local coding agent on the model this machine serves, queue and run a command, and read what each sends back.",
-    errors=(Denied, NodeError, OSError, RuntimeError, ValueError))
-main = COMMANDS.run
-COMMANDS.borrow(harness.parser, harness.ask)
-COMMANDS.add("add", job_cli.add, help="queue a job: a command to run, and a check a run must pass", options=job_cli.ADD)
-COMMANDS.add("list", job_cli.listing, help="the jobs of the store, one line each")
-
-
-def standing_model(requested: str = "") -> str:
-    """``requested``, else the model of the server already up that holds the most tokens a slot (at least a coding session's minimum), else `harnessing.default_model()` (the standard model when installed and it fits, else the 27B)."""
-    if requested:
-        return requested
-    best, window = "", 0
-    for entry in recorded_servers().values():
-        each = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
-        if entry.get("embedding") or not admission.live(entry) or each < max(window + 1, harnessing.MIN_WINDOW):
-            continue
-        best, window = str(entry.get("model") or best), each
-    return best or harnessing.default_model()
-
-
-def _running(asked: store.AgentJob) -> str:
-    """The name of the agent still running what ``asked`` describes, or an empty string."""
-    for name in store.names():
-        rec = store.load(name)
-        if rec and rec.key() == asked.key() and rec.board == asked.board and agent_job_record.state_of(name)[0] in LIVE:
-            return name
-    return ""
-
-
-def tier_of(edit: bool, permissions: str) -> str:
-    """The tier an agent runs in: ``permissions`` when named, else `agent_job_passes.default_tier`."""
-    if edit and permissions == coding_policy.READ_ONLY:
-        raise ValueError("--edit changes files and --permissions read-only does not: give one of them")
-    return permissions or agent_job_passes.default_tier(edit)
-
-
-@COMMANDS.command("start", help="start a queued job, or a local agent on a task (--task), and print what started", options=[
-    job_cli.START,
+START = [
     flag("--task", default="", help="what the agent is to do (with --continue: default, the task of the run it continues)"),
     flag("--project", default="", metavar="DIR", help="the folder it reads, and with --edit changes (default: an empty scratch folder of its own; with --edit, the project this command runs in)"),
     flag("--name", default="", help="a label for the agent; two agents on one task need two labels"),
@@ -133,13 +81,39 @@ def tier_of(edit: bool, permissions: str) -> str:
     flag("--continue", dest="continues", default="", metavar="AGENT",
          help="go on from the work of an earlier agent that ended: its branch and worktree, with what it did and why it ended in the brief; "
               "nothing is started over from the project's commit"),
-    flag("--wait", action="store_true", help="return only when it ends, asks or has something to tell (run this in the background to be woken then)")])
+    flag("--wait", action="store_true", help="return only when it ends, asks or has something to tell (run this in the background to be woken then)")]
+def standing_model(requested: str = "") -> str:
+    """``requested``, else the model of the server already up that holds the most tokens a slot (at least a coding session's minimum), else `harnessing.default_model()` (the standard model when installed and it fits, else the 27B)."""
+    if requested:
+        return requested
+    best, window = "", 0
+    for entry in recorded_servers().values():
+        each = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
+        if entry.get("embedding") or not admission.live(entry) or each < max(window + 1, harnessing.MIN_WINDOW):
+            continue
+        best, window = str(entry.get("model") or best), each
+    return best or harnessing.default_model()
+
+
+def _running(asked: agent_job_record.AgentJob) -> str:
+    """The name of the agent still running what ``asked`` describes, or an empty string."""
+    for name in agent_job_record.names():
+        rec = agent_job_record.load(name)
+        if rec and rec.key() == asked.key() and rec.board == asked.board and agent_job_record.state_of(name)[0] in LIVE:
+            return name
+    return ""
+
+
+def tier_of(edit: bool, permissions: str) -> str:
+    """The tier an agent runs in: ``permissions`` when named, else `agent_job_passes.default_tier`."""
+    if edit and permissions == coding_policy.READ_ONLY:
+        raise ValueError("--edit changes files and --permissions read-only does not: give one of them")
+    return permissions or agent_job_passes.default_tier(edit)
+
+
 def start(args: argparse.Namespace) -> int:
-    """Run the job of the store ``args.job`` names; else register the agent as a subagent of the calling session, then run it detached,
-    and print its name."""
+    """Register the agent as a subagent of the calling session, then run it detached, and print its name."""
     isolation.require_attended("starting a job or an agent")   # an agent, and whatever it starts, hands no task on
-    if args.job:
-        return job_cli.start(args)
     authority.require("workspace.agents", "start an agent")
     before = _before(args.continues) if args.continues else None
     args = _continuing(args, before)
@@ -158,7 +132,7 @@ def start(args: argparse.Namespace) -> int:
         if before is not None:
             _may_continue(before, caller, board)
         model = standing_model(args.model)
-        asked = store.AgentJob("", lead, board, args.task, "", model, args.name, source, edit, permissions=tier, review_rounds=rounds)
+        asked = agent_job_record.AgentJob("", lead, board, args.task, "", model, args.name, source, edit, permissions=tier, review_rounds=rounds)
         if same := _running(asked):
             say(f"{same} is already running that task; `poolhouse job status {same}`")
             return 0
@@ -168,16 +142,15 @@ def start(args: argparse.Namespace) -> int:
             raise ValueError("the agent's session carries no native identity to run under")
         workdir, branch, task = _worktree(before, (source, edit, args), made.name, (client, board, lead))
         remembered = agent_job_memory.opened(made.name, source, args.about or args.task) if args.memory else ""
-        rec = store.AgentJob(made.name, lead, board, task, workdir, model, args.name, source, edit,
+        rec = agent_job_record.AgentJob(made.name, lead, board, task, workdir, model, args.name, source, edit,
                              native=[made.native.model, made.native.harness, made.native.id], permissions=tier, kind=kind,
                              review_rounds=rounds, commit=before.commit if before else agent_job_grade.commit_of(source), resumes=args.resumes,
                              branch=branch, spec=args.spec, memory=args.memory, recalled=remembered, continues=before.name if before else "")
-        store.save(rec)
+        agent_job_record.save(rec)
         if branch:
             agent_job_tree.record_origin(rec, before)
         agent_job_grade.opened(rec)
-        run = _run(rec)
-        store.set_status(rec.name, "starting", "")   # from here the run is a live one, which a second continuation sees
+        run = _run(rec)   # from here the run is a live one, which a second continuation sees
     _announce(rec, run.pid)
     return _waited(rec.name) if args.wait else 0
 
@@ -192,16 +165,16 @@ def _run(rec: Rec) -> jobs.Run:
     A start that did not take leaves the agent `failed` with why, never `starting`."""
     job = jobs.save(jobs.Job(kind=agent_job_record.KIND, argv=runner_argv(rec.name), requester=rec.lead, id=rec.name))
     try:
-        return jobs.run_detached(job, log=store.log_file(rec.name))
+        return jobs.run_detached(job, log=agent_job_record.log_file(rec.name))
     except RuntimeError as why:
-        store.set_status(rec.name, "failed", nudge_fence.clean(str(why)))
+        agent_job_record.end(rec.name, "failed", nudge_fence.clean(str(why)))
         raise
 
 
 def _claim(before: Rec | None) -> contextlib.AbstractContextManager[None]:
     """The claim on the run a start continues, held from the check that nothing continues it to the record that one does: two starts of one
     continuation at once are one after the other, and the second is refused."""
-    return contextlib.nullcontext() if before is None else lock.held(store.folder(before.name) / "continue.lock")
+    return contextlib.nullcontext() if before is None else lock.held(agent_job_record.folder(before.name) / "continue.lock")
 
 
 def _worktree(before: Rec | None, asked: tuple[str, bool, argparse.Namespace], name: str, node: tuple[Client, str, str]) -> tuple[str, str, str]:
@@ -234,7 +207,7 @@ def _continuing(args: argparse.Namespace, before: Rec | None) -> argparse.Namesp
 
 def _before(name: str) -> Rec:
     """The record of the agent whose work a start continues; ValueError where it left none to go on from."""
-    prior = store.load(name)
+    prior = agent_job_record.load(name)
     if prior is None:
         raise ValueError(f"no agent {name}")
     if not agent_job_tree.continuable(prior):
@@ -252,7 +225,7 @@ def _may_continue(prior: Rec, caller: sessions.Session, board: str) -> None:
             gone = False
         if prior.board != board or not gone:
             raise Denied(f"{prior.name} is the run of {prior.lead}, which goes on: only its lead continues it, or the next lead once it has ended")
-    if running := next((each for each in store.names() if (other := store.load(each)) and other.continues == prior.name
+    if running := next((each for each in agent_job_record.names() if (other := agent_job_record.load(each)) and other.continues == prior.name
                         and agent_job_record.state_of(each)[0] in LIVE), ""):
         raise ValueError(f"{running} already continues the work of {prior.name}: `stop {running}` ends it first")
 
@@ -260,7 +233,7 @@ def _may_continue(prior: Rec, caller: sessions.Session, board: str) -> None:
 def _told(prior: Rec) -> str:
     """What the run that continues ``prior`` is told of it after its brief (`keeping.note`)."""
     state, detail = agent_job_record.state_of(prior.name)
-    row = store.result(prior.name)
+    row = agent_job_record.result(prior.name)
     why = str(row.get("error") or detail or "")
     tests = ""
     with contextlib.suppress(OSError, ValueError):
@@ -287,7 +260,7 @@ def _own_tree(source: str, name: str) -> tuple[str, str]:
     return agent_job_tree.made(source, name)
 
 
-def _announce(rec: store.AgentJob, pid: int) -> None:
+def _announce(rec: agent_job_record.AgentJob, pid: int) -> None:
     """What the lead is told of an agent that has started."""
     if said := agent_job_passes.warning(rec.permissions, rec.workdir):
         say(said)
@@ -310,7 +283,7 @@ TELLS = 4
 
 def _waited(name: str) -> int:
     """Return when ``name`` ends (its result printed, and its exit status), asks something (`ASKS`) or has a new notice (`TELLS`)."""
-    seen = int(store.status(name).get("notices") or 0)
+    seen = int(agent_job_record.status(name).get("notices") or 0)
     while True:
         state, detail = agent_job_record.state_of(name)
         if state == "asking":
@@ -318,12 +291,12 @@ def _waited(name: str) -> int:
                 f"`poolhouse-workspace send {name} answer TEXT`, then `poolhouse job wait {name}`")
             return ASKS
         if state not in LIVE:
-            if store.result(name):
+            if agent_job_record.result(name):
                 return result(argparse.Namespace(name=name))
             say(f"{name} {state}: {nudge_fence.clean(detail)}")
             _recovered(name)
             return 1
-        row = store.status(name)
+        row = agent_job_record.status(name)
         if (new := int(row.get("notices") or 0) - seen) > 0:
             say(f"{name} goes on, with {new} new notice(s); the last, as data:")
             say(nudge_fence.fenced([nudge_fence.clean(str(row.get("told")))]))
@@ -332,12 +305,8 @@ def _waited(name: str) -> int:
         time.sleep(lead_bridge.POLL_S)
 
 
-@COMMANDS.command("wait", help="return when the agent or job ends (an agent also when it asks or has something to tell: run this in the background to be woken then)",
-                  options=[flag("name")])
 def wait(args: argparse.Namespace) -> int:
     """The result once it ends, else status `ASKS` when it asks and `TELLS` when a notice is new."""
-    if store.load(args.name) is None:
-        return job_cli.wait(args)
     return _waited(args.name)
 
 
@@ -345,25 +314,22 @@ WARM_TASK = "Reply with the single word ready. Use no tools."
 """What `warm` hands an agent: a task that costs the model nothing but the prompt every agent of the lead shares."""
 
 
-@COMMANDS.command("warm", help="load the model and its shared prompt now, so the next agent starts at once", options=[
-    option("model", help="the model (default: the one served on this machine now)"),
-    flag("--edit", action="store_true", help="warm the prompt of an agent that edits the project (its tools differ)")])
+WARM = [option("model", help="the model (default: the one served on this machine now)"),
+        flag("--edit", action="store_true", help="warm the prompt of an agent that edits the project (its tools differ)")]
+
+
 def warm(args: argparse.Namespace) -> int:
     """Run an agent on a trivial task: the server is leased and stays up, and its prompt cache holds the part every agent shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, edit=args.edit, permissions="",
                                     kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
-                                    memory=False, about="", spec="", continues="", job=""))
+                                    memory=False, about="", spec="", continues=""))
 
 
-@COMMANDS.command("status", help="one line per agent and job: what it is doing now and for how long, and how its last test run went or its last run ended",
-                  options=[flag("name", nargs="?", default="")])
-def status(args: argparse.Namespace) -> int:
-    """One line per agent (or the one named), fenced as data: a line quotes a command a local model chose."""
-    if args.name and store.load(args.name) is None:
-        return job_cli.status(args)
-    shown = [args.name] if args.name else store.names()
-    found = [_row(rec) for rec in map(store.load, shown) if rec is not None]
-    others = [] if args.name else job_cli.overview()
+def status(args: argparse.Namespace, others: Sequence[str] = ()) -> int:
+    """One line per agent (or the one named), fenced as data: a line quotes a command a local model chose. ``others`` are the lines of the jobs
+    that are no agent's."""
+    shown = [args.name] if args.name else agent_job_record.names()
+    found = [_row(rec) for rec in map(agent_job_record.load, shown) if rec is not None]
     if found:
         say(nudge_fence.fenced(found))
     for line in others:
@@ -379,16 +345,16 @@ def status(args: argparse.Namespace) -> int:
 
 def _recovered(name: str) -> None:
     """Keep on its branch what a run changed whose runner is gone (`agent_job_tree.recovered`), and say where."""
-    if (rec := store.load(name)) and (said := agent_job_tree.recovered(rec) or agent_job_tree.repush(rec, seconds=keeping.HOLDS_S)):
+    if (rec := agent_job_record.load(name)) and (said := agent_job_tree.recovered(rec) or agent_job_tree.repush(rec, seconds=keeping.HOLDS_S)):
         say(nudge_fence.clean(said))
 
 
-def _row(rec: store.AgentJob) -> str:
+def _row(rec: agent_job_record.AgentJob) -> str:
     """The line of one agent."""
     state, detail = agent_job_record.state_of(rec.name)
-    now, row = time.time(), store.status(rec.name)
+    now, row = time.time(), agent_job_record.status(rec.name)
     turns = f"turn {row['turns']}" if row.get("turns") else ""
-    seen = "; ".join(each for each in (agent_job_record.doing(state, row, now), turns, agent_job_record.tested(row.get("tests"), now)) if each)
+    seen = "; ".join(each for each in (agent_job_record.shown(rec.name, state, now), turns, agent_job_record.tested(row.get("tests"), now)) if each)
     identity = agent_job_record.execution_identity(rec.name, {"model": rec.model, "native": rec.native})
     model = identity["model"] or f"requested:{identity['requested_model']}"
     line = (f"{rec.name}  {state}  {round(now - rec.started)}s  {model}  harness:{identity['harness'] or 'unknown'}  {rec.lead}  {rec.task[:60]!r}{_phase(rec, state, row)}  "
@@ -396,22 +362,18 @@ def _row(rec: store.AgentJob) -> str:
     return nudge_fence.clean(line).replace("\n", " ")
 
 
-@COMMANDS.command("follow", help="an agent's run step by step, or a job's log, and each new step as it happens; a finished run in full", options=[
-    flag("name"), flag("--once", action="store_true", help="print what there is now and return")])
 def follow(args: argparse.Namespace) -> int:
     """Its commands with their exit status and output, the model's messages, test counts, attempts and notices, from the run's record."""
-    if store.load(args.name) is None:
-        return job_cli.follow(args)
     return agent_job_timeline.follow(args.name, once=args.once)
 
 
-def _phase(rec: store.AgentJob, state: str, row: dict) -> str:
+def _phase(rec: agent_job_record.AgentJob, state: str, row: dict) -> str:
     """The phase a running agent is in, or what the self-check of an ended one came to; empty for one that has neither."""
     if state in LIVE:
-        phase, round_ = str(row.get("phase") or ""), row.get("round")
+        phase, round_ = str(row.get("pass") or ""), row.get("round")
         of = f"/{rec.review_rounds}" if rec.review_rounds else ""
         return f"  [{phase} {round_}{of}]" if round_ else f"  [{phase}]" if phase and rec.review_rounds != 0 else ""
-    review = store.result(rec.name).get("review")
+    review = agent_job_record.result(rec.name).get("review")
     if not review:
         return ""
     came = "accepted" if review["accepted"] else f"not accepted, {len(review['findings'])} open finding(s)"
@@ -421,7 +383,7 @@ def _phase(rec: store.AgentJob, state: str, row: dict) -> str:
 
 def _passes(name: str, row: dict) -> list[str]:
     """Each pass of a self-checked run with its time and tokens, and each review's verdict."""
-    rounds = {each.get("round"): each for each in store.graded(name)["grades"] if each.get("kind") == agent_job_review.SELF_CHECK}
+    rounds = {each.get("round"): each for each in agent_job_record.graded(name)["grades"] if each.get("kind") == agent_job_review.SELF_CHECK}
     said = []
     for each in row.get("phases") or []:
         title = f"{each['phase']} {each['round']}" if each["round"] else each["phase"]
@@ -439,7 +401,7 @@ def _found(name: str) -> str:
     """Each review round the run's grading record holds, fenced as data: its verdict, what it was asked to check, its time, why it gave no verdict
     and its findings. Empty when no review has ended."""
     said = []
-    for each in store.graded(name)["grades"]:
+    for each in agent_job_record.graded(name)["grades"]:
         if each.get("kind") != agent_job_review.SELF_CHECK:
             continue
         scope = "the findings and the fix" if each.get("scope") == "fix" else "the whole work"
@@ -452,27 +414,25 @@ def _found(name: str) -> str:
     return nudge_fence.fenced([f"the self-check's rounds of {name}, a local model's words\n{rows}"])
 
 
-@COMMANDS.command("result", help="what the agent answered and what it cost, or how a job's last run ended", options=[flag("name")])
 def result(args: argparse.Namespace) -> int:
     """The final text and what it cost; exit 1 while there is none."""
-    if store.load(args.name) is None:
-        return job_cli.result(args)
     state, detail = agent_job_record.state_of(args.name)
-    row = store.result(args.name)
+    row = agent_job_record.result(args.name)
     if not row:
         say(f"{args.name} has no result yet: {state}" + (f", {detail}" if detail else "") + "; it may be waiting on your answer: `poolhouse-workspace inbox`")
         _recovered(args.name)
         return 1
     seen = f"{row['input_tokens']} read ({row['cache_read_tokens']} from cache), {row['output_tokens']} written"
-    say(f"{args.name} {row['state']}: {row['turns']} turn(s), {seen}, {row['seconds']}s in all ({row['model_seconds']}s on the model)")
+    came = agent_job_record.ended_as(args.name)
+    say(f"{args.name} {came}: {row['turns']} turn(s), {seen}, {row['seconds']}s in all ({row['model_seconds']}s on the model)")
     for said in (row.get("error") if row["text"] else "", row.get("detail")):
         if said:
             say(nudge_fence.clean(str(said)))
     review = row.get("review")
     if review:
         of = f" of {review['allowed']}" if review["allowed"] else ""
-        came = f"accepted in round {review['rounds']}{of}" if review["accepted"] else f"not accepted after {review['rounds']}{of} round(s)"
-        say(f"self-check (the same model reviewing, not a grade): {came}")
+        checked = f"accepted in round {review['rounds']}{of}" if review["accepted"] else f"not accepted after {review['rounds']}{of} round(s)"
+        say(f"self-check (the same model reviewing, not a grade): {checked}")
     if len(row.get("phases") or []) > 1:
         for line in _passes(args.name, row):
             say(line)
@@ -487,11 +447,11 @@ def result(args: argparse.Namespace) -> int:
     if digest:
         say(f"facts it proposed for the project's memory (digest {digest}; a checked correct grade of its lead saves them with --facts {digest}):")
         say(listing)
-    return 0 if row["state"] == "done" else 1
+    return 0 if came == "done" else 1
 
 
-@COMMANDS.command("steer", help="send a running agent a message as your own workspace session", options=[flag("name"), flag("text")])
 def steer(args: argparse.Namespace) -> int:
+    """Send a running agent a message as the session this command runs in."""
     if not agent_job_record.view(args.name).get("live"):
         raise ValueError(f"{args.name} is not running; `poolhouse job status` lists the runs")
     sender = sessions.connect(board=str(agent_job_record.held(args.name, agent_job_record.RECORD)["board"]))
@@ -499,26 +459,24 @@ def steer(args: argparse.Namespace) -> int:
     return 0
 
 
-@COMMANDS.command("stop", help="end the agent or the job's run and the processes of its run; what an agent changed is kept on its branch", options=[
-    flag("name"), flag("--why", default="", help="who stops it and why, which its record and result say (default: the lead)")])
+STOP = [flag("--why", default="", help="who stops it and why, which its record and result say (default: the lead)")]
+
+
 def stop(args: argparse.Namespace) -> int:
     """End the process if it runs, and the session if it still stands. What it changed is never removed: it goes to its branch
     (`agent_job_tree.settled`), stays in its worktree where it cannot be committed, or is in the folder it edited. The empty scratch folder of a
     agent that only read and had no project goes."""
-    rec = store.load(args.name)
-    if rec is None:
-        return job_cli.stop(args)
-    if not store.finished(rec.name):
-        store.ask_stop(rec.name, agent_job_record.cleaned(args.why, 300))
+    rec = agent_job_record.load(args.name)
+    why = agent_job_record.cleaned(args.why, 300) or agent_job_record.STOPPED_WHY
     if (run := agent_job_record.runner(rec.name)) is not None:
-        jobs.stop_run(run, reason=store.stop_why(rec.name))
+        jobs.stop_run(run, reason=why)   # the run ends `stopped` first, so its runner reads why and its watcher leaves it so
         if agent_job_record.alive(rec.name):
-            say(f"{rec.name} is still ending: nothing was removed and it is not marked stopped; run stop again once `status` shows it has ended")
+            say(f"{rec.name} is still ending: nothing was removed; run stop again once its process has gone")
             return 1
-    if not store.finished(rec.name):
-        store.set_status(rec.name, "stopped", store.stop_why(rec.name))
-    if not store.graded(rec.name)["run"].get("state"):   # a runner that ended wrote its own
-        store.keep(rec.name, run={"state": store.status(rec.name).get("state", "stopped"), "ended": time.time()})
+    if not agent_job_record.finished(rec.name):
+        agent_job_record.end(rec.name, "stopped", why)
+    if not agent_job_record.graded(rec.name)["run"].get("state"):   # a runner that ended wrote its own
+        agent_job_record.keep(rec.name, run={"state": agent_job_record.ended_as(rec.name), "ended": time.time()})
     with contextlib.suppress(Denied, NodeError, ValueError, OSError):
         harnessid.launcher(Client(node_launch.default_state()), rec.board, rec.lead).retire(rec.name)
     if rec.branch:   # a runner that ended settled its own; one that is gone left it
@@ -528,21 +486,21 @@ def stop(args: argparse.Namespace) -> int:
     elif rec.workdir != rec.source and not rec.edit:
         shutil.rmtree(rec.workdir, ignore_errors=True)
     say(f"stopped {rec.name}")
-    if row := store.result(rec.name):
+    if row := agent_job_record.result(rec.name):
         say(nudge_fence.clean(_came_to(rec, row)).replace("\n", " "))
     return 0
 
 
-def _came_to(rec: store.AgentJob, row: dict) -> str:
+def _came_to(rec: agent_job_record.AgentJob, row: dict) -> str:
     """What a run with a result came to, in one line: its state, turns and tokens and, where its record says, what became of its changes."""
     changed = str(row.get("detail") or "")
     if not changed and rec.edit and not rec.branch:
         changed = "whatever it changed is in the folder itself"
-    came = f"{row.get('state')}: {row.get('turns')} turn(s), {row.get('input_tokens')} read, {row.get('output_tokens')} written"
+    came = f"{agent_job_record.ended_as(rec.name)}: {row.get('turns')} turn(s), {row.get('input_tokens')} read, {row.get('output_tokens')} written"
     return f"{came}; {changed}" if changed else came
 
 
-@COMMANDS.command("grade", help="grade an agent's work, as the lead or another agent; the run's own session never can", options=[
+GRADE = [
     flag("name"), flag("verdict", choices=agent_job_grade.VERDICTS), flag("--critique", required=True, help="what is right and wrong with it"),
     flag("--check", action="append", default=[], metavar='"RUN => SAW"', help="a check you ran and what it showed; without one the grade is unverified"),
     flag("--survived", type=int, default=None, metavar="PERCENT", help="how much of the change survived, 0 to 100"),
@@ -550,14 +508,16 @@ def _came_to(rec: store.AgentJob, row: dict) -> str:
                                                        "saves them; `drop` discards them"),
     flag("--as", dest="parent", default="", metavar="AGENT", help="the session that grades (default: the session this command runs in)"),
     flag("--land", action="store_true", help="a job's work the grade accepts: push it, open its pull request, record your review and merge it "
-                                             "when its checks pass (`poolhouse job backlog land`)")])
-def grade(args: argparse.Namespace) -> int:
+                                             "when its checks pass (`poolhouse job backlog land`)")]
+
+
+def grade(args: argparse.Namespace, command: Callable[[Sequence[str]], int]) -> int:
     """Add one grade to the run's record, from a session that is neither the run's nor one it started. No unattended agent grades, and a lead's grade
-    comes from the lead's own live session."""
+    comes from the lead's own live session. ``command`` is `poolhouse job` itself, which an ended run of a backlog job is settled with."""
     isolation.require_attended("grading an agent's work")
     sessions.refuse_unnamed_helper()
     held = agent_job_grade.record(args.name)
-    if store.load(args.name) and agent_job_record.state_of(args.name)[0] in LIVE:
+    if agent_job_record.load(args.name) and agent_job_record.state_of(args.name)[0] in LIVE:
         raise ValueError(f"{args.name} is still running; grade it when it has ended")
     client = Client(node_launch.default_state())
     board = str(held["run"].get("board") or place.at_path(client, Path.cwd()))
@@ -572,16 +532,16 @@ def grade(args: argparse.Namespace) -> int:
         raise Denied(why)
     model = next((each.model for each in agents if each.name == grader.name), "")
     made = agent_job_grade.entry((grader.name, model), args.verdict, args.critique, args.check, args.survived)
-    rec = store.load(args.name)
+    rec = agent_job_record.load(args.name)
     lead = rec is not None and (grader.name in _leads(rec) or (bool(rec.spec) and _main(grader.name, agents)))
     if lead and (rec.spec or rec.memory) and own != grader.name:
         raise Denied(f"{grader.name} leads {args.name}, and its grade comes from its own live session: this command does not run in it")
     if rec and rec.spec:
-        backlog_run.watch(Path(rec.source), backlog_run.Host(main))   # an ended run is settled before any grade acts on its job
+        backlog_run.watch(Path(rec.source), backlog_run.Host(command))   # an ended run is settled before any grade acts on its job
     if rec and (why := agent_job_memory.unseen(rec, lead, made, args.facts)):
         say(why)
         return 1
-    store.keep(args.name, grade=made)
+    agent_job_record.keep(args.name, grade=made)
     unverified = "" if made["verified"] else "; unverified, since no check was given (--check)"
     say(f"graded {args.name} {args.verdict} as {grader.name}{unverified}")
     if rec:
@@ -589,7 +549,7 @@ def grade(args: argparse.Namespace) -> int:
     return _land_graded(rec, lead, made) if args.land else 0
 
 
-def _land_graded(rec: store.AgentJob | None, lead: bool, made: dict) -> int:
+def _land_graded(rec: agent_job_record.AgentJob | None, lead: bool, made: dict) -> int:
     """`grade --land`: land the job of ``rec``, only with a lead's checked `correct` grade ``made`` of the work the job holds accepted."""
     entry = backlog_ledger.read(Path(rec.source))["jobs"].get(rec.spec) or {} if rec and rec.spec else {}
     checked = lead and made["verified"] and made["verdict"] == "correct"
@@ -620,12 +580,12 @@ def _own(client: Client, board: str) -> str:
     return ""
 
 
-def _leads(rec: store.AgentJob) -> set[str]:
+def _leads(rec: agent_job_record.AgentJob) -> set[str]:
     """The sessions whose grade of ``rec`` decides: its lead, and for a job the session that has released the runner since."""
     return {rec.lead, str(backlog_ledger.read(Path(rec.source))["release"].get("lead"))} if rec.spec else {rec.lead}
 
 
-def _followed(rec: store.AgentJob, lead: bool, made: dict, seen: str, gone: set[str]) -> None:
+def _followed(rec: agent_job_record.AgentJob, lead: bool, made: dict, seen: str, gone: set[str]) -> None:
     """What a grade decides beyond the record, when it is the lead's: the run's job is accepted or rejected, and the facts it proposed for the
     project's memory are saved or discarded. A job's facts are saved only once the job's work is accepted. ``gone`` are the ended sessions."""
     if rec.spec and lead:
@@ -641,14 +601,6 @@ def _followed(rec: store.AgentJob, lead: bool, made: dict, seen: str, gone: set[
         say(told)
 
 
-@COMMANDS.command("backlog", help="the backlog jobs of the project's backlog and the runner that works them (docs/jobs/README.md)",
-                  options=backlog_cli.OPTIONS)
-def specs(args: argparse.Namespace) -> int:
-    """List, check, split, release, hold and run the jobs (`poolhouse.backlog_cli`)."""
-    return backlog_cli.command(args, main)
-
-
-@COMMANDS.command("record", help="print an agent's grading record: the run, its passes, the self-check and the grades", options=[flag("name")])
 def record(args: argparse.Namespace) -> int:
     """The whole record as JSON, the facts it proposed among it, fenced: it holds a local model's words."""
     held = json.dumps({**agent_job_grade.record(args.name), "memory": agent_job_memory.held(args.name)}, indent=1, sort_keys=True)
@@ -656,15 +608,16 @@ def record(args: argparse.Namespace) -> int:
     return 0
 
 
-@COMMANDS.command("summary", help="runs by model and task kind: how they ended, the self-check, the grades, the success rate and the time", options=[
-    flag("--model", default="", help="only the models whose file name holds this"), flag("--kind", default="", help="only this task kind"),
-    flag("--json", action="store_true", help="print the rows as JSON")])
+SUMMARY = [flag("--model", default="", help="only the models whose file name holds this"), flag("--kind", default="", help="only this task kind"),
+           flag("--json", action="store_true", help="print the rows as JSON")]
+
+
 def summary(args: argparse.Namespace) -> int:
     """The success rate counts only checked grades of other sessions; the self-check is shown beside it and never counted."""
     records = []
-    for name in store.names():
+    for name in agent_job_record.names():
         held = agent_job_grade.record(name)
-        held["run"].setdefault("state", agent_job_record.state_of(name)[0])
+        held["run"].setdefault("state", agent_job_record.ended_as(name))
         records.append(held)
     rows = [row for row in agent_job_grade.summary(records) if args.model in row["model"] and args.kind in ("", row["kind"])]
     if args.json:
@@ -673,7 +626,3 @@ def summary(args: argparse.Namespace) -> int:
     for line in agent_job_grade.lines(rows) or ["no run to summarize"]:
         say(line)
     return 0
-
-
-if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit(main())

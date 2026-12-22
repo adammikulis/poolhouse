@@ -18,10 +18,10 @@ from schedule_kit import ended, sequence
 
 from poolhouse import (
     agent_job_record,
-    agent_job_store,
     agent_jobs,
     authority,
     caller,
+    job_cli,
     jobs,
     runtime,
     runtime_store,
@@ -569,10 +569,10 @@ def test_a_computer_without_autostart_is_told_what_a_restart_does_to_a_waiting_j
 def test_an_agent_job_step_passes_words_the_agent_command_takes_and_reads_the_name_it_prints(capsys):
     asked = {"task": "--edit is data here", "project": "/tmp", "edit": True, "kind": "edit", "no_review": True}
     words = execute.start_words(asked, "Some-Model-Q4.gguf", "night-1")
-    args = agent_jobs.COMMANDS.parser().parse_args(words)
+    args = job_cli.COMMANDS.parser().parse_args(words)
     assert (args.task, args.model, args.name, args.edit, args.permissions, args.in_place) == (
         "--edit is data here", "Some-Model-Q4.gguf", "night-1", True, "", False)
-    rec = agent_job_store.AgentJob("claude-5e11ed", "lead-1", "board", "task", "/tmp/work", "Plumbing-Q4.gguf",
+    rec = agent_job_record.AgentJob("claude-5e11ed", "lead-1", "board", "task", "/tmp/work", "Plumbing-Q4.gguf",
                                      review_rounds=0)
     agent_jobs._announce(rec, 4321)
     found = execute.STARTED.search(capsys.readouterr().out)

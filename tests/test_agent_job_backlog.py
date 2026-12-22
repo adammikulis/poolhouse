@@ -28,9 +28,9 @@ from backlog_kit import committed, project as spec_project, spec, work
 from poolhouse import (
     agent_job_memory,
     agent_job_passes,
+    agent_job_record,
     agent_job_resume,
     agent_job_run,
-    agent_job_store as store,
     agent_jobs,
     backlog,
     backlog_check,
@@ -38,6 +38,7 @@ from poolhouse import (
     backlog_ledger,
     backlog_run,
     isolation,
+    job_cli,
     lead_bridge,
 )
 from poolhouse.memory.project import detect
@@ -145,7 +146,7 @@ def answering(node, lead, name, answer):
 def host(**more) -> backlog_run.Host:
     """The runner on a computer whose job model is served and unused; its agents start with one pass and no self-check."""
     def start(words: list[str]) -> int:
-        return agent_jobs.main([*words, *(("--no-review", "--resumes", "0") if words[0] == "start" else ())])
+        return job_cli.main([*words, *(("--no-review", "--resumes", "0") if words[0] == "start" else ())])
 
     return backlog_run.Host(start, status=lambda: {"claims": {}, "servers": []}, land=lambda _root: [], tell=lambda _root, _news: [],
                           servers=lambda: {8080: {"model": MODEL, "context": 262_144, "parallel": 1}}, live=lambda _entry: True,
@@ -168,22 +169,22 @@ def test_a_job_is_run_asked_about_reported_graded_and_only_then_remembered(backl
     spec(root, "junk-job", prompt="Delete junk.txt.", closes=True)
     committed(root)
     remembered(root, "junk.txt is listed by no other file")
-    assert agent_jobs.main(["backlog", "release", "--why", "the speed changes are in", "--project", str(root)]) == 0, said(capsys)
+    assert job_cli.main(["backlog", "release", "--why", "the speed changes are in", "--project", str(root)]) == 0, said(capsys)
     assert backlog_ledger.read(root)["release"]["lead"] == lead.name
     runner = node.member("the-backlog-runner", model="", harness=backlog_keep.HARNESS)
     kind, text = backlog_run.step(root, host(session=lambda _release, _root: node.session(runner)))
     assert kind == "launched", (text, said(capsys))
     [name] = agent_names(node, runner)
-    rec = store.load(name)
+    rec = agent_job_record.load(name)
     assert (rec.lead, rec.spec, rec.memory, rec.branch) == (runner.name, "junk-job", True, f"agent/{name}")
     assert "junk.txt is listed by no other file" in rec.message() and rec.message().startswith(f"You are {name}.")
     assert "Do not commit or switch branches" in rec.message() and "committed for you" in rec.message()
-    asked = answering(node, runner, name, lambda: agent_jobs.main(["backlog", "answer", "junk-job", "--why", "the root one", "--project", str(root)]))
+    asked = answering(node, runner, name, lambda: job_cli.main(["backlog", "answer", "junk-job", "--why", "the root one", "--project", str(root)]))
     status = agent_job_run.run(name)
     asked.join(30)
     asked.done.set()
-    row = store.result(name)
-    assert status == 0, (row, store.log_file(name).read_text())
+    row = agent_job_record.result(name)
+    assert status == 0, (row, agent_job_record.log_file(name).read_text())
     answer = row["text"]
     assert CANNED in answer and f"{runner.name} answered:" in answer and "the root one" in answer, "a lead's answer, sent by the runner's session"
     for tool in ("lead_ask", "lead_note", "lead_recall", "lead_remember"):
@@ -196,15 +197,15 @@ def test_a_job_is_run_asked_about_reported_graded_and_only_then_remembered(backl
     assert ("question", "question") in told and ("handoff", "agent done (review waiting)") in told, told
     said(capsys)
     accepting = ["grade", name, "correct", "--critique", "the file is gone", "--check", "test ! -e junk.txt => exit 0"]
-    assert agent_jobs.main(accepting) == 1, "the grade settles the run, then shows what it would save"
+    assert job_cli.main(accepting) == 1, "the grade settles the run, then shows what it would save"
     heard = said(capsys)
     digest = agent_job_memory.proposals(name)[0]
     assert "the root module is at the top" in heard and f"--facts {digest}" in heard, heard
     entry = backlog_ledger.read(root)["jobs"]["junk-job"]
     assert entry["state"] == "review" and entry["commit"] == row["tree"]["commit"], entry
-    assert name in backlog_run.needs(root)[0] and store.graded(name)["grades"] == [], "nothing is graded before the facts are read"
+    assert name in backlog_run.needs(root)[0] and agent_job_record.graded(name)["grades"] == [], "nothing is graded before the facts are read"
     assert "the root module is at the top" not in remembered(root)
-    assert agent_jobs.main([*accepting, "--facts", digest]) == 0
+    assert job_cli.main([*accepting, "--facts", digest]) == 0
     heard = said(capsys)
     assert "job junk-job accepted" in heard and "1 of 1 proposed fact(s) saved" in heard, heard
     assert "the root module is at the top" in remembered(root)
@@ -287,5 +288,5 @@ def test_an_agent_job_and_what_it_starts_can_neither_release_hold_retry_run_nor_
     root = spec_project(tmp_path / "project")
     spec(root, "junk-job")
     monkeypatch.setattr(isolation.ancestry, "unattended", lambda: True)
-    assert agent_jobs.main(["backlog", *words, "--project", str(root)]) == 2
+    assert job_cli.main(["backlog", *words, "--project", str(root)]) == 2
     assert backlog_ledger.read(root)["release"] == {} and backlog_ledger.read(root)["hold"] == "", said(capsys)

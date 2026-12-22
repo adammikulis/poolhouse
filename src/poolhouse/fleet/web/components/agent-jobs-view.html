@@ -69,7 +69,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
 <script>
 (function(){
  const M=window.fleetModel,W=window.workspaceModel,E=M.el;
- const BAD=['failed','rejected','unapplied'];
+ const BAD=['failed'];
  /** How long an ended run nobody has moved on from stays in the list. */
  const UNREAD_S=86400,SEEN='poolhouse.agents.seen';
  const kept=()=>{try{return new Set(JSON.parse(localStorage.getItem(SEEN))||[]);}catch{return new Set();}};

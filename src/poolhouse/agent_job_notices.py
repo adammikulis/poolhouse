@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from poolhouse import agent_job_record, agent_job_recorder, agent_job_store as store
+from poolhouse import agent_job_record, agent_job_recorder
 
 __all__ = ["MOST", "QUIET_S", "Teller"]
 
@@ -87,16 +87,16 @@ class Teller:
                        f"{agent_job_record.counts(event)}: {event['setup']}", once=f"setup {event['setup']}")
 
     def _quiet(self, now: float) -> None:
-        status = store.status(self.name)
+        status, state = agent_job_record.status(self.name), agent_job_record.state_of(self.name)[0]
         heard = float(status.get("heard") or 0)
-        if not heard or status.get("state") not in agent_job_record.LIVE or status.get("state") == "queued":   # a wait in line is no silence
+        if not heard or state not in agent_job_record.LIVE or state == "queued":   # a wait in line is no silence
             return
         if heard != self._quiet_since:
             self._quiet_since, self._quiet_for = heard, QUIET_S
         if now - heard >= self._quiet_for:
             self._quiet_for *= 2
             self._tell("quiet", f"nothing has happened for {agent_job_record.span(now - heard)}: "
-                       f"{agent_job_record.doing(str(status['state']), {**status, 'heard': 0}, now)}")
+                       f"{agent_job_record.doing(state, {**status, 'heard': 0}, now)}")
 
     def _tell(self, about: str, text: str, *, once: str = "") -> None:
         if self.sent >= MOST or (once and once in self._told):
@@ -114,4 +114,4 @@ class Teller:
         except (OSError, RuntimeError, ValueError) as why:
             failed = str(why)
         recorder.add("notice", about=about, why=said, delivered=not failed, detail=failed)
-        store.note(self.name, notices=int(store.status(self.name).get("notices") or 0) + 1, told=f"{about}: {said}")
+        agent_job_record.note(self.name, notices=int(agent_job_record.status(self.name).get("notices") or 0) + 1, told=f"{about}: {said}")

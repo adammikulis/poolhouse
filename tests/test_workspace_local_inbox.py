@@ -87,7 +87,7 @@ def test_current_tool_finishes_and_stop_prevents_next_tool_and_model(rig):
         with pytest.raises(TaskStopped):
             await second
         with pytest.raises(TaskStopped):
-            await runtime.get_response()
+            await runtime.turn([])
 
     asyncio.run(scenario())
     assert performed == ['first']

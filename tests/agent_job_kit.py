@@ -14,7 +14,7 @@ import psutil
 import pytest
 from harness_kit import checkouts
 
-from poolhouse import agent_job_record, agent_job_run, agent_jobs, caller, jobs, node_launch
+from poolhouse import agent_job_record, agent_job_run, agent_jobs, caller, job_cli, jobs, node_launch, procscan
 from poolhouse.board import place, session
 
 STAND_IN = "import time; time.sleep(300)"
@@ -53,11 +53,14 @@ def detached(monkeypatch):
     monkeypatch.setattr(agent_jobs, "runner_argv", stand_in)
     yield asked
     for job in jobs.of_kind(agent_job_record.KIND):
-        if run := agent_job_record.runner(job.id):
-            if run.pid == os.getpid():   # this process stands in for the runner (`this_process_runs`): its run ends, and it is not signalled
+        run = jobs.latest(job)
+        if run is None:
+            continue
+        if run.pid == os.getpid():   # this process stands in for the runner (`this_process_runs`): its run ends, and it is not signalled
+            if not run.outcome:
                 jobs.finish(run, "stopped")
-            else:
-                STOP_RUN(run, grace_s=0.0)
+        elif run.pid and procscan.alive(run.pid, run.process_started):   # a test that wrote the run's end by hand left its stand-in
+            jobs.stop_group(run.pid, grace_s=0.0)
 
 
 def began(name: str, pid: int | None = None) -> jobs.Run:
@@ -80,10 +83,16 @@ def killed(name: str) -> None:
 
 def this_process_runs(monkeypatch, name: str) -> None:
     """The agent's run goes on in this process (a test that calls `agent_job_run.run` itself): its stand-in's run ends and this process's is the
-    next, and `stop` is given it as the runner: it signals this process, as it would the runner, and finds it still ending."""
+    next, and `stop` is given it as the runner: it ends the run and signals this process, as it would the runner, and finds it still ending."""
     STOP_RUN(agent_job_record.runner(name), grace_s=0.0)
     began(name)
-    monkeypatch.setattr(agent_jobs.jobs, "stop_run", lambda run, **_more: os.kill(os.getpid(), signal.SIGTERM) or run)
+
+    def stop_run(run, *, reason="", **_more):
+        ended = jobs.finish(run, "stopped", reason)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return ended
+
+    monkeypatch.setattr(agent_jobs.jobs, "stop_run", stop_run)
 
 
 def said(capsys) -> str:
@@ -96,7 +105,7 @@ def started(*words: str, checked: bool = False, tree: bool = False, resumes: int
     which is what a test of a single run reads; unless ``tree``, editing the project folder itself, which is where the tests of a run read what it
     changed."""
     plain = () if checked else ("--no-review", "--resumes", str(resumes))
-    return agent_jobs.main(["start", *words, *plain, *(() if tree else ("--in-place",))])
+    return job_cli.main(["start", *words, *plain, *(() if tree else ("--in-place",))])
 
 
 def agent_names(node, lead):

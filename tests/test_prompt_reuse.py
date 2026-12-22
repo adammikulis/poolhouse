@@ -22,7 +22,6 @@ from poolhouse import (
     agent_job_recorder,
     agent_job_resume,
     agent_job_review,
-    agent_job_store as store,
     agent_job_stream,
     harnessing,
     http,
@@ -241,8 +240,8 @@ def test_the_servers_counters_are_asked_for_at_intervals_without_following_a_red
 
 
 def a_run(name="reuse-1"):
-    store.save(store.AgentJob(name, "lead-1", "board", "task", "/tmp/work", "Plumbing-Q4.gguf", edit=True, permissions="guarded"))
-    store.set_status(name, "working", "alias")
+    agent_job_record.save(agent_job_record.AgentJob(name, "lead-1", "board", "task", "/tmp/work", "Plumbing-Q4.gguf", edit=True, permissions="guarded"))
+    agent_job_record.set_phase(name, "working", "alias")
     return name
 
 
@@ -260,7 +259,7 @@ def finished(going, input_tokens, cache_read, output):
 
 
 def doing(name):
-    return agent_job_record.doing("working", store.status(name), time.time())
+    return agent_job_record.doing("working", agent_job_record.status(name), time.time())
 
 
 def test_the_status_says_how_much_of_the_prompt_is_read_when_it_is_generating_and_when_it_compacts():
@@ -283,7 +282,7 @@ def test_the_status_says_how_much_of_the_prompt_is_read_when_it_is_generating_an
     finished(going, 40_000, 5_000, 100)
     assert not [each for each in agent_job_record.read(name)[0] if each["kind"] == "reread"], "the shorter history is read once, as it must be"
     going.beat(False)
-    assert store.status(name)["now"]["doing"] == "idle" and "reading" not in doing(name)
+    assert agent_job_record.status(name)["now"]["doing"] == "idle" and "reading" not in doing(name)
 
 
 def test_a_continued_pass_is_held_to_the_conversation_it_took_up_and_a_review_starts_its_own():
