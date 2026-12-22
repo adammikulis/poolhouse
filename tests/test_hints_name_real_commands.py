@@ -9,14 +9,13 @@ from pathlib import Path
 
 from test_layers import EXPERIMENTAL
 
-from poolhouse.cli.registry import TOOLS
-
 REPO = Path(__file__).resolve().parents[1]
 SRC = REPO / "src" / "poolhouse"
 
 REMOVED = (*(f"poolhouse-{name}" for name in EXPERIMENTAL),
            "poolhouse-train-run", "poolhouse-train-tools", "poolhouse-train-decider", "poolhouse-suite",
-           *(f"poolhouse-{word}" for word in TOOLS))
+           *(f"poolhouse-{word}" for word in ("pool", "serve", "models", "setup", "doctor", "chat", "security", "memory", "reputation",
+                                              "log", "decide", "speech", "store", "graph", "audit")))
 """The names that had console scripts and have none: the experimental layer's (``python -m poolhouse.<name>``) and the routed tools'
 (``poolhouse <word>``)."""
 
