@@ -27,4 +27,4 @@ wording each.
 
 `poolhouse-<vocabulary>-<screen>-<desktop|phone>.png` for the setup wizard, chat, devices, projects
 and Settings (Developer). The devices, the shared projects and the board messages are invented
-samples. Regenerate with `POOLHOUSE_UI_SHOTS=1 scripts/test all tests/test_poolhouse_shots.py`.
+samples. Regenerate with `POOLHOUSE_UI_SHOTS=1 poolhouse test all tests/test_poolhouse_shots.py`.

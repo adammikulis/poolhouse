@@ -482,7 +482,7 @@ authorization; `delegate` is gone.
   child-process test; red-team for section 6 (about 10); removal tests (no `delegate` verb,
   op or method; subagent acts as parent with a label; `test_child_renewal.py` deleted; the
   existing `delegate` tests rewritten for labelled parent identity). Selectors via
-  `scripts/test all tests/<file>`.
+  `poolhouse test all tests/<file>`.
 
 Later, in order: 2) `AskUserQuestion` echo path and `PostToolUse` recorder; 3) `daemon-restart`,
 `restore-launcher`, `runtime-deploy` consumers; 4) move `delegated` authority gates from the

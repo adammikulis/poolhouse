@@ -59,7 +59,7 @@ def test_close_work_runs_the_checks_states_what_is_open_and_keeps_unlanded_work(
     (path / "app" / "target" / "out").write_text("x")
     done = close(project, path)
     assert done.returncode == 3, done.stdout + done.stderr
-    assert "affected_push.py" in checks(tmp_path) and "scripts/test gate" in checks(tmp_path)
+    assert "affected_push.py" in checks(tmp_path) and "testrun.py gate" in checks(tmp_path)
     assert "1 commit not pushed" in done.stdout and f"1 commit not on origin/{DEV}" in done.stdout
     assert path.exists() and "feature" in project.branches() and not (path / "app" / "target").exists()
     assert str(path.resolve()) in trees.finished(project.root), "the merge later removes it by itself"

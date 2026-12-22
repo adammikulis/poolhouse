@@ -33,10 +33,10 @@ volume of the owner's real board is the reviewer's count (section 8), not the au
 | Claims | `Resource::Claim`: worktree, branch, area, port, server, install, task; 15 min TTL; 8 h cap (`MAX_CLAIM_LIFETIME_S`, removed by (L)) | `claim`, `reserve`, `release`, `heartbeat`; hooks (`harness_claims.py`) | `claims`, `who`; `stop_landed.py` |
 | Announcements | `#announcements` messages: joined, milestone, done, blocked | `announce` (`board_cli.py`, `board/public.py`); SubagentStart and SubagentStop hooks; `stop_jobs.py`, `stop_landed.py`; `status_cli.py` (autostart line), `testboard.py` (canary), `queue_notice.py`; the text of `onboard.py` and of the two `.claude/agents` files tells agents to post | `inbox` roll-up and `digest` (`board_cli.py`); `subs.rs` (digest and inbox delivery; the `agent` subscription a parent holds on its subagents, made by `child_watch.py`); `rooms.rs` (the channels everyone reads); `workspace/attention.py` and `claude-lead-attention` (the lead's line and its new-news count); `board_page.py`; `rooms_cli.py` |
 | Write quotas | in-memory `Rates` (`limits.rs`, cleared by a restart). Callers that are not security floors: sends and announcements (`writes.rs`, 30 and 150 a minute, 6 per 10 minutes), new boards (16 an hour per lineage, `node.rs:271`), links and projects a minute (`api.rs:141`), `pool_submit` (120 a minute, `poolapi.rs:135`). Callers that are security floors: open joins (the join handler), phone codes (`phone/`), approval requests (`approvals/request.rs`), pool asks (`gov/ops.rs`). `tally.rs` counts unread messages and notes (not rates); `write-limits.json`; `limits.json` (`workspace/limits.py`) | node | node. (L) removes the callers that are not security floors and the send and announce keys; `Rates` stays for the floors |
-| Test permits | `~/.cache/dev-test-slots`: `*.slot`, `*.run`, `allocation.json`, `heavy-N.lane`, and the admission socket | `testslots.py`, `testqueue.py`, `testslots_rpc.py` (admission socket for sandboxed pytest) | `runstatus.py`, `scripts/test status`, `workspace/slots.py`, `queue_doctor.py`, `queue_notice.py`; `agent_sandbox_profile.py` (the sandbox may write the folder) |
+| Test permits | `~/.cache/dev-test-slots`: `*.slot`, `*.run`, `allocation.json`, `heavy-N.lane`, and the admission socket | `testslots.py`, `testqueue.py`, `testslots_rpc.py` (admission socket for sandboxed pytest) | `runstatus.py`, `poolhouse test status`, `workspace/slots.py`, `queue_doctor.py`, `queue_notice.py`; `agent_sandbox_profile.py` (the sandbox may write the folder) |
 | Cores for pytest workers | the serve broker's in-memory `cores` (`broker_holds.take_cores`: never refuses, never waits), the op `cores` of `broker_wire.py` | `testing/cores.py` (`pytest_workers`, called from `tests/conftest.py`) | the broker's status; a second CPU allocator beside the test permits |
 | Serve broker records | `broker.json` (port and token), `broker-leases.json` (holders of each served model, kept so a restart does not unload a server in use), `lease-history.ladybug` (ended model leases), in-memory `claims`; `broker-handoff.json` is named only in `scripts/testkit/kernel_role_home.py` and no source here writes it | `serve/broker.py`, `broker_holds.py`, `broker_wire.py` | the broker at restart; `test_kernel_role_home.py` |
-| Jobs of kind test | job folders: `spec.json`, `status.json`, `followers.json`, log; kept 3 days | `testkind.py` | `scripts/test` `status`, `wait`, `result`, `cancel`; `queue_doctor.py`, `hooks/stop_jobs.py`, `runstatus.py` |
+| Jobs of kind test | job folders: `spec.json`, `status.json`, `followers.json`, log; kept 3 days | `testkind.py` | `poolhouse test` `status`, `wait`, `result`, `cancel`; `queue_doctor.py`, `hooks/stop_jobs.py`, `runstatus.py` |
 | Reuse claims | `inflight/<lookup>.json` in the reuse store, one per test file (owner pid and start time) | `testreuse_run.py` (`Store.claim`, line 320) | other runs waiting on the same file |
 | Worktree locks | `git worktree lock --reason <ident>` | `job_integration.py`; `integration_git.py` unlocks (line 137 refuses a lock whose reason is not its own) | git itself (`worktree remove` and `prune` honour it), a person's terminal, `trees.py` (`locked`, `dead_owner` reads "pid N"), `scripts/worktrees` |
 | Worktree ownership | `worktree-lifecycle.json` (+ lock), `local-agents/<id>.assigned` | `claims_cli.claim` (worktree), `job_worktrees.py`, `harness_claims.py` (`remember`), `notification_reader.py` | `harness_claims.py`, `harnesshook.py`, `harness_session.py`, `codex_hooks.py`, `job_runtime.py`, `job_cli.py`, `board_cli.py`, `poolhouse-workspace worktrees`, Stop hooks, `job_worktree_recovery.py` |
@@ -144,7 +144,7 @@ stopped session whose tree this job continues.
 | --- | --- | --- | --- | --- |
 | `work` | a session's first claim or mutation in a tree | claim worktree, claim branch when the session names it, areas added by `note` | `work:<tree>` | `outcome` landed, closed or stopped |
 | `hold` | `claim port`, `server`, `install`, `area`; one `reuse` hold for a test run | that claim | `hold:<kind>:<name>` (`hold:reuse:<run>`) | released or expired |
-| `test` | `scripts/test` | cpu_slots `min`..`count`, lanes or gpu for heavy tests | `test:<hash of argv and tree>` | done, failed, cancelled; `exit` |
+| `test` | `poolhouse test` | cpu_slots `min`..`count`, lanes or gpu for heavy tests | `test:<hash of argv and tree>` | done, failed, cancelled; `exit` |
 | `serve` | `poolhouse-serve up`, the broker | model_slot, gpu, memory_mb, port | `serve:<model>` | released |
 | `ci` | the `pushed` hook | nothing | `ci:<sha>`, once per actor | green, red, skipped |
 | `sync` | `primary_sync.py` | a device-local claim on its path | `sync:<dev>` | done |
@@ -243,7 +243,7 @@ Each view is computed from the index; none is stored.
 | Today | Becomes | Command |
 | --- | --- | --- |
 | `claims`, `who`, `heartbeat`, `release` | open jobs whose `uses` hold the claim; `job_beat` on the caller's open jobs; `job_end` | the verbs stay as the agent's words (`claim`, `release`, `claims`, `who`, `heartbeat`) and call `job_*`; the node methods `claim`, `reserve`, `release`, `claims`, `lease_*` are deleted |
-| `scripts/testslots.py status`, `scripts/test status` | `test` jobs ordered by `lease/policy.rs` (shortest estimate first with aging, backfill, background share) | `scripts/test status` |
+| `scripts/testslots.py status`, `poolhouse test status` | `test` jobs ordered by `lease/policy.rs` (shortest estimate first with aging, backfill, background share) | `poolhouse test status` |
 | `scripts/status` | open and recent jobs of every device, stuck rules (below) | `scripts/status` |
 | `scripts/worktrees` | git's landed or work, plus the open local jobs on each tree and the last owner | `scripts/worktrees` |
 | `ci_watch` state | the `ci` jobs of a branch: result, red streak, stuck notes | `scripts/ci_watch.py SHA` |
@@ -270,7 +270,7 @@ home directory is refused the same way.
 
 ### 4.2 Test queue
 
-`scripts/test` opens a `test` job with the run's estimate and class, waits for the grant (`job_wait`) and ends the job when the
+`poolhouse test` opens a `test` job with the run's estimate and class, waits for the grant (`job_wait`) and ends the job when the
 run ends. A phase (collection, tests) is a child job (`within`). The sandbox channel (`testslots_rpc.py`) stays as the way a
 sandboxed pytest reaches the runner, which holds the job for it. The reaper's work (end a job whose runner is gone, tell the
 owner of one that is quiet, old or long) is the node's sweep plus notices from `node`, and it ends nothing for time.
@@ -536,10 +536,10 @@ they hold records of runs that ended. The cost falls on the owner's devices only
 ## 10. Onboarding impact
 
 No human step is added. Job rows are written by commands and hooks that agents already run (SessionStart, the claim verbs,
-`scripts/test`, the `pushed` hook); no new prompt, flag, code or file for a person. The token is the identity, so
+`poolhouse test`, the `pushed` hook); no new prompt, flag, code or file for a person. The token is the identity, so
 nothing is registered by hand. A new person sees no change; only the owner's existing devices see the refusal of
 section 9, once. `scripts/status` needs no network for the local part, and its `github:` section is left out when GitHub does
-not answer in 3 seconds. The runner needs a node: a device that runs an agent has one, and `scripts/test` on a bare checkout
+not answer in 3 seconds. The runner needs a node: a device that runs an agent has one, and `poolhouse test` on a bare checkout
 starts the device's node through the supervisor and never touches the real state root from a test (slice 4 carries a
 fixed-cost test for that start).
 
@@ -562,7 +562,7 @@ after the views that replace it.
 | 7 | CI watcher and status | `ci` jobs; `ci-watch` deleted; `runstatus.py` reads jobs and prints a section per device; the `github:` section with a 3 second timeout and a 60 second cache | port `test_ci_watch.py`, `test_status.py`; a second call while the job is open follows it and after it ends reads GitHub; a job of a second device shows as `name@d2` and `stale`; GitHub not answering leaves the section out |
 | 8 | Sync | `sync` jobs; the `primary-sync` files deleted | port `test_primary_sync.py`; a second request while a sync runs is a `follow` row and makes the holder go round again |
 | 9 | News and quotas | the `news` view in `inbox` and `digest`; the `announce` verb, the subagent hooks' posts, the other posters and the send and announce keys deleted; the readers of section 4.6 moved; the AGENTS.md and CLAUDE.md edit; no `Rates` caller outside these keys is touched | `news` shows landed, blocked and done once per job; a subagent's done reaches its parent through the `agent` subscription; no reader of `#announcements` is left |
-| 10 | Cleanup | `jobs.py` writes `detach` jobs; the remaining files and docs of section 5; budgets lowered with `scripts/budgets --update`, said by how much | the budget and layer checks; `scripts/test gate` on the combined tree |
+| 10 | Cleanup | `jobs.py` writes `detach` jobs; the remaining files and docs of section 5; budgets lowered with `scripts/budgets --update`, said by how much | the budget and layer checks; `poolhouse test gate` on the combined tree |
 
 Slice 0 lands first, then slice 1, then slice 2, then slice 3. Slices 4 to 8 may land in any order after 3. Slice 9 lands after
 slices 6 and 8, because it deletes `announce` and the hooks' posts and the news view is built from `work` jobs.

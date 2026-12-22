@@ -26,6 +26,8 @@ import srcpath  # noqa: F401
 import testslots
 from ci_watch import Gh, Skipped, age_s
 
+from poolhouse import test_cli
+
 ROOT = Path(__file__).resolve().parent.parent
 GITHUB_S = 25 * 60
 OVER_ESTIMATE_S = 5 * 60
@@ -70,12 +72,12 @@ def local(now: float) -> tuple[list[str], list[str]]:
 
 
 def testkind_jobs() -> list[str]:
-    """The running and queued jobs `scripts/test status` lists."""
+    """The running and queued jobs `poolhouse test status` lists."""
     try:
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "test"), "status"], cwd=ROOT, capture_output=True, text=True,
+        done = subprocess.run(test_cli.command("status"), cwd=ROOT, env=test_cli.environment(ROOT), capture_output=True, text=True,
                               errors="replace", check=False, stdin=subprocess.DEVNULL, timeout=GH_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired) as why:
-        return [f"jobs of kind test: scripts/test status gave no answer ({type(why).__name__})"]
+        return [f"jobs of kind test: poolhouse test status gave no answer ({type(why).__name__})"]
     live = [f"  {ln}" for ln in done.stdout.splitlines() if JOB_LINE.match(ln)]
     return ["jobs of kind test:", *(live or ["  none running"])]
 

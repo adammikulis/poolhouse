@@ -1,33 +1,4 @@
-#!/usr/bin/env python3
-"""Run the test suite one tier at a time.
-
-    scripts/test quick     only the tests a change reaches; the full suite is CI's
-    scripts/test fast      every test not marked slow, gate or heavy
-    scripts/test full      every test not marked slow or gate (the whole-tree scans run in `gate`)
-    scripts/test slow      only the tests marked slow
-    scripts/test all       everything, slow included: what CI runs
-    scripts/test gate      the structural checks a merge is gated on (budgets, red-team coverage,
-                           command reference, layers, human floors, the net scan, the switch table): a minute or two
-    scripts/test ratchet   compare the last full run's wall and CPU time with tests/full-tier-time.json
-    scripts/test TIER --background   admit the run as background (full, slow, a bare all/fast and
-                           --redteam runs already are): interactive runs are admitted first
-    scripts/test heavy     rewrite tests/heavy-modules.txt from the recorded test durations
-    scripts/test submit TIER [PATH...]   start the same run in the background and print its job id
-    scripts/test status [JOB] | wait JOB [--timeout S] | result JOB | stop JOB
-    scripts/test TIER [FILE...] --on DEVICE|all [--split]   the same tier on other devices of the pool (docs/test-farm.md)
-    scripts/test devices [DEVICE] [--json]   the pool's other devices, whether each takes tests, and their last result here
-    scripts/test init|check|list [--root DIR] [SELECTOR...] [--json]   describe a project's tests in testfarm.toml, validate that
-                           description and list its units (docs/test-execution.md)
-
-A tier run is a background job that the command follows; Ctrl-C cancels it. A run that names test
-files reuses an earlier pass of an unchanged file unless --no-reuse is given (docs/test-reuse.md).
-
-Every pytest run is admitted by the shared host broker (scripts/testslots_runner.py, see
-docs/test-execution.md): worker startup, collection and each test take CPU permits.
-
-Arguments after the tier go to pytest. ``quick`` runs the full tier in full, and says
-why, when it cannot tell what a change reaches.
-"""
+"""The test runner of this checkout, behind `poolhouse test` (`poolhouse.test_cli`, which says what each word does and starts it)."""
 
 from __future__ import annotations
 
@@ -43,19 +14,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-if os.environ.get("POOLHOUSE_TESTS"):
-    # In a coding box, which cannot nest a sandbox, bind a port or reach a node: the launcher runs this same command outside it, on a copy of the
-    # working copy, and this prints what it printed and exits with its status (poolhouse.isolation.test_run).
-    _client = json.loads(os.environ["POOLHOUSE_TESTS"])
-    os.execv(_client[0], [*_client, "scripts/test", *sys.argv[1:]])
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
-import find_python  # noqa: E402
-
-find_python.rerun(("pytest",))
-
 import envcheck  # stdlib only: it runs before the imports below, which need pytest and numpy
 
 _status, _text = envcheck.report(["dev", "gate"] if sys.argv[1:2] == ["gate"] else ["dev"])
@@ -87,7 +47,7 @@ import testslots_policy
 import testslots_runner
 import testtime
 
-from poolhouse import sandbox
+from poolhouse import sandbox, test_cli
 from poolhouse.activity import reuse
 from poolhouse.devbranch import development_branch
 from poolhouse.platform import quit_signals
@@ -115,7 +75,6 @@ FULL: list[str] = []
 TIER_FLAGS = {"fast": FAST, "full": FULL, "slow": ["--slow", "-m", "slow"], "all": ["--slow"], "quick": FULL}
 FOREGROUND = ("quick", "fast", "full", "slow", "all", "gate")
 BUSY_EXIT = 6
-PROJECT_COMMANDS = ("init", "check", "list", "devices")
 JOB_COMMANDS = ("submit", "status", "wait", "result", "stop", "subscribe", "_job")
 NO_REUSE_COST = ("test: --no-reuse runs every named file again, including the ones with a stored pass, at the full cost of "
                  "their run and its fixed overhead; leave it off except to watch a mutated test fail (docs/test-execution.md)")
@@ -311,7 +270,7 @@ def save_evidence(result: Run, record: OutputRecord):
 
 
 def measured(command: list[str], junit: Path, wall: float, load: float) -> None:
-    """Remember this full run's time for ``scripts/test ratchet``."""
+    """Remember this full run's time for ``poolhouse test ratchet``."""
     try:
         cpu, count = testtime.cpu_seconds(junit.read_text(encoding="utf-8"))
         workers = int(command[command.index("-n") + 1])
@@ -472,7 +431,7 @@ def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> i
                 raise testkind.Refused(f"submit takes a tier: {', '.join(FOREGROUND)}")
             if inner[0] != "gate":
                 testselectors.validate(rest[1:], ROOT)
-            print(jobs.submit(inner, run_owner(), ROOT, Path(__file__).resolve(), {"task": args.task}))
+            print(jobs.submit(inner, run_owner(), ROOT, {"task": args.task}))
             return 0
         if args.tier == "_job":
             return run_job(jobs, rest[0], args)
@@ -510,7 +469,7 @@ def subscribe(args: argparse.Namespace) -> int:
     if session is None:
         raise testkind.Refused("subscribe needs a workspace agent: run it as the identity the harness assigned")
     if not args.task:
-        raise testkind.Refused("subscribe needs --task ID: a job is followed with `scripts/test wait` or `result`")
+        raise testkind.Refused("subscribe needs --task ID: a job is followed with `poolhouse test wait` or `result`")
     print(Jobs(session).subscribe(args.task))
     return 0
 
@@ -592,7 +551,7 @@ def follow(argv: list[str], args: argparse.Namespace) -> int:
     """Run a tier as a job and show its output until it ends; Ctrl-C, SIGTERM and SIGHUP cancel it and wait for it to end."""
     jobs = jobs_store()
     try:
-        return jobs.follow(argv, run_owner(), ROOT, Path(__file__).resolve(), {"task": args.task, "key": join_key(jobs, argv)})
+        return jobs.follow(argv, run_owner(), ROOT, {"task": args.task, "key": join_key(jobs, argv)})
     except (testkind.Refused, OSError) as error:
         print(f"test: {error}", file=sys.stderr)
         return 4
@@ -636,22 +595,12 @@ def build_node(files: list[str] | None = None) -> int:
     return 0
 
 
-def project_command(args: argparse.Namespace, rest: list[str]) -> int:
-    """init, check, list (a project's testfarm.toml) and devices (the pool's devices that take tests)."""
-    args.select, args.device = rest, rest[0] if rest else "all"
-    if args.tier == "devices":
-        from poolhouse.testfarm import devices
-        return devices.run(args)
-    from poolhouse.testfarm import cli
-    return {"init": cli.init, "check": cli.check, "list": cli.listing}[args.tier](args)
-
-
 def main(argv: list[str] | None = None) -> int:
     """Parse the tier and run it."""
     argv = sys.argv[1:] if argv is None else argv
-    parser = argparse.ArgumentParser(description=__doc__,
+    parser = argparse.ArgumentParser(prog="poolhouse test", description=test_cli.__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS, *PROJECT_COMMANDS])
+    parser.add_argument("tier", choices=[*FOREGROUND, "heavy", "ratchet", *JOB_COMMANDS])
     parser.add_argument("--update", action="store_true", help="ratchet: record a lower time")
     parser.add_argument("--allow-increase", action="store_true",
                         help="ratchet --update: record a higher time (refused for an agent)")
@@ -670,15 +619,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--explain", action="store_true", help="quick: say what it would run and why, and run nothing")
     parser.add_argument("--on", default="", help="run the tier on this pool device (a name or fingerprint), or `all` of them")
     parser.add_argument("--split", action="store_true", help="--on: divide the test files between this machine and the devices")
-    parser.add_argument("--root", default=".", help="init/check/list: the project directory")
-    parser.add_argument("--json", action="store_true", help="list/devices: print JSON")
     parser.add_argument("--artifact-output", action="store_true", help="macOS with --confine: keep test output in private inert artifacts")
     parser.add_argument("--confine", action="store_true", help="macOS: run pytest under the Seatbelt confinement kernel")
     args, rest = parser.parse_known_args(argv)
     if args.tier == "quick" and args.explain:
         return explain(args.base)
-    if args.tier in PROJECT_COMMANDS:
-        return project_command(args, rest)
     rest = testselectors.relative(rest, ROOT)           # one spelling of a test file for the store, the node build and the junit file
     REUSE["on"] = not args.no_reuse and "--collect-only" not in rest
     if args.no_reuse and not os.environ.get("DEV_TEST_ID"):
@@ -722,7 +667,3 @@ def main(argv: list[str] | None = None) -> int:
     if args.tier == "gate":
         return gate(args, rest)
     return run(pytest_command(args.workers, *TIER_FLAGS[args.tier], *rest), tier=args.tier, artifact_output=args.artifact_output)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

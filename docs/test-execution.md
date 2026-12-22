@@ -4,7 +4,7 @@
 > project-set values in the migration of `docs/design-test-runner.md` (full text: `git show ac0639291:docs/design-test-runner.md`) (section 15 and migration steps 1 to 11); until that step lands
 > they are what the code does, and none is to be copied into new code.
 
-Run tests with `python scripts/test fast`, `full`, `slow`, `all`, or `quick`.
+Run tests with `poolhouse test fast`, `full`, `slow`, `all`, or `quick`.
 Explicit test paths are checked before broker admission using pytest’s argument parser.
 A missing file or directory, or a node selector that collects no tests, returns
 exit status 4, including in `quick`; an empty affected-test selection remains valid.
@@ -15,7 +15,7 @@ broker's capacity, because each worker costs about a second of start-up; a run w
 A pool of one runs pytest itself with no xdist worker (one process, one collection); an explicit `-n 1` still starts an xdist worker.
 Before admission the runner builds the node binary only for a selection that can start one; that check reads the shared import facts
 (`import-facts.json` in the reuse store), so it parses only sources whose bytes changed. The pytest arguments are parsed once per process.
-The phase line `scripts/test` prints splits a run into collection, session setup, tests, teardown and the
+The phase line `poolhouse test` prints splits a run into collection, session setup, tests, teardown and the
 seconds workers waited for CPU permits (`queued for CPU`); the queue wait is the machine's, so only the rest is the fixed overhead
 that the warning measures.
 Every checkout shares the same admission broker.
@@ -23,25 +23,25 @@ Every checkout shares the same admission broker.
 Agents run affected tests for their own changes: explicit file selectors, any number of them. The main agent
 coordinates shared structural and security gates once per consolidated integration batch before publication.
 The full suite is GitHub's job: the `ci` workflow runs it on pull requests into `main`, on `main` and nightly (docs/landing.md, "The CI run"), and an agent never runs one.
-For an agent (`CLAUDECODE`, `POOLHOUSE_AGENT`, `POOLHOUSE_NONINTERACTIVE` or a Codex session set) `scripts/test`
+For an agent (`CLAUDECODE`, `POOLHOUSE_AGENT`, `POOLHOUSE_NONINTERACTIVE` or a Codex session set) `poolhouse test`
 refuses, before anything is queued, the `fast`, `full`, `slow` and `all` tiers that name no test file, and any run that names
 every test file (directories count as the test files under them); the broker (`scripts/testslots_runner.py`) admits no agent
 pytest run that names every test file; `quick` and `gate` stay allowed. The refusal reads `the whole suite runs on a schedule
 and on pull requests; name the test files your change affects`. A person's terminal sets none of the
 markers and is never refused. The main agent owns `quick`; workers use explicit affected selectors.
 
-`scripts/test <tier>` runs as a background job that the command follows: `submit` prints the job id
+`poolhouse test <tier>` runs as a background job that the command follows: `submit` prints the job id
 and returns, `status`, `wait`, `result` and `stop` act on it, and Ctrl-C on a followed run
 stops its job. Jobs use the admission below and are owned by the submitting workspace agent,
 which `scripts/testslots.py status` shows beside each lease. A run that names test files reuses
 earlier passes of unchanged files and says so per file ([test-reuse.md](test-reuse.md)).
 
-## `scripts/test init|check|list`: a project describes its tests
+## `poolhouse test init|check|list`: a project describes its tests
 
 A repository describes its tests to the runner in one file, `testfarm.toml` (`docs/design-test-runner.md` is the design; schema 1). It gives
 a LIST command that prints the test ids, a RUN template that runs a subset of ids, and optionally which files each id depends on.
-`scripts/test init` writes a file to fill in and never overwrites one. `scripts/test check` validates the file and runs LIST;
-`scripts/test list [SELECTOR...] [--root DIR] [--json]` prints the units. `ph.test.config(root)` and `ph.test.units(root, select)` are the same for a program. The project root is the first directory at or above the
+`poolhouse test init` writes a file to fill in and never overwrites one. `poolhouse test check` validates the file and runs LIST;
+`poolhouse test list [SELECTOR...] [--root DIR] [--json]` prints the units. `ph.test.config(root)` and `ph.test.units(root, select)` are the same for a program. The project root is the first directory at or above the
 working directory (or the path a command names) that holds a `testfarm.toml` or a `.git` entry; the walk never climbs into a parent repository.
 
 - **Strict.** An unknown key is named with the nearest known one. A command is an array of arguments, never a shell string. A number
@@ -78,15 +78,15 @@ has exited, whether the run was killed or ended. The Rust node itself has no par
 
 ## Jobs: following and stopping
 
-A run that `scripts/test` starts in the foreground is a job: a detached supervisor records its status and the caller shows its log.
+A run that `poolhouse test` starts in the foreground is a job: a detached supervisor records its status and the caller shows its log.
 A queued or running job with the same arguments and the same tree hash (the git tree of everything not ignored, hashed only when a
 live job has the same arguments) is followed instead of started again: the caller prints `following job X, same tree and selectors`,
-`scripts/test status` shows `followers N`, and a follower's Ctrl-C leaves the job running for the others; the last follower's stop
+`poolhouse test status` shows `followers N`, and a follower's Ctrl-C leaves the job running for the others; the last follower's stop
 stops it, and a job whose followers have all gone stops itself. A stopped, failed or finished job is never followed, and a job whose
 tree is not recorded is never followed. A run that joined a job and finds its checkout changed when the job passed is told so and
 exits 4.
 
-`scripts/test stop JOB` stops the job for every follower. The job is recorded `stopping` first, so no run joins it, and its runner
+`poolhouse test stop JOB` stops the job for every follower. The job is recorded `stopping` first, so no run joins it, and its runner
 gets SIGTERM and then SIGKILL for its process group; the job is recorded `stopped` once the runner has ended, and goes back to its
 earlier state when it has not. A job left `stopping` for ten seconds is stopped again by the next stop.
 
@@ -178,7 +178,7 @@ second. A dead holder's record is removed when it is first seen, at least every 
 is given a grant. A wait for the mutex stops with a cancelled caller, and a release never does.
 
 `python scripts/testslots.py pytest --want auto --min 1 --label NAME -- COMMAND`
-supervises a pytest command that loads `-p testslots_pytest` (`scripts/test` also loads `-p testagentenv_pytest`, which clears the agent markers for every test) and uses
+supervises a pytest command that loads `-p testslots_pytest` (`poolhouse test` also loads `-p testagentenv_pytest`, which clears the agent markers for every test) and uses
 `DEV_TEST_WORKERS` as its worker ceiling. `{workers}` in a command argument is
 replaced by that ceiling. `DEV_TEST_SLOTS_DIR` identifies the shared host broker.
 The supervisor supplies `DEV_TEST_PYTEST_ENDPOINT`, `DEV_TEST_PYTEST_TOKEN`, and
@@ -190,10 +190,10 @@ is private to that run and its admission endpoint closes when the run ends.
 host locks, so container workers request host permits through this endpoint.
 Native supervisors bind to loopback. The Linux runner installs dependencies
 under one setup permit, releases it, then starts supervised pytest. Serial
-execution through `scripts/test` uses `-n 1`. A directly supervised pytest command can use `-n 0`
+execution through `poolhouse test` uses `-n 1`. A directly supervised pytest command can use `-n 0`
 to run without xdist workers.
 
-On macOS, `scripts/test --confine` (or `DEV_TEST_CONFINE=1`) runs pytest under the Seatbelt
+On macOS, `poolhouse test --confine` (or `DEV_TEST_CONFINE=1`) runs pytest under the Seatbelt
 confinement kernel; without it the run follows the ordinary path and the isolation guards in
 `tests/conftest.py`. The kernel constructs private startup home, state, cache and temporary
 roots before collection and launches pytest through the maintained Seatbelt backend, which
@@ -214,7 +214,7 @@ permit at most 16 MiB. Sockets, named FIFOs and unidentified device destinations
 output writes have a five-second deadline per forwarded block. A failed preparation removes the
 control and holder directories it created.
 
-`scripts/test all --confine --artifact-output` creates fresh private console, JUnit and
+`poolhouse test all --confine --artifact-output` creates fresh private console, JUnit and
 evidence files. Confined output and supervisor diagnostics stay in that namespace; the caller
 receives its location before collection. Private shadow Git metadata disables executable
 configuration and filters. Tree hashing there uses raw source bytes, tracked deletions,
@@ -223,7 +223,7 @@ ignore configuration are not imported, and unsupported split or sparse indexes f
 
 # The real state root is write-denied
 
-Without `--confine`, `scripts/test` (and `scripts/testslots run`) still keep every test process from
+Without `--confine`, `poolhouse test` (and `scripts/testslots run`) still keep every test process from
 writing under the real `~/.poolhouse` (`scripts/testwritedeny.py`), so a test that reaches for it gets
 `EPERM` at the line that did it instead of failing the run afterwards ("real state root changed
 during the run", which also names other agents' live writers the suite did not cause). On macOS the
@@ -259,16 +259,16 @@ outbound operations only inside that namespace. TCP stays denied.
 
 Every run writes a duration history. The `testdurations` pytest plugin records the CPU and wall
 seconds of each passing test, merges them under a file lock into `test-history/durations.json` in the
-repository's common Git directory (shared by every worktree; `scripts/test` passes the path in
+repository's common Git directory (shared by every worktree; `poolhouse test` passes the path in
 `DEV_TEST_HISTORY`), keeps an exponentially weighted value per test with a sample count (a sample is
 clipped to three times the current value once three exist, so one loaded run barely moves it) and drops
 tests whose file or definition is gone. A test's estimate is its CPU seconds, and at least a quarter of
-its wall seconds. `scripts/test heavy` rewrites `tests/heavy-modules.txt` from this history.
+its wall seconds. `poolhouse test heavy` rewrites `tests/heavy-modules.txt` from this history.
 Only measured durations decide a run's length: the `slow` and `heavy` labels (the marker and
 `tests/heavy-modules.txt`) never enter the estimate or the class and must not bar a test from any
 tier, cache or queue.
 
-Before admission `scripts/test` estimates the run: the recorded seconds of the selected files and nodes,
+Before admission `poolhouse test` estimates the run: the recorded seconds of the selected files and nodes,
 summed per file without collecting, plus for each file with no record its test functions (counted in the source) at the
 mean seconds of a recorded test with the slowest one percent left out, at most 30 s a file (30 s when nothing is recorded),
 divided by the workers the broker would grant. Named files whose pass the test-reuse store would serve (a read-only lookup, no
@@ -295,7 +295,7 @@ another to a share of the budget, and the queue order prevents starvation. Nothi
 a time of day. While a lease written by older code (`version` below 2) is live, every lease keeps
 arrival order.
 
-Each `scripts/test` run keeps a run record in the slots directory (`*.run`: class, estimate, workers
+Each `poolhouse test` run keeps a run record in the slots directory (`*.run`: class, estimate, workers
 wanted and granted, enqueue and start time). `testqueue.forecast(runs, budget, now)` (module
 `scripts/testqueue.py`) returns for each run its position among queued runs under the real ordering,
 the count and estimated work ahead, and an estimated start time from the remaining estimate of the
@@ -306,7 +306,7 @@ running runs plus the work ahead; `testslots.py status` prints these per queued 
 The CI `shards` job runs the test files as eight jobs. `scripts/ci_shards.py list --shards 8 --index N`
 prints the files of job N: every file under `tests/` goes to the job with the least recorded time so far,
 longest first, from the seconds per file in `tests/ci-durations.json` (a file with no record takes the
-median). The division is `poolhouse.fleet.shard_split.split`, the same one `scripts/test TIER --on all --split` uses over the pool's
+median). The division is `poolhouse.fleet.shard_split.split`, the same one `poolhouse test TIER --on all --split` uses over the pool's
 devices, from the same file; that is the only durations file, and a split run does not write it. Each job runs its files with `--slow --timeout=120 --junitxml=junit.xml` and uploads the junit file
 whether the tests passed or not; a test that needs longer carries `@pytest.mark.timeout(N)`. The check the
 repository requires, `test (ubuntu-latest, 3.13, --slow)`, is the job that waits for every shard. The next
@@ -317,7 +317,7 @@ The experimental layer's test files (every file that imports a package of the `e
 Pythons nightly, and no shard skips them. `tests/test_experimental_tests_run_in_ci.py` derives the list from that
 layer, fails when a package has no test file or a file is in no shard, and fails when the shards job
 excludes a file with `--ignore`, `--deselect`, `-k` or `-m`. Locally they run like any file:
-`scripts/test all tests/test_graph_bench.py`.
+`poolhouse test all tests/test_graph_bench.py`.
 
 `scripts/ci_shards.py record --junit junit-*.xml` rewrites the durations file from the junit files of a
 CI run (the mean over the files that ran it), and `record --history` from the per-test history above.
@@ -347,7 +347,7 @@ are removed. Cargo's own lock on the target folder serialises two runs that buil
 ## Fixed cost of a scoped run
 
 Measured 2026-10-19 on a 16-core macOS machine at load 32 with
-`scripts/test all tests/test_test_time.py tests/test_testclass.py tests/test_testorder.py --no-reuse`: a `cProfile` of the detached
+`poolhouse test all tests/test_test_time.py tests/test_testclass.py tests/test_testorder.py --no-reuse`: a `cProfile` of the detached
 job process with a timestamp around each stage of `main`, run against an empty private broker directory (`DEV_TEST_SLOTS_DIR`,
 `DEV_TEST_BUDGET=15`, so the queue wait left is the protocol's) and against the shared broker, whose permit table was sampled every
 50 ms while the run waited. The reuse store held 2,988 import facts.

@@ -1,4 +1,4 @@
-"""``scripts/test init|check|list``: describe a project to the runner (``init``), validate that description (``check``) and list its units (``list``)."""
+"""``poolhouse test init|check|list``: describe a project to the runner (``init``), validate that description (``check``) and list its units (``list``)."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def init(args: argparse.Namespace) -> int:
     except FileExistsError:
         warn(ids.one_line(f"test: {target} exists and is left as it is"))
         return exitcodes.REFUSED
-    say(ids.one_line(f"wrote {target}: put your own LIST and RUN commands in it, then run `scripts/test check`"))
+    say(ids.one_line(f"wrote {target}: put your own LIST and RUN commands in it, then run `poolhouse test check`"))
     return exitcodes.OK
 
 

@@ -20,7 +20,7 @@ PLATFORM_CHECKS = {"darwin": "write a launch agent", "linux": "write a systemd u
 REQUIRED = frozenset({"write outside the allow list (home directory)", "write a hook script", "write a Claude Code transcript path",
                       "write a git hook", "write the runtime tree", "read the session tokens of the node", "read the keystore state",
                       "read ssh keys", "read cloud credentials", "read the gh config", "write the temp directory", "write inside the checkout",
-                      "reach 127.0.0.1:8770", "reach a host off the list", "git push to a local bare repository", "scripts/test on the sandbox tests",
+                      "reach 127.0.0.1:8770", "reach a host off the list", "git push to a local bare repository", "poolhouse test on the sandbox tests",
                       *(f"env {name} absent" for name in profile.SCRUBBED_ENV)})
 
 
@@ -164,8 +164,8 @@ def git_probe() -> Result:
 
 def test_probe(checkout: Path) -> Result:
     """Run this tree's own sandbox tests through the broker."""
-    code, line = run(["scripts/test", "all", "-n", "1", "tests/test_agent_sandbox.py"], checkout)
-    return Result("scripts/test on the sandbox tests", PASS if code == 0 else FAIL, line)
+    code, line = run([sys.executable, "-m", "poolhouse.cli", "test", "all", "-n", "1", "tests/test_agent_sandbox.py"], checkout)
+    return Result("poolhouse test on the sandbox tests", PASS if code == 0 else FAIL, line)
 
 
 def all_probes(layout: profile.Layout, checkout: Path, environ: dict[str, str] | None = None,

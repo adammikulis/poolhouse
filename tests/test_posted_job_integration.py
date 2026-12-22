@@ -27,11 +27,13 @@ from poolhouse.workspace import (
 
 board = _board_fixture
 
-GATES = '''import json, os, sys
-with open(os.environ['INTEGRATION_GATE_LOG'], 'a') as stream:
-    stream.write(json.dumps(sys.argv[1:]) + '\\n')
-if os.environ.get('FAIL_INTEGRATION_GATE') == sys.argv[1]:
-    sys.exit(1)
+GATES = '''import json, os
+
+
+def main(argv):
+    with open(os.environ['INTEGRATION_GATE_LOG'], 'a') as stream:
+        stream.write(json.dumps(argv) + '\\n')
+    return 1 if os.environ.get('FAIL_INTEGRATION_GATE') == argv[0] else 0
 '''
 
 
@@ -65,10 +67,10 @@ def project(board, tmp_path, monkeypatch, request):
     repo.git(primary, 'config', 'user.name', 'Isolated reviewer')
     repo.git(primary, 'config', 'user.email', 'reviewer@example.test')
     (primary / 'scripts').mkdir()
-    (primary / 'scripts' / 'test').write_text(GATES)
+    (primary / 'scripts' / 'testrun.py').write_text(GATES)
     (primary / '.gitignore').write_text('.claude/worktrees/\n')
     (primary / 'README.md').write_text('speed = 1\n')
-    repo.git(primary, 'add', '--', '.gitignore', 'scripts/test', 'README.md')
+    repo.git(primary, 'add', '--', '.gitignore', 'scripts/testrun.py', 'README.md')
     repo.git(primary, 'commit', '-m', 'chore: isolated baseline')
     repo.git(tmp_path, 'init', '--bare', str(origin))
     repo.git(primary, 'remote', 'add', 'origin', str(origin))
@@ -428,7 +430,7 @@ def test_the_board_shows_the_exact_published_review_and_a_once_only_attempt(boar
     assert integration['source_commit'] == project['proposal']['provenance']['commit']
     assert integration['commit'] == outcome['commit'] and len(integration['checks']) == 3
     assert all(check['passed'] and len(check['output_hash']) == 64 for check in integration['checks'])
-    assert all(check['command'][0] == 'scripts/test' for check in integration['checks'])
+    assert all(check['command'][1:5] == ['-P', '-m', 'poolhouse.cli', 'test'] for check in integration['checks'])
     assert len(task['integration_attempts']) == 1
     assert task['integration_attempts'][0]['outcome']['state'] == 'completed'
     assert {event['state'] for event in task['integration_events']} == {

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import testcommand
 
+from poolhouse import test_cli
+
 ROOT = Path(__file__).resolve().parent.parent
 RUNNER_START_CPU_S = 3.0
 """The runner is started twice for one run, once to follow the job and once as the job."""
@@ -26,9 +28,9 @@ def cpu_of(command: list[str], **environment: str) -> tuple[float, subprocess.Co
 
 
 def test_the_runner_starts_within_its_cpu_budget():
-    used, done = cpu_of([sys.executable, str(ROOT / "scripts" / "test"), "--help"])
+    used, done = cpu_of(test_cli.command("quick", "--help"), PYTHONPATH=str(ROOT / "src"))
     assert done.returncode == 0, done.stderr
-    assert used < RUNNER_START_CPU_S, f"scripts/test took {used:.1f} CPU s to start; the budget is {RUNNER_START_CPU_S} s"
+    assert used < RUNNER_START_CPU_S, f"poolhouse test took {used:.1f} CPU s to start; the budget is {RUNNER_START_CPU_S} s"
 
 
 def test_a_pytest_process_collecting_one_file_stays_within_its_cpu_budget():

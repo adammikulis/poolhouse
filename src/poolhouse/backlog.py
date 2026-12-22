@@ -69,11 +69,12 @@ GUARD_CODE = ("scripts/", "src/poolhouse/guard/", "src/poolhouse/isolation/", "s
               "src/poolhouse/credentials/", "src/poolhouse/protectedwrites.py", "src/poolhouse/worktreerules.py",
               "src/poolhouse/harnesspolicy.py", "src/poolhouse/authority", "src/poolhouse/runtime", "src/poolhouse/fleet/runtime_",
               "src/poolhouse/backlog", "src/poolhouse/agent_job", "src/poolhouse/activity/", "src/poolhouse/testing/", "src/poolhouse/testfarm/",
+              "src/poolhouse/test_cli.py",
               "pyproject.toml", "pytest.ini", "tox.ini", "setup.py", "setup.cfg", ".github/", ".claude/", "budgets.json", "AGENTS.md", "CLAUDE.md",
               "docs/agent-policy.md", "docs/jobs/")
 """What no job may change: guards, confinement, keys, authority, runtime verification, the test runner and what it is configured by, the code
 that judges a job, the checks and rules, and the jobs themselves. A `conftest.py` anywhere is one too (`guarded`)."""
-SELECTOR_TIER = ["scripts/test", "all"]
+SELECTOR_TIER = ["poolhouse", "test", "all"]
 RULES = (("AGENTS.md", "- Act as your authenticated agent"), ("AGENTS.md", "- Work lands on development by pull request"),
          ("AGENTS.md", "- Tests use isolated temporary state"), ("AGENTS.md", "- Keep real people's identifying information"),
          ("AGENTS.md", "- Diagnose failures before retrying"), ("AGENTS.md", "- Fix root causes"), ("docs/agent-policy.md", "- **Fail first.**"))
@@ -281,7 +282,7 @@ def _selector(root: Path, spec: Spec, selector: str) -> str:
 
 
 def _check_problems(root: Path, spec: Spec) -> list[str]:
-    """What keeps ``job.check`` from being an exact check an agent can run: ``scripts/test all SELECTORS`` or ``test [!] -e PATH``, joined
+    """What keeps ``job.check`` from being an exact check an agent can run: ``poolhouse test all SELECTORS`` or ``test [!] -e PATH``, joined
     by ``&&``."""
     if "\n" in spec.check or not spec.check.strip():
         return ["the check is one shell line"]
@@ -291,8 +292,8 @@ def _check_problems(root: Path, spec: Spec) -> list[str]:
             words = shlex.split(part)
         except ValueError as why:
             return [f"the check cannot be read: {why}"]
-        if words[:2] == SELECTOR_TIER and len(words) > 2:
-            found += [why for each in words[2:] if (why := _selector(root, spec, each))]
+        if words[:3] == SELECTOR_TIER and len(words) > 3:
+            found += [why for each in words[3:] if (why := _selector(root, spec, each))]
         elif words[:1] == ["test"] and words[1:-1] in (["-e"], ["!", "-e"]):
             path, gone = words[-1], words[1] == "!"
             if (root / path).exists() != gone:
@@ -300,7 +301,7 @@ def _check_problems(root: Path, spec: Spec) -> list[str]:
             elif not gone and path not in spec.creates:
                 found.append(f"{path} does not exist and is not in creates")
         else:
-            found.append(f"{part.strip()!r}: a check is `scripts/test all SELECTORS` or `test [!] -e PATH`, joined by &&")
+            found.append(f"{part.strip()!r}: a check is `poolhouse test all SELECTORS` or `test [!] -e PATH`, joined by &&")
     return found
 
 

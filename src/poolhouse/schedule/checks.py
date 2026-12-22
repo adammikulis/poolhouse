@@ -204,7 +204,7 @@ def kill_helper(*, tests: Callable[[], int] | None = None, run: Any = None,
     stopped_before = _stopped()
     kept: list[tuple[subprocess.Popen, float]] = []
     try:
-        for word in ("pytest", "scripts/test", "poolhouse"):
+        for word in ("pytest", "poolhouse test", "poolhouse"):
             child = start_process([sys.executable, "-P", "-B", "-c", "import time; time.sleep(3600)", SENTINEL, word],
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             kept.append((child, psutil.Process(child.pid).create_time()))

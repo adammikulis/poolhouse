@@ -10,16 +10,20 @@ import pytest
 
 from tests.test_pre_push import commit, git
 
+from poolhouse import test_cli
+
 REPO = Path(__file__).resolve().parent.parent
-RUNNER = '''#!/usr/bin/env python3
-import json, os, subprocess, sys
-with open(os.environ["STUB_LOG"], "a") as log:
-    log.write(json.dumps({"argv": sys.argv[1:], "git_dir": os.environ.get("GIT_DIR", "")}) + "\\n")
-env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
-sys.exit(subprocess.call([sys.executable, "-m", "pytest", "-q", "-rfE", "-p", "no:cacheprovider", *[a for a in sys.argv[2:] if a != "--redteam"]],
-                         env={**env, "PYTHONPATH": "src"}))
+RUNNER = '''import json, os, subprocess, sys
+
+
+def main(argv):
+    with open(os.environ["STUB_LOG"], "a") as log:
+        log.write(json.dumps({"argv": argv, "git_dir": os.environ.get("GIT_DIR", "")}) + "\\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST")}
+    return subprocess.call([sys.executable, "-m", "pytest", "-q", "-rfE", "-p", "no:cacheprovider", *[a for a in argv[1:] if a != "--redteam"]],
+                           env={**env, "PYTHONPATH": "src"})
 '''
-EXITS_4 = "#!/usr/bin/env python3\nimport sys\nsys.exit(4)\n"
+EXITS_4 = "def main(argv):\n    return 4\n"
 UNTOUCHED = "from poolhouse import mod\n\n\ndef test_value():\n    assert mod.VALUE == 1\n"
 OTHER = "from poolhouse import other\n\n\ndef test_name():\n    assert other.NAME == 'o'\n"
 SKIPPED = "def test_other():\n    assert True\n"
@@ -34,7 +38,7 @@ def repo(tmp_path):
     git(work, "remote", "add", "origin", str(origin))
     for name, text in {"README.md": "x\n", "src/poolhouse/__init__.py": "", "src/poolhouse/mod.py": "VALUE = 1\n",
                        "src/poolhouse/other.py": "NAME = 'o'\n", "tests/test_untouched.py": UNTOUCHED, "tests/test_other.py": OTHER,
-                       "tests/test_unrelated.py": SKIPPED, "scripts/test": RUNNER}.items():
+                       "tests/test_unrelated.py": SKIPPED, "scripts/testrun.py": RUNNER}.items():
         commit(work, name, text)
     git(work, "push", "-q", "origin", "0.9dev")
     return work
@@ -61,7 +65,7 @@ def test_a_push_that_breaks_a_test_it_did_not_touch_is_refused(repo, tmp_path):
     done = landing(repo, tmp_path / "log")
     assert done.returncode != 0
     assert "FAILED tests/test_untouched.py::test_value" in done.stderr
-    assert "run it again with: scripts/test all tests/test_untouched.py --redteam" in done.stderr
+    assert "run it again with: poolhouse test all tests/test_untouched.py --redteam" in done.stderr
     assert "the push breaks the tests above" in done.stderr
 
 
@@ -93,7 +97,7 @@ def test_an_old_red_test_does_not_hide_a_test_the_push_breaks(repo, tmp_path):
     commit(repo, "src/poolhouse/mod.py", "VALUE = 2\n")
     done = landing(repo, tmp_path / "log")
     assert done.returncode != 0
-    assert "run it again with: scripts/test all tests/test_untouched.py --redteam" in done.stderr
+    assert "run it again with: poolhouse test all tests/test_untouched.py --redteam" in done.stderr
     assert "tests/test_red.py" not in done.stderr.split("run it again with:")[1]
 
 
@@ -105,14 +109,14 @@ def test_a_new_failing_test_file_does_not_make_an_old_red_test_look_new(repo, tm
     done = landing(repo, tmp_path / "log")
     assert done.returncode != 0
     assert "already red before this push" in done.stderr and "FAILED tests/test_red.py::test_was_red" in done.stderr
-    assert "run it again with: scripts/test all tests/test_fresh.py --redteam" in done.stderr
+    assert "run it again with: poolhouse test all tests/test_fresh.py --redteam" in done.stderr
 
 
 def test_a_new_test_that_fails_is_a_failure_of_the_push(repo, tmp_path):
     commit(repo, "tests/test_fresh.py", "from poolhouse import mod\n\n\ndef test_fresh():\n    assert mod.VALUE == 99\n")
     done = landing(repo, tmp_path / "log")
     assert done.returncode != 0
-    assert "run it again with: scripts/test all tests/test_fresh.py --redteam" in done.stderr
+    assert "run it again with: poolhouse test all tests/test_fresh.py --redteam" in done.stderr
 
 
 def test_a_push_that_breaks_nothing_goes_through(repo, tmp_path):
@@ -157,24 +161,24 @@ def test_a_selection_that_cannot_be_made_refuses_the_push_with_its_cause(repo, t
 
 
 def test_a_run_that_ends_without_naming_a_test_refuses_the_push(repo, tmp_path):
-    (repo / "scripts" / "test").write_text(EXITS_4)
+    (repo / "scripts" / "testrun.py").write_text(EXITS_4)
     git(repo, "commit", "-q", "-am", "runner")
     git(repo, "push", "-q", "origin", "0.9dev")
     commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 6\n")
     done = landing(repo, tmp_path / "log")
     assert done.returncode != 0
-    assert "scripts/test exited 4 without naming a failing test" in done.stderr
-    assert "run it again with: scripts/test all tests/test_untouched.py --redteam" in done.stderr
+    assert "poolhouse test exited 4 without naming a failing test" in done.stderr
+    assert "run it again with: poolhouse test all tests/test_untouched.py --redteam" in done.stderr
 
 
 def test_a_checkout_without_the_runner_refuses_the_push_with_its_cause(repo, tmp_path):
-    git(repo, "rm", "-q", "-f", "scripts/test")
+    git(repo, "rm", "-q", "-f", "scripts/testrun.py")
     git(repo, "commit", "-q", "-m", "no runner")
     git(repo, "push", "-q", "origin", "0.9dev")
     commit(repo, "src/poolhouse/mod.py", "VALUE = 1\nMORE = 7\n")
     done = landing(repo, tmp_path / "log")
     assert done.returncode != 0
-    assert "scripts/test is missing" in done.stderr
+    assert "poolhouse test is missing" in done.stderr
 
 
 def test_a_push_of_a_commit_that_is_not_checked_out_is_refused_with_the_command_that_works(repo, tmp_path):
@@ -203,7 +207,7 @@ def test_deleting_a_module_runs_the_tests_that_import_it(repo, tmp_path):
     assert done.returncode != 0
     assert "src/poolhouse/other.py: a deleted module" in done.stderr
     assert "the tests that import or name it run" in done.stderr
-    assert "tests/test_other.py" in done.stderr and "run it again with: scripts/test all tests/test_other.py --redteam" in done.stderr
+    assert "tests/test_other.py" in done.stderr and "run it again with: poolhouse test all tests/test_other.py --redteam" in done.stderr
 
 
 def test_a_new_module_runs_the_layer_and_wiring_guards_even_when_no_test_reaches_it(repo, tmp_path):
@@ -255,8 +259,8 @@ def test_a_file_whose_every_test_needs_a_served_model_is_left_out_of_the_run_and
 def test_the_real_runner_takes_the_tier_and_flags_the_check_runs():
     sys.path.insert(0, str(REPO / "scripts" / "hooks"))
     import affected_push
-    asked = [sys.executable, str(REPO / "scripts" / "test")]
+    asked = test_cli.command()
     assert affected_push.TIER == "all" and "--redteam" in affected_push.FLAGS
-    ok = subprocess.run([*asked, affected_push.TIER, "--help"], capture_output=True, text=True, check=False)
-    bad = subprocess.run([*asked, "no-such-tier", "--help"], capture_output=True, text=True, check=False)
+    ok = subprocess.run([*asked, affected_push.TIER, "--help"], capture_output=True, text=True, check=False, cwd=REPO, env=test_cli.environment(REPO))
+    bad = subprocess.run([*asked, "no-such-tier", "--help"], capture_output=True, text=True, check=False, cwd=REPO, env=test_cli.environment(REPO))
     assert ok.returncode == 0 and bad.returncode == 2

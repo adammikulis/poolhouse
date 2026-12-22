@@ -3,7 +3,7 @@
 The harness starts a hook through its shebang, and so does every person and agent that runs a script under `scripts/`, so the interpreter
 is whatever `python3` the PATH finds. Where that is a newly installed Python with none of the dependencies (Homebrew's, in a shell that
 has no pyenv shims; a fresh one on a PC) every hook that speaks to the board and every script that imports the package ended in
-`ModuleNotFoundError`, and `scripts/test` told the person to install. `scripts/hooks/find_python.py` runs the script again under the
+`ModuleNotFoundError`, and `poolhouse test` told the person to install. `scripts/hooks/find_python.py` runs the script again under the
 project's own interpreter, else the installed runtime's. A Python without the dependencies is a real virtual environment with none; the
 project's interpreter and the installed runtime are real virtual environments laid out as the finder looks for them.
 """
@@ -165,7 +165,7 @@ def test_a_script_run_by_a_python_without_the_dependencies_runs_again_under_the_
 
 def test_the_project_python_is_tried_before_the_installed_runtime(checkout, tmp_path):
     """A checkout is run with the test extras its developer installed, which the installed runtime lacks: the runtime would run
-    `scripts/test` without pytest."""
+    `poolhouse test` without pytest."""
     python = project_python(checkout, tmp_path)
     installed_runtime(tmp_path / "home")
     probe = script(checkout, "assert find_python.rerun()\nprint(sys.prefix)\n")
@@ -201,7 +201,7 @@ def test_a_script_with_no_python_to_move_to_goes_on_and_fails_with_its_own_messa
 
 
 def test_a_script_that_needs_more_than_the_package_does_is_moved_to_a_python_that_has_it(checkout, tmp_path):
-    """`scripts/test` needs pytest, which the dependencies of the library do not include."""
+    """`poolhouse test` needs pytest, which the dependencies of the library do not include."""
     python = project_python(checkout, tmp_path)
     probe = script(checkout, "assert find_python.rerun(('pytest',))\nimport pytest\nprint(sys.prefix)\n")
     done = subprocess.run([str(bare_python(tmp_path / "bare")), str(probe)], text=True, capture_output=True, timeout=120, check=False,
@@ -248,7 +248,7 @@ def test_a_run_that_was_moved_is_not_moved_again_and_does_not_hand_the_mark_on(c
 @pytest.mark.parametrize("name", ["lead-review", "test", "close-work", "board_tally.py", "worktrees"])
 def test_the_real_scripts_run_under_a_python_that_lacks_the_dependencies(checkout, tmp_path, name):
     """The bug itself: a `python3` that is not the project's ended `scripts/lead-review` in `ModuleNotFoundError: psutil` and made
-    `scripts/test` print an install line."""
+    `poolhouse test` print an install line."""
     project_python(checkout, tmp_path)
     done = subprocess.run([str(bare_python(tmp_path / "bare")), str(SCRIPTS / name), "--help"], text=True,
                           capture_output=True, timeout=120, check=False, cwd=tmp_path, stdin=subprocess.DEVNULL)

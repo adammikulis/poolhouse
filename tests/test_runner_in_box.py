@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from poolhouse import test_cli
 from poolhouse.activity.gate import tree_hash
 from tests.isolation_world import git
 
@@ -35,6 +36,6 @@ def test_a_checkout_whose_object_store_cannot_be_written_is_still_hashed(tmp_pat
 
 def test_a_collection_run_ends_well_and_records_no_test_as_run():
     kept = {name: value for name, value in os.environ.items() if not name.startswith(("DEV_TEST", "PYTEST"))}
-    done = subprocess.run([sys.executable, str(ROOT / "scripts" / "test"), "all", "tests/test_node_socket.py", "--collect-only"], cwd=ROOT,
-                          env=kept, capture_output=True, text=True, timeout=300, check=False)
+    done = subprocess.run(test_cli.command("all", "tests/test_node_socket.py", "--collect-only"), cwd=ROOT,
+                          env=test_cli.environment(ROOT, kept), capture_output=True, text=True, timeout=300, check=False)
     assert done.returncode == 0 and "nothing is recorded as run" in done.stdout, (done.returncode, done.stdout[-1500:], done.stderr[-1500:])

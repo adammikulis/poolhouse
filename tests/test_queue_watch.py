@@ -17,6 +17,7 @@ import queue_doctor  # noqa: E402
 import testkind  # noqa: E402
 import testqueue  # noqa: E402
 
+from poolhouse import test_cli  # noqa: E402
 from poolhouse.workspace import testboard  # noqa: E402
 
 pytest_plugins = ["node_kit"]
@@ -154,7 +155,7 @@ def environment(tmp_path: Path) -> dict[str, str]:
             "POOLHOUSE_JOBS_HOME": str(tmp_path / "jobs")}
 
 
-@pytest.mark.parametrize("command", [["scripts/testslots.py", "status"], ["scripts/test", "status"]])
+@pytest.mark.parametrize("command", [["scripts/testslots.py", "status"], ["scripts/testrun.py", "status"]])
 def test_every_status_starts_with_the_longest_run(tmp_path, command):
     directory = tmp_path / "slots"
     directory.mkdir()
@@ -178,7 +179,7 @@ def test_a_scripts_test_call_runs_the_doctor_and_leaves_an_agents_two_hour_job_r
     process = sleeper()
     try:
         name = make_job(jobs, "j1", {"id": "claude-aaaaaa", **AGENT}, estimate=10080.0, process=process)
-        done = subprocess.run([sys.executable, str(ROOT / "scripts/test"), "status"], cwd=ROOT, env=env,
+        done = subprocess.run(test_cli.command("status"), cwd=ROOT, env=test_cli.environment(ROOT, env),
                               capture_output=True, text=True, timeout=120, check=False)
         assert done.returncode == 0, done.stderr
         assert "queue doctor: ended job" not in done.stderr

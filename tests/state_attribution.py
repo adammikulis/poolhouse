@@ -41,7 +41,7 @@ def session_tree() -> set[int]:
     try:
         for parent in me.parents():
             line = " ".join(parent.cmdline())
-            if not any(word in line for word in ("pytest", "scripts/test", "testslots")):
+            if not any(word in line for word in ("pytest", "poolhouse.cli test", "poolhouse test", "testslots")):
                 break
             top = parent
         return {top.pid, me.pid, *(p.pid for p in top.children(recursive=True))}

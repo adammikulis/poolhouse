@@ -282,8 +282,8 @@ views in a headless Chromium of its own (a recording of yours; without `--record
 ## Tests
 
 ```sh
-scripts/test all tests/test_rbmk_engine.py tests/test_rbmk_room.py tests/test_rbmk_room_2d.py tests/test_rbmk_web.py tests/test_rbmk_app.py
-scripts/test all tests/test_rbmk_engine_real.py tests/test_rbmk_web.py tests/test_rbmk_app.py tests/test_rbmk_room.py --real-model
+poolhouse test all tests/test_rbmk_engine.py tests/test_rbmk_room.py tests/test_rbmk_room_2d.py tests/test_rbmk_web.py tests/test_rbmk_app.py
+poolhouse test all tests/test_rbmk_engine_real.py tests/test_rbmk_web.py tests/test_rbmk_app.py tests/test_rbmk_room.py --real-model
 ```
 
 `test_rbmk_engine.py` covers the plant, the one-way chain (a layering test), the prompt, the controls, the display text, the three

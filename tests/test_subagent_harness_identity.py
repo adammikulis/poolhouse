@@ -306,7 +306,7 @@ def test_the_bash_hook_never_changes_the_input_of_a_call(scene, mode):
     """A harness reviews the input the agent wrote: a hook that changes it gets the call refused, and the agent told to send other text."""
     scene.start("rev1")
     for command in ("true", "poolhouse-workspace who worktree", "poolhouse-workspace inbox", "git -C /x commit -m y",
-                    "scripts/test all tests/test_x.py"):
+                    "poolhouse test all tests/test_x.py"):
         for agent, tool in (("rev1", "Bash"), ("rev1", "Monitor"), (LEAD, "Bash")):
             done = scene.asked(agent, command, tool_name=tool, permission_mode=mode)
             assert done.returncode == 0 and not done.stdout.strip() and not done.stderr.strip(), (command, done.stdout, done.stderr)
@@ -487,7 +487,7 @@ RECORDS_NO_VERDICT = [
     "gh pr view 12",
     "gh pr review 12 --comment -b seen",
     "gh api repos/o/r/pulls/12/reviews",
-    "scripts/test all tests/test_lead_review.py",
+    "poolhouse test all tests/test_lead_review.py",
     "find scripts -name lead-review -exec cat {} \\;",
     "grep -rn lead-review docs | head",
     "git commit -m 'bisect run lead-review next'",

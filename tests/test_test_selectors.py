@@ -23,7 +23,7 @@ def runner():
 def test_starting_a_run_does_not_scan_or_signal_unrelated_processes(monkeypatch):
     module = runner()
     monkeypatch.delenv('DEV_TEST_ID', raising=False)
-    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py'])
+    monkeypatch.setattr(sys, 'argv', ['scripts/testrun.py', 'all', 'tests/test_test_selectors.py'])
     monkeypatch.setattr(module.testboard, 'acting', lambda: None)
     monkeypatch.setattr(module.queue_doctor, 'check', lambda *args, **kwargs: None)
     monkeypatch.setattr(module, 'follow', lambda *args: 0)
@@ -60,7 +60,7 @@ def test_starting_a_run_does_not_signal_a_simulated_stale_supervisor(monkeypatch
 
     module = runner()
     monkeypatch.delenv('DEV_TEST_ID', raising=False)
-    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py'])
+    monkeypatch.setattr(sys, 'argv', ['scripts/testrun.py', 'all', 'tests/test_test_selectors.py'])
     monkeypatch.setattr(module.testboard, 'acting', lambda: None)
     monkeypatch.setattr(module.queue_doctor, 'check', lambda *args, **kwargs: None)
     monkeypatch.setattr(module, 'follow', lambda *args: 0)
@@ -100,7 +100,7 @@ def test_runner_defaults_to_the_brokers_automatic_pool_and_preserves_explicit_li
     module = runner()
     calls = []
     monkeypatch.setenv('DEV_TEST_ID', 'inline')
-    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', 'tests/test_test_selectors.py', *options])
+    monkeypatch.setattr(sys, 'argv', ['scripts/testrun.py', 'all', 'tests/test_test_selectors.py', *options])
     judged = []
     monkeypatch.setattr(module, 'build_node', lambda files=None: judged.append(files) or 0)
     monkeypatch.setattr(module, 'run', lambda command, **kwargs: calls.append(command) or 0)
@@ -117,7 +117,7 @@ def test_a_test_path_in_the_checkout_reaches_the_runner_spelled_from_its_root(mo
     module = runner()
     calls = []
     monkeypatch.setenv('DEV_TEST_ID', 'inline')
-    monkeypatch.setattr(sys, 'argv', ['scripts/test', 'all', spelled, '-k', 'not slow and absolute'])
+    monkeypatch.setattr(sys, 'argv', ['scripts/testrun.py', 'all', spelled, '-k', 'not slow and absolute'])
     judged = []
     monkeypatch.setattr(module, 'build_node', lambda files=None: judged.append(files) or 0)
     monkeypatch.setattr(module, 'run', lambda command, **kwargs: calls.append(command) or 0)

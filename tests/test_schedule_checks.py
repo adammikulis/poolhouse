@@ -143,7 +143,7 @@ def test_the_kill_helper_check_does_not_start_its_processes_beside_a_measurement
 
 
 def test_the_kill_helper_check_runs_the_helper_in_a_real_child_of_its_own_and_nothing_of_a_checkout(tmp_path, monkeypatch):
-    """The run is `checks.CHILD` in a real child process of a job's step: no scripts/test, no source checkout, so it is the same on an
+    """The run is `checks.CHILD` in a real child process of a job's step: no poolhouse test, no source checkout, so it is the same on an
     installed runtime."""
     run, _step = an_agent_job_step(tmp_path, lambda: "")
     monkeypatch.chdir(tmp_path)

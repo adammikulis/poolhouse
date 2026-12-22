@@ -394,15 +394,23 @@ def _http(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
     return [Finding(S, f"{name} fetches a page")]
 
 
-def _queued_tests(args, ctx):
-    if not args or len(args) < 2 or args[1] not in ("fast", "quick", "all", "full"):
+def _queued_tests(words, ctx):
+    """Whether ``poolhouse test WORDS`` runs the maintained test queue of the authorized isolated worktree."""
+    if not words or words[0] not in ("fast", "quick", "all", "full") or not ctx.roots:
         return False
-    if not ctx.roots:
-        return False
-    script = resolve(args[0], ctx.roots).resolve()
     root = Path(ctx.roots[0]).resolve()
-    return (script == root / "scripts" / "test" and script.is_file()
-            and (root / ".git").is_file())
+    runner = root / "scripts" / "testrun.py"
+    return runner.is_file() and runner.resolve() == runner and (root / ".git").is_file()
+
+
+def _queued() -> list[Finding]:
+    return [Finding(R, "runs the maintained test queue in the authorized isolated worktree")]
+
+
+def _front_door(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
+    if args[:1] == ["test"] and _queued_tests(args[1:], ctx):
+        return _queued()
+    return [Finding(U, f"{name} is a program the classifier does not know")]
 
 
 def _pyenv(name, args, ctx):
@@ -435,12 +443,12 @@ def _interpreter(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
         mod = args[1]
         if mod in ("pytest", "unittest", "mypy", "ruff", "black", "isort", "pyright", "build", "venv", "compileall", "py_compile"):
             return [Finding(R, f"python -m {mod} runs project code")]
+        if args[1:3] == ["poolhouse.cli", "test"] and _queued_tests(args[3:], ctx):
+            return _queued()
         if mod == "pip":
             return _pkg("pip", args[2:], ctx)
         if mod in ("json.tool", "this", "platform", "sysconfig", "site"):
             return [Finding(S, f"python -m {mod}")]
-    if name in ("python", "python3") and _queued_tests(args, ctx):
-        return [Finding(R, "runs the maintained test queue in the authorized isolated worktree")]
     if not args:
         return [Finding(U, f"{name} with no program reads commands from input")]
     return [Finding(U, f"{name} runs a program the classifier does not read ({words[0] if words else name})")]
@@ -541,6 +549,7 @@ def _sysctl(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
 
 HANDLERS["sysctl"] = _sysctl
 HANDLERS["pytest"] = _pytest
+HANDLERS["poolhouse"] = _front_door
 HANDLERS["pyenv"] = _pyenv
 for _n in DOWNLOADERS:
     HANDLERS[_n] = _http

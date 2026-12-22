@@ -20,7 +20,7 @@ come first, and the kind says the rest. A job is a job of kind `agent`.
 | `row` | The first words of its HANDOFF.md row |
 | `read` | Files to read, or `path:first-last` lines of one |
 | `write` | Files it may change. Work that changes anything else, beside the edits that land the job, is sent back |
-| `check` | The acceptance check: `scripts/test all SELECTORS` or `test [!] -e PATH`, joined by `&&`. The agent runs it in its worktree and the runner again on the commit, with no sandbox |
+| `check` | The acceptance check: `poolhouse test all SELECTORS` or `test [!] -e PATH`, joined by `&&`. The agent runs it in its worktree and the runner again on the commit, with no sandbox |
 | `creates` | Files and test selectors the work itself makes |
 | `step`, `after` | Order within the row, and jobs that must land first |
 | `closes` | Landing it finishes the row |

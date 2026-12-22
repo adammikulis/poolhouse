@@ -1,4 +1,4 @@
-"""scripts/test init, check and list as a person runs them."""
+"""poolhouse test init, check and list as a person runs them."""
 from __future__ import annotations
 
 import argparse
@@ -9,16 +9,17 @@ from pathlib import Path
 
 from testfarm_project import SHELL_CONFIG, project, shell_project
 
+from poolhouse import test_cli
 from poolhouse.testfarm import cli
 from poolhouse.testfarm.core import project as project_core
 from poolhouse.testfarm.model import parse
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "test"
+ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = {"init": cli.init, "check": cli.check, "list": cli.listing}
 
 
 def run(word, *args, capsys):
-    """The handler `scripts/test WORD [--root DIR] [SELECTOR...] [--json]` calls, with the arguments that command line parses to."""
+    """The handler `poolhouse test WORD [--root DIR] [SELECTOR...] [--json]` calls, with the arguments that command line parses to."""
     given = list(args)
     root = given.pop(given.index("--root") + 1) if "--root" in given else "."
     given = [a for a in given if a != "--root"]
@@ -31,7 +32,7 @@ def test_init_writes_a_file_to_fill_in_and_never_overwrites_one(tmp_path, capsys
     root = project(tmp_path, None)
     status, out, _ = run("init", "--root", str(root), capsys=capsys)
     written = (root / "testfarm.toml").read_text()
-    assert status == 0 and "schema = 1" in written and "scripts/test check" in out
+    assert status == 0 and "schema = 1" in written and "poolhouse test check" in out
     (root / "testfarm.toml").write_text("schema = 1\n# mine\n")
     status, _, err = run("init", "--root", str(root), capsys=capsys)
     assert status == 4 and "is left as it is" in err and (root / "testfarm.toml").read_text() == "schema = 1\n# mine\n"
@@ -56,11 +57,12 @@ def test_list_prints_units_narrowed_by_selectors_and_as_json(tmp_path, capsys):
     assert status == 4 and "matches no unit" in err
 
 
-def test_the_command_runs_through_scripts_test_and_its_help_names_the_commands(tmp_path):
+def test_the_command_runs_a_project_with_no_runner_and_its_help_names_the_commands(tmp_path):
     root = shell_project(tmp_path)
-    help_text = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, timeout=300)
+    env = test_cli.environment(ROOT)
+    help_text = subprocess.run(test_cli.command("--help"), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     assert help_text.returncode == 0 and all(word in help_text.stdout for word in ("init", "check", "list", "devices", "stop"))
-    done = subprocess.run([sys.executable, str(SCRIPT), "check", "--root", str(root)], capture_output=True, text=True, timeout=300)
+    done = subprocess.run(test_cli.command("check", "--root", str(root)), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0 and "units: 2 from 2 ids" in done.stdout, done.stderr
 
 
@@ -77,7 +79,7 @@ def test_the_root_is_the_first_directory_up_with_a_file_or_a_git_entry_and_the_w
     below.mkdir(parents=True)
     assert project_core.find_root(below) == repo.resolve()
     status, _, err = run("check", "--root", str(below), capsys=capsys)
-    assert status == 4 and "scripts/test init" in err
+    assert status == 4 and "poolhouse test init" in err
     (repo / "testfarm.toml").write_text("schema = 1\n")
     assert project_core.find_root(below) == repo.resolve()
     (repo / "app" / ".git").mkdir()

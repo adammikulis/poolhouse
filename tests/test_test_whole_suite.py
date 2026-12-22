@@ -17,6 +17,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import testkind  # noqa: E402
 
+from poolhouse import test_cli
+
 LINE = "the whole suite runs on a schedule and on pull requests; name the test files your change affects"
 MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")
 GIT = ["git", "-c", "user.name=probe", "-c", "user.email=probe@example.invalid"]
@@ -53,8 +55,8 @@ def environment(tmp_path: Path, marker: str = "") -> dict[str, str]:
 
 
 def scripts_test(tmp_path: Path, repo: Path, marker: str, *arguments: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(repo / "scripts" / "test"), *arguments], cwd=repo,
-                          env=environment(tmp_path, marker), capture_output=True, text=True, timeout=300)
+    return subprocess.run(test_cli.command(*arguments), cwd=repo,
+                          env=test_cli.environment(repo, environment(tmp_path, marker)), capture_output=True, text=True, timeout=300)
 
 
 def queued(tmp_path: Path) -> list[Path]:

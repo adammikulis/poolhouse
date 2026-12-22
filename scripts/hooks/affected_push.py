@@ -1,7 +1,7 @@
 """Run the tests a push can break before it goes through: the ones ``scripts/affected.py`` selects for the pushed paths.
 
 The selection is the import graph from each pushed path to the test files that reach it, the tests that read the whole tree (the
-glossary and the switch table) when a path they scan changed, and the tree-wide guards. The run is ``scripts/test full FILES`` in the
+glossary and the switch table) when a path they scan changed, and the tree-wide guards. The run is ``poolhouse test full FILES`` in the
 pushing checkout, so a file whose tree already passed is reused and the broker admits the rest. A test that fails is run again on a
 checkout of the commit the push is measured from: one that fails there too was red before this push and is named, not held against
 it. A selection or a run that cannot be made refuses the push with its cause; nothing passes because the check could not run.
@@ -21,9 +21,10 @@ import affected  # noqa: E402
 import sealed_git as lg  # noqa: E402
 import testselectors  # noqa: E402
 
+from poolhouse import test_cli  # noqa: E402
+
 SHOWN = 8
 """How many test files the opening line names before it only counts them."""
-RUNNER = Path("scripts") / "test"
 TIER = "all"
 FLAGS = ("--redteam",)
 """The tier and flags the selected files run with: every test of them, the slow ones, the whole-tree scans and the red-team ones too.
@@ -103,10 +104,10 @@ def selected(root: Path, dev: str, base: str, tip: str) -> tuple[list[str], list
 
 
 def run_tests(root: Path, selectors: list[str], echo: bool = True) -> tuple[int, list[str]]:
-    """Run ``scripts/test full SELECTORS`` in ``root``; its exit status and the failing test lines it printed (all of it too when ``echo``)."""
+    """Run ``poolhouse test full SELECTORS`` in ``root``; its exit status and the failing test lines it printed (all of it too when ``echo``)."""
     env = {k: v for k, v in os.environ.items() if not lg.REDIRECTS.match(k)}
     failing: list[str] = []
-    with subprocess.Popen([sys.executable, str(root / RUNNER), TIER, *selectors, *FLAGS], cwd=root, env=env, text=True, errors="replace",
+    with subprocess.Popen(test_cli.command(TIER, *selectors, *FLAGS), cwd=root, env=test_cli.environment(root, env), text=True, errors="replace",
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as child:
         for line in child.stdout:
             if echo:
@@ -169,7 +170,7 @@ def failing_files(lines: list[str]) -> list[str]:
 
 def rerun(files: list[str]) -> str:
     """The command that runs ``files`` again."""
-    return " ".join(["scripts/test", TIER, *files, *FLAGS])
+    return " ".join(["poolhouse", "test", TIER, *files, *FLAGS])
 
 
 def refuse(why: str, again: str = "") -> int:
@@ -206,7 +207,7 @@ def check(dev: str, base: str, tip: str) -> int:
     if status == 0:
         return 0
     if not failing:
-        return refuse(f"scripts/test exited {status} without naming a failing test (see its output above)", rerun(files))
+        return refuse(f"poolhouse test exited {status} without naming a failing test (see its output above)", rerun(files))
     new, old = split_old(root, start, failing)
     if old:
         say(f"warning: {len(old)} test(s) were already red before this push and are not held against it:")

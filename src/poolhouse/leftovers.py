@@ -22,6 +22,8 @@ from poolhouse import procscan
 __all__ = ["found", "from_a_test", "own", "stop"]
 
 RUNNERS = ("pytest", "py.test")
+FRONT_DOOR = ("poolhouse", "poolhouse.exe")
+"""The names of the command whose `test` word runs a checkout's tests (`poolhouse.test_cli`)."""
 VARIABLES = ("PYTEST_CURRENT_TEST", "PYTEST_XDIST_WORKER", "PYTEST_VERSION")
 NODE_STATE = re.compile(r"(?:/private)?/tmp/ml[a-z0-9_-]{8,}/node(?:/|$)")
 """A test node's state folder as the node fixtures make it: `ml`, `mkdtemp`'s eight characters or more, then `node`."""
@@ -38,8 +40,9 @@ def own() -> frozenset[int]:
 
 def _runs_tests(command: list[str]) -> bool:
     """Whether a command line is a test run: pytest, or the project's test runner."""
-    return (any(Path(word).name in RUNNERS for word in command[:4])
-            or any(word.replace("\\", "/").endswith("scripts/test") for word in command[:4]))
+    words = [word.replace("\\", "/") for word in command[:6]]
+    return any(Path(word).name in RUNNERS for word in words[:4]) or any(
+        following == "test" and (word == "poolhouse.cli" or Path(word).name in FRONT_DOOR) for word, following in zip(words, words[1:], strict=False))
 
 
 def from_a_test(command: Sequence[str], environment: Mapping[str, str]) -> bool:

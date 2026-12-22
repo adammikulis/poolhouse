@@ -30,7 +30,7 @@ find_python.rerun()
 import stop_jobs  # noqa: E402
 import workspace_hook  # noqa: E402
 
-from poolhouse import branches, devbranch, leftovers, tidy, trees  # noqa: E402
+from poolhouse import branches, devbranch, leftovers, test_cli, tidy, trees  # noqa: E402
 from poolhouse.gitstate import git  # noqa: E402
 
 STAGE = "close-work"
@@ -57,23 +57,23 @@ class Closing:
         self.open.append(text)
         self.say(f"open: {text}")
 
-    def check(self, name: str, command: list[str]) -> None:
+    def check(self, name: str, command: list[str], again: str) -> None:
         self.say(f"running {name}")
-        env = {key: value for key, value in os.environ.items() if key not in tidy.REDIRECTS}
+        env = test_cli.environment(self.tree.path, {key: value for key, value in os.environ.items() if key not in tidy.REDIRECTS})
         status = subprocess.run(command, cwd=self.tree.path, env=env, stdin=subprocess.DEVNULL, check=False).returncode
         if status:
             self.failed.append(name)
-        self.say(f"{name}: {f'failed (exit {status}); run it again with: {' '.join(command[1:])}' if status else 'passed'}")
+        self.say(f"{name}: {f'failed (exit {status}); run it again with: {again}' if status else 'passed'}")
 
     def checks(self) -> None:
         """The tests the tree's commits reach and the project's gate, where the project has them."""
         head = git(self.tree.path, "rev-parse", "HEAD")
         if (self.tree.path / "scripts/hooks/affected_push.py").is_file():
             base = git(self.tree.path, "merge-base", self.tip, head)
-            self.check("the affected tests", [sys.executable, "scripts/hooks/affected_push.py",
-                                              devbranch.development_branch(self.tree.path), base, head])
-        if (self.tree.path / "scripts/test").is_file():
-            self.check("the gate", [sys.executable, "scripts/test", "gate"])
+            words = ["scripts/hooks/affected_push.py", devbranch.development_branch(self.tree.path), base, head]
+            self.check("the affected tests", [sys.executable, *words], " ".join(words))
+        if (self.tree.path / test_cli.RUNNER).is_file():
+            self.check("the gate", test_cli.command("gate"), "poolhouse test gate")
 
     def pull_request(self) -> str:
         """Where the branch's pull request stands, in words."""

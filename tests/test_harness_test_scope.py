@@ -10,13 +10,16 @@ def test_queue_is_reversible_only_in_authorized_isolated_worktree(tmp_path):
     root = tmp_path / "worktree"
     (root / "scripts").mkdir(parents=True)
     (root / ".git").write_text("gitdir: elsewhere")
-    (root / "scripts/test").write_text("# maintained runner")
-    call = {"command": "python scripts/test fast tests/test_example.py -n 1"}
+    (root / "scripts/testrun.py").write_text("# maintained runner")
+    call = {"command": "poolhouse test fast tests/test_example.py -n 1"}
+    module = {"command": "python -m poolhouse.cli test fast tests/test_example.py -n 1"}
     assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", call), roots=[str(root)]).action == "allow"
     assert decide(coding_policy.Policy(coding_policy.READ_ONLY), Call("Bash", call), roots=[str(root)]).action == "deny"
-    assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", {"command": "python /outside/scripts/test fast"}), roots=[str(root)]).action == "deny"
-    (root / "scripts/test").unlink()
-    (root / "scripts/test").symlink_to(tmp_path / "outside")
+    assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", module), roots=[str(root)]).action == "allow"
+    assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", {"command": "poolhouse serve up"}), roots=[str(root)]).action != "allow"
+    assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", call), roots=[str(tmp_path)]).action == "deny"
+    (root / "scripts/testrun.py").unlink()
+    (root / "scripts/testrun.py").symlink_to(tmp_path / "outside")
     (tmp_path / "outside").write_text("other program")
     assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", call), roots=[str(root)]).action == "deny"
 
@@ -38,7 +41,7 @@ def test_consumer_test_commands_follow_execution_permissions_without_a_poolhouse
     decision = decide(coding_policy.Policy(coding_policy.GUARDED),
                       Call("Bash", {"command": command}), roots=[str(tmp_path)])
     assert decision.action != "deny", decision.reason
-    assert "scripts/test" not in decision.reason
+    assert "poolhouse test" not in decision.reason
 
 
 @pytest.mark.redteam

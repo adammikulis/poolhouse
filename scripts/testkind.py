@@ -19,7 +19,7 @@ from pathlib import Path
 import testreuse_store as storage
 import testscope
 
-from poolhouse import files, jobs as runner, lock
+from poolhouse import files, jobs as runner, lock, test_cli
 
 KIND = "test"
 SIDECAR = "test.json"
@@ -279,11 +279,11 @@ class Jobs:
             if status.get("state") in TERMINAL and time.time() - status.get("finished", time.time()) > KEEP_S:
                 shutil.rmtree(self.path(job), ignore_errors=True)    # another run's prune may have taken it already
 
-    def submit(self, argv: list[str], owner: dict, root: Path, script: Path, extra: dict) -> str:
+    def submit(self, argv: list[str], owner: dict, root: Path, extra: dict) -> str:
         """Record a job and start its detached runner; returns the id."""
-        return self.start(argv, owner, root, script, extra)[0]
+        return self.start(argv, owner, root, extra)[0]
 
-    def start(self, argv: list[str], owner: dict, root: Path, script: Path, extra: dict) -> tuple[str, bool]:
+    def start(self, argv: list[str], owner: dict, root: Path, extra: dict) -> tuple[str, bool]:
         """Record a job and start its detached runner, or join the queued or running job that has the same ``extra['key']``; the id and whether it joined.
 
         A whole-tier job (``extra['exclusive']``, true unless given) is refused while another whole-tier job is live; the check and the
@@ -311,8 +311,8 @@ class Jobs:
                 who = identity if isinstance(identity, str) and identity else "unknown"
                 raise Busy(f"job {held[0]} ({who}) already runs a whole tier; wait for it or cancel it")
             self.record(job, argv, owner, root, {**extra, **({"key": key} if key else {}), **({"followers": [follower]} if follower else {})})
-        child = runner.launch([sys.executable, str(script), "_job", job, *self.passthrough(extra)], log=self.path(job) / "log",
-                              cwd=str(root), env={**os.environ, "DEV_TEST_ID": job})
+        child = runner.launch(test_cli.command("_job", job, *self.passthrough(extra)), log=self.path(job) / "log",
+                              cwd=str(root), env={**test_cli.environment(root), "DEV_TEST_ID": job})
         with self.locked():
             if "runner" not in self.details(job):
                 self.keep(job, {**self.details(job), "runner": {"pid": child.pid, "started": storage.process_start(child.pid)}})
@@ -399,7 +399,7 @@ class Jobs:
         sys.stdout.flush()
         return len(data)
 
-    def follow(self, argv: list[str], owner: dict, root: Path, script: Path, extra: dict) -> int:
+    def follow(self, argv: list[str], owner: dict, root: Path, extra: dict) -> int:
         """Run ``argv`` as a job, show its log until it ends and return its exit status.
 
         A run with the same arguments and tree as a queued or running job follows that job and says so. A SIGTERM, SIGHUP or Ctrl-C leaves
@@ -409,7 +409,7 @@ class Jobs:
         job, key = "", extra.get("key") or {}
         with stop_as_interrupt():
             try:
-                job, joined = self.start(argv, owner, root, script, {**extra, "exclusive": False, "follower": follower()})
+                job, joined = self.start(argv, owner, root, {**extra, "exclusive": False, "follower": follower()})
                 if joined:
                     print(f"test: following job {job}, same tree and selectors", flush=True)
                 status = self.wait(job, float("inf"), tail=True)

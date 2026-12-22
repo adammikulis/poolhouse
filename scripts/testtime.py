@@ -2,7 +2,7 @@
 
 ``tests/full-tier-time.json`` records the last accepted time of the full tier and the number of
 workers it had. A full run writes what it measured to ``.full-tier-last.json`` (not committed) and
-``scripts/test ratchet`` compares the two:
+``poolhouse test ratchet`` compares the two:
 
 * CPU seconds (the sum of every test's own time) are compared always: how much work the suite does
   hardly depends on the machine being busy.
@@ -95,7 +95,7 @@ def check(root: Path, update: bool = False, allow_increase: bool = False) -> int
     """Compare the last full run with the record; 0 when within tolerance."""
     now = load(root / LAST)
     if now is None:
-        print("ratchet: no full-tier run recorded here yet (scripts/test full writes one)")
+        print("ratchet: no full-tier run recorded here yet (poolhouse test full writes one)")
         return 2
     recorded = load(root / RECORD)
     if update:
@@ -108,7 +108,7 @@ def check(root: Path, update: bool = False, allow_increase: bool = False) -> int
               f"CPU {new.cpu_s:.0f} s")
         return 0
     if recorded is None:
-        print("ratchet: nothing recorded; scripts/test ratchet --update records this run")
+        print("ratchet: nothing recorded; poolhouse test ratchet --update records this run")
         return 1
     over = verdict(recorded, now)
     print(f"ratchet: now wall {now.wall_s:.0f} s ({now.workers} workers), CPU {now.cpu_s:.0f} s; "

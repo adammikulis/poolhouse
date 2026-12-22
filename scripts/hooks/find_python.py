@@ -3,7 +3,7 @@
 A hook starts through its shebang and so does every script under `scripts/`, so the interpreter is whatever `python3` the PATH of the
 session finds. On a machine where that is a newly installed Python with none of the dependencies (Homebrew's 3.14 in a shell with no
 pyenv shims, a fresh Python on Windows) a hook that speaks to the board ended in `ModuleNotFoundError`, and so did
-`scripts/lead-review`; `scripts/test` printed an install line for the person to run. One finder serves both. `capable` is the first
+`scripts/lead-review`; `poolhouse test` printed an install line for the person to run. One finder serves both. `capable` is the first
 interpreter that has the modules a caller names, taken in this order:
 
 1. this interpreter, when it has them (nothing runs twice);

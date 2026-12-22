@@ -1,11 +1,11 @@
-"""`scripts/test TIER [FILE...] --on DEVICE|all`: the same tiers, run on other devices of the pool.
+"""`poolhouse test TIER [FILE...] --on DEVICE|all`: the same tiers, run on other devices of the pool.
 
-    scripts/test all tests/test_x.py --on "Windows PC"     those files on one device
-    scripts/test quick --on all                            the files a change reaches, on every other device
-    scripts/test gate --on wsl-box                         the structural checks there
-    scripts/test full --on all --split                     divide the whole list between this machine and the devices
+    poolhouse test all tests/test_x.py --on "Windows PC"     those files on one device
+    poolhouse test quick --on all                            the files a change reaches, on every other device
+    poolhouse test gate --on wsl-box                         the structural checks there
+    poolhouse test full --on all --split                     divide the whole list between this machine and the devices
 
-The device that receives it (another device of the node's pool) runs `scripts/test` on exactly
+The device that receives it (another device of the node's pool) runs `poolhouse test` on exactly
 this tree, on its own Python 3.13, and sends the result back, with the output as it is written; the printed lines are a local run's, with the device and its platform named. A file that passed on a
 device with this content, platform and tier is not sent again (`--no-reuse` sends it): a pass on one device
 never satisfies another. Each result is posted to the board, keyed by device. Exit status is the worst of
@@ -27,6 +27,7 @@ from pathlib import Path
 import affected
 import testreuse_key as keys
 
+from poolhouse import test_cli
 from poolhouse.activity import reuse
 from poolhouse.activity.gate import tree_hash
 from poolhouse.fleet import shard_split
@@ -123,7 +124,7 @@ def send(run: Run, part: Part, root: Path, timeout: int) -> None:
 
 def local(root: Path, tier: str, files: list[str]) -> int:
     """This machine's share of a split run, through the same runner."""
-    return subprocess.run([sys.executable, str(root / "scripts" / "test"), tier, *files], cwd=root, check=False).returncode
+    return subprocess.run(test_cli.command(tier, *files), cwd=root, env=test_cli.environment(root), check=False).returncode
 
 
 def divide(root: Path, parts: list[Part], files: list[str]) -> list[str]:
