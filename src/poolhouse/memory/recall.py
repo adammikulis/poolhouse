@@ -122,7 +122,7 @@ def _near(fact: Fact) -> str:
 
 def render(store: Store | Merged, facts: Sequence[Fact], *, budget: int = TOKEN_BUDGET) -> str:
     """``facts`` as fenced text within ``budget`` tokens; empty when there are none."""
-    notes = [f"The {scope} memory store is {status} and was not read. Tell the person: poolhouse-memory stats."
+    notes = [f"The {scope} memory store is {status} and was not read. Tell the person: poolhouse memory stats."
              for scope, status in store.problems()]
     view, lines, used, shown = store.view(), [], len(HEADER), {f.id for f in facts}
     for fact in facts:

@@ -175,7 +175,7 @@ def test_a_server_whose_key_this_computer_does_not_hold_is_refused_with_why(proc
                   cmdline=cmdline_digest(up.process.pid))
     status, said, ran = launched(f"http://127.0.0.1:{port}")
     assert status == 2 and ran == [], said
-    assert "refuses a request without its key" in said and "no key this computer holds is bound" in said and "poolhouse-serve" in said, said
+    assert "refuses a request without its key" in said and "no key this computer holds is bound" in said and "poolhouse serve" in said, said
 
 
 def test_a_server_that_asks_for_no_key_and_is_not_ours_is_still_used(listeners):

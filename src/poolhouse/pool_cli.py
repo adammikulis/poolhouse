@@ -19,7 +19,7 @@ JOIN_CODE_ENV = "POOLHOUSE_JOIN_CODE"
 
 def parser() -> argparse.ArgumentParser:
     """Return the parser for pool membership operations."""
-    root = argparse.ArgumentParser(prog="poolhouse-pool", description=__doc__)
+    root = argparse.ArgumentParser(prog="poolhouse pool", description=__doc__)
     commands = root.add_subparsers(dest="cmd", required=True)
     for name in ("status", "members", "found", "add-device", "join", "listen", "remove", "leave"):
         command = commands.add_parser(name)

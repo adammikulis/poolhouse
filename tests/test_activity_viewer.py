@@ -1,4 +1,4 @@
-"""`poolhouse-log`: filters, order, escaping, the timeline, the relation walk, verify, and the
+"""`poolhouse log`: filters, order, escaping, the timeline, the relation walk, verify, and the
 refusals. Real log under an isolated home."""
 
 from __future__ import annotations

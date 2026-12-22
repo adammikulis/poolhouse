@@ -1,4 +1,4 @@
-"""``poolhouse-serve memory --for MODEL``: the wiring limit a model needs, read and never changed here."""
+"""``poolhouse serve memory --for MODEL``: the wiring limit a model needs, read and never changed here."""
 
 from __future__ import annotations
 

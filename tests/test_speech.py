@@ -550,7 +550,7 @@ class TestTheCommand:
         assert main(["transcribe", str(clip), "--provider", "nonexistent"]) == 1
         said = capsys.readouterr()
         assert said.out == ""
-        assert said.err.startswith("poolhouse-speech: ") and len(said.err.splitlines()) == 1
+        assert said.err.startswith("poolhouse speech: ") and len(said.err.splitlines()) == 1
 
     def test_a_file_that_is_not_there_is_one_line_and_exit_1(self, registered, capsys):
         from poolhouse.speech.cli import main

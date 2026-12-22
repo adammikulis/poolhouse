@@ -281,13 +281,13 @@ def builds_of(current: Path, named: Path, *, stale_days: int = STALE_BUILD_DAYS)
     server = current / server_name()
     if not (current.is_symlink() or current.exists()):
         out.append(Finding(name="llama.cpp: current", good=False,
-                           said="not built yet", fix=["poolhouse-serve", "build"],
+                           said="not built yet", fix=["poolhouse", "serve", "build"],
                            note="serving falls back to whatever llama-server is on PATH, "
                                 "which lags master by an architecture or two"))
     elif not _answers_help(server):
         out.append(Finding(name="llama.cpp: current", good=False,
                            said=f"{server} does not answer --help",
-                           fix=["poolhouse-serve", "build"],
+                           fix=["poolhouse", "serve", "build"],
                            note="the link is there and the binary behind it is not, or "
                                 "cannot load: it will fail the same way at serve time"))
     else:
@@ -298,7 +298,7 @@ def builds_of(current: Path, named: Path, *, stale_days: int = STALE_BUILD_DAYS)
             name="llama.cpp: current", good=not stale,
             said=f"{commit}, " + (f"{age}d old" if age is not None else "age unknown")
                  + ", answers --help",
-            fix=["poolhouse-serve", "build"] if stale else [],
+            fix=["poolhouse", "serve", "build"] if stale else [],
             note="" if not stale else
                  f"older than {stale_days} days; master has gained an architecture or two "
                  "since, and a model in one of them exits saying only 'unknown model "
@@ -310,7 +310,7 @@ def builds_of(current: Path, named: Path, *, stale_days: int = STALE_BUILD_DAYS)
             out.append(Finding(
                 name="llama.cpp: named builds", good=True,
                 said=", ".join(f"{n} ({manifest_of(p).get('commit', '?')})" for n, p in kept),
-                note="beside current, not replacing it -- poolhouse-serve up --build NAME "
+                note="beside current, not replacing it -- poolhouse serve up --build NAME "
                      "selects one"))
     return out
 
@@ -351,8 +351,8 @@ def _findings(args) -> int:
 
 
 COMMAND = Group(
-    "poolhouse-doctor",
-    "Check what poolhouse-setup does not: the checkouts (hooks, working tree, branch, "
+    "poolhouse doctor",
+    "Check what poolhouse setup does not: the checkouts (hooks, working tree, branch, "
     "worktrees), the bench store (empty runs, a dead lock, a log "
     "with no run) and the managed llama.cpp. Shows the fix for what has one and runs none; never pushes.",
     options=[flag("action", nargs="?", choices=("hooks",), help="inspect local hook failures"),
@@ -363,7 +363,7 @@ COMMAND = Group(
              flag("--bench-home", metavar="PATH",
                   help="the bench's home (default: where python -m poolhouse.bench keeps its store)")],
     run=_findings,
-    epilog="poolhouse-doctor hooks [ID] inspects local hook failures, first occurrence, "
+    epilog="poolhouse doctor hooks [ID] inspects local hook failures, first occurrence, "
            "checkout branch and installed runtime revision.")
 
 

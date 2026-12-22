@@ -103,7 +103,7 @@ def test_a_model_with_one_run_uses_it_and_says_so(store):
     row = next(ln for ln in said.splitlines() if ln.startswith("| `one.gguf`"))
     assert "| 50% |" in row and "| 5.0 |" in row
     assert row.endswith("| its own run on thornfell |"), \
-        "the build name `poolhouse-serve up --build` takes, not the binary's path"
+        "the build name `poolhouse serve up --build` takes, not the binary's path"
 
 
 def test_a_smoke_run_never_supplies_cost_and_the_footnote_counts_it(store):

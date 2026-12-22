@@ -25,7 +25,7 @@ Refusal shape: `X is refused to an agent (CLAUDECODE is set): <why>. To do it, r
 | `grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-enroll`, `person-unenroll`, `person-proof` | `workspace/grants_cli.py` | an agent minting or widening its own standing grants (it asks with `approval request`, which policy decides) |
 | `poolhouse-workspace chat` | `workspace/cli.py` | speaking on the board as the owner |
 | `poolhouse-workspace quarantine-release` | `workspace/mail_cli.py` | an agent releasing the message that was held for it |
-| `poolhouse-security keystore-reset`, `baseline --kind model --pin` | `net/cli.py`, `sentinel/cli.py` | the key that wraps every secret; what lets a model file load |
+| `poolhouse security keystore-reset`, `baseline --kind model --pin` | `net/cli.py`, `sentinel/cli.py` | the key that wraps every secret; what lets a model file load |
 | onboard `signing export/rotate/revoke/accept`, `share --accept-licence` | `fleet/onboard/signing_cli.py`, `share_cli.py` | the signing key; accepting a licence |
 | the ticket itself (`poolhouse open --print`; a plain `poolhouse open` hands it only to the system's browser opener); the window the `poolhouse` launcher or the desktop app opens gets the bare address | `fleet/launch_open.py` (`ticket_url`), `app/src-tauri/src/launch.rs` (markers only) | the sign-in ticket that makes the holder the owner of the device's page |
 | `scripts/release-key`, `scripts/github-protection-apply --apply`, `scripts/agent-identity token` / `check --online` | the scripts | the release key, the repository's protection, the GitHub credential |

@@ -228,7 +228,7 @@ def test_a_host_that_needs_approval_ends_in_the_needs_approval_state_with_the_ex
     site.commit(100)
     refusing = site.pipeline(tmp_path, allowed=("github.com",))
     assert cli(site, refusing, "update") == llamacpp_cli.NEEDS_APPROVAL
-    assert "poolhouse-security approve-host 127.0.0.1" in capsys.readouterr().err
+    assert "poolhouse security approve-host 127.0.0.1" in capsys.readouterr().err
     assert not builds_dir().exists() or not list(builds_dir().iterdir())
     assert llamacpp_status.gather(site.upstream, refusing)["newer"] == "unknown (source host not approved)"
 

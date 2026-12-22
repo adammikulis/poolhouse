@@ -1244,7 +1244,7 @@ the machine: the backend binary and its version, the namespace probe, the Landlo
 type and, for a spec, the project's size and the toolchain it needs. It is cached for a boot, an operating-system build and a
 backend binary identity, and recomputed when any changes. It does not run the proof; the proof is the launch.
 
-Surfaces: `poolhouse security sandbox status` and `poolhouse-doctor` print one line per guarantee; `/ui/coding/catalogue` returns
+Surfaces: `poolhouse security sandbox status` and `poolhouse doctor` print one line per guarantee; `/ui/coding/catalogue` returns
 `can_start`, `enforcement_error` (the first unenforceable guarantee's sentence) and the whole report for a details view; every
 site that refused before calls `capability()` for an early plain refusal, and the launch is what enforces.
 

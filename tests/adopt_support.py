@@ -1,4 +1,4 @@
-"""A machine with models kept outside the hub cache, as the owner's has them: the pieces ``poolhouse-models adopt`` takes in."""
+"""A machine with models kept outside the hub cache, as the owner's has them: the pieces ``poolhouse models adopt`` takes in."""
 
 from __future__ import annotations
 

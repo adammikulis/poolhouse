@@ -12,7 +12,7 @@ needs a sentence or a plan.
                         abstain_below=0.7)
     got.choice, got.confidence, got.scores, got.abstained, got.latency_ms
 
-`poolhouse-decide batch|ask|train|eval|calibrate|bench|jevbench|list|make-cases|export-cases|check-cases|fetch`
+`poolhouse decide batch|ask|train|eval|calibrate|bench|jevbench|list|make-cases|export-cases|check-cases|fetch`
 is the command (`train` and `make-cases` are there when the build holds training, a source checkout); `POST /decide` on the daemon (same bearer token as every route, 256 KB body
 limit) and the `decide` MCP tool call the same router.
 
@@ -37,7 +37,7 @@ answer per name, each with probabilities.
 
 The same from a shell, with `--json` printing `{name: answer}`:
 
-    poolhouse-decide ask --state "payouts have failed for 3 days" --backend logprob \
+    poolhouse decide ask --state "payouts have failed for 3 days" --backend logprob \
         --noul urgent="Is this urgent?" \
         --choice team="Which team owns this?:billing,sales,tech" \
         --score anger="How angry is the customer?:1..5" --json
@@ -73,7 +73,7 @@ questions to an explicitly supplied, externally owned literal-loopback server:
 
 The CLI accepts the same `{state, questions}` object from a file or standard input:
 
-    poolhouse-decide batch --url http://127.0.0.1:8099 --model exact-served-model-id \
+    poolhouse decide batch --url http://127.0.0.1:8099 --model exact-served-model-id \
         --request request.json --timeout 10
 
 One HTTP call carries every question. The client validates the entire returned batch,
@@ -114,8 +114,8 @@ every temperature below is fitted on dev and every figure is scored on the 207 t
 (96 destructive, 51 grounded, 60 scope). Brier is the sum over options of the squared
 error (0 to 2, lower is better); ECE uses ten bins. "cal" is after the fitted temperature.
 Latency is the median over the test cases with the model warm, one request at a time.
-Raw rows: `poolhouse-decide bench guards --split test --tag QUESTION --backend NAME`; the
-temperature fit is `poolhouse-decide calibrate --split dev`. The embed heads are trained on
+Raw rows: `poolhouse decide bench guards --split test --tag QUESTION --backend NAME`; the
+temperature fit is `poolhouse decide calibrate --split dev`. The embed heads are trained on
 a 70% slice of dev and calibrated on the other 30%.
 
 Note (2026-10-08): the embed backend now targets `embeddinggemma-2` (Apache-2.0); the embeddinggemma-300M rows below were measured with the 300M model and are historical.
@@ -188,16 +188,16 @@ open-source lab of the Strands Agents project at AWS (announcement:
 github.com/strands-labs/strands-decider). It is a rank-16 LoRA and a pointer head on
 Qwen3.5-2B, scored on JevBench, and its training data, scripts and weights are released for
 fine-tuning. Its three question kinds are `noul` (yes/no), `choice` and `score`, and it is
-calibrated by a temperature per kind. `poolhouse-decide train` is this package's own
+calibrated by a temperature per kind. `poolhouse decide train` is this package's own
 re-implementation of that recipe for a few hundred of your own cases; it does not run the
 released scripts (the reference recipe is about 11 hours on one RTX 3090 for the full corpus).
 Its defaults are the reference recipe's (next section); `--smoke` is the small pipeline check.
 
-    poolhouse-decide train --data tickets.jsonl --name tickets --dry-run
-    poolhouse-decide train --data tickets.jsonl --eval held-out.jsonl --name tickets \
+    poolhouse decide train --data tickets.jsonl --name tickets --dry-run
+    poolhouse decide train --data tickets.jsonl --eval held-out.jsonl --name tickets \
         --baseline strands --epochs 3
-    poolhouse-decide train --data tickets.jsonl --name try --smoke
-    poolhouse-decide eval held-out.jsonl --decider tickets --decider strands
+    poolhouse decide train --data tickets.jsonl --name try --smoke
+    poolhouse decide eval held-out.jsonl --decider tickets --decider strands
 
 **Data.** One JSON object per line (the format `export-cases` writes):
 
@@ -302,7 +302,7 @@ templates, not a quality claim). A 2-step run of the same took 82 s.
    same `--seed`. With `--eval FILE` the test cases are that file instead, and the run stops if
    any of its cases (same question, state and options, ignoring case and spacing) or groups
    also appear in `--data`.
-4. Holds the GPU: a claim named `gpu-training` at the Broker (visible in `poolhouse-serve
+4. Holds the GPU: a claim named `gpu-training` at the Broker (visible in `poolhouse serve
    status`). A model server held by another process, or another training run, refuses the
    hold; `--wait SECONDS` waits for the claim. A `--device cpu` run holds nothing.
 5. Scores the baseline on the test cases: `auto` is the released checkpoint when `--init
@@ -323,7 +323,7 @@ templates, not a quality claim). A 2-step run of the same took 82 s.
    and config in the sentinel (source `trained:NAME`), so a changed file is a finding.
 
 `--replace` re-registers a name that is taken; the old entry and its directory stay, under
-`NAME.prev`. `poolhouse-decide eval FILE --decider NAME` scores a registered decider (or
+`NAME.prev`. `poolhouse decide eval FILE --decider NAME` scores a registered decider (or
 `strands`, or a directory) on any labelled file with the same metrics, repeatable to compare.
 The same metrics are in `poolhouse.decide.metrics` for other runners.
 
@@ -396,10 +396,10 @@ of anything irreversible.
 
 ## JevBench (opt-in)
 
-`poolhouse-decide jevbench --fetch` downloads the 231 public items of
+`poolhouse decide jevbench --fetch` downloads the 231 public items of
 [JevBench](https://github.com/fstandhartinger/jevbench) (MIT, Benchmark Heaven; not affiliated
 with TypeSafe AI) into the cache through the net pipeline, pinned by commit and SHA-256;
-`poolhouse-decide jevbench --backend rules --backend pointer --backend logprob --gguf M.gguf`
+`poolhouse decide jevbench --backend rules --backend pointer --backend logprob --gguf M.gguf`
 scores the backends per question type and tier (accuracy with an unanswered item counted wrong,
 Brier and ECE over the answered ones). The held-out half and the sealed items are not public, and
 this is not the official JevBench Score (which also weighs cost, speed and a sealed set). It uses

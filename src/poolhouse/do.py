@@ -1,4 +1,4 @@
-"""The tools `poolhouse-chat` offers: every command as a tool, the lookups, and the person.
+"""The tools `poolhouse chat` offers: every command as a tool, the lookups, and the person.
 
 The tools are `poolhouse.mcp`'s (every command, long ones detached with a log and a pid),
 plus the bench subcommands that follow the CLI, the jobs a detached command records, two

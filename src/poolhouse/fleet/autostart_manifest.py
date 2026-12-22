@@ -21,7 +21,7 @@ VERSION = 1
 TTL_S = 24 * 3600
 SKEW_S = 300
 ROLES = ("pool-daemon", "runtime-ensure", "llama-cpp-ensure")
-SCHEDULED = {"runtime-ensure": ("runtime", "ensure"), "llama-cpp-ensure": ("llama-cpp", "ensure")}
+SCHEDULED = {"runtime-ensure": ("runtime", "ensure"), "llama-cpp-ensure": ("serve", "llama-cpp", "ensure")}
 """The roles that run on a timer, each with the arguments its launcher takes."""
 DAEMON_PORT = 8770
 ENV_ALLOWED = ("HF_HOME", "HOME", "POOLHOUSE_CACHE", "POOLHOUSE_HOME", "PATH")
@@ -34,7 +34,7 @@ ROLE_INFO: dict[str, dict[str, Any]] = {
     "runtime-ensure": {"label": "com.poolhouse.runtime-ensure", "service": "poolhouse-runtime-ensure",
                        "launcher": "poolhouse", "kinds": ("service", "timer")},
     "llama-cpp-ensure": {"label": "com.poolhouse.llama-cpp-ensure", "service": "poolhouse-llama-cpp-ensure",
-                         "launcher": "poolhouse-serve", "kinds": ("service", "timer")},
+                         "launcher": "poolhouse", "kinds": ("service", "timer")},
 }
 _ID = re.compile(r"[0-9a-f]{12}")
 _HEX = re.compile(r"[0-9a-f]{64}")

@@ -32,7 +32,7 @@ SPAWN = {"subprocess.Popen", "subprocess.run", "subprocess.call", "subprocess.ch
 
 def describe() -> str:
     return ("A model server started, or the grant to start one opened, outside the broker; "
-            "`poolhouse-serve up` asks the broker for a lease.")
+            "`poolhouse serve up` asks the broker for a lease.")
 
 
 def scan(path: Path, where: str) -> list[Finding]:

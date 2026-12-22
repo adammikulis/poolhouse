@@ -1,4 +1,4 @@
-"""The ``poolhouse-models`` commands over a tree of installed models."""
+"""The ``poolhouse models`` commands over a tree of installed models."""
 
 from __future__ import annotations
 

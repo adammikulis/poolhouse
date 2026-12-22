@@ -49,7 +49,7 @@ def test_inventory_and_policy_source_reads_do_not_request_mutation_authority():
     assert decide(coding_policy.Policy(coding_policy.READ_ONLY), Call("Bash", {"command": "pyenv versions 2>/dev/null"})).action == "allow"
     assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", {"command": "pyenv exec arbitrary-program"})).action == "deny"
     assert decide(coding_policy.Policy(coding_policy.READ_ONLY), Call("Bash", {"command": "git log -- src/poolhouse/sentinel/policy.py"})).action == "allow"
-    assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", {"command": "poolhouse-security mode off"})).action != "allow"
+    assert decide(coding_policy.Policy(coding_policy.GUARDED), Call("Bash", {"command": "poolhouse security mode off"})).action != "allow"
 
 
 @pytest.mark.redteam

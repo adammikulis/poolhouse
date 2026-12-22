@@ -78,7 +78,7 @@ class Sampling:
     becomes a wrong argument rather than a livelier sentence.
 
     So this is where a benchmark *starts*, never what a client silently sends. Read it with
-    `poolhouse-models card <repo>`, try it with `python -m poolhouse.bench --card`, and ship whatever the
+    `poolhouse models card <repo>`, try it with `python -m poolhouse.bench --card`, and ship whatever the
     measurement actually favoured.
 
     Not a house style and not a guess: only what the publisher wrote down. A field left None
@@ -147,7 +147,7 @@ GEMMA = Family(
     think_kwargs=enable_thinking,
     # "Use the following standardized sampling configuration across all use cases" --
     # the gemma-4 card, which names all three. Read it again with
-    # `poolhouse-models card unsloth/gemma-4-E4B-it-qat-GGUF` rather than trusting this line.
+    # `poolhouse models card unsloth/gemma-4-E4B-it-qat-GGUF` rather than trusting this line.
     card=Sampling(temperature=1.0, top_p=0.95, top_k=64,
                   why="gemma-4 card, Best Practices / Sampling Parameters"),
 )

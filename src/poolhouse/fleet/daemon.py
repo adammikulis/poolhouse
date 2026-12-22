@@ -479,7 +479,7 @@ def persist(*, slots: int = 1, labels: tuple[str, ...] = (), report: str = "") -
             say(f"  {done.path}")
         if done.note:
             say(f"  {done.note}")
-        say("  starting now; 'poolhouse-pool ls' from another machine should list it")
+        say("  starting now; 'poolhouse pool ls' from another machine should list it")
         return 0
     warn("not installed")
     if done.note:

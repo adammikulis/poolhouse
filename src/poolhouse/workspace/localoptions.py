@@ -70,6 +70,6 @@ OPTIONS = [
     flag("--harness", default="pi", choices=["pi", "codex", "claude"], help="native coding harness"),
     flag("--ctx", default="", metavar="TOKENS", help="context to serve (profile default), or such as 32k, 128k or 256k"),
     flag("--for", dest="lease_for", default="", metavar="TEXT",
-         help="why the model is leased, one line, shown by `poolhouse-serve status|leases|history`"),
+         help="why the model is leased, one line, shown by `poolhouse serve status|leases|history`"),
     flag("--no-wait", action="store_true", help="return as soon as the agent is started"),
 ]

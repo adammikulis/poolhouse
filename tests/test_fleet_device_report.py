@@ -149,7 +149,7 @@ class TestWhatAMachineIsDoing:
         assert second == 0.0, "after priming it should be psutil's own number"
 
     def test_it_still_answers_without_psutil(self, monkeypatch):
-        """poolhouse-pool does not ask for psutil; it is a bonus."""
+        """poolhouse pool does not ask for psutil; it is a bonus."""
         import builtins
 
         import poolhouse.fleet.device as mod

@@ -1,4 +1,4 @@
-"""``poolhouse-chat`` -- the one agent command: a conversation or a task, under a role.
+"""``poolhouse chat`` -- the one agent command: a conversation or a task, under a role.
 
 With no task it is a conversation: the history is kept (and compacted when it fills the
 context), saved after every turn and resumable by id. With a task in words it states its plan,
@@ -75,9 +75,9 @@ SYSTEM = (
     "was refused and why. Say plainly what failed and what the error said. Never claim a result "
     "a tool did not return.\n\n"
     "Some things are refused to an agent, and the owner does them outside the agent: releasing or "
-    "purging what is held in quarantine (`poolhouse-security review`), approving a host "
-    "(`poolhouse-security approve-host HOST`), minting a grant, changing the security mode or "
-    "policy (`poolhouse-security mode`, `poolhouse-security scan-policy`), and changing your own "
+    "purging what is held in quarantine (`poolhouse security review`), approving a host "
+    "(`poolhouse security approve-host HOST`), minting a grant, changing the security mode or "
+    "policy (`poolhouse security mode`, `poolhouse security scan-policy`), and changing your own "
     "role or the rules for what runs (`/role`, `/rules`, typed at the chat prompt). You have "
     "no tool for these. When asked, say so and give that command; show what is held with "
     "review_view.\n\n"
@@ -188,7 +188,7 @@ def default_model() -> tuple[str, str]:
     for an agent among those already downloaded, a mixture-of-experts first. The
     reference is empty, and ``why`` says what to pull, when nothing suitable is here."""
     pull = (f"no model is downloaded for this: pull the mixture-of-experts {modelid.STANDARD_MODEL} with "
-            f"`poolhouse-models find {modelid.STANDARD_MODEL}` then `poolhouse-models fetch <hf: reference>`")
+            f"`poolhouse models find {modelid.STANDARD_MODEL}` then `poolhouse models fetch <hf: reference>`")
     try:
         have = [r for r in suggest.recommend(goal="agent") if r.installed]
     except OSError:
@@ -495,7 +495,7 @@ HELP = f"""/help          this list
 /model [REF]   the model in use; with REF, switch to it
 /memory [TEXT] what would be recalled for TEXT (default: your last message), with the scope
                of each fact (user: you, all projects; project: this one)
-/quit          leave (the conversation is saved: poolhouse-chat --resume)
+/quit          leave (the conversation is saved: poolhouse chat --resume)
 anything else  is said to the model
 {saved.RULES_HELP}"""
 
@@ -589,7 +589,7 @@ OPTIONS = (
               "conversation); `rules ...` lists and edits the saved always/never rules"),
     flag("--task", default="", metavar="TEXT", help="the task, as an option instead of words"),
     flag("--for", dest="lease_for", default="", metavar="TEXT",
-         help="why the model is leased, one line, shown by `poolhouse-serve status|leases|history`"),
+         help="why the model is leased, one line, shown by `poolhouse serve status|leases|history`"),
     flag("--role", default="", choices=["", *roles.ROLES],
          help="read-only (reads only), approve-first (an acting call runs only under a saved always "
               "rule; the conversation default) or plan-and-go (the plan the agent states, or a saved "
@@ -707,7 +707,7 @@ def serve(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
 
 
 COMMAND = Group(
-    "poolhouse-chat",
+    "poolhouse chat",
     "An agent that operates poolhouse, in a conversation or on a task in words, under a role: "
     "what is serving, models, downloads, benchmarks, jobs, read-only security views. Anything "
     "that starts, stops, downloads or measures runs or is refused at once by the role's rules "
@@ -730,5 +730,5 @@ def _compacting(client: Any, args: argparse.Namespace, stdout: TextIO) -> Any:
     return Compacting(client, Compaction(context_size=args.context_size or None), on_event=shown)
 
 
-if __name__ == "__main__":  # pragma: no cover - the entry point is `poolhouse-chat`
+if __name__ == "__main__":  # pragma: no cover - the entry point is `poolhouse chat`
     raise SystemExit(main())

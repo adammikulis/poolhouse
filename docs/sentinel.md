@@ -127,7 +127,7 @@ At most five findings of a kind are raised from the code that arrived and five m
 
 The `fleet.work` activity records need this process to use the keystore. A shard's executor that was started from a source
 checkout cannot (`real_machine`), and then only the sentinel's own events (`work.received`, the findings, `work.ended`, in
-`poolhouse-security review`) record the work; the failure is said once. That an installed device writes `fleet.work` for shards has
+`poolhouse security review`) record the work; the failure is said once. That an installed device writes `fleet.work` for shards has
 not been shown on a live device.
 
 | Finding | Looked for | Acts |
@@ -141,7 +141,7 @@ not been shown on a live device.
 | `work.touched_decoy` | a decoy file read, changed or removed while the work ran | never |
 | `honey.token_seen`, `honey.path_named` | a decoy's value in sent code or output; its path in code, a command or an open file | as every decoy finding: `guarded` and `enforce` hold the member's record |
 
-A finding is a record under `member NAME (device FINGERPRINT)`, shown by `poolhouse-security review` with the command that
+A finding is a record under `member NAME (device FINGERPRINT)`, shown by `poolhouse security review` with the command that
 raised it, counted in the status chip, and logged. No check refuses a request by such a record, so nothing is refused, even
 when a decoy finding holds it: taking no more of a device's work stays the owner's choice
 (`python -m poolhouse.testfarm.consent deny DEVICE`, or putting it out of the pool).
@@ -216,14 +216,14 @@ digests, never secrets or raw content).
 
 ## Reviewing what is held
 
-`poolhouse-security review` is one screen with every held subject, quarantined and watched,
+`poolhouse security review` is one screen with every held subject, quarantined and watched,
 newest first: a number, the kind, a short name (a file's name, an address, a port; never the
 raw key), how long ago, why in a sentence, what it blocks ("Requests from this machine are
 refused", "This model cannot be leased or started", "This session is frozen") and what to do
 about it ("Watch only. Release to stop watching; nothing changes for anything else.").
 
 ```
-poolhouse-security review   1 held, 1 watched
+poolhouse security review   1 held, 1 watched
 
 > 1  QUARANTINED device 127.0.0.1   3 min ago
   2  WATCH       server :51089   1 h ago
@@ -247,7 +247,7 @@ poolhouse-security review   1 held, 1 watched
 
 `review --list` and `review --json` print the same table anywhere, inside an agent too:
 viewing is not privileged. `status` and `chip` name what is held ("2 held: device 127.0.0.1
-(forged traffic), server :51089 (unmanaged). Review them: poolhouse-security review").
+(forged traffic), server :51089 (unmanaged). Review them: poolhouse security review").
 Everything printed from a record (names, reasons, devices, paths, arguments) is untrusted: it
 is secret-masked, control, bidi and invisible characters become visible escapes such as
 `\x1b` and `‮`, and every field is length-bounded. The sentence for each finding kind
@@ -257,7 +257,7 @@ kind has none.
 The interactive screen needs a POSIX terminal. It refuses, before drawing anything, when
 stdin or stdout is not a terminal or when `CLAUDECODE`, `POOLHOUSE_AGENT` or
 `POOLHOUSE_NONINTERACTIVE` is set, and exits 2 with the reason. Elsewhere use `--list` and
-`quarantine release ID`. With no terminal, `poolhouse-security review` prints the list;
+`quarantine release ID`. With no terminal, `poolhouse security review` prints the list;
 it never opens Terminal, a dialog or a text editor.
 
 ## What you will and will not see
@@ -270,7 +270,7 @@ Most things need nobody, and say nothing on the screen:
   version made for a missing file settles on the next scan.
 * **A model server that was watched and has exited** clears itself.
 * **Anything only watched**, and anything quarantined that is not one of the cases below,
-  shows in `poolhouse-security status` and `chip` and nowhere else.
+  shows in `poolhouse security status` and `chip` and nowhere else.
 * **The decider trainer** pins a trained decider only after it is registered, and unpins on
   any failure while pinning. A run killed before that leaves nothing pinned.
 
@@ -285,7 +285,7 @@ Nothing asks anyone, because every hold resolves by a fixed policy (`Sentinel.re
   again by the download path, never held for a person.
 * **A forged or replayed signature, a decoy secret or file touched, text that tries to give a session instructions** cuts off the offending
   session, token or member at once (logged) and the hold lapses after an hour (`HOLD_S["other"]`); it is held again if the subject misbehaves again.
-* `poolhouse-security quarantine release ID` and `review` remain as optional commands that end a hold sooner. An agent is refused them at once
+* `poolhouse security quarantine release ID` and `review` remain as optional commands that end a hold sooner. An agent is refused them at once
   with the reason (it cannot release what failed a scan), and nothing waits for them.
 
 No dialog opens and no request is raised: `status` and `chip` name what is held and when the hold ends.
@@ -451,7 +451,7 @@ Armed (tests: `tests/test_publisher_trust.py`, `tests/test_supply_chain_pins.py`
   `--chat-template-file`, `--lookup-cache-static`, `-mv`, `-Hf` and any flag not on the list are refused; the child's `LLAMA_ARG_`
   repository, URL and token variables are removed. A start verifies the weights, the draft, the projector, the chat template and
   the static lookup cache (`guarded.parts_of`). A local file pinned when it was first served and changed since is refused to every start, and is not moved aside; a person who
-  runs `poolhouse-serve up PATH` on it pins it again, with a warning and the event `model.repinned` (a run marked as an agent's, a
+  runs `poolhouse serve up PATH` on it pins it again, with a warning and the event `model.repinned` (a run marked as an agent's, a
   `serve_up` tool, another device's lease and Poolhouse's own choice never do). `sentinel baseline --pin FILE --kind model` is refused to an agent at once, and a pin counts
   as vouching for another file's bytes only when it came from a pull, a person, or a signed list.
 

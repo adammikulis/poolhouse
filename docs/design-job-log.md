@@ -145,7 +145,7 @@ stopped session whose tree this job continues.
 | `work` | a session's first claim or mutation in a tree | claim worktree, claim branch when the session names it, areas added by `note` | `work:<tree>` | `outcome` landed, closed or stopped |
 | `hold` | `claim port`, `server`, `install`, `area`; one `reuse` hold for a test run | that claim | `hold:<kind>:<name>` (`hold:reuse:<run>`) | released or expired |
 | `test` | `poolhouse test` | cpu_slots `min`..`count`, lanes or gpu for heavy tests | `test:<hash of argv and tree>` | done, failed, cancelled; `exit` |
-| `serve` | `poolhouse-serve up`, the broker | model_slot, gpu, memory_mb, port | `serve:<model>` | released |
+| `serve` | `poolhouse serve up`, the broker | model_slot, gpu, memory_mb, port | `serve:<model>` | released |
 | `ci` | the `pushed` hook | nothing | `ci:<sha>`, once per actor | green, red, skipped |
 | `sync` | `primary_sync.py` | a device-local claim on its path | `sync:<dev>` | done |
 | `tidy` | `worktrees close` and `sweep` | a device-local claim on the tree while it is removed | `tidy:<tree>:<head>`, once per actor | landed, bundled, abandoned |

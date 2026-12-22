@@ -4,7 +4,7 @@ An append-only local record (``<state>/onboard/member-downloads.jsonl``, one JSO
 never rewritten): when a file arrives from a member, one line says who (the member, by name and
 certificate fingerprint), when, which file (name, size, sha256) and, for a gated model, the
 acceptance of its licence on the serving device that this download relied on (who accepted and
-when, as that device reported it). ``poolhouse-models list`` shows it. It is a record for the
+when, as that device reported it). ``poolhouse models list`` shows it. It is a record for the
 person reading it, not an authority: nothing is decided from it.
 """
 

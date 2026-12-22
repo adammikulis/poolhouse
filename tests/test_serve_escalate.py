@@ -84,7 +84,7 @@ def write_fit(model: str, *, per_token: int, per_seq: int = 0, room: int = 10**1
 
 
 def escalate(manager, current, *, on_event=None, **growth):
-    """Grow ``current`` through ``manager``'s broker, as `poolhouse-serve escalate` does."""
+    """Grow ``current`` through ``manager``'s broker, as `poolhouse serve escalate` does."""
     return manager.broker.escalate(current, Growth(**growth), Caller(on_event=on_event, say=manager.say))
 
 class TestGrow:

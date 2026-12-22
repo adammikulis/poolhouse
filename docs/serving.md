@@ -6,18 +6,18 @@ The Hub has models newer than anything written down here, and newer than anythin
 was trained on. Look rather than remember:
 
 ```
-$ poolhouse-models find gemma-4 E4B
+$ poolhouse models find gemma-4 E4B
     588135  unsloth/gemma-4-E4B-it-qat-GGUF
     563542  unsloth/gemma-4-E4B-it-GGUF
     307153  ggml-org/gemma-4-E4B-it-GGUF
-$ poolhouse-models files unsloth/gemma-4-E4B-it-qat-GGUF
+$ poolhouse models files unsloth/gemma-4-E4B-it-qat-GGUF
     4.1G  hf:unsloth/gemma-4-E4B-it-qat-GGUF/gemma-4-E4B-it-qat-Q4_K_M.gguf
 ```
 
 Publishers in `PREFER` are ranked first — the Hub's own ordering puts whatever is popular
 at the top, which for a model released last week is somebody's remix rather than the
-release. The printed reference is what `poolhouse-serve up` takes; Poolhouse fetches it into the
-Hub cache on first use through the same pull as `poolhouse-models fetch` (llama-server is handed the
+release. The printed reference is what `poolhouse serve up` takes; Poolhouse fetches it into the
+Hub cache on first use through the same pull as `poolhouse models fetch` (llama-server is handed the
 file, never a reference), so there is no separate fetching step. A repository whose publisher is
 not in `PREFER`, or whose name says the model was altered, waits for a person's approval first
 (`docs/model-discovery.md`, "Publisher trust").
@@ -25,7 +25,7 @@ not in `PREFER`, or whose name says the model was altered, waits for a person's 
 ## Serving a model
 
 Managed serving uses `q8_0` for both K and V caches, including the prediction head, on
-every backend that can: `ServerSpec`, `Serving`, `poolhouse-serve up`, measured profiles
+every backend that can: `ServerSpec`, `Serving`, `poolhouse serve up`, measured profiles
 (one that pins `f16` keeps it; one that names nothing gets `q8_0`) and the memory admission
 (`poolhouse.kvtype.DEFAULT_KV_CACHE` is the one place the default lives).
 `--kv f16` and `--draft-kv f16` select full precision explicitly, `--kv q4_0` opts into
@@ -66,20 +66,20 @@ lease that asks for others is refused with the field that differs named, a serve
 serving what was asked for is adopted rather than started again, a server the record does
 not know is reported as somebody else's and never killed, and the backend launches nothing
 without the manager's lease in hand -- so an untracked server cannot come out of the
-library at all. What each model scored best with (`poolhouse-serve profile`) is what a
+library at all. What each model scored best with (`poolhouse serve profile`) is what a
 lease is built from, so serving and asking use the numbers that were measured rather than
 remembered. The commands below are the surface of that.
 
 From a shell:
 
 ```
-poolhouse-serve up Qwen3.8-27B-UD-Q3_K_XL.gguf --context 256k --kv q8_0
-poolhouse-serve up hf:unsloth/gemma-4-E4B-it-qat-GGUF/gemma-4-E4B-it-qat-Q4_K_M.gguf
-poolhouse-serve status
-poolhouse-serve down Qwen3.8-27B
+poolhouse serve up Qwen3.8-27B-UD-Q3_K_XL.gguf --context 256k --kv q8_0
+poolhouse serve up hf:unsloth/gemma-4-E4B-it-qat-GGUF/gemma-4-E4B-it-qat-Q4_K_M.gguf
+poolhouse serve status
+poolhouse serve down Qwen3.8-27B
 ```
 
-**`down` frees the card.** `poolhouse-serve down [LEASE|PORT|MODEL]` and the app's Stop and "Free the graphics card" buttons are one
+**`down` frees the card.** `poolhouse serve down [LEASE|PORT|MODEL]` and the app's Stop and "Free the graphics card" buttons are one
 function, `serve.freeing.free`: it ends every lease on the servers it names (nothing named is every server of this machine),
 whoever holds each one (a hold of `up`, a process that took a lease from the broker itself, or only a record) and whether or not
 the holder still runs, stops the server through the broker, and says each lease it freed with its holder's pid
@@ -99,7 +99,7 @@ answers per slot: the model's trained window (read off the GGUF header) as the c
 machine can give a model, which is the unified-memory GPU limit on Apple silicon and a card plus RAM elsewhere (less the
 system's reserve, rated yellow, below 95%, or better). The machine is counted as idle, so the same model gets the same answer
 whatever else is running, and the broker is what makes a lease wait for memory another lease holds; a limit set with
-`poolhouse-serve limits` is honoured. A server spec's `context` of 0 means "fit" and is answered where the server is leased
+`poolhouse serve limits` is honoured. A server spec's `context` of 0 means "fit" and is answered where the server is leased
 (`serve.fitted.fitted`), so no caller carries a context of its own; a context given is used as given. Slots are the caller's
 demand and default to one, as in llama.cpp, with `escalate` growing a running server; `suggest.slots_that_fit` says how many
 slots of a context the memory would hold. Nothing stands in for a number that cannot be derived. An MLX model is fitted the same way from its own `config.json`
@@ -108,8 +108,8 @@ machine from the Hub's config before anything is fetched (`serve.mlxfit`). A mod
 `<architecture>.context_length`, a config with no `max_position_embeddings`, a file that is not a model, a GGUF not yet fetched, a
 Hub config that cannot be read) is refused naming what is missing, and the person passes `--context`. One slot is the only fixed default, as in llama.cpp. A measured profile's context and
 slots were measured for one workload, so `up` applies them only when `--workload` names it and says so otherwise; the profile's
-build, draft, cache type and flags still apply. `poolhouse-models fit MODEL` with no `--context` costs exactly what `up` would
-serve, and `poolhouse-serve up` prints the line that says what was chosen and what it needs.
+build, draft, cache type and flags still apply. `poolhouse models fit MODEL` with no `--context` costs exactly what `up` would
+serve, and `poolhouse serve up` prints the line that says what was chosen and what it needs.
 
 **`up` is a lease from the broker, and nothing else starts a server.** The command resolves
 what was asked (the measured profile where there is one, the shape the broker would use
@@ -120,7 +120,7 @@ head, runtime), **queues** the lease behind the others when memory is short (`up
 `queued, #N of M: ...` and waits; `--no-wait` returns with the lease queued, `--patience`
 bounds the wait), **refuses** a shape that cannot fit even on an empty machine with one
 line (what it needs, what a model may use here, the longest context that does fit, and the
-command a *person* runs to raise the limit, `poolhouse-serve memory --for MODEL --ctx N
+command a *person* runs to raise the limit, `poolhouse serve memory --for MODEL --ctx N
 --apply`; nothing ever raises it for you), and **picks the port**. `--port` is a request:
 the broker uses it when it is free and picks another when it is not; a port held by another
 process is never killed or fought over.
@@ -133,25 +133,25 @@ which the broker writes to the node's `lease-config.json`; it queues a start tha
 one that never could. A server another program started is counted in the same table (`unmanaged.<port>.<pid>`, in steps of
 256 MiB) until its process ends. A training run's `gpu-training` claim is the GPU of the table, and every generation request to
 a server on the registry is a quiet lease of the GPU (of the request line of a `cpu` server), so one piece of work uses a device's
-compute at a time whichever process asks. `poolhouse-serve queue` shows the requests in line. The broker renews the leases it holds
+compute at a time whichever process asks. `poolhouse serve queue` shows the requests in line. The broker renews the leases it holds
 every thirty seconds and takes one again for a running server the node holds none for.
 
 The broker waits on every server it started (`poolhouse.serve.children`), so none is left defunct for a process scan to count as
 running compute: one it stops, one evicted for room, and one that dies on its own (found within a second, taken off the record and
 its memory given back). Each exit is kept with its status (`killed by SIGKILL`, `exited with status 1`) in `Broker.snapshot()["exits"]`
-and `poolhouse-serve queue`, a death nobody asked for is said in the broker's log, and a server that was not the broker's child (one
+and `poolhouse serve queue`, a death nobody asked for is said in the broker's log, and a server that was not the broker's child (one
 adopted after a restart) is the business of the process that started it.
 
 `up` for a shape that is already held adopts that lease (no second server). `status` lists
 the leases (id, model, context, port or queued, holder pid, memory, since) above the
 servers, `--json` gives a script the same, and it exits non-zero when nothing is serving.
 `down [LEASE|PORT|MODEL]` releases the lease; the server is stopped only when no other
-lease uses it, and says when one still does. `--idle 10m` (default: `poolhouse-serve limits
+lease uses it, and says when one still does. `--idle 10m` (default: `poolhouse serve limits
 --idle`, else held until `down`) releases the lease once the server has been unused that
 long. A server is stopped or replaced only when nothing is shown to use it: no record names a
 live holder, no request is on it, and what cannot be read counts as use. `down PORT` run by a
 person stops it; run by an agent, a server others hold is left running. Every stop is written
-to the activity log with who asked and why: `poolhouse-log tail --kind model.stop`.
+to the activity log with who asked and why: `poolhouse log tail --kind model.stop`.
 `poolhouse-claude`, `poolhouse job` and `agent start` take their servers through the
 same broker. The low-level start (`LlamaServerBackend.start`) needs a
 `Lease`, and a `Lease` cannot be made outside the broker's grant (`poolhouse.serve.grant`):
@@ -187,7 +187,7 @@ SIGTERM, SIGINT and SIGHUP (the handler a program already had still runs first),
 program is killed outright, through a small watchdog process that stops the server's tree once
 its host is gone. Nothing is registered at import; the first server a process starts installs
 the exit hook and the handlers. `ServerManager(stop_on_exit=False)` leaves the servers running,
-and `poolhouse-serve up` does that itself, since it exits and the server is meant to stay. The
+and `poolhouse serve up` does that itself, since it exits and the server is meant to stay. The
 first lease a manager's broker makes also stops every server on the machine whose leasing process has
 gone, but only one whose record proves the pid is still that server (its start time and a
 digest of its command line). Server logs under `POOLHOUSE_HOME/logs` are kept to 60 files, 256 MB
@@ -231,7 +231,7 @@ llama.cpp serves a model with a projector without prompt reuse (`--cache-reuse`)
 shift. A lease that asks for prompt reuse, as the coding launchers do, therefore gets no
 projector unless it asks for pictures:
 
-| Ask | `poolhouse-serve up` | `ph.serve.up` and `ServerSpec` |
+| Ask | `poolhouse serve up` | `ph.serve.up` and `ServerSpec` |
 |---|---|---|
 | pictures, with prompt reuse off | `--mmproj auto` | `mmproj="auto"` |
 | a projector of your choice | `--mmproj PATH` | `mmproj="PATH"` |
@@ -247,11 +247,11 @@ A serving holds one slot unless it is asked for more, and that slot gets the who
 lone slot is given the model's own trained window when the room allows it, read off the
 GGUF header; a context asked for past the trained window turns on YaRN position scaling by
 itself and says so, because past the trained length the positions are the part that goes
-wrong first. `poolhouse-serve escalate --port 8080 --add 2` grows a running server's slots
+wrong first. `poolhouse serve escalate --port 8080 --add 2` grows a running server's slots
 in place and carries its conversations across, so the next person does not cost the ones
 already talking a cold reload.
 
-`draft_for` and `projector_for` answer 'auto' the way `poolhouse-serve up` does -- a lease
+`draft_for` and `projector_for` answer 'auto' the way `poolhouse serve up` does -- a lease
 built by hand has to resolve what the CLI resolves for itself -- and each says out loud why
 it found nothing rather than serving undrafted or blind in silence. `release_all()` lets go
 of every held server; `on_disk()` says which ports are up.
@@ -268,7 +268,7 @@ says:
 
 | recorded | from |
 |---|---|
-| reason | `poolhouse-serve up MODEL --for 'text'`; the `--for` of `poolhouse-claude`, `poolhouse-codex`, `poolhouse-chat` and `poolhouse-workspace agent start`; `$POOLHOUSE_LEASE_FOR` (which leads the reason when the caller also gives one); the reason an in-repo caller passes (`broker_wire.lease(..., reason=)`, `manager.broker.take(..., reason=)`, `serve(..., reason=)`). A lease with none reads `(no reason given)`. |
+| reason | `poolhouse serve up MODEL --for 'text'`; the `--for` of `poolhouse-claude`, `poolhouse-codex`, `poolhouse chat` and `poolhouse-workspace agent start`; `$POOLHOUSE_LEASE_FOR` (which leads the reason when the caller also gives one); the reason an in-repo caller passes (`broker_wire.lease(..., reason=)`, `manager.broker.take(..., reason=)`, `serve(..., reason=)`). A lease with none reads `(no reason given)`. |
 | requester | the workspace agent name (`$POOLHOUSE_WORKSPACE_AGENT`) when one is set, else the program that took the lease |
 | process | the connecting pid and its start time, and the command lines of it and up to three parents, with tokens, keys and `--password`-style values masked |
 | place | the working directory and the git worktree and branch it sits in |
@@ -284,10 +284,10 @@ so in one line. While a lease holds it or a request is on it, a launch of its mo
 and names the lease. A server the record does not prove Poolhouse started is left running.
 
 ```
-poolhouse-serve status            each lease with why, who, where, and the others using its server
-poolhouse-serve leases [--json]   every server the broker holds, each holder with the above
-poolhouse-serve queue             holders and waiting asks, with reason and requester, and how each server that ended did
-poolhouse-serve history [--model NAME] [--since 2026-10-01|3d|2h] [--json]
+poolhouse serve status            each lease with why, who, where, and the others using its server
+poolhouse serve leases [--json]   every server the broker holds, each holder with the above
+poolhouse serve queue             holders and waiting asks, with reason and requester, and how each server that ended did
+poolhouse serve history [--model NAME] [--since 2026-10-01|3d|2h] [--json]
 ```
 
 When a lease ends (released, dropped, or its process gone) a row goes into a graph kept beside
@@ -298,11 +298,11 @@ to a `model` node and a `branch` node. `history` reads it back.
 ### Making room for a model (Apple silicon)
 
 A model, its KV cache and its compute buffers must fit under `iogpu.wired_limit_mb`, which is
-about 75% of installed memory until it is raised. `poolhouse-serve memory --for MODEL` works out
+about 75% of installed memory until it is raised. `poolhouse serve memory --for MODEL` works out
 the limit one model needs and what that leaves for the rest of the machine:
 
 ```
-poolhouse-serve memory --for Qwen3.8-Flash-Next-UD-Q4_K_XL --ctx 262144 --kv q8_0
+poolhouse serve memory --for Qwen3.8-Flash-Next-UD-Q4_K_XL --ctx 262144 --kv q8_0
 ```
 
 * `--for MODEL` takes an installed model's id, name or path; `--ctx N` is the context in
@@ -333,11 +333,11 @@ A lease for an IQ-family GGUF (IQ1_S, IQ1_M, IQ2_XXS/XS/S/M, IQ3_XXS/XS/S/M, IQ4
 on a Mac with an arm64 CPU goes ahead with one warning per process: it MAY be slower and less
 accurate than a K-quant of the same model on Metal, the evidence is thin, and the K-quant
 builds of the same model found on disk are listed. Each such lease also emits a sentinel event
-`serve.iq_warning` (model, quant, who) and marks its lease record, and `poolhouse-serve status`
+`serve.iq_warning` (model, quant, who) and marks its lease record, and `poolhouse serve status`
 shows a `WARNING` line for the server while it runs. Linux, Windows, CPU-only leases
 (`n_gpu_layers` 0) and engines other than llama.cpp are never affected.
 
-`POOLHOUSE_IQ=block|warn|off` (default `warn`) and `poolhouse-serve up --iq block|warn|off`
+`POOLHOUSE_IQ=block|warn|off` (default `warn`) and `poolhouse serve up --iq block|warn|off`
 set the mode, and `iq=` on `broker.take` and `serve` does the same for one lease.
 `block` refuses with `BlockedQuant` (`up` exits 3); `off` gives no warning and records nothing.
 
@@ -379,8 +379,8 @@ logprob paths) never think. Agent turns and short answers think only when the pe
 `on`; under `auto` a prompt thinks only when it contains a phrase that asks for reasoning
 ("think step by step", "show your reasoning") or the use is `reasoning`. The agent loop and
 the logprob decider send the family's template flag (`enable_thinking` for Qwen and Gemma,
-`reasoning_effort` for gpt-oss) accordingly, and `poolhouse-serve up` prints the policy.
-`poolhouse-chat` sends `think=False` on every turn itself; a `/think` command and `--think`
+`reasoning_effort` for gpt-oss) accordingly, and `poolhouse serve up` prints the policy.
+`poolhouse chat` sends `think=False` on every turn itself; a `/think` command and `--think`
 there, and the policy's header line, are not wired (chat.py was out of bounds for this
 change). A bench run's thinking is recorded as its thinking column (`--reasoning-budget`).
 
@@ -400,10 +400,10 @@ guess costs a verification pass. `--for` says which record is wanted, and the gr
 is what it means when nothing is said.
 
 ```
-poolhouse-serve profile
-poolhouse-serve profile Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf
-poolhouse-serve profile Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf --for ingest
-poolhouse-serve up model.gguf --profile --workload ingest
+poolhouse serve profile
+poolhouse serve profile Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf
+poolhouse serve profile Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf --for ingest
+poolhouse serve up model.gguf --profile --workload ingest
 python -m poolhouse.bench report --profile
 ```
 
@@ -498,19 +498,19 @@ workload, and every one of them a number somebody paid for.
 
 **Every load preflights first.** Before a process starts, `LlamaServerBackend.start` checks
 that every shard of the GGUF is present and complete (an `hf:` reference is resolved through
-the Hub cache the way `poolhouse-models files` reports what is already on this machine), that
+the Hub cache the way `poolhouse models files` reports what is already on this machine), that
 `general.architecture` is one this build reads, that the weights plus an estimated KV cache
-fit what `poolhouse-setup` says this machine may use, and that every flag the spec would emit
+fit what `poolhouse setup` says this machine may use, and that every flag the spec would emit
 is one the build accepts — one fast read of a GGUF's own header, never the tensors, so a
 fault that used to surface at the far end of an 87G load surfaces before anything is
-spawned. `poolhouse-serve up --preflight-only` runs the same report and exits 0 or 1 without
-starting or adopting anything; `poolhouse-models fetch hf:owner/repo/file.gguf` downloads
+spawned. `poolhouse serve up --preflight-only` runs the same report and exits 0 or 1 without
+starting or adopting anything; `poolhouse models fetch hf:owner/repo/file.gguf` downloads
 every shard of a build into the same cache ahead of time (the standard Hugging Face hub cache,
 `blobs/<digest>` with a `snapshots/<commit>/` link, the same one `hf` uses; the file a server is
 started on is that snapshot link, and sentinel's pin from the pull is kept on the blob it points
-at), so a benchmark's timed window never pays for the download. The decider's, the weights views' and the drafters' copies are taken in by `poolhouse-models adopt plan` then `run` (`docs/model-discovery.md`, "Adopting the models kept outside the cache"); the speculative engine's quantized DFlash and MTP drafters are kept there as `poolhouse-derived/...` repositories, keyed by the source repository and commit. A lease also records `load_s` (and `warmup_s`, from one short
+at), so a benchmark's timed window never pays for the download. The decider's, the weights views' and the drafters' copies are taken in by `poolhouse models adopt plan` then `run` (`docs/model-discovery.md`, "Adopting the models kept outside the cache"); the speculative engine's quantized DFlash and MTP drafters are kept there as `poolhouse-derived/...` repositories, keyed by the source repository and commit. A lease also records `load_s` (and `warmup_s`, from one short
 completion sent right after the health check, so the first *measured* question is not the
-one paying for shader compilation) — both show up in `poolhouse-serve status --json`, and the
+one paying for shader compilation) — both show up in `poolhouse serve status --json`, and the
 load timeout itself scales with the weights on disk (`60s + 1.5s/GB`, floor 300s) rather than
 racing a fixed clock against whichever model is biggest.
 
@@ -523,9 +523,9 @@ layer as full attention is wrong by a different multiple for each of them. llama
 exactly what it allocated at load, and that is what is recorded:
 
 ```
-poolhouse-serve fit model.gguf --measure --context 32768
-poolhouse-serve fit --room 24G --per-user 8192 --per-user 65536
-poolhouse-serve fit --room 110G --room 24G --plot docs/fit.png --write docs/fit.md
+poolhouse serve fit model.gguf --measure --context 32768
+poolhouse serve fit --room 24G --per-user 8192 --per-user 65536
+poolhouse serve fit --room 110G --room 24G --plot docs/fit.png --write docs/fit.md
 ```
 
 `--measure` serves the model once with `-lv 4` (the library's own load lines are
@@ -564,12 +564,12 @@ Hovering either panel lights the model's row and says its exact numbers at the c
 serves on loopback and opens a browser at it:
 
 ```
-poolhouse-serve fit --ui
+poolhouse serve fit --ui
 ```
 
 The fleet app shows the same view under **Fit**, at `/ui/fit`, from the same two routes --
 `/ui/fit.json` hands over the records worked out for the room and the head count the sliders
-stand at, so every number on the screen is the one `poolhouse-serve fit` prints. A sibling
+stand at, so every number on the screen is the one `poolhouse serve fit` prints. A sibling
 tab, **What it cost to be
 right**, draws `python -m poolhouse.bench show --rates` the same way: accuracy against wall clock,
 tokens paid for, or KV and runtime, with the Pareto frontier joined -- nothing on it is both
@@ -599,9 +599,9 @@ it generates, so what was learnt answering one question can speculate the next.
 
 A model is served with multi-token prediction (`--spec-type draft-mtp`) whenever it has a
 prediction layer and the build can use it, through `broker.take`, `serve()`, the
-Broker and `poolhouse-serve up` alike. The lease says what it did: `ServerInfo.mtp` is
+Broker and `poolhouse serve up` alike. The lease says what it did: `ServerInfo.mtp` is
 `embedded`, a head's file name, or empty, `ServerInfo.mtp_note` is the one-line reason, the
-lease record keeps both, and `poolhouse-serve status` prints the head with the share of
+lease record keeps both, and `poolhouse serve status` prints the head with the share of
 drafted tokens the model kept (read from the server's `/metrics`).
 
 Where the layer comes from, in order:
@@ -705,7 +705,7 @@ against the no-head arm, which are the first numbers for this build.
 
 **A release lags master by an architecture or two.** Checked on this machine: the newest
 homebrew bottle (`brew outdated` empty) reads `gemma4` and `qwen3moe` but not `qwen4exp`, so
-Qwen3.8-Flash-Next exits with "unknown model architecture" on it. `poolhouse-serve build`
+Qwen3.8-Flash-Next exits with "unknown model architecture" on it. `poolhouse serve build`
 fixes that permanently rather than once: it clones or fast-forwards llama.cpp's own master
 and builds it (`--from source`, Metal on macOS, CUDA or Vulkan on Windows/Linux when a
 compiler is on PATH), or downloads the newest GitHub release with an asset for this machine
@@ -713,18 +713,18 @@ compiler is on PATH), or downloads the newest GitHub release with an asset for t
 binary is trusted only once it answers `--help` and reads every architecture the build it is
 about to replace did; only then does `~/.poolhouse/llama.cpp/current` — which `find_binary`
 checks ahead of PATH and a login shell's `/opt/homebrew/bin`, though never ahead of
-`--binary` or `$LLAMA_CPP_SERVER` — point at it. `poolhouse-serve build --check` reports the
+`--binary` or `$LLAMA_CPP_SERVER` — point at it. `poolhouse serve build --check` reports the
 installed build's commit and age without building anything; `--rollback` points `current`
 back; `--persist` installs a weekly refresh (a LaunchAgent on macOS, a Scheduled Task on
 Windows) that reruns it unattended — safe because a refresh that fails verification changes
 nothing. `--adopt DIR` registers a flat build that already exists — a hand-built binary, or
 a release someone unpacked by hand — as a managed build through the same verification,
 without compiling or downloading anything; a compile already running keeps going regardless,
-and only switches `current` itself once it goes on to verify. `poolhouse-setup` names the fix
+and only switches `current` itself once it goes on to verify. `poolhouse setup` names the fix
 directly when an architecture or a flag is missing. A one-off binary from somewhere else
-still works: `poolhouse-serve up --binary /path/to/llama-server`.
+still works: `poolhouse serve up --binary /path/to/llama-server`.
 
-`poolhouse-serve llama-cpp status|update|rollback|pin|list|prune` is the flow that follows upstream
+`poolhouse serve llama-cpp status|update|rollback|pin|list|prune` is the flow that follows upstream
 with a pinned commit, a sandboxed compile, a smoke test before a build is trusted, and a pin
 sentinel verifies every time the binary is found; see [llama-cpp-tracking.md](llama-cpp-tracking.md).
 
@@ -741,8 +741,8 @@ of the load: `--draft-max` became `--spec-draft-n-max`, and llama.cpp 0.3.0 keep
 name only to say it was removed. So `up` asks the build what it accepts (`flags_of` reads
 `--help`, cached per binary and mtime) and refuses before loading, one line per flag with
 the nearest the build has — `this llama-server has no --draft-max; it has
---spec-draft-n-max`. `poolhouse-setup` lists every flag `ServerSpec` can emit that the
-installed build lacks, and offers `poolhouse-serve build` as the fix; it says nothing when
+--spec-draft-n-max`. `poolhouse setup` lists every flag `ServerSpec` can emit that the
+installed build lacks, and offers `poolhouse serve build` as the fix; it says nothing when
 the build answers them all. A build that prints no help is unknown, not empty, and is given
 no opinion.
 
@@ -756,7 +756,7 @@ Qwen3.6-35B-A3B it is the whole model rebuilt with the prediction layers in it, 
 weights for `--spec draft-mtp`, and `auto` correctly reports no draft rather than
 offering it as one. `hub.draft_note(repo)` reads the head's own `MTP/README.md` (or
 `README.md`) for the sentence that says why a head needs something more than the model
-itself — `poolhouse-models files` prints it under the draft line it already reports, so a
+itself — `poolhouse models files` prints it under the draft line it already reports, so a
 publisher's warning is read before a load, not guessed at after one fails.
 
 **A head that borrows its target's embeddings needs a fork, and one chooser, told which binary will serve, decides.**
@@ -776,13 +776,13 @@ README's prose, which can be older than the files beside it. A mainline server s
 from a Hub cache is handed the newest copy it loads (`serve.drafthead`, `docs/model-discovery.md`,
 "New uploads"). The model may be an `hf:` reference, a path (the repository is
 read off the Hub cache's directory name), or a bare filename; offline, the head already
-beside the weights on disk is the answer. `poolhouse-serve up --draft auto` prints the
-reason and the README's sentence under it, and `poolhouse-models files` prints the head,
+beside the weights on disk is the answer. `poolhouse serve up --draft auto` prints the
+reason and the README's sentence under it, and `poolhouse models files` prints the head,
 the warning, and what `this build` and each `--build NAME` on this machine would serve —
 which build a head needs, before a load rather than after one fails.
 
 **A named build keeps a fork beside `current` instead of replacing it.**
-`poolhouse-serve build --repo OWNER/REPO [--ref TAG|BRANCH|SHA] --name NAME` builds a fork
+`poolhouse serve build --repo OWNER/REPO [--ref TAG|BRANCH|SHA] --name NAME` builds a fork
 from source the same way `--from source` builds master; `--from release --tag TAG`
 downloads a matching release asset instead — and does not need a compiler, or a compile
 that would perturb whatever else is on the GPU or the CPU right now. Either way the result
@@ -790,16 +790,16 @@ lands at `~/.poolhouse/llama.cpp/builds/<name>-<commit>/`, verified the same way
 is (answers `--help`) — except a named build is not required to be a superset of `current`'s
 architectures; a fork may read fewer on purpose, or be younger, and that is reported rather
 than refused. `~/.poolhouse/llama.cpp/named/<name>` points at it once verified; `current`
-is never touched. Select it with `poolhouse-serve up --build NAME` (which resolves the
+is never touched. Select it with `poolhouse serve up --build NAME` (which resolves the
 binary through the named link), `find_binary(build=NAME)` for a direct library caller, or
 `$POOLHOUSE_LLAMA_BUILD=NAME` for one with no `build=` to pass — all three outrank `current`
-but never an explicit path or `$LLAMA_CPP_SERVER`. `poolhouse-serve build --list` shows
-`current` and every named build with commit, age and repo; `poolhouse-doctor` (or
-`poolhouse-setup --checkouts`) lists them too, beside `current`'s own age.
+but never an explicit path or `$LLAMA_CPP_SERVER`. `poolhouse serve build --list` shows
+`current` and every named build with commit, age and repo; `poolhouse doctor` (or
+`poolhouse setup --checkouts`) lists them too, beside `current`'s own age.
 
 Measured on this machine 2026-09-01, from the newest unsloth release
 (`b10715-mix-86bd2d3`, a macOS arm64 asset, `--from release` — no compile):
-`poolhouse-serve build --repo unslothai/llama.cpp --from release --tag b10715-mix-86bd2d3
+`poolhouse serve build --repo unslothai/llama.cpp --from release --tag b10715-mix-86bd2d3
 --name unsloth`. `--build unsloth` then preflights Qwen3.8-Flash-Next
 (`UD-IQ4_XS`) with `mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf`, `--spec draft-mtp
 --spec-draft-n-max 2` cleanly — architecture, shards and every flag check pass — without
@@ -814,7 +814,7 @@ identical just because sampling is greedy.
 
 ### Broker runtime provenance
 
-`poolhouse-serve queue --json` includes a `runtime` object. A newly started broker
+`poolhouse serve queue --json` includes a `runtime` object. A newly started broker
 records the same object in its private registration and returns it through ping and
 status: wire protocol, actual PID and process birth, OS owner, claimed requester,
 loaded package location/version, Python interpreter/prefix, source commit and dirty
@@ -832,15 +832,15 @@ A reused PID or a socket reporting another PID does not validate the registratio
 A mixture-of-experts model reads a small part of itself each token, so a machine whose card
 cannot hold the file can still serve it: the tensors every token needs sit in fast memory, the
 routed experts the card has no room for sit in RAM, and the n-gram table is mmapped from disk.
-`poolhouse-serve plan` reads the GGUF **headers** only (tensor names, shapes, types, offsets;
+`poolhouse serve plan` reads the GGUF **headers** only (tensor names, shapes, types, offsets;
 no weights, no server, no GPU) and prints that placement for any machine:
 
 ```
-poolhouse-serve plan MODEL --vram 24 --ram 64                  # a card and host RAM
-poolhouse-serve plan MODEL --ram 16                            # no card: CPU only, paged from disk
-poolhouse-serve plan MODEL --unified 96 --ram-gbps 400         # a Mac: no overrides are set
-poolhouse-serve plan MODEL --vram 12 --ram 32 --context 262144 --cache-type-k q8_0 --cache-type-v q4_0
-poolhouse-serve up MODEL --plan auto                           # the same, for this machine
+poolhouse serve plan MODEL --vram 24 --ram 64                  # a card and host RAM
+poolhouse serve plan MODEL --ram 16                            # no card: CPU only, paged from disk
+poolhouse serve plan MODEL --unified 96 --ram-gbps 400         # a Mac: no overrides are set
+poolhouse serve plan MODEL --vram 12 --ram 32 --context 262144 --cache-type-k q8_0 --cache-type-v q4_0
+poolhouse serve up MODEL --plan auto                           # the same, for this machine
 ```
 
 `--context` defaults to the most this placement holds on the machine, up to the model's trained window (the same search as every
@@ -932,7 +932,7 @@ speed on any machine class above, compute buffers at 128k, the router's expert s
 
 #### The n-gram table
 
-`poolhouse-serve status` measures, on a running server whose model's header names such a table, how much of it the server
+`poolhouse serve status` measures, on a running server whose model's header names such a table, how much of it the server
 maps from the file (macOS) and how much of it is in memory now (macOS, and any system with `mincore`), beside the table's
 size. What cannot be measured, as on Windows, it says is unmeasured.
 
@@ -945,7 +945,7 @@ no flag for either one. The `unsloth` build asks for a micro-batch's rows with
 `posix_madvise(WILLNEED)` before computing it. llama.cpp's own source gathers on one thread
 (`GGML_OP_GET_ROWS` takes `n_tasks = 1`) and asks through `llama_prefetch` in
 `src/llama-mmap.cpp`, which upstream compiles for macOS since `b9f3599fb` (2026-10-13); a Mac
-build of an older commit waits for each page in turn. The commit `poolhouse-serve build` is
+build of an older commit waits for each page in turn. The commit `poolhouse serve build` is
 pinned to (`verified.json`) is past it, and so is the tracked build `b12825-6d8a8886f`, which
 imports `madvise`.
 
@@ -991,7 +991,7 @@ those gathers took 0.5 to 7 s on one thread. Poolhouse does not read the whole t
 biases) with numpy on one thread. Every MLX load gives the table `spec.ple.ReadAhead`, which
 faults the wanted rows in on 16 threads before the gather.
 
-A second layout is **opt-in and off by default**: `poolhouse-serve up mlx:MODEL
+A second layout is **opt-in and off by default**: `poolhouse serve up mlx:MODEL
 --ngram-rows` also writes the table as one 100-byte record a row and reads that
 (`spec.ple.interleave`).
 
@@ -1037,7 +1037,7 @@ is within noise. Times under different loads are not comparable; the MB columns 
 #### Warm manifest
 
 The n-gram table and the cold experts are mmapped, so the first tokens after a load wait for
-the page cache. `poolhouse-serve warm MODEL --record` asks the OS which pages of every expert
+the page cache. `poolhouse serve warm MODEL --record` asks the OS which pages of every expert
 and n-gram tensor are in the page cache now (`mincore` on a read-only mapping; POSIX only) and
 merges them into `MODEL.warm.json` beside the first shard; `--prefault` and `up --plan auto`
 ask the OS to read those ranges ahead in a background thread
@@ -1068,4 +1068,4 @@ gain, not a measurement.
 #### A second engine: Strata
 
 [docs/strata.md](strata.md) covers serving this model with `--engine strata`: what is installed, what it does not do, and
-`poolhouse-serve strata-proof`. llama.cpp stays the default until both are measured on the same device.
+`poolhouse serve strata-proof`. llama.cpp stays the default until both are measured on the same device.

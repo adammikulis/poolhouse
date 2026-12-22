@@ -71,7 +71,7 @@ def resources(name, args, cwd):
                          if '>' in operator and not _null_sink(target))
             if verb in FILE_COMMANDS:
                 found.extend(_target(word, here) for word in words[1:] if not word.startswith('-'))
-            known = (verb == 'poolhouse' and words[1:] == ['--no-browser']) or verb in FILE_COMMANDS or verb in ('git', 'poolhouse-serve', 'poolhouse-workspace') or ('install' in words and 'pip' in words[:3])
+            known = (verb == 'poolhouse' and words[1:] == ['--no-browser']) or verb in FILE_COMMANDS or words[:2] == ['poolhouse', 'serve'] or verb in ('git', 'poolhouse-workspace') or ('install' in words and 'pip' in words[:3])
             if not known and classify(Call('Bash', {'command': shlex.join(words)}), roots=(here,)).label != 'safe':
                 found.append(('worktree', _path('.', here)))
             if verb == 'git' and classify(Call('Bash', {'command': shlex.join(words)}), roots=(here,)).label != 'safe':
@@ -87,7 +87,7 @@ def resources(name, args, cwd):
                     raise Denied('install ownership requires an explicit interpreter or target environment')
                 target = _path(explicit, here) if explicit else str(Path(executable).resolve().parent.parent)
                 found.append(('install', target))
-            if verb == 'poolhouse-serve' and any(word in ('up', 'down', 'restart') for word in words[1:]):
+            if words[:2] == ['poolhouse', 'serve'] and any(word in ('up', 'down', 'restart') for word in words[2:]):
                 for at, word in enumerate(words):
                     if word == '--port' and at + 1 < len(words):
                         found.append(('port', words[at + 1]))

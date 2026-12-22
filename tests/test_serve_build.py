@@ -356,7 +356,7 @@ class TestFindBinaryPrefersTheManagedBuild:
         with pytest.raises(binary_module.BinaryNotFound) as refused:
             binary_module.find_binary("llama-server", build="missing")
         assert "'missing'" in str(refused.value)
-        assert "poolhouse-serve build --repo OWNER/REPO" in str(refused.value)
+        assert "poolhouse serve build --repo OWNER/REPO" in str(refused.value)
         assert "--name missing" in str(refused.value)
 
         monkeypatch.setenv("POOLHOUSE_LLAMA_BUILD", "missing")
@@ -455,15 +455,15 @@ class TestPersist:
         monkeypatch.setattr(subprocess, "run",
                             lambda *a, **k: calls.append((a, k)) or _ok())
         monkeypatch.setattr(shutil, "which",
-                            lambda name: "/usr/local/bin/poolhouse-serve"
-                            if name == "poolhouse-serve" else None)
+                            lambda name: "/usr/local/bin/poolhouse"
+                            if name == "poolhouse" else None)
 
         assert build.cmd_build(_args(persist=True)) == 0
         assert build_persist.PERSIST_PLIST.is_file()
 
         import plistlib
         plist = plistlib.loads(build_persist.PERSIST_PLIST.read_bytes())
-        assert plist["ProgramArguments"] == ["/usr/local/bin/poolhouse-serve", "build"]
+        assert plist["ProgramArguments"] == ["/usr/local/bin/poolhouse", "serve", "build"]
         assert plist["StartInterval"] == build_persist.WEEK_SECONDS
         assert plist["Label"] == build_persist.PERSIST_LABEL
 
@@ -482,8 +482,8 @@ class TestPersist:
 
         monkeypatch.setattr(subprocess, "run", fake_run)
         monkeypatch.setattr(shutil, "which",
-                            lambda name: "C:\\poolhouse\\poolhouse-serve.exe"
-                            if name == "poolhouse-serve" else None)
+                            lambda name: "C:\\poolhouse\\poolhouse.exe"
+                            if name == "poolhouse" else None)
 
         assert build.cmd_build(_args(persist=True)) == 0
         assert len(calls) == 1
@@ -493,7 +493,7 @@ class TestPersist:
         assert argv[argv.index("/SC") + 1] == "WEEKLY"
         assert argv[argv.index("/TN") + 1] == build_persist.PERSIST_TASK
         tr = argv[argv.index("/TR") + 1]
-        assert "poolhouse-serve" in tr and "build" in tr
+        assert "poolhouse.exe" in tr and "serve" in tr and "build" in tr
 
     def test_a_refused_launchctl_job_fails_rather_than_pretending_to_be_installed(self, monkeypatch):
         monkeypatch.setattr(platform, "system", lambda: "Darwin")
@@ -576,7 +576,7 @@ class TestNamedBuild:
 
     def test_a_named_build_missing_an_architecture_the_baseline_has_is_linked_anyway(self, toolchain, capsys):
         """The whole point of --name: a fork is not required to be a superset of master's
-        own build, unlike the default build a bare 'poolhouse-serve build' would replace."""
+        own build, unlike the default build a bare 'poolhouse serve build' would replace."""
         baseline_dir = _baseline({"gemma4", "qwen4exp"})
         toolchain(arches={"gemma4"})   # missing qwen4exp -- fine for --name
         code = build.cmd_build(_args(repo="unslothai/llama.cpp", name="unsloth"))

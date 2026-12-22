@@ -39,7 +39,7 @@ def build(where: Path, content: bytes = b"server one", *, record: bool = True, b
 
 
 def kept(name: str, content: bytes, built_at: str) -> Path:
-    """A build kept under the managed ``builds/`` directory, as `poolhouse-serve build` leaves one."""
+    """A build kept under the managed ``builds/`` directory, as `poolhouse serve build` leaves one."""
     return build(managed_builds() / name, content, built_at=built_at).resolve()
 
 
@@ -163,7 +163,7 @@ def test_a_rebuilt_binary_whose_build_record_vouches_for_it_is_pinned_again(tmp_
     server = build(tmp_path / "a")
     assert vetted(server, local) == server
     before = sha256_file(server)
-    build(tmp_path / "a", b"server two")   # `poolhouse-serve build` again: new bytes, new BUILD.json
+    build(tmp_path / "a", b"server two")   # `poolhouse serve build` again: new bytes, new BUILD.json
     with caplog.at_level(logging.WARNING):
         assert vetted(server, local) == server
     assert "RE-PINNED" in caplog.text and before in caplog.text

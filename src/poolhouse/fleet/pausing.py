@@ -1,7 +1,7 @@
 """One pause, sent to every machine in the pool, and what each of them said.
 
 There is no pool-wide switch. `pause_fleet` asks each member the same thing
-``poolhouse-pool`` asks one -- ``POST /availability`` -- so every machine still owns its
+``poolhouse pool`` asks one -- ``POST /availability`` -- so every machine still owns its
 own answer. A machine that is off never receives the message; `seen` remembers the ones
 this machine has met so `pause_table` can name it.
 

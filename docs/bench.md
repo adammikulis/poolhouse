@@ -21,7 +21,7 @@ Read against that report:
 
 - **On a Mac, take a K-quant.** Qwen3.8-Flash-Next answering plain with thinking on:
   `UD-IQ4_XS` took 70.1 s a question at 54% F1 over ten questions, `UD-Q4_K_XL` 43.7 s at 64%
-  over nine. `poolhouse-models files` marks IQ builds on a Mac.
+  over nine. `poolhouse models files` marks IQ builds on a Mac.
 - **Accuracy is F1 over the entries an answer lights**, with recall and precision beside it.
   Under recall alone, an answer that lit every entry in the graph would score 100%.
 - **A shortlist handed to a small model is echoed, not selected from.** Over ten questions,
@@ -98,7 +98,7 @@ once per process. A snapshot costs a few tens of milliseconds, and a test bounds
 - `os`: `name`, `version` and `build` (`sw_vers`; `/etc/os-release` on Linux) and `kernel`.
 - `limits`: `wired_limit_mb` (`iogpu.wired_limit_mb`; 0 is the system default and
   `wired_limit_default` says so) and `memory_ceiling_bytes`, the memory the broker admits a
-  model against (`hub.room`, the figure `poolhouse-models` prints as "this machine can serve
+  model against (`hub.room`, the figure `poolhouse models` prints as "this machine can serve
   about N").
 - `start` and `end`, each: `throttled` with `thermal_warning`, `performance_warning`,
   `cpu_speed_limit`, `cpu_scheduler_limit` and `cpus_available` (`pmset -g therm`) and
@@ -229,7 +229,7 @@ cannot drift from the weights and need no prose parsed out of a README — and f
 otherwise. The two agree where both exist: gemma-4 says temperature 1.0 / top_p 0.95 /
 top_k 64 in each. They are per model, not per family: Qwen3.8-Flash-Next asks for top_k 20.
 A publisher's advice is written for their tasks, not this one, where a sampled token can
-become a wrong id. Read the card with `poolhouse-models card <repo>`, measure it with
+become a wrong id. Read the card with `poolhouse models card <repo>`, measure it with
 `--card`, and ship what the measurement favoured.
 
 A score is only worth acting on when you can see which questions made it, so
@@ -509,7 +509,7 @@ own configuration and its own label.
 
 `--context fit[:MAX]` (`sweep`, `drafts`, `speed`) is the largest context one user can hold on
 this machine for that model file, its KV cache type and `--parallel`. It reads the model's fit
-record (`poolhouse-serve fit`, the "one user, longest context" line) for the same file and
+record (`poolhouse serve fit`, the "one user, longest context" line) for the same file and
 cache type; with none, it counts the GGUF header the way `poolhouse.serve.estimate` does
 against the room `hub.room()` gives. A tenth is left over, and the result stops at the model's
 own `context_length` and at MAX (`fit:128k`, `fit:131072`). Nothing is served to find out.
@@ -522,7 +522,7 @@ named and skipped, and the sweep goes on. A queue line `--context fit` passes `q
 each level, one after another, and `--thinking LEVEL` at one. The budgets are llama-server's
 `--reasoning-budget`: off 0, low 1024, medium 4096, high 16384, unlimited -1, so each level's
 label ends `-rbN` and starts with the level's name (`Qwen3.8-27B-low-plain-rb1024`). The
-llama.cpp build in use (`poolhouse-serve llama-cpp status`) lists `--reasoning-budget`,
+llama.cpp build in use (`poolhouse serve llama-cpp status`) lists `--reasoning-budget`,
 `--reasoning-effort` and `--chat-template-kwargs`. Qwen3.8's chat template has its own switch
 (`enable_thinking`) and its own effort (`reasoning_effort`: `xhigh`, the default, `medium` and
 `low`; `high` names `xhigh`), so for a model whose template has them a level also passes them

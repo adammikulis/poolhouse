@@ -334,7 +334,7 @@ class UI:
         return self._hosting().start(model.path, replace(settings, name=model.name, current=current))
 
     def stop_serving(self, port: int = 0) -> list[str]:
-        """Free the card, as ``poolhouse-serve down`` does: end the leases on the server on ``port``, or on every server of this machine,
+        """Free the card, as ``poolhouse serve down`` does: end the leases on the server on ``port``, or on every server of this machine,
         whoever holds them, and stop the servers. Returns what was freed, and what could not be."""
         hosting = self._hosting()
         # the page's request waits for each `up` holder at most STOP_WAIT_S, then up to `stopping.END_WAIT_S` for each server to end
@@ -584,7 +584,7 @@ class _Loopback(BaseHTTPRequestHandler):
 
 
 def serve_page(*, port: int = 0, name: str = "", host: str = "127.0.0.1") -> Any:
-    """A loopback-only server over `routes` alone -- what ``poolhouse-serve fit --ui`` puts up.
+    """A loopback-only server over `routes` alone -- what ``poolhouse serve fit --ui`` puts up.
 
     The same ``UI`` object and the same route table the daemon mounts, with nothing else
     on it: no jobs, no models, no members, and a page that is never gated, so a machine in a founded pool is not

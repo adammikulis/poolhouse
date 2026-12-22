@@ -1,6 +1,6 @@
 """What a full install has, checked against what pyproject.toml offers.
 
-`poolhouse.installed.STANDARD` is what `install.sh` asks pip for and what `poolhouse-setup`
+`poolhouse.installed.STANDARD` is what `install.sh` asks pip for and what `poolhouse setup`
 reports one line per. An extra renamed in pyproject.toml and not here would install
 nothing and report nothing missing.
 """

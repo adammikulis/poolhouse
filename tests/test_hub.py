@@ -207,7 +207,7 @@ def test_a_partly_downloaded_build_says_so(monkeypatch, capsys):
 
 
 def files_rows(capsys) -> dict[str, str]:
-    """`poolhouse-models files maker/thing-GGUF`, one line per build."""
+    """`poolhouse models files maker/thing-GGUF`, one line per build."""
     import poolhouse.hub as hub
 
     capsys.readouterr()
@@ -385,8 +385,8 @@ class TestFetch:
 
 class TestLocated:
     """The one way a name becomes a model file: the bench, the serve preflight, the fleet
-    and `poolhouse-chat` all ask this, so it has to answer for a name copied out of
-    `poolhouse-models files`, a path, an `hf:` reference and a half-typed name alike."""
+    and `poolhouse chat` all ask this, so it has to answer for a name copied out of
+    `poolhouse models files`, a path, an `hf:` reference and a half-typed name alike."""
 
     def test_a_path_is_returned_expanded_and_an_hf_reference_is_not_a_local_file(self, tmp_path):
         import poolhouse.hub as hub

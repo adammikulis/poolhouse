@@ -378,7 +378,7 @@ class TestEndToEnd:
         assert {f["file"] for f in after["files"]} == {"train.jsonl", "holdout.jsonl"}
 
     def test_the_exported_file_passes_the_serve_paths_own_preflight(self, tmp_path):
-        """The smoke: the file that was just written is one `poolhouse-serve up` would
+        """The smoke: the file that was just written is one `poolhouse serve up` would
         agree to load -- asked with the preflight's own seams, so no server starts and no
         tensor is read."""
         gguf = write_gguf(tmp_path / "caller-tools-Q8_0.gguf", GEMMA_META)

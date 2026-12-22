@@ -62,7 +62,7 @@ def named(url: str) -> Named:
         return unshown(f"the server this computer recorded for port {port} cannot be shown to be one it started that still runs")
     if serverkeys.bound(port) != record["pid"]:
         why = serverkeys.unproved(port) or "the key is bound to another process"
-        return unshown(f"no key this computer holds is bound to the server on port {port}: {why}; `poolhouse-serve down` ends it, and the next "
+        return unshown(f"no key this computer holds is bound to the server on port {port}: {why}; `poolhouse serve down` ends it, and the next "
                        "launch starts one whose key this build holds")
     for address in ("127.0.0.1", "::1") if host == "localhost" else (host,):
         if listens_on(record["pid"], port, address):

@@ -59,7 +59,7 @@ Cancelling the task that drives `run` or `compact_now` leaves the message list a
 list is replaced only when a compaction has finished.
 
 `Compacting(client, Compaction(...), on_event=...)` wraps any client with a `chat` method and
-compacts the `messages` it is handed before each call. `poolhouse-chat` uses it
+compacts the `messages` it is handed before each call. `poolhouse chat` uses it
 (`--no-compact` turns it off, `--context-size N` sets the window). The MCP tool `conversation_compact` fits a chat saved as JSON.
 
 ## The transcript
@@ -76,5 +76,5 @@ add; compacting to 50% leaves half the window free, so the next compaction is ma
 rather than one. Every compaction rewrites the conversation after the system prompt, so
 llama-server reuses its cached prefix only up to the end of the system messages and tool
 schemas; the summary sits directly after them, and stays byte-identical until the next
-compaction. A KV dump taken with `poolhouse-serve slots save` before a compaction holds the old
+compaction. A KV dump taken with `poolhouse serve slots save` before a compaction holds the old
 prefix, so save again afterwards.

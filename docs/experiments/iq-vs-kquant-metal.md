@@ -25,7 +25,7 @@ Falcon-H1 are IQ only; Qwen3.8-27B and Qwen3.6-35B-A3B are K-quant only). functi
 rejected: its `functiongemma-270m-it-IQ4_XS.gguf` has no `general.file_type`, and by tensor
 bytes it is 178 MB `q8_0` (the embedding table) against 35 MB `iq4_nl` and 19 MB `iq4_xs`, so
 IQ kernels touch about a quarter of it. A real pair of another family is worth getting
-(`poolhouse-models find`, then `fetch`) and added to `iq-vs-kquant-metal.json` before running.
+(`poolhouse models find`, then `fetch`) and added to `iq-vs-kquant-metal.json` before running.
 Two snapshots of Flash-Next IQ4_XS are in the cache; the runner records the path it used.
 
 ## Design
@@ -35,7 +35,7 @@ Every cell is one call of the existing machinery, no new framework.
 
 | task | machinery | measures |
 | --- | --- | --- |
-| `jevbench` | `poolhouse-decide jevbench --backend logprob --gguf MODEL` | accuracy over JevBench's public items (all tiers, `--tier original`); ms per decision (one token out, so close to prefill) |
+| `jevbench` | `poolhouse decide jevbench --backend logprob --gguf MODEL` | accuracy over JevBench's public items (all tiers, `--tier original`); ms per decision (one token out, so close to prefill) |
 | `generation` | `python -m poolhouse.bench sweep --serve MODEL --plain-only --sample 20` | F1 over the bench store's question set with its 95% bootstrap band; wall seconds per question |
 | `speed` | `python -m poolhouse.bench speed --serve MODEL --prompts 512,4096 --streams 1 --generate 256` | prefill tokens/s, decode tokens/s, time to first token, wall seconds |
 
@@ -87,7 +87,7 @@ about that pair, and the text says so.
 python scripts/experiments/iq_vs_kquant.py            # the plan and every exact command
 python scripts/experiments/iq_vs_kquant.py --check    # validates; loads no model
 pgrep -fl 'llama-server|decide_cli train'             # must print nothing
-poolhouse-decide jevbench --fetch                      # the public items, once
+poolhouse decide jevbench --fetch                      # the public items, once
 python scripts/experiments/iq_vs_kquant.py --run      # 24 cells, one model at a time
 python scripts/experiments/iq_vs_kquant.py --analyse  # table, intervals, verdicts
 ```

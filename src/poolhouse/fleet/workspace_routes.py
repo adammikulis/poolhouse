@@ -7,6 +7,7 @@ import json
 import shlex
 from pathlib import Path
 
+from poolhouse.command import PREFIX, TOOLS
 from poolhouse.contracts import recipes
 from poolhouse.files import write_json
 from poolhouse.studio.dataset_assets import reserved
@@ -30,7 +31,8 @@ PURPOSES = {
     "memory": "Inspect, add, confirm, link, forget and export agent memory facts.",
     "surface": "Inspect retrieval and extraction surfaces.", "walk": "Traverse and inspect graph data.",
     "decide": "Ask closed questions, calibrate and evaluate decision models.",
-    "members": "Discover members and transfer files.", "fleet": "Coordinate machines and shared workloads.",
+    "pool": "Found or join a pool, inspect members and manage membership.",
+    "reputation": "Inspect how every source has behaved.", "log": "Read the activity log.",
     "bench": "Measure model accuracy, throughput and resource use.", "models": "Discover, download and inspect models.",
     "gym": "Run, train and evaluate simulator policies.", "train-run": "Train a supervised recipe.",
     "train-tools": "Prepare and train tool-calling models.", "train-decider": "Fine-tune decision models.",
@@ -39,11 +41,12 @@ PURPOSES = {
 
 
 def commands() -> list[dict[str, str]]:
-    """Installed poolhouse commands and their entry points."""
-    entries = importlib.metadata.entry_points(group="console_scripts")
-    return [{"name": e.name, "entry": e.value,
-             "description": PURPOSES.get(e.name.removeprefix("poolhouse-"), "Inspect options and run this specialist workflow.")} for e in sorted(entries, key=lambda e: e.name)
-            if e.name.startswith("poolhouse-")]
+    """The commands a job may run: the routed tools and the installed ``poolhouse-<word>`` scripts, each by its word."""
+    entries = {point.name.removeprefix(PREFIX): point.value for point in importlib.metadata.entry_points(group="console_scripts")
+               if point.name.startswith(PREFIX)}
+    return [{"name": word, "entry": entry,
+             "description": PURPOSES.get(word, "Inspect options and run this specialist workflow.")}
+            for word, entry in sorted({**entries, **TOOLS}.items())]
 
 
 class WorkspaceRoutes:
@@ -141,7 +144,7 @@ class WorkspaceRoutes:
 
     def job_launch(self, command: str, args: list[str], root: Path) -> tuple[list[str], dict[str, str] | None]:
         """The argv and environment a submitted command runs with."""
-        return [command, *args], None
+        return ["poolhouse", command, *args], None
 
     def _submit(self, root: Path) -> bool:
         req = object_body(self)

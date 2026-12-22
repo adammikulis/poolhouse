@@ -1,4 +1,4 @@
-"""``poolhouse-reputation``: look at and delete what poolhouse has recorded about sources.
+"""``poolhouse reputation``: look at and delete what poolhouse has recorded about sources.
 An agent is refused at once while the `reputation.admin` gate is held back."""
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def _guarded(fn: Handler, *, writes: bool) -> Callable[[argparse.Namespace], int
     """``fn`` run when the `reputation.admin` gate lets this caller through: an agent is refused at once while the gate is held back."""
     def run(args: argparse.Namespace) -> int:
         try:
-            authority.require("reputation.admin", f"poolhouse-reputation {args.cmd}")
+            authority.require("reputation.admin", f"poolhouse reputation {args.cmd}")
         except AgentRefused as exc:
             warn(str(exc))
             return DENIED
@@ -106,7 +106,7 @@ def _stats(args: argparse.Namespace, ledger: Ledger) -> int:
     return 0 if stats["status"] != "tampered" else 1
 
 
-COMMAND = Group("poolhouse-reputation",
+COMMAND = Group("poolhouse reputation",
                 "How every source poolhouse deals with (host, URL, address, fleet member, model "
                 "repository, artifact hash) has behaved: list, show, forget and export what is "
                 "recorded, and see its size and integrity. For a person at a terminal; an "

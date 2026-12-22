@@ -26,7 +26,7 @@ PATCHED = Path("/templates/Qwen3.8-Flash-Next-UD-IQ2_XS-00001-of-00003.jinja")
 
 @pytest.fixture
 def standing():
-    """A server already up on the model's weights, recorded the way `poolhouse-serve up` records one."""
+    """A server already up on the model's weights, recorded the way `poolhouse serve up` records one."""
     started: list[CannedServer] = []
 
     def up(*, context=256000, slots=1, template=PATCHED, model=MODEL, **fields):

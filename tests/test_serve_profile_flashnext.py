@@ -1,4 +1,4 @@
-"""Qwen3.8-Flash-Next UD-IQ2_XS is served by default in the settings it was measured in: `poolhouse-serve up`,
+"""Qwen3.8-Flash-Next UD-IQ2_XS is served by default in the settings it was measured in: `poolhouse serve up`,
 a harness start and an agent job all read the record that ships.
 
 The records read are the shipped ones; this machine's own file, the Hub cache and the server are stood in for,

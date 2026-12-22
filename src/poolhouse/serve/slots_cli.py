@@ -1,4 +1,4 @@
-"""``poolhouse-serve slots save|restore``: write a running server's slot caches to disk and
+"""``poolhouse serve slots save|restore``: write a running server's slot caches to disk and
 read them back, each dump guarded by the layout that wrote it."""
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _slots(args: argparse.Namespace) -> dict[str, int]:
 
 
 def cmd_slots(args: argparse.Namespace) -> int:
-    """``poolhouse-serve slots save|restore`` -- exit 2 when the server or a guard refuses."""
+    """``poolhouse serve slots save|restore`` -- exit 2 when the server or a guard refuses."""
     base = base_url_for(args.port)
     move = save_all if args.action == "save" else restore_all
     try:

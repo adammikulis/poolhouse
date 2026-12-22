@@ -1,4 +1,4 @@
-"""``poolhouse-serve fit``: how many people fit on this machine, at what context -- from
+"""``poolhouse serve fit``: how many people fit on this machine, at what context -- from
 measured KV numbers, not a formula."""
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ OPTIONS = [
               "One value sets both halves; K/V sets them separately"),
     flag("--room", action="append", default=[], metavar="SIZE",
          help="ask about a machine with this much memory instead of this one -- 24G, "
-              "24576M, or a plain number of bytes. Default: what `poolhouse-serve "
+              "24576M, or a plain number of bytes. Default: what `poolhouse serve "
               "memory` says a model may use here. Repeatable: the listing answers for "
               "the first, and --plot draws every one of them, solid then dashed, so a "
               "laptop and a card can be compared in the same picture"),
@@ -213,7 +213,7 @@ FIT_HEAD = (
     "26.8G n-gram table, paged a row at a time as distinct n-grams turn up), a "
     "tensor type the backend has no kernel for, an output layer that was not "
     "offloaded, and anything past `--n-gpu-layers`. "
-    "`poolhouse-serve fit MODEL --tensors` totals a file's tensors by type and by "
+    "`poolhouse serve fit MODEL --tensors` totals a file's tensors by type and by "
     "what they are for, and needs nothing running.\n")
 
 
@@ -291,7 +291,7 @@ def _measure_each(args: argparse.Namespace, *, room: int) -> int:
 
 
 def cmd_fit(args: argparse.Namespace) -> int:
-    """``poolhouse-serve fit`` -- how many people fit on this machine, at what context.
+    """``poolhouse serve fit`` -- how many people fit on this machine, at what context.
 
     Reads the measured records rather than a formula. `--measure` serves a model once at
     `-lv 4` and writes what llama.cpp says it allocated; `--tensors` reads the GGUF header
@@ -344,7 +344,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
                 or any(w in r.model.lower() for w in wanted)]
         if not rows:
             warn("nothing measured for " + ", ".join(wanted)
-                 + " -- `poolhouse-serve fit MODEL --measure` serves it once and records "
+                 + " -- `poolhouse serve fit MODEL --measure` serves it once and records "
                    "what it allocated.")
             return 1
 

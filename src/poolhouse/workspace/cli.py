@@ -116,18 +116,18 @@ COMMANDS.add("project", project_cli.COMMAND, options=[*NODE_COMMON, *project_cli
              help="list the projects of this computer, or remove one at once (a launch registers the project it works in by itself)")
 COMMANDS.add("pool", pool_cli.COMMAND, options=[*NODE_COMMON, *pool_cli.OPTIONS],
              help="found this device's pool (found): this computer's own key governs it, made automatically")
-COMMANDS.add("nudge", board_cli.guarded(board_cli.nudging),
+COMMANDS.add("nudge", board_cli.guarded(board_cli.nudging), hidden=True,
              help="print one line summarising what waits for you (nothing when nothing does); for hooks",
              options=[*NODE_COMMON, flag("--hook", default="", choices=("", *nudge.EVENTS),
                                          help="print the JSON a Claude Code hook of this kind expects")])
 COMMANDS.add("watch", board_cli.guarded(rooms_cli.watching),
              help="print messages as they arrive; --once exits after one",
              options=[*NODE_COMMON, *rooms_cli.WATCH])
-COMMANDS.add("codex-hook", codex_hooks.cli,
+COMMANDS.add("codex-hook", codex_hooks.cli, hidden=True,
              help="register native Codex lifecycle identities and deliver advisory workspace notices",
              options=[flag("--assigned", default="", help="the launcher-bound session, when provided by its config"),
                       flag("--worker", action="store_true", help="run the bounded internal hook worker")])
-COMMANDS.add("codex-stop", codex_hooks.completion_cli,
+COMMANDS.add("codex-stop", codex_hooks.completion_cli, hidden=True,
              help="check the actual native Codex actor has finished its owned checkout cleanup",
              options=[flag("--assigned", default="", help="the launcher-bound session, when provided by its config"),
                       flag("--worker", action="store_true", help="run the bounded internal hook worker")])

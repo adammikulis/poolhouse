@@ -63,7 +63,7 @@ def previous(processes, state, model, **fields):
     del entries[str(port)]["started"]
     write_json(index(), entries)
     recorded(state, up, model, **fields)
-    held(state, up, {f"up-{port}": [up.process.pid, "poolhouse-serve up"]})
+    held(state, up, {f"up-{port}": [up.process.pid, "poolhouse serve up"]})
     return up, key
 
 

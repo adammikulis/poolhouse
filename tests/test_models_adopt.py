@@ -1,4 +1,4 @@
-"""``poolhouse-models adopt``: the decider's files, a weights view and the drafters join the hub cache."""
+"""``poolhouse models adopt``: the decider's files, a weights view and the drafters join the hub cache."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def test_a_plan_says_what_each_source_becomes_and_changes_nothing(machine):
     text = "\n".join(report.lines())
     assert "extra disk  0 B" in text and "freed by run" in text
     assert "still lacks 7 file(s) the Hub lists" in text
-    assert "poolhouse-models pull hf:mlx-community/Qwen3.8-Flash-Next-4bit@" in text
+    assert "poolhouse models pull hf:mlx-community/Qwen3.8-Flash-Next-4bit@" in text
 
 
 def test_a_run_adopts_the_view_and_keeps_its_names(machine):
