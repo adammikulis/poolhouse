@@ -7,7 +7,7 @@ import pytest
 from jobboard_kit import board, worker_on  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
 
-from poolhouse import harnesshook
+from poolhouse import coding_policy, harnesshook
 from poolhouse.board.client import Conflict
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
@@ -26,6 +26,7 @@ def native_task(board, tmp_path):  # noqa: F811
     git.run(['add', 'code.py'], cwd=repository)
     git.run(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'baseline'], cwd=repository)
     git.run(['worktree', 'add', '-b', 'source', str(source)], cwd=repository)
+    board.node.client.call('source_add', '', board.project_owner.token, id=board.node.board, kind='git', path=str(repository))
     localagent.save(board.base, replace(board.runner, project=str(source)))
     board.task = board.board.submit({**board.spec, 'source_key': 'native-handoff'})
     board.allocation = job_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
@@ -44,8 +45,8 @@ def edit(board, actor):  # noqa: F811
     target = board.project / 'code.py'
     payload = {'tool_name': 'Edit', 'tool_input': {'file_path': str(target),
                'old_string': 'ORIGINAL', 'new_string': 'UPDATED'}, 'cwd': str(board.project)}
-    result = harnesshook.pre(payload, harnesshook.Rail('plan-and-go', actor,
-                                                     roots=[str(board.project)], wait_s=0))
+    rail = harnesshook.Rail(coding_policy.Policy(coding_policy.GUARDED), actor, [str(board.project)], ())
+    result = harnesshook.pre(payload, rail)
     decision = result['hookSpecificOutput']['permissionDecision']
     if decision == 'allow':
         target.write_text(target.read_text().replace('ORIGINAL', 'UPDATED'))
