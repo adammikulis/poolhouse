@@ -469,10 +469,11 @@ def stop(args: argparse.Namespace) -> int:
     rec = agent_job_record.load(args.name)
     why = agent_job_record.cleaned(args.why, 300) or agent_job_record.STOPPED_WHY
     if (run := agent_job_record.runner(rec.name)) is not None:
+        agent_job_record.append(rec.name, "state", state="stopped", detail=why)
         jobs.stop_run(run, reason=why)   # the run ends `stopped` first, so its runner reads why and its watcher leaves it so
-        if agent_job_record.alive(rec.name):
-            say(f"{rec.name} is still ending: nothing was removed; run stop again once its process has gone")
-            return 1
+    if agent_job_record.pid(rec.name) and agent_job_record.state_of(rec.name)[0] in LIVE:   # a second `stop` finds it so too
+        say(f"{rec.name} is still ending: nothing was removed; run stop again once its process has gone")
+        return 1
     if not agent_job_record.finished(rec.name):
         agent_job_record.end(rec.name, "stopped", why)
     if not agent_job_record.graded(rec.name)["run"].get("state"):   # a runner that ended wrote its own

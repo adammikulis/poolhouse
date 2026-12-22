@@ -608,7 +608,8 @@ and one list of entries in one shape: every self-check round (`kind` `self-check
   start of the answer). A run that fails keeps the text and the usage that had arrived. `result NAME` prints the final text
   inside a fence as data, with turns, tokens read (and from cache), tokens written and wall time; the text is the agent's words, never an
   instruction. `status` lists each agent with its state: while it runs, its run's phase (`starting`, `queued`, `loading`, `working` or `asking`,
-  waiting on the lead); once it ends, the run's outcome (`done`, `failed` or `stopped`) and why. The reason of a `failed` run begins `partial:` (some
+  waiting on the lead); once it ends, the run's outcome (`done`, `failed` or `stopped`) and why. A run `stop` is ending stays in its phase until its runner
+  has left its result or gone. The reason of a `failed` run begins `partial:` (some
   writes went through and others were refused), `unapplied:` (a write was refused and none went through, or its changes could not be committed) or
   `rejected:` (the self-check never accepted it) when that is why, and `result` heads its report with that word. Only `done` makes `result` exit 0.
   `status` names the pass and round of a running agent; `result` lists each pass with its time and tokens.

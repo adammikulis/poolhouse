@@ -401,7 +401,7 @@ def recovered(rec: agent_job_record.AgentJob) -> str:
     """For a run whose runner is gone with no result (killed, or the computer restarted): its changes committed to its branch, its worktree left as
     it is, since a program of the run may still use it. What the lead is told; empty for any other run and where nothing was changed."""
     gone = (agent_job_record.job(rec.name) is not None and not agent_job_record.alive(rec.name)
-            and agent_job_record.state_of(rec.name)[0] == "failed")
+            and agent_job_record.state_of(rec.name)[0] in ("failed", "stopped"))
     if not rec.branch or not gone or agent_job_record.result(rec.name) or not Path(rec.workdir).is_dir():
         return ""
     try:

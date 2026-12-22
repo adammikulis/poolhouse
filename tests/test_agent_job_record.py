@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
-from agent_job_kit import agent_names, said, started
+from agent_job_kit import agent_names, began, said, started
 
 from poolhouse import (
     agent_job_notices,
@@ -298,19 +298,12 @@ def test_stop_of_a_run_on_the_folder_itself_says_its_changes_are_there(lead_node
     assert "done: 3 turn(s), 6 read, 4 written; whatever it changed is in the folder itself" in shown and "nothing was kept" not in shown, shown
 
 
-def test_stop_removes_nothing_of_a_run_that_has_not_ended(lead_node, detached, monkeypatch, capsys):
-    node, lead, _project = lead_node
-    started("--task", "run the tests")
-    [name] = agent_names(node, lead)
-    agent_job_record.set_phase(name, "working", "alias")
-    monkeypatch.setattr(agent_jobs.jobs, "stop_run", lambda run, **_more: run)   # the runner is asked and does not end
-    removed = []
-    monkeypatch.setattr(agent_jobs.shutil, "rmtree", lambda path, **_: removed.append(path))
-    capsys.readouterr()
-    assert job_cli.main(["stop", name]) == 1
-    shown = said(capsys)
-    assert "still ending" in shown and f"stopped {name}" not in shown and not removed, shown
-    assert agent_job_record.state_of(name)[0] == "working" and agent_job_record.graded(name)["run"].get("state") is None
+def test_a_run_that_ended_partial_is_shown_partial_and_not_as_failed():
+    name = a_run()
+    began(name)
+    agent_job_record.save_result(name, {"turns": 1, "input_tokens": 1, "output_tokens": 1, "text": "", "error": "", "detail": ""})
+    agent_job_record.end(name, "partial", "some writes were refused")
+    assert agent_job_record.view(name)["state"] == "partial" and agent_job_record.state_of(name)[0] == "failed"
 
 
 def posted(node, lead, name):

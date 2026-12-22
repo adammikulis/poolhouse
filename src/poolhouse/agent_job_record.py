@@ -511,9 +511,10 @@ def every(name: str) -> list[dict[str, Any]]:
 
 def state_of(name: str) -> tuple[str, str]:
     """``(state, detail)`` of ``name``: a run that goes on is in its phase (``starting`` before it says one) and ``detail`` says of what, one that
-    ended is its outcome and why. A process that is gone with no end of its own written is a failure, said so."""
+    ended is its outcome and why. `stop` writes `stopped` before its signal, so such a run goes on until it has left its result or its process is
+    gone. A process that is gone with no end of its own written is a failure, said so."""
     run = _latest(name)
-    if run and run.outcome:
+    if run and run.outcome and not (run.outcome == "stopped" and not result(name) and _lives(run)):
         if run.outcome != "failed" or not run.pid or result(name):
             return run.outcome, run.reason
     elif alive(name):
@@ -523,7 +524,10 @@ def state_of(name: str) -> tuple[str, str]:
 
 def ended_as(name: str) -> str:
     """How the run of ``name`` stands in one word: the state of `state_of`, or the one of `REASONS` that heads why it failed."""
-    state, detail = state_of(name)
+    return _word(*state_of(name))
+
+
+def _word(state: str, detail: str) -> str:
     head = detail.partition(":")[0]
     return head if state == "failed" and head in REASONS else state
 
@@ -631,7 +635,7 @@ def view(name: str, now: float | None = None, *, whole: bool = True) -> dict[str
     ended = 0.0 if state in LIVE else jobs.epoch(run.ended) if run and run.ended else _number(progress.get("beat"))
     test = progress.get("tests") if isinstance(progress.get("tests"), dict) else None
     spent = progress.get("spent") if isinstance(progress.get("spent"), dict) else {}
-    return {"name": name, "state": state, "detail": cleaned(detail, 1000), "lead": cleaned(record.get("lead", ""), 80),
+    return {"name": name, "state": _word(state, detail), "detail": cleaned(detail, 1000), "lead": cleaned(record.get("lead", ""), 80),
             **execution_identity(name, record), "task": cleaned(record.get("task", ""), 2000),
             "edit": bool(record.get("edit")), "tier": cleaned(record.get("permissions", ""), 40), "branch": cleaned(record.get("branch", ""), 120),
             "started": started, "ended": ended or None, "seconds": round((ended or now) - started, 1),

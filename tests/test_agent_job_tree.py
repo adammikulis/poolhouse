@@ -9,8 +9,11 @@ files a run would have written and says in every word it returns that it is `[CA
 from __future__ import annotations
 
 import shutil
+import threading
+import time
 from pathlib import Path
 
+import agent_job_kit
 import pytest
 from agent_job_kit import agent_names, came_of, killed, said, started
 from runs_kit import CANNED, WRITTEN, git, kept, run_one, written
@@ -23,9 +26,30 @@ from poolhouse import (
     agent_jobs,
     harness,
     job_cli,
+    jobs,
 )
 
 pytest_plugins = ["node_kit", "agent_job_kit", "runs_kit"]
+
+
+SLOW_TO_STOP = """import pathlib, signal, sys, time
+def asked(*_):
+    pathlib.Path({asked!r}).touch()
+    while not pathlib.Path({release!r}).exists():
+        time.sleep(0.02)
+    sys.exit(143)
+signal.signal(getattr(signal, "SIGBREAK", signal.SIGTERM), asked)
+pathlib.Path({ready!r}).touch()
+time.sleep(300)
+"""
+"""A runner stand-in that, told to stop, goes on (as one committing its changes does) until the test lets it go."""
+
+
+def until(path):
+    deadline = time.time() + 60
+    while not path.exists() and time.time() < deadline:
+        time.sleep(0.02)
+    assert path.exists(), path
 
 
 def checkout(project):
@@ -230,3 +254,43 @@ def test_a_wait_returns_when_the_agent_job_asks_and_again_when_it_ends(leading, 
     capsys.readouterr()
     assert job_cli.main(["wait", name]) == 0
     assert "a review is waiting" in said(capsys)
+
+
+def test_stop_removes_nothing_of_a_run_that_has_not_ended(leading, tmp_path, monkeypatch, capsys):
+    node, lead, project = leading
+    asked, release, ready = tmp_path / "asked", tmp_path / "release", tmp_path / "ready"
+    monkeypatch.setattr(agent_job_kit, "STAND_IN", SLOW_TO_STOP.format(asked=str(asked), release=str(release), ready=str(ready)))
+    base = git(project, "rev-parse", "HEAD")
+    name, rec = run_one(node, lead, project)
+    written(rec.workdir)
+    agent_job_record.set_phase(name, "working")
+    until(ready)
+    came = []
+    stopping = threading.Thread(target=lambda: came.append(job_cli.main(["stop", name])))
+    stopping.start()
+    try:
+        until(asked)   # the runner has the signal and is not done
+        assert agent_job_record.state_of(name)[0] == "working", "`wait`, `start --continue` and the backlog see a run that goes on"
+        capsys.readouterr()
+        assert job_cli.main(["stop", name]) == 1
+        assert "still ending" in said(capsys)
+        assert git(project, "rev-parse", rec.branch) == base, "nothing is committed beside a runner that still writes"
+    finally:
+        release.touch()
+        stopping.join(120)
+    assert came == [0] and agent_job_record.state_of(name)[0] == "stopped"
+    assert kept(project, base, rec.branch) == WRITTEN
+    assert "stopped" in [each.get("state") for each in agent_job_record.every(name) if each.get("kind") == "state"]
+
+
+def test_a_stopped_run_whose_runner_is_killed_before_it_settles_has_its_changes_on_its_branch(leading, capsys):
+    node, lead, project = leading
+    base = git(project, "rev-parse", "HEAD")
+    name, rec = run_one(node, lead, project)
+    written(rec.workdir)
+    jobs.stop_run(agent_job_record.runner(name), reason="stopped by the lead", grace_s=0.0)   # its `stop` went before settling it
+    capsys.readouterr()
+    assert job_cli.main(["status", name]) == 0
+    told = said(capsys)
+    assert kept(project, base, rec.branch) == WRITTEN and git(project, "rev-parse", rec.branch) in told, told
+    assert Path(rec.workdir, "made.py").exists()
