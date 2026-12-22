@@ -371,7 +371,7 @@ kept to preserve an old path: tests move with the code in the same commit.
   `worktreerules.py` and `rules_loader.py` in; `scripts/hooks/*` and `scripts/install-hooks.*`
   deleted. `.claude/settings.json` points at `poolhouse-policy hook NAME`.
 - New: `policy/{install,lock,diff}.py`, `.poolhouse/policy.lock`, `selftest`.
-- Edit: `doctor.hooks_of`/`HOOKS` (read the lock), `agent_hooks.py`, `onboard.hook_snippet`.
+- Edit: `doctor.hooks_of`/`HOOKS` (read the lock), `agent_hooks.py`.
 - Tests rewritten in the same commits: `test_bash_guard.py`, `test_edit_guard.py`,
   `test_hook_installer.py`, `test_hooks_installed.py`, `test_claude_workspace_hooks.py`; new
   `test_policy_install.py` (plan only for agents, writes for a pty person, leaves foreign hooks),
