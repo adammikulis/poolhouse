@@ -59,14 +59,6 @@ that imports a changed module directly, counting imports inside functions and a 
 string (`-m poolhouse.x`, `import_module`). `--explain` prints each file and what selects it, and
 runs nothing.
 
-For a changed test helper (a `tests/*.py` that is not a test file), a test file it leads to runs only
-if it writes a name the change reaches: a changed definition of the helper, or a definition that uses it
-(`scripts/affected_symbols.py`; `tests/test_affected_names.py`). Every test behind the helper runs when
-names cannot say: a statement that runs on import, an autouse fixture, a pytest hook, a decorator that
-may register, a helper handed on as a value or star-imported, or no base text to compare with. A change
-to a source module is never narrowed this way: product code calls it for tests that write none of its
-names.
-
 It never widens to the whole suite, which runs only for a release, on GitHub. A changed path that
 no rule can place (`pyproject.toml`, `tests/conftest.py`, a file no test names, a deleted module) is
 printed with why, and the tree-wide guards run with whatever else was selected.

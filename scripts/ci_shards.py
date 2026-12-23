@@ -42,7 +42,8 @@ def collected_files(root: Path = ROOT) -> list[str]:
     and ``poolhouse test`` refuses to be asked for such a file. The ``real-model`` job of ``ci.yml`` names the ones that run on a runner.
     """
     return sorted(p.relative_to(root).as_posix() for p in (root / "tests").rglob("test_*.py")
-                  if not testselectors.marks_every_test_real_model(p))
+                  if not any(part.startswith("_generated_") for part in p.relative_to(root).parts)    # running tests make and remove these
+                  and not testselectors.marks_every_test_real_model(p))
 
 
 def shard_files(root: Path, shards: int) -> list[list[str]]:

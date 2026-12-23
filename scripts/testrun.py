@@ -321,12 +321,9 @@ def explain(base: str) -> int:
 
 
 def narrowed(picked: affected.Selection) -> None:
-    """Say so when the change reaches so many test files that only the covering ones run (`affected.bounded`), or a changed test
-    helper leads to test files that run nothing changed."""
+    """Say so when the change reaches more test files than one change may pick (`affected.bounded`)."""
     if note := affected.bounded(ROOT, picked, set(picked.files) - picked.loose)[1]:
         print(f"quick: {note}")
-    if idle := picked.unreached - picked.files:
-        print(f"quick: {len(idle)} test file(s) that a changed test helper leads to write no name the change reaches, so they are left out")
 
 
 def quick(args: argparse.Namespace, rest: list[str]) -> int:
