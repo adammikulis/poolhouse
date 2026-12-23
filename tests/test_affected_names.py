@@ -296,6 +296,40 @@ def test_an_ordinary_argument_of_a_fixtures_name_links_no_helper(repo) -> None:
     assert "tests/test_shown.py" not in selected(repo, "tests/kit.py")
 
 
+def test_a_fixture_renamed_by_its_alias_keeps_the_tests_that_ask_for_the_old_one(repo) -> None:
+    extended(repo, '\n\n@pytest.fixture(name="served")\ndef served_fixture():\n    return 5\n',
+             tests__test_served="pytest_plugins = ['kit']\n\n\ndef test_it(served):\n    assert served\n")
+    edit(repo, "tests/kit.py", 'name="served"', 'name="handed"')
+    assert "tests/test_served.py" in selected(repo, "tests/kit.py")
+
+
+def test_a_fixture_no_longer_run_for_every_test_keeps_every_test_of_the_helper(repo) -> None:
+    extended(repo, "\n\n@pytest.fixture(autouse=True)\ndef everywhere():\n    return 5\n")
+    edit(repo, "tests/kit.py", "@pytest.fixture(autouse=True)\ndef everywhere", "@pytest.fixture\ndef everywhere")
+    assert selected(repo, "tests/kit.py") >= KIT_USERS
+
+
+def test_a_call_no_longer_made_on_import_keeps_every_test_of_the_helper(repo) -> None:
+    extended(repo, "\n\nSEEN = []\nFIRST = SEEN.append(5)\n")
+    edit(repo, "tests/kit.py", "FIRST = SEEN.append(5)", "FIRST = None")
+    assert selected(repo, "tests/kit.py") >= KIT_USERS
+
+
+def test_a_changed_method_of_a_class_a_decorator_may_register_keeps_every_test(repo) -> None:
+    extended(repo, "\n\nSEEN = []\n\n\ndef record(cls):\n    SEEN.append(cls)\n    return cls\n\n\n"
+                   "@record\nclass Recorded:\n    def recorded_answer(self):\n        return 5\n")
+    edit(repo, "tests/kit.py", "return 5", "return 6")
+    assert selected(repo, "tests/kit.py") >= KIT_USERS
+
+
+def test_a_changed_star_import_keeps_every_test_of_the_helper(repo) -> None:
+    committed(repo, tests__one_kit="def shared():\n    return 1\n", tests__two_kit="def shared():\n    return 2\n")
+    extended(repo, "\n\nfrom one_kit import *\n",
+             tests__test_shared="from kit import shared\n\n\ndef test_it():\n    assert shared() == 1\n")
+    edit(repo, "tests/kit.py", "from one_kit import", "from two_kit import")
+    assert selected(repo, "tests/kit.py") >= {"tests/test_shared.py", *KIT_USERS}
+
+
 def test_a_test_file_others_take_a_fixture_from_carries_the_helper_fixture_it_asks_for(repo) -> None:
     committed(repo, tests__test_found="import pytest\n\n\n@pytest.fixture\ndef founded(reader):\n    return reader\n",
               tests__test_shown="from test_found import founded  # noqa: F401\n\npytest_plugins = ['kit']\n\n\n"

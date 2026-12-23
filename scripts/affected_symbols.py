@@ -161,22 +161,29 @@ def asked_for(node: ast.AST) -> set[str] | None:
     return out
 
 
+def may_register(decorator: ast.expr) -> bool:
+    """Whether ``decorator`` may leave what it decorates reachable by more than its own name."""
+    name = ast.unparse(decorator.func if isinstance(decorator, ast.Call) else decorator)
+    return not (name.split(".")[-1] in {*INERT_DECORATORS, "fixture"} or name.startswith("pytest.mark."))
+
+
 def names_of(key: str, module: Module, stand_ins: frozenset[str] = frozenset()) -> set[str] | None:
     """The names the definition ``key`` is used by; None where it can run without any test naming it. ``stand_ins`` are the method
     names the product gives its own classes."""
-    if key.startswith("pytest_") or key == "__getattr__":
+    if key.startswith("pytest_") or key in ("__getattr__", "*"):    # ``*``: a star import binds names it does not write
         return None
+    owner, _, method = key.partition(".")
+    for node in module.defs.get(owner, ()) if method else ():    # a registry the class is in calls its methods
+        if any(may_register(d) for d in getattr(node, "decorator_list", ())):
+            return None
     aliases: set[str] = set()
     for node in module.defs.get(key, ()):
-        for decorator in getattr(node, "decorator_list", ()):
-            name = ast.unparse(decorator.func if isinstance(decorator, ast.Call) else decorator)
-            if not (name.split(".")[-1] in {*INERT_DECORATORS, "fixture"} or name.startswith("pytest.mark.")):
-                return None
+        if any(may_register(d) for d in getattr(node, "decorator_list", ())):
+            return None
         more = asked_for(node)
         if more is None:
             return None
         aliases |= more
-    owner, _, method = key.partition(".")
     if not method:
         return {key} | aliases
     # A base class, the language, or product code handed a stand-in calls it: any use of the class may run it.
@@ -396,11 +403,11 @@ class Helpers:
         names: set[str] = set()
         gone: set[str] = set()
         for key in changed:
-            used = names_of(key, new if key in new.defs else old, self.stand_ins)
-            if used is None or calls(new.defs.get(key, [])):
+            was, now = names_of(key, old, self.stand_ins), names_of(key, new, self.stand_ins)
+            if was is None or now is None or calls([*old.defs.get(key, []), *new.defs.get(key, [])]):
                 return None
-            names |= used
-            gone |= used if key not in new.defs else set()
+            names |= was | now
+            gone |= was - now if key in new.defs else was    # a fixture's old alias is gone with the text that gave it
         carriers = set(helpers)
         if any(CONFTEST in self.reverse.get(name, ()) for name in helpers):
             carriers.add(CONFTEST)
