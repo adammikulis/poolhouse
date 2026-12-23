@@ -107,15 +107,20 @@ def state_entry(relative: str) -> str:
     return next((name for name in STATE_NAMES if low == name or low.startswith(name + "/")), "")
 
 
-def _state(path: Path) -> str:
-    for root in {home.home(), home.user_home() / home.DEFAULT_NAME}:
-        for form in (root, Path(pathlook.real(root))):
-            if form in path.parents and (name := state_entry("/".join(path.relative_to(form).parts))):
-                return f"{root.name}/{name}"
+def _states() -> tuple[tuple[Path, str], ...]:
+    """Each state folder, as it is named and as it resolves, with the name a hit is reported under. Resolving reads the disk, so a walk asks
+    for this once."""
+    return tuple((form, root.name) for root in {home.home(), home.user_home() / home.DEFAULT_NAME} for form in (root, Path(pathlook.real(root))))
+
+
+def _state(path: Path, states: tuple[tuple[Path, str], ...]) -> str:
+    for form, held in states:
+        if form in path.parents and (name := state_entry("/".join(path.relative_to(form).parts))):
+            return f"{held}/{name}"
     return ""
 
 
-def _rule(path: Path, directory: bool = False) -> str:
+def _rule(path: Path, states: tuple[tuple[Path, str], ...], directory: bool = False) -> str:
     low = fold(str(path))
     parts = tuple(fold(p) for p in path.parts)
     for entry in HOME_DIRS:
@@ -123,7 +128,7 @@ def _rule(path: Path, directory: bool = False) -> str:
             return entry
     if any(low == a or low.startswith(a + "/") for a in ABSOLUTE) or PROC.fullmatch(low):
         return low
-    return _state(path) or (_named(path.name) if path.name and not directory else "")
+    return _state(path, states) or (_named(path.name) if path.name and not directory else "")
 
 
 def path_hit(text: str, base: str = "") -> Hit | None:
@@ -131,17 +136,17 @@ def path_hit(text: str, base: str = "") -> Hit | None:
     path = _normal(text, base)
     if path is None:
         return None
-    real = Path(pathlook.real(path))
-    if real != path and (found := _rule(real, pathlook.is_dir(real))):
+    real, states = Path(pathlook.real(path)), _states()
+    if real != path and (found := _rule(real, states, pathlook.is_dir(real))):
         return Hit(found, real)
-    rule = _rule(path, pathlook.is_dir(path))
+    rule = _rule(path, states, pathlook.is_dir(path))
     return Hit(rule, path) if rule else None
 
 
 def name_hit(relative: str) -> str:
     """The credential entry a project-relative path names by its spelling alone: no link is followed and nothing is read, so a whole tree is
-    matched in one pass; empty when it names none."""
-    return _rule(Path(relative))
+    matched in one pass; empty when it names none. The state folders are not asked: what lies in one is named by a path from a root."""
+    return _rule(Path(relative), ())
 
 
 def _braces(text: str) -> list[str]:
@@ -270,7 +275,7 @@ def tree_hit(path: Path, *, suffixes: bool = True) -> Hit | None:
     to look through, nothing when it holds none; links are not followed and build caches are skipped. With ``suffixes`` off the
     key and certificate extensions (`SUFFIXES`) are not credentials: a program tree holds certificate bundles and test data under them, and
     what marks a stolen folder is a credential's name or location."""
-    stack, seen, stop = [path], 0, time.monotonic() + WALK_SECONDS
+    stack, seen, stop, states = [path], 0, time.monotonic() + WALK_SECONDS, _states()
     while stack:
         try:
             with os.scandir(stack.pop()) as entries:
@@ -280,7 +285,7 @@ def tree_hit(path: Path, *, suffixes: bool = True) -> Hit | None:
                         return Hit(TOO_LARGE, path)
                     here = Path(entry.path)
                     directory = entry.is_dir(follow_symlinks=False)
-                    if (rule := _rule(here, directory)) and (suffixes or rule not in SUFFIXES):
+                    if (rule := _rule(here, states, directory)) and (suffixes or rule not in SUFFIXES):
                         return Hit(rule, here)
                     if directory and entry.name not in SKIP_DIRS:
                         stack.append(here)

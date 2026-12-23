@@ -12,13 +12,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import home, protectedwrites, secretpaths
+from poolhouse import home, keystore, node_key, protectedwrites, secretpaths
 from poolhouse.board.computer_key import PoolKeys
-from poolhouse.fleet import app_identity, daemon_control, studio_stream_service
+from poolhouse.fleet import app_identity, daemon_control, studio_stream_service, wsl_registration
 from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.launch_secret import LaunchSecret
 from poolhouse.fleet.studio_webhooks import WebhookSources
 from poolhouse.guard import harm
+from poolhouse.guest.store import Store as GuestStore
 from poolhouse.isolation import test_fence
 from poolhouse.sentinel.member_work import Here
 from poolhouse.workspace import harness_ancestry
@@ -27,6 +28,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import agent_sandbox_profile as profile  # noqa: E402
+
+pytest_plugins = ["node_kit"]
 
 
 @pytest.fixture
@@ -127,7 +130,7 @@ def _kept_from_every_agent(machine, tmp_path, secret_file):
     assert secretpaths.path_hit(str(secret_file)) and harm.protected(str(secret_file))
     assert Here.at(layout.state).secret(str(secret_file))
     assert any(secret_file.is_relative_to(closed) for closed in test_fence._credentials())
-    environ = {"HOME": str(layout.home)}
+    environ = {"HOME": str(layout.home), "POOLHOUSE_HOME": str(layout.state)}
     assert protectedwrites.refusal(f"cat {secret_file}", str(tmp_path), lambda _: "", environ)
     assert protectedwrites.tool_refusal("Read", {"file_path": str(secret_file)}, cwd=str(tmp_path), environ=environ)
 
@@ -164,6 +167,65 @@ def test_no_agent_reads_a_webhook_source_s_signing_key(machine, tmp_path):
     _kept_from_every_agent(machine, tmp_path, keys[0])
 
 
+def test_no_agent_reads_this_computer_s_guest_key(machine, tmp_path):
+    layout, _ = machine
+    _kept_from_every_agent(machine, tmp_path, GuestStore().identity().keyfile)
+    read = [Path(each) for each in profile.deny_read(layout)]
+    for name in ("guest/endpoints/8771", "guest/computers.json"):  # what says whether an address is another person's computer
+        assert not any((layout.state / name).is_relative_to(denied) for denied in read), name
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX file permissions")
+def test_no_agent_reads_the_keys_the_node_writes_beside_its_socket(workspace_node, tmp_path, monkeypatch):
+    """A node with no keystore keeps its device key as a plain file, and every node keeps the key of its phone endpoint."""
+    state = workspace_node.state.parent
+    account = tmp_path.resolve() / "home"
+    account.mkdir()
+    monkeypatch.setenv("HOME", str(account))
+    monkeypatch.setenv("POOLHOUSE_HOME", str(state))
+    machine = profile.Layout(home=account, state=state, primary=tmp_path / "checkout"), None
+    assert len(bytes.fromhex((workspace_node.state / "device.key").read_text())) == 32, "a key, not the note of one kept elsewhere"
+    for name in ("device.key", "phone.key"):
+        _kept_from_every_agent(machine, tmp_path, workspace_node.state / name)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX file permissions")
+def test_no_agent_reads_a_device_key_kept_sealed(machine, tmp_path, monkeypatch):
+    layout, _ = machine
+    node = layout.state / "node"
+    ready = keystore.Keystore(directory=tmp_path / "ready", wires=keystore.Wires(interactive=lambda: True))
+    ready.provision()
+    node.mkdir(mode=0o700)
+    node_key.release(node, ks=ready)
+    _kept_from_every_agent(machine, tmp_path, node / "device.key.wrapped")
+    absent = keystore.Keystore(directory=tmp_path / "absent", wires=keystore.Wires(interactive=lambda: False))
+    monkeypatch.setenv(node_key.PASSPHRASE_ENV, "a test passphrase")
+    (node / "other").mkdir(mode=0o700)
+    node_key.release(node / "other", ks=absent)
+    (node / "other" / "device.key.enc").rename(node / "device.key.enc")
+    _kept_from_every_agent(machine, tmp_path, node / "device.key.enc")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the registration is the WSL daemon's, a POSIX process")
+def test_no_agent_reads_the_token_of_the_windows_network_bridge(machine, tmp_path, monkeypatch):
+    layout, _ = machine
+    monkeypatch.setenv(wsl_registration.ENV, json.dumps({"address": ["127.0.0.1", 8771], "token": "a" * 64}))
+    with wsl_registration.registered():
+        _kept_from_every_agent(machine, tmp_path, layout.state / "runtime" / "windows-network.json")
+
+
+def test_a_walk_asks_where_the_state_folders_lead_once_and_a_name_alone_never(tmp_path, monkeypatch):
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    for number in range(20):
+        (tree / f"file{number}").write_text("x")
+    asked: list[str] = []
+    monkeypatch.setattr(secretpaths.pathlook, "real", lambda path: asked.append(str(path)) or str(path))
+    assert secretpaths.name_hit("src/module.py") == "" and asked == []
+    assert secretpaths.tree_hit(tree) is None
+    assert 1 <= len(asked) <= 2, "one for each state folder, whatever the tree holds"
+
+
 def test_a_sandboxed_command_reads_neither_the_local_user_s_proof_nor_the_pool_keys(machine):
     layout, _ = machine
     settings = profile.claude_settings(layout)
@@ -177,12 +239,16 @@ def test_a_sandboxed_command_reads_neither_the_local_user_s_proof_nor_the_pool_k
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs POSIX file permissions")
-def test_pool_keys_a_process_may_not_read_are_no_key_of_this_computer(tmp_path):
+def test_pool_keys_a_process_may_not_read_are_said_to_be_unreadable(tmp_path):
+    keys = PoolKeys(tmp_path, None, "")
+    assert keys.find({"d" * 64}) is None, "no key was made here"
     held = tmp_path / "person" / "pools"
     held.mkdir(parents=True)
     held.chmod(0o000)
     try:
-        assert PoolKeys(tmp_path, None, "").find({"d" * 64}) is None
+        with pytest.raises(PermissionError):
+            keys.find({"d" * 64})
+        assert keys.find(set()) is None, "a pool that lists no key has none to read"
     finally:
         held.chmod(0o700)
 

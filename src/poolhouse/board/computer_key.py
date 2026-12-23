@@ -122,10 +122,15 @@ class PoolKeys:
         return key
 
     def find(self, listed: set[str]) -> ComputerKey | None:
-        """The key of this computer whose fingerprint (SHA-256 of its public half) a charter lists, if any."""
+        """The key of this computer whose fingerprint (SHA-256 of its public half) a charter lists, if any. `PermissionError` when a key is
+        listed and this process may not read the ones kept here (a sandboxed command), so whether one of them is it cannot be told."""
+        if not listed:
+            return None
         try:
             held = sorted(self.directory.iterdir())
-        except OSError:  # no key was made here, or this process may not read them (a sandboxed command)
+        except PermissionError:
+            raise
+        except OSError:  # no key was made here
             return None
         for directory in held:
             if not pathlook.is_file(directory / "signing.json"):
