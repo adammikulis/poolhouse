@@ -131,6 +131,14 @@ def test_a_file_marked_real_model_throughout_is_in_no_shard(tmp_path):
     assert [n for group in ci_shards.shard_files(root, 2) for n in group] == ["tests/test_a.py"]
 
 
+def test_a_file_a_running_test_generates_is_in_no_shard(tmp_path):
+    root = tree(tmp_path, {"tests/test_a.py": 5})
+    made = root / "tests/_generated_passing/test_made.py"
+    made.parent.mkdir()
+    made.write_text("def test_x():\n    pass\n", encoding="utf-8")
+    assert ci_shards.collected_files(root) == ["tests/test_a.py"]
+
+
 def test_no_shard_of_the_real_tree_holds_a_file_scripts_test_refuses_to_be_asked_for():
     """The nightly run as an agent runs it passes a shard's files to ``poolhouse test all``, which refuses a whole-file real_model one with exit 4."""
     for group in ci_shards.shard_files(REPO, 16):
