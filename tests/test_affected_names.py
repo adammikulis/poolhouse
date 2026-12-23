@@ -5,6 +5,7 @@ Each case is a small repository with a real base commit, so what changed comes f
 
 from __future__ import annotations
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
@@ -182,25 +183,14 @@ def test_without_a_base_to_compare_every_test_of_the_helper_is_kept(repo) -> Non
     assert chosen(repo, "tests/kit.py") == KIT_USERS
 
 
-def test_a_source_change_reaches_through_a_helper_only_the_tests_that_use_what_uses_it(repo) -> None:
-    edit(repo, "src/poolhouse/home.py", "return path", "return path or ''")
-    assert chosen(repo, "src/poolhouse/home.py") == {"tests/test_direct.py", "tests/test_make.py"}
-
-
 @pytest.mark.parametrize("old,new", [
-    ('ROOT = "r"', 'ROOT = "s"'),                                   # read when the module is imported
-    ("def state():", "import json\n\n\ndef state():"),              # a new import can fail every importer
-], ids=["constant", "import"])
-def test_a_source_change_that_alters_what_importing_it_does_keeps_every_test_behind_the_helper(repo, old, new) -> None:
+    ("return path", "return path or ''"),                           # a function body: product code calls it on a test's behalf
+    ('ROOT = "r"', 'ROOT = "s"'),
+    ("def state():", "import json\n\n\ndef state():"),
+], ids=["body", "constant", "import"])
+def test_a_source_change_keeps_every_test_behind_a_helper(repo, old, new) -> None:
     edit(repo, "src/poolhouse/home.py", old, new)
-    assert {"tests/test_make.py", "tests/test_plain.py", "tests/test_direct.py"} <= chosen(repo, "src/poolhouse/home.py")
-
-
-def test_a_helper_that_runs_the_changed_module_on_import_keeps_every_test_behind_it(repo) -> None:
-    edit(repo, "tests/uses_kit.py", "def make():", "home.expand('x')\n\n\ndef make():")
-    git(repo, "commit", "-qam", "runs on import")
-    edit(repo, "src/poolhouse/home.py", "return path", "return path or ''")
-    assert {"tests/test_make.py", "tests/test_plain.py"} <= chosen(repo, "src/poolhouse/home.py")
+    assert chosen(repo, "src/poolhouse/home.py") == {"tests/test_direct.py", "tests/test_make.py", "tests/test_plain.py"}
 
 
 def committed(root: Path, **files: str) -> None:
@@ -264,13 +254,6 @@ def test_a_conftest_fixture_that_calls_a_helper_carries_its_names(repo, autouse)
     assert "tests/test_other.py" in selected(repo, "tests/kit.py")
 
 
-def test_a_conftest_that_runs_the_changed_source_module_for_every_test_keeps_them(repo) -> None:
-    committed(repo, tests__conftest="import pytest\n\n\n@pytest.fixture(autouse=True)\ndef world():\n"
-                                    "    from poolhouse import home\n\n    home.expand('x')\n")
-    edit(repo, "src/poolhouse/home.py", "return path", "return path or ''")
-    assert "tests/test_plain.py" in selected(repo, "src/poolhouse/home.py")
-
-
 @pytest.mark.parametrize("path", ["tests/scene/world.py", "tests/test_world.py"], ids=["a-folder-of-tests", "another-test-file"])
 def test_test_code_the_graph_does_not_step_through_carries_the_names_it_uses(repo, path) -> None:
     (repo / path).parent.mkdir(exist_ok=True)
@@ -295,10 +278,36 @@ def test_a_method_the_product_also_names_may_stand_in_for_it_and_keeps_every_use
     assert selected(repo, "tests/kit.py") >= {"tests/test_screen.py", "tests/test_start.py"}
 
 
+@pytest.mark.parametrize("asks", ["def service(reader):\n    return reader\n",
+                                  "def service(request):\n    return request.getfixturevalue('reader')\n"],
+                         ids=["parameter", "by-name"])
+def test_a_helper_that_asks_for_a_fixture_of_the_changed_helper_carries_it(repo, asks) -> None:
+    """pytest links the two helpers by the fixture's name; neither imports the other."""
+    committed(repo, tests__service_kit="import pytest\n\n\n@pytest.fixture\n" + asks,
+              tests__test_served="pytest_plugins = ['kit', 'service_kit']\n\n\ndef test_it(service):\n    assert service\n")
+    edit(repo, "tests/kit.py", "return leader", "return leader + 0")
+    assert "tests/test_served.py" in selected(repo, "tests/kit.py")
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(900)   # a selection reads the whole tree
+@pytest.mark.parametrize("rel,method,test", [
+    ("src/poolhouse/fleet/board_routes.py", "route", "tests/test_fleet_job_routes.py"),
+    ("src/poolhouse/sandbox/process_tree.py", "sealed", "tests/test_sandbox_denial_log.py"),
+], ids=["board-routes", "process-tree"])
+def test_a_broken_product_method_keeps_the_test_that_reaches_it_through_other_code(monkeypatch, rel, method, test) -> None:
+    """Each test fails when the method raises, and writes nothing that its helper imports from the module."""
+    lines = (REPO / rel).read_text(encoding="utf-8").split("\n")
+    node = next(n for n in ast.walk(ast.parse("\n".join(lines))) if isinstance(n, ast.FunctionDef) and n.name == method)
+    first = node.body[1] if isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant) else node.body[0]
+    lines.insert(first.lineno - 1, " " * first.col_offset + "raise AssertionError")
+    other = {rel: "\n".join(lines)}    # the two sides of the change: which one raises does not alter what it reaches
+    monkeypatch.setattr(affected.symbols, "text_before", lambda root, base: other.get)
+    assert test in affected.select(REPO, [rel]).files
+
+
 def test_a_changed_helper_of_the_real_tree_keeps_every_test_that_imports_the_changed_name() -> None:
     """An oracle built another way: for each definition of the widest real helper, the tests that import that name from it."""
-    import ast
-
     import affected_symbols
 
     source = (REPO / "tests/node_kit.py").read_text(encoding="utf-8")

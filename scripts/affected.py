@@ -2,8 +2,8 @@
 
 A module's tests are the test files whose imports lead to it, directly or through other
 modules, and the test files that name it in a string (``import_module``, ``-m`` arguments,
-``monkeypatch.setattr("poolhouse.x.y", ...)``). Where only a test helper leads there, the test
-must also write a name the change reaches (``affected_symbols``). A path nothing here can place is
+``monkeypatch.setattr("poolhouse.x.y", ...)``). For a changed test helper, a test must also write
+a name the change reaches (``affected_symbols``). A path nothing here can place is
 reported as unmapped; the caller names it and leaves the whole suite to the release run.
 """
 
@@ -51,7 +51,7 @@ class Selection:
     reasons: dict[str, str] = field(default_factory=dict)
     changed: list[str] = field(default_factory=list)
     unreached: set[str] = field(default_factory=set)
-    """Test files a helper leads to that run nothing a changed path's names reach."""
+    """Test files a changed test helper leads to that run nothing its change reaches."""
     checks: set[str] = field(default_factory=set)
     """Test files a rule picked because they read a changed path themselves; `bounded` keeps them."""
 
@@ -218,19 +218,6 @@ def resolved(raw: Raw, module: str, known: dict[str, str], forwards: dict[tuple[
     return found
 
 
-def bound_from(source: str, helper: str, module: str, known: dict[str, str], forwards: dict[tuple[str, str], str]) -> set[str]:
-    """The names the imports of the test helper ``helper`` bind from ``module``, and the module's own last name."""
-    out = {module.rsplit(".", 1)[-1]}
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            out |= {a.asname for a in node.names if a.asname and resolve(a.name, known) == module}
-        elif isinstance(node, ast.ImportFrom):
-            base = absolute(node, helper, False)
-            out |= {a.asname or a.name for a in node.names
-                    if resolve(f"{base}.{a.name}", known) == module or forwarded(base, a.name, forwards) == module}
-    return out
-
-
 def references(source: str, module: str, is_package: bool, known: dict[str, str],
                forwards: dict[tuple[str, str], str] | None = None) -> set[str]:
     """The modules in ``known`` that ``source`` imports or names in a string."""
@@ -390,10 +377,10 @@ class Importers:
     depth: int
     helpers: symbols.Helpers
 
-    def add(self, out: Selection, rel: str, module: str, narrow: bool = True) -> None:
-        """Select the tests that import ``module``; of those only a test helper leads to, ``narrow`` keeps the ones that run a change."""
+    def add(self, out: Selection, rel: str, module: str) -> None:
+        """Select the tests that import ``module``; of those that reach a changed test helper, the ones that run a change."""
         hit = reach({module}, self.reverse, self.depth)
-        if narrow and self.depth == DEPTH:
+        if self.depth == DEPTH:
             idle = self.helpers.unreached(module, hit)
             out.unreached.update(f"tests/{name[6:]}.py" for name in idle)
             hit -= idle
@@ -405,8 +392,8 @@ class Importers:
 def helpers_of(root: Path, known: dict[str, str], reverse: dict[str, set[str]], base: str) -> symbols.Helpers:
     """What a change since ``base`` reaches through this checkout's test helpers.
 
-    The graph has no edges from the conftest or from a module in a folder of ``tests``, and names pass through both, so what
-    they use is added here."""
+    Names pass along links the import graph does not have, so they are added here: what the conftest and the modules in folders of
+    ``tests`` use, and the helpers that ask for another's fixtures by name."""
     support = {".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__"): path.relative_to(root).as_posix()
                for path in sorted(testprocess.checked((root / "tests").glob("*/**/*.py")))}
     if symbols.CONFTEST in known:
@@ -418,8 +405,11 @@ def helpers_of(root: Path, known: dict[str, str], reverse: dict[str, set[str]], 
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
         for used in references(text, name, rel.endswith("__init__.py"), seen, forwards()):
             reverse[used] = reverse.get(used, set()) | {name}
-    return symbols.Helpers(root, seen, reverse, symbols.text_before(root, base),
-                           lambda source, helper, module: bound_from(source, helper, module, seen, forwards()))
+    modules = {name: symbols.split((root / rel).read_text(encoding="utf-8", errors="replace"))
+               for name, rel in seen.items() if symbols.is_helper(name)}
+    for name, users in symbols.fixture_links({name: module for name, module in modules.items() if module}).items():
+        reverse[name] = reverse.get(name, set()) | users
+    return symbols.Helpers(root, seen, reverse, symbols.text_before(root, base))
 
 
 def add_script_tests(out: Selection, scripts: rules.ReferenceIndex, rel: str, reverse: dict[str, set[str]],
@@ -576,7 +566,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
                 scripts = rules.ReferenceIndex(rules.corpus(root))
             add_script_tests(out, scripts, rel, reverse, tests)
             if module:
-                importers.add(out, rel, module, narrow=False)
+                importers.add(out, rel, module)
         elif module:
             importers.add(out, rel, module)
         elif rel.startswith(("src/poolhouse/", "scripts/gates/")):

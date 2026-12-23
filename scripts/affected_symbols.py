@@ -1,14 +1,17 @@
-"""Which tests ``affected.select`` reaches through a test helper for nothing, by the names a change reaches.
+"""Which tests ``affected.select`` reaches through a changed test helper for nothing, by the names the change reaches.
 
 A test runs a helper's code through a name it writes: an import, an attribute, a fixture parameter or a word in a string. So of the
-tests the import graph reaches only through a helper (``tests/*.py`` that is not a test file), one that writes none of the names the
-change reaches does not run the changed code. Whatever names cannot say keeps the graph's answer: a statement or a call that runs on
-import, a removed name something still takes on import, an autouse fixture, a pytest hook, a decorator that may register, a helper
-fixture the conftest or a support module asks for by that name, a helper handed on as a value, a star import, or no base text to
-compare with. Names also pass through the conftest where it uses a helper or the changed module, the modules in folders of
-``tests`` and a test file other test code imports. A method the product also gives a class may stand in for it, so it is followed by
-its class too. A test that imports a product module itself is never narrowed: the product calls itself back through callbacks,
-registries and objects that names do not follow.
+tests the import graph reaches from a changed helper (``tests/*.py`` that is not a test file, or a module in a folder of ``tests``),
+one that writes none of the names the change reaches does not run the changed code. Names pass through other helpers, those that
+ask for one's fixtures by name among them, the conftest where it uses one, and a test file other test code imports. A method the
+product also gives a class may stand in for it, so it is followed by its class too.
+
+Whatever names cannot say keeps the graph's answer: a statement or a call that runs on import, a removed name something still takes
+on import, an autouse fixture, a pytest hook, a decorator that may register, a helper fixture the conftest or a support module asks
+for by that name, a helper handed on as a value, a star import, or no base text to compare with.
+
+Only a change to test code is narrowed. A change to a product module keeps every test the graph reaches: product code calls it on
+behalf of tests that write none of its names.
 """
 
 from __future__ import annotations
@@ -240,30 +243,34 @@ def changed_definitions(before: Module, after: Module) -> set[str] | None:
     return {key for key in {*before.defs, *after.defs} if dumped(before.defs.get(key)) != dumped(after.defs.get(key))} or None
 
 
-def header(node: ast.AST) -> str:
-    """A function without its body: what defining it runs."""
-    shell = copy.copy(node)
-    shell.body = []
-    return ast.dump(shell)
+def is_fixture(node: ast.AST) -> bool:
+    """Whether ``node`` registers a fixture: decorated as one, or a value made by calling ``fixture``."""
+    registers = node.decorator_list if isinstance(node, DEFS) else ast.walk(node)
+    return any(ast.unparse(r.func if isinstance(r, ast.Call) else r).split(".")[-1] == "fixture"
+               for r in registers if isinstance(r, (ast.Call, ast.Name, ast.Attribute)))
 
 
-def same_on_import(before: Module, after: Module) -> bool:
-    """Whether importing the module does the same before and after: only function bodies differ, and none that import runs."""
-    changed = changed_definitions(before, after)
-    if changed is None:
-        return False
-    names: set[str] = set()
-    for key in changed:
-        old, new = before.defs.get(key, []), after.defs.get(key, [])
-        if len(old) != len(new) or not all(isinstance(n, DEFS) for n in (*old, *new)) or list(map(header, old)) != list(map(header, new)):
-            return False
-        used = names_of(key, after)
-        if used is None:
-            return False
-        names |= used
-    reached = closed(after, names)
-    return reached is not None and not any(
-        written(nodes) & reached for nodes in after.defs.values() if not all(isinstance(n, DEFS) for n in nodes))
+def asks_for(module: Module) -> set[str]:
+    """The fixtures ``module`` asks pytest for: what its functions take, and names it gives ``usefixtures`` or ``getfixturevalue``."""
+    out: set[str] = set()
+    for top in (*module.rest, *(node for nodes in module.defs.values() for node in nodes)):
+        for node in ast.walk(top):
+            if isinstance(node, DEFS):
+                out.update(arg.arg for arg in (*node.args.args, *node.args.kwonlyargs))
+            elif isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in ("usefixtures", "getfixturevalue"):
+                out.update(a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str))
+    return out
+
+
+def fixture_links(modules: dict[str, Module]) -> dict[str, set[str]]:
+    """For each helper, the helpers that ask for one of its fixtures by name: pytest links them though neither imports the other."""
+    asked = {name: asks_for(module) for name, module in modules.items()}
+    out: dict[str, set[str]] = {}
+    for name, module in modules.items():
+        fixtures = {called for key, nodes in module.defs.items() for node in nodes if is_fixture(node)
+                    for called in (key.rpartition(".")[2], *(asked_for(node) or ()))}
+        out[name] = {user for user, wanted in asked.items() if user != name and wanted & fixtures}
+    return out
 
 
 @dataclass
@@ -271,23 +278,18 @@ class Use:
     """What one test file writes, and how it holds what it imports."""
 
     words: set[str]
-    taken: dict[str, set[str]] = field(default_factory=dict)    # a module's last name -> what is imported from it ("*": everything)
+    stars: set[str] = field(default_factory=set)                # the last names of the modules it star-imports
     aliases: dict[str, set[str]] = field(default_factory=dict)  # an imported name -> the local names bound to it
     bare: set[str] = field(default_factory=set)                 # names used as a value, not only for an attribute that is written out
-    attributes: dict[str, set[str]] = field(default_factory=dict)
     strings: set[str] = field(default_factory=set)
     computed: bool = False                                      # asks pytest for a fixture whose name it computes
 
-    def hides(self, helpers: set[str], reexported: set[str]) -> bool:
+    def hides(self, helpers: set[str]) -> bool:
         """Whether it can run a helper's code without writing the names it runs: a star import, a helper handed on as a value, a
-        string that is a helper's name (``import_module``), a computed fixture name, or what a helper merely passes on from the
-        changed module. Declaring a helper in ``pytest_plugins`` is none of these: fixtures are asked for by name, and a change
-        that reaches an autouse fixture or a hook is never narrowed."""
-        if self.computed or any(self.taken.get(helper, set()) & (reexported | {"*"}) for helper in helpers):
-            return True
+        string that is a helper's name (``import_module``) or a computed fixture name. Declaring a helper in ``pytest_plugins`` is
+        none of these: fixtures are asked for by name, and a change that reaches an autouse fixture or a hook is never narrowed."""
         held = {local for helper in helpers for local in self.aliases.get(helper, ())}
-        opaque = reexported | {"__dict__"}
-        return bool(held & self.bare or self.strings & helpers or any(self.attributes.get(n, set()) & opaque for n in held))
+        return self.computed or bool(self.stars & helpers or held & self.bare or self.strings & helpers)
 
 
 def use_of(tree: ast.Module) -> Use:
@@ -299,12 +301,11 @@ def use_of(tree: ast.Module) -> Use:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
                 use.aliases.setdefault(alias.name.removeprefix("tests."), set()).add(alias.asname or alias.name)
-            if isinstance(node, ast.ImportFrom):
-                use.taken.setdefault((node.module or "").split(".")[-1], set()).update(alias.name for alias in node.names)
+                if alias.name == "*":
+                    use.stars.add((node.module or "").split(".")[-1])
         elif isinstance(node, ast.Attribute):
-            excused.add(id(node.value))
-            if isinstance(node.value, ast.Name):
-                use.attributes.setdefault(node.value.id, set()).add(node.attr)
+            if node.attr != "__dict__":    # reading the namespace hands the module on
+                excused.add(id(node.value))
         elif isinstance(node, ast.Call) and node.args:
             function = ast.unparse(node.func).split(".")[-1]
             if function == "getfixturevalue" and not isinstance(node.args[0], ast.Constant):
@@ -340,10 +341,8 @@ def text_before(root: Path, base: str) -> Callable[[str], str | None]:
 class Helpers:
     """The names a change reaches through the test helpers of one checkout."""
 
-    def __init__(self, root: Path, known: dict[str, str], reverse: dict[str, set[str]], before: Callable[[str], str | None],
-                 bound: Callable[[str, str, str], set[str]]) -> None:
-        """``bound(source, helper, module)`` gives the names the helper's imports bind from ``module``."""
-        self.root, self.known, self.reverse, self.before, self.bound = root, known, reverse, before, bound
+    def __init__(self, root: Path, known: dict[str, str], reverse: dict[str, set[str]], before: Callable[[str], str | None]) -> None:
+        self.root, self.known, self.reverse, self.before = root, known, reverse, before
         self._tests: dict[str, Use | None] = {}
         self._helpers: dict[str, Module | None] = {}
 
@@ -374,52 +373,44 @@ class Helpers:
                     todo.append(name)
         return out
 
-    def reached_names(self, module: str, helpers: set[str]) -> tuple[set[str], set[str]] | None:
-        """The names under which a change to ``module`` can be run through ``helpers``, and the names they only pass on from it;
-        None where names cannot say."""
+    def reached_names(self, module: str, helpers: set[str]) -> set[str] | None:
+        """The names under which a change to the helper ``module`` can be run through ``helpers``; None where names cannot say, and
+        for a module that is no test helper."""
+        if not is_helper(module):
+            return None
         rel = self.known[module]
         before = self.before(rel)
         if before is None or before == self.text(module) or rel.endswith("__init__.py"):
             return None
         old, new = split(before), split(self.text(module))
-        if old is None or new is None:
+        changed = changed_definitions(old, new) if old and new else None
+        if changed is None:
             return None
         names: set[str] = set()
         gone: set[str] = set()
-        if is_helper(module):
-            changed = changed_definitions(old, new)
-            if changed is None:
+        for key in changed:
+            used = names_of(key, new if key in new.defs else old, self.stand_ins)
+            if used is None or calls(new.defs.get(key, [])):
                 return None
-            for key in changed:
-                used = names_of(key, new if key in new.defs else old, self.stand_ins)
-                if used is None or calls(new.defs.get(key, [])):
-                    return None
-                names |= used
-                gone |= used if key not in new.defs else set()
-        elif not same_on_import(old, new):
-            return None
+            names |= used
+            gone |= used if key not in new.defs else set()
         carriers = set(helpers)
-        if any(CONFTEST in self.reverse.get(name, ()) for name in {module, *helpers}):
+        if any(CONFTEST in self.reverse.get(name, ()) for name in helpers):
             carriers.add(CONFTEST)
         modules = {name: self.helper(name) for name in carriers}
         if gone and any(held is None or takes_on_import(held, gone, module.removeprefix("tests.")) for held in modules.values()):
             return None
-        # A product module's change can be anywhere in it, so every use of what a helper imports from it counts; a helper's is named.
-        importers = set() if is_helper(module) else self.reverse.get(module, set())
-        seeds = {name: self.bound(self.text(name), name, module) if name in importers else set() for name in carriers}
         grew = True
         while grew:
             grew = False
-            for name, held in modules.items():
-                got = closed(held, names | seeds[name], self.stand_ins) if held else None
+            for held in modules.values():
+                got = closed(held, names, self.stand_ins) if held else None
                 if got is None:
                     return None
-                if more := got - seeds[name] - names:
-                    names |= more
+                if got - names:
+                    names |= got
                     grew = True
-        if is_helper(module) and names & self.asked:
-            return None
-        return names, set().union(*seeds.values()) - names
+        return None if names & self.asked else names
 
     def helper(self, name: str) -> Module | None:
         if name not in self._helpers:
@@ -433,18 +424,16 @@ class Helpers:
         return self._tests[name]
 
     def unreached(self, module: str, reached: set[str]) -> set[str]:
-        """The test modules of ``reached``, for a change to ``module``, that only a helper leads to and that run nothing changed."""
+        """The test modules of ``reached``, for a change to the helper ``module``, that run nothing changed."""
         helpers = self.behind(module)
-        direct = set() if is_helper(module) else self.reverse.get(module, set())
-        candidates = {name for name in reached if name.startswith("tests.test_") and name != module and name not in direct}
-        found = self.reached_names(module, helpers) if helpers and candidates else None
-        if found is None:
+        candidates = {name for name in reached if name.startswith("tests.test_") and name != module}
+        names = self.reached_names(module, helpers) if helpers and candidates else None
+        if names is None:
             return set()
-        names, reexported = found
         stems = {stem for name in helpers for stem in (name.removeprefix("tests."), name.rsplit(".", 1)[-1])}
         out = set()
         for name in candidates:
             use = self.test(name)
-            if use is not None and not use.words & names and not use.hides(stems, reexported):
+            if use is not None and not use.words & names and not use.hides(stems):
                 out.add(name)
         return out
