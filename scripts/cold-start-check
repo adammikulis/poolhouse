@@ -100,7 +100,7 @@ def classify(done: subprocess.CompletedProcess[str]) -> tuple[str, str]:
 
 def hooks_step(repo: Path, env: dict[str, str], timeout: float) -> subprocess.CompletedProcess[str]:
     """Install the hooks into the clone and commit a one-line document change through the whole pre-commit chain."""
-    installed = run(["sh", "scripts/install-hooks.sh"], repo, env, timeout)
+    installed = run([sys.executable, "scripts/install-hooks.py"], repo, env, timeout)
     if installed.returncode:
         return installed
     with (repo / "CONTRIBUTING.md").open("a", encoding="utf-8") as handle:

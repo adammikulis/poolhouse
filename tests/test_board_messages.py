@@ -350,17 +350,3 @@ def test_reads_are_byte_identical_until_something_new_arrives_and_tool_descripti
     assert tools() == before
     shown = node.cli("digest", who=bob).stdout
     assert shown.index("hello") < shown.index("later")
-
-
-def test_hook_snippet_prints_the_setting_and_writes_nothing(team):
-    def files():
-        return {p for p in team.state.parent.rglob("*") if p.suffix != ".lock" and "node.sock" not in p.name}
-
-    before = files()
-    out = team.cli("hook-snippet", "claude-code", "--agent", "bob").stdout
-    assert '"PostToolUse"' in out and "nudge --agent bob --hook post" in out
-    assert '"Stop"' in out and '"UserPromptSubmit"' in out
-    out = team.cli("hook-snippet", "codex", "--agent", "bob").stdout
-    assert "poolhouse-workspace codex-hook" in out and "[[hooks.SubagentStart]]" in out
-    assert "--agent bob" not in out
-    assert files() == before

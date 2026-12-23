@@ -77,8 +77,8 @@ def git_repo(tmp_path: Path) -> tuple[Path, Path]:
     """A repository whose installer leaves ``ran`` behind when it is run."""
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "scripts").mkdir()
-    installer = tmp_path / "scripts" / "install-hooks.sh"
-    installer.write_text('#!/bin/sh\ntouch "$(dirname "$0")/ran"\n')
+    installer = tmp_path / "scripts" / "install-hooks.py"
+    installer.write_text('from pathlib import Path\n(Path(__file__).parent / "ran").touch()\n')
     hooks = tmp_path / ".git" / "hooks"
     return hooks, tmp_path / "scripts" / "ran"
 

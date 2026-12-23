@@ -31,7 +31,8 @@ SCRUBBED_ENV = (
     "GIT_SSH_COMMAND", "GIT_ASKPASS", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "BASH_ENV", "ENV",
 )
 
-STATE_DENY_READ = (*(name for name in protectedstate.SECRETS if name not in protectedstate.HOOK_READ), *protectedstate.SANDBOX_ONLY)
+STATE_DENY_READ = (*(name for name in protectedstate.SECRETS if name not in protectedstate.HOOK_READ), *protectedstate.HOOK_CLOSED,
+                   *protectedstate.SANDBOX_ONLY)
 STATE_ALLOW_READ: tuple[str, ...] = ()
 STATE_ALLOW_WRITE = (
     "workspace", "logs", "activity", "holds", "hook-diagnostics",

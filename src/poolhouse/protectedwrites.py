@@ -114,9 +114,10 @@ NOT_READ = ("refused to an agent: the person folder and the state folder's other
 
 
 def _roots(environ: Mapping[str, str]) -> list[str]:
-    """The case-folded active state root, as it is named and as it resolves."""
-    named = environ.get("POOLHOUSE_HOME")
-    return list(dict.fromkeys((os.path.normpath(named).casefold(), pathlook.real(named).casefold()))) if named else []
+    """The case-folded state folders, the named one and the account's default, each as written and as it resolves."""
+    account = environ.get("HOME") or environ.get("USERPROFILE")
+    places = (environ.get("POOLHOUSE_HOME"), f"{account}/.poolhouse" if account else "")
+    return list(dict.fromkeys(form.casefold() for place in places if place for form in (os.path.normpath(place), pathlook.real(place))))
 
 
 def secret(path: str, environ: Mapping[str, str] | None = None) -> bool:
@@ -872,9 +873,9 @@ def _place(text: str, here: Path, environ: Mapping[str, str]) -> str:
 
 
 def _state_places(found: Mapping[str, str]) -> tuple[str, list[str]]:
-    """The case-folded home folder and the state folders (the active root, and the one under the home folder)."""
+    """The case-folded home folder and the state folders (`_roots`)."""
     home = os.path.normpath(found["HOME"]).casefold() if found.get("HOME") else ""
-    return home, [*_roots(found), *([f"{home}/.poolhouse"] if home else [])]
+    return home, _roots(found)
 
 
 def holds_state(path: str, environ: Mapping[str, str] | None = None) -> bool:

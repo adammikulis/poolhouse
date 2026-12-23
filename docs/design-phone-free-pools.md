@@ -152,7 +152,7 @@ says a level (`app/poolhouse-node/tests/gov_strength.rs:58` already refuses a dr
   1. The act or grant is drafted by the node (`pool_draft_found`, `pool_draft`), which writes the card text from the bytes (`gov/describe.rs`).
   2. The person opens the card in the Poolhouse window and taps **Approve**: a call only the person's own UI session can make. That session is
      **proven, not claimed**: it is registered with the secret the node keeps for the person in `<state>/person/ui.secret`. What keeps that file from an agent is
-     the harness's read deny (Claude Code's sandbox and sandbox-runtime deny the folder, and so do the file tools' rules): it is a file of the account, so a process
+     the harness's read deny (Claude Code's sandbox and sandbox-runtime deny reading the file, not the whole folder; the file tools' rules refuse the whole folder): it is a file of the account, so a process
      outside those (an agent under the staged Codex fragment, which has no per-path read deny; a hook, an MCP server or an excluded command that runs unsandboxed)
      reads it and registers as the person. Where the computer has a prompt of the system's own that gains it only the right to ask, and the person answers with a
      password or a fingerprint; **where it has none, the typed yes is approval by "a program running as you could approve it"**, which is what R2 accepts and what
