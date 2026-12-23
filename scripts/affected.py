@@ -393,9 +393,10 @@ def helpers_of(root: Path, known: dict[str, str], reverse: dict[str, set[str]], 
     """What a change since ``base`` reaches through this checkout's test helpers.
 
     Names pass along links the import graph does not have, so they are added here: what the conftest and the modules in folders of
-    ``tests`` use, and the helpers that ask for another's fixtures by name."""
+    ``tests`` use, and who asks for a helper's fixtures by name."""
     support = {".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__"): path.relative_to(root).as_posix()
-               for path in sorted(testprocess.checked((root / "tests").glob("*/**/*.py")))}
+               for path in sorted(testprocess.checked((root / "tests").glob("*/**/*.py")))
+               if not any(part.startswith("_generated_") for part in path.parts)}    # running tests make and remove these
     if symbols.CONFTEST in known:
         support[symbols.CONFTEST] = known[symbols.CONFTEST]
     seen = {**known, **support}
@@ -406,7 +407,7 @@ def helpers_of(root: Path, known: dict[str, str], reverse: dict[str, set[str]], 
         for used in references(text, name, rel.endswith("__init__.py"), seen, forwards()):
             reverse[used] = reverse.get(used, set()) | {name}
     modules = {name: symbols.split((root / rel).read_text(encoding="utf-8", errors="replace"))
-               for name, rel in seen.items() if symbols.is_helper(name)}
+               for name, rel in seen.items() if symbols.carries(name, reverse)}
     for name, users in symbols.fixture_links({name: module for name, module in modules.items() if module}).items():
         reverse[name] = reverse.get(name, set()) | users
     return symbols.Helpers(root, seen, reverse, symbols.text_before(root, base))

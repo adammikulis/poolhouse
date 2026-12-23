@@ -2,9 +2,10 @@
 
 A test runs a helper's code through a name it writes: an import, an attribute, a fixture parameter or a word in a string. So of the
 tests the import graph reaches from a changed helper (``tests/*.py`` that is not a test file, or a module in a folder of ``tests``),
-one that writes none of the names the change reaches does not run the changed code. Names pass through other helpers, those that
-ask for one's fixtures by name among them, the conftest where it uses one, and a test file other test code imports. A method the
-product also gives a class may stand in for it, so it is followed by its class too.
+one that writes none of the names the change reaches does not run the changed code. Names pass through other helpers, the
+conftest where it uses one and a test file other test code imports; a helper or such a test file that asks for one's fixtures by
+name counts though it imports nothing. A method the product also gives a class may stand in for it, so it is followed by its
+class too.
 
 Whatever names cannot say keeps the graph's answer: a statement or a call that runs on import, a removed name something still takes
 on import, an autouse fixture, a pytest hook, a decorator that may register, a helper fixture the conftest or a support module asks
@@ -267,10 +268,13 @@ def asks_for(module: Module) -> set[str]:
 
 
 def fixture_links(modules: dict[str, Module]) -> dict[str, set[str]]:
-    """For each helper, the helpers that ask for one of its fixtures by name: pytest links them though neither imports the other."""
+    """For each helper of ``modules``, those of them that ask for one of its fixtures by name: pytest links them though neither
+    imports the other. A test file gives its fixtures only by import, so it is only ever on the asking side."""
     asked = {name: asks_for(module) for name, module in modules.items()}
     out: dict[str, set[str]] = {}
     for name, module in modules.items():
+        if not is_helper(name):
+            continue
         fixtures = {called for key, nodes in module.defs.items() for node in nodes if is_fixture(node)
                     for called in (key.rpartition(".")[2], *(asked_for(node) or ()))}
         out[name] = {user for user, wanted in asked.items() if user != name and wanted & fixtures}

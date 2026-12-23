@@ -296,6 +296,20 @@ def test_an_ordinary_argument_of_a_fixtures_name_links_no_helper(repo) -> None:
     assert "tests/test_shown.py" not in selected(repo, "tests/kit.py")
 
 
+def test_a_test_file_others_take_a_fixture_from_carries_the_helper_fixture_it_asks_for(repo) -> None:
+    committed(repo, tests__test_found="import pytest\n\n\n@pytest.fixture\ndef founded(reader):\n    return reader\n",
+              tests__test_shown="from test_found import founded  # noqa: F401\n\npytest_plugins = ['kit']\n\n\n"
+                                "def test_it(founded):\n    assert founded\n")
+    edit(repo, "tests/kit.py", "return read(1)", "return read(2)")    # the body of the fixture ``reader``
+    assert "tests/test_shown.py" in selected(repo, "tests/kit.py")
+
+
+def test_a_folder_a_running_test_generates_is_not_read_as_a_support_module(repo) -> None:
+    (repo / "tests" / "_generated_passing" / "test_made.py").mkdir(parents=True)    # listed by a walk and unreadable, as a file just removed is
+    edit(repo, "tests/kit.py", "return 2\n\n\nclass Handler", "return 3\n\n\nclass Handler")
+    assert chosen(repo, "tests/kit.py") == {"tests/test_screen.py"}
+
+
 @pytest.mark.slow
 @pytest.mark.timeout(900)   # a selection reads the whole tree
 @pytest.mark.parametrize("rel,method,test", [
