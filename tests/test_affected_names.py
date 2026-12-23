@@ -289,6 +289,13 @@ def test_a_helper_that_asks_for_a_fixture_of_the_changed_helper_carries_it(repo,
     assert "tests/test_served.py" in selected(repo, "tests/kit.py")
 
 
+def test_an_ordinary_argument_of_a_fixtures_name_links_no_helper(repo) -> None:
+    committed(repo, tests__plain_kit="def shown(reader):\n    return reader.screen()\n",
+              tests__test_shown="from kit import other\nfrom plain_kit import shown\n\n\ndef test_it():\n    assert other() and shown\n")
+    edit(repo, "tests/kit.py", "return read(1)", "return read(2)")    # the body of the fixture ``reader``
+    assert "tests/test_shown.py" not in selected(repo, "tests/kit.py")
+
+
 @pytest.mark.slow
 @pytest.mark.timeout(900)   # a selection reads the whole tree
 @pytest.mark.parametrize("rel,method,test", [

@@ -251,13 +251,17 @@ def is_fixture(node: ast.AST) -> bool:
 
 
 def asks_for(module: Module) -> set[str]:
-    """The fixtures ``module`` asks pytest for: what its functions take, and names it gives ``usefixtures`` or ``getfixturevalue``."""
+    """The fixtures ``module`` asks pytest for: what its fixtures and test functions take, and the names it gives ``usefixtures``
+    or ``getfixturevalue``. An argument of any other function is filled by whoever calls it."""
+    filled = {name for key, nodes in module.defs.items() if any(map(is_fixture, nodes))
+              for name in (key, *written([n for n in nodes if not isinstance(n, DEFS)]))}    # also the functions one registers
     out: set[str] = set()
+    for key, nodes in module.defs.items():
+        if key in filled or key.rpartition(".")[2].startswith("test_"):
+            out |= {arg.arg for node in nodes if isinstance(node, DEFS) for arg in (*node.args.args, *node.args.kwonlyargs)}
     for top in (*module.rest, *(node for nodes in module.defs.values() for node in nodes)):
         for node in ast.walk(top):
-            if isinstance(node, DEFS):
-                out.update(arg.arg for arg in (*node.args.args, *node.args.kwonlyargs))
-            elif isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in ("usefixtures", "getfixturevalue"):
+            if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in ("usefixtures", "getfixturevalue"):
                 out.update(a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str))
     return out
 
@@ -351,10 +355,9 @@ class Helpers:
 
     @functools.cached_property
     def asked(self) -> set[str]:
-        """What the functions of the conftest and the support modules take: a helper's fixture of one of these names stands in for it."""
+        """The fixtures the conftest and the support modules ask for: a helper's fixture of one of these names stands in for theirs."""
         support = [name for name, rel in self.known.items() if name == CONFTEST or (rel.startswith("tests/") and rel.count("/") > 1)]
-        trees = [tree for name in support if (tree := parsed(self.text(name)))]
-        return {arg.arg for tree in trees for node in ast.walk(tree) if isinstance(node, DEFS) for arg in node.args.args}
+        return {wanted for name in support if (module := self.helper(name)) for wanted in asks_for(module)}
 
     @functools.cached_property
     def stand_ins(self) -> frozenset[str]:
