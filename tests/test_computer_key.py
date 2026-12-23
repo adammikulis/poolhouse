@@ -10,6 +10,7 @@ a typed-yes key), and that a computer that cannot keep the key founds nothing be
 from __future__ import annotations
 
 import hashlib
+import os
 
 import pytest
 from node_kit import PASSPHRASE, NoKeystore
@@ -254,6 +255,20 @@ def test_a_change_is_refused_with_one_sentence_where_no_key_of_this_computer_gov
         directory.rmdir()
     with pytest.raises(founding.NoComputerKey) as refused:
         ph.pool.renew()
+    assert refused.value.needs == "device" and refused.value.then == "stop"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX file permissions")
+def test_a_change_by_a_process_that_cannot_read_the_pool_keys_says_they_are_unreadable_and_not_that_there_are_none(mine):
+    founded_here(mine)
+    held = mine.state / "person" / "pools"
+    held.chmod(0o000)
+    try:
+        with pytest.raises(founding.Refusal, match="unreadable") as refused:
+            ph.pool.renew()
+    finally:
+        held.chmod(0o700)
+    assert not isinstance(refused.value, founding.NoComputerKey)
     assert refused.value.needs == "device" and refused.value.then == "stop"
 
 
