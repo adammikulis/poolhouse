@@ -15,6 +15,8 @@ pub struct PeerFacts {
     /// Live sessions this peer holds open to us.
     pub sessions: usize,
     pub last_sync_ms: u64,
+    /// The boards a sync with this peer, dialed by either side, last made the same on both, and when.
+    pub boards: BTreeMap<String, u64>,
     pub last_error: String,
     /// The build this peer last reported; None until it has been asked.
     pub seen: Option<crate::build::Seen>,

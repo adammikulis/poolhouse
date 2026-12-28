@@ -1,7 +1,9 @@
 """An MLX model served with tree decoding, asked the way every client asks: over HTTP.
 
-The model is a tiny randomly initialised ``qwen3_5`` written to a directory with a word-level
-tokenizer, so `mlx_lm.load` reads it the way it reads a downloaded one.
+The model is a tiny randomly initialised ``qwen3_5`` written to a directory with a byte-pair
+tokenizer, so `mlx_lm.load` reads it the way it reads a downloaded one: ``transformers`` gives a
+``qwen3_5`` its ``Qwen3_5Tokenizer`` whatever the directory declares, which keeps only the file's
+vocabulary and merges and drops a character it has no token for (a space).
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ pytest.importorskip("mlx_lm.models.qwen3_5",
 from mlx.utils import tree_flatten  # noqa: E402
 from mlx_lm import load  # noqa: E402
 from test_spec_decode import plain_greedy, tiny_hybrid  # noqa: E402
-from tokenizers import Tokenizer, decoders, models, pre_tokenizers  # noqa: E402
+from tokenizers import Tokenizer, models  # noqa: E402
 
 from poolhouse.client import Client, Request  # noqa: E402
 from poolhouse.graph.serve import Handler  # noqa: E402
@@ -42,14 +44,12 @@ ASKED = [{"role": "user", "content": "w5 w7 w11 w13 w17 w19"}]
 def weights(tmp_path_factory: pytest.TempPathFactory) -> Path:
     where = tmp_path_factory.mktemp("tiny-mlx")
     model = tiny_hybrid()
-    vocab = {f"w{i}": i for i in range(94)}
-    vocab.update({"<|im_start|>": 94, "<|im_end|>": 95, "</think>": 96})
-    tokenizer = Tokenizer(models.WordLevel(vocab, unk_token="w0"))
-    tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
-    tokenizer.decoder = decoders.WordPiece(prefix="##")
+    # one token a printable character (94 of them), then the three marks: the 97 tokens of the tiny model
+    tokenizer = Tokenizer(models.BPE({chr(33 + i): i for i in range(94)}, merges=[]))
+    tokenizer.add_special_tokens(["<|im_start|>", "<|im_end|>", "</think>"])
     tokenizer.save(str(where / "tokenizer.json"))
     (where / "tokenizer_config.json").write_text(json.dumps({
-        "tokenizer_class": "PreTrainedTokenizerFast", "eos_token": "<|im_end|>",
+        "eos_token": "<|im_end|>", "pad_token": "<|im_end|>", "unk_token": "<|im_end|>",
         "chat_template": TEMPLATE}))
     text = vars(model.language_model.args)
     (where / "config.json").write_text(json.dumps({"model_type": "qwen3_5",

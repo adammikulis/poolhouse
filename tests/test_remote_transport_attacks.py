@@ -76,7 +76,8 @@ def test_a_reply_that_ends_before_its_length_is_a_closed_connection(squatter):
 
 
 @pytest.mark.skipif(not hasattr(socket, "AF_UNIX"), reason="needs a Unix socket")
-@pytest.mark.parametrize("raw", [b"not JSON", b"[]", b"null", b'"ok"'], ids=["malformed", "array", "null", "string"])
+@pytest.mark.parametrize("raw", [b"not JSON", b"[]", b"null", b'"ok"', b'{"ok": false, "error": "no"}'],
+                         ids=["malformed", "array", "null", "string", "error-not-an-object"])
 def test_the_client_takes_only_a_json_object_from_a_node(squatter, monkeypatch, raw):
     root, answer = squatter
     monkeypatch.setattr(node_launch, "ensure_node", lambda state: None)
