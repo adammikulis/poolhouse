@@ -625,6 +625,10 @@ COMMANDS.borrow(lambda sub: _module("quants").add_arguments(sub),
                 lambda args: int(_module("quants").run(args)))
 
 
+COMMANDS.borrow(lambda sub: _module("scoreboard").add_arguments(sub),
+                lambda args: _module("scoreboard").run(args))
+
+
 COMMANDS.add("standard", lambda args: int(_module("standard").run(args)),
              help="the standard sets -- GSM8K, MMLU-Pro, IFEval, HumanEval -- through "
                   "lm-evaluation-harness against a chat endpoint, one JSON per "
@@ -688,7 +692,7 @@ def main(argv: list[str] | None = None) -> int:
     # `standard` and `quants` take the measuring lock themselves, so they are not in MEASURING here;
     # `quants speed` reads as `quants` because the first known word wins.
     known = {*MEASURING, "standard", "quants", "animate", "show", "report", "prepare", "forget",
-             "status", "tail", "stop", "wait", "history", "compare"}
+             "status", "tail", "stop", "wait", "history", "compare", "scores"}
     cmd = next((a for a in (argv if argv is not None else sys.argv[1:]) if a in known), "")
     if cmd not in MEASURING:
         return _main(argv)

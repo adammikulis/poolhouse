@@ -22,7 +22,7 @@ from typing import Any
 
 from poolhouse.asking import Asking
 
-__all__ = ["Measured", "Spread", "prompt_digest"]
+__all__ = ["Facts", "Measured", "Spread", "Task", "prompt_digest", "rate"]
 
 
 def prompt_digest(system: str, tools: Sequence[Any] = ()) -> str:
@@ -75,6 +75,135 @@ def _int(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def rate(count: Any, ms: Any) -> float | None:
+    """Tokens per second from a count and a clock in milliseconds, None when either is not there."""
+    if count is None or ms is None or not float(ms):
+        return None
+    return float(count) * 1000.0 / float(ms)
+
+
+def _first(row: Mapping[str, Any], *keys: str) -> Any:
+    return next((row[k] for k in keys if row.get(k) is not None), None)
+
+
+def _count(row: Mapping[str, Any], *keys: str) -> int | None:
+    value = _first(row, *keys)
+    return None if value is None else int(value)
+
+
+def _seconds(row: Mapping[str, Any], *keys: str) -> float | None:
+    value = _first(row, *keys)
+    return None if value is None else float(value)
+
+
+@dataclass(frozen=True)
+class Task:
+    """What one task cost, whatever measured it: a bench row or an agent job run. None is a figure that was not
+    measured; it is never 0 and never worked out from something else."""
+
+    task: str = ""
+    passed: bool | None = None
+    error: str = ""                      # "timeout", "cut off" or the kind of error; "" for none
+    wall_s: float | None = None
+    model_s: float | None = None         # the model busy with it
+    output_tokens: int | None = None     # reasoning included, as servers count it
+    reasoning_tokens: int | None = None
+    prompt_tokens: int | None = None
+    cached_tokens: int | None = None
+    turns: int | None = None
+    tool_calls: int | None = None
+    failed_tool_calls: int | None = None
+    ttft_s: float | None = None
+    prefill_tps: float | None = None
+    decode_tps: float | None = None
+    draft_n: int | None = None
+    draft_n_accepted: int | None = None
+
+    @classmethod
+    def of(cls, row: Mapping[str, Any]) -> Task:
+        """One kept row, under whichever names its kind of run keeps the figures."""
+        prompt_ms, predicted_ms = row.get("prompt_ms"), row.get("predicted_ms")
+        busy = _seconds(row, "model_s")
+        if busy is None and prompt_ms is not None and predicted_ms is not None:
+            busy = (float(prompt_ms) + float(predicted_ms)) / 1000.0
+        if busy is None and row.get("queued") is not None and row.get("seconds") is not None:
+            busy = float(row["seconds"]) - float(row["queued"])
+        error = str(row.get("error") or "")
+        error = "timeout" if row.get("timed_out") else error.split(":")[0] or ("cut off" if row.get("truncated") else "")
+        passed = row.get("passed")
+        # a counter that adds up replies holds 0 where no reply said; no request has 0 tokens in or out
+        written = _count(row, "output_tokens", "completion_tokens", "predicted_n") or None
+        return cls(task=str(_first(row, "task", "item", "question") or ""),
+                   passed=None if passed is None else bool(passed), error=error,
+                   wall_s=_seconds(row, "seconds", "wall_s"), model_s=busy, output_tokens=written,
+                   reasoning_tokens=_count(row, "reasoning_tokens"),
+                   prompt_tokens=_count(row, "prompt_tokens") or None,
+                   cached_tokens=_count(row, "cached_tokens", "cache_n"),
+                   turns=_count(row, "turns") if row.get("turns") is not None else _count(row, "calls") or None,
+                   tool_calls=_count(row, "tool_calls"), failed_tool_calls=_count(row, "failed_tool_calls"),
+                   ttft_s=_seconds(row, "ttft_s", "first_token"),
+                   prefill_tps=rate(row.get("prompt_n"), prompt_ms),
+                   decode_tps=rate(row.get("predicted_n"), predicted_ms),
+                   draft_n=_count(row, "draft_n", "draft_tokens"),
+                   draft_n_accepted=_count(row, "draft_n_accepted", "draft_taken"))
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What a run was, read off its ``server`` record; None where the run did not keep it."""
+
+    model: str = ""
+    repo: str | None = None
+    quant: str | None = None
+    file: str | None = None
+    file_bytes: int | None = None
+    engine: str | None = None
+    engine_build: str | None = None
+    flags: Mapping[str, Any] | None = None
+    context_per_slot: int | None = None
+    parallel: int | None = None
+    drafting: str | None = None
+    sampling: Mapping[str, Any] | None = None
+    thinking: str | None = None
+    harness: str | None = None
+    harness_version: str | None = None
+    hardware: Mapping[str, Any] | None = None
+    load_s: float | None = None
+    predicted_peak_bytes: int | None = None
+    measured_peak_bytes: int | None = None    # resident memory of the server's processes: mapped weights count only once touched
+    wall_s: float | None = None
+    beside: tuple[Mapping[str, Any], ...] | None = None
+
+    @classmethod
+    def of(cls, server: Mapping[str, Any]) -> Facts:
+        from poolhouse.client.health import quant_from_model_path
+
+        by = server.get("served_by") if isinstance(server.get("served_by"), Mapping) else {}
+        checked = server.get("preflight") if isinstance(server.get("preflight"), Mapping) else {}
+        settings = server.get("settings") if isinstance(server.get("settings"), Mapping) else {}
+        file = str(_first(server, "model_file", "model") or "").rsplit("/", 1)[-1]
+        head = str(_first(server, "draft_model", "draft") or "")
+        budget = server.get("reasoning_budget")
+        return cls(
+            model=str(server.get("model") or file), repo=server.get("repo"),
+            quant=by.get("quant") or (quant_from_model_path(file) if file else None) or None, file=file or None,
+            file_bytes=_int(by.get("weights_bytes") or server.get("weights_bytes") or checked.get("weights_bytes")),
+            engine=by.get("program") or server.get("engine") or None,
+            engine_build=_first(server, "engine_commit") or by.get("version") or server.get("build") or None,
+            flags=server.get("flags"), context_per_slot=_int(server.get("slot_context") or server.get("context")),
+            parallel=_int(server.get("parallel") or settings.get("parallel") or server.get("slots")),
+            drafting=None if not head else head if server.get("spec_draft_max") is None
+            else f"{head}@n{server['spec_draft_max']}",
+            sampling=server.get("sampling"),
+            thinking=server.get("thinking") or (None if budget is None else "off" if not budget else f"budget {budget}"),
+            harness=server.get("harness"), harness_version=server.get("harness_version") or server.get("commit"),
+            hardware=server.get("system"), load_s=_seconds(server, "load_s"),
+            predicted_peak_bytes=(int(checked["weights_bytes"]) + int(checked.get("kv_estimate_bytes") or 0))
+            if checked.get("weights_bytes") else None,
+            measured_peak_bytes=_int(server.get("resident_bytes")), wall_s=_seconds(server, "wall_s"),
+            beside=tuple(server["beside"]) if server.get("beside") else None)
 
 
 def _frozen(value: Any) -> Any:

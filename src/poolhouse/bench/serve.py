@@ -189,7 +189,11 @@ def _held(config: Any, server: Any, report: Any, build: str) -> dict[str, Any]:
         "preflight": {"kv_estimate_bytes": int(report.kv_estimate_bytes),
                       "weights_bytes": int(report.weights_bytes), "ok": bool(report.ok)},
         "load_s": getattr(server, "load_s", None), "warmup_s": getattr(server, "warmup_s", None),
-        "binary": build, "build": str(serving.build or "")}
+        "binary": build, "build": str(serving.build or ""), "harness": "poolhouse bench",
+        "parallel": serving.slots, "slot_context": serving.slot_context,
+        "flags": {key: value for key, value in config.lease().items()
+                  if key not in ("draft", "mmproj", "model") and isinstance(value, (str, int, float, bool, list, tuple))}}
+    record.update(_file_of(str(serving.model)))
     if serving.draft or serving.spec_type:
         record["draft_model"] = str(serving.draft).rsplit("/", 1)[-1] if serving.draft else EMBEDDED
         if serving.draft_n_max is not None:
@@ -199,6 +203,13 @@ def _held(config: Any, server: Any, report: Any, build: str) -> dict[str, Any]:
     if serving.reasoning_budget is not None:
         record["reasoning_budget"] = int(serving.reasoning_budget)
     return record
+
+
+def _file_of(model: str) -> dict[str, str]:
+    """The file and, for one in the Hugging Face cache, its repository; no folder of the machine."""
+    parts = Path(model).parts
+    repo = next((p.removeprefix("models--").replace("--", "/") for p in parts if p.startswith("models--")), "")
+    return {"model_file": parts[-1] if parts else "", **({"repo": repo} if repo else {})}
 
 
 @contextlib.contextmanager
@@ -291,13 +302,15 @@ def _ask_way(load: _Load, way: Mapping[str, Any],
     loading = load.loading
     ask = bench.asking(load.graph, how=this.asking, shortlist=first, store=loading.store,
                        embed_url=loading.embed_url, embed_model=loading.embed_model)
+    began = time.time()
     got = bench.measure(ask, questions, label=here, client=client, trace=loading.trace,
                         log=print, baseline=load.baseline, graph=load.graph,
                         per_question=load.config.talking.timeout)
+    wall = round(time.time() - began, 3)
     for row in got:
         row.steps = f"{row.steps}; server up in {load.loaded:.0f}s".strip("; ")
     record = {**bench.footprint(load.server.base_url), "graph": _which(load.graph),
-              "finder": getattr(ask, "finder", ""), **load.held}
+              "finder": getattr(ask, "finder", ""), **load.held, "wall_s": wall}
     if loading.host:
         record["host"] = loading.host
     if client.request.spec_draft_max is not None:

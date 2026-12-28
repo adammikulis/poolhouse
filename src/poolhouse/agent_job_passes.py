@@ -158,7 +158,10 @@ def told(rec: agent_job_record.AgentJob, mine: Any, model: agent_job_resume.Mode
     """Record the model a run has leased: on its session and in its record."""
     mine.record_model(model.alias, "opencode", model.url)
     agent_job_recorder.of(rec.name).add("model", alias=model.alias, file=Path(model.found).name, window=model.window)
-    agent_job_record.keep(rec.name, run={"harness": "opencode", "served": agent_job_review.served(model.found, model.alias, model.serving)})
+    found = Path(model.found)
+    agent_job_record.keep(rec.name, run={"harness": "opencode", "harness_version": opencode_install.VERSION,
+                                         "file_bytes": found.stat().st_size if found.is_file() and "-of-" not in found.name else None,
+                                         "served": agent_job_review.served(model.found, model.alias, model.serving)})
 
 
 def with_memory(rec: agent_job_record.AgentJob) -> bool:

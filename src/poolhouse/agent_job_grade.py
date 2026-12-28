@@ -23,14 +23,16 @@ from poolhouse import (
     secretpaths,
 )
 
-__all__ = ["VERDICTS", "commit_of", "ended", "entry", "kind_of", "lines", "opened", "record", "self_grade", "snapshot", "started", "summary"]
+__all__ = ["VERDICTS", "commit_of", "ended", "entry", "kind_of", "lines", "opened", "record", "self_grade", "snapshot", "started", "summary",
+           "task_row"]
 
 VERDICTS = ("correct", "partly", "wrong", "unusable")
 KIND = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 START_BYTES = 32 << 20
 """The most bytes of files that differ from the starting commit a run keeps for a replay."""
 PUBLICATION = ("refused_writes",)
-TOKENS = ("turns", "input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens", "model_seconds")
+TOKENS = ("turns", "input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens", "model_seconds", "reasoning_tokens",
+          "tool_calls", "failed_tool_calls")
 
 
 def kind_of(asked: str, edit: bool) -> str:
@@ -152,6 +154,22 @@ def entry(grader: tuple[str, str], verdict: str, critique: str, checks: Sequence
     made = [{"what": what.strip(), "result": result.strip()} for what, _, result in (each.partition("=>") for each in checks) if what.strip()]
     return {"kind": "grade", "grader": grader[0], "model": grader[1], "at": time.time(), "round": 0, "verdict": verdict, "critique": critique.strip(),
             "findings": [], "checks": made, "verified": bool(made), "survived": survived, "seconds": None, "tokens": None}
+
+
+def task_row(held: dict[str, Any]) -> dict[str, Any]:
+    """One run as the figures of one task, under the names `bench.record.Task.of` reads: passed by the latest checked grade of another session
+    (None with none), and no figure the run did not keep."""
+    run, tokens = held["run"], held["run"].get("tokens") or {}
+    checked = [each for each in held["grades"] if each.get("kind") == "grade" and each.get("verified")]
+    read = [tokens.get(key) for key in ("input_tokens", "cache_read_tokens", "cache_creation_tokens")]
+    written = tokens.get("output_tokens") or None   # none written is a run no step of which reported
+    state = str(run.get("state") or "")
+    return {"task": str(run.get("name") or ""), "passed": checked[-1]["verdict"] == "correct" if checked else None,
+            "error": "" if state == "done" else state, "seconds": run.get("seconds"), "model_s": tokens.get("model_seconds") or None,
+            "output_tokens": written, "reasoning_tokens": tokens.get("reasoning_tokens"),
+            "prompt_tokens": None if written is None or None in read else sum(read),
+            "cached_tokens": None if written is None else tokens.get("cache_read_tokens"), "turns": tokens.get("turns") or None,
+            "tool_calls": tokens.get("tool_calls"), "failed_tool_calls": tokens.get("failed_tool_calls")}
 
 
 def summary(records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:

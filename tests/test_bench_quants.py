@@ -190,8 +190,9 @@ def canned_served(replies):
     def served(args, model, *, context, parallel, cache=""):
         client = SimpleNamespace(
             props=lambda: {"chat_template": CANNED_MARKER},
-            chat=lambda messages, think: Reply(content=replies[model.stem], finish_reason="stop",
-                                               raw={"usage": {"prompt_tokens": len(messages[0]["content"])}}))
+            streams=False,
+            chat=lambda messages, think, **_: Reply(content=replies[model.stem], finish_reason="stop",
+                                                    raw={"usage": {"prompt_tokens": len(messages[0]["content"])}}))
         # the keys a real lease's record holds that the comparison's own record also names
         held = {"build": CANNED_MARKER, "cache_type": "q8_0", "reasoning_budget": 0}
         yield client, SimpleNamespace(base_url="canned", port=args.serve_port), held
@@ -223,6 +224,55 @@ def test_tasks_compares_the_same_items_and_does_not_ask_them_again(tmp_path, mon
     alone = quants.lease_config(SimpleNamespace(**{**vars(args), "single": True}), tmp_path / "IQ.gguf",
                                 context=4096, parallel=1)
     assert alone.serving.extra_args == ("-ub", "1")
+
+
+def costed_served(thought):
+    """PLUMBING ONLY: a canned server whose marked replies carry invented usage and timings."""
+    @contextlib.contextmanager
+    def served(args, model, *, context, parallel, cache=""):
+        def chat(messages, think, on_delta, stream_options):
+            thought.append(think)
+            on_delta("content", CANNED_MARKER)
+            usage = {"prompt_tokens": 40, "completion_tokens": 1500,
+                     "completion_tokens_details": {"reasoning_tokens": 900}}
+            timings = {"prompt_n": 8, "cache_n": 32, "prompt_ms": 5.0, "predicted_n": 1500, "predicted_ms": 70.0,
+                       "draft_n": 20, "draft_n_accepted": 11}
+            return Reply(content=RIGHT, finish_reason="stop", raw={"usage": usage, "timings": timings})
+        client = SimpleNamespace(props=lambda: {"chat_template": CANNED_MARKER}, chat=chat)
+        yield client, SimpleNamespace(base_url="canned", port=args.serve_port), {"build": CANNED_MARKER}
+    return served
+
+
+def test_tasks_keeps_what_each_item_cost_and_the_batch_wall_time(tmp_path, monkeypatch):
+    items = tmp_path / "items.jsonl"
+    items.write_text("".join(json.dumps({**HUMANEVAL, "task_id": f"HumanEval/{n}"}) + "\n" for n in range(3)))
+    monkeypatch.setattr(quants, "served", costed_served([]))
+    monkeypatch.setattr(quants.codeitems, "grade", lambda item, reply: True)
+    args = args_for(tmp_path, "tasks", "--items", str(items), "--only", "IQ", "--parallel", "2")
+    assert quants.run(args) == 0
+    kept = bench.runs(args.kept)
+    row = kept[0]["rows"][0]
+    want = {"completion_tokens": 1500, "reasoning_tokens": 900, "cache_n": 32, "prompt_ms": 5.0,
+            "predicted_ms": 70.0, "draft_n": 20, "draft_n_accepted": 11, "turns": 1, "tool_calls": 0, "error": ""}
+    assert {key: row[key] for key in want} == want and row["seconds"] >= 0 and row["ttft_s"] >= 0
+    assert all(one["server"]["wall_s"] >= 0 and one["server"]["parallel"] == 2 for one in kept if "parallel" in one["server"])
+    assert all(one["server"]["wall_s"] >= 0 and one["server"]["slot_context"] == 8192 for one in kept)
+
+
+def test_thinking_runs_ask_with_thinking_and_are_never_mixed_with_the_others(tmp_path, monkeypatch):
+    items = tmp_path / "items.jsonl"
+    items.write_text(json.dumps(HUMANEVAL) + "\n")
+    thought = []
+    monkeypatch.setattr(quants, "served", costed_served(thought))
+    monkeypatch.setattr(quants.codeitems, "grade", lambda item, reply: True)
+    base = ("tasks", "--items", str(items), "--only", "IQ")
+    off, on = args_for(tmp_path, *base), args_for(tmp_path, *base, "--think")
+    assert quants.run(off) == 0 and quants.run(on) == 0
+    assert thought == [False, False, True, True]                   # the reference and IQ, each way
+    assert sorted(r["server"]["settings"]["thinking"] for r in bench.runs(off.kept)) == ["off", "off", "on", "on"]
+    assert {r["server"]["thinking"] for r in bench.runs(off.kept)} == {"off", "on"}
+    assert quants.lease_config(on, tmp_path / "IQ.gguf", context=8192, parallel=1).serving.reasoning_budget is None
+    assert quants.run(args_for(tmp_path, "speed", "--think")) == 2
 
 
 def test_narrowing_to_one_build_still_asks_the_reference_and_its_floor(tmp_path, monkeypatch):
