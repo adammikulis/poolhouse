@@ -1,19 +1,18 @@
-"""Where a conversation can be sent, and sending it."""
+"""Where a conversation can be sent, and reading the reply."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse.http import Options, ServerError, ServerUnreachable, open_stream
+from poolhouse.http import ServerError
 from poolhouse.hub.capabilities import allows_chat, capabilities as model_capabilities
 
-__all__ = ["ChatError", "Target", "find", "reply_text", "stream", "targets"]
+__all__ = ["ChatError", "Target", "find", "reply_parts", "targets"]
 
-CHUNK = 1 << 12
 CHAT_PATH = "/v1/chat/completions"
 
 
@@ -88,44 +87,6 @@ def find(available: list[Target], model: str) -> Target | None:
         return None
     matches = [target for target in available if model in (target.model, target.alias)]
     return matches[0] if len(matches) == 1 else None
-
-
-def stream(target: Target, payload: dict[str, Any], *,
-           timeout: float | None = None, control: Any = None) -> Iterator[bytes]:
-    """The model server's reply, in the pieces it arrives in."""
-    data = json.dumps(payload).encode()
-    try:
-        options = Options(token=target.token, timeout=timeout, headers={"Content-Type": "application/json",
-                          "Accept": "text/event-stream" if payload.get("stream") else "*/*"})
-        if target.member_client is not None:
-            options = target.member_client().current_options(options)
-        response = open_stream(target.url, data=data, method="POST", options=options)
-    except PermissionError as exc:
-        raise ChatError(f"{target.member} may not be reached: {exc}") from None
-    except ServerUnreachable as exc:
-        raise ChatError(
-            f"{target.member or 'this machine'} did not answer: {exc}") from None
-    except ServerError as exc:
-        raise ChatError(
-            f"{target.member or 'this machine'} answered {exc.status}: "
-            f"{exc.body[:400]}", status=exc.status, body=exc.body) from None
-    with response:
-        if control is not None:
-            control.bind(response)
-        while True:
-            if control is not None and control.cancelled.is_set():
-                break
-            # read1, not read: read(n) waits for n bytes and delivers a whole
-            # completion at once.
-            block = response.read1(CHUNK)
-            if not block:
-                break
-            yield block
-
-
-def reply_text(raw: bytes) -> str:
-    """The assistant's words out of a stream of server-sent events."""
-    return reply_parts(raw)[0]
 
 
 def reply_parts(raw: bytes) -> tuple[str, str]:
