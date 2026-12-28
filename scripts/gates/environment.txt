@@ -23,6 +23,7 @@ XDG_STATE_HOME the person's state folder
 # tools Poolhouse installs or runs, under their own documented names
 ANTHROPIC_API_KEY the Claude API key a person set for that client
 BUN_INSPECT_PRELOAD Bun's preload, cleared before the pinned OpenCode starts
+CARGO_BUILD_JOBS how many jobs a person lets cargo run at once
 CARGO_HOME where cargo keeps its own files
 CARGO_TARGET_DIR where cargo writes what it builds
 CARGO_CFG_TARGET_ARCH set by cargo for a build script
