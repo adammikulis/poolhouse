@@ -51,7 +51,7 @@ def total_memory() -> int:
         import psutil
 
         return int(psutil.virtual_memory().total)
-    except (ImportError, OSError, ValueError, AttributeError, TypeError, RuntimeError, LookupError):   # psutil raises the last two
+    except (ImportError, OSError, ValueError, AttributeError, TypeError):   # a machine that will not say has no total
         return 0
 
 
@@ -61,7 +61,7 @@ def free_memory() -> int | None:
         import psutil
 
         return int(psutil.virtual_memory().available)
-    except (ImportError, OSError, ValueError, AttributeError, TypeError, RuntimeError, LookupError):   # psutil raises the last two
+    except (ImportError, OSError, ValueError, AttributeError, TypeError):   # a machine that will not say has no answer
         pass
     both = _windows_memory()
     return both[1] if both is not None else None
