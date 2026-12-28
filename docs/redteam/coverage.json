@@ -1,10 +1,10 @@
 {
- "surfaces": 897,
+ "surfaces": 896,
  "by_status": {
-  "covered": 590,
-  "partial": 163,
+  "covered": 591,
+  "partial": 162,
   "uncovered": 51,
-  "n/a": 93,
+  "n/a": 92,
   "unmapped": 0
  },
  "by_kind": {
@@ -38,13 +38,13 @@
   },
   "egress": {
    "covered": 84,
-   "partial": 34,
+   "partial": 33,
    "uncovered": 0,
    "n/a": 1,
    "unmapped": 0
   },
   "handler": {
-   "covered": 29,
+   "covered": 30,
    "partial": 2,
    "uncovered": 0,
    "n/a": 0,
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 38,
+   "n/a": 37,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -1681,18 +1681,6 @@
     "tests/test_autostart_hostile.py::test_nothing_listening_is_not_healthy"
    ],
    "note": "the health probe reads one loopback URL from the verified manifest; an error status, non-JSON body, slow answer or closed port is an unhealthy unit, never an exception"
-  },
-  {
-   "id": "egress:fleet/chat.py:stream",
-   "kind": "egress",
-   "source": "fleet/chat.py:stream",
-   "trust": "addresses and redirects named by pages, repositories and members",
-   "attacker": "a redirect or address sends the request somewhere the person did not choose",
-   "status": "partial",
-   "tests": [
-    "tests/test_net_no_bypass.py"
-   ],
-   "note": "loopback and LAN calls to servers the person configured; the net-no-bypass scan keeps public hosts out, answers from a hostile server (oversized, slow, malformed JSON) are not sent"
   },
   {
    "id": "egress:fleet/daemon_control.py:_acknowledge",
@@ -3629,6 +3617,18 @@
    "note": "Actual isolated publication log, admission and inbox transactions at a controlled sender boundary verify one claimed send, immutable business event identity, server-derived grants, exact accepted receipts, terminal rejection evidence and deliberate retry. Wrong or missing acknowledgements remain interrupted until receipt reconciliation. These tests do not claim the real sender, TLS or full process/factory journey."
   },
   {
+   "id": "handler:fleet/tls.py:_ExactSocket",
+   "kind": "handler",
+   "source": "fleet/tls.py:_ExactSocket",
+   "trust": "network member or local browser",
+   "attacker": "malformed, oversized or unauthenticated requests",
+   "status": "covered",
+   "tests": [
+    "tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled"
+   ],
+   "note": "A server showing another certificate gets no request byte, whether or not the request can be cancelled, and nothing is sent before the certificate is checked."
+  },
+  {
    "id": "handler:fleet/ui.py:_Loopback",
    "kind": "handler",
    "source": "fleet/ui.py:_Loopback",
@@ -4795,16 +4795,6 @@
    "id": "listener:fleet/board_routes.py:BoardRoutes.route",
    "kind": "listener",
    "source": "fleet/board_routes.py:BoardRoutes.route",
-   "trust": "anything that can connect to the address",
-   "attacker": "an unauthenticated or cross-origin client reaches the port",
-   "status": "n/a",
-   "tests": [],
-   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
-  },
-  {
-   "id": "listener:fleet/chat.py:stream",
-   "kind": "listener",
-   "source": "fleet/chat.py:stream",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",
