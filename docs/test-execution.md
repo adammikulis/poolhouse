@@ -374,8 +374,11 @@ test takes one. A built wheel is stamped with the commit and the checkout it was
 
 ## Limits on one run
 
-A change picks at most 150 test files by itself (`quick` and the pre-push check). Past that only the tests that cover the change run
-(the changed tests, those that import or name a changed file, the hook tests where a hook reaches it, those named after it and the
-tree-wide guards, closest first), the run names what was left out, and `poolhouse test all tests/<file>.py` runs any of them. Outside CI
+A change that reaches more than 150 test files runs only those that cover it (`quick` and the pre-push check): the changed tests,
+those that import or name a changed file, those a rule picks because they read it (the command reference, the variable and word
+scans, the candidate build, a budget file's readers, run-time imports), the hook tests where a hook reaches it, those named after
+it and the tree-wide guards.
+Every one of those runs, however many, so none is lost to where its name sorts; the run names what was left out, and
+`poolhouse test all tests/<file>.py` runs any of them. Outside CI
 no selection picks a test that changes the real device it runs on. A parallel run that reports nothing for 5 minutes with no test
 running and no worker waiting for permits, or 45 minutes with one, ends itself and names it (`scripts/teststall.py`).
