@@ -46,9 +46,13 @@
   // Android's WebView offers BarcodeDetector, but its decoder is a Google Play services module that is often absent: it then reads
   // nothing and says nothing. The app reads the frames itself, for this page's scanner and the desktop components' one.
   const frame = document.createElement("canvas");
+  // At one size a code's squares can fall badly on the pixel grid and never read, and a camera held still shows the same
+  // pixels every time: each try reads the frame at the next size.
+  const sizes = [1, .85, .7];
+  let tries = 0;
   window.BarcodeDetector = class {
     async detect(video) {
-      const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight));
+      const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight)) * sizes[tries++ % sizes.length];
       const width = Math.round(video.videoWidth * scale), height = Math.round(video.videoHeight * scale);
       if (!width || !height) return [];
       frame.width = width; frame.height = height;

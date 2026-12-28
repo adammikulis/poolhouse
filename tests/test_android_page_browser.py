@@ -33,6 +33,7 @@ window.__TAURI__ = {core: {Channel: class {}, invoke: async (command, args) => {
   if (name === "link") return {computer: "Canned computer", words: "canned words"};
   if (name === "models") return {room: "canned", models: ["Canned model A", "Canned model B"].map((title) =>
     ({id: title, title, about: "Canned.", bytes: 2.6e9, verdict: "canned", stored: 0, downloadable: true, installed: false, chosen: false}))};
+  if (name === "read_code" && window.__misses-- > 0) return {};
   if (name === "read_code") return atob(args.data).split("").some((c) => c.charCodeAt(0) < 64) ? {text: window.__link} : {};
   return {};
 }}};
@@ -147,4 +148,18 @@ def test_scanning_on_the_phone_reads_the_frame_with_the_plugin_and_links(tmp_pat
         assert read == symbol, "the frame the plugin is given is not what the camera sees"
         assert [args for name, args in calls if name == "link"] == [{"offer": LINK}]
         assert page.evaluate("window.__stream.getTracks().every((t) => t.readyState === 'ended')"), "the camera was left on"
+        assert not errors
+
+
+def test_a_code_the_camera_holds_still_is_looked_for_at_another_size_each_try(tmp_path, browser_owner):
+    with phone(tmp_path, browser_owner) as (page, errors):
+        page.goto("http://tauri.localhost/#pool")
+        scan = page.get_by_role("button", name="Scan the code", exact=True)
+        scan.wait_for()
+        page.evaluate(CAMERA, [LINK, MODULE, WIDTH, HEIGHT])
+        page.evaluate("window.__misses = 3")   # canned: three frames in which the plugin finds nothing
+        scan.click()
+        page.wait_for_function("() => window.__calls.some(([name]) => name === 'link')")
+        widths = [args["width"] for name, args in page.evaluate("window.__calls") if name == "read_code"]
+        assert widths == [1024, 870, 717, 1024], "a still picture that fails at one size fails at it for ever"
         assert not errors
