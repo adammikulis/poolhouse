@@ -6,6 +6,7 @@ is a plumbing-only stand-in that answers one probe (it is not a model and genera
 
 import http.server
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -15,6 +16,8 @@ import pytest
 from poolhouse import runtime_cli, runtime_deploy, runtime_host
 from poolhouse.fleet import daemon_control, releases, updates
 from poolhouse.fleet.daemon import DaemonRuntime
+from poolhouse.lock import only_one
+from tests.kit.ports import free_port
 
 OLD, NEW = "1" * 40, "2" * 40
 
@@ -174,6 +177,13 @@ def test_the_host_line_says_where_the_host_stands():
     waiting = runtime_host.line({"commit": OLD, "following": f"moves to {NEW[:7]} when nothing is running: a job is running"}, NEW, 8770)
     assert OLD[:7] in waiting and "a job is running" in waiting and "restart-host" not in waiting
     assert OLD[:7] in runtime_host.line({"commit": OLD}, NEW, 8770)
+
+
+def test_a_host_that_runs_without_answering_is_said_to_be_running(tmp_path):
+    with only_one(tmp_path / "traind.lock", note="poolhouse-traind"):
+        said = runtime_host.status(free_port(), tmp_path)
+    assert "running but not answering" in said and f"pid {os.getpid()}" in said
+    assert "not running" in runtime_host.status(free_port(), tmp_path)
 
 
 def test_ensure_ends_by_saying_where_the_host_stands(monkeypatch):

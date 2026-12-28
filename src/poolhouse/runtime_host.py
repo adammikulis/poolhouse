@@ -18,9 +18,10 @@ from typing import NamedTuple
 
 from poolhouse import jobs, runtime, runtime_identity, runtime_launchers, spawned
 from poolhouse.fleet import daemon_control, daemon_service, handover, launch
+from poolhouse.fleet.autostart_guard import LOCK_NAME
 from poolhouse.fleet.autostart_manifest import ROLE_INFO
 from poolhouse.http import ServerError
-from poolhouse.lock import Busy, only_one
+from poolhouse.lock import Busy, held_by, only_one
 from poolhouse.log import warn
 from poolhouse.runtime_deploy import Outcome
 
@@ -67,9 +68,11 @@ def line(said: dict | None, selected: str, port: int) -> str:
 
 def status(port: int, root: Path) -> str:
     """`line` for the host of ``root`` on ``port``; one look, since a host that is slow to answer is not worth a status waiting for it. A
-    port no host of this root holds is not asked."""
+    port no host of this root holds is not asked. A host that holds the root's lock and gives no answer runs, and is said to."""
     chosen = runtime.available()
     said = launch.already_running(port) if daemon_control.controlled(root, port) else None
+    if said is None and (holder := held_by(root / LOCK_NAME)):
+        return f"host         running but not answering on port {port} ({holder})"
     return line(said, chosen.commit if chosen is not None else "", port)
 
 
