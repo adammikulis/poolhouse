@@ -75,10 +75,10 @@ def close_at_the_end_of_the_stream(other):
     other.close()
 
 
-@pytest.mark.parametrize("peer", ["closing"] if WINDOWS else ["silent", "closing"])
+@pytest.mark.parametrize("end", ["closing"] if WINDOWS else ["silent", "closing"])
 @pytest.mark.parametrize("timeout", [None, 20], ids=["unlimited", "timed"])
 @pytest.mark.parametrize(("call", "kind"), BLOCKED)
-def test_a_cancel_ends_a_blocked_call_at_once(ident, call, kind, timeout, peer):
+def test_a_cancel_ends_a_blocked_call_at_once(ident, call, kind, timeout, end):
     with connected(ident, kind, handshaken=call != "handshake") as (sock, other):
         sock.settimeout(timeout)
 
@@ -91,7 +91,7 @@ def test_a_cancel_ends_a_blocked_call_at_once(ident, call, kind, timeout, peer):
         time.sleep(0.3)
         assert thread.is_alive(), "the call is blocked"
         cancel(sock)
-        if peer == "closing":
+        if end == "closing":
             close_at_the_end_of_the_stream(other)
         thread.join(5)
         assert not thread.is_alive()
