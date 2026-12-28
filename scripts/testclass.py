@@ -85,5 +85,4 @@ def notice(verdict: Verdict) -> str:
     """The one line printed for a background run, or an empty string."""
     if verdict.klass != BACKGROUND:
         return ""
-    return (f"test: classed background ({verdict.reason}); interactive runs are admitted first "
-            "and this run's CPU priority is lowered")
+    return f"test: classed background ({verdict.reason}); interactive runs are admitted first"
