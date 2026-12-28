@@ -3,7 +3,7 @@ device or its pool, and one app's wrong tickets do not keep the phone's own page
 
 from __future__ import annotations
 
-from poolhouse.fleet import app_identity
+from poolhouse.fleet import app_identity, settings
 from poolhouse.fleet.launch_secret import HEADER as LAUNCH, LaunchSecret
 
 PROVES = {"ok", "name", "slots", "free", "busy", "proof"}
@@ -40,3 +40,23 @@ def test_wrong_tickets_from_one_app_do_not_keep_the_phones_page_out(serving):
     assert status == 200, issued
     status, body, _ = machine.call("/ui/session", method="POST", body={"ticket": issued["ticket"]})
     assert status == 200 and body.get("signed_in") is not False, (status, body)
+
+
+class Refused:
+    """Canned: `/sys/class/power_supply` as Android shows it to an app, there and not to be listed."""
+
+    def __init__(self, *_parts):
+        pass
+
+    def is_dir(self):
+        return True
+
+    def iterdir(self):
+        raise PermissionError(13, "Permission denied", "/sys/class/power_supply")
+
+
+def test_a_phone_that_lists_no_power_supply_to_an_app_still_gets_its_suggestions(monkeypatch):
+    monkeypatch.setattr(settings.sys, "platform", "android")
+    monkeypatch.setattr(settings, "Path", Refused)
+    assert settings.suggest()["work_hours"].value is True, "a phone runs on a battery"
+
