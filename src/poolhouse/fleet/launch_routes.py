@@ -19,12 +19,12 @@ class LaunchRoutes:
                 or self.header('Origin') or self.header('Sec-Fetch-Site')):
             self.send(403, {'error': 'a launch ticket is asked for by this machine itself'})
             return True
-        if not ui.launch.matches(self.header(HEADER)):
-            # Only wrong secrets are held off, as with tickets (`UI._redeem`).
-            held = ui.launch_throttle.blocked_for(source)
-            if held:
-                self.send(429, {'error': f'too many attempts -- wait {held:.0f}s'})
-                return True
+        held = ui.launch_throttle.blocked_for(source)
+        matches = ui.launch.matches(self.header(HEADER))
+        if held and not (ui.signed_only and matches):  # on a phone the right secret is not held off, as with tickets (`UI._redeem`)
+            self.send(429, {'error': f'too many attempts -- wait {held:.0f}s'})
+            return True
+        if not matches:
             ui.launch_throttle.failed(source)
             ui.record('launch.refused', reason='secret', source=source)
             self.send(403, {'error': 'the launch secret does not match this daemon'})

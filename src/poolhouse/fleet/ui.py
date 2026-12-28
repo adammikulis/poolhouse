@@ -523,10 +523,11 @@ class UI:
         return self._redeem(source, ticket)
 
     def _redeem(self, source: str, ticket: str) -> str | None:
-        kind = self.sessions.spend_ticket(ticket)
+        held = self.redeem_throttle.blocked_for(source)
+        # A source that guessed waits, whatever it sends next. Not on a phone: every app there has this one address, so another app's
+        # guesses would keep the app's own page out.
+        kind = "" if held and not self.signed_only else self.sessions.spend_ticket(ticket)
         if not kind:
-            # Only wrong tickets are held off: another program here sends them from the same address, and cannot keep a good one out.
-            held = self.redeem_throttle.blocked_for(source)
             if held:
                 raise SignInHeld(f"too many attempts -- wait {held:.0f}s")
             self.redeem_throttle.failed(source)
