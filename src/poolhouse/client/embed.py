@@ -7,6 +7,7 @@ import math
 from collections.abc import Sequence
 from typing import Any
 
+from poolhouse.client.address import parse_url
 from poolhouse.http import Options, Retry, ServerError, request_json
 
 # embeddinggemma is trained to be told what the embedding is for. Searching is asymmetric:
@@ -72,7 +73,8 @@ def embed(
     if model:
         body["model"] = model
 
-    payload = request_json(f"{base_url.rstrip('/')}/v1/embeddings", payload=body, options=options)
+    url = parse_url(base_url, key=options.token)[0]
+    payload = request_json(f"{url}/v1/embeddings", payload=body, options=options)
 
     if not isinstance(payload, dict) or "data" not in payload:
         raise EmbeddingError(f"embedding response has no 'data': {str(payload)[:200]}")

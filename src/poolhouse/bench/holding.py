@@ -21,7 +21,8 @@ from psutil import Error as ProcessError
 # `bench.busy` -- so anything patchable is looked up there at call time, never bound here
 # at import.
 from poolhouse import bench, procscan
-from poolhouse.bench.backends import http_of, processes, served_by
+from poolhouse.bench.backends import processes, served_by
+from poolhouse.client.address import parse_url
 from poolhouse.http import Options, request_json
 from poolhouse.log import warn
 from poolhouse.serve.process import (  # noqa: F401 - the package's own re-export
@@ -112,7 +113,7 @@ def serving_pids(base_url: str, client: Any = None) -> list[int]:
     if named:
         return named
     try:
-        port = int(str(http_of(base_url)).rsplit(":", 1)[-1].strip("/"))
+        port = int(parse_url(base_url)[0].rsplit(":", 1)[-1].strip("/"))
     except Exception:  # noqa: BLE001
         return []
     for process, info in procscan.readable(["pid", "cmdline"]):
@@ -294,7 +295,7 @@ _WATCHED: dict[str, dict[str, Any]] = {}
 
 def watched(base_url: str, peaks: Mapping[str, Any]) -> None:
     """Leave what `Watching` recorded where `footprint` will find it."""
-    _WATCHED[http_of(base_url)] = dict(peaks)
+    _WATCHED[parse_url(base_url)[0]] = dict(peaks)
 
 
 def watching(base_url: str, *, every: float = SAMPLE_EVERY,
@@ -364,7 +365,7 @@ def footprint(base_url: str, client: Any = None) -> dict[str, Any]:
     out: dict[str, Any] = {"base_url": base_url}
     # what the sampler saw while the questions were asked, and what it learnt of the
     # server from the client it was handed -- see `Watching.peaks`
-    seen = _WATCHED.pop(http_of(base_url), {})
+    seen = _WATCHED.pop(parse_url(base_url)[0], {})
     pids = [int(p) for p in seen.pop("pids", ()) or ()]
     props = props_of(base_url)
     if props:

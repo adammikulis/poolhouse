@@ -7,6 +7,7 @@ import math
 import time
 from typing import Any
 
+from poolhouse.client.address import parse_url
 from poolhouse.http import Options, ServerError, open_stream, shown
 
 
@@ -74,7 +75,7 @@ def rerank(query: str, documents: list[str], *, base_url: str = "http://127.0.0.
         body["model"] = model
     if top_n is not None:
         body["top_n"] = top_n
-    url = f"{base_url.rstrip('/')}/v1/rerank"
+    url = f"{parse_url(base_url)[0]}/v1/rerank"
     try:
         payload = json.loads(_read(url, body, TIMEOUT).decode("utf-8") or "null")
     except (ValueError, RecursionError) as exc:

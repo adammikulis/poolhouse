@@ -100,11 +100,11 @@ class FakeClient:
         request: Request | None = None,
         transport: Transport | None = None,
     ) -> None:
-        from poolhouse.client.chat import parse_url
+        from poolhouse.client.address import parse_url
 
         self.request = request or Request()
         self.transport = transport or Transport()
-        self.base_url, self.api, found = parse_url(base_url, self.transport.api)
+        self.base_url, self.api, found = parse_url(base_url, self.transport.api, self.transport.api_key)
         self.model = model or found
         self.pinned_family = families.resolve(family)
         self.seen: list[list[dict[str, Any]]] = []
