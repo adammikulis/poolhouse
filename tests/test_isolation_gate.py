@@ -35,7 +35,7 @@ from poolhouse.sandbox import wrapped
 from tests.confined_kit import repository
 from tests.isolation_kit import SOURCE
 from tests.isolation_world import git
-from tests.kit.terminal_helpers import MARKERS, lead, subagent, terminal
+from tests.kit.terminal_helpers import MARKERS
 from tests.sandbox_kit import policy
 
 pytest_plugins = ["node_kit"]

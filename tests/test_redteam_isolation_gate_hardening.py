@@ -20,7 +20,6 @@ from poolhouse import authority
 from poolhouse.isolation import Arguments, IsolationRefused, decide_launch, policy as policies
 from poolhouse.isolation.policy import ProjectPolicy
 from tests.isolation_kit import SOURCE
-from tests.kit.terminal_helpers import lead, terminal
 
 pytest_plugins = ["node_kit"]
 GATE = """

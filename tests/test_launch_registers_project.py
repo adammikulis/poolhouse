@@ -30,7 +30,6 @@ from poolhouse.isolation.refusals import sentence
 from poolhouse.workspace import cli
 from tests.confined_kit import repository
 from tests.isolation_world import git
-from tests.kit.terminal_helpers import lead, subagent, terminal
 
 pytest_plugins = ["node_kit"]
 REGISTERED = "isolation.project_registered"

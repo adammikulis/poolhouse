@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+
 from poolhouse import authority, node_health
 from tests.isolation_kit import person_home, registered_project
 
