@@ -37,6 +37,8 @@ pytestmark = [pytest.mark.usefixtures("serve_leases", "unboxed"), pytest.mark.sl
 SLOT = 64_000
 """Tokens a slot of the server up: what a slot holds of four on a 256,000 context, under a coding session's minimum. The canned server
 reports its whole context as one slot's, so it is served as one slot of this size."""
+EMPTY = next(one.name for one in checks.CHECKS if one.alone)
+"""The check that needs the device empty."""
 
 
 def small_installed() -> list:
@@ -120,7 +122,7 @@ def test_a_server_is_full_only_when_every_slot_of_it_is_processing():
 
 
 def a_job_of_both(tmp_path, clock: Clock) -> record.Record:
-    return cli.add_job(job_file(tmp_path, "check free-device\ncheck agent-round-trip\n"), cli.Asked(clock.now - 1, clock.now + 600, name="served-checks"),
+    return cli.add_job(job_file(tmp_path, f"check {EMPTY}\ncheck agent-round-trip\n"), cli.Asked(clock.now - 1, clock.now + 600, name="served-checks"),
                        identity=ME, cwd=tmp_path, begin=lambda _job: None)
 
 
@@ -129,7 +131,7 @@ def stand_in_checks(monkeypatch, ran: list) -> None:
     monkeypatch.setattr(checks, "CHECKS", tuple(
         checks.Check(one.name, one.flow, one.job, one.alone,
                      (lambda _run, _step: ran.append("round-trip") or ("ok", "answered")) if one.name == "agent-round-trip"
-                     else (lambda _run, _step: ran.append("free-device") or ("ok", "down left nothing")))
+                     else (lambda _run, _step: ran.append(EMPTY) or ("ok", "down left nothing")))
         for one in checks.CHECKS))
 
 
@@ -144,7 +146,7 @@ def test_a_served_model_skips_only_the_check_that_needs_the_device_empty_and_not
     made = a_job_of_both(tmp_path, clock)
     assert drive(made, broker, clock) == "done", record.load(made.id).why
     free, trip = record.results(record.load(made.id).current)
-    assert free["state"] == "skipped" and "free-device" in free["why"] and f"port {granted.port}" in free["why"], free
+    assert free["state"] == "skipped" and EMPTY in free["why"] and f"port {granted.port}" in free["why"], free
     assert "a chat" in free["why"], free
     assert (trip["state"], ran) == ("ok", ["round-trip"])
     assert granted.port in broker.servers and broker_holds.JOB_CLAIM not in broker.claims
@@ -169,7 +171,7 @@ def test_the_check_that_needs_the_device_empty_waits_its_turn_behind_work_and_th
     made = a_job_of_both(tmp_path, clock)
     assert drive(made, broker, clock) == "done", record.load(made.id).why
     assert [one["state"] for one in record.results(record.load(made.id).current)] == ["ok", "ok"]
-    assert ran == ["free-device", "round-trip"] and 60 <= clock.slept < 120, clock.slept
+    assert ran == [EMPTY, "round-trip"] and 60 <= clock.slept < 120, clock.slept
 
 
 def test_the_check_that_needs_the_device_empty_gives_up_after_its_bound_and_says_who_has_the_device(tmp_path, monkeypatch, device_broker):
