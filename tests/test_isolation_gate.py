@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import authority, caller, node_health, sentinel
+from poolhouse import authority, caller, sentinel
 from poolhouse.caller import AgentRefused
 from poolhouse.isolation import (
     Arguments,
@@ -33,44 +33,14 @@ from poolhouse.isolation.refusals import sentence
 from poolhouse.platform import start_process
 from poolhouse.sandbox import wrapped
 from tests.confined_kit import repository
-from tests.isolation_kit import SOURCE, person_home, registered_project
+from tests.isolation_kit import SOURCE
 from tests.isolation_world import git
+from tests.kit.terminal_helpers import MARKERS, lead, subagent, terminal
 from tests.sandbox_kit import policy
 
 pytest_plugins = ["node_kit"]
-MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "POOLHOUSE_SESSION_ID")
 EVERY = Arguments(read=("/usr/share",), toolchain=("/usr/bin",), allow_net=("pypi.org",), in_place=True,
                   project="/tmp", protect=("/tmp/x",))
-
-
-@pytest.fixture
-def terminal(tmp_path, monkeypatch, workspace_node):
-    """A process outside any agent on a real node: no marker and no session above it, the gates delegated, a home with credential folders, the
-    node's root as the state root, and a git project the node holds."""
-    for name in (*MARKERS, "POOLHOUSE_WORKSPACE_AGENT", "POOLHOUSE_SUBAGENT", authority.FLOOR_ENV):
-        monkeypatch.delenv(name, raising=False)
-    person_home(tmp_path, monkeypatch)
-    monkeypatch.setenv("POOLHOUSE_HOME", str(workspace_node.state.parent))
-    monkeypatch.setenv("POOLHOUSE_BOARD", workspace_node.board)
-    return registered_project(tmp_path, workspace_node)
-
-
-@pytest.fixture
-def lead(terminal, workspace_node, monkeypatch):
-    """The live main agent session of a real node: marked, named, authenticated by its token."""
-    actor = workspace_node.member("lead")
-    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", actor.name)
-    monkeypatch.setenv("CLAUDECODE", "1")
-    return actor
-
-
-@pytest.fixture
-def subagent(lead, workspace_node, monkeypatch):
-    """A helper of the lead on the same node, as a subagent runs the launcher in its own shell."""
-    kid = workspace_node.member("kid", parent=lead)
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", kid.name)
-    return kid
 
 
 def widen(project: str, **changes) -> object:

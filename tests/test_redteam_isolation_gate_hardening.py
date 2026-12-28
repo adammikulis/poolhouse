@@ -16,13 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import authority, node_health
+from poolhouse import authority
 from poolhouse.isolation import Arguments, IsolationRefused, decide_launch, policy as policies
 from poolhouse.isolation.policy import ProjectPolicy
-from tests.isolation_kit import SOURCE, person_home, registered_project
+from tests.isolation_kit import SOURCE
+from tests.kit.terminal_helpers import lead, terminal
 
 pytest_plugins = ["node_kit"]
-MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "POOLHOUSE_SESSION_ID")
 GATE = """
 import pytest  # a test run: the state root may be moved to the node of the test
 from poolhouse import caller
@@ -47,27 +47,6 @@ print("PATHS" + json.dumps(inside + outside))
 
 def program(code: str) -> list[str]:
     return [sys.executable, "-c", f"import sys; sys.path.insert(0, {SOURCE!r})\n" + code]
-
-
-@pytest.fixture
-def terminal(tmp_path, monkeypatch, workspace_node):
-    """A caller outside any agent on a real node, with a git project the node holds."""
-    for name in (*MARKERS, "POOLHOUSE_WORKSPACE_AGENT", "POOLHOUSE_SUBAGENT", authority.FLOOR_ENV):
-        monkeypatch.delenv(name, raising=False)
-    person_home(tmp_path, monkeypatch)
-    monkeypatch.setenv("POOLHOUSE_HOME", str(workspace_node.state.parent))
-    monkeypatch.setenv("POOLHOUSE_BOARD", workspace_node.board)
-    return registered_project(tmp_path, workspace_node)
-
-
-@pytest.fixture
-def lead(terminal, workspace_node, monkeypatch):
-    """The live main session of the node, registered from this test's own process tree, and this process marked and named as it."""
-    actor = workspace_node.member("lead")
-    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
-    monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", actor.name)
-    monkeypatch.setenv("CLAUDECODE", "1")
-    return actor
 
 
 def said(text: str, prefix: str = "RESULT ") -> str:
