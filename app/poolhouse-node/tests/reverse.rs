@@ -58,3 +58,25 @@ fn a_failing_address_is_not_dialed_again_at_once() {
     a.ok("sync_now", "", &a.token, json!({}));
     assert_ne!(a.member(&b.fp()).unwrap()["last_error"], "marker", "an explicit sync_now dials regardless");
 }
+
+/// The boards `pool_status` of ``a`` says it and ``b`` keep the same.
+fn kept(a: &Dev, b: &Dev) -> Value {
+    a.member(&b.fp()).unwrap()["boards"].clone()
+}
+
+#[test]
+fn a_member_says_which_boards_are_kept_the_same_whichever_side_dialed() {
+    let (a, b) = behind_nat();
+    assert!(kept(&a, &b).is_null() && kept(&b, &a).is_null(), "nothing is claimed before a sync");
+    b.net.sync_once(true).unwrap();
+    assert!(!kept(&b, &a).as_array().unwrap().is_empty(), "the side that dialed");
+    eventually("the side that was dialed to say the same", 10, || kept(&a, &b) == kept(&b, &a));
+}
+
+#[test]
+fn what_an_earlier_sync_said_is_not_shown_once_it_is_old() {
+    let (a, b) = behind_nat();
+    b.net.sync_once(true).unwrap();
+    a.node.lock().unwrap().facts.peer(&b.fp()).boards.values_mut().for_each(|at| *at = 0);
+    assert!(kept(&a, &b).is_null(), "{}", kept(&a, &b));
+}

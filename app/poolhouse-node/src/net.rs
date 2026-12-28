@@ -630,6 +630,7 @@ impl Net {
         let f = n.facts.peer(fp);
         match result {
             Ok(reports) => {
+                f.boards = reports.keys().map(|b| (b.clone(), wall_ms())).collect();
                 (f.last_sync_ms, f.last_seen_ms, f.last_error, f.fails, f.retry_at_ms) = (wall_ms(), wall_ms(), crate::netsync::refused_note(&reports), 0, 0);
                 drop(n);
                 if let Ok(a) = addr.parse::<SocketAddr>() {

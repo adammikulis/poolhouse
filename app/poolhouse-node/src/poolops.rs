@@ -88,6 +88,15 @@ impl crate::node::Node {
         out
     }
 
+    /// The boards a recent sync made the same here and on ``fingerprint`` and that are still shared with it; None when there was none
+    /// lately, so that what was learned earlier is never shown as current.
+    fn boards_in_sync_with(&self, fingerprint: &str, now: u64) -> Option<Vec<String>> {
+        let lately = 5 * crate::net::SYNC_EVERY.as_millis() as u64;
+        let held: Vec<&String> = self.facts.peers.get(fingerprint)?.boards.iter()
+            .filter(|(_, at)| now.saturating_sub(**at) <= lately).map(|(board, _)| board).collect();
+        (!held.is_empty()).then(|| held.into_iter().filter(|board| self.shares(board, fingerprint)).cloned().collect())
+    }
+
     /// The pool as a local client sees it: members with what is known of each, the policy,
     /// whether a join code is open, and this node's listening address.
     pub fn pool_status(&self) -> Value {
@@ -105,6 +114,7 @@ impl crate::node::Node {
                 "connected": f.is_some_and(|f| f.sessions > 0), "addr": f.and_then(|f| f.addr.clone()),
                 "last_seen_ms": f.map_or(0, |f| f.last_seen_ms), "last_sync_ms": f.map_or(0, |f| f.last_sync_ms),
                 "last_error": f.map(|f| f.last_error.clone()).unwrap_or_default(),
+                "boards": (reach != "none").then(|| self.boards_in_sync_with(&d.fingerprint, now)).flatten(),
             });
             let build = if d.fingerprint == me { json!({"build": self.build.id, "build_seq": self.build.seq, "wire": self.build.wire, "build_state": "self", "fix": ""}) } else { self.member_build(&d.fingerprint, &d.name) };
             row.as_object_mut().expect("an object").extend(build.as_object().cloned().unwrap_or_default());
