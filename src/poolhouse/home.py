@@ -2,30 +2,23 @@
 
 `state()` names anything under the state root; `cache()` names anything under the cache
 root. Both read the environment when they are called, so a caller that moves a root sees
-the move without reloading a module. `machine_id()` is the identity this machine is kept
+the move without reloading a module. What the environment must not move is named by
+`poolhouse.accountroots`. `machine_id()` is the identity this machine is kept
 under wherever its name would not tell two machines apart.
 """
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
-import ctypes
 import os
 import secrets
-import sys
-import uuid
 from importlib import import_module
 from pathlib import Path
 
 from poolhouse import lazy
 from poolhouse.files import promote
 
-if os.name == "posix":
-    import pwd
-
-__all__ = ["CACHE_ENV", "OVERRIDES", "ROOT_ENV", "account_home", "account_roots", "cache", "device_id", "expand", "guarded", "home", "machine_id",
-           "moved", "real_roots", "runner_store", "state", "under_test", "user_home", "using_real_roots"]
+__all__ = ["CACHE_ENV", "OVERRIDES", "ROOT_ENV", "cache", "device_id", "expand", "home", "machine_id", "moved", "runner_store", "state",
+           "user_home"]
 
 ROOT_ENV = "POOLHOUSE_HOME"
 """Moves the state root."""
@@ -54,27 +47,6 @@ def user_home() -> Path:
     return Path.home()
 
 
-def account_roots() -> tuple[Path, Path]:
-    """Return the actual account's default state and cache roots, whatever ``HOME`` or ``USERPROFILE`` say."""
-    account = account_home()
-    return account / DEFAULT_NAME, account / ".cache" / CACHE_NAME
-
-
-def account_home() -> Path:
-    """The home directory the system records for this account, whatever ``HOME`` or ``USERPROFILE`` say."""
-    if os.name == "posix":
-        return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
-    profile = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID("5e6c858f-0e22-4760-9afe-ea3317b67173").bytes_le)  # FOLDERID_Profile
-    found = ctypes.c_wchar_p()
-    status = ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(profile), 0, None, ctypes.byref(found))
-    if status:
-        raise OSError(f"the account's home directory lookup failed: {status}")
-    try:
-        return Path(found.value).resolve()
-    finally:
-        ctypes.windll.ole32.CoTaskMemFree(found)
-
-
 def expand(path: str | Path) -> Path:
     """A path somebody named, with a leading ``~`` resolved; ``~name`` of an account that does not exist, or that is no name at
     all (a NUL byte, half a character), stays as written."""
@@ -82,43 +54,6 @@ def expand(path: str | Path) -> Path:
         return Path(path).expanduser()
     except (RuntimeError, ValueError):
         return Path(path)
-
-
-def under_test() -> bool:
-    """Whether this process is a test run: the one place a root may be redirected for what a person owns (`guarded`)."""
-    return "pytest" in sys.modules or "_pytest" in sys.modules
-
-
-_REAL: contextvars.ContextVar[bool] = contextvars.ContextVar("poolhouse_real_roots", default=False)
-
-
-class _RealRoots(contextlib.ContextDecorator):
-    """Within the block or the decorated function, `guarded` names the account's own roots and not the ones the environment moves (a test run
-    keeps its own). The launch gate, the project policy and the node's attestation of who is asking run inside it."""
-
-    def _recreate_cm(self) -> _RealRoots:
-        return _RealRoots()
-
-    def __enter__(self) -> _RealRoots:
-        self._token = _REAL.set(True)
-        return self
-
-    def __exit__(self, *_ignored: object) -> None:
-        _REAL.reset(self._token)
-
-
-using_real_roots = _RealRoots
-real_roots = _RealRoots()
-
-
-def guarded(*parts: str) -> Path:
-    """A path under the root of what a person owns and an agent must not redirect: the authority registry, its audit log, the project policies
-    and the node's state. Everything else asks `state`, which the environment may move. Within `using_real_roots` (the launch gate and what it
-    reads) it is the account's own state root (the account's home from the password database, whatever ``HOME`` or ``POOLHOUSE_HOME`` say),
-    and the state root of the environment only in a test run, so a test keeps its own isolated state."""
-    if _REAL.get() and not under_test():
-        return account_roots()[0].joinpath(*parts)
-    return state(*parts)
 
 
 def home() -> Path:
