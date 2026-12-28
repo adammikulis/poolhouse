@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import bench
+from poolhouse import agent_job_grade, agent_job_record, bench, home
 from poolhouse.bench.efficiency import unbeaten
 from poolhouse.bench.record import Facts, Task
 from poolhouse.log import say
@@ -145,8 +145,6 @@ def _mark(same: Sequence[Line]) -> None:
 
 def _jobs() -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """Every agent job run of this machine as `lines` takes them."""
-    from poolhouse import agent_job_grade, agent_job_record
-
     out = []
     for name in agent_job_record.names():
         held = agent_job_grade.record(name)
@@ -203,8 +201,6 @@ def add_arguments(sub: Any) -> argparse.ArgumentParser:
 
 
 def run(args: Any) -> int:
-    from poolhouse import home
-
     kept = bench.runs(args.kept) if home.expand(args.kept).exists() else []
     found = lines(kept, [] if args.no_jobs else _jobs())
     if args.json:

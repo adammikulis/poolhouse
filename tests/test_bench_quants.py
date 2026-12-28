@@ -230,7 +230,7 @@ def costed_served(thought):
     """PLUMBING ONLY: a canned server whose marked replies carry invented usage and timings."""
     @contextlib.contextmanager
     def served(args, model, *, context, parallel, cache=""):
-        def chat(messages, think, on_delta, stream_options):
+        def chat(messages, think, on_delta=lambda kind, text: None, **_):
             thought.append(think)
             on_delta("content", CANNED_MARKER)
             usage = {"prompt_tokens": 40, "completion_tokens": 1500,

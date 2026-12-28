@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from poolhouse.asking import Asking
+from poolhouse.client.health import quant_from_model_path
 
 __all__ = ["Facts", "Measured", "Spread", "Task", "prompt_digest", "rate"]
 
@@ -178,8 +179,6 @@ class Facts:
 
     @classmethod
     def of(cls, server: Mapping[str, Any]) -> Facts:
-        from poolhouse.client.health import quant_from_model_path
-
         by = server.get("served_by") if isinstance(server.get("served_by"), Mapping) else {}
         checked = server.get("preflight") if isinstance(server.get("preflight"), Mapping) else {}
         settings = server.get("settings") if isinstance(server.get("settings"), Mapping) else {}

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any
 
 __all__ = ["HALF_THE_TOKENS", "HEAD", "RULE", "SAME_AND_HALF", "Relative", "carried",
            "counted", "note", "relative", "row_cells", "unbeaten", "with_rates"]
@@ -20,10 +20,9 @@ SAME_AND_HALF = "same accuracy, half the tokens"
 HEAD = "| gen/q | acc vs best | tok vs best | verdict "
 RULE = "| --- | --- | --- | --- "
 _EDGE = 1e-9
-_K = TypeVar("_K")
 
 
-def unbeaten(points: Mapping[_K, tuple[float, float]]) -> set[_K]:
+def unbeaten[K](points: Mapping[K, tuple[float, float]]) -> set[K]:
     """Of ``{name: (score, cost)}``, the names no other is at least as good on both, and better on one, than."""
     return {name for name, (score, cost) in points.items()
             if not any(s >= score and c <= cost and (s > score or c < cost) for s, c in points.values())}
