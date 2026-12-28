@@ -12,9 +12,9 @@ The bar and its checked state are in [docs/release-readiness.md](docs/release-re
 
 | Release step, in order | Next | Where |
 |---|---|---|
-| Merge ready work | Review and merge #318, #319; finish the draft #268 | `docs/landing.md` |
+| Merge ready work | Finish the draft #268 | `docs/landing.md` |
 | Remove the last agent script | Once every installed runtime smoke-tests a build with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
-| Install the one-job rename once | Merge `integration/jobs` into `0.3dev`, `poolhouse runtime ensure`, restart `poolhouse-traind` (its first start clears the old state), `poolhouse pool found`; check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
+| Prove the one-job rename | Check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 
 A check that cannot run says why and stops nothing; every held state has one release that always works, with a test; done means proven on the installed devices; fewer branches at once.
 
@@ -33,7 +33,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 
 | Release step, after the flows | Next | Where |
 |---|---|---|
-| Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: land #318, run them on the development branch and fix what is red | `.github/workflows` |
+| Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: run them on the development branch and fix what is red | `.github/workflows` |
 | Windows app window | The app window does not start its daemon: it runs `poolhouse-headless.exe --root C:\Users\...\.poolhouse\traind`, WSL's daemon refuses a launch secret on a Windows mount, and the window reads its identity secret from the Windows side. Fresh installs fail too | `app/src-tauri/src/main.rs`, `src/poolhouse/fleet/launch_secret.py`, `src/poolhouse/fleet/wsl.py` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | `scripts/github-protection --check` reports 12 findings. `scripts/github-protection-apply --apply` needs the owner's approval: the release environment first, the rest once the agent identity and signing key exist | `docs/github-protection.md` |
@@ -134,4 +134,4 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 
 ## Not in 0.3.0
 
-Phone founding, further governance slices, the Android app, guest access, Tailscale, native Windows, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode.
+Phone founding, further governance slices, Tailscale, Linux as a supported platform, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode. Guest access and the old phone link are being removed: a phone or a friend joins the pool as a member.
