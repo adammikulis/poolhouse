@@ -242,8 +242,11 @@ def request_body(method: str, params: dict | None = None, *, board: str = "", to
 
 
 def result_of(body: bytes) -> dict:
-    """The result in a node's reply, or `Refused` when the reply says it was."""
+    """The result in a node's reply, `Refused` when the reply says it was, and `ValueError` when the reply is not a JSON object with an
+    object for any error: whatever listens on the socket chose these bytes, and a caller catches `ValueError`."""
     reply = json.loads(body)
+    if not isinstance(reply, dict) or not isinstance(reply.get("error") or {}, dict):
+        raise ValueError("the reply on the node's socket is not one a node sends")
     if reply.get("ok") is not True:
         error = reply.get("error") or {}
         raise Refused(str(error.get("message", "refused")), error.get("grant"), str(error.get("code", "")))
