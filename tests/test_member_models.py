@@ -13,7 +13,6 @@ import io
 import json
 import shutil
 import socket
-import ssl
 import threading
 import time
 import urllib.parse
@@ -266,7 +265,7 @@ def test_the_lease_routes_give_a_stranger_nothing_and_a_member_only_its_own(two_
         one = member.lease_model(NAME)["lease"]
         assert status("/leases", json.dumps({"model": NAME}).encode()) == 429
         member.end_lease(one)
-        stranger = http.client.HTTPSConnection("127.0.0.1", shared.server.server_port, context=ssl._create_unverified_context(), timeout=30)
+        stranger = http.client.HTTPSConnection("127.0.0.1", shared.server.server_port, context=tls.certificate_context(row.certificate), timeout=30)
         with contextlib.closing(stranger):
             stranger.request("POST", "/leases", body=json.dumps({"model": NAME}), headers={"Content-Type": "application/json"})
             assert stranger.getresponse().status in (401, 403)
