@@ -12,7 +12,7 @@ from poolhouse import home, runtime_git
 from poolhouse.board.client import Client, Denied, Invalid
 from poolhouse.board.terminal import terminal_id
 
-__all__ = ["BOARD_ENV", "DEVICE", "PLACER", "add", "at_path", "board_id", "existing", "find", "remove", "require", "resolve", "take"]
+__all__ = ["BOARD_ENV", "DEVICE", "PLACER", "add", "at_path", "board_id", "existing", "find", "remove", "require", "resolve", "take", "word"]
 
 BOARD_ENV = "POOLHOUSE_BOARD"
 DEVICE = "pool"
@@ -30,8 +30,12 @@ def board_id(path: Path) -> tuple[str, Path] | None:
         return None
     common_dir = Path(common).resolve()
     tree = common_dir.parent if common_dir.name == ".git" else common_dir
-    word = re.sub(r"[^a-z0-9]+", "-", tree.name.lower()).strip("-")[:30] or "project"
-    return f"{word}-{hashlib.sha256(str(common_dir).encode()).hexdigest()[:6]}", tree
+    return f"{word(tree.name)}-{hashlib.sha256(str(common_dir).encode()).hexdigest()[:6]}", tree
+
+
+def word(folder: str) -> str:
+    """The word a board is called after its folder's name, the same on every computer."""
+    return re.sub(r"[^a-z0-9]+", "-", folder.lower()).strip("-")[:30] or "project"
 
 
 def at_path(client: Client, path: Path) -> str:
@@ -96,8 +100,9 @@ def require(client: Client, board: str, tree: Path) -> None:
                                "so it has none of its own.")
 
 
-def take(client: Client, where: Path, tree: Path) -> str:
-    """Register the repository of ``where`` as the working tree ``tree`` and as nothing else, and return its board.
+def take(client: Client, where: Path, tree: Path, *, board: str = "") -> str:
+    """Register the repository of ``where`` as the working tree ``tree`` and as nothing else, and return its board: the one `board_id` names, or
+    ``board`` (the one another computer offers for it).
 
     What the node holds afterwards is checked: a registration this call made that is not ``tree``, or that ``where`` does
     not resolve to, is removed again, whatever stopped the check.
@@ -106,7 +111,7 @@ def take(client: Client, where: Path, tree: Path) -> str:
     found = board_id(where)
     if found is None or found[1] != tree:
         raise Denied("denied", changed)
-    board = found[0]
+    asked, board = board, board or found[0]
     added = True
     try:
         client.call("project_add", "", _placer(client, board), id=board, kind="git", path=str(tree))
@@ -121,7 +126,7 @@ def take(client: Client, where: Path, tree: Path) -> str:
                          "This folder holds, or is inside, a folder that already has a workspace, or its repository is "
                          "registered elsewhere, so it cannot have a workspace of its own.") from unknown
         require(client, held, tree)
-        if added and held != board:
+        if (added or asked) and held != board:
             raise Denied("denied", changed)
         kept = True
         return held

@@ -56,11 +56,12 @@ def test_the_command_in_a_real_sandbox_adds_nothing(tmp_path):
 
 @pytest.fixture
 def started(monkeypatch):
-    """Jobs whose processes this test starts from this checkout; every one left is ended."""
+    """Jobs whose processes this test starts from this checkout; every one left is ended, those of a job that `add_job` made and then
+    raised for among them: this test's state holds no job of anyone else's."""
     monkeypatch.setattr(runtime, "available", lambda: None)
     jobs: list[str] = []
     yield jobs
-    for job in jobs:
+    for job in {*jobs, *(each.id for each in record.jobs())}:
         for process in processes(job):
             process.kill()
 

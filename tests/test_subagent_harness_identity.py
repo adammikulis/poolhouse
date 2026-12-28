@@ -471,8 +471,9 @@ def test_a_call_whose_shell_never_runs_stops_counting_once_its_result_shows_it_i
     scene.allow("rev1", ASK, tool_use_id="toolu_never", transcript_path=str(main))   # refused after this hook: no shell runs it
     if failed is not None:
         result(main.with_suffix("") / "subagents" / "agent-rev1.jsonl", "toolu_never", failed, ago)
-    typed = scene.shell("echo typed")
-    assert ("no workspace identity" in typed.stderr) is not over, typed.stderr
+    typed = scene.shell("echo ${POOLHOUSE_NO_IDENTITY-}")
+    assert ("no record of its caller" in typed.stdout) is not over, typed.stdout
+    assert "no workspace identity" not in typed.stderr, "a command that asks for no identity is not spoken to: " + typed.stderr
     for attempt in range(3):
         scene.allow(LEAD, ASK, tool_use_id=f"toolu_lead{attempt}", transcript_path=str(main))
         done = scene.shell(ASK)

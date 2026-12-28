@@ -224,7 +224,7 @@ fn answer(net: &Net, node: &mut Node, der: &[u8], ip: IpAddr, req: &Value, place
         ("members", _) => members(node, &fp, req),
         ("service_binding", _) => crate::services::peer_binding(node, req),
         ("acts", _) => crate::gov::wire::serve(node, req),
-        ("boards", _) => Ok(json!({"boards": node.boards_shared_with(&fp)})),
+        ("boards", _) => Ok(json!({"boards": boards(node, &fp, req)})),
         ("vector", _) => vector(node, &fp, &bfp, req),
         ("pull" | "push", _) => {
             let done = if op == "pull" { pull(node, &fp, &bfp, req) } else { push(node, &fp, &bfp, req) }?;
@@ -239,6 +239,19 @@ fn answer(net: &Net, node: &mut Node, der: &[u8], ip: IpAddr, req: &Value, place
         }
         _ => Err(Error::Invalid("unknown op".into())),
     }
+}
+
+/// The boards this device gives ``fp``. The request names those the peer gives this one, so what the two have in common is known here too, before
+/// any row moves: a board either side stopped giving is forgotten at once, and having none in common is remembered as such.
+fn boards(node: &mut Node, fp: &str, req: &Value) -> Vec<String> {
+    let given = node.boards_shared_with(fp);
+    if let Some(theirs) = req.get("mine").and_then(Value::as_array) {
+        let common: Vec<&str> = given.iter().map(String::as_str).filter(|board| theirs.iter().any(|t| t.as_str() == Some(board))).collect();
+        let facts = node.facts.peer(fp);
+        facts.boards.retain(|board, _| common.contains(&board.as_str()));
+        facts.none_in_common_ms = if common.is_empty() { crate::poolops::wall_ms() } else { 0 };
+    }
+    given
 }
 
 /// How a served connection ended.

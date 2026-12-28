@@ -349,7 +349,7 @@ def test_routed_commands_run_through_the_front_door_and_have_no_console_script()
     routed = declarations.ROUTED
     assert {"open", "help", "device", "device-setup", "features", "credentials", "local-network", "runtime", "schedule", "job", "test",
             "pool", "serve", "models", "setup", "doctor", "chat", "security", "memory", "reputation", "log", "decide", "speech",
-            "store", "graph", "audit"} == set(routed)
+            "store", "graph", "audit", "project"} == set(routed)
     assert set(SCRIPTS) == {"poolhouse", "poolhouse-traind", "poolhouse-mcp", "poolhouse-claude", "poolhouse-codex",
                             "poolhouse-opencode", "poolhouse-workspace"}, "a script exists only for what another program starts by name"
     words = cli.commands()
