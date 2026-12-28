@@ -19,7 +19,6 @@ from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.launch_secret import LaunchSecret
 from poolhouse.fleet.studio_webhooks import WebhookSources
 from poolhouse.guard import harm
-from poolhouse.guest.store import Store as GuestStore
 from poolhouse.isolation import test_fence
 from poolhouse.sentinel.member_work import Here
 from poolhouse.workspace import harness_ancestry
@@ -167,12 +166,13 @@ def test_no_agent_reads_a_webhook_source_s_signing_key(machine, tmp_path):
     _kept_from_every_agent(machine, tmp_path, keys[0])
 
 
-def test_no_agent_reads_this_computer_s_guest_key(machine, tmp_path):
+def test_no_agent_reads_a_guest_key_an_older_install_left(machine, tmp_path):
+    """Guest access is gone and its state is not migrated, so a key it made may still be there."""
     layout, _ = machine
-    _kept_from_every_agent(machine, tmp_path, GuestStore().identity().keyfile)
-    read = [Path(each) for each in profile.deny_read(layout)]
-    for name in ("guest/endpoints/8771", "guest/computers.json"):  # what says whether an address is another person's computer
-        assert not any((layout.state / name).is_relative_to(denied) for denied in read), name
+    key = layout.state / "guest" / "identity" / "key.pem"
+    key.parent.mkdir(parents=True)
+    key.write_text("a marked stand-in, not a key\n")
+    _kept_from_every_agent(machine, tmp_path, key)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs POSIX file permissions")

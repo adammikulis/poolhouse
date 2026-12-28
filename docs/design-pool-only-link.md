@@ -1,6 +1,6 @@
 # Pool membership is the only link
 
-Design only; nothing here is built. Words follow [glossary.md](glossary.md). `person` and `access` join the glossary in slice 6.
+Design only; of section 6 only slice 2 is built. Words follow [glossary.md](glossary.md). `person` and `access` join the glossary in slice 6.
 
 Two devices are linked when they are members of one pool, and in no other way. A person's phone and computer are linked because both joined the person's pool; a friend's computer is linked because it joined. Every other way one device trusts another (a phone link with its own port and token, a guest list, per-device trust files, a pinned-key list) is a second trust list and is deleted or becomes a view of the member table. What a member may see is scoped by project (section 5).
 
@@ -42,7 +42,7 @@ Paths are under `app/poolhouse-node/src` (Rust), `app/android` (Kotlin) and `src
 
 ### 1.3 Guest access (Python)
 
-`guest/` (1,452 lines: `gateway.py`, `joining.py`, `store.py`, `control.py`, `local.py`, `wire.py`, `engine.py`, `disclosure.py`, `requests.py`, `__main__.py`), `docs/guest.md` (77), `tests/test_guest*.py` (512), `harnessing.py:46,629`. All deleted. `serve/private.py` (55) and the `private` field of `serve/backend.py:354` are deleted unless a reader other than `guest/` is found when the slice is cut.
+Deleted (slice 2), with `serve/private.py` and the `private` field of `ServerSpec`, which only guest access set. State it kept under `guest/` is not migrated; `protectedstate.py` still closes `guest/identity` to agents while such a key can exist.
 
 ### 1.4 Android
 
@@ -60,7 +60,7 @@ The node's own phone endpoint serves `hello`, `add`, `decide`, `status`, `list`,
 
 ### 1.5 Documents
 
-`docs/phone-approval.md` (595; its first section already says no command reaches the node's phone side), `docs/design-phone-free-pools.md` (544), `docs/guest.md`, `app/android/README.md` "Linking", `docs/node.md` phone sections. Rewritten or deleted in slice 6.
+`docs/phone-approval.md` (595; its first section already says no command reaches the node's phone side), `docs/design-phone-free-pools.md` (544), `app/android/README.md` "Linking", `docs/node.md` phone sections. Rewritten or deleted in slice 6.
 
 ## 2. Target
 
@@ -153,14 +153,13 @@ The phone offers its model as any member does (`offer`, `service_binding`, `serv
 
 A friend's computer joins with a passphrase from a computer of the owner's, and the owner confirms its check words once. It is a member like any other: its certificate is in the roster, its board logs verify, it can serve models and take jobs it is given. It is a new person (`new: true`) of class `computer`. It holds no admin key, no shard right and no project: it sees the pool board and nothing else until a project is shared with it (section 5). It is removed with `member_remove`, one action, and the removal cuts its logs (`roster.log_cuts`).
 
-`guest/` gave model calls only, through a private server that kept nothing on disk and a listener that answered nothing else. A member's model call is an ordinary pool call served through the broker, and the private server is deleted with the listener. That is the cost of "full member"; the host's protection is that the member has no access to any project it was not given, can run nothing on the owner's machines without `run` on a project (5.2), and is removed in one action.
+Guest access gave model calls only, through a private server that kept nothing on disk and a listener that answered nothing else. A member's model call is an ordinary pool call served through the broker, and the private server went with the listener. That is the cost of "full member"; with slice 1 the host's protection is that the member has no access to any project it was not given, can run nothing on the owner's machines without `run` on a project (5.2), and is removed in one action. Until then it is what 5.1 says.
 
 ## 4. What moves from where
 
 | Today | Target |
 |---|---|
 | phone token, push key, key fingerprint in `Phone` | member certificate, `push_register`, `AdminKey.device` |
-| guest certificate pin list (`guest/store.py`) | roster |
 | `device_trust.json`, `devices.json`, `members.json`, `trust.json`, `phones.json`, `sharing.json` | roster and the access list |
 | one QR with `pin` and `secret` | one QR with a long passphrase, the pool id and addresses |
 
@@ -243,15 +242,15 @@ Test ids are the new or changed test; each fails on the base before the change.
 | # | Slice | Files | Fails first | Lines out / in |
 |---|---|---|---|---|
 | 1 | **Persons and project access.** Admit gains `person`, `new`, `class`, `key`; the fold rules of 2.2; `access` rows, genesis and head record on the pool board; `shares` reads the list; default is no board for a member; `project share/unshare` behind `person_only`; shard `project` field, receive-side check and fence refusal; peer op `file_get`; daemon binding gains `person`; cut paths on unshare; `device_trust` goes | `gov/body.rs`, `gov/roster.rs`, `gov/ops.rs`, `gov/keys.rs`, `gov/owner_claim.rs`, `sharing.rs`, `device_trust.rs`, `peer.rs`, `net.rs`, `netsync.rs`, `shard/{spec,consent,host,runtime}.rs`, `files.rs`, `landing.rs`, `grants/{spec,book}.rs`, `jobs/fold.rs`, `approvals/content.rs`, a new `access.rs`, `src/poolhouse/fleet/{service_pool,callers,api,member_view}.py`, `src/poolhouse/workspace/` project command | `tests/access.rs::a_member_joined_by_code_sees_no_board`, `::give_then_revoke_stops_the_next_pull`, `::a_revoke_beats_a_concurrent_grant_and_a_revoked_signers_later_row`, `::a_second_board_of_the_same_name_with_another_genesis_is_not_served`, `::a_stale_device_refuses_a_project_it_cannot_show_current`, `::unshare_stops_a_running_shard_and_releases_its_lease`, `::a_shard_is_refused_without_run_on_its_project`, `::a_shard_is_refused_on_a_platform_with_no_fence`, `::an_agent_session_cannot_share_a_project`; `tests/persons.rs::an_admit_naming_an_existing_person_needs_that_persons_signer`, `::an_admission_signer_mints_only_new_persons`, `::a_name_never_decides_a_person`; `tests/test_member_scope.py::the_daemon_refuses_a_submission_for_a_project_without_run`; `device_trust.rs` tests removed | about 520 out, 900 in |
-| 2 | **Guest deletion.** Delete `guest/`, `docs/guest.md`, its tests, the `harnessing.py` check | `src/poolhouse/guest/`, `harnessing.py`, `tests/test_guest*.py`, `docs/guest.md`, `serve/private.py` if unused | `tests/test_pool_member_serves.py::a_member_with_no_project_access_gets_model_calls_only` (a full member reaches models and no board, and no shard); an import test that `poolhouse.guest` is gone | about 2,100 out, 60 in |
+| 2 | **Guest deletion.** Landed ahead of slice 1 | done | | |
 | 3 | **Node phone side out; member approvers in.** Delete `phone/` but `push`; `AdminKey.device`, `"v": 4`; `Authority` reads the charter; the rules of 2.3; peer ops `approval_get`, `approval_decide`, `push_register`; move `words`; trim `phone_verify` | `phone/`, `approvals/*`, `gov/keys.rs`, `gov/charter.rs`, `grants/authority.rs`, `grants/person.rs`, `peer.rs`, `node.rs`, `main.rs`, `api.rs`, `gov/phone_verify/`, tests `phone_*.rs`, `kit/phone.rs`, `grants_authority_phones.rs`, `tests/test_phone_*.py` | `tests/approvals.rs::a_member_device_key_decides_over_the_peer_link`, `::a_decision_from_another_members_certificate_is_refused`, `::a_key_listed_for_a_removed_member_decides_nothing`, `::approval_get_hides_a_request_on_a_board_the_holder_cannot_read`, `::a_phone_key_is_refused_as_the_only_counting_key`, `::a_friends_admin_key_approval_text_names_the_threshold`; the existing endpoint and enrolment tests are deleted | about 3,350 out, 550 in |
 | 4 | **Android join client and QR.** `poolhouse-peer` crate and JNI; join with the confirmation of 2.1, member client, `attach`, `push_register`, approval screens; remove REST client | `app/poolhouse-node/` (crate split), `app/android/core`, `app/android/app`, `app/android/llm/pool`, `phone_check.py` | `app/android/core/src/test/.../JoinTest` (join against a real node in a test process; refuses a QR whose pool id differs from the node's; admits nothing before the issuer confirms), `ApprovalTest` (decision verified by a node), `tests/test_android_phone_check.py` rewritten to the join QR | about 2,400 out, 1,500 in |
 | 5 | **Onboard trust files become views.** Delete `devices.py`, the `members.json`/`trust.json` reads, `device_secret`, `mac_gate`'s device branch; `resolve` and `ssh_address` read member addresses from the roster; `pinned_keys` reads the signer set of 7 | `fleet/onboard/{devices,trusted,transfer,bootstrap,cli,ssh_cli}.py`, `fleet/callers.py`, `fleet/daemon.py:264`, `serve/guarded.py` | `tests/test_onboard_trusted.py::pinned_keys_are_the_owners_person_and_listed_admin_keys`, `::a_member_key_outside_that_set_signs_nothing`, `::a_removed_device_stops_counting`; `tests/test_onboard_cli.py::fetch_resolves_a_member_address_from_the_roster`; `tests/test_onboard_devices.py` deleted | about 900 out, 250 in |
-| 6 | **Documents.** Rewrite `phone-approval.md`, `design-phone-free-pools.md`, `android/README.md`; add `person` and `access` to the glossary; delete `guest.md` links | `docs/` | `tests/test_glossary.py`; a link check | about 700 out, 300 in |
+| 6 | **Documents.** Rewrite `phone-approval.md`, `design-phone-free-pools.md`, `android/README.md`; add `person` and `access` to the glossary | `docs/` | `tests/test_glossary.py`; a link check | about 700 out, 300 in |
 
 Order and why:
 
-- Slice 1 lands before 2: guest deletion leaves a friend as a member, and members must see no board and run no shard until given access.
+- Slice 2 landed before 1, on the owner's order. Until slice 1 lands, a friend who joins by code is a member like any other: shared every board a device holds unless that device says otherwise, and taking and sending test shards (5.1).
 - Slice 1 changes the admit, charter and fold formats, so the owner's pool is founded again with persons, the PC joins `for=me`, and slice 1 is not merged before that is done; there is no conversion of an existing pool.
 - Slice 3 lands before 4. The app has no approval screens today and the node's phone endpoint has no caller, so nothing that approves is lost between them; before slice 3 merges, a check of the live charters confirms that no pool's only counting admin key is a `phone-keystore` key.
 - Slices 5 and 3 touch none of the same files and run in parallel with each other once 1 is merged.
@@ -269,7 +268,7 @@ Total about 9,970 lines out, 3,560 in.
 | Check words of the phone key shown on both screens | a person compared the key before approving | the issuing device shows the joiner's check words and class and asks once |
 | Phone approval of a further phone (`PHONE_ADD`) | a key already held approved each new key | `add_device` needs an admin key, a live admission signer or the person's yes window on the issuing computer (`can_admit`); a key becomes an admin key only by `admin_add` signed by the existing admins and the new key's acceptance |
 | `gov/phone_verify` checkpoint, binding, clock | a phone refused a chain that rolled back or a clock set back | the member's own pool fold; the request check and renderer are kept, so a key signs only an act its holder's copy of the chain shows |
-| Guest list and pinned guest certificate | a stranger got model calls only, and nothing on disk | the friend is a member: no project without access, no shard without `run`, no admin key, one-action removal. Not covered: a friend's model call is served like any member's, with no private server |
+| Guest list and pinned guest certificate | a stranger got model calls only, and nothing on disk | the friend is a member: no admin key, one-action removal, and from slice 1 no project without access and no shard without `run`. Not covered: until slice 1, what 5.1 gives any member; a friend's model call is served like any member's, with no private server |
 | `device_trust.json` | a member's entries counted only if this device said so | a `job` entry counts when its writer's person holds `run`; the default is no board, stricter than the default of "every board" for a code member today |
 | Local fence for shards on macOS only, receive on by default | a shard ran in a fence on the one platform that had one | the receiver checks `run` of the sender's person on the project, and refuses where no fence exists |
 | `devices.json` HMAC secrets | per-device secret for file requests | the member certificate, already checked by `identify`; the file holds no row in any install |

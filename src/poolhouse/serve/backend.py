@@ -26,7 +26,6 @@ from poolhouse.serve import (
     exit_guard,
     grant,
     kvcache,
-    private,
     projector,
     startup,
 )
@@ -351,7 +350,6 @@ class ServerSpec:
     # "" serves with llama-server (or tree decoding for MLX weights); "vllm" or "sglang"
     # serves Hugging Face weights with that engine.
     engine: str = ""
-    private: str = ""   # who alone it is for, "" for an ordinary one: `poolhouse.serve.private`
 
     @property
     def is_hf_ref(self) -> bool:
@@ -563,11 +561,10 @@ class LlamaServerBackend(ServerBackend):
             raise UnknownFlag("\n".join(
                 f"this llama-server has no {flag}" + (f"; it has {near}" if near else "")
                 for flag, near in lacking))
-        return [*argv, "--metrics"] if "--metrics" in known and not private.sealed_argv(argv) else argv
+        return [*argv, "--metrics"] if "--metrics" in known else argv
 
     def command(self, spec: ServerSpec) -> list[str]:
         """Build the argv."""
-        spec = private.sealed(spec)
         argv = [str(self.binary), "--host", DEFAULT_HOST, "--port", str(spec.port)]
         if spec.api_key:   # a file of mode 0600, never the command line every process of the machine can read
             argv += ["--api-key-file", str(serverkeys.write_key_file(spec.port, spec.api_key))]
@@ -586,7 +583,7 @@ class LlamaServerBackend(ServerBackend):
         if flag := unlisted_flag(list(spec.extra_args), LLAMA_FLAGS):
             raise ServerFailed(f"{flag} is not a flag Poolhouse passes to llama-server: a flag that "
                                f"names a file or a repository is set on the spec and verified")
-        argv += [*spec.extra_args, *private.flags(spec)]
+        argv += list(spec.extra_args)
         return argv
 
     @staticmethod
@@ -776,7 +773,7 @@ class LlamaServerBackend(ServerBackend):
         ``starting`` takes ``check_flags``, ``preflight`` and ``warmup_request``, each
         ``True`` unless passed otherwise.
         """
-        spec = projector.on_disk(self.resolved_draft(self.resolved_model(private.sealed(spec))), asked=spec.model, fetch=fetched)
+        spec = projector.on_disk(self.resolved_draft(self.resolved_model(spec)), asked=spec.model, fetch=fetched)
         spec, yarn_said = self.resolved_context(spec)
         if yarn_said:
             logger.warning(yarn_said)
@@ -803,7 +800,7 @@ class LlamaServerBackend(ServerBackend):
             # llama-server refuses to start rather than create this itself: "not a
             # directory" is its whole complaint.
             Path(spec.slot_save_path).mkdir(parents=True, exist_ok=True)
-        log_path = private.NOWHERE if spec.private else server_log("llama-server", spec.port)
+        log_path = server_log("llama-server", spec.port)
         logger.info("starting: %s", " ".join(argv))
 
         extra_env = {}
@@ -814,11 +811,10 @@ class LlamaServerBackend(ServerBackend):
             # nothing to summarise.
             extra_env["LLAMA_SERVER_SLOTS_DEBUG"] = "1"
 
-        env = private.environment(self.environment(extra_env or None), spec.private)
+        env = self.environment(extra_env or None)
         evidence = startup.capture(spec, self.binary, argv, environment=env)
         confined = None
-        # A guest's server reads what someone outside the pool sends: it always runs boxed, reaching nothing of the owner's files.
-        if spec.private or confinement.wanted(self.sandboxed):
+        if confinement.wanted(self.sandboxed):
             confined = confinement.confine(
                 argv, env, self.binary, writable=[spec.slot_save_path] if spec.slot_save_path else [])
             argv, env = confined.argv, confined.env

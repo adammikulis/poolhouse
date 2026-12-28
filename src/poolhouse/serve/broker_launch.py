@@ -26,7 +26,6 @@ from poolhouse.serve import (
     inuse,
     llamacpp_provider,
     mtp,
-    private,
     projector,
     quant_guard,
     stopping,
@@ -220,10 +219,10 @@ class Launcher(Admitting, Projecting):
     def _permitted(self, spec: ServerSpec, escalate: bool) -> ServerSpec:
         """``spec`` as it will be started, or `ServerFailed` when the port was just given up
         on or a limit on this machine refuses the lease."""
-        spec = private.sealed(reusing_installed(spec))
+        spec = reusing_installed(spec)
         if spec.chat_template_file and self.manager.backend_for(spec).renders_late_system:
             spec = replace(spec, chat_template_file=None)
-        if escalate and not spec.private:   # escalating saves slots to disk, which a private server never does
+        if escalate:
             # llama.cpp's slot-save file carries the cache's stream count, and a restore
             # raises "n_stream mismatch" the moment that count differs from the file's --
             # which a change in slot count always does unless every stream is one shared

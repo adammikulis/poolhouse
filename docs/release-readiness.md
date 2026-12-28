@@ -43,7 +43,6 @@ Everything outside the bar above, including:
 - founding a pool from the phone;
 - the further governance slices (recovery, reissue and copy defence, many pools on a device, check words);
 - the Android app;
-- guest access;
 - Tailscale;
 - native Windows, without WSL;
 - the macOS signing certificate.

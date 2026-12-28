@@ -93,11 +93,6 @@ concept = "the lock around setting up the GitHub App an agent signs in as"
 via = ["state"]
 
 [[folder]]
-name = "guest"
-concept = "guest access: the friends a person lets use this device's compute"
-via = ["state"]
-
-[[folder]]
 name = "harness"
 concept = "the coding-harness sessions this device registered"
 via = ["state"]
