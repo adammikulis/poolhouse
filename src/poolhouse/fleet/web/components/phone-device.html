@@ -8,6 +8,8 @@
 .phone-part video { max-width: 100%; }
 .phone-part .transcript li { white-space: pre-wrap; }
 #workspace[data-phone="chat"] > chat-view { display: none !important; }
+/* An address ending #pool or #models makes the browser scroll to the view of that name, past this phone's own part above it. */
+#workspace main[id] { scroll-margin-top: 100vh; }
 </style>
 <script>
 (function () {
