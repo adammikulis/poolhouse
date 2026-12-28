@@ -2,9 +2,10 @@
 # A commit message is source too. Refuse one that names a real person, and record which agent wrote it
 # (author-trailer).
 #
-# Configured by the same environment variables as no-real-names: NAMES_GRAPH, NAMES_SCRAPE,
-# NAMES_FIXTURES, PYTHON. With no database configured, only ~/.config/pii-deny.txt is refused; with no
-# names at all the hook prints that the check is inactive.
+# The message is read by the same detector as a staged file (poolhouse.redact.hook, from this hook's own
+# checkout), plus the names a person lists in ~/.config/pii-deny.txt, which is optional. A detector that
+# cannot run refuses the commit and says why. Configured by the same environment variables as
+# no-real-names: NAMES_FIXTURES, PYTHON.
 #
 # Install:  python scripts/install-hooks.py
 # Override: SKIP_NAME_CHECK=1 git commit ...   only after reading what it flagged.
@@ -28,66 +29,15 @@ fi
 PY="$PYTHON"
 "$PY" "$here/author-trailer" "$MSG" || echo "commit-msg: no Author-agent line was added" >&2
 [ -n "$SKIP_NAME_CHECK" ] && exit 0
-"$PY" - "$MSG" <<'PY' || exit 1
-import json, os, re, sys
-
-HOME = os.path.expanduser("~")
-GRAPH = os.environ.get("NAMES_GRAPH", "")
-SCRAPE = os.environ.get("NAMES_SCRAPE", "")
-FIXTURES = os.environ.get("NAMES_FIXTURES", "tests/known-fixtures.txt")
-names = set()
-unread = []
-if GRAPH:
-    try:
-        graph = json.load(open(GRAPH, encoding="utf-8"))
-        names |= {n["label"] for n in graph.get("nodes", []) if n.get("kind") == "person"}
-        names |= {m["sender"] for m in (graph.get("messages") or {}).values() if m.get("sender")}
-    except (OSError, ValueError):
-        unread.append(f"NAMES_GRAPH={GRAPH}")
-if SCRAPE:
-    try:
-        for line in open(SCRAPE, encoding="utf-8"):
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(row, dict) and row.get("sender"):
-                names.add(row["sender"])
-    except OSError:
-        unread.append(f"NAMES_SCRAPE={SCRAPE}")
-for path in (f"{HOME}/.config/pii-deny.txt",):
-    try:
-        names |= {ln.strip() for ln in open(path, encoding="utf-8") if ln.strip()}
-    except OSError:
-        pass
-for source in unread:
-    print(f"commit-msg: {source} could not be read, so its names are not refused", file=sys.stderr)
-if not names:
-    print("commit-msg: name check inactive: no names to refuse, so a real name in this message is not caught; "
-          "set NAMES_GRAPH or NAMES_SCRAPE, or list names in ~/.config/pii-deny.txt", file=sys.stderr)
-# the same allow-lists the pre-commit hook reads: what is invented, or deliberately permitted
-allowed = set()
-root = os.popen("git rev-parse --show-toplevel").read().strip()
-fixtures = FIXTURES if os.path.isabs(FIXTURES) else f"{root}/{FIXTURES}"
-for path in (fixtures, f"{root}/tests/known-fixtures.txt", f"{HOME}/.config/pii-allow.txt"):
-    try:
-        for line in open(path, encoding="utf-8"):
-            body = line.split("#")[0].strip()
-            if body:
-                allowed.add(body.casefold())
-    except OSError:
-        pass
-
-text = open(sys.argv[1], encoding="utf-8").read()
-bad = sorted({n for n in names if n.casefold() not in allowed and len(n) > 2
-              and re.search(rf"(?<![\w.]){re.escape(n)}(?![\w])", text, re.I)})
-if bad:
-    print("commit-msg: refusing a message that names a real person", file=sys.stderr)
-    for n in bad:
-        print(f"            {n!r}", file=sys.stderr)
-    print("            describe what changed, not who.", file=sys.stderr)
-    sys.exit(1)
-PY
+"$PY" -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from poolhouse.redact.hook import main
+sys.exit(main(["message", sys.argv[2]]))
+' "$here/../../src" "$MSG" || {
+    echo "commit-msg: refused. The name check above did not pass or could not run; nothing was committed." >&2
+    exit 1
+}
 
 # a guard, authority or red-team test or a test helper may not lose strength without a Reviewed-by-second: or Owner-order: line. Reported here and
 # never stopping a commit: the pull request's gates job runs the same check and decides it before the work merges

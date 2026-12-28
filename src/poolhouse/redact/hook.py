@@ -1,17 +1,14 @@
 """The pre-commit hook: refuse a commit that carries a person's name, handle or contact details.
 
-Two detectors, an exact list read from a local database and a Presidio recogniser with a
-shape rule beside it, run over every staged file. The shape rule and everything that stands
+A Presidio recogniser, a shape rule beside it and patterns for contact details run over every
+staged file. The shape rule and everything that stands
 it down -- a place, a job title, a reserved domain, the inside of a uuid, and a match that is
 code rather than a person (an expression, a table cell of digits, a keyword and an identifier,
 a product) -- are data in ``contracts/name-shapes.json``, one section per rule, so an
 exception is a data change and not a code change; every finding, and every pair stood down,
-names its section. The exact list is never stood down by any of it, and neither is a name
-inside a quoted string, so a person in a JavaScript string is still refused. Configuration
-is by environment variable:
+names its section. None of it stands down a name inside a quoted string, so a person in a
+JavaScript string is still refused. Configuration is by environment variable:
 
-    NAMES_GRAPH     a graph JSON; its person and org entries and its message senders are refused
-    NAMES_SCRAPE    a JSONL file whose "sender" fields are refused
     NAMES_FIXTURES  the allow-list of invented names (default: tests/known-fixtures.txt,
                     relative to the repo root; an absolute path is used as given)
     NAMES_SHAPES    a shape-rules JSON to read instead of the shipped contract
@@ -51,6 +48,8 @@ CONTEXT_KEYS = ("operators", "brackets", "adjacent", "keywords", "products", "he
 DEFAULT_FIXTURES = "tests/known-fixtures.txt"
 FLOOR = 0.6
 SHOWN = 25
+GIT_NOTES = re.compile(r"(?m)^# (?:Please enter the commit message|-+ >8 -+).*")
+"""Where git's own comment block starts in a commit message file: nothing below it is committed."""
 LEFT_OFF = ("parser", "tagger", "attribute_ruler", "lemmatizer")
 # the recogniser only reads text with a capitalised word beside another word
 PROSE = re.compile(r"\b[A-Z][A-Za-z'\u2019-]*\s+[A-Za-z][A-Za-z'\u2019-]*|[a-z][A-Za-z'\u2019-]*\s+[A-Z][a-z]")
@@ -77,7 +76,6 @@ TABLE_ROW = re.compile(r"^\s*\|.*\|")
 LETTER = re.compile(r"[A-Za-z]")
 IDENT = re.compile(r"^[A-Za-z_][\w.]*$")
 # sender handles that are also ordinary words
-COMMON = {"contact", "team", "admin", "support", "info", "hello", "help", "sales"}
 
 
 def _closest(word: str, pool: Any) -> tuple[str, float]:
@@ -336,40 +334,6 @@ def permitted(root: str, fixtures: str, allow: str) -> set[str]:
     return out
 
 
-def from_database(graph: str, scrape: str, unread: list[str] | None = None) -> set[str]:
-    """Every person, named org and message sender the graph and the scrape hold; ``unread`` gains each configured one that
-    cannot be read."""
-    names: set[str] = set()
-    people: set[str] = set()
-    try:
-        with Path(graph).open(encoding="utf-8") as fh:
-            data = json.load(fh)
-        nodes = data.get("nodes", [])
-        people = {n["label"] for n in nodes if n.get("kind") == "person"}
-        names |= people
-        # an org counts only when it looks named: longer than four characters, capitalised
-        names |= {n["label"] for n in nodes if n.get("kind") == "org"
-                  and len(n["label"]) > 4 and n["label"][:1].isupper()}
-        names |= {m["sender"] for m in (data.get("messages") or {}).values() if m.get("sender")}
-    except (OSError, ValueError):
-        if graph and unread is not None:
-            unread.append(f"NAMES_GRAPH={graph}")
-    try:
-        with Path(scrape).open(encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(row, dict) and row.get("sender"):
-                    names.add(row["sender"])
-    except OSError:
-        if scrape and unread is not None:
-            unread.append(f"NAMES_SCRAPE={scrape}")
-    # the length floor is for handles and org names; a person keeps protection at any length
-    return {n for n in names if n.casefold() not in COMMON and (n in people or len(n) > 3)}
-
-
 def contacts(line: str, allowed: set[str], rules: Shapes | None = None,
              why: list[str] | None = None) -> Iterator[tuple[str, str]]:
     """Each email address and phone-shaped run in the line, with what it is. Anything a rule
@@ -462,7 +426,7 @@ class Reading:
     only: frozenset[int] | None = None
 
 
-def _findings(path: str, blob: str, known: set[str], allowed: set[str], engine: Any,
+def _findings(path: str, blob: str, allowed: set[str], engine: Any,
               rules: Shapes, why: list[tuple[str, int, str]] | None = None,
               reading: Reading | None = None) -> Iterator[tuple[str, int, str]]:
     """Every refusal in one file as ``(path, line, why)``. What a rule cleared goes to
@@ -471,9 +435,6 @@ def _findings(path: str, blob: str, known: set[str], allowed: set[str], engine: 
     kinds, floor, only = reading.kinds, reading.floor, reading.only
     lines = blob.split("\n")
     for i, line in enumerate(lines, 1):
-        for name in known:
-            if re.search(rf"(?<![\w.]){re.escape(name)}(?![\w])", line, re.I):
-                yield path, i, f"{name!r} is someone in the data"
         stood: list[str] = []
         for what, text in contacts(line, allowed, rules, stood):
             yield path, i, f"{what}: {text}"
@@ -533,10 +494,62 @@ def _findings(path: str, blob: str, known: set[str], allowed: set[str], engine: 
         yield path, at, f"{body!r} reads as a person"
 
 
+def _permitted(where: str, env: Mapping[str, str]) -> set[str]:
+    account = env.get("HOME") or str(home.user_home())
+    return permitted(where, env.get("NAMES_FIXTURES", DEFAULT_FIXTURES), f"{account}/.config/pii-allow.txt")
+
+
+def _listed(env: Mapping[str, str]) -> list[str]:
+    """The names a person lists in their own ``~/.config/pii-deny.txt``, which is optional."""
+    account = env.get("HOME") or str(home.user_home())
+    try:
+        lines = Path(f"{account}/.config/pii-deny.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [line.strip() for line in lines if len(line.strip()) > 2]
+
+
+def _verdict(said: tuple[str, str], bad: list[str], engine: Any, fixtures: str, out: TextIO) -> int:
+    """Report what the hook named ``said[0]`` found, under the heading ``said[1]``, and return its exit status."""
+    name, heading = said
+    if bad:
+        unique = list(dict.fromkeys(bad))
+        print(f"{name}: {heading}", file=out)
+        for line in unique[:SHOWN]:
+            print(f"           {line}", file=out)
+        if len(unique) > SHOWN:
+            print(f"           ...and {len(unique) - SHOWN} more", file=out)
+        print(f"           invent the data. If the name is made up, add it to {fixtures}.",
+              file=out)
+    if engine is None:
+        print(f"{name}: presidio is not installed, so a name it has never seen is not "
+              "refused. Activate the project environment, then run: python -m pip install "
+              "'.[privacy]' && "
+              "python -m spacy download en_core_web_sm", file=out)
+        return 1
+    return 1 if bad else 0
+
+
+def _message(where: str, message: Path, env: Mapping[str, str], out: TextIO) -> int:
+    """Check a commit message with what a staged file is checked with: the recogniser, the shape rule, addresses and phone numbers,
+    and the person's own optional list."""
+    text = GIT_NOTES.split(message.read_text(encoding="utf-8", errors="replace"))[0]
+    allowed = _permitted(where, env)
+    engine = LazyRecogniser() if installed() else None
+    every = Reading(only=frozenset(range(1, text.count("\n") + 2)))
+    bad = [f"line {line}  {why}" for _, line, why in _findings(message.name, text, allowed, engine, _rules(env), reading=every)
+           if not documented(where, quoted(why))]
+    bad += [f"{name!r} is on your own list" for name in _listed(env) if name.casefold() not in allowed
+            and re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", text, re.IGNORECASE)]
+    return _verdict(("commit-msg", "refusing a message that carries a person's details"), bad, engine,
+                    env.get("NAMES_FIXTURES", DEFAULT_FIXTURES), out)
+
+
 def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
          root: str | os.PathLike[str] | None = None, stdout: TextIO | None = None) -> int:
     """Check the staged files of the repository at ``root`` (default: the one around the
-    working directory), or, with ``--against REV``, ``HEAD`` against that revision. Reads
+    working directory), with ``--against REV`` ``HEAD`` against that revision, or with
+    ``message FILE`` the commit message in that file. Reads
     its settings from ``env`` (default: the process environment), writes its report to
     ``stdout`` (default: ``sys.stderr``). ``--why`` (or ``NAMES_WHY``) also reports every
     pair a shape rule cleared, and which. Returns 1 when a commit is refused, or when
@@ -561,18 +574,15 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
         i = argv.index("--against")
         against, argv = argv[i + 1], argv[:i] + argv[i + 2:]
     where = os.fspath(root) if root is not None else read(None, "rev-parse", "--show-toplevel").stdout.strip()
+    if argv and argv[0] == "message":
+        return _message(where, Path(argv[1]), env, out)
     rules = _rules(env)
     staged = _staged(where, rules, against)
     if not staged:
         return 0
 
     fixtures = env.get("NAMES_FIXTURES", DEFAULT_FIXTURES)
-    account = env.get("HOME") or str(home.user_home())
-    allowed = permitted(where, fixtures, f"{account}/.config/pii-allow.txt")
-    unread: list[str] = []
-    known = {n for n in from_database(env.get("NAMES_GRAPH", ""), env.get("NAMES_SCRAPE", ""), unread)
-             if n.casefold() not in allowed}
-    out.writelines(f"pre-commit: {source} could not be read, so its names are not refused\n" for source in unread)
+    allowed = _permitted(where, env)
     engine = LazyRecogniser() if installed() else None
     explain = "--why" in argv or bool(env.get("NAMES_WHY"))
 
@@ -584,7 +594,7 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
         if not blob or "\0" in blob[:2048]:
             continue
         wrote = added_lines(where, path, against)
-        bad.extend(f for f in _findings(path, blob, known, allowed, engine, rules, cleared,
+        bad.extend(f for f in _findings(path, blob, allowed, engine, rules, cleared,
                          Reading(only=None if explain else frozenset(wrote)))
                    if (f[1] == 0 or f[1] in wrote) and not documented(where, quoted(f[2])))
 
@@ -593,22 +603,8 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
         for path, line, why in dict.fromkeys(cleared):
             at = f"{path}:{line}" if line else path
             print(f"           {at}  {why}", file=out)
-    if bad:
-        unique = list(dict.fromkeys(bad))
-        print("pre-commit: refusing to commit a person's details", file=out)
-        for path, line, why in unique[:SHOWN]:
-            print(f"           {path}:{line}  {why}", file=out)
-        if len(unique) > SHOWN:
-            print(f"           ...and {len(unique) - SHOWN} more", file=out)
-        print(f"           invent the data. If the name is made up, add it to {fixtures}.",
-              file=out)
-    if engine is None:
-        print("pre-commit: presidio is not installed, so a name it has never seen is not "
-              "refused. Activate the project environment, then run: python -m pip install "
-              "'.[privacy]' && "
-              "python -m spacy download en_core_web_sm", file=out)
-        return 1
-    return 1 if bad else 0
+    return _verdict(("pre-commit", "refusing to commit a person's details"), [f"{path}:{line}  {why}" for path, line, why in bad],
+                    engine, fixtures, out)
 
 
 if __name__ == "__main__":

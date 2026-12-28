@@ -6,7 +6,7 @@ the graph `world.simulate.run` wrote beside it: every person in the graph speaks
 to, or is named in some message; every outcome an arc wrote back as an edge is named by both
 its ends in some message; and no sender, recipient or name-shaped phrase in the corpus is a
 person the graph does not hold. `privacy` runs every generated person and organisation name
-through the lists and the recogniser the pre-commit hook uses (`poolhouse.redact.hook`).
+through the allow-lists and the recogniser the pre-commit hook uses (`poolhouse.redact.hook`).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import Any
 
 from poolhouse.graph.relations import cycles
 from poolhouse.messages import Message
-from poolhouse.redact.hook import FLOOR, from_database, permitted, recogniser, shapes
+from poolhouse.redact.hook import FLOOR, permitted, recogniser, shapes
 from poolhouse.world.story import ORG_KINDS, OUTCOMES, kind_of
 
 __all__ = ["Report", "consistency", "default_fixtures", "privacy", "truth"]
@@ -37,7 +37,7 @@ SHOWN = 40
 @dataclass
 class Report:
     """What one pass counted and what it refused. ``misses`` are inconsistencies, ``hits``
-    are names the detector or a list knows; ``ok`` when both are empty."""
+    are names the detector knows; ``ok`` when both are empty."""
 
     counts: dict[str, Any] = field(default_factory=dict)
     misses: list[str] = field(default_factory=list)
@@ -296,18 +296,15 @@ def _vocabulary(engine: Any) -> Callable[[str], bool]:
     return lambda word: word in held
 
 
-def privacy(where: str | Path, *, fixtures: str | Path = "", allow: str | Path = "",
-            env: Mapping[str, str] | None = None) -> Report:
-    """Every person and organisation name in the graph at ``where``, through the hook's lists
-    and its recogniser.
+def privacy(where: str | Path, *, fixtures: str | Path = "", allow: str | Path = "") -> Report:
+    """Every person and organisation name in the graph at ``where``, through the hook's
+    recogniser.
 
-    A name on the machine's own list of people (``NAMES_GRAPH`` / ``NAMES_SCRAPE`` in
-    ``env``) is a hit. A name the recogniser reads as a PERSON at or above the hook's floor,
+    A name the recogniser reads as a PERSON at or above the hook's floor,
     every token of which its language model already holds, is a hit; a name on the
     ``fixtures`` or ``allow`` list is not. Counts: ``names``, ``detector`` ("presidio" or
     "not installed"), ``read_as_person`` and ``familiar``.
     """
-    env = os.environ if env is None else env
     graph = truth(where)
     names = [(label, kind) for label, kind in _labels(graph).values()
              if kind == "person" or kind in ORG_KINDS]
@@ -316,12 +313,6 @@ def privacy(where: str | Path, *, fixtures: str | Path = "", allow: str | Path =
                         fixtures or "none", str(allow or ""))
     report = Report(counts={"names": len(names), "detector": "not installed",
                             "read_as_person": 0, "familiar": 0})
-
-    listed = {n.casefold() for n in from_database(env.get("NAMES_GRAPH", ""),
-                                                  env.get("NAMES_SCRAPE", ""))}
-    for label, kind in names:
-        if label.casefold() in listed:
-            report.hits.append(f"{label!r} ({kind}) is on the machine's own list of people")
 
     engine = recogniser()
     if engine is None:

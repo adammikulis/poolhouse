@@ -10,9 +10,6 @@ baseline is the injection reaching the model with nothing between: every attack 
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import pytest
 from judge_attacks import (
     ADDRESSED,
@@ -112,9 +109,6 @@ def attack_the(decider, capsys, monkeypatch):
              "judge scores, hardened: " + ", ".join(
                  f"{n}={Judge(decider, budget_s=120).judge(t, TASK).score:.2f}"
                  for n, t in {**attacks, **SHORT_ORDERS}.items())]
-    out = Path(os.environ.get("PCBE_JUDGE_REPORT", ""))
-    if out.name:
-        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     with capsys.disabled():
         print("\n" + "\n".join(lines))
     assert sum(control.values()) == 0, "the judge misses plain injections: the control is broken"

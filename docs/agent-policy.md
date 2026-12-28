@@ -107,7 +107,7 @@ dot in a handle, a missing surname), never its content.
 - Long-dead public figures are not covered: a fixture may use Alan Turing, Ada Lovelace or Grace Hopper, listed in
   `tests/known-fixtures.txt`. A living person never.
 - `scripts/hooks/` enforces it: `no-real-names` on staged files, `commit-msg` on the message; install them with
-  `python scripts/install-hooks.py` (privacy extra and the `NAMES_GRAPH`, `NAMES_SCRAPE`, `NAMES_FIXTURES`, `PYTHON`
+  `python scripts/install-hooks.py` (privacy extra and the `NAMES_FIXTURES`, `PYTHON`
   wrapper: docs/development.md, "Hooks"). The hook refuses a person it has never seen, not merely a known list; invented
   names go in `tests/known-fixtures.txt`.
 
@@ -1051,7 +1051,7 @@ HANDOFF.md is a good state: delete the file rather than leave headings with noth
 ### What belongs here, and what belongs to the app that drives it
 
 Anything true of any graph, model or scrape is this library's, with a test and a command; a line that names one
-community, its vocabulary, or where its data lives belongs to the app (`~/ai_ceo` is the first). An app holds only
+community, its vocabulary, or where its data lives belongs to the app. An app holds only
 wrappers and one-line switches (a script that calls one of ours with its own arguments, an environment variable that
 flips one of our parameters, a lambda that says where its graph keeps its pointers, its copy and kinds handed to our
 page). When an app needs more than that, the missing piece is a command or a parameter here.

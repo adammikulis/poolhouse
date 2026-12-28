@@ -156,7 +156,7 @@ def test_a_hook_that_is_missing_or_foreign_is_not_installed_and_one_that_cannot_
 def test_a_wrapper_that_execs_the_shipped_script_counts(repo):
     hook = repo / ".git" / "hooks" / "pre-commit"
     hook.unlink()
-    hook.write_text('#!/bin/sh\nexport NAMES_GRAPH=/nowhere\nexec "$(git rev-parse --show-toplevel)/scripts/hooks/pre-commit" "$@"\n')
+    hook.write_text('#!/bin/sh\nexport EXAMPLE_SETTING=nothing\nexec "$(git rev-parse --show-toplevel)/scripts/hooks/pre-commit" "$@"\n')
     hook.chmod(0o755)
     assert hookcheck.inspect(repo) == []
 

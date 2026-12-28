@@ -3,18 +3,11 @@
 #
 # Nothing in this repository may name a person. Test data is invented, always.
 #
-# The detector is `poolhouse.redact.hook`. Two detectors, because each misses what the other
-# catches:
-#   - Presidio's recogniser reads every staged file and refuses a person it finds, including
-#     one it has never seen before. Where the recogniser has no feel for a name, a shape rule
-#     catches anything that looks like one inside a quoted string.
-#   - An exact list read from a local database catches lowercase handles that a recogniser
-#     does not read as names. Neither list is written down: the names are read at commit time.
+# The detector is `poolhouse.redact.hook`: Presidio's recogniser reads every staged file and
+# refuses a person it finds, a shape rule catches anything that looks like a name inside a quoted
+# string, and email addresses and phone numbers are refused by pattern.
 #
-# Configuration, all by environment variable so another repo can wrap this file:
-#   NAMES_GRAPH     a graph JSON; its person and org entries and its message senders
-#                   are refused (default: none)
-#   NAMES_SCRAPE    a JSONL file whose "sender" fields are refused (default: none)
+# Configuration, all by environment variable:
 #   NAMES_FIXTURES  the allow-list of invented names (default: tests/known-fixtures.txt,
 #                   relative to the repo root; an absolute path is used as given)
 #   PYTHON          the interpreter to run (default: python3)

@@ -1,4 +1,4 @@
-"""The commit-msg hook says when it has no names to refuse, and still refuses a name it is given."""
+"""The commit-msg hook checks a message from the repository alone, and says so when it cannot."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 HOOK = Path(__file__).resolve().parent.parent / "scripts" / "hooks" / "commit-msg"
-NAME = "Quillon Thistlewick"
+NAME = "Margaret Thornbury"
+HANDLE = "wrenfield-quill"
 
 
 @pytest.fixture
@@ -32,32 +33,42 @@ def run_hook(tmp_path: Path, home: Path, message: str, **env: str) -> subprocess
                           env={**clean, "HOME": str(home), "PYTHON": sys.executable, **env})
 
 
-def test_a_message_is_not_checked_without_any_name_source_and_the_hook_says_so(tmp_path, home):
-    done = run_hook(tmp_path, home, f"fix: thanks to {NAME}\n")
-    assert done.returncode == 0
-    assert "commit-msg: name check inactive" in done.stderr
-    assert "pii-deny.txt" in done.stderr and "NAMES_GRAPH" in done.stderr
+def test_a_name_is_refused_with_no_list_anywhere(tmp_path, home):
+    done = run_hook(tmp_path, home, f"fix: thanks to {NAME} for the report\n")
+    assert done.returncode == 1, done.stderr
+    assert "refusing a message that carries a person's details" in done.stderr and NAME in done.stderr
+    assert "nothing was committed" in done.stderr
 
 
-def test_a_listed_name_is_refused_and_no_inactive_notice_is_printed(tmp_path, home):
-    (home / ".config" / "pii-deny.txt").write_text(NAME + "\n")
-    done = run_hook(tmp_path, home, f"fix: thanks to {NAME}\n")
-    assert done.returncode == 1 and "refusing a message that names a real person" in done.stderr
-    assert "inactive" not in done.stderr
+def test_an_address_in_a_message_is_refused(tmp_path, home):
+    done = run_hook(tmp_path, home, "fix: ask " + "bea.marlow@" + "pellard.co\n")
+    assert done.returncode == 1 and "an email address" in done.stderr
 
 
-def test_a_clean_message_with_a_source_prints_nothing(tmp_path, home):
-    (home / ".config" / "pii-deny.txt").write_text(NAME + "\n")
-    done = run_hook(tmp_path, home, "fix: nothing personal here\n")
-    assert done.returncode == 0 and done.stderr == ""
+def test_a_listed_handle_the_detector_does_not_know_is_refused(tmp_path, home):
+    (home / ".config" / "pii-deny.txt").write_text(HANDLE + "\n")
+    done = run_hook(tmp_path, home, f"fix: thanks to {HANDLE}\n")
+    assert done.returncode == 1 and f"{HANDLE!r} is on your own list" in done.stderr
 
 
-def test_a_configured_source_that_cannot_be_read_is_named(tmp_path, home):
-    (home / ".config" / "pii-deny.txt").write_text(NAME + "\n")
-    missing = tmp_path / "no-such-graph.json"
-    done = run_hook(tmp_path, home, "fix: nothing personal here\n", NAMES_GRAPH=str(missing))
-    assert done.returncode == 0
-    assert "NAMES_GRAPH" in done.stderr and str(missing) in done.stderr and "could not be read" in done.stderr
+def test_a_clean_message_prints_nothing(tmp_path, home):
+    done = run_hook(tmp_path, home, "fix: nothing personal here\n\nCo-Authored-By: A Model <noreply@anthropic.com>\n")
+    assert done.returncode == 0 and done.stderr == "", done.stderr
+
+
+def test_what_git_writes_below_its_own_comment_block_is_not_the_message(tmp_path, home):
+    done = run_hook(tmp_path, home, "fix: nothing personal here\n\n"
+                    f"# Please enter the commit message for your changes.\n# Author: {NAME}\n")
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_check_that_cannot_run_refuses_and_says_why(tmp_path, home):
+    bare = tmp_path / "bare-python"
+    bare.write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" -I -S "$@"\n')
+    bare.chmod(0o755)
+    done = run_hook(tmp_path, home, "fix: nothing personal here\n", PYTHON=str(bare))
+    assert done.returncode == 1, done.stderr
+    assert "presidio is not installed" in done.stderr and "could not run" in done.stderr
 
 
 def test_skipping_the_name_check_stays_silent(tmp_path, home):

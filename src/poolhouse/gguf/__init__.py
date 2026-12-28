@@ -17,7 +17,6 @@ from poolhouse.gguf.tools import (
     llama_cpp_src,
     require_converter,
     require_quantize,
-    source_dirs,
 )
 from poolhouse.gguf.vocab import (
     ADD_SPACE_PREFIX,
@@ -47,7 +46,6 @@ __all__ = [
     "require_converter",
     "require_quantize",
     "set_metadata",
-    "source_dirs",
     "verify_metadata",
     "verify_tokenizer_fidelity",
 ]

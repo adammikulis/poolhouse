@@ -36,8 +36,17 @@ pytest_plugins = ["extras"]
 pytestmark = [pytest.mark.needs("gguf", reason="poolhouse[gguf]"), pytest.mark.needs("numpy", reason="poolhouse[arrays]")]
 
 
-def test_the_unsloth_checkout_is_searched():
-    assert Path.home() / ".unsloth" / "llama.cpp" in tools.source_dirs()
+def test_a_checkout_of_llama_cpp_in_the_home_folder_is_not_used(tmp_path, monkeypatch):
+    """Only the source Poolhouse fetched and the folder a person names are read: another checkout on the computer is not."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.delenv("LLAMA_CPP_ROOT", raising=False)
+    monkeypatch.delenv("LLAMA_CPP_DIR", raising=False)
+    for folder in (tmp_path / "llama.cpp", tmp_path / ".unsloth" / "llama.cpp"):
+        folder.mkdir(parents=True)
+        (folder / tools.CONVERTER_NAME).write_text("# converter\n")
+    assert find_converter() is None
 
 
 @pytest.fixture
@@ -58,16 +67,9 @@ def sample_gguf(tmp_path):
 
 class TestToolDiscovery:
     @pytest.fixture(autouse=True)
-    def _isolate_search_path(self, monkeypatch):
-        """Empty the search path for every discovery test.
-
-        Without this, "not found" tests pass or fail depending on whether the
-        machine running them happens to have a llama.cpp checkout in one of the
-        default locations -- so they assert something about the developer's home
-        directory rather than about the code. Tests that need a directory searched
-        put one there explicitly.
-        """
-        monkeypatch.setattr(tools, "source_dirs", tuple)
+    def _isolate_search_path(self, tmp_path, monkeypatch):
+        """Give every discovery test an empty cache, so a source fetched by an earlier test is not the answer."""
+        monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
 
     def test_explicit_path_wins(self, tmp_path):
         script = tmp_path / "convert_hf_to_gguf.py"
@@ -90,7 +92,6 @@ class TestToolDiscovery:
         """An error that only says 'not found' makes the reader go hunting."""
         monkeypatch.delenv("LLAMA_CPP_ROOT", raising=False)
         monkeypatch.delenv("LLAMA_CPP_DIR", raising=False)
-        monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
 
         with pytest.raises(ToolNotFound) as excinfo:
             require_converter(tmp_path / "absent.py")

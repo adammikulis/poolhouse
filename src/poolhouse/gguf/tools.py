@@ -25,18 +25,6 @@ def llama_cpp_src() -> Path:
     return home.cache("llama.cpp-src")
 
 
-def source_dirs() -> tuple[Path, ...]:
-    """Every directory a llama.cpp checkout is looked for in, in order."""
-    account = home.user_home()
-    return (
-        llama_cpp_src(),
-        account / ".local" / "opt" / "llama.cpp-src",
-        account / "llama.cpp",
-        account / ".unsloth" / "llama.cpp",
-        Path("/opt/homebrew/share/llama.cpp"),
-        Path("/usr/local/share/llama.cpp"),
-    )
-
 QUANTIZE_NAMES = ("llama-quantize", "llama-quantize.exe")
 
 
@@ -57,18 +45,13 @@ def find_converter(explicit: str | Path | None = None) -> Path | None:
             if candidate.is_file():
                 return candidate.resolve()
 
-    for directory in source_dirs():
-        candidate = directory / CONVERTER_NAME
-        if candidate.is_file():
-            return candidate.resolve()
-
-    return None
+    candidate = llama_cpp_src() / CONVERTER_NAME
+    return candidate.resolve() if candidate.is_file() else None
 
 
 def _not_found(why: str) -> ToolNotFound:
     return ToolNotFound(
-        f"{CONVERTER_NAME} not found. Looked at $LLAMA_CPP_ROOT, $LLAMA_CPP_DIR and:\n"
-        + "\n".join(f"  {d}" for d in source_dirs()) + f"\n{why}")
+        f"{CONVERTER_NAME} not found. Looked at $LLAMA_CPP_ROOT, $LLAMA_CPP_DIR and {llama_cpp_src()}.\n{why}")
 
 
 def require_converter(explicit: str | Path | None = None) -> Path:
@@ -133,7 +116,7 @@ def find_quantize(explicit: str | Path | None = None) -> Path | None:
         if found := safelaunch.which(name):
             return Path(found).resolve()
 
-    for directory in (*source_dirs(), *_release_dirs()):
+    for directory in (llama_cpp_src(), *_release_dirs()):
         for sub in ("build/bin", "bin", ""):
             for name in QUANTIZE_NAMES:
                 candidate = directory / sub / name if sub else directory / name
@@ -165,8 +148,7 @@ def require_quantize(explicit: str | Path | None = None) -> Path:
     if found is not None:
         return found
     raise ToolNotFound(
-        "llama-quantize not found on PATH, in $LLAMA_CPP_ROOT/$LLAMA_CPP_DIR, or in "
-        f"{', '.join(str(d) for d in source_dirs())}.\n{why}"
+        f"llama-quantize not found on PATH, in $LLAMA_CPP_ROOT/$LLAMA_CPP_DIR, or in {llama_cpp_src()}.\n{why}"
     )
 
 
