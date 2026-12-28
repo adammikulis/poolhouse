@@ -242,11 +242,11 @@ def test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled(tmp_path
         context.expected_der = b"another device's certificate"
         with scope(), pytest.raises(http.ServerUnreachable, match="not the enrolled one"):
             http.open_stream(url, options=options)
-        assert asked == ["/held"], "no request reaches a peer that is not the enrolled one"
+        assert asked == ["/held"], "no request reaches a device that is not the enrolled one"
         with socket.create_connection(server.server_address[:2]) as raw, \
-                context.wrap_socket(raw, do_handshake_on_connect=False) as early:
-            with pytest.raises(ssl.SSLError, match="not been checked"):
-                early.sendall(b"GET / HTTP/1.1\r\n\r\n")
+                context.wrap_socket(raw, do_handshake_on_connect=False) as early, \
+                pytest.raises(ssl.SSLError, match="not been checked"):
+            early.sendall(b"GET / HTTP/1.1\r\n\r\n")
     finally:
         server.shutdown()
         server.server_close()

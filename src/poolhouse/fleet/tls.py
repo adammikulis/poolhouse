@@ -241,7 +241,7 @@ def local() -> Identity:
 
 
 class _ExactSocket(ssl.SSLSocket):
-    """Checks the peer's leaf as the handshake ends, whoever starts it (a cancellable request starts its own), and
+    """Checks the leaf it was shown as the handshake ends, whoever starts it (a cancellable request starts its own), and
     carries nothing until it has."""
 
     checked = False
@@ -251,12 +251,12 @@ class _ExactSocket(ssl.SSLSocket):
         expected = self.context.expected_der
         if not expected or not hmac.compare_digest(self.getpeercert(binary_form=True), expected):
             self.close()
-            raise ssl.SSLError('The peer certificate is not the enrolled one.')
+            raise ssl.SSLError('The certificate is not the enrolled one.')
         self.checked = True
 
     def _require_checked(self) -> None:
         if not self.checked:
-            raise ssl.SSLError('The peer certificate has not been checked.')
+            raise ssl.SSLError('The certificate has not been checked.')
 
     def send(self, data, flags: int = 0) -> int:
         self._require_checked()
