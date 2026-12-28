@@ -175,14 +175,18 @@ PLAIN_MERGE = re.compile(
 """A command line that is one `gh pr merge` and nothing else, but for a leading `cd PATH &&` and output redirects."""
 
 
+ON_GITHUB = r"(?:(?:https?|ssh|git)://(?:[^/@\s]+@)?github\.com(?::\d+)?/|(?:[^/@\s]+@)?github\.com:)"
+"""How a remote's address on GitHub begins: a URL of that host, or git's `host:path`. Anything else is another host or a folder."""
+
+
 def plain_merge(command: str) -> bool:
     """Whether ``command`` is one `gh pr merge` alone (`PLAIN_MERGE`): it names and runs as no workspace session."""
     return bool(PLAIN_MERGE.fullmatch(command))
 
 
-def _slug(named: str) -> str:
-    """``owner/name`` of a repository or pull request address, case folded; empty when it names none on GitHub."""
-    found = re.match(r"(?:(?:https?://|ssh://)?(?:[\w.-]+@)?github\.com[:/]+)?([\w.-]+/[\w.-]+?)(?:\.git)?(?:/pull/\d+.*|/)?$", named)
+def _slug(address: str, begins: str) -> str:
+    """``owner/name``, case folded, of a repository or pull request address that begins as ``begins`` says; empty otherwise."""
+    found = re.match(rf"{begins}([\w.-]+/[\w.-]+?)(?:\.git)?(?:/pull/\d+.*|/)?$", address)
     return found[1].casefold() if found else ""
 
 
@@ -190,8 +194,8 @@ def here_is(cwd: str, named: str) -> bool:
     """Whether ``named`` is the repository `origin` of the checkout at ``cwd`` points at."""
     done = subprocess.run(["git", "-C", cwd or ".", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=5,
                           check=False, env=_git_environment())
-    origin = done.stdout.strip()
-    return "github.com" in origin and bool(_slug(named)) and _slug(named) == _slug(origin)
+    wanted = _slug(named, rf"(?:{ON_GITHUB}|github\.com/)?")
+    return bool(wanted) and wanted == _slug(done.stdout.strip(), ON_GITHUB)
 
 
 def _into_development(cwd: str, selector: str, repo: str) -> bool:

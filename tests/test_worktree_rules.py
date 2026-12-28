@@ -305,6 +305,18 @@ def test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell(repo, tmp_pat
     assert not (here / "pwned").exists() and not Path("pwned").exists()
 
 
+@pytest.mark.parametrize(("origin", "same"), [
+    ("https://github.com/o/r.git", True), ("git@github.com:o/r.git", True), ("ssh://git@github.com:22/O/R", True),
+    ("github.com/o/r", False), ("https://example.invalid/github.com/o/r", False), ("https://github.com.example.invalid/o/r", False),
+    ("git@example.invalid:github.com/o/r", False),
+])
+def test_only_an_address_on_github_makes_origin_the_repository_a_command_names(repo, origin, same):
+    primary = repo[0]
+    subprocess.run(["git", "-C", str(primary), "remote", "add", "origin", origin], check=True, capture_output=True)
+    assert worktreerules.here_is(str(primary), "o/r") is same
+    assert worktreerules.here_is(str(primary), "github.com/o/r") is same
+
+
 @pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"])
 def test_hook_repository_environment_does_not_change_checkout_identity(repo, monkeypatch, variable):
     primary, work, _ = repo
