@@ -787,7 +787,8 @@ optional explicit affected-test helper. Documentation-only changes need consiste
 targeted text checks their change needs.
 
 **Broader verification belongs in CI.** The `ci` workflow runs the full suite on pull requests into `main`, on `main`,
-nightly and on dispatch; a pull request into development runs the quick checks (`gates`, `privacy`, `licenses`, `windows`)
+nightly and on dispatch; a pull request into development runs the quick checks (`gates`, `privacy`, `licenses`, and `windows`, which
+ends at once where the change cannot affect Windows, `scripts/ci_windows.py`)
 and the informational `affected` job, and a development push runs only the `gates` job. An agent never runs the full suite locally, including by naming every
 test file. The available `quick` and `gate` commands serve relevant verification work, not a routine sync ceremony.
 
