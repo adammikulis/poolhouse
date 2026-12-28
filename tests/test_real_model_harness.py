@@ -20,7 +20,7 @@ import pytest
 import testreuse_key as keys
 import testselectors
 
-from poolhouse import home
+from poolhouse import accountroots
 from poolhouse.serve import ServerSpec
 from tests import real_model
 from tests.real_model import USES, Real, gpu_problem, locate, stop
@@ -93,7 +93,7 @@ def test_the_models_are_the_accounts_though_the_runs_home_and_state_are_its_own(
     """An agent job's fenced run has a home and Poolhouse state of its own, and reads the account's models where the account keeps them."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
-    assert real_model.account() == home.account_roots()[0].parent and not real_model.account().is_relative_to(tmp_path)
+    assert real_model.account() == accountroots.account_roots()[0].parent and not real_model.account().is_relative_to(tmp_path)
 
 
 def test_the_pinned_file_is_found_in_the_hub_layout(tmp_path):

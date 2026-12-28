@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import caller, home, jobs as store, private_path
+from poolhouse import accountroots, caller, jobs as store, private_path
 from poolhouse.files import read_json, versioned, write_json
 from poolhouse.lock import held_by, only_one
 from poolhouse.platform import private_dir, private_file
@@ -55,8 +55,8 @@ class Refused(ValueError):
 
 
 def root() -> Path:
-    """Where the jobs are kept: under the state a person owns and an agent must not redirect (`poolhouse.home.guarded`)."""
-    return home.guarded(FOLDER)
+    """Where the jobs are kept: under the state a person owns and an agent must not redirect (`poolhouse.accountroots.guarded`)."""
+    return accountroots.guarded(FOLDER)
 
 
 def folder(job: str) -> Path:
