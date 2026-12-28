@@ -344,6 +344,8 @@ def quick(args: argparse.Namespace, rest: list[str]) -> int:
         print("quick: the change reaches no test file; running nothing")
         return 0
     print(f"quick: running {len(direct)} test file(s) the change reaches")
+    if failed := build_node(testselectors.native_files([*direct, *rest], ROOT)):
+        return failed
     tier = ["--slow"] if args.slow else FULL
     return clean(run(pytest_command(capped(args.workers, len(direct)), *tier, *direct, *rest), tier="quick"))
 
@@ -653,10 +655,10 @@ def main(argv: list[str] | None = None) -> int:
         return follow(argv, args)
     command = pytest_command(args.workers, *TIER_FLAGS.get(args.tier, []), *rest)
     doctor_admits(testprelude.begin(args, rest, ROOT, reused_files(command)))
-    if args.tier != "gate" and (failed := build_node(testselectors.native_files(rest, ROOT))):
-        return failed
     if args.tier == "quick":
         return quick(args, rest)
     if args.tier == "gate":
         return gate(args, rest)
+    if failed := build_node(testselectors.native_files(rest, ROOT)):
+        return failed
     return run(pytest_command(args.workers, *TIER_FLAGS[args.tier], *rest), tier=args.tier, artifact_output=args.artifact_output)
