@@ -52,7 +52,7 @@ fleet-nav { display:contents; }
 :root[data-theme="dark"] .app[data-color] { --accent-ink:var(--accent); --accent-dim:color-mix(in srgb,var(--accent) 15%,var(--bg-sunken)); }
 /* A phone: the same groups as a bar along the bottom, within thumb reach; the page bar stays on top. Explore is in Settings here. */
 @media(max-width:760px) {
-  :root {--rail-width:0px; --bottom-bar-height:64px;}
+  :root {--rail-width:0px; --bottom-bar-height:64px; --app-height:calc(100dvh - var(--version-footer-height) - var(--bottom-bar-height));}
   .app { grid-template-columns:minmax(0,1fr); padding-bottom:var(--bottom-bar-height); }
   .workspace-rail { position:fixed; top:auto; left:0; right:0; bottom:var(--version-footer-height); width:auto; height:var(--bottom-bar-height); flex-direction:row; align-items:stretch; gap:0; padding:4px; overflow:visible; border-top:1px solid #ffffff1f; }
   .poolhouse-mark, .rail-tools, #nav-guide { display:none; }

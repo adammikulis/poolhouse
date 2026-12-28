@@ -49,7 +49,7 @@ def test_chat_sidebar_loads_actual_activity_and_keeps_discovery_active(activity_
       const prototype=customElements.get('poolhouse-board').prototype, original=prototype.setActive;
       prototype.setActive=function(active){(window.boardActivityCalls ||= []).push({active,boards:this.boards?.length,route:window.fleetModel?.route});return original.call(this,active);};
     });''')
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     expect(page.get_by_label('Workspace', exact=True)).to_have_value(identifier)
     expect(page.locator('#conversation-channels').get_by_role('button', name='#experiments', exact=True)).to_be_visible()
     board = page.locator('chat-view poolhouse-board')
@@ -75,7 +75,7 @@ def test_unavailable_workspace_does_not_hide_current_pool_or_silently_switch(act
                                            'available': False, 'preferred': False}, *original()]
     if saved:
         page.add_init_script(f'localStorage.setItem("poolhouse.conversations.project", "{saved}")')
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     selector = page.get_by_label('Workspace', exact=True)
     expect(selector).to_have_value(saved or identifier)
     if saved:
@@ -87,7 +87,7 @@ def test_unavailable_workspace_does_not_hide_current_pool_or_silently_switch(act
 
 def test_removed_board_navigation_cannot_replace_current_sidebar(activity_workspace):
     app, page, identifier, _member = activity_workspace
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     expect(page.locator('#conversation-channels').get_by_role('button', name='#experiments', exact=True)).to_be_visible()
     page.locator('chat-view poolhouse-board').evaluate('board => window.previousBoard=board')
     page.get_by_label('Workspace', exact=True).select_option('local')
@@ -101,8 +101,8 @@ def test_removed_board_navigation_cannot_replace_current_sidebar(activity_worksp
 def test_narrow_keyboard_workspace_selection_reads_current_activity(activity_workspace):
     app, page, identifier, _member = activity_workspace
     page.set_viewport_size({'width': 390, 'height': 844})
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
-    page.get_by_role('button', name='Channels and model chats').click()
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
+    page.get_by_role('button', name='Message boards and direct messages').click()
     selector = page.get_by_label('Workspace', exact=True)
     expect(selector).to_have_value(identifier)
     selector.focus()
@@ -116,7 +116,7 @@ def test_narrow_keyboard_workspace_selection_reads_current_activity(activity_wor
 @pytest.mark.parametrize('switch', [False, True])
 def test_current_denial_clears_handles_but_removed_board_cannot_clear_new_selection(activity_workspace, switch):
     app, page, identifier, _member = activity_workspace
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     expect(page.locator('#conversation-channels').get_by_role('button', name='#experiments', exact=True)).to_be_visible()
     pending = []
     page.route(f'**/ui/projects/{identifier}/board/boards', lambda route: pending.append(route))

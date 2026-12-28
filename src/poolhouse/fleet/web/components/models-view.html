@@ -1,7 +1,6 @@
 <style>
-.app[data-workspace="models"]{--header-height:0px}
-.app[data-workspace="models"] #workspace{padding:0;margin:0;max-width:none;height:var(--app-height,100dvh)}
-models-view #models{max-width:none;height:var(--app-height,100dvh);min-height:0;display:flex;flex-direction:column;gap:14px;overflow:hidden;padding:24px}
+.app:has(models-view #models:not([hidden])) #workspace{padding:0;margin:0;max-width:none}
+models-view #models{max-width:none;height:calc(var(--app-height,100dvh) - var(--header-height));min-height:0;display:flex;flex-direction:column;gap:14px;overflow:hidden;padding:24px}
 models-view .models-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:0;flex-shrink:0}
 models-view .models-heading h1{font-size:1.714rem;letter-spacing:-.03em;margin:0}
 models-view #add-model{background:var(--poolhouse-orange,#ff8a3d);color:var(--poolhouse-orange-ink,var(--poolhouse-navy,#1b1f3a));font-weight:750;border:0;padding:13px 20px;border-radius:12px;white-space:nowrap}
