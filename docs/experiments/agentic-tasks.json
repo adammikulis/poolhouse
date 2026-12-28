@@ -1,0 +1,56 @@
+{
+  "note": "Real changes of this repository. A task's text says what must behave differently and names only what its tests need; the tests are those that fail at base and pass at fix. `python -m poolhouse.bench agentic check` proves it of each.",
+  "tasks": [
+    {
+      "id": "memory-without-processes",
+      "base": "93977706f^",
+      "fix": "93977706f",
+      "prompt": "poolhouse.hub.memory.machine_room starts `sysctl` as a process, up to twice on every call, although admission calls it before it starts anything and on each poll. Read iogpu.wired_limit_mb and hw.memsize in process instead, with the `sysctl_number` the module already uses for the pressure level. A machine that has no such value, or no way to ask (OSError, AttributeError or TypeError), has a room of 0; a wired limit of 0 still means Metal's default share of the memory.",
+      "tests": [
+        "tests/test_hub.py::test_room_is_what_can_be_served_not_what_is_installed",
+        "tests/test_hub.py::test_an_unset_wired_limit_falls_through_to_the_default_share",
+        "tests/test_hub.py::test_reading_the_machines_memory_starts_no_process"
+      ]
+    },
+    {
+      "id": "phase-before-its-detail",
+      "base": "49f40286f^",
+      "fix": "49f40286f",
+      "prompt": "Another process reading an agent run's state can see a new phase with no detail: `queued` with no position in the queue, or `asking` with no question. It makes a queue test fail under load. Fix it in poolhouse.agent_job_record so that whoever reads the new phase reads the detail of that phase.",
+      "tests": [
+        "tests/test_agent_job_record.py::test_who_reads_a_runs_new_phase_reads_the_detail_of_that_phase"
+      ]
+    },
+    {
+      "id": "doctor-pool",
+      "base": "768e9d14e^",
+      "fix": "768e9d14e",
+      "prompt": "Add `poolhouse doctor pool`, which says whether the devices of a pool work together, and put the same rows in `poolhouse doctor`. In poolhouse.doctor add `pool_findings(pool)`, returning Finding rows: `pool: joined` (with no other device: said `no other device`, a note naming `poolhouse pool join`, and no tests or messages row; otherwise said `with NAME, NAME`), the build and reach rows node_pool already gives, one `tests: NAME` row per other device from `Shards().capability(fingerprint)` (good when it accepts, else its reason), and one row from `_message_finding()`, named `messages: this project`, good only when an entry written on another device reached the board of this project (`board_session.connect()`, then `read(since=cursor)` until a page has no entries) within the last day.",
+      "tests": [
+        "tests/test_doctor_pool.py::test_each_other_device_has_a_tests_row_with_its_reason",
+        "tests/test_doctor_pool.py::test_a_device_alone_is_told_how_to_join",
+        "tests/test_doctor_pool.py::test_only_another_devices_recent_entry_counts_as_messages_arriving"
+      ]
+    },
+    {
+      "id": "pin-with-cancellable-requests",
+      "base": "1d807ef40^",
+      "fix": "1d807ef40",
+      "prompt": "A request to another pool device that can be cancelled fails with `handshake not done yet`: poolhouse.fleet.tls.ExactContext reads the peer certificate as soon as the socket is wrapped, and a cancellable request starts the handshake itself afterwards. Check the exact enrolled certificate when the handshake completes, whoever starts it, and let the socket send and read nothing before that. A wrong certificate fails with a message containing `not the enrolled one`; sending before the check fails with a message containing `not been checked`.",
+      "tests": [
+        "tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled[True]",
+        "tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled[False]"
+      ]
+    },
+    {
+      "id": "disabled-host-stays-stopped",
+      "base": "5f8fb92d9^",
+      "fix": "5f8fb92d9",
+      "prompt": "A host that a person ended or disabled on Windows is started again after a runtime swap. A registered task with <Enabled>false</Enabled> in its Settings must count as stopped on purpose (poolhouse.fleet.daemon_service.Service.stopped_on_purpose), and poolhouse.runtime_host must leave a host that was stopped on purpose stopped when it brings a host back.",
+      "tests": [
+        "tests/test_daemon_service.py::test_a_task_a_person_disabled_is_stopped_on_purpose",
+        "tests/test_runtime_host.py::test_the_guard_leaves_a_host_a_person_ended_or_disabled_stopped"
+      ]
+    }
+  ]
+}

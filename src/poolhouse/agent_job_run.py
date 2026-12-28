@@ -76,7 +76,8 @@ def _outcome(answer: harness.Answer | None, why: str, began: float) -> dict[str,
     return {**found, "text": answer.text if answer else "", "error": why, "turns": spent.turns, "input_tokens": spent.input_tokens,
             "output_tokens": spent.output_tokens, "cache_read_tokens": spent.cache_read_tokens,
             "cache_creation_tokens": spent.cache_creation_tokens, "model_seconds": spent.seconds,
-            "seconds": round(time.time() - began, 2), "subtype": spent.subtype}
+            "seconds": round(time.time() - began, 2), "subtype": spent.subtype,
+            "reasoning_tokens": spent.reasoning_tokens, "failed_tool_calls": spent.failed_tool_calls}
 
 
 def _tell(bridge: lead_bridge.Bridge, state: str, row: dict[str, Any], kind: str = "status") -> None:
@@ -137,6 +138,7 @@ def run(name: str) -> int:
     detail = changes(state, answer.refused_writes if answer else (), answer.review if answer else None)
     row = safetext.utf8({**_outcome(answer, why, began), "detail": detail})   # the model's text reaches the board
     row["phases"] = agent_job_record.graded(name)["run"].get("phases", [])
+    row["tool_calls"] = sum(each.get("tool_calls") or 0 for each in row["phases"]) if row["phases"] else None
     if rec.branch:   # whatever it ended in, what it changed is committed to its branch before the worktree goes
         state, said, row["tree"] = agent_job_tree.settled(rec, state)
         row["detail"] = "; ".join(each for each in (said, row["detail"]) if each)

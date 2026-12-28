@@ -407,10 +407,11 @@ def fidelity(args: Any, plan: Comparison) -> int:
 
 
 def lease_config(args: Any, model: Path, *, context: int, parallel: int, cache: str = "") -> Any:
-    """What ``bench speed --serve`` would lease for ``model``: no profile, thinking off, greedy, no draft head unless
-    ``--draft`` names one, and ``cache`` (else ``--kv``) for every cache."""
+    """What ``bench speed --serve`` would lease for ``model``: no profile, greedy, no draft head unless ``--draft``
+    names one, and ``cache`` (else ``--kv``) for every cache. Thinking is off unless ``--think`` leaves the budget
+    to the server."""
     config = Config(serving=Serving(model=str(model), slots=parallel, slot_context=max(1, context // parallel),
-                                    cache_type=cache or args.kv, reasoning_budget=0))
+                                    cache_type=cache or args.kv, reasoning_budget=None if args.think else 0))
     config = bench.drafted_by(config, args.draft)
     if getattr(args, "single", False):
         config = config.over(extra_args=("-ub", "1"))
@@ -431,9 +432,10 @@ def served(args: Any, model: Path, *, context: int, parallel: int,
         yield config.client(server.base_url), server, held
 
 
-def _served_record(plan: Comparison, name: str, path: Path, held: Mapping[str, Any], **extra: Any) -> dict[str, Any]:
+def _served_record(plan: Comparison, name: str, path: Path, held: Mapping[str, Any], *, thinking: str = "off",
+                   **extra: Any) -> dict[str, Any]:
     """The lease's own record with the comparison's laid over it; ``draft`` names a head the lease served after all."""
-    return {**held, **_record(plan, name, path, thinking="off", draft=held.get("draft_model") or "none", **extra)}
+    return {**held, **_record(plan, name, path, thinking=thinking, draft=held.get("draft_model") or "none", **extra)}
 
 
 def _template(client: Any) -> str:
@@ -453,8 +455,9 @@ def _kept_runs(args: Any, plan: Comparison, kind: str) -> list[dict[str, Any]]:
 
 
 def tasks(args: Any, plan: Comparison) -> int:
-    """The same items asked of each build, greedy and unthinking, each graded by its own tests. Items already
-    kept under the same settings are not asked again."""
+    """The same items asked of each build, greedy, unthinking unless ``--think``, each graded by its own tests. Items
+    already kept under the same settings are not asked again. Each item keeps what the server said it cost, and each
+    batch the wall time it was asked in."""
     if not args.items:
         raise ValueError("tasks needs --items FILE: HumanEval.jsonl.gz and mbpp.jsonl, repeatable")
     items = codeitems.load(args.items)
@@ -468,8 +471,9 @@ def tasks(args: Any, plan: Comparison) -> int:
         before = "".join(p.read_text(encoding="utf-8")[:length // len(texts)] for p in texts)
         before = f"Reference files, for background only:\n{before}\n\nThe task:\n"
         context = max(context, ((args.long_context * 5 // 4 + args.max_tokens + 1023) // 1024) * 1024)
+    thinking = "on" if args.think else "off"
     settings = {"items": codeitems.digest(args.items), "max_tokens": args.max_tokens, "context": context,
-                "parallel": args.parallel, "kv": args.kv, "draft": args.draft or "none", "thinking": "off",
+                "parallel": args.parallel, "kv": args.kv, "draft": args.draft or "none", "thinking": thinking,
                 "temperature": 0.0, "binary": args.binary,
                 "before": hashlib.sha256(before.encode()).hexdigest()[:16] if before else ""}
     with _measuring(args):
@@ -486,25 +490,36 @@ def tasks(args: Any, plan: Comparison) -> int:
             cache = plan.quants[name].cache
             lease_args = argparse.Namespace(**{**vars(args), "single": route == "single"})
             with served(lease_args, paths[name], context=context * args.parallel, parallel=args.parallel,
-                        cache=cache) as (client, _lease, held):
-                record = _served_record(plan, name, paths[name], held, settings=settings, template=_template(client),
-                                        cache_type=cache or args.kv, route=route)
+                        cache=cache) as (client, lease, held):
+                record = _served_record(plan, name, paths[name], held, thinking=thinking, settings=settings,
+                                        template=_template(client), cache_type=cache or args.kv, route=route,
+                                        sampling={"temperature": 0.0, "n_predict": args.max_tokens})
 
                 def ask(one: codeitems.Item, client: Any = client) -> dict[str, Any]:
                     began = time.time()
                     with gate.parallel("bench quants tasks"):
-                        reply = client.chat([{"role": "user", "content": before + one.ask}], think=False)
-                    return {"item": one.id, "reply": reply.content or "", "truncated": reply.truncated,
-                            "prompt_tokens": ((reply.raw or {}).get("usage") or {}).get("prompt_tokens"),
+                        reply, first, error = bench_speed.timed_chat(
+                            client, [{"role": "user", "content": before + one.ask}], think=args.think,
+                            stream_options={"include_usage": True})
+                    usage = (getattr(reply, "raw", None) or {}).get("usage") or {}
+                    return {"item": one.id, "reply": getattr(reply, "content", "") or "", "error": error,
+                            "truncated": bool(getattr(reply, "truncated", False)), "turns": 1, "tool_calls": 0,
+                            "failed_tool_calls": 0, "ttft_s": first, "prompt_tokens": usage.get("prompt_tokens"),
+                            **bench_speed.reply_figures(reply),
+                            "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
                             "seconds": round(time.time() - began, 3)}
 
                 with ThreadPoolExecutor(max_workers=args.parallel) as pool:
                     for start in range(0, len(todo), BATCH):
                         part = todo[start:start + BATCH]
+                        asked_at = time.perf_counter()
                         rows = list(pool.map(ask, part))
+                        wall = round(time.perf_counter() - asked_at, 3)      # asking only: no load, no grading
                         for one, row in zip(part, rows, strict=True):
                             row["passed"] = codeitems.grade(one, row["reply"])
-                        save(args.kept, rows, kind=TASKS, label=f"{plan.id}:{name}", server=dict(record))
+                        save(args.kept, rows, kind=TASKS, label=f"{plan.id}:{name}",
+                             server={**record, **bench.footprint(getattr(lease, "base_url", "")), "wall_s": wall,
+                                     "slot_context": context})
                         say(f"  {start + len(part)}/{len(todo)}: {sum(r['passed'] for r in rows)}/{len(rows)} passed")
     return report(args, plan, parts=("tasks",))
 
@@ -826,6 +841,9 @@ def add_arguments(sub: Any) -> argparse.ArgumentParser:
                        help="items the plan estimates for (default: HumanEval's 164 and MBPP's 974)")
     group.add_argument("--max-tokens", type=int, default=1024, metavar="N")
     group.add_argument("--context", type=int, default=8192, metavar="N", help="context per slot")
+    group.add_argument("--think", action="store_true",
+                       help="let the model think as its template does, with no budget (default: thinking off); kept "
+                            "apart from runs without it. Raise --max-tokens: thinking counts against it")
     group.add_argument("--parallel", type=int, default=1, metavar="N",
                        help="items asked at once; above 1 greedy replies can vary with what shares the batch")
     group.add_argument("--floor", action="store_true",
@@ -854,6 +872,8 @@ def run(args: Any) -> int:
             with lock.only_one(bench.home_dir() / "measuring.lock", wait=False):
                 say(str(logits.build_tool(say)))
             return 0
+        if args.think and args.action in ("fidelity", "speed"):
+            raise ValueError("--think is for tasks only")
         plan = load_comparison(args)
         return {"plan": show_plan, "fidelity": fidelity, "tasks": tasks, "speed": speed,
                 "report": report}[args.action](args, plan)

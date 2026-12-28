@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from poolhouse.bench.efficiency import unbeaten
 from poolhouse.bench.score import COSTS, NOISE, composed, derived, host_of, hosts_of
 from poolhouse.bench.show import _shown
 from poolhouse.log import say
@@ -33,15 +34,8 @@ def pareto(kept: Sequence[Mapping[str, Any]], *,
     key = COSTS.get(cost, cost)
     scored = [(one, derived(one)) for one in kept]
     scored = [(one, d) for one, d in scored if d and d.get(key) is not None]
-    front = []
-    for one, mine in scored:
-        beaten = any(
-            other is not one
-            and theirs["right"] >= mine["right"] and theirs[key] <= mine[key]
-            and (theirs["right"] > mine["right"] or theirs[key] < mine[key])
-            for other, theirs in scored)
-        if not beaten:
-            front.append(one)
+    best = unbeaten({n: (d["right"], d[key]) for n, (_one, d) in enumerate(scored)})
+    front = [one for n, (one, _d) in enumerate(scored) if n in best]
     return sorted(front, key=lambda one: derived(one)[key])
 
 

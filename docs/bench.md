@@ -541,6 +541,40 @@ not directly comparable. `compare` does the same for its two runs. At the start 
 the build is over 24 hours old and behind; it never updates the build
 (docs/llama-cpp-tracking.md, "Keeping up to date").
 
+## Every model side by side
+
+`python -m poolhouse.bench scores` (`--json` for every figure) compares what was given tasks with a verdict: kept
+bench runs whose rows say passed or not (`quants tasks`), and agent job runs graded by another session. It reads
+both through one shape, `bench.record.Task` for a task and `bench.record.Facts` for a run.
+
+| per task | wall and model-busy seconds, output, reasoning, prompt and cached tokens, turns, tool calls and failed ones, time to first token, prefill and decode speed, drafted and accepted, error kind |
+| per run | model, repo, quant, file and size, engine and build, serving flags, context per slot, parallel, drafting, sampling, thinking, harness and version, hardware, load time, predicted and resident memory, wall time, what else held the card |
+
+A figure that was not measured is empty. Totals are given only when every attempt reported. Passed per hour is
+passed over the wall time the runs covered. A line is marked best on time, tokens or memory when no other line of
+the same tasks scores at least as well at no more of it.
+
+Not recorded: energy (macOS's `powermetrics` needs administrator rights); for agent jobs, time to first token,
+prefill and decode speed, draft counts, load time, memory, engine build and hardware (OpenCode reports none of the
+first, and the runner ships without the bench). A job's wall time includes its wait for the model's slot.
+
+## Real tasks, done by an agent
+
+```
+PYTHONPATH=src python -m poolhouse.bench agentic check
+PYTHONPATH=src python -m poolhouse.bench agentic run --model MODEL --parallel 4
+```
+
+`docs/experiments/agentic-tasks.json` names changes merged in this repository: a base commit, what the agent is
+told, and the tests that fail there and pass with the merged fix. `check` proves that of every task with no model.
+`run` gives each to `poolhouse job start --edit` in a repository holding the base commit and no later history,
+`--parallel` at a time (more than the server's slots wait), and grades what the agent committed with every test
+file as the fix has it, run by `poolhouse test`. It keeps one run with each task's figures from the job record and
+says passed per hour over the whole wall time; `scores` compares models on it. A task needs a base new enough for
+`poolhouse test` to run it (2026-12-21 or later). Five tasks tell only large differences apart. The repository is
+public and its history may be in a model's training data, and an agent that can read another checkout of it on this
+machine can read the fix.
+
 ## Quantisations of one model, compared here
 
 `quants` asks whether a build, IQ ones in particular, does worse on this machine than charts made elsewhere
@@ -581,7 +615,8 @@ revision than the published one, with the command that fetches it, and the disk 
 - **tasks.** HumanEval (164 items, `HumanEval.jsonl.gz` from `openai/human-eval`) and MBPP (974 items,
   `mbpp.jsonl` from `google-research/google-research`) as files you name; each is graded by its own tests in the
   deny-default sandbox with no network. Greedy, one slot, thinking off, no draft head, no profile, q8_0 cache.
-  Results are kept every 25 items and a rerun asks only what is missing. With 10% of items differing between two
+  `--think` lets the model think as its template does (raise `--max-tokens`); runs with and without it are never
+  mixed. Results are kept every 25 items and a rerun asks only what is missing. With 10% of items differing between two
   builds, 80% power to separate 3 points needs 873 items asked of both and 5 points 314; the 164 HumanEval items alone
   give an interval of about 5 points either way.
 - **speed.** Prefill and decode of one stream at 512 and 16384 tokens, five repeats, each a fresh lease, the order
