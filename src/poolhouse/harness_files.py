@@ -15,7 +15,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import home
+from poolhouse import accountroots, home
 
 __all__ = ["config_folder", "live_sessions", "session_in", "task_output"]
 
@@ -33,7 +33,7 @@ def config_folder() -> Path:
 
 def _account_folder() -> Path:
     """The harness's folder of the account itself, whatever ``HOME`` the looking process was given; a test run keeps its own."""
-    return (home.user_home() if home.under_test() else home.account_roots()[0].parent) / ".claude"
+    return (home.user_home() if accountroots.under_test() else accountroots.account_roots()[0].parent) / ".claude"
 
 
 def _kept_in(path: str) -> tuple[str, ...]:

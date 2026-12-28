@@ -14,7 +14,7 @@ import sys
 import pytest
 import testwritedeny as deny
 
-from poolhouse import home
+from poolhouse import accountroots
 
 CLAIMED = os.environ.get(deny.ENV) == "1"
 WHY = "this run is not under the real-state write denial"
@@ -22,7 +22,7 @@ WHY = "this run is not under the real-state write denial"
 
 @pytest.mark.skipif(not CLAIMED, reason=WHY)
 def test_the_real_state_root_is_refused_for_writing_in_this_process():
-    root = home.account_roots()[0]
+    root = accountroots.account_roots()[0]
     if deny.probe_file(root) is None:
         pytest.skip("the real state root holds no file to try")
     assert deny.denied_here(root) is True, "the run says it is denied but a write here would succeed"
@@ -33,7 +33,7 @@ def test_the_real_state_root_is_refused_for_writing_in_this_process():
 
 @pytest.mark.skipif(not CLAIMED, reason=WHY)
 def test_a_child_process_of_the_test_is_denied_too():
-    root = home.account_roots()[0]
+    root = accountroots.account_roots()[0]
     target = deny.probe_file(root)
     if target is None:
         pytest.skip("the real state root holds no file to try")
