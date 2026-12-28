@@ -30,7 +30,7 @@ def board(workspace_node, monkeypatch):
     kit.spec = {"title": "Inspect native simulation", "description": "Collect a reproducible replay.",
                 "acceptance": ["Replay passes"], "source_key": "repo:demo/sim:issue:42"}
     kit.task = kit.jobs(kit.lead).submit(kit.spec)
-    kit.allocation = kit.jobs(kit.lead).assign(kit.task["id"], kit.worker.name, kit.lease, ["coding"])
+    kit.allocation = kit.jobs(kit.lead).assign(kit.task["id"], kit.worker.name, MODEL, ["coding"])
     return kit
 
 

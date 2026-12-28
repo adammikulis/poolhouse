@@ -1,5 +1,6 @@
 mod kit;
 
+use kit::jobs::*;
 use kit::*;
 use poolhouse_node::node::Node;
 use poolhouse_node::row::Kind;
@@ -20,82 +21,6 @@ fn clocked(node: &mut Node) -> Arc<AtomicU64> {
 fn advance(t: &Arc<AtomicU64>, secs: u64) {
     t.fetch_add(secs * 1000, Ordering::SeqCst);
 }
-
-/// A lead, a worker registered under it holding a model slot, and an independent session.
-struct Team {
-    lead: (String, String),
-    kid: (String, String),
-    model: String,
-    other: (String, String),
-}
-
-fn team(n: &mut Node) -> Team {
-    let lead = session(n, "demo", "lead");
-    let made = ok(req(n, "register", "demo", &lead.1, json!({"model": "qwen3", "harness": "pi", "session": "kid"})));
-    let kid = (made["name"].as_str().unwrap().to_string(), made["token"].as_str().unwrap().to_string());
-    let model = ok(req(n, "lease_acquire", "demo", &kid.1, json!({"resources": [{"type": "model_slot", "model": "qwen3"}], "ttl_s": 5000})))["id"].as_str().unwrap().to_string();
-    Team { lead, kid, model, other: session(n, "demo", "other") }
-}
-
-fn spec(key: &str) -> Value {
-    json!({"title": "Inspect native simulation", "description": "Collect a reproducible replay.", "acceptance": ["Replay passes"], "source_key": key})
-}
-
-fn make(n: &mut Node, token: &str, extra: Value) -> Value {
-    let mut p = spec("");
-    for (k, v) in extra.as_object().unwrap() {
-        p[k] = v.clone();
-    }
-    req(n, "job_submit", "demo", token, p)
-}
-
-fn id_of(v: Value) -> String {
-    ok(v)["id"].as_str().unwrap().to_string()
-}
-
-fn assign(n: &mut Node, t: &Team, job: &str) -> String {
-    let got = ok(req(n, "job_assign", "demo", &t.lead.1, json!({"job": job, "worker": t.kid.0, "lease": t.model, "capabilities": ["coding"]})));
-    got["allocation_id"].as_str().unwrap().to_string()
-}
-
-fn claim(n: &mut Node, t: &Team, job: &str, allocation: &str) -> Value {
-    req(n, "job_claim", "demo", &t.kid.1, json!({"job": job, "assign": allocation}))
-}
-
-fn proposal() -> Value {
-    json!({"artifacts": {"replay.json": "a".repeat(64)}, "checks": [{"name": "Worker claims tests", "passed": true}], "summary": "Native replay proposed",
-           "provenance": {"commit": "abc123", "environment": "native-python", "model": "qwen", "runtime": "Agents SDK"}})
-}
-
-fn finish(n: &mut Node, t: &Team, job: &str) -> Value {
-    let mut p = proposal();
-    p["job"] = json!(job);
-    ok(req(n, "job_finish", "demo", &t.kid.1, p))
-}
-
-fn accepted() -> Value {
-    json!({"accepted": true, "reason": "Independent native replay passed", "checks": [{"name": "Replay passes", "passed": true}]})
-}
-
-fn judge(n: &mut Node, token: &str, job: &str, decision: Value) -> Value {
-    let mut p = decision;
-    p["job"] = json!(job);
-    req(n, "job_review", "demo", token, p)
-}
-
-fn get(n: &mut Node, token: &str, job: &str) -> Value {
-    ok(req(n, "job_get", "demo", token, json!({"job": job})))
-}
-
-/// A job claimed and proposed, awaiting review.
-fn proposed(n: &mut Node, t: &Team, key: &str) -> String {
-    let job = id_of(make(n, &t.lead.1, json!({"source_key": key, "assignees": [t.kid.0]})));
-    let a = assign(n, t, &job);
-    ok(claim(n, t, &job, &a));
-    finish(n, t, &job);
-    job
-}
-
 
 #[test]
 fn a_source_key_makes_one_job_and_a_changed_request_under_it_is_refused() {
@@ -120,7 +45,6 @@ fn a_job_is_claimed_on_a_live_model_lease_and_a_proposal_waits_for_an_independen
     let mut n = node(dir.path());
     let t = team(&mut n);
     let job = id_of(make(&mut n, &t.lead.1, json!({})));
-    assert_eq!(code(&req(&mut n, "job_assign", "demo", &t.lead.1, json!({"job": job, "worker": t.kid.0, "lease": "nonesuch"}))), "denied");
     let a = assign(&mut n, &t, &job);
     assert_eq!(code(&claim(&mut n, &t, &job, "nonesuch")), "denied");
     let lease = ok(claim(&mut n, &t, &job, &a));
@@ -229,10 +153,10 @@ fn a_second_claim_loses_and_a_released_model_lease_ends_the_workers_authority() 
     let a = assign(&mut n, &t, &job);
     let (one, two) = (claim(&mut n, &t, &job, &a), claim(&mut n, &t, &job, &a));
     assert_eq!([one["ok"] == true, two["ok"] == true].iter().filter(|x| **x).count(), 1);
-    ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": t.model})));
+    ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": t.slot})));
     let late = req(&mut n, "job_checkpoint", "demo", &t.kid.1, json!({"job": job, "summary": "Cannot bypass released resource"}));
     assert_eq!(code(&late), "denied");
-    assert!(late["error"]["message"].as_str().unwrap().contains("managed grant"), "{late}");
+    assert!(late["error"]["message"].as_str().unwrap().contains("holds no active lease"), "{late}");
     assert_eq!(get(&mut n, &t.lead.1, &job)["checkpoints"], json!([]));
 }
 
@@ -438,18 +362,7 @@ fn integration_records_are_kept_by_the_job() {
     assert_eq!(code(&req(&mut n, "job_complete", "demo", &t.lead.1, json!({"job": job, "landed": landed}))), "invalid", "a completed job is not completed again");
 }
 
-/// A lease of the model slot of ``model`` for the session behind ``token``.
-fn slot(n: &mut Node, token: &str, model: &str) -> String {
-    ok(req(n, "lease_acquire", "demo", token, json!({"resources": [{"type": "model_slot", "model": model}], "ttl_s": 5000})))["id"].as_str().unwrap().to_string()
-}
-
-/// ``by`` assigns ``job`` to ``worker`` on ``lease``; the allocation id.
-fn assigned_on(n: &mut Node, by: &str, worker: &str, lease: &str, job: &str) -> String {
-    let got = ok(req(n, "job_assign", "demo", by, json!({"job": job, "worker": worker, "lease": lease, "capabilities": ["coding"]})));
-    got["allocation_id"].as_str().unwrap().to_string()
-}
-
-const SPEC: [&str; 9] = ["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers"];
+const SPEC: [&str; 10] = ["title", "description", "acceptance", "deps", "capabilities", "limits", "source_key", "assignees", "reviewers", "origin"];
 
 fn specified(job: &Value) -> Vec<Value> {
     SPEC.iter().map(|k| job[*k].clone()).collect()
@@ -525,7 +438,7 @@ fn job_admission_is_worker_only_and_repeated_reads_preserve_leases_and_entries()
     }
     let lease = held["id"].as_str().unwrap();
     let deadline = n.leases.table.find(lease).unwrap().expires_ms;
-    let model_deadline = n.leases.table.find(&t.model).unwrap().expires_ms;
+    let model_deadline = n.leases.table.find(&t.slot).unwrap().expires_ms;
     let entries = n.view("demo").unwrap().len();
     let leases = n.leases.table.leases.len();
     for _ in 0..2 {
@@ -537,7 +450,7 @@ fn job_admission_is_worker_only_and_repeated_reads_preserve_leases_and_entries()
         assert_eq!(admitted["lease"]["active"], true);
         assert_eq!(admitted["scope"]["state"], "reserved");
         assert_eq!(n.leases.table.find(lease).unwrap().expires_ms, deadline);
-        assert_eq!(n.leases.table.find(&t.model).unwrap().expires_ms, model_deadline);
+        assert_eq!(n.leases.table.find(&t.slot).unwrap().expires_ms, model_deadline);
         assert_eq!(n.leases.table.leases.len(), leases);
         assert_eq!(n.view("demo").unwrap().len(), entries);
     }
@@ -590,7 +503,7 @@ fn job_admission_refuses_released_resources_stopped_jobs_and_retired_sessions() 
         let held = ok(claim(&mut n, &t, &job, &allocation));
         let entry = get(&mut n, &t.kid.1, &job)["entry"].as_str().unwrap().to_string();
         match event {
-            "model" => { ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": t.model}))); },
+            "model" => { ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": t.slot}))); },
             "job" => { ok(req(&mut n, "lease_release", "demo", &t.kid.1, json!({"id": held["id"]}))); },
             "blocked" => { ok(req(&mut n, "job_block", "demo", &t.kid.1, json!({"job": job, "reason": "Stopped", "kind": "infrastructure"}))); },
             "submitted" => { finish(&mut n, &t, &job); },
@@ -615,10 +528,9 @@ fn job_admission_does_not_follow_a_job_reassigned_to_another_worker() {
     ok(req(&mut n, "job_ready", "demo", &t.lead.1, json!({"job": job, "reason": "Expired worker lease", "expired": true})));
     let next = ok(req(&mut n, "register", "demo", &t.lead.1, json!({"model": "other-model", "harness": "pi", "session": "replacement"})));
     let token = next["token"].as_str().unwrap();
-    let model = ok(req(&mut n, "lease_acquire", "demo", token,
-        json!({"resources": [{"type": "model_slot", "model": "other-model"}], "ttl_s": 5000})));
+    holds(&mut n, token, "other-model");
     let allocated = ok(req(&mut n, "job_assign", "demo", &t.lead.1,
-        json!({"job": job, "worker": next["name"], "lease": model["id"], "capabilities": ["coding"]})));
+        json!({"job": job, "worker": next["name"], "model": "other-model", "capabilities": ["coding"]})));
     ok(req(&mut n, "job_claim", "demo", token, json!({"job": job, "assign": allocated["allocation_id"]})));
     assert_eq!(code(&req(&mut n, "job_admit", "demo", &t.kid.1, json!({"job": entry}))), "denied");
     let admitted = ok(req(&mut n, "job_admit", "demo", token, json!({"job": entry})));
@@ -635,7 +547,7 @@ fn a_session_that_is_nothing_to_a_job_changes_none_of_it_and_its_maker_and_the_p
     let job = id_of(make(&mut n, &t.lead.1, json!({"source_key": "hand"})));
     let me = person_token(&mut n, "demo", "the-person");
     for (method, extra) in [
-        ("job_assign", json!({"worker": t.kid.0, "lease": t.model, "capabilities": ["coding"]})),
+        ("job_assign", json!({"worker": t.kid.0, "model": MODEL, "capabilities": ["coding"]})),
         ("job_block", json!({"reason": "x"})),
         ("job_ready", json!({"reason": "x"})),
         ("job_scope", json!({"scope": {}})),

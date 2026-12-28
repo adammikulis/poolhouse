@@ -56,17 +56,14 @@ def _ready(jobs: list[dict[str, Any]], runner: la.Agent, parent: str, model: str
 def assign_next(s: Session, base: Path, worker: str, *, task: str = '') -> dict[str, Any] | None:
     """Prepare and allocate the oldest eligible queued task without retrying blocked work; the allocation, or None."""
     runner = job_authority.runner_of(base, s, worker)
-    slot = localslot.held(s, runner.identity)
-    if slot is None:
-        return None
-    model = next(r['model'] for r in slot['resources'] if r['type'] == 'model_slot')
+    model = localslot.model_of(runner)
     jobs = Jobs(s)
     parent = next((a.parent for a in s.agents() if a.name == runner.identity), '')
     for row in _ready(jobs.list()['jobs'], runner, parent, model, task):
         try:
             _, spec = job_authority.authorize(s, base, worker, row['id'], parent_may=True)
             scope = job_worktrees.plan(s.name, runner, spec) if runner.profile == 'coding' else None
-            allocation = jobs.assign(row['id'], runner.identity, slot['id'], [runner.profile])
+            allocation = jobs.assign(row['id'], runner.identity, model, [runner.profile])
         except (Denied, ValueError):
             continue
         if scope is not None:

@@ -611,10 +611,10 @@ command to stop updates. Issue-driven workers subscribe to each task before rece
 Followers hear each state change as a direct `status` message from whoever changed it. Messages can arrive late; the
 task queue shows the current task state.
 
-A task worker is a registered session that holds the lease of its model (`model_slot`). The scheduler's parent
-assigns a queued task to the worker on that lease (`job-assign`), and the worker claims the allocation printed. The
+A task worker is a registered session that holds a slot of its model (`model_slot`) while it runs a task. The scheduler's
+parent assigns a queued task to the worker on its model (`job-assign`), and the worker claims the allocation printed. The
 checkout of a task, its branch and its baseline are the task's `scope`, which the node keeps on the task; the guard
-checks the assignment, the actual parent relationship, the active task lease and the live allocation before a native
+checks the assignment, the actual parent relationship, the active task lease and the live model slot before a native
 mutation. Only that physical worktree claim transfers to the child; another parent-owned file or source-area claim
 does not. The guard rechecks the active assignment on later edits, so an expired task or released allocation cannot
 keep editing through a previously transferred claim.

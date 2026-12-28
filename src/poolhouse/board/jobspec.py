@@ -12,7 +12,8 @@ from poolhouse.reputation.economy import assessment
 
 DIGEST = re.compile(r'^[0-9a-f]{64}$')
 JOB_ID = re.compile(r'^(job:[0-9a-f]{32}|job-[0-9]+|[a-z0-9][a-z0-9._-]*:[0-9a-f]{32}:[0-9]+)$')
-SPEC_FIELDS = frozenset({'title', 'description', 'acceptance', 'deps', 'capabilities', 'limits', 'source_key', 'assignees', 'reviewers', 'project'})
+SPEC_FIELDS = frozenset({'title', 'description', 'acceptance', 'deps', 'capabilities', 'limits', 'source_key', 'assignees', 'reviewers', 'project',
+                         'origin'})
 BOARD_FIELDS = SPEC_FIELDS - {'project'}
 TIMES = frozenset({'at', 'created_at', 'started_at', 'blocked_at', 'heartbeat_at', 'deadline', 'reviewed_at', 'updated_at', 'as_of'})
 
@@ -61,13 +62,16 @@ def job_spec(value: Any) -> dict[str, Any]:
         raise ValueError('max_retries must be between 0 and 10')
     if 'model' in limits:
         text(limits['model'], 'model', 1024)
+    origin = value.get('origin', 'outside')
+    if origin not in ('own', 'outside'):
+        raise ValueError('origin is own or outside')
     return {'title': text(value.get('title'), 'title', 200),
             'description': text(value.get('description', ''), 'description', 20000, optional=True),
             'acceptance': acceptance, 'deps': deps, 'project': project,
             'assignees': words(value.get('assignees', []), 'assignees'),
             'reviewers': words(value.get('reviewers', []), 'reviewers'),
             'capabilities': words(value.get('capabilities', []), 'capabilities'), 'limits': limits,
-            'source_key': text(value.get('source_key', ''), 'source_key', 500, optional=True)}
+            'source_key': text(value.get('source_key', ''), 'source_key', 500, optional=True), 'origin': origin}
 
 
 def checks(value: Any) -> list[dict[str, Any]]:

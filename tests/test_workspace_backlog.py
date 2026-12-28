@@ -163,6 +163,7 @@ def test_idle_dispatch_creates_task_and_notifies_worker_in_its_inbox(setup, monk
     assert str(project) not in tasks[0]['description'] and 'bare pytest' in tasks[0]['description']
     assert tasks[0]['source_key'] == 'github:sample/project:1:revision1'
     assert tasks[0]['capabilities'] == ['coding'] and tasks[0]['limits']['max_retries'] == 0
+    assert (tasks[0]['origin'], tasks[0]['boxed']) == ('outside', True), 'issue text is outside content'
     Jobs(kit.person).subscribe(tasks[0]['id'])
     assert sorted(Jobs(parent).watchers(tasks[0]['id'])) == sorted([agent.identity, kit.person.name])
     notices = inbox(kit, agent)

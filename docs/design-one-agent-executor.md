@@ -20,16 +20,14 @@ the local job store: `agent_job_record` is in the `core` layer because the fleet
    and is refused on native Windows. The launch path is the job stack's pass runner; `launch_coding_agent` serves chat turns and boxed jobs.
 2. **Harnesses differ.** The board stack runs `pi` or `claude` (`localstart` also accepts `codex`, which `job_worker` then refuses). The job
    stack runs OpenCode only.
-3. **Slot admission is the node's lease table, not the serve broker.** Its `model_slot` is exclusive (one holder per device and model, whatever
-   `parallel` says), while the ticket queue runs N agents on a server with N slots. The node needs a counted `model_slot`.
-4. **`job_integration` lands without a pull request.** `integrate_completed` fast-forwards an accepted job into the primary checkout's
-   development branch. `backlog_land` (pull request, lead review, required checks) is the only landing to keep.
-5. **The node's review is weaker than grading.** `job_review` refuses only the worker. `agent_job_grade.self_grade` also refuses every session
-   the run started.
-6. **Three to five thousand lines cannot go.** `agent_job*.py` is 5,256 lines in 20 files and `workspace/job_*.py` 1,543 in 15. The job stack's
+3. **Slot admission is the node's lease table, not the serve broker.** The node's `model_slot` is counted against the served
+   server ([node.md](node.md), "Model slots"); the ticket queue beside it goes.
+4. **`job_integration` is a second landing.** `integrate_completed` opens a pull request for an accepted job and finishes once it is
+   merged. `backlog_land` (pull request, lead review, required checks) is the only landing to keep.
+5. **Three to five thousand lines cannot go.** `agent_job*.py` is 5,256 lines in 20 files and `workspace/job_*.py` 1,543 in 15. The job stack's
    features move; they are not duplicated. About 950 net source lines go.
-7. **Schedules and the backlog already start jobs of kind `agent`.** `schedule/execute` does it through the command and parses what it prints.
-8. **A backlog job can run twice** (read from the code, not run). `backlog_run.post_job` posts it with no assignee, and `job_scheduler._ready` takes an unassigned job, so a
+6. **Schedules and the backlog already start jobs of kind `agent`.** `schedule/execute` does it through the command and parses what it prints.
+7. **A backlog job can run twice** (read from the code, not run). `backlog_run.post_job` posts it with no assignee, and `job_scheduler._ready` takes an unassigned job, so a
    registered worker of that board matches the job the runner is running. The post names the runner's session as assignee.
 
 ## Features and their new homes
@@ -81,7 +79,8 @@ serves boxed jobs only.
   lands, on the exact graded commit, with required checks and never `--admin`.
 - A steering message is headed by who sent it. Only the app's signed-in page on this computer gives the owner's label.
 - `read-only` denies the shell and editing, the blocks apply in every tier, and a run whose hook does not load ends.
-- Work another device sends, and issue text, run boxed. Issue text is outside content driving an unattended agent.
+- Work another device sends, and issue text, run boxed. Issue text is outside content driving an unattended agent. The node answers
+  `boxed` for every job ([node.md](node.md), "Origin"), and the run function boxes by it.
 - The agent's environment carries no key or login, the model key stays with the runner, and records are redacted.
 - A branch push is never forced, goes to the run's own branch, and uses the origin read before the run started.
 - `backlog.GUARD_CODE` names `src/poolhouse/agent_job`. The same pull request that moves the executor adds `workspace/job_` and
@@ -93,8 +92,8 @@ serves boxed jobs only.
 
 | # | Change | Net source lines |
 |---|---|---|
-| 1 | Node: counted `model_slot`; `job_review` refuses the worker's descendants; a job says whether another device posted it | +80 |
-| 2 | Every run takes the slot lease; delete the tickets | -80 |
+| 1 | Node: counted `model_slot`, held only while a job runs; the review rules in the fold; `origin` and `boxed`; a job's keepers alone resume, rescope and complete it | +180 |
+| 2 | Every run takes the slot lease, queued in start order and ending with its process; delete the tickets | -80 |
 | 3 | The one run function in `job_worker`; board jobs run the passes, boxed by origin; `require_capable` moves to the boxed turn; `UNATTENDED` and `GUARD_CODE`; the backlog post names its assignee. It keeps `_proposal` for 4 | -100 |
 | 4 | One landing through `backlog_land`; delete `job_integration`, `integration_staging` and `_proposal` | -400 |
 | 5 | Board jobs on `agent_job_tree` branches; delete the three worktree and source modules | -300 |
@@ -172,7 +171,23 @@ Advice, by a session other than the author's (agent-abe5b9), from reading the co
     more than "the job's maker or the worker's parent" change a job: the worker, assignees, reviewers and the verifier too (`hand`), so a worker
     can resume, rescope or complete its own job.
 
+### What the node meets
+
+- **1.** The fold holds every `review` entry to the reviewer and verdict rules, applies no `scope` of another device and lists no
+  `assign` of one. `job_integration` moves no branch before a pull request is merged.
+- **2**, in the second form the finding allows. A run is unboxed only for a job the person or a main session posted as its own words,
+  run by a worker that poster started; `ready`, `scope` and `complete` are the keepers'. The command refuses `own` to an unattended
+  process (`require_attended`). The node does not read whether its caller runs below an unattended runner, so a process that holds a
+  main session's token and calls the node itself posts `own`, and an unattended agent queues jobs that run boxed.
+- **3.** `origin` is the node's and is `outside` unless claimed; the issue pump and the backlog runner post `outside`. Foreign text a
+  main session quotes into a job it posts as `own` is not detected: the node reads no words.
+- **7.** An allocation names a model, and the worker holds its slot only while it runs a job.
+- **8.** The slot count is read from the broker's record of the served server, and every spelling of a model shares it. The queue
+  order and the lapse of an unpolled lease matter once every run queues on the lease, so they are part of pull request 2.
+- **12.** A worker resumes, rescopes and completes no job. `agent_jobs.steer` takes `require_attended` in pull request 3.
+
+Pull request 3 is the first to read `boxed`. 4, 5, 6, 9, 10 and 11 are conditions of pull requests 3 to 5.
+
 ### Order
 
-Fix 1 now, on its own. Land pull request 4's deletion of the fast-forward before pull request 3 makes any board job unsandboxed; 2 to 6 are
-conditions of pull request 3, and 7 and 8 of pull requests 1 and 2.
+2 to 6 are conditions of pull request 3, and 7 and 8 of pull requests 1 and 2.

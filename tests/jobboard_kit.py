@@ -36,9 +36,16 @@ def worker_on(kit, source, name='native-worker', model=MODEL, parent=None, **fie
     return member, saved
 
 
+def slot_of(kit):
+    """The id of the model slot lease the worker of ``kit`` holds now, or None."""
+    name = f'{kit.node.board}/{kit.worker_id}'
+    return next((row['id'] for row in kit.child.call('lease_list')['leases'] if row['holder'] == name and row['state'] == 'held'
+                 and any(r['type'] == 'model_slot' for r in row['resources'])), None)
+
+
 @pytest.fixture
 def board(workspace_node, monkeypatch, tmp_path):
-    """The team with a queued task, assigned to the worker on its model slot with its checkout reserved."""
+    """The team with a queued task, assigned to the worker on its model with its checkout reserved."""
     kit = build(workspace_node, monkeypatch)
     copy_checkout('jobboard', _baseline, tmp_path, 'repository', 'source')
     kit.source = tmp_path / 'source'
