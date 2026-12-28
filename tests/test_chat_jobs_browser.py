@@ -14,7 +14,7 @@ pytest_plugins = ['node_kit']
 pytestmark = pytest.mark.slow
 
 
-def test_workspace_tasks_remain_accessible_in_team_and_model_chat(activity_workspace, tmp_path):  # noqa: F811
+def test_workspace_jobs_sit_beside_the_message_boards_and_not_in_a_model_chat(activity_workspace, tmp_path):  # noqa: F811
     app, page, identifier, _member = activity_workspace
     calls = []
     def tasks(route):
@@ -27,16 +27,13 @@ def test_workspace_tasks_remain_accessible_in_team_and_model_chat(activity_works
     page.route(f'**/ui/projects/{identifier}/jobs', tasks)
     page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
     expect(page.get_by_label('Workspace', exact=True)).to_have_value(identifier)
+    expect(page.locator('.job-panel')).to_be_hidden()
+    expect(page.locator('#conversation-jobs-toggle')).to_be_hidden()
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
+    expect(page.locator('#conversation-team')).to_be_visible()
     expect(page.locator('.chat-job-list')).to_contain_text('Ship the feature')
     page.locator('.chat-job-list button').click()
     expect(page.locator('.chat-job-detail')).to_contain_text('Tests pass')
-    page.screenshot(path=str(tmp_path / 'job-panel-model.png'))
-    page.locator('#conversation-jobs-toggle').click()
-    expect(page.locator('.job-panel')).to_be_hidden()
-    page.locator('#conversation-jobs-toggle').click()
-    expect(page.locator('.job-panel')).to_be_visible()
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
-    expect(page.locator('#conversation-team')).to_be_visible()
     page.locator('#conversation-jobs-toggle').click()
     expect(page.locator('.job-panel')).to_be_hidden()
     page.locator('#conversation-jobs-toggle').click()
@@ -45,7 +42,7 @@ def test_workspace_tasks_remain_accessible_in_team_and_model_chat(activity_works
     page.locator('.chat-job-create summary').click()
     page.locator('.chat-job-form [name=title]').fill('Add a test')
     page.locator('.chat-job-form [name=acceptance]').fill('Test passes')
-    page.locator('.chat-job-form button').click()
+    page.get_by_role('button', name='Create job', exact=True).click()
     expect(page.locator('.chat-job-form [name=title]')).to_have_value('')
     assert any(method == 'POST' and doc.get('spec', {}).get('title') == 'Add a test' for method, _, doc in calls)
     page.locator('.chat-job-list button').click()
@@ -60,7 +57,7 @@ def test_tasks_open_and_close_on_a_narrow_screen(activity_workspace, tmp_path): 
     page.route(f'**/ui/projects/{identifier}/jobs', lambda route: route.fulfill(json={'jobs': [
         {'id': 'one', 'title': 'Review changes', 'description': 'Inspect the result',
          'acceptance': ['Changes are reviewed'], 'state': 'queued'}]}))
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     expect(page.get_by_label('Workspace', exact=True)).to_have_value(identifier)
     expect(page.locator('.job-panel')).to_be_hidden()
     page.locator('#conversation-jobs-toggle').click()

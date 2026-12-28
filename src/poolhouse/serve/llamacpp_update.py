@@ -157,7 +157,7 @@ def _stage(env: Env, tools: llamacpp_compile.Toolchain, stamp: Stamp, work: Path
     info = {"schema": 1, "track": True, "source": "track", "commit": stamp.sha, "short": stamp.sha[:SHORT],
             "build": stamp.number, "ref": stamp.ref, "tag": stamp.tag, "name": stamp.name,
             "built_at": now_iso(), "sha256": files.sha256_file(binary), "version": _version(binary) or "unknown",
-            "arches": sorted(arches_from_source(work / "src")),
+            "architectures": sorted(arches_from_source(work / "src")),
             "patches": [], "platform": f"{platform.system().lower()}-{platform.machine()}",
             "toolchain": {"cmake": tools.cmake, "cc": tools.cc, "cxx": tools.cxx}}
     if not env.upstream.mainline:

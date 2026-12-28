@@ -1,6 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! A native window on the poolhouse interface, and the daemon that serves it.
 
+// This package also has the phone's library, and Cargo then gives the libraries the macOS build script names to that
+// library alone: naming it here links them into the program.
+#[cfg(target_os = "macos")]
+extern crate poolhouse_app_lib;
+
 mod daemon;
 mod identity;
 mod launch;
@@ -9,6 +14,9 @@ mod settings;
 mod studio_watch;
 mod coding_project;
 mod native_picker;
+/// The phone's page's calls (`lib.rs`), whose logic is tested with the computer's app.
+#[cfg(test)]
+mod phone_page;
 mod window_size;
 #[cfg(target_os = "macos")]
 mod service_availability;
@@ -169,7 +177,7 @@ fn main() {
             if port != PORT {
                 app.add_capability(origin::capability(port))?;
             }
-            let started = if daemon::healthy(port, &root) {
+            let started = if identity::healthy(port, &root) {
                 None
             } else {
                 Some(daemon::start(&handle, port, &root.to_string_lossy())?)

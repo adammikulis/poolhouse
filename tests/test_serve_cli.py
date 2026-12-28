@@ -450,7 +450,9 @@ class TestPreflightOnly:
         assert "ok    architecture" in out
 
     def test_a_failing_preflight_exits_one(self, tmp_path, monkeypatch, capsys):
-        monkeypatch.setattr("poolhouse.serve.preflight.source_dir", lambda: tmp_path / "no-src")
+        monkeypatch.setattr("poolhouse.serve.preflight.source_dir", lambda: tmp_path / "src-checkout")
+        (tmp_path / "src-checkout" / "src").mkdir(parents=True)   # without a table, what `strings` finds refuses nothing
+        (tmp_path / "src-checkout" / "src" / "llama-arch.cpp").write_text('{ LLM_ARCH_GEMMA4, "gemma4" },\n')
         import poolhouse.setup as setup_module
 
         monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))

@@ -26,7 +26,7 @@ PYTHONPATH set to the project's src: `test_importing_the_client_loads_neither_pu
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
 HANDOFF.md stays, other jobs of it remain. Landing deletes this job's file; add that deletion to your commit.
 """
-read = ["src/poolhouse/serve/__init__.py:70-150", "src/poolhouse/board/__init__.py", "src/poolhouse/lazy.py", "tests/test_lazy_exports.py"]
+read = ["src/poolhouse/serve/__init__.py:70-148", "src/poolhouse/board/__init__.py", "src/poolhouse/lazy.py", "tests/test_lazy_exports.py"]
 write = ["src/poolhouse/board/__init__.py", "tests/test_board_package.py"]
 creates = ["tests/test_board_package.py"]
 check = "poolhouse test all tests/test_board_package.py tests/test_lazy_exports.py tests/test_rules_of_jobs.py::test_board_package_names_resolve_and_poolhouse_board_is_callable tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had tests/test_board_first_command.py"

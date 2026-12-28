@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-node-state"
+description = "Enables the node_state command without any pre-configured scope."
+commands.allow = ["node_state"]
+
+[[permission]]
+identifier = "deny-node-state"
+description = "Denies the node_state command without any pre-configured scope."
+commands.deny = ["node_state"]

@@ -18,7 +18,7 @@ def test_current_agents_are_visible_with_no_direct_history_and_open_only_a_draft
     app, page, _identifier, member = activity_workspace
     sent = []
     page.on('request', lambda request: sent.append(request.url) if request.method == 'POST' and '/board/post' in request.url else None)
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     expect(page.locator('#conversation-workspace-name')).to_have_text('active-workspace')
     directory = page.locator('#conversation-directory')
     agent = directory.locator(f'button[title="{member.name}"]')
@@ -45,11 +45,11 @@ def test_agent_directory_search_scope_and_keyboard_use_theme_tokens(activity_wor
 
     app, page, _identifier, member = activity_workspace
     page.set_viewport_size({'width': width, 'height': 900})
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     page.wait_for_function('() => !!fleetModel.preferences.resolved_theme')
     page.evaluate('theme => fleetModel.setPreferences({...fleetModel.preferences, resolved_theme:theme})', PRESETS[theme])
     if width == 390:
-        page.get_by_role('button', name='Channels and model chats').click()
+        page.get_by_role('button', name='Message boards and direct messages').click()
     search = page.get_by_label('Search conversations and channels', exact=True)
     search.fill('no-agent-matches-this')
     expect(page.locator('#conversation-directory')).to_contain_text('No agents match your search.')
@@ -69,7 +69,7 @@ def test_agent_directory_search_scope_and_keyboard_use_theme_tokens(activity_wor
 
 def test_stale_agent_button_cannot_open_dm_after_workspace_switch(activity_workspace):
     app, page, _identifier, member = activity_workspace
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     button = page.locator(f'#conversation-directory button[title="{member.name}"]')
     expect(button).to_be_visible()
     button.evaluate('button => window.previousAgentButton=button')
@@ -77,7 +77,7 @@ def test_stale_agent_button_cannot_open_dm_after_workspace_switch(activity_works
     expect(page.locator('#conversation-workspace-name')).to_have_text('Device-local board')
     expect(page.locator('#conversation-workspace-status')).to_have_text('Only on this device')
     page.evaluate('previousAgentButton.click()')
-    assert page.evaluate('fleetModel.route') == 'chat'
+    assert page.evaluate('fleetModel.route') == 'board'
     assert page.locator('chat-view poolhouse-board').get_attribute('endpoint') == '/ui/board'
 
 
@@ -89,7 +89,7 @@ def test_person_required_is_distinct_from_connection_failure_without_enrollment(
             and not request.url.endswith('/board/connect') else None)
     page.route(f'**/ui/projects/{identifier}/board/boards', lambda route: route.fulfill(
         status=403, json={'error': 'Workspace access requires a person session.', 'person_setup_required': True}))
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     expect(page.locator('#conversation-workspace-status')).to_have_text('Workspace access needed')
     expect(page.locator('#conversation-channels').get_by_role('button', name='Join workspace as person')).to_be_visible()
     expect(page.locator('#conversation-directory button')).to_have_count(0)
@@ -98,7 +98,7 @@ def test_person_required_is_distinct_from_connection_failure_without_enrollment(
 
 def test_ended_agents_go_to_history_unless_they_left_an_unread_result(activity_workspace, team):
     app, page, _identifier, member = activity_workspace
-    page.goto(f'http://127.0.0.1:{app.port}/ui/#chat')
+    page.goto(f'http://127.0.0.1:{app.port}/ui/#board')
     directory, history = page.locator('#conversation-directory'), page.locator('#conversation-history')
     row = f'button[title="{member.name}"]'
     expect(directory.locator(row)).to_contain_text('claude-code')

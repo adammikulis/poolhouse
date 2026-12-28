@@ -114,6 +114,7 @@ def test_late_committed_submission_cannot_restore_handles_after_signout(import_p
     assert held
     response = held[0].fetch()
     assert response.status == 202
+    page.locator('#nav-settings').click()
     page.get_by_role('button', name='Sign out', exact=True).click()
     page.wait_for_function("() => ['sign-in','launch-needed'].includes(window.fleetModel.route)")
     with page.expect_response('**/ui/workspace/datasets/preview-imports') as reply:

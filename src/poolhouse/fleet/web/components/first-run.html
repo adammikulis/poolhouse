@@ -111,7 +111,7 @@ first-run .wizard-step { color:var(--muted); margin-bottom:12px; }
         try {
           if (!connect.isConnected) return;
           // the typed name is saved first, so a pool made or joined from here lists this device by it
-          connect.append(M.poolForm({founded:this.setup.in_pool, before:() => this.saveDevice(), onComplete:async (got) => {
+          connect.append(M.poolForm({choices:false, founded:this.setup.in_pool, before:() => this.saveDevice(), onComplete:async (got) => {
               this.setup = await this.request('/ui/setup'); this.deviceStep(got.say || (got.joined ? 'Joined.' : 'Pool updated.'));
             }}));
         } catch (error) { connect.loaded = false; note.textContent = error.message; }

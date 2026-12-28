@@ -40,7 +40,7 @@ def test_pool_capacity_selection_and_leave_failure(pool_page):
     page, errors = pool_page({"/ui/fleet": lambda request: canned(request, fleet), "/ui/pool": pool})
     expect(page.locator("#pool-stat")).to_contain_text("0/3")
     expect(page.get_by_role("heading", name="Devices", exact=True)).to_be_visible()
-    page.get_by_text("Pool connections & joining", exact=True).click()
+    expect(page.get_by_role("heading", name="Your pools", exact=True)).to_be_visible()
     page.locator("#pool-joined").get_by_role("button", name="Leave", exact=True).click()
     expect(page.locator("#pool-joined [role=alert]")).to_have_text("Pool has active jobs")
     assert len(left) == 1
@@ -77,7 +77,7 @@ def test_pool_fingerprint_can_be_copied_without_using_device_name(pool_page):
     member['fingerprint'] = 'a' * 64
     page, errors = pool_page({'/ui/pool': answer})
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
-    page.get_by_text('Pool connections & joining', exact=True).click()
+    expect(page.get_by_role('heading', name='Your pools', exact=True)).to_be_visible()
     page.get_by_text('Fingerprint', exact=True).click()
     expect(page.locator('.device-fingerprint code')).to_have_text('a' * 64)
     page.get_by_role('button', name='Copy fingerprint').click()

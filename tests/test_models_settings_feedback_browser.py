@@ -52,7 +52,12 @@ def test_models_count_running_models_and_show_known_storage(feedback_page, theme
     expect(page.locator('#models-free')).to_have_text('Unavailable')
     page.screenshot(path=str(tmp_path / f'model-summary-{theme}-{width}-running.png'))
     primary = page.get_by_role('navigation', name='Main navigation')
-    primary.get_by_role('link', name='Pool', exact=True).click()
+
+    def devices():  # Pool reopens its last page, which is Models here
+        primary.get_by_role('link', name='Pool', exact=True).click()
+        page.get_by_role('navigation', name='Workspace pages').get_by_role('link', name='Devices', exact=True).click()
+
+    devices()
     action = page.locator('.loaded-models').get_by_role('button', name='Open Models', exact=True)
     expect(action).to_be_visible()
     state['free_gb'] = 0
@@ -60,14 +65,14 @@ def test_models_count_running_models_and_show_known_storage(feedback_page, theme
     expect(page.locator('#models-running')).to_have_text('7')
     expect(page.locator('#models-free')).to_have_text('0 GiB')
     state['available'] = False
-    primary.get_by_role('link', name='Pool', exact=True).click()
+    devices()
     action.click()
     expect(page.locator('#models-count')).to_have_text('Unavailable')
     expect(page.locator('#models-running')).to_have_text('7')
     expect(page.locator('#models-free')).to_have_text('Unavailable')
     page.screenshot(path=str(tmp_path / f'model-summary-{theme}-{width}-inventory-unavailable.png'))
     state['serving'] = False
-    primary.get_by_role('link', name='Pool', exact=True).click()
+    devices()
     action.click()
     expect(page.locator('#models-running')).to_have_text('Unavailable')
     page.screenshot(path=str(tmp_path / f'model-summary-{theme}-{width}-serving-unavailable.png'))
