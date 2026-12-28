@@ -2,11 +2,13 @@
 
 import contextlib
 import os
+import select
 import socket
 import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
+from types import SimpleNamespace
 
 import pytest
 
@@ -251,6 +253,162 @@ def test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled(tmp_path
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@contextlib.contextmanager
+def wire_server(ident, *, answer=b"", injected=b""):
+    """A TLS server that keeps every byte the client put on the wire (``wire``) and what it read of it over TLS (``heard``).
+    ``injected`` is written to the plain socket after the handshake, outside TLS; ``answer`` over TLS after a whole request."""
+    seen = SimpleNamespace(wire=bytearray(), heard=bytearray())
+    listener = socket.create_server(("127.0.0.1", 0))
+    listener.settimeout(5)
+    seen.address = listener.getsockname()[:2]
+
+    def run():
+        with contextlib.suppress(OSError):
+            connection = listener.accept()[0]
+            with connection:
+                connection.settimeout(5)
+                incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+                channel = tls.server_context(ident).wrap_bio(incoming, outgoing, server_side=True)
+                secured = answered = False
+                while block := connection.recv(65536):
+                    seen.wire += block
+                    incoming.write(block)
+                    with contextlib.suppress(ssl.SSLError):   # more is wanted, or these bytes are not TLS
+                        if not secured:
+                            channel.do_handshake()
+                            secured = True
+                            connection.sendall(outgoing.read() + injected)
+                        while piece := channel.read(65536):
+                            seen.heard += piece
+                    if answer and not answered and b"\r\n\r\n" in seen.heard:
+                        channel.write(answer)
+                        answered = True
+                    connection.sendall(outgoing.read())
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    try:
+        yield seen
+    finally:
+        thread.join(timeout=10)
+        listener.close()
+
+
+def while_shutting_down(monkeypatch, then):
+    """Run ``then`` where a second thread using a TLS socket would be: at the plain socket's shutdown, which
+    `ssl.SSLSocket.shutdown` reaches only after dropping the TLS object. ``then``'s outcome is returned in a list."""
+    real, outcome = socket.socket.shutdown, []
+
+    def shutdown(sock, how):
+        if isinstance(sock, ssl.SSLSocket) and not outcome:
+            try:
+                then(sock)
+            except Exception as exc:  # noqa: BLE001 - the outcome is what the test asserts
+                outcome.append(exc)
+            else:
+                outcome.append(None)
+        real(sock, how)
+
+    monkeypatch.setattr(socket.socket, "shutdown", shutdown, raising=False)
+    return outcome
+
+
+def exact_context(ident):
+    context = tls.certificate_context(ident.beacon, context_type=tls.ExactContext)
+    context.expected_der = ident.der
+    return context
+
+
+def _sendfile(sock, tmp_path):
+    source = tmp_path / "rows"
+    source.write_bytes(b"SECRET")
+    with source.open("rb") as file:
+        sock.sendfile(file)
+
+
+@pytest.mark.parametrize("send", [
+    lambda sock, _: sock.send(b"SECRET"), lambda sock, _: sock.sendall(b"SECRET"), lambda sock, _: sock.write(b"SECRET"),
+    lambda sock, _: sock.sendto(b"SECRET", sock.getpeername()), _sendfile,
+], ids=["send", "sendall", "write", "sendto", "sendfile"])
+def test_a_pinned_socket_sends_nothing_in_the_clear_once_its_tls_is_gone(tmp_path, monkeypatch, send):
+    ident = tls.identity(tmp_path / "tls", "box")
+    with wire_server(ident) as server:
+        outcome = while_shutting_down(monkeypatch, lambda sock: send(sock, tmp_path))
+        with socket.create_connection(server.address) as raw, exact_context(ident).wrap_socket(raw) as pinned:
+            pinned.shutdown(socket.SHUT_RDWR)
+    assert b"SECRET" not in server.wire
+    assert isinstance(outcome[0], ssl.SSLError), outcome
+
+
+@pytest.mark.parametrize("receive", [
+    lambda sock: sock.recv(6), lambda sock: sock.recv_into(bytearray(6)), lambda sock: sock.read(6),
+    lambda sock: sock.recvfrom(6),
+], ids=["recv", "recv_into", "read", "recvfrom"])
+def test_a_pinned_socket_takes_nothing_in_the_clear_once_its_tls_is_gone(tmp_path, monkeypatch, receive):
+    ident = tls.identity(tmp_path / "tls", "box")
+
+    def take(sock):
+        assert select.select([sock], [], [], 5)[0], "bytes are waiting on the plain socket"
+        return receive(sock)
+
+    with wire_server(ident, injected=b"FORGED") as server:
+        outcome = while_shutting_down(monkeypatch, take)
+        with socket.create_connection(server.address) as raw, exact_context(ident).wrap_socket(raw) as pinned:
+            assert select.select([pinned], [], [], 5)[0]
+            pinned.shutdown(socket.SHUT_RDWR)
+    assert isinstance(outcome[0], ssl.SSLError), outcome
+
+
+@pytest.mark.parametrize("use", [
+    lambda sock: sock.read(1), lambda sock: sock.write(b"x"), lambda sock: sock.send(b"x"),
+    lambda sock: sock.recv(1), lambda sock: sock.recv_into(bytearray(1)),
+], ids=["read", "write", "send", "recv", "recv_into"])
+def test_a_pinned_socket_moves_nothing_before_the_leaf_is_checked(tmp_path, use):
+    ident = tls.identity(tmp_path / "tls", "box")
+    with wire_server(ident) as server:
+        with socket.create_connection(server.address) as raw, \
+                exact_context(ident).wrap_socket(raw, do_handshake_on_connect=False) as early, \
+                pytest.raises(ssl.SSLError, match="not been checked"):
+            use(early)
+    assert server.wire == b""
+
+
+def test_a_pinned_context_gives_no_memory_bio(tmp_path):
+    context = exact_context(tls.identity(tmp_path / "tls", "box"))
+    with pytest.raises(ssl.SSLError, match="sockets only"):
+        context.wrap_bio(ssl.MemoryBIO(), ssl.MemoryBIO())
+
+
+def test_a_cancel_as_a_pinned_handshake_ends_is_an_ordinary_failed_request(tmp_path, monkeypatch):
+    ident = tls.identity(tmp_path / "tls", "box")
+    control, real = http.Cancellation(), ssl.SSLSocket.do_handshake
+
+    def then_cancelled(sock, block=False):
+        real(sock, block)
+        control.set()
+
+    with wire_server(ident) as server:
+        monkeypatch.setattr(ssl.SSLSocket, "do_handshake", then_cancelled)
+        url = f"https://127.0.0.1:{server.address[1]}/held"
+        with http.cancel_scope(control), pytest.raises(http.ServerUnreachable, match="during the handshake"):
+            http.open_stream(url, options=http.Options(tls_context=exact_context(ident)))
+
+
+def test_cancelling_a_request_sends_nothing_in_the_clear(tmp_path, monkeypatch):
+    """Any context, pinned or not: the cancel is another thread's, and a send may be running."""
+    ident = tls.identity(tmp_path / "tls", "box")
+    control = http.Cancellation()
+    with wire_server(ident, answer=b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nab") as server:
+        outcome = while_shutting_down(monkeypatch, lambda sock: sock.sendall(b"SECRET"))
+        options = http.Options(tls_context=tls.certificate_context(ident.beacon))
+        with http.cancel_scope(control):
+            response = http.open_stream(f"https://127.0.0.1:{server.address[1]}/held", options=options)
+        control.set()
+        response.close()
+    assert outcome == [None]
+    assert b"SECRET" not in server.wire and b"SECRET" in server.heard
 
 
 # -- talking to it ----------------------------------------------------------------------

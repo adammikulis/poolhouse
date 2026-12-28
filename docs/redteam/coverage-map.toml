@@ -18,8 +18,8 @@ partial = 162
 match = ["handler:fleet/tls.py:_ExactSocket"]
 status = "covered"
 count = 1
-tests = ["tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled"]
-note = "A server showing another certificate gets no request byte, whether or not the request can be cancelled, and nothing is sent before the certificate is checked."
+tests = ["tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled", "tests/test_fleet_tls.py::test_a_pinned_socket_sends_nothing_in_the_clear_once_its_tls_is_gone", "tests/test_fleet_tls.py::test_a_pinned_socket_takes_nothing_in_the_clear_once_its_tls_is_gone", "tests/test_fleet_tls.py::test_a_pinned_socket_moves_nothing_before_the_leaf_is_checked", "tests/test_fleet_tls.py::test_a_pinned_context_gives_no_memory_bio", "tests/test_fleet_tls.py::test_a_cancel_as_a_pinned_handshake_ends_is_an_ordinary_failed_request", "tests/test_fleet_tls.py::test_cancelling_a_request_sends_nothing_in_the_clear"]
+note = "A server showing another certificate gets no request byte, whether or not the request can be cancelled. Nothing moves before the certificate is checked, or in the clear once the TLS object is gone, and there is no memory BIO to go round the check."
 
 [[group]]
 match = ["egress:guest/gateway.py:Gateway._ask"]

@@ -618,7 +618,9 @@ class Cancellation:
     @staticmethod
     def _close(sock: socket.socket) -> None:
         with suppress(OSError):
-            sock.shutdown(socket.SHUT_RDWR)
+            # the plain socket's own: SSLSocket.shutdown drops the TLS object first, and a send running on another
+            # thread would then go out in the clear
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
         with suppress(OSError):
             sock.close()
 
