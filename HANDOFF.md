@@ -134,3 +134,5 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 ## Not in 0.3.0
 
 Phone founding, further governance slices, the Android app, guest access, Tailscale, native Windows, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode.
+
+A CPU-only torch for Linux, which is not a supported platform now: a device that takes test shards installs the locked `test` extra, on Linux x86_64 6.23 GB on disk (3.30 GB download) and on aarch64 6.30 GB (3.49), of which torch, its CUDA libraries and triton are 5.42 GB on x86_64; macOS arm64 is 1.30 GB (0.41) and Windows 1.85 GB (0.86). It needs a second package source in the lock.
