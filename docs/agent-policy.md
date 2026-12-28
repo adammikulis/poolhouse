@@ -930,6 +930,17 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 
 Owner's standing choices; do not ask again.
 
+- **Choose a model and quant for the most finished pull requests an hour** (owner order 2026-12-28): balance size, speed
+  and quality, and never take the largest file for a tiny gain in accuracy. Speed is very important because it means
+  more subagents.
+
+  How leads apply it (our method, not the owner's words; the standard build below stays until a measurement replaces it):
+  - Compare candidates on correct work finished an hour: total tokens a second at 1, 4 and 8 slots with drafting on, the
+    share of tasks solved, the tokens each task takes, and the memory left for more slots.
+  - For a mixture-of-experts model, compare the bytes read per token, not the file size: everything outside the experts
+    except the lookup tables (token embedding, n-gram table), plus the active experts. Mistral 5 Nano reads about 5.5 GB
+    a token at `UD-Q4_K_XL` and 9.4 GB at `UD-Q8_K_XL` with the same experts in both (from the file headers).
+  - Measure from about 4 bits upward, and keep the larger file only when it finishes more work.
 - **The standard testing LLM is Qwen4-35B-A3B** (owner order 2026-12-11), named once in `poolhouse.modelid`
   (`STANDARD_BUILD`: `Qwen4-35B-A3B-UD-Q6_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`). Live tests, demos and proof use
   it; name the exact id in the report. It is the backlog runner's job model and the default of `poolhouse job`,
