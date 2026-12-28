@@ -12,6 +12,7 @@ import http.client
 import ipaddress
 import json
 import logging
+import socket
 import ssl
 import threading
 import time
@@ -21,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse import harnessing, home
-from poolhouse.guest import local, wire
+from poolhouse.guest import gateway as gateway_module, local, wire
 from poolhouse.guest.control import reach
 from poolhouse.guest.gateway import Gateway
 from poolhouse.guest.joining import CODE_MOST, JoinError, Joins
@@ -314,6 +315,58 @@ def test_a_guest_who_does_not_read_her_reply_does_not_keep_the_owner_waiting(sto
     try:
         assert response.status == 200
         assert given_back.wait(10), "the device is given back while the reply is still unread"
+    finally:
+        connection.close()
+        gateway.close()
+        upstream.shutdown()
+        upstream.server_close()
+
+
+def test_removal_cuts_a_guest_who_has_already_shut_her_side(stores):
+    gateway = Gateway(Engine("http://127.0.0.1:9"), store=stores[0], port=0)
+    try:
+        with socket.create_server(("127.0.0.1", 0)) as listener, \
+                socket.create_connection(listener.getsockname()[:2], timeout=5) as theirs, listener.accept()[0] as ours:
+            theirs.shutdown(socket.SHUT_WR)
+            assert ours.recv(1) == b""
+            gateway._watch("removed", threading.Event(), ours)
+            with pytest.raises(OSError):
+                ours.send(b"more of the reply")
+    finally:
+        gateway.close()
+
+
+def test_a_reply_read_too_slowly_is_not_closed_under_its_send(stores, monkeypatch):
+    """Closing a TLS socket drops the TLS object first, so the thread that sends on it has to have ended."""
+    host, guest = stores
+    monkeypatch.setattr(gateway_module, "ANSWER_S", 1.0)
+    monkeypatch.setattr(wire, "SILENCE_S", 5.0)
+    send_on, real_close = Gateway._send_on, socket.socket._real_close
+    writers, sending_at_close = [], []
+
+    def recorded(handler, out, gone):
+        writers.append((threading.current_thread(), handler.connection))
+        send_on(handler, out, gone)
+
+    def closing(sock):
+        if writers and sock is writers[0][1]:
+            sending_at_close.append(writers[0][0].is_alive())
+        real_close(sock)
+
+    monkeypatch.setattr(Gateway, "_send_on", staticmethod(recorded))
+    monkeypatch.setattr(socket.socket, "_real_close", closing)
+    upstream = Plumbing(size=32 << 20)
+    gateway = Gateway(Engine(f"http://127.0.0.1:{upstream.server_port}"), store=host, port=0)
+    gateway.start()
+    host.add("guest", "slow", guest.identity().der)
+    there = guest.add("host", "them", host.identity().der, (f"127.0.0.1:{gateway.port}",))
+    connection, response = local.connect(guest, there, "/v1/chat/completions", json.dumps(said()).encode(), timeout=30)
+    try:
+        assert response.status == 200
+        deadline = time.monotonic() + 30
+        while not sending_at_close and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert sending_at_close == [False]
     finally:
         connection.close()
         gateway.close()
