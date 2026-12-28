@@ -1,6 +1,9 @@
 """A thread that does not own a socket ends its calls and frees nothing (`poolhouse.hangup`), asked of each system.
 
 Cancellation is what is driven here, on real loopback sockets, plain, TLS and pinned. These also run on Windows in CI.
+
+What ends a blocked call differs. On macOS the shutdown does. On Windows it sends the end of the stream and no more: a blocked
+handshake or read ends when the other end, seeing that, closes; a plain send there is taken into the buffers and never waits.
 """
 
 import contextlib
@@ -57,11 +60,26 @@ def cancel(sock):
     control.set()
 
 
+WINDOWS = os.name == "nt"
+BLOCKED = [("handshake", "tls"), ("receive", "plain"), ("receive", "tls"), ("send", "tls")]
+if not WINDOWS:
+    BLOCKED.append(("send", "plain"))
+
+
+def close_at_the_end_of_the_stream(other):
+    """What a server does when the client stops sending: read what is left, then close."""
+    with contextlib.suppress(OSError):
+        other.settimeout(10)
+        while socket.socket.recv(other, 1 << 16):
+            pass
+    other.close()
+
+
+@pytest.mark.parametrize("peer", ["closing"] if WINDOWS else ["silent", "closing"])
 @pytest.mark.parametrize("timeout", [None, 20], ids=["unlimited", "timed"])
-@pytest.mark.parametrize(("call", "kind"), [("handshake", "tls"), ("receive", "plain"), ("receive", "tls"),
-                                            ("send", "plain"), ("send", "tls")])
-def test_a_cancel_ends_a_blocked_call_at_once(ident, call, kind, timeout):
-    with connected(ident, kind, handshaken=call != "handshake") as (sock, _other):
+@pytest.mark.parametrize(("call", "kind"), BLOCKED)
+def test_a_cancel_ends_a_blocked_call_at_once(ident, call, kind, timeout, peer):
+    with connected(ident, kind, handshaken=call != "handshake") as (sock, other):
         sock.settimeout(timeout)
 
         def run():
@@ -73,6 +91,8 @@ def test_a_cancel_ends_a_blocked_call_at_once(ident, call, kind, timeout):
         time.sleep(0.3)
         assert thread.is_alive(), "the call is blocked"
         cancel(sock)
+        if peer == "closing":
+            close_at_the_end_of_the_stream(other)
         thread.join(5)
         assert not thread.is_alive()
 
