@@ -89,6 +89,8 @@ def test_a_supervisor_on_temporary_state_is_named_after_its_hour_and_never_signa
 
 
 def test_the_devices_own_node_state_and_a_state_outside_the_temporary_area_are_never_a_test_stray(tmp_path, children, monkeypatch):
+    # the temporary area of this test is its own folder, so that a checkout that itself lies in the system's is still outside it
+    monkeypatch.setattr(strays, "temporary_areas", lambda: (Path(os.path.realpath(tmp_path)),))
     state = tmp_path / "node"
     state.mkdir()
     own = supervisor_of(state, gone_pid())
