@@ -121,6 +121,18 @@ def test_a_worker_with_busy_children_is_counted_at_what_they_use_and_new_admissi
     assert light.wait(timeout=30) == 0
 
 
+def test_the_permits_of_one_process_share_what_its_tree_uses(broker, started):
+    exported = broker.EXPORT_LEASE.set(False)     # as the admission server holds several: none is the next one's parent
+    with broker.lease(1, 1, label="tests/test_one.py::test_one", say=quiet), broker.lease(1, 1, label="tests/test_two.py::test_one", say=quiet):
+        busy(started, 2)
+        settle(lambda: record(broker, "test_two").get("cores", 0) >= 0.9)
+        time.sleep(0.6)
+        assert [record(broker, label).get("cores") for label in ("test_one", "test_two")] == [pytest.approx(1, abs=0.3)] * 2
+        third = waiter(started, "tests/test_light.py::test_one")
+        assert third.wait(timeout=30) == 0, "one permit of three is free: the two held ones use two cores between them"
+    broker.EXPORT_LEASE.reset(exported)
+
+
 def test_the_measured_cost_of_a_test_file_is_what_it_is_admitted_at_next_time(broker, started):
     with broker.lease(1, 1, label="tests/test_builds.py::test_one", say=quiet):
         child = busy(started, 3)

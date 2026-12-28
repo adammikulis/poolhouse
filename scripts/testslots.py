@@ -1,6 +1,7 @@
 """Machine-wide, file-lock-backed CPU and memory permits and subprocess test admission."""
 from __future__ import annotations
 
+import collections
 import contextlib
 import contextvars
 import json
@@ -665,13 +666,16 @@ class Meter:
             d = paths[0].parent
             with _mutex(d, cancellable=False):
                 slots = _read(d)
-            holders = {s.data.get("holder") for s in slots if s.granted}
+            holders = collections.Counter(s.data.get("holder") for s in slots if s.granted)
             children = testmemory.parents()
-            measured = {}
+            trees, measured = {}, {}
             for slot in slots:
                 holder = slot.data.get("holder")
                 if slot.path in paths and type(holder) is int and testmemory.descends(holder):
-                    measured[slot.path] = self.measure(holder, holders - {holder}, children)
+                    if holder not in trees:    # the permits of one process share what its tree uses
+                        trees[holder] = self.measure(holder, set(holders) - {holder}, children)
+                    used, tree, cores, since = trees[holder]
+                    measured[slot.path] = used, tree, None if cores is None else cores / holders[holder], since
             with _mutex(d, cancellable=False):
                 slots = _read(d)
                 for slot in slots:

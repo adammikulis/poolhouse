@@ -113,9 +113,9 @@ def test_a_test_that_needs_a_pseudo_terminal_is_skipped_on_windows_with_the_reas
 def test_the_broker_replaces_its_pass_record_while_another_run_is_reading_it(tmp_path):
     """Fourteen workers ask the broker at once and each reads the last pass while the next is written over it; Windows refused the
     replace of a file another process had open, and the run ended in an internal error."""
-    testslots._write_allocation(tmp_path, SimpleNamespace(cap=4, used=1, waiting=[]))
+    testslots._write_allocation(tmp_path, SimpleNamespace(cap=4, used=1, waiting=[], free=lambda: 2))
     with files.reading(tmp_path / testslots.ALLOCATION) as reader:
-        testslots._write_allocation(tmp_path, SimpleNamespace(cap=5, used=2, waiting=[]))
+        testslots._write_allocation(tmp_path, SimpleNamespace(cap=5, used=2, waiting=[], free=lambda: 2))
         assert json.load(reader)["cap"] == 4
     assert testslots._load(tmp_path / testslots.ALLOCATION)["cap"] == 5
 
@@ -126,7 +126,7 @@ def test_writing_the_pass_record_closes_no_descriptor_a_lock_may_hold_the_number
     closed = []
     real = os.close
     monkeypatch.setattr(os, "close", lambda descriptor: (closed.append(descriptor), real(descriptor))[1])
-    testslots._write_allocation(tmp_path, SimpleNamespace(cap=4, used=1, waiting=[]))
+    testslots._write_allocation(tmp_path, SimpleNamespace(cap=4, used=1, waiting=[], free=lambda: 2))
     assert closed == []
     assert testslots._load(tmp_path / testslots.ALLOCATION)["cap"] == 4
 
