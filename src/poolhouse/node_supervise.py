@@ -27,6 +27,7 @@ from poolhouse import (
     node_key,
     procscan,
     runtime,
+    runtime_age,
     runtime_git,
     runtime_source,
     runtime_store,
@@ -57,6 +58,8 @@ POLL_S = 0.1
 CLOCK_SLACK_S = 2.0
 RECORD_WITHIN_S = 60.0
 """A node's record is written within this many seconds of its process starting; a process of any other age is not that node."""
+HANDOVER = -1000
+"""`supervise`'s answer when its own code is older than the selected runtime, for the caller to start a successor; no process exits with it."""
 NODE_WORDS = ("run",)
 SUPERVISOR_WORDS = ("-m", "poolhouse.node_launch", "supervise")
 
@@ -281,7 +284,8 @@ def _until_state_gone(stopping: Callable[[], bool], state: Path) -> Callable[[],
 
 def supervise(state: Path, extra: list[str] | None = None, parent: int = 0) -> int:
     """Keep the node of ``state`` running until stopped, or until the process ``parent`` exits when one is given; 0 on a stop, 1 when it
-    cannot find a verified binary or is already supervised. It also stops when its state folder is gone."""
+    cannot find a verified binary or is already supervised, `HANDOVER` when a newer runtime is selected. It also stops when its state folder is
+    gone."""
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     _no_core_files()
     stopping, close = _stop_requests(state)
@@ -358,9 +362,11 @@ def _loop(state: Path, extra: list[str], stopping: Callable[[], bool]) -> int:
             _note(state, f"node replacement unavailable: {exc}")
             return 1
         seen = binding.seen
-        if code is None and child.returncode is None:
+        if code in (None, HANDOVER) and child.returncode is None:
             end(child, state)
         _note(state, f"node {child.pid} exited {child.returncode}")
+        if code == HANDOVER:
+            return HANDOVER
         delay = MIN_DELAY_S if code is None or code == -signal.SIGTERM or time.monotonic() - began >= STABLE_S else min(delay * 2, MAX_DELAY_S)
         _pause(state, delay, seen, stopping)
     return 0
@@ -378,6 +384,8 @@ def _watch(child: subprocess.Popen, state: Path, extra: list[str], binding: _Cut
         changed = _cutover(child, state, extra, binding, stopping)
         if changed is not None:
             child, binding.seen = changed
+            if runtime_age.is_older():   # the node has moved; this process would go on running the runtime it started on
+                return child, HANDOVER
         else:
             time.sleep(POLL_S)
 

@@ -442,6 +442,15 @@ def smoke(prefix: Path, *, wait_s: float = START_WAIT_S) -> dict:
     return said
 
 
+def _supervise(state: Path, extra: list[str], parent: int) -> int:
+    """`node_supervise.supervise`, and the successor it asks for, started once it has given up the state directory's lock."""
+    code = node_supervise.supervise(state, extra, parent)
+    if code != node_supervise.HANDOVER:
+        return code
+    _start_supervisor(state, extra)
+    return 0
+
+
 def _command(run):
     """A handler that prints the JSON of ``run(state, args)`` and exits 1 on a failure."""
     def handler(args) -> int:
@@ -464,7 +473,7 @@ GROUP.add("ensure", _command(lambda state, args: ensure_node(state, extra=args.a
 GROUP.add("status", _command(lambda state, args: status(state)), help="the node's health", options=STATE)
 GROUP.add("stop", _command(lambda state, args: {"stopped": stop_node(state)}), help="stop the node and its supervisor", options=STATE)
 GROUP.add("swap", _command(lambda state, args: swap(state)), help="move the node onto the selected runtime's binary", options=STATE)
-GROUP.add("supervise", lambda args: node_supervise.supervise(Path(args.state) if args.state else health.default_state(), args.arg, args.parent_pid),
+GROUP.add("supervise", lambda args: _supervise(Path(args.state) if args.state else health.default_state(), args.arg, args.parent_pid),
           help="keep the node running (what `ensure` starts)",
           options=[*STATE, flag("--arg", action="append", default=[], help="an argument for `poolhouse-node run`"),
                    flag("--parent-pid", type=int, default=0, help="stop when this process has exited")])
