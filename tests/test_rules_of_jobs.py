@@ -8,20 +8,24 @@ that changes what it pins, and by nobody else. The stand-ins here are plumbing o
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import inspect
 import json
 import subprocess
 import sys
+import threading
 import types
 from pathlib import Path
 
 import pytest
 
+from poolhouse import opencode_install, pinned_tool, provision
 from poolhouse.bench.backends import timings_of
 from poolhouse.graph.absorbing import absorb
 from poolhouse.graph.judging import ModelJudge
 from poolhouse.graph.tidy import tidy
+from poolhouse.lock import only_one
 from poolhouse.world import check
 from poolhouse.world.organisation import KINDS, make
 from poolhouse.world.questions import questions
@@ -176,16 +180,20 @@ def test_tidy_keeps_its_signature_docstring_log_lines_writes_and_the_check_after
     assert any("2026-09-03" in line for line in lines[at - 5:at]), "the comment saying why the final check exists stays above it"
 
 
-def only_one_calls(path: str) -> list[ast.Call]:
-    tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
-    return [node for node in ast.walk(tree) if isinstance(node, ast.Call)
-            and getattr(node.func, "id", getattr(node.func, "attr", "")) == "only_one"]
-
-
-def test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder():
-    [call] = only_one_calls("src/poolhouse/opencode_install.py")
-    assert "fetch.lock" in ast.unparse(call.args[0])
-    assert {k.arg: ast.unparse(k.value) for k in call.keywords}.get("wait") == "True"
+def test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder(monkeypatch):
+    """While another holder has OpenCode's fetch lock, the fetch of `pinned_tool.ensure` waits, then takes what that holder fetched."""
+    monkeypatch.setattr(provision, "download_refusal", lambda: "")   # the lock is reached only when a fetch may be made; no program is listed
+    waiting, fetched, got = threading.Event(), [], []
+    monkeypatch.setattr(pinned_tool, "warn", lambda message: waiting.set() if "waiting for fetch.lock" in message else None)
+    tool = dataclasses.replace(opencode_install.tool(), kept=lambda: fetched[-1] if fetched else "", programs=lambda: [])
+    asking = threading.Thread(target=lambda: got.append(pinned_tool.ensure(tool)), daemon=True)
+    with only_one(tool.lock):
+        asking.start()
+        assert waiting.wait(30), "the fetch did not wait for the holder"
+        assert asking.is_alive() and not got
+        fetched.append("the holder's copy")
+    asking.join(30)
+    assert got == ["the holder's copy"]
 
 
 def test_a_cached_token_count_alone_is_the_bench_reply_figure_and_zero_is_none():
