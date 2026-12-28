@@ -417,10 +417,11 @@ class CannedNode(CannedPhone):
     RUNNING, STOPPED = "Pool|Add a device|Turn off|Jobs", "Turn on|This phone as a node"
 
     def __init__(self, *, starts_at_boot: bool = True, opened_at_boot: bool = False, survives_swipe: bool = True,
-                 starts_when_opened: bool = False):
+                 starts_when_opened: bool = False, starts_when_reopened: bool = True):
         super().__init__(screen=(self.RUNNING,), raw=raw(4, 100))
         self.starts_at_boot, self.opened_at_boot, self.survives_swipe = starts_at_boot, opened_at_boot, survives_swipe
-        self.starts_when_opened = starts_when_opened
+        self.starts_when_opened, self.starts_when_reopened = starts_when_opened, starts_when_reopened
+        self.stopped = False
         self.node, self.boots, self.recent, self.off, self.opened, self.idle = "77", 1, True, False, False, ""
 
     def __call__(self, command, **named):
@@ -429,6 +430,10 @@ class CannedNode(CannedPhone):
         out = None
         if said.startswith("shell run-as"):
             self.node, self.off, out = "", False, ""
+        elif said.startswith("shell am force-stop"):
+            self.node, self.idle, self.stopped, out = "", "", True, ""
+        elif said.startswith("shell am start -n") and self.stopped:
+            self.node, self.stopped = "88" if self.starts_when_reopened else "", False
         elif said.startswith("shell am start -a android.intent.action.VIEW"):
             self.node, out = "77" if self.starts_when_opened else "", ""
         elif said.startswith("shell pidof"):
@@ -482,6 +487,8 @@ def test_a_restart_must_start_the_node_with_no_screen_of_the_app_open(tmp_path):
     assert not ok and "the node after the restart" in report, report
     ok, report = ran(tmp_path / "opened", CannedNode(opened_at_boot=True), "boot")
     assert not ok and "screen of the app is open" in report, report
+    ok, report = ran(tmp_path / "shut", CannedNode(starts_when_reopened=False), "boot")
+    assert not ok and "the node after the app was opened" in report, report
 
 
 def test_swiping_the_app_away_must_leave_its_node_running(tmp_path):

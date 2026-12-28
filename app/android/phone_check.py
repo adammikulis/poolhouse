@@ -12,7 +12,7 @@ until Turn on is pressed.
 the app reading that computer's QR code with the camera (which is shown the code), ``link`` by the same link opened from outside.
 ``download`` and ``chat`` need the model on the phone. ``boot``, ``swipe`` and ``off`` are the emulator's alone too: they restart it,
 swipe the app away from recents and turn the phone's node off, and hold that the node runs, or does not, as it should; ``boot`` and
-``off`` found a pool on it first. What the emulator cannot show is the table in app/android/README.md, which this
+``off`` found a pool on it first, and ``boot`` also force stops the app and holds that opening it is enough to run the node again. What the emulator cannot show is the table in app/android/README.md, which this
 check reads: a step listed there is reported as not checkable, never as passed, and the table is printed at the end.
 
 Without --serial the check fetches what it lacks (pinned, into the build's folder), starts an emulator of its own (`emulator.py`), runs
@@ -319,9 +319,13 @@ class OwnEmulator(Phone):
     def open_link(self, link: str) -> None:
         self._shell(f"am start -a android.intent.action.VIEW -d {shlex.quote(link)} {PACKAGE}")
 
+    def force_stop(self) -> None:
+        """Ends everything of the app, its node too, as Settings' Force stop does."""
+        self._shell(f"am force-stop {PACKAGE}")
+
     def forget_pool(self) -> None:
         """Stops the app and removes its node's membership and switch: a phone in no pool again, with the models it had."""
-        self._shell(f"am force-stop {PACKAGE}")
+        self.force_stop()
         self._shell(f"run-as {PACKAGE} rm -rf files/home/.poolhouse/node files/home/.poolhouse/node-off")
 
     def size(self) -> tuple[int, int]:
@@ -694,6 +698,11 @@ class Check:
         if self.mine().opened():
             raise Failed("A screen of the app is open, so the restart says nothing about the node alone.")
         self.report("restarted: the node runs and listens, with the app never opened")
+        self.mine().force_stop()
+        self.until("the node to stop", lambda: not self.mine().node_service() and not self.mine().listening(NODE_PORT))
+        self.start()
+        self.until("the node after the app was opened", self.serving)
+        self.report("force stopped and opened: in a pool, the node runs again with nothing pressed")
 
     def swipe(self) -> None:
         """Swiping the app away from recents leaves its node running."""

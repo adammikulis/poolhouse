@@ -126,7 +126,8 @@ Steps: `install`, `quiet`, `home`, `models`, `scan`, `link`, `download`, `chat`,
 on the emulator `install`, `quiet`, `home`, `models`, `scan`, `link`, `boot`, `swipe`, `off`, `crashes`; on a phone `install`, `home`,
 `models`, `crashes`. A step that needs the node's screens turns the node on first; on a phone it only asks its person to. `quiet`
 (the emulator alone) puts the app in no pool, opens it by a `poolhouse://link` address and holds that nothing of the node runs or
-listens until Turn on is pressed. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened; `swipe` swipes
+listens until Turn on is pressed. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened,
+then force stops the app and holds that opening it runs the node again; `swipe` swipes
 the app away from recents and holds that the node still runs; `off` turns the node off under Pool, restarts, holds that nothing of it
 runs, and turns it on again. The three never run on a person's phone. `scan` shows the emulator's camera a
 QR code of a sample computer (`core`'s `SampleDay.kt`, canned data marked as such) and links with what the app reads; `link` links by
