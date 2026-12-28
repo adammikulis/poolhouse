@@ -42,10 +42,13 @@ def small_machine(broker, tmp_path, monkeypatch):
 def test_a_second_permit_waits_for_memory_while_cores_are_free_and_says_why(small_machine, tmp_path):
     broker, said = small_machine, []
     first_in, release, second_in = threading.Event(), threading.Event(), threading.Event()
+    # The first permit is for a small child's work: what the meter measures of it comes off what it is still expected to grow by, and the
+    # machine's memory left is a fixed figure here, so measuring this pytest process would free room as it happens to be large.
+    work = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
 
     def first():
         broker.EXPORT_LEASE.set(False)
-        with broker.lease(1, 1, label="tests/x.py::one", say=quiet):
+        with broker.held_by(work.pid), broker.lease(1, 1, label="tests/x.py::one", say=quiet):
             first_in.set()
             release.wait(30)
 
@@ -70,6 +73,8 @@ def test_a_second_permit_waits_for_memory_while_cores_are_free_and_says_why(smal
         release.set()
         holder.join(30)
         waiter.join(30)
+        work.kill()
+        work.wait(timeout=10)
     assert second_in.is_set()
 
 

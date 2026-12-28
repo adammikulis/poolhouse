@@ -36,7 +36,7 @@ def test_wsl_start_preserves_hostile_arguments_and_service_setup(monkeypatch):
     monkeypatch.setattr(wsl, "command", lambda *args: ["wsl.exe", "--exec", *args])
     run = Mock(return_value=SimpleNamespace(stdout=windows_firewall.FIREWALL_RULE_HTTP))
     monkeypatch.setattr(wsl.subprocess, "run", run)
-    monkeypatch.setattr(wsl, "launch", lambda argv, **kwargs: calls.append((argv, kwargs)) or child)
+    monkeypatch.setattr(wsl, "start_grouped", lambda argv, **kwargs: calls.append((argv, kwargs)) or child)
     monkeypatch.delenv("POOLHOUSE_HOME", raising=False)
     monkeypatch.delenv("POOLHOUSE_CACHE", raising=False)
     payload = "label; $(payload) & command"
