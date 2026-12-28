@@ -81,9 +81,10 @@ pub fn take_members(node: &Mutex<Node>, from: &str, reply: &Value) -> Result<()>
     Ok(())
 }
 
-/// The boards the peer holds.
-pub fn peer_boards(c: &mut PeerClient) -> Result<Vec<String>> {
-    let reply = c.call(&json!({"op": "boards"}))?;
+/// The boards the peer holds and gives this device. ``mine`` are those this device gives the peer, so that the peer knows what the two have
+/// in common even when that is nothing.
+pub fn peer_boards(c: &mut PeerClient, mine: &[String]) -> Result<Vec<String>> {
+    let reply = c.call(&json!({"op": "boards", "mine": mine}))?;
     serde_json::from_value(reply["boards"].clone()).map_err(|_| Error::Invalid("boards is a list".into()))
 }
 
@@ -184,8 +185,8 @@ pub(crate) fn sync_pool_admitted(node: &Mutex<Node>, c: &mut PeerClient, effect:
 pub(crate) fn sync_shared_admitted(node: &Mutex<Node>, c: &mut PeerClient, effect: &AdmittedEffect) -> Result<BTreeMap<String, Report>> {
     let registry=locked(node)?.activity.clone();
     let _child=registry.continue_effect(effect,Source::Sync,EffectFlow::Sync).map_err(activity_error)?;
-    let theirs = peer_boards(c)?;
     let mine = locked_for(node, &c.fingerprint)?.boards_shared_with(&c.fingerprint);
+    let theirs = peer_boards(c, &mine)?;
     let mut out = BTreeMap::new();
     for id in mine.into_iter().filter(|b| theirs.contains(b)) {
         let report = sync_board_admitted(node, c, &id, effect)?;

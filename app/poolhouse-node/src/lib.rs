@@ -81,6 +81,7 @@ pub mod jobs;
 pub mod sys;
 pub mod tally;
 pub mod tls;
+mod unattended;
 pub mod window;
 pub mod wire;
 pub mod writes;
