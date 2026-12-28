@@ -8,7 +8,7 @@ import pytest
 from jobboard_kit import board as _board_fixture
 from node_kit import node_binary, workspace_node  # noqa: F401
 
-from poolhouse import worktreerules
+from poolhouse import procscan, worktreerules
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
@@ -36,7 +36,7 @@ def stopped(board, monkeypatch):
     board.work.claim(board.task['id'], board.allocation['allocation_id'])
     job_worktrees.activate(board.child, board.work.get(board.task['id']))
     board.work.block(board.task['id'], 'Pending native task')
-    monkeypatch.setattr(job_worktree_recovery, 'pid_exists', lambda pid: False)
+    monkeypatch.setattr(procscan, 'alive', lambda pid: False)
     job_worktree_recovery.dematerialize(board.parent, board.base, board.task['id'], 'Worker stopped')
     board.target = worktreerules.checkouts(board.source)[1]
     return board
@@ -77,8 +77,8 @@ def test_source_rebind_refuses_unrelated_or_active_assignments(stopped, monkeypa
     if kind == 'caller':
         caller = kit.child
     elif kind == 'live':
-        monkeypatch.setattr(job_worktree_recovery, 'pid_exists', lambda pid: pid == 555)
-        monkeypatch.setattr(job_worktree_recovery, 'started_at', lambda pid: 42)
+        monkeypatch.setattr(procscan, 'alive', lambda pid: pid == 555)
+        monkeypatch.setattr(procscan, 'started_at', lambda pid: 42)
     elif kind == 'repository':
         target = kit.source.parent / 'unrelated'
         target.mkdir()

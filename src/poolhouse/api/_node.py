@@ -13,7 +13,7 @@ __all__ = ["call", "person_session", "session"]
 
 def call(method: str, params: dict[str, Any] | None = None, *, token: str = "") -> dict[str, Any]:
     """One request to this device's node (started when it is not running); raises `NotRunning` or `Error`."""
-    state = node_launch.default_state()
+    state = node_health.default_state()
     try:
         node_launch.ensure_node(state)
         return person_key.retrying(state, token, lambda: node_health.call(state, method, params, token=token))
@@ -30,11 +30,11 @@ def person_session() -> Any | None:
     `credentials.person_secret`); it holds no grant, and opens a join window or joins a pool with the ticket the node makes at once for exactly
     that (`founding.ticket_for`)."""
     with contextlib.suppress(founding.Refusal):
-        return founding.pool_session(client.Client(node_launch.default_state()), person_session=True)
+        return founding.pool_session(client.Client(node_health.default_state()), person_session=True)
     return None
 
 
 def session() -> Any:
     """A session of the pool board of this device (the one that may change the pool), as the node knows the caller: the person's own where
     this process is the person's, else an agent's, which needs the grant for what it asks."""
-    return person_session() or founding.pool_session(client.Client(node_launch.default_state()))
+    return person_session() or founding.pool_session(client.Client(node_health.default_state()))

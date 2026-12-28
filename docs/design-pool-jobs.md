@@ -7,7 +7,7 @@ shards, #191), and a member admitted as `open` holds no board, so it gets nothin
 
 ## Done: a ready job is posted to the board
 
-The runner posts each ready job to the board of its release before it starts one (`backlog_board.post`, in `backlog_run.step`). A job posted is a
+The runner posts each ready job to the board of its release before it starts one (`backlog_run.post_job`, in `backlog_run.step`). A job posted is a
 job of the board (docs/design-job-rename.md, J6): its requester is the lead that released the runner, its claimant is the runner's own session,
 and the request is named by the source key `backlog:ID`, so a runner that starts again, or another look, posts nothing twice. The request carries
 the title, the check the work must pass and the pointer to the job file; the ledger entry keeps what the board said (`posted`). A board that

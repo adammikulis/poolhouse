@@ -112,7 +112,7 @@ def _local_shards(path: Path) -> tuple[int, Path | None, Check]:
 
 def _hf_shards(repo: str, name: str) -> tuple[int, Path | None, Check]:
     """The same check, for a repository not necessarily downloaded yet -- resolved through
-    the Hub cache the way ``poolhouse-models files`` reports what is already on this machine."""
+    the Hub cache the way ``poolhouse models files`` reports what is already on this machine."""
     if not name:
         return 0, None, Check(
             "shards", True,
@@ -444,14 +444,14 @@ def _kv_estimate_bytes(meta: dict[str, object], context: int,
       fraction of the layer's own K/V, not a copy of it: `llama_memory_hybrid_idx` shapes it
       as an MLA cache. (The build measured on 2026-09-02, `92cedc867`, made it a copy:
       48K a token on Flash-Next where the twelve layers' K/V alone were 24K; builds since
-      allocate the smaller one. `poolhouse-serve fit --measure` is the check.)
+      allocate the smaller one. `poolhouse serve fit --measure` is the check.)
     * the **prediction block** (`nextn_predict_layers`, the last layers of `block_count`) is
       not part of the trunk: it keeps its caches in a context of its own, which is the
       draft head's to count (`_head_kv_per_token`).
 
     It is still an estimate, and still only the fallback: the compute buffers are not in the
     header at all, and a recurrent layer's per-sequence state is not either.
-    `poolhouse-serve fit` is the measured answer; this is what there is before anybody has
+    `poolhouse serve fit` is the measured answer; this is what there is before anybody has
     measured one.
     """
     try:

@@ -70,10 +70,10 @@ def test_each_distinct_change_is_posted_once_and_the_first_listing_counts_as_see
 
 def test_off_asks_nothing_and_a_mirror_is_never_asked(shelf, monkeypatch, capsys):
     replace(shelf, "thing-Q3.gguf", gguf(500))
-    assert hub.main(["updates", "--off"]) == 0
+    assert hub.main(["check", "--off"]) == 0
     assert uploads.check(pytest.fail) == [] and shelf.hub_seen == [] and uploads.current() == []
     capsys.readouterr()
-    assert hub.main(["updates", "--on", "--now"]) == 0
+    assert hub.main(["check", "--on", "--now"]) == 0
     assert "replaced upstream: thing-Q3.gguf" in capsys.readouterr().out and len(shelf.hub_seen) == 1
     monkeypatch.setattr("poolhouse.hub.publishers.HOSTS", frozenset({"huggingface.co"}))
     assert uploads.check(pytest.fail) == [] and len(shelf.hub_seen) == 1

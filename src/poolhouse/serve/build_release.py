@@ -11,9 +11,9 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from poolhouse import net
+from poolhouse import net, platform as host
 from poolhouse.files import promote
-from poolhouse.fleet import updates as gh_updates
+from poolhouse.fleet import releases as gh_releases
 from poolhouse.http import ServerError
 from poolhouse.log import say
 from poolhouse.safenames import Unsafe, unpack
@@ -75,8 +75,7 @@ def _release_asset_globs(*, fork: bool = False) -> list[str]:
     additionally needs a ``cudart-llama-*`` zip's DLLs alongside it; that is fetched
     separately by ``_cudart_companion``, keyed off the CUDA version named here.
     """
-    machine = platform.machine().lower()
-    arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
+    arch = host.arch() or "x64"
     system = platform.system()
     if system == "Windows":
         globs = []
@@ -162,12 +161,12 @@ def build_from_release(args) -> tuple[Path, str]:
             say(f"downloading {match} from {tag}")
             with tempfile.TemporaryDirectory(prefix="poolhouse-llama-release-") as tmp:
                 tmp_path = Path(tmp)
-                archive = gh_updates.download(assets[match], tmp_path, pinned=not newest)
+                archive = gh_releases.download(assets[match], tmp_path, pinned=not newest)
                 extra = None
                 companion = _cudart_companion(match, assets)
                 if companion is not None:
                     say(f"downloading {companion['name']} (CUDA runtime)")
-                    extra = gh_updates.download(companion, tmp_path, pinned=not newest)
+                    extra = gh_releases.download(companion, tmp_path, pinned=not newest)
                 say("installing")
                 binary = _release_install(dest, archive, extra=extra)
 
@@ -210,7 +209,7 @@ def build_from_release_named(args) -> tuple[Path, str]:
             say(f"downloading {match} from {tag}")
             with tempfile.TemporaryDirectory(prefix="poolhouse-llama-release-") as tmp:
                 tmp_path = Path(tmp)
-                archive = gh_updates.download(assets[match], tmp_path)
+                archive = gh_releases.download(assets[match], tmp_path)
                 say("installing")
                 binary = _release_install(dest, archive)
 

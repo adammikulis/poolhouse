@@ -62,8 +62,8 @@ def resolve(model: str | Path) -> Path:
     ``.gguf``) found in the places models are installed. Raises `ModelNotFound`; nothing is downloaded."""
     found = local.located(model)
     if found is None:
-        raise ModelNotFound(f"no installed GGUF stands for {str(model)!r}; `poolhouse-models list` shows what is "
-                            f"installed, `poolhouse-models pull` fetches one")
+        raise ModelNotFound(f"no installed GGUF stands for {str(model)!r}; `poolhouse models list` shows what is "
+                            f"installed, `poolhouse models pull` fetches one")
     if found.suffix.lower() != ".gguf":
         raise ModelNotFound(f"{found} is not a .gguf file; the core serves GGUF files and nothing else")
     return found

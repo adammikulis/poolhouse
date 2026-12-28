@@ -25,8 +25,8 @@ downloading the server. Release archives retain their original SHA-256 checks;
 a tar's symlinks (the library aliases) are made only when each is relative and stays inside the unpacked folder (`safenames.check_links`).
 
 The request: add a device to the pool without downloading Poolhouse by hand: fetch Poolhouse device to
-device, then join the pool with the pool's short join code (`poolhouse-pool add-device` on a member,
-`poolhouse-pool join CODE --host HOST` on the new device; docs/fleet.md, "Joining a pool").
+device, then join the pool with the pool's short join code (`poolhouse pool add-device` on a member,
+`poolhouse pool join CODE --host HOST` on the new device; docs/fleet.md, "Joining a pool").
 
 ## Decision record
 
@@ -97,7 +97,7 @@ Nobody pushes software to them. Opt-in paths, ranked by ease and then by safety:
      the owner named, expiry, and the size and SHA-256 of every file, and that no other file came;
      only then a per-user venv (`~/.poolhouse/venv`, no sudo, no system Python touched) and
      `pip install`; the person then joins the new device to the pool with a code
-     (`poolhouse-pool join CODE --host HOST`). Models are not copied;
+     (`poolhouse pool join CODE --host HOST`). Models are not copied;
    * nothing is fetched from the internet by the remote side except pip's dependencies (the
      same gap as above); macOS and Linux targets only, Windows OpenSSH designed not built;
    * sentinel events for each step (`onboard.ssh.*`), no secrets in logs.
@@ -258,7 +258,7 @@ LAN, and no port is opened to the public internet.
   that the address is not public (`lan.py`; tailnet ranges pass, public addresses never do).
   A tailnet device is a candidate when it is online and goes by the device's name; a device that
   merely has the same name but another certificate is not reached.
-- **Where a tailnet address comes from.** From `poolhouse-pool devices --learn`: a status device is stored for a
+- **Where a tailnet address comes from.** From `poolhouse pool devices --learn`: a status device is stored for a
   device only after its certificate matched there. An announcement never sets one; `learn_tailnet`
   refuses any other source.
 - **Names.** `poolhouse pool fetch NAME --from DEVICE:PORT` accepts the name of a member. Names
@@ -267,7 +267,7 @@ LAN, and no port is opened to the public internet.
 - **Where the tailnet is used.** Every path to a member goes through `routes.py`: `pool fetch` and the
   `bootstrap --ssh` target. In each, a public address is
   refused and a TCP-only path (SSH) leans on the host key the owner confirmed.
-- **Without Tailscale** nothing changes: no command is run when `poolhouse-pool devices` or `fetch`
+- **Without Tailscale** nothing changes: no command is run when `poolhouse pool devices` or `fetch`
   does not need the tailnet, and a device is `lan` or `unreachable`.
 
 Not done: installing Tailscale, logging in or starting it, Funnel or Serve, ACL management, exit

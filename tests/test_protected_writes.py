@@ -186,7 +186,7 @@ ALLOWED = [
     "git config --list",
     "git push origin dev",
     "python3 -m pytest tests/test_pre_push.py",
-    "scripts/test all tests/test_bash_guard.py",
+    "poolhouse test all tests/test_bash_guard.py",
     "echo hi > /tmp/x",
     "cat > tests/test_x.py <<'EOF'\nimport pytest\nEOF",
     "sed -i s/a/b/ src/poolhouse/x.py docs/x.md",
@@ -470,9 +470,26 @@ def test_every_refusal_is_automatic_and_says_it_is_refused_to_an_agent_and_asks_
     assert not re.search(r"a person|person's|person at|person record|terminal|approval|approve", reason, re.I), (command, reason)
 
 
+THROUGH_ENV = [
+    "env -u FOO rm .git/hooks/pre-push",
+    "env -C . rm .git/hooks/pre-push",
+    "env -C .git rm hooks/pre-push",
+    "env -S 'rm .git/hooks/pre-push'",
+    "env -iS 'FOO=1 rm .git/hooks/pre-push'",
+    "env -u FOO git config core.hooksPath /tmp/x",
+    "env -u FOO gh repo delete a/b --yes",
+    "FOO+=1 rm .git/hooks/pre-push",
+]
+
+
+@pytest.mark.parametrize("command", THROUGH_ENV)
+def test_a_command_that_env_starts_is_read_like_any_other(command, tree):
+    assert why(command, tree)
+
+
 def test_reading_a_command_line_costs_milliseconds(tree):
     import time
-    commands = ["git status --short", "scripts/test all tests/test_authority.py --no-reuse",
+    commands = ["git status --short", "poolhouse test all tests/test_authority.py --no-reuse",
                 "git commit -q -F - <<'EOF'\nfix: x\nEOF", "python3 - <<'EOF'\nprint(1)\nEOF",
                 "find . -name '*.pyc' -delete", "grep -rn authority src docs | head -50", "cp a b && rm -rf build dist"]
     began = time.perf_counter()

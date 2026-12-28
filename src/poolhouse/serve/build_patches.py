@@ -104,7 +104,7 @@ def rebase_help(source: Path, rev: str, failed: Path, detail: str) -> str:
         "      git diff --cached > PATCH && git commit -qm PATCH",
         f"  then set \"commit\" to {rev} and \"patches\" to the stamp the next build warns about, in "
         f"{manifest_path()}.",
-        f"  Until then `poolhouse-serve build` lands on the commit in {MANIFEST}, not upstream's head.",
+        f"  Until then `poolhouse serve build` lands on the commit in {MANIFEST}, not upstream's head.",
     ])
 
 

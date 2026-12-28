@@ -9,6 +9,7 @@ import psutil
 import pytest
 
 import poolhouse
+from poolhouse import procscan
 from poolhouse.files import read_json
 from poolhouse.net import git
 from poolhouse.serve import broker_runtime, broker_wire
@@ -57,11 +58,11 @@ def test_explicit_protocol_mismatch_has_an_actionable_owned_upgrade_notice():
 
 def test_a_reused_record_pid_or_socket_cannot_claim_the_brokers_identity(monkeypatch):
     monkeypatch.setattr(broker_wire, '_record', lambda: {'pid': 123, 'pid_started': 45, 'port': 1})
-    monkeypatch.setattr(broker_wire, 'pid_exists', lambda _: True)
-    monkeypatch.setattr(broker_wire, 'started_at', lambda _: 46)
+    monkeypatch.setattr(procscan, 'alive', lambda _: True)
+    monkeypatch.setattr(procscan, 'started_at', lambda _: 46)
     monkeypatch.setattr(broker_wire, '_send', lambda *_args, **_kwargs: pytest.fail('reused PID contacted'))
     assert broker_wire._answering() is None
-    monkeypatch.setattr(broker_wire, 'started_at', lambda _: 45)
+    monkeypatch.setattr(procscan, 'started_at', lambda _: 45)
     monkeypatch.setattr(broker_wire, '_send', lambda *_args, **_kwargs: {'ok': True, 'pid': 999})
     assert broker_wire._answering() is None
 
@@ -102,7 +103,7 @@ def test_known_incompatible_broker_refuses_mutation_but_allows_status(monkeypatc
 @pytest.mark.parametrize('code', [errno.EACCES, errno.EPERM])
 def test_denied_broker_socket_does_not_start_a_replacement(monkeypatch, code):
     monkeypatch.setattr(broker_wire, '_record', lambda: {'pid': 123, 'port': 1})
-    monkeypatch.setattr(broker_wire, 'pid_exists', lambda _: True)
+    monkeypatch.setattr(procscan, 'alive', lambda _: True)
     def denied(*args, **kwargs):
         raise PermissionError(code, os.strerror(code))
     monkeypatch.setattr(broker_wire, '_send', denied)

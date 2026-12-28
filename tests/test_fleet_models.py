@@ -467,18 +467,15 @@ class TestPagingAndSearching:
         from poolhouse.fleet import catalogue as mod
 
         asked = []
-
-        def fake_hub(url, timeout=25.0):
-            asked.append(url)
-            return [{"id": f"owner/thing-{i}-GGUF"} for i in range(6)]
-
-        monkeypatch.setattr(mod, "_hub", fake_hub)
+        monkeypatch.setattr(mod, "_hub", lambda url, timeout=25.0: pytest.fail(f"a second hub search asked {url}"))
         monkeypatch.setattr(mod, "_resolve_rows",
-                            lambda rows: self.rows(len(rows)))
+                            lambda rows: asked.extend(rows) or self.rows(len(rows)))
         mod._found.clear()
-        got = mod.popular(999, 999, limit=4, page=0, query="thing")
+        with fake_hub({f"owner/thing-{i}-GGUF": {} for i in range(6)}) as server:
+            monkeypatch.setenv("HF_ENDPOINT", server.url)
+            got = mod.popular(999, 999, limit=4, page=0, query="thing")
         assert len(got) == 4
-        assert any("search=thing" in u for u in asked), asked
+        assert [row["id"] for row in asked] == [f"owner/thing-{i}-GGUF" for i in range(6)]
         assert mod.searched_count("thing", 999, 999) == 6
 
     def test_an_empty_search_goes_back_to_the_popular_list(self, monkeypatch):

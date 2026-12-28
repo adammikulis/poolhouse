@@ -20,10 +20,12 @@ import socket
 import socketserver
 import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, jobs, maintenance, optional, runtime_age, spawned
+from poolhouse import home, jobs, maintenance, optional, procscan, runtime_age, spawned
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import say as say_out
@@ -32,12 +34,14 @@ from poolhouse.platform import on_quit, private_file
 from poolhouse.serve import broker_runtime, guarded, provenance
 from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.broker import IDLE_S, Ask, Broker, BrokerError, Grant, who
+from poolhouse.serve.broker_leasing import Leasing
 from poolhouse.serve.broker_lifecycle import retire
 from poolhouse.serve.decision_process import MAX_FRAME
 from poolhouse.serve.decision_residents import DecisionOwner, validate_record, validate_result
 from poolhouse.serve.events import Caller, Growth
+from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import DEFAULT_HOST
-from poolhouse.serve.process import owns_connection, pid_exists, started_at
+from poolhouse.serve.process import owns_connection
 
 __all__ = ["call", "claim", "cores", "give_back_cores", "lease", "record_path", "release",
            "serve", "startup", "status", "stop", "unclaim"]
@@ -163,7 +167,7 @@ class _Server(socketserver.ThreadingTCPServer):
             if body["broker_instance"] != self.owned.instance:
                 raise PermissionError("The resident request names another broker generation.")
             validate_record(body["record"])
-            started = started_at(pid)
+            started = procscan.started_at(pid)
             if started is None:
                 raise PermissionError("The decision worker cannot prove its current process generation.")
             request = {key: body[key] for key in ("permit_id", "request_id", "model_digest", "record")}
@@ -203,7 +207,7 @@ class _Server(socketserver.ThreadingTCPServer):
         if op == "status":
             return {"ok": True, **self.broker.snapshot(), "runtime": self.runtime}
         if op == "stop":
-            return {"ok": True, **self.broker.stop(int(body["port"]), force=bool(body.get("force")))}
+            return {"ok": True, **self.broker.stop(int(body["port"]), str(body.get("why") or ""), force=bool(body.get("force")))}
         if op == "forget":
             self.broker.forget(int(body["port"]), body.get("server_pid"))
             return {"ok": True}
@@ -286,12 +290,13 @@ def wire_options(options: Any) -> None:
             options["backend"] = named_backend(options["backend"])
 
 
-class RemoteBroker:
-    """The machine's broker, reached over its socket, for a `ServerManager` to start
-    servers through."""
+class RemoteBroker(Leasing):
+    """The machine's broker, reached over its socket, for the servers of a `ServerManager` that keeps the machine's records."""
 
-    def __init__(self, backend: LlamaServerBackend) -> None:
-        self.options = {"backend": backend.options()}
+    def __init__(self, manager: ServerManager) -> None:
+        self.manager = manager
+        self.options = {"backend": manager.backend.options()}
+        self.taken = {}
 
     def start(self, spec: ServerSpec, caller: Caller | None = None, *,
               timeout: float | None = None, options: dict[str, Any] | None = None) -> ServerInfo:
@@ -317,9 +322,9 @@ class RemoteBroker:
         """Let go of a lease."""
         return bool(call("release", start=False, lease=lease_id)["released"])
 
-    def stop(self, port: int, *, force: bool = False) -> dict[str, Any]:
+    def stop(self, port: int, why: str = "", *, force: bool = False) -> dict[str, Any]:
         """Stop the server on ``port`` unless somebody still holds it."""
-        return call("stop", start=False, port=port, force=force)
+        return call("stop", start=False, port=port, why=why, force=force)
 
     def snapshot(self) -> dict[str, Any]:
         """The servers, holders and queue the machine's broker reports."""
@@ -327,6 +332,7 @@ class RemoteBroker:
 
     def drop(self, info: ServerInfo, *, grace_s: float = 5.0) -> None:
         """Let go of the lease ``info`` was granted under."""
+        self.taken.pop(info.lease, None)
         call("drop", info=info_dict(info), grace_s=grace_s, start=False)
 
     def escalate(self, spec: ServerSpec, growth: Growth, caller: Caller | None = None) -> ServerInfo:
@@ -338,6 +344,7 @@ class RemoteBroker:
 
     def detach(self, info: ServerInfo) -> None:
         """Record the server under its own pid."""
+        self.taken.pop(info.lease, None)
         call("detach", info=info_dict(info), start=False)
 
 
@@ -350,7 +357,12 @@ def broker_for(manager: Any) -> Any:
     if (os.environ.get(LOCAL_ENV) != "1" and type(backend) is LlamaServerBackend
             and Path(manager.state_file) == lease_file() and set(backend.options()) <= WIRE_BACKEND
             and backend.options().get("sandboxed") is not False):
-        return RemoteBroker(backend)
+        return RemoteBroker(manager)
+    return Broker(manager)
+
+
+def records_broker(manager: ServerManager) -> Broker:
+    """A broker in this process over ``manager``'s records, to stop a server no running broker holds."""
     return Broker(manager)
 
 
@@ -399,20 +411,44 @@ def _upkeep(broker: Broker, done: threading.Event, server: _Server, quiet_s: flo
     """Reap every second, take in servers started since the last look every
     ``ADOPT_EVERY_S``, hand over when the selected runtime is newer than the code it runs
     and nothing it holds is lost by that, and stop the server once the broker's record is
-    gone or it has had nothing to supervise for ``quiet_s``."""
+    gone or it has had nothing to supervise for ``quiet_s``.
+
+    A step that raises is reported and tried again on a later pass: this is the only thing
+    that takes a dead server off the list, so nothing that fails in it may end it. Each step
+    runs on a thread of its own, whose future holds whatever it raised."""
+    failing: dict[str, str] = {}
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="upkeep-step") as steps:
+
+        def tried(name: str, step: Callable[[], Any]) -> Any:
+            ran = steps.submit(step)
+            if (why := ran.exception()) is None:
+                failing.pop(name, None)
+                return ran.result()
+            line = f"broker upkeep: {name} failed and is tried again: {type(why).__name__}: {why}"
+            if failing.get(name) != line:
+                failing[name] = line
+                broker.say(line)
+            return None
+
+        _passes(broker, done, server, quiet_s, tried)
+
+
+def _passes(broker: Broker, done: threading.Event, server: _Server, quiet_s: float,
+            tried: Callable[[str, Callable[[], Any]], Any]) -> None:
+    """The upkeep's passes until the broker stops, each step run by ``tried``."""
     looked = busy = checked = time.monotonic()
-    while not done.wait(REAP_EVERY_S):
-        broker.reap()
+    while not done.wait(REAP_EVERY_S) and not server.closing.is_set():
+        tried("reap", broker.reap)
         now = time.monotonic()
         if now - looked >= ADOPT_EVERY_S:
-            broker.adopt()
-            broker.keep_leases()
+            tried("adopt", broker.adopt)
+            tried("keeping the leases", broker.keep_leases)
             looked = now
         if broker.supervising():
             busy = now
         if now - checked >= ADOPT_EVERY_S:
             checked = now
-            if runtime_age.is_older() and server.retiring(carrying=True):
+            if tried("handing over", lambda: runtime_age.is_older() and server.retiring(carrying=True)):
                 broker.say("broker handing over: the selected runtime is newer than the code it runs; "
                            "the next call starts one on the selected runtime and its holders are taken in")
                 return
@@ -449,9 +485,9 @@ def _send(record: dict[str, Any], body: dict[str, Any], *, timeout: float | None
 
 def _answering() -> dict[str, Any] | None:
     record = _record()
-    if not record or not pid_exists(record.get("pid")):
+    if not record or not procscan.alive(record.get("pid")):
         return None
-    if record.get("pid_started") is not None and started_at(record["pid"]) != record["pid_started"]:
+    if record.get("pid_started") is not None and procscan.started_at(record["pid"]) != record["pid_started"]:
         return None
     try:
         reply = _send(record, {"op": "ping"}, timeout=5.0)
@@ -505,19 +541,24 @@ def replace_stale() -> str:
     one on the selected runtime, which takes in the servers and their holders), or ``"busy"`` (it has work it cannot hand
     over; a newer broker asks again by itself every ``ADOPT_EVERY_S`` and goes when that work ends, and one too old to know
     that is kept until it is idle, like any other retirement).
+
+    A request for cores goes first: the broker drops the grants of processes that have ended as it answers one, and a
+    broker whose upkeep has died would otherwise hold them, and stay busy, for good.
     """
     record = _answering()
     if record is None:
         return "no broker"
     if not runtime_age.is_older(record["pid"]):
         return "current"
+    with contextlib.suppress(BrokerError, OSError, RuntimeError, ValueError):   # one already retiring refuses it
+        give_back_cores(cores(1)["lease"])
     born = record.get("pid_started")
     reply = _send(record, {"op": "idle-retire", "carrying": True, "pid": os.getpid()}, timeout=5.0,
                   expected={"pid": record["pid"], "started": born} if born is not None else None)
     if not reply.get("ok") or not reply.get("retiring"):
         return "busy"
     until = time.monotonic() + HANDOVER_WAIT_S
-    while pid_exists(record["pid"]) and started_at(record["pid"]) == born:
+    while procscan.alive(record["pid"]) and procscan.started_at(record["pid"]) == born:
         if time.monotonic() >= until:
             return "busy"
         time.sleep(0.1)
@@ -568,7 +609,7 @@ def _decision_target(expected: dict) -> dict:
 def _decision_socket(sock, expected: dict, *, wait: bool) -> None:
     until = time.monotonic() + 5
     while True:
-        if not pid_exists(expected["pid"]) or started_at(expected["pid"]) != expected["started"]:
+        if not procscan.alive(expected["pid"]) or procscan.started_at(expected["pid"]) != expected["started"]:
             raise PermissionError("The decision broker process generation changed.")
         if owns_connection(expected["pid"], sock.getpeername(), sock.getsockname()):
             return
@@ -649,9 +690,9 @@ def status(*, start: bool = False) -> dict[str, Any]:
     return {**reply, "runtime": broker_runtime.reported(reply.get("runtime"))}
 
 
-def stop(port: int, *, force: bool = False) -> dict[str, Any]:
+def stop(port: int, why: str = "", *, force: bool = False) -> dict[str, Any]:
     """Stop the server on ``port``; refused while it is held, unless ``force``."""
-    return call("stop", start=False, port=port, force=force)
+    return call("stop", start=False, port=port, why=why, force=force)
 
 
 def forget(port: int, server_pid: int | None) -> None:

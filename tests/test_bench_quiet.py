@@ -46,7 +46,7 @@ class TestWhatItRefuses:
         said = "\n".join(found.reasons)
         assert "port 8080" in said and "marrowgate-Q4.gguf" in said
         assert "61.0G" in said and "pid 4242" in said
-        assert "poolhouse-serve down --port 8080" in said
+        assert "poolhouse serve down --port 8080" in said
 
     def test_a_measurement_holding_the_lock_is_named_by_its_command(self, monkeypatch):
         held = {"pid": 99, "argv": ["drafts", "--sample", "40"], "started": "2026-01-01"}

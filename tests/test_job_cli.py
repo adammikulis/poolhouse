@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from poolhouse import isolation, jobs
+from poolhouse import isolation, jobs, procscan
 from poolhouse.cli import main as poolhouse
 
 PY = sys.executable
@@ -104,9 +104,9 @@ def test_stop_ends_the_run_and_the_group_it_started(capsys):
     stopped = jobs.latest(jobs.load(ident))
     assert stopped is not None and stopped.outcome == "stopped"
     deadline = time.time() + 30
-    while not jobs.ended(run.pid) and time.time() < deadline:
+    while procscan.alive(run.pid, reap=True) and time.time() < deadline:
         time.sleep(0.05)
-    assert jobs.ended(run.pid)
+    assert not procscan.alive(run.pid, reap=True)
     assert job("wait", ident) == 1, "a stopped run is not a done one"
 
 

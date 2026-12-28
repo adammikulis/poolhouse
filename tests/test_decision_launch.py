@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from poolhouse import procscan
 from poolhouse.serve import decision_launch as launch
 
 
@@ -53,8 +54,8 @@ class Process:
 
 @pytest.fixture
 def owned(monkeypatch):
-    monkeypatch.setattr(launch, "pid_exists", lambda pid: pid == 82)
-    monkeypatch.setattr(launch, "started_at", lambda pid: {81: 11.0, 82: 12.0}.get(pid))
+    monkeypatch.setattr(procscan, "alive", lambda pid: pid == 82)
+    monkeypatch.setattr(procscan, "started_at", lambda pid: {81: 11.0, 82: 12.0}.get(pid))
     monkeypatch.setattr(launch, "owns_connection", lambda pid, remote, local:
                         (pid, remote, local) == (82, ("127.0.0.1", 1234), ("127.0.0.1", 7443)))
     owner = launch.OwnedBroker(selected())
@@ -76,7 +77,7 @@ def test_actual_owned_generation_and_socket_required(owned, monkeypatch):
     assert owned.verify(value, ("127.0.0.1", 1234), ("127.0.0.1", 7443)) == body(owned.instance)
     with pytest.raises(PermissionError):
         owned.verify(value, ("127.0.0.1", 9999), ("127.0.0.1", 7443))
-    monkeypatch.setattr(launch, "started_at", lambda _pid: 99.0)
+    monkeypatch.setattr(procscan, "started_at", lambda _pid: 99.0)
     with pytest.raises(PermissionError):
         owned.verify(value, ("127.0.0.1", 1234), ("127.0.0.1", 7443))
 
@@ -119,7 +120,7 @@ def test_invalid_process_proof_refused(worker):
 
 def test_bootstrap_checks_actual_parent_and_bounded_private_frame(monkeypatch):
     monkeypatch.setattr(launch.os, "getppid", lambda: 81)
-    monkeypatch.setattr(launch, "started_at", lambda pid: 11.0 if pid == 81 else None)
+    monkeypatch.setattr(procscan, "started_at", lambda pid: 11.0 if pid == 81 else None)
     value = {"parent": {"pid": 81, "started": 11.0}, "instance": "f" * 64,
              "secret": "e" * 64, "issuer": selected()}
     raw = launch._json(value) + b"\n"
@@ -164,8 +165,8 @@ def test_start_uses_fixed_managed_entrypoint_and_attaches(tmp_path, monkeypatch)
         assert not list(package.rglob("*.pyc"))
         return process
     monkeypatch.setattr(launch, "start_process", start)
-    monkeypatch.setattr(launch, "started_at", lambda pid: 12.0)
-    monkeypatch.setattr(launch, "pid_exists", lambda pid: True)
+    monkeypatch.setattr(procscan, "started_at", lambda pid: 12.0)
+    monkeypatch.setattr(procscan, "alive", lambda pid: True)
     monkeypatch.setattr(launch.select, "select", lambda *args: ([process.stdout], [], []))
     monkeypatch.setattr(launch.os, "read", lambda *_args: launch._json({"pid": 82, "started": 12.0,
                        "instance": owner.instance, "port": 7222}) + b"\n")
@@ -191,8 +192,8 @@ def test_failed_readiness_stops_retained_child_before_admission(monkeypatch):
     monkeypatch.setattr(launch, "Environment", lambda root: SimpleNamespace(
         python="/managed/python", require_current_runtime=lambda: None, require_compute=lambda: None))
     monkeypatch.setattr(launch, "start_process", lambda *_args, **_kwargs: process)
-    monkeypatch.setattr(launch, "started_at", lambda pid: 12.0)
-    monkeypatch.setattr(launch, "pid_exists", lambda pid: True)
+    monkeypatch.setattr(procscan, "started_at", lambda pid: 12.0)
+    monkeypatch.setattr(procscan, "alive", lambda pid: True)
     monkeypatch.setattr(owner, "_write", lambda *_args: None)
     monkeypatch.setattr(launch.select, "select", lambda *args: ([process.stdout], [], []))
     monkeypatch.setattr(launch.os, "read", lambda *_args: b'{"pid": 999}\n')
@@ -207,8 +208,8 @@ def test_lost_parent_ack_keeps_possible_admitted_child_tracked(monkeypatch):
     monkeypatch.setattr(launch, "Environment", lambda root: SimpleNamespace(
         python="/managed/python", require_current_runtime=lambda: None, require_compute=lambda: None))
     monkeypatch.setattr(launch, "start_process", lambda *_args, **_kwargs: process)
-    monkeypatch.setattr(launch, "started_at", lambda pid: 12.0)
-    monkeypatch.setattr(launch, "pid_exists", lambda pid: True)
+    monkeypatch.setattr(procscan, "started_at", lambda pid: 12.0)
+    monkeypatch.setattr(procscan, "alive", lambda pid: True)
     monkeypatch.setattr(launch.select, "select", lambda *args: ([process.stdout], [], []))
     monkeypatch.setattr(launch.os, "read", lambda *_args: launch._json({"pid": 82, "started": 12.0,
                        "instance": owner.instance, "port": 7222}) + b"\n")
@@ -251,8 +252,8 @@ def current_broker(monkeypatch):
     record = {"pid": 83, "pid_started": 13.0, "port": 7443, "token": "local-token"}
     monkeypatch.setattr(launch.broker_wire, "_record", lambda: dict(record))
     monkeypatch.setattr(launch.broker_wire, "_answering", lambda: dict(record))
-    monkeypatch.setattr(launch, "pid_exists", lambda _pid: state["live"])
-    monkeypatch.setattr(launch, "started_at", lambda _pid: 13.0 if state["live"] else None)
+    monkeypatch.setattr(procscan, "alive", lambda _pid: state["live"])
+    monkeypatch.setattr(procscan, "started_at", lambda _pid: 13.0 if state["live"] else None)
     def send(found, request, *, timeout, expected):
         assert expected == {"pid": 83, "started": 13.0}
         state["calls"].append((found, request, timeout))

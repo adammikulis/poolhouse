@@ -7,14 +7,12 @@ import hashlib
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import safelaunch, secretpaths
-from poolhouse.activity import source_snapshot
+from poolhouse import runtime_git, secretpaths
 from poolhouse.guard import harnesses
 from poolhouse.isolation import publication
 
@@ -147,21 +145,13 @@ def size(text: str) -> str:
 
 def _run_git(folder: str | Path, command: str, args: Sequence[str], env: Mapping[str, str] | None = None) -> bytes:
     """Run one named Git operation in a closed environment."""
-    program = safelaunch.which("git")
-    if not program:
-        raise ValueError("git is not installed")
     options = {"status": ("--ignore-submodules=dirty",),
                "diff": ("--ignore-submodules=dirty", "--submodule=short", "--no-ext-diff", "--no-textconv")}
     args = list(args)
     boundary = args.index("--") if "--" in args else len(args)
     args[boundary:boundary] = options.get(command, ())
-    argv = [program, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-c", "commit.gpgSign=false",
-            "--literal-pathspecs", "--no-optional-locks", "-C", str(folder), command, *args]
-    try:
-        done = subprocess.run(argv, env={**source_snapshot.git_environment(), **(env or {})}, stdin=subprocess.DEVNULL,
-                              capture_output=True, timeout=120, check=False)
-    except subprocess.TimeoutExpired as why:
-        raise ValueError(f"git did not end within {why.timeout:.0f}s") from why
+    done = runtime_git.run(folder, "-c", "commit.gpgSign=false", "--literal-pathspecs", "--no-optional-locks", command, *args,
+                           env={**runtime_git.environment(), **(env or {})}, timeout=120, decode=None)
     if done.returncode:
         said = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise ValueError(f"git failed with status {done.returncode}" + (f": {said[-1][:200]}" if said else ""))

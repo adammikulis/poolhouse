@@ -16,6 +16,13 @@ from pathlib import Path
 __all__ = ["AGENT_MARKERS", "bash_refusal", "checkouts", "commit_refusal", "edit_refusal", "hard_bash_refusal",
            "hard_edit_refusal", "in_poolhouse", "patch_paths", "project_rules", "protected", "switched_off"]
 
+if __package__:  # imported from the package, which may be a wheel holding no file to load
+    from poolhouse import pathlook
+else:  # a hook loaded this file by path, where the package may not be importable
+    _spec = importlib.util.spec_from_file_location("_poolhouse_pathlook", Path(__file__).with_name("pathlook.py"))
+    pathlook = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(pathlook)
+
 AGENT_MARKERS = ("CLAUDECODE", "POOLHOUSE_AGENT", "POOLHOUSE_NONINTERACTIVE")
 CHANGES_THE_TREE = frozenset({"add", "commit", "checkout", "switch", "reset", "restore", "stash",
                               "rebase", "cherry-pick", "am", "apply", "merge", "mv", "rm", "clean"})
@@ -87,7 +94,7 @@ def checkout_metadata(directory: str | Path) -> dict[str, str]:
 def checkouts(directory: str | Path) -> tuple[Path, Path] | None:
     """(top of the checkout holding `directory`, the primary checkout), None outside a repository."""
     here = Path(directory)
-    while not here.exists() and here != here.parent:
+    while not pathlook.exists(here) and here != here.parent:
         here = here.parent
     done = subprocess.run(
         ["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--show-toplevel",
@@ -114,13 +121,13 @@ def in_primary(directory: str | Path) -> Path | None:
 
 
 def _enforced(primary: Path) -> bool:
-    return (primary / "scripts" / "hooks" / "primary-only").exists()
+    return pathlook.exists(primary / "scripts" / "hooks" / "primary-only")
 
 
 def in_poolhouse(path: str | Path) -> bool:
     """Whether `path` lies in an enforced Poolhouse checkout or worktree, read without starting Git (a path under `.git`
     belongs to its checkout)."""
-    here = Path(os.path.realpath(path))
+    here = Path(pathlook.real(path))
     return any(_enforced(folder) for folder in (here, *here.parents))
 
 
@@ -242,7 +249,7 @@ def hard_edit_refusal(paths: Iterable[str], cwd: str, owns: Callable[[str], bool
     for raw in filter(None, paths):
         target = base / _unquote(raw)
         place = os.path.normpath(str(target))
-        if rules.guarded(place, owns=owns) or rules.guarded(os.path.realpath(place), owns=owns) or rules.secret(place):
+        if rules.guarded(place, owns=owns) or rules.guarded(pathlook.real(place), owns=owns) or rules.secret(place):
             return (f"{target} is one of the guards, hook settings, the person folder, the authority registry or a stored scheduled "
                     "job: refused to an agent, since they decide what runs; leave it as it is and say in the report what should change.")
     return ""
@@ -259,7 +266,7 @@ def edit_refusal(paths: Iterable[str], cwd: str, owns: Callable[[str], bool] | N
     for raw in filter(None, paths):
         target = base / _unquote(raw)
         # A link is written where it leads: the path as named and the path it resolves to are both judged.
-        for place in dict.fromkeys((target, Path(os.path.realpath(target)))):
+        for place in dict.fromkeys((target, Path(pathlook.real(target)))):
             found = checkouts(place.parent)
             if found and _enforced(found[1]) and _branch(found[0]) == "main":
                 return f"{place} is on main; development changes require a development branch."
@@ -363,10 +370,10 @@ def _restores_published_files(rest: str, verb: str, where: Path, primary: Path) 
         index += 1
     if index != len(options) or not paths:
         return False
-    root = primary.resolve()
+    root = Path(pathlook.real(primary))
     for one in paths:
-        file = (where / one).resolve()
-        if GLOB_OR_MAGIC.search(one) or one in {".", ".."} or not file.is_file() or (where / one).is_symlink():
+        file = Path(pathlook.real(where / one))
+        if GLOB_OR_MAGIC.search(one) or one in {".", ".."} or not pathlook.is_file(file) or pathlook.is_link(where / one):
             return False
         if root not in file.parents or ".git" in file.relative_to(root).parts:
             return False
@@ -487,10 +494,10 @@ def worktree_refusal(target: str | Path, source: str | Path, *, registered: bool
                             capture_output=True, text=True, timeout=5, check=False, env=_git_environment())
     if listed.returncode:
         return f"Git could not verify existing checkout paths: {listed.stderr.strip() or f'git ended with status {listed.returncode}'}"
-    path = Path(target).resolve()
+    path = Path(pathlook.real(target))
     for line in listed.stdout.splitlines():
         if line.startswith("worktree "):
-            checkout = Path(line.removeprefix("worktree ")).resolve()
+            checkout = Path(pathlook.real(line.removeprefix("worktree ")))
             if (path == checkout and not registered) or checkout in path.parents:
                 return f"{path} is inside checkout {checkout}; create the task worktree beside the checkout"
     return ""

@@ -70,7 +70,7 @@ TABLE = (
      lambda a, s: backlog.subscribe_issue(s, limits.root(), a.ref)),
     ("issue-unsubscribe", "stop inbox status changes for a repository issue", [flag("ref", metavar="OWNER/REPO#NUMBER")],
      lambda a, s: backlog.subscribe_issue(s, limits.root(), a.ref, False)),
-    ("job-integrate", "gate, land and clean an independently accepted committed native task", [flag("id")],
+    ("job-integrate", "gate an accepted native task and open its pull request; once merged, clean up", [flag("id")],
      lambda a, s: job_integration.integrate(s, limits.root(), a.id)),
     *job_source_recovery.TABLE,
     ("worktrees", "inspect or clean your landed coding checkout scopes",

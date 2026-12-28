@@ -2,7 +2,7 @@
 
 How the structural checks in `scripts/gates/` work. The rules that bind agents (a budget is a debt, nothing is
 grandfathered, no agent raises a number) are in [AGENTS.md](../AGENTS.md), "The gates"; this file holds the
-mechanics. The main agent runs `scripts/test gate`, `scripts/budgets` and the other shared checks once per
+mechanics. The main agent runs `poolhouse test gate`, `scripts/budgets` and the other shared checks once per
 consolidated integration batch (AGENTS.md, "Scoped merge gates and background verification").
 
 ## Budgets
@@ -79,8 +79,10 @@ never a reason to delete.
 
 ## Size gates and duplicates
 
-The size gates carry no number. `deep-files` (1,000 lines of Python, with a warning over 900) and `deep-components` (500 lines of the HTML,
-JavaScript and CSS a page is assembled from) set `HARD = True`, take no line in `budgets.json`, and fail on a
+The size gates carry no number. `deep-files` (1,000 lines of the Python under `src/poolhouse`, `tests` and `scripts` and of the Rust
+under `app`, tests included, with a warning over 900; only the Rust `scripts/generate_node_contract.py` writes is left out, and no other
+header exempts a file) and `deep-components`
+(500 lines of the HTML, JavaScript and CSS a page is assembled from) set `HARD = True`, take no line in `budgets.json`, and fail on a
 single finding. A file over the limit is a file to split, never an allowance to record.
 `handoff-size` is a ratchet: every line of `HANDOFF.md` past line 500, or past 3,000 words or 24,000 characters counted from the top, is one finding and the count in `budgets.json` only falls, to zero; `scripts/budgets` prints a note from line 300 or 2,000 words. `HANDOFF.md` lists what is pending and nothing else, so a finished item is deleted in the commit that lands its work.
 `scripts/gates/duplicates.py` hashes normalised function bodies and reports each duplicate with its twin.
@@ -133,4 +135,4 @@ keyed by content and shared by every worktree of one repository, so a new worktr
 
 Writes are refused when they add a function whose body already exists elsewhere, a raw HTTP call, a docstring over
 twelve lines, a signature over eight parameters, or a write that takes a file over its line limit or makes an
-already-over file longer. `scripts/install-hooks.sh` installs the pre-commit chain.
+already-over file longer. `scripts/install-hooks.py` installs the pre-commit chain.

@@ -41,7 +41,7 @@ exists. Decisions the owner has made are in section 11.
 | Mechanism | Where | What it does |
 | --- | --- | --- |
 | An agent names files | AGENTS.md section 5; `scripts/testscope.py` | An agent may run any test files it names, never the whole suite |
-| `scripts/test quick` | `scripts/test`, `scripts/affected.py` | `affected.select` files, then testmon's per-checkout map for the rest; an unmapped path runs the full tier |
+| `poolhouse test quick` | `poolhouse test`, `scripts/affected.py` | `affected.select` files, then testmon's per-checkout map for the rest; an unmapped path runs the full tier |
 | Reuse | `scripts/testreuse_*.py`, docs/test-reuse.md | A file's stored pass is reused when its key and manifest still hold |
 | GitHub `ci` | `.github/workflows/ci.yml`, `scripts/ci_shards.py` | Every test file, in 8 shards balanced by `tests/ci-durations.json`, on a pull request, a push to `main`, the nightly schedule and a manual dispatch; a push to a development branch runs no shard (`de1df9fc7`, the `shards` job `if:`); junit uploaded. HANDOFF records that no sharded run has completed yet |
 | Test farm | `scripts/testkit/on_device.py`, docs/test-farm.md | `--on DEVICE` runs a tier on a member of the pool |
@@ -61,7 +61,7 @@ exists. Decisions the owner has made are in section 11.
 ### 2.3 What the farm does [code]
 
 It sends the whole working tree as one gzip tar (24 MiB packed at most) to a member its person allowed; the member
-unpacks it into a scratch checkout, runs `scripts/test TIER --no-reuse FILES` under the node's lease table (half the
+unpacks it into a scratch checkout, runs `poolhouse test TIER --no-reuse FILES` under the node's lease table (half the
 cores, class background) and returns per-file counts, which the sender keeps in `remote-results.json` per device.
 `quick --on all` sends the same list to every device for platform coverage; `--split` divides a list by recorded duration
 and is a person's option. Counts are taken as the device states them: no signature beyond the TLS channel, a ledger apart
@@ -218,17 +218,17 @@ For a diff from a base tree to the working tree:
 5. **Hub.** A changed node reachable from the session hub (4.4) selects the tests that use that part of the hub.
 6. **Evidence (4.6).** A selected test with a valid pass is not run.
 
-`scripts/test select --explain` prints the reason per test, so a reader sees why any file was chosen or left out.
+`poolhouse test select --explain` prints the reason per test, so a reader sees why any file was chosen or left out.
 
 ### 4.4 The session hub
 
 The hub is what every test session executes, defined from the tree and not from a list kept by hand. It reuses
-`affected_rules.infrastructure()` (conftest, `tests/__init__.py` and every `-p` plugin that `scripts/test` names) and widens
+`affected_rules.infrastructure()` (conftest, `tests/__init__.py` and every `-p` plugin that `poolhouse test` names) and widens
 it:
 
-- **Plugins.** The six `-p` plugins of `scripts/test` (`testslots_pytest`, `testdurations`, `testagentenv_pytest`,
+- **Plugins.** The six `-p` plugins of `poolhouse test` (`testslots_pytest`, `testdurations`, `testagentenv_pytest`,
   `testphases`, `testinterrupt`, and `testreuse_plugin` when `DEV_TEST_REUSE_RECORD` is set), read by the same regular
-  expression `infrastructure()` uses, so a plugin added to `scripts/test` joins the hub with no edit here. The first draft
+  expression `infrastructure()` uses, so a plugin added to `poolhouse test` joins the hub with no edit here. The first draft
   named three.
 - **Conftest.** The module body of `tests/conftest.py` and of the helpers it imports at module level (`environ_guard`,
   `network_guard`, `signal_guard`, `system_guard`); every `autouse` fixture and `pytest_*` hook, with the symbols they
@@ -348,7 +348,7 @@ command line, environment or working directory travels; the node builds the one 
 
 ### 6.2 The planner
 
-`scripts/test plan` takes the selection, the durations (`tests/ci-durations.json` and the per-file history the farm and
+`poolhouse test plan` takes the selection, the durations (`tests/ci-durations.json` and the per-file history the farm and
 the broker keep) and the devices that answered `shard_caps` (platform class, free slots, node ready), and returns shards;
 the CI job matrix calls the same function instead of `ci_shards.py list`. It assigns longest first to the least loaded
 device, as `shard_split.split` does, with these rules:
@@ -375,20 +375,20 @@ device, as `shard_split.split` does, with these rules:
 3. The member builds the tree in a scratch checkout and computes the tree hash of 6.1; a mismatch with `tree` refuses the
    shard. The hash, not a checksum of an opaque tar, ties a result to a tree.
 4. **The member's installed executor wraps the run; the tree does not.** The executor is `poolhouse.fleet.shard_run` from
-   the member's own installed build, and it launches `scripts/test` from the sent tree inside a deny-default profile from
+   the member's own installed build, and it launches `poolhouse test` from the sent tree inside a deny-default profile from
    `src/poolhouse/sandbox/` (`seatbelt.py` on macOS, `bubblewrap.py` on Linux), chosen and written by the executor:
    - reads: the scratch tree, the member's interpreter and system libraries, nothing else; the keychain, `~/.ssh`,
      `~/.poolhouse` and the home directory are denied;
    - writes: the scratch directory only;
    - network: loopback only;
-   - the sent tree's own `scripts/test`, `tests/conftest.py` and `-p` plugins run inside it as ordinary code. The existing
+   - the sent tree's own `poolhouse test`, `tests/conftest.py` and `-p` plugins run inside it as ordinary code. The existing
      `scripts/testwritedeny.py` profile is allow-default, lives in the tree and is switched off by
      `DEV_TEST_WRITE_DENY=0`; it stays as the inner check of a local run and is never what protects a member.
    - a test marked `seatbelt` (`tests/seatbelt-modules.txt`) cannot nest a second Seatbelt profile, so it never goes to a
      member and stays on the sender; so do the tests that cannot run under the profile (those that need a browser, the
      `cargo` tests that download crates), until a slice 6 test shows a case holds.
    - without the confined executor on the member, `shard_caps` answers that the device takes no shards.
-5. The executor runs `scripts/test all FILES --no-reuse --junitxml=OWN` through the member's own broker admission, with CPU
+5. The executor runs `poolhouse test all FILES --no-reuse --junitxml=OWN` through the member's own broker admission, with CPU
    slots from the node's lease table (half the cores, class background), so a shard queues behind the device's own work. A
    shard never takes a GPU or model lease. When a GPU, benchmark or foreground lease is requested while a shard runs, the
    node kills the shard's process group and the sender's deadline rule (6.2) takes the files; a benchmark row is never
@@ -419,7 +419,7 @@ satisfies a task checkpoint or submission.
 A member is trusted to run what it is given and to say how it went, and to nothing else. A compromised or malicious member
 can return a pass without running, run altered tests, report fewer tests than ran, answer for a tree it did not build,
 replay an old result, claim a platform it is not, supply a key or digest that shrinks a dependency set, or withhold a
-failure. The member is also a target: it runs the sent tree's own `scripts/test`, conftest and plugins as the person, so
+failure. The member is also a target: it runs the sent tree's own `poolhouse test`, conftest and plugins as the person, so
 without confinement a prompt-injected agent on device A reaches code execution as the person on device B. The confinement
 of 6.3 step 4 is therefore part of what a member is trusted with, and not an option. So:
 
@@ -474,7 +474,7 @@ of slice 6 and blocks slices 6 to 9. One entry per case in that list.
   only by the charter's thresholds, unchanged here; the new member starts unconfirmed.
 - **A malicious agent.** It holds `shard_call` for the fixed command and cannot call `shard_consent` or write evidence
   (only the runner process does). A hostile tree sent to a member meets that member's allowed list and consent, and then
-  the member's confined executor: the tree's `scripts/test`, conftest and plugins run as ordinary code inside a
+  the member's confined executor: the tree's `poolhouse test`, conftest and plugins run as ordinary code inside a
   deny-default profile that the member's installed build applies (6.3 step 4), so they read the scratch tree only,
   write the scratch directory only, touch no keychain, `~/.ssh` or `~/.poolhouse`, and reach loopback only.
   `DEV_TEST_WRITE_DENY=0` and the tree's own allow-default profile are not the protection. A member without the confined
@@ -505,7 +505,7 @@ quarter of the wall time, a defect, so no bound here sits at or above 5 seconds.
 
 | Cost | Today [measured] | Bound |
 | --- | --- | --- |
-| `scripts/test select`, warm facts and warm observed map, tip tree (tree hash 0.3 s included) | 3.9 to 20.0 s per call | 1.0 s, with the observed map loaded inside it |
+| `poolhouse test select`, warm facts and warm observed map, tip tree (tree hash 0.3 s included) | 3.9 to 20.0 s per call | 1.0 s, with the observed map loaded inside it |
 | the same with every fact missing (a new checkout) | the same 4 to 20 s, every call | under 5 s once, then warm: the facts are primed from the project's shared store (4.2), so a new worktree parses only the blobs the store lacks |
 | shard planning, 920 files, 8 devices | n/a | 0.2 s |
 | member fixed cost per shard (fetch, unpack, tree hash, profile setup, collection) | unmeasured; `SETUP_S` assumes 3 s | under 5 s above the tests, printed as a phase; a shard is sent only if it is at least 4 times that, which keeps it under a quarter of the shard's wall |
@@ -525,7 +525,7 @@ arithmetic from `tests/ci-durations.json`, not a measured speedup: nothing has r
 One human step is added, by the owner's decision (3b): a separate yes, per device, before it runs another device's tests.
 It is asked once through the question tool, never inside adding a device, never under `open`, and it is not part of the
 base journey: a person who never answers still gets every test run locally, and the agent says so in a sentence. An agent
-runs `scripts/test changed` [plan]: the selection, minus valid passes, sharded over the sender and the allowed members when
+runs `poolhouse test changed` [plan]: the selection, minus valid passes, sharded over the sender and the allowed members when
 any answer, run locally otherwise; `--on` stays for naming a platform. Setup on a member is what `python -m
 poolhouse.device_setup --yes` already does, with the confined executor installed with it (6.3). The Python 3.13, node-binary
 and confinement checks go into `shard_caps`, so a device that cannot take shards says why in a sentence an agent relays
@@ -554,26 +554,26 @@ narrows.
 4. **Observed edges.** First a prototype of the recorder on a subset of test files, with the selectivity measured on the
    nine commits (decision 1); only if it justifies it, the recorder plugin (off by default, on in the lead's own
    instrumented run), the inverted symbol-hash store, `child unobserved` and the platform-branch rule, the selector
-   reading it; `testmon` and `scripts/test record` deleted. Bound: 3 percent. Gate: the ledger of slice 2 reports, per
+   reading it; `testmon` and `poolhouse test record` deleted. Bound: 3 percent. Gate: the ledger of slice 2 reports, per
    change class, no miss the combined selection made against the full runs.
 5. **Selection is reuse.** The dependency digest replaces the whole-tree digest in the manifest of tests with no opaque
-   spawn; `scripts/test changed` becomes the agent's one command. Measure: reuse hit rate across a `src/` change (0 of 920
+   spawn; `poolhouse test changed` becomes the agent's one command. Measure: reuse hit rate across a `src/` change (0 of 920
    today).
 6. **The confined executor.** The break-it pass by another agent on this design comes first. The member's installed
    executor (`poolhouse.fleet.shard_run`) wraps every shard in a deny-default Seatbelt or bubblewrap profile from
    `src/poolhouse/sandbox/`: reads the scratch tree, interpreter and system libraries; writes the scratch directory; no
    keychain, `~/.ssh` or `~/.poolhouse`; loopback only; `shard_caps` reports the confinement and a device without it takes
-   no shards. Tests: a sent tree whose `scripts/test`, conftest and plugin each try to read `~/.ssh`, write outside the
+   no shards. Tests: a sent tree whose `poolhouse test`, conftest and plugin each try to read `~/.ssh`, write outside the
    scratch directory, open a non-loopback socket and set `DEV_TEST_WRITE_DENY=0`, all refused. This slice is a hard
    prerequisite of slices 7 to 9.
-7. **Shard description, planner, tree transport.** `scripts/test plan` (CI calls it, so `ci_shards.py list` goes); test-id
+7. **Shard description, planner, tree transport.** `poolhouse test plan` (CI calls it, so `ci_shards.py list` goes); test-id
    split for the two long files; a delta against `base` fetched by SHA only, the tree hash over the transported file set
    replacing the tar checksum, the 24 MiB cap kept for the delta; the shard timeout of twice the estimate and the
    yield-to-lease rule.
 8. **Signed evidence and the acceptance rule.** The signed record without a member key, the `remote` kind with its expiry,
    the sentinel, corroboration, the canary, quarantine by signer with its expiry, `shard_done` carrying the digest;
    `testruns.verified` refuses `remote`.
-9. **The pool scheduler.** `scripts/test changed` shards over allowed members, runs a late shard itself and reports
+9. **The pool scheduler.** `poolhouse test changed` shards over allowed members, runs a late shard itself and reports
    `unconfirmed` passes. First measured speedup, on two or more devices of one platform class, recorded in
    `docs/test-farm.md` with its command.
 
@@ -612,13 +612,13 @@ against the tree (`264b54056`) before it was applied; counts the review made and
 3. **Exact reference alone drops references (high).** Verified in code: `test_redact_audit` builds
    `ROOT / "scripts" / "audit-pii"` and `test_budgets_skip` builds `... / "scripts" / "hooks" / "budgets"`. The extractor
    folds such chains and treats an unfoldable path as opaque (4.1). The 259 and about 96 counts are the review's.
-4. **The hub is mechanical (high).** `scripts/test` names six `-p` plugins, and `affected_rules.infrastructure()` reads them
+4. **The hub is mechanical (high).** `poolhouse test` names six `-p` plugins, and `affected_rules.infrastructure()` reads them
    by regular expression; conftest has the autouse fixtures and function-level imports listed in 4.4 and reads
    `tests/heavy-modules.txt` and `tests/seatbelt-modules.txt` (4.4).
 5. **A stored record is not trusted as complete (high).** A plain `env=` search finds 194 test files; the review's 157 is
    the subset passing it to a subprocess call. The record carries `child unobserved`, a platform-branch rule keeps the
    Linux map from removing tests (4.5).
-6. **Confinement (critical).** Verified: `shard_run.py` only strips environment names (`DROPPED`) and runs `scripts/test`
+6. **Confinement (critical).** Verified: `shard_run.py` only strips environment names (`DROPPED`) and runs `poolhouse test`
    from the sent tree; `scripts/testwritedeny.py` is allow-default, sits in the tree and is switched off by
    `DEV_TEST_WRITE_DENY=0`. The installed executor applies a deny-default profile (6.3 step 4); slice 6 is a hard
    prerequisite of slices 7 to 9.

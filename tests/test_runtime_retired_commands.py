@@ -180,7 +180,7 @@ def test_a_file_whose_name_is_no_command_name_is_never_retired(versions, name):
 
 @pytest.mark.skipif(os.name == "nt", reason="the Windows launchers are copies of the runtime's own executables")
 def test_a_launcher_named_in_another_case_never_takes_the_declared_one_with_it(versions):
-    """On a case-insensitive folder `Poolhouse-Chat` is the file `poolhouse-chat`: retiring the one must not delete what install wrote."""
+    """On a case-insensitive folder `Poolhouse-Chat` is the file `poolhouse chat`: retiring the one must not delete what install wrote."""
     directory, _target, old, new = versions
     runtime.write_launcher(directory / "Poolhouse-Chat", "poolhouse.chat", "main", old, follow_selection=True)
     runtime_launchers.install(directory, new)

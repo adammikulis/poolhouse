@@ -52,7 +52,7 @@ def standing_lines(now: llamacpp_ensure.Standing) -> list[str]:
         out = [f"llama.cpp: build {now.build}, {gap}{aged}"]
         if now.age_hours is not None and now.age_hours > STALE_HOURS:
             out.append(f"warning: llama.cpp build {now.build} is {_age(now.age_hours)} and master has moved on; "
-                       "`poolhouse-serve llama-cpp ensure` updates it when the machine is idle")
+                       "`poolhouse serve llama-cpp ensure` updates it when the machine is idle")
         return out
     if now.newer == "no":
         return [f"llama.cpp: build {now.build}, current with master{aged}"]

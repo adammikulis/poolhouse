@@ -82,9 +82,8 @@ defence below is invisible in the normal journey, and section 13 lists the one t
   `rebuild`. (b) The `post-merge` hook and the session-start hook run `runtime ensure --background` on the primary checkout's
   HEAD (`refresh_runtime`). (c) `runtime_trust.admit` accepts the checkout's tip or any ancestor. `ensure` runs `pip wheel` (the
   build backend runs), `cargo build` (build scripts and macros run), then `smoke`, which runs the built tree's hook scripts. The
-  only verifier in the tree, `fleet/updates._unsigned` (`git verify-commit` against `signing.RELEASE_KEY`), is on a different path
-  (`track_once`, the daemon's tracking) and is inert while the key is empty; a release install's path (`download_release`,
-  `signing.verify_file`) also fails closed on the empty key. So nothing stands between a push to the development branch and a
+  only verifier in the tree is on a release install's path (`releases.download_release`, `signing.verify_file`), a different
+  path, which fails closed while the key is empty. So nothing stands between a push to the development branch and a
   build on every device that follows it, and a legitimate landing is the trigger: every build a member advertises makes every
   follower fetch whatever the tip is. Nothing prompts.
 * **F2, the work freeze.** A member's advertised `build_seq` is a plain number it reports (`Seen::read`); `newest_seq` takes the
@@ -373,7 +372,7 @@ fine-grained token, a harness environment that holds it, the owner's `gh` login 
 gets code execution as the person on every source-checkout device of every pool that follows that branch, at the next moment any
 member runs a newer build (every landing is one), with the device key, the boards and the phone-approval caller in reach. A
 commit in a primary checkout is built at the next session start or merge by the hooks (`admit` accepts the local tip) and
-advertised as a newer build, which freezes the others (F2). Release installs and `track_once` verify a signature, but against
+advertised as a newer build, which freezes the others (F2). Release installs verify a signature, but against
 an empty key, so they refuse everything and protect nothing the pool actually uses. **Read, not run:** nobody has pushed an
 unsigned commit to a bare origin and watched a second device build it; the claim rests on `build_update.py`, `runtime_trust.py`
 and the hooks, and C3's first test is that run.

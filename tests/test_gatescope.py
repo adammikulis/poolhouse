@@ -83,7 +83,7 @@ def load_runner():
     from importlib.machinery import SourceFileLoader
     from importlib.util import module_from_spec, spec_from_loader
 
-    loader = SourceFileLoader("scripts_test_runner", str(REPO / "scripts" / "test"))
+    loader = SourceFileLoader("scripts_test_runner", str(REPO / "scripts" / "testrun.py"))
     module = module_from_spec(spec_from_loader("scripts_test_runner", loader))
     sys.modules["scripts_test_runner"] = module
     loader.exec_module(module)

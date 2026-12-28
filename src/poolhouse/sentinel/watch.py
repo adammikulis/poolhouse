@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import psutil
 
-from poolhouse.lock import pid_alive
+from poolhouse import procscan
 from poolhouse.sentinel.events import Event, Severity
 from poolhouse.sentinel.policy import Mode
 from poolhouse.sentinel.sealed import SealedFile
@@ -194,7 +194,7 @@ def scanner_state(root: Path, now: float | None = None) -> dict[str, Any]:
         return {**out, "why": "the scan loop was stopped"}
     if now - float(beat.get("beat") or 0) > 3 * interval + 5:
         return {**out, "why": "the scan loop has not reported within three intervals"}
-    if not pid_alive(pid):
+    if not procscan.alive(pid):
         return {**out, "why": f"process {pid} that wrote the heartbeat is gone"}
     return {**out, "armed": True, "why": ""}
 

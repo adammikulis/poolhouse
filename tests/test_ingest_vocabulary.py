@@ -11,11 +11,11 @@ import json
 from pathlib import Path
 
 import pytest
-from test_ingest import EMPTY, LATTICE, a_model, a_unit, run
 from test_sources_pdf import a_textbook
 
 from poolhouse import ingest
 from poolhouse.ingest.vocabulary import DOC, MOST, Vocabulary
+from tests.kit.ingest import EMPTY, LATTICE, a_model, a_unit, run
 
 pytest_plugins = ["extras"]
 pytestmark = pytest.mark.needs("pymupdf", reason="pymupdf is the test-only PDF writer here (AGPL, opt-in): pip install pymupdf")

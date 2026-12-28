@@ -1,4 +1,4 @@
-"""Under `scripts/test` on a host that can apply it, a test process cannot write under the real state
+"""Under `poolhouse test` on a host that can apply it, a test process cannot write under the real state
 root (scripts/testwritedeny.py). The environment variable only says the supervisor wrapped this run;
 the proof is by effect: opening an existing file under the root for writing (nothing is created,
 truncated or written) must be refused. When it is not, these fail without writing anything, whatever

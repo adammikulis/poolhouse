@@ -10,13 +10,14 @@ a typed-yes key), and that a computer that cannot keep the key founds nothing be
 from __future__ import annotations
 
 import hashlib
+import os
 
 import pytest
 from node_kit import PASSPHRASE, NoKeystore
 from pool_check import wire
 
 import poolhouse as ph
-from poolhouse import keystore, node_launch
+from poolhouse import keystore, node_health, node_launch
 from poolhouse.api import _node
 from poolhouse.board import (
     client as board_client,
@@ -186,7 +187,7 @@ def test_a_ticket_is_good_for_the_session_it_was_given_to_alone(workspace_node):
 def mine(workspace_node, monkeypatch):
     """The test's node is this device's node for `ph.pool`, and the account has no keystore (the passphrase of the environment keeps the key): the pool is
     one a file-held key approves, which this node's own signer may admit devices for without a keystore of its own."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.setattr(keystore, "default", NoKeystore)
     return workspace_node
 
@@ -254,6 +255,20 @@ def test_a_change_is_refused_with_one_sentence_where_no_key_of_this_computer_gov
         directory.rmdir()
     with pytest.raises(founding.NoComputerKey) as refused:
         ph.pool.renew()
+    assert refused.value.needs == "device" and refused.value.then == "stop"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX file permissions")
+def test_a_change_by_a_process_that_cannot_read_the_pool_keys_says_they_are_unreadable_and_not_that_there_are_none(mine):
+    founded_here(mine)
+    held = mine.state / "person" / "pools"
+    held.chmod(0o000)
+    try:
+        with pytest.raises(founding.Refusal, match="unreadable") as refused:
+            ph.pool.renew()
+    finally:
+        held.chmod(0o700)
+    assert not isinstance(refused.value, founding.NoComputerKey)
     assert refused.value.needs == "device" and refused.value.then == "stop"
 
 

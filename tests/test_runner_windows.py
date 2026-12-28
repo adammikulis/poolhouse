@@ -34,7 +34,7 @@ POSIX_ONLY = {"fcntl", "pty", "termios", "resource", "pwd", "grp"}
 
 def loaded_before_a_test_runs() -> set[Path]:
     """The scripts and test kits the runner and the conftest import at module level (what ``src`` holds is not walked)."""
-    todo, seen = [ROOT / "scripts" / "test", ROOT / "tests" / "conftest.py", ROOT / "tests" / "node_kit.py"], set()
+    todo, seen = [ROOT / "scripts" / "testrun.py", ROOT / "tests" / "conftest.py", ROOT / "tests" / "node_kit.py"], set()
     while todo:
         path = todo.pop()
         if path in seen or not path.is_file():

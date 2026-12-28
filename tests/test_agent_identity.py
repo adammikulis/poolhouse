@@ -20,7 +20,7 @@ import jwt
 import pytest
 
 from poolhouse import credentials, httpguard, keystore
-from poolhouse.fleet import updates
+from poolhouse.fleet import releases
 from poolhouse.testing.fakegithub import (
     ASKED,
     KEYS,
@@ -633,7 +633,7 @@ def installed_setup(ai, tmp_path, monkeypatch, workspace_node):
     checkout = github_support.git_checkout(tmp_path / 'source', f'https://github.com/{REPO}.git',
         ('-c', 'user.name=Codex', '-c', 'user.email=codex@agents.invalid', 'commit', '--allow-empty', '-qm', 'chore: fixture'))
     monkeypatch.setattr(ai.runtime_wheel, 'source_checkout', lambda: checkout)
-    monkeypatch.setattr(updates, 'REPO', REPO)
+    monkeypatch.setattr(releases, 'REPO', REPO)
     monkeypatch.setattr(ai, 'default_repo', lambda: pytest.fail('personal gh/source helper must not run'))
     return selected, actor, gates
 

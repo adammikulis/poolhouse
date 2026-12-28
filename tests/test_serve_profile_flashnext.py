@@ -1,4 +1,4 @@
-"""Qwen3.8-Flash-Next UD-IQ2_XS is served by default in the settings it was measured in: `poolhouse-serve up`,
+"""Qwen3.8-Flash-Next UD-IQ2_XS is served by default in the settings it was measured in: `poolhouse serve up`,
 a harness start and an agent job all read the record that ships.
 
 The records read are the shipped ones; this machine's own file, the Hub cache and the server are stood in for,
@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import harnessing
-from poolhouse.serve import cli as serve_cli, holding, ops as serve_ops
+from poolhouse.serve import cli as serve_cli, holding, lifecycle_cli
 
 pytestmark = pytest.mark.usefixtures("named_context")
 
@@ -41,7 +41,7 @@ def leases(monkeypatch):
                             parallel=spec.parallel, status="ready", port=1,
                             base_url="http://127.0.0.1:1", adopted=True)
 
-    monkeypatch.setattr(serve_ops, "ServerManager", Manager)
+    monkeypatch.setattr(lifecycle_cli, "manager_for", lambda *a, **k: Manager())
     monkeypatch.setattr(holding, "up", up)
     return seen
 

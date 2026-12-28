@@ -9,19 +9,19 @@ reference, trust zones, the core, transports, presets, security attack list, mig
 
 | Built | Where |
 |---|---|
-| Poolhouse's own tier runner, jobs, history and phase line | `scripts/test`, `testkind.py`, `testqueue.py`, `testclass.py`, `testprelude.py`, `testphases.py`, `testorder.py`, `testhistory.py`, `testdurations.py`, `testtime.py` |
+| Poolhouse's own tier runner, jobs, history and phase line | `poolhouse test`, `testkind.py`, `testqueue.py`, `testclass.py`, `testprelude.py`, `testphases.py`, `testorder.py`, `testhistory.py`, `testdurations.py`, `testtime.py` |
 | Machine-wide admission: CPU permits, shortest estimate first, backfill, aging, per-test permits | `scripts/testslots.py`, `testslots_policy.py`, `testslots_rpc.py`, `testslots_runner.py`, `testslots_pytest.py`, `testqueue.py` |
 | Result reuse: per-file key, chain-hashed store, single flight, canary | `scripts/testreuse_{key,store,run,plugin,facts,imports,narrow}.py`, `docs/test-reuse.md` |
 | Gate steps reused while their inputs are unchanged | `scripts/gaterun.py`, `scripts/gatescope.py` |
 | Affected selection (import graph and string rules) | `scripts/affected.py`, `scripts/affected_rules.py` |
 | Shards to a pool device, with a per-device allow list and a reuse ledger | `app/poolhouse-node/src/shard/`, `src/poolhouse/testfarm/` (`client.py`, `consent.py`, `devices.py`, `ledger.py`, `report.py`), `scripts/testkit/on_device.py`, `poolhouse test devices` |
-| The project description: `testfarm.toml`, `scripts/test init`, `check`, `list` | `src/poolhouse/testfarm/cli.py`, `core/project.py`, `core/select.py`, `model/` |
+| The project description: `testfarm.toml`, `poolhouse test init`, `check`, `list` | `src/poolhouse/testfarm/cli.py`, `core/project.py`, `core/select.py`, `model/` |
 | CI division into shards | `scripts/ci_shards.py`, `tests/ci-durations.json` |
 
-Not built: the generic planner and divider with presets (pytest, cargo, npm, a directory of executables), `scripts/test run`,
+Not built: the generic planner and divider with presets (pytest, cargo, npm, a directory of executables), `poolhouse test run`,
 `plan`, `affected`, `own`, `allow`, `target` and `settings`, the one wire for shards (the node carrier and the older pool carrier
 `fleet/shard_*.py` both still exist), the executor's confinement of handed code, fail-first as code (it is a rule in
-`docs/agent-policy.md` and the agents' definitions, checked by no hook), and `scripts/test` as a few lines over the public command.
+`docs/agent-policy.md` and the agents' definitions, checked by no hook), and `poolhouse test` as a few lines over the public command.
 `docs/design-test-selection.md` holds the selection and evidence rules for Poolhouse's own tests; `docs/test-execution.md`,
 `docs/test-farm.md` and `docs/test-reuse.md` describe the built parts.
 
@@ -103,7 +103,7 @@ every key. Section numbers in the table, such as 5.3 or 4.7, name sections of th
 | `[deps] everything` | a change to any of these globs selects every unit and changes every key | `testfarm.toml` itself, always |
 | `[[step]] name, run, inputs, tools, env, slots, timeout, keep, prune` | a build or environment command (4.4) | `slots` and `timeout` below |
 | `[label.NAME] match, lease, serial, platform, local, net, reuse, slots, estimate, timeout, needs` | what a label means (4.3); `match` globs ids that carry it | see 4.3 |
-| `[set.NAME] labels, not_labels, ids, extra, reuse` | a named selection: `scripts/test run @NAME` (4.5) | none |
+| `[set.NAME] labels, not_labels, ids, extra, reuse` | a named selection: `poolhouse test run @NAME` (4.5) | none |
 | `[reuse] key_env, key_tools, canary` | extra key inputs; the sampling rate of canary re-runs, in (0, 1] | none; none; none, and with no `canary` reuse is off and the report says so (5.3) |
 | `[failfirst] tests, line, exempt, mode` | globs of test files, a template over `{id}`, `{sha}` and `{error}` for the printed line, the literal prefix of an exempting commit-message line, the mode (5.9) | none; the runner's own line; none (no exempt route); `report` |
 | `[schedule] seed, unrecorded_max, silence_margin, total_margin, queue_wait, background_after` | a committed durations file used by `divide` and until history exists; the most seconds assumed for a unit with no record; the margins of the hang guards (5.10); the queue limit; the estimated work after which a run takes the `background` class (5.5) | none; none (the median of the recorded ones, uncapped); none, and both margins required unless every command the runner starts has a `timeout` (the run is refused with status 4, 5.10); none; none; none (every run is interactive unless the person says `--background`) |

@@ -10,7 +10,7 @@ Measured 2026-10-08 on the owner's Mac, read-only, while several agents were wor
 - Instead, `~/.poolhouse` (models, runtimes, llama.cpp, spec-venv, bench and _backups skipped) was
   walked every 2 s for 300 s and every file whose mtime changed was counted: touches per hour and
   size growth per hour. Bytes written by a rewrite are bounded by the file size, not measured.
-- A `scripts/test all -n 1 tests/test_edit_guard.py` run was diffed over `~/.poolhouse`, the worktree
+- A `poolhouse test all -n 1 tests/test_edit_guard.py` run was diffed over `~/.poolhouse`, the worktree
   and `$TMPDIR`; the result was swamped by other agents' concurrent runs and board traffic, so no
   per-test-run figure is claimed.
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from poolhouse import caller, schedule_record as record
+from poolhouse import caller, jobs, schedule_record as record
 
 __all__ = ["DEFINITIONS", "FEATURE", "OFF", "WHO", "job_name", "names_in", "reaped", "report"]
 
@@ -48,30 +48,31 @@ def reaped(most: int = 20, *, since: float = 0.0) -> list[dict[str, Any]]:
 def report() -> list[dict[str, Any]]:
     """What each check last came to, for the app: ``pass``, ``fail``, ``skipped`` or ``pending`` (not run yet), and why. A run that
     was missed, or whose process ended first, is a skip or a failure of each of its checks, with the run's reason."""
-    mark = {"ok": "pass", "failed": "fail", "skipped": "skipped", "running": "running"}
-    jobs = sorted((one for one in record.jobs() if one.get("every")), key=lambda one: one.get("created", 0.0))
+    mark = {"ok": "pass", "failed": "fail", "skipped": "skipped"}
+    daily = sorted((one for one in record.jobs() if one.every), key=lambda one: one.created)
     out = []
     for name, flow, job_file, _alone in DEFINITIONS:
-        held = [one for one in jobs if one.get("name") == job_name(job_file) and (one.get("by") or {}).get("who") == WHO
-                and [step.get("check") for step in one["steps"]] == names_in(job_file)]
+        held = [one for one in daily if one.name == job_name(job_file) and one.by.get("who") == WHO
+                and [step.get("check") for step in one.steps] == names_in(job_file)]
         row = {"name": name, "flow": flow, "state": "pending", "why": "has not run yet", "at": ""}
         if held:
             job = held[-1]
-            n = next((str(step["n"]) for step in job["steps"] if step.get("check") == name), "")
-            if job["state"] == "running" and job.get("results", {}).get(n, {}).get("state") == "running":
+            at = names_in(job_file).index(name)
+            now = record.results(job.current)
+            if job.state == "running" and at < len(now) and now[at]["state"] == "running":
                 row.update(state="running", why="running now")
-            for past in reversed(job.get("runs") or []):
-                result = (past.get("results") or {}).get(n)
-                if result and result.get("state") in mark:
-                    row.update(state=mark[result["state"]], why=str(result.get("why") or ""), at=record.when(past.get("ended", 0.0)))
-                elif past["state"] == "missed":
-                    row.update(state="skipped", why=f"the run was missed: {past.get('why') or 'the device was not free'}",
-                               at=record.when(past["at"]))
-                else:
-                    row.update(state="fail", why=f"the run {past['state']} before this check: {past.get('why') or 'its process ended'}",
-                               at=record.when(past.get("ended", 0.0)))
+            for past in reversed(job.history):
+                done = record.results(past)
+                if at < len(done) and done[at]["state"] in mark:
+                    row.update(state=mark[done[at]["state"]], why=done[at]["why"], at=record.when(jobs.epoch(past.ended)))
+                elif past.reason.startswith(record.MISSED):
+                    row.update(state="skipped", why=f"the run was missed: {past.reason.removeprefix(record.MISSED)}",
+                               at=record.when(record.due(past)))
+                elif past.outcome != "done":
+                    row.update(state="fail", why=f"the run {past.outcome} before this check: {past.reason or 'its process ended'}",
+                               at=record.when(jobs.epoch(past.ended)))
                 break
             if row["state"] == "pending":
-                row["why"] = f"has not run yet; due {record.when(job.get('at', 0.0))}"
+                row["why"] = f"has not run yet; due {record.when(job.at)}"
         out.append(row)
     return out

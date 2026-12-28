@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from poolhouse import jobs
+from poolhouse import jobs, procscan
 from poolhouse.cli import main as poolhouse
 
 
@@ -51,7 +51,7 @@ def test_stop_ends_the_named_kind_and_its_whole_group(capsys):
     assert job("stop", "train") == 0
     assert f"stopped the train job (pid {run.pid})" in capsys.readouterr().out
     assert jobs.standing(made) == "stopped"
-    assert jobs.ended(run.pid)
+    assert not procscan.alive(run.pid, reap=True)
     assert job("stop", "train") == 1, "nothing of the kind is running now"
     assert "no train job is running" in capsys.readouterr().out
 

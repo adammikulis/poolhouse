@@ -64,7 +64,7 @@ graph = {
 print(look_up(graph, "gardening"))
 ```
 
-You can also talk to an already-running local model. Use the address shown by `poolhouse-serve status`;
+You can also talk to an already-running local model. Use the address shown by `poolhouse serve status`;
 this example assumes the server is at `http://127.0.0.1:8080`:
 
 ```python

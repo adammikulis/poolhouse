@@ -3,15 +3,20 @@
 
     author-trailer FILE
 
-`scripts/lead-review` reads these lines, so nobody types the name an author is known by. A person's commit is left as it is.
+`scripts/lead-review` reads these lines, so nobody types the name an author is known by. A person's commit is left as it is, and so
+is an agent's own attestation: an empty commit whose `Reviewed-by-second:` line names it (`weakened-assertions` reads an
+`Author-agent:` line as authorship).
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / "src"), str(Path(__file__).resolve().parent)]
+
+from attestation import AUTHOR, COAUTHOR, SECOND, names_in  # noqa: E402
 
 from poolhouse import board, caller  # noqa: E402
 
@@ -26,13 +31,41 @@ def written(text: str) -> bool:
     return False
 
 
+def git(*args: str) -> str:
+    """Standard output of a git command, empty when it fails."""
+    done = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    return "" if done.returncode else done.stdout.strip()
+
+
+def attests(message: str, name: str) -> bool:
+    """Whether the commit being made is ``name``'s attestation: its message names ``name`` as second reviewer and it changes no file
+    against its parent. A merge never is, nor is a commit after or over one by ``name``. An amend carries HEAD's author and time
+    (git hands the hook both), so it is one only where HEAD is empty already."""
+    name = name.lower()
+    if name not in names_in(SECOND, message):
+        return False
+    if os.environ.get("GIT_REFLOG_ACTION", "").startswith(("merge", "pull")) or git("rev-parse", "-q", "--verify", "MERGE_HEAD"):
+        return False
+    tree = git("rev-parse", "-q", "--verify", "HEAD^{tree}")
+    if not tree or git("write-tree") != tree:
+        return False
+    head = git("log", "-1", "--format=%B")
+    if name in names_in(AUTHOR, head) | names_in(COAUTHOR, head):
+        return False
+    amend = git("var", "GIT_AUTHOR_IDENT") == git("log", "-1", "--date=raw", "--format=%an <%ae> %ad")
+    return not amend or git("rev-parse", "-q", "--verify", "HEAD^^{tree}") == tree
+
+
 def main(path: str) -> int:
-    if not caller.marked() or not written(Path(path).read_text(encoding="utf-8")):
+    message = Path(path).read_text(encoding="utf-8") if caller.marked() else ""
+    if not written(message):
         return 0
     try:
         name = board.session.connect(cwd=Path.cwd(), client=board.client.Client(autostart=False)).whoami().name
     except (OSError, ValueError, RuntimeError, board.client.NodeError) as exc:
         print(f"commit-msg: no Author-agent line, the session could not be identified: {exc}", file=sys.stderr)
+        return 0
+    if attests(message, name):
         return 0
     subprocess.run(["git", "interpret-trailers", "--in-place", "--if-exists", "addIfDifferent",
                     "--trailer", f"Author-agent: {name}", path], check=True)

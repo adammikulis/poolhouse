@@ -8,8 +8,7 @@ import time
 import psutil
 import pytest
 
-from poolhouse import node_launch, node_supervise
-from poolhouse.lock import pid_alive
+from poolhouse import node_health, node_launch, node_supervise, procscan
 
 
 def sleeper():
@@ -24,11 +23,11 @@ def test_a_process_that_exited_and_was_not_waited_for_is_not_alive():
         while psutil.Process(zombie.pid).status() != psutil.STATUS_ZOMBIE:
             assert time.monotonic() < deadline
             time.sleep(0.02)
-        assert not pid_alive(zombie.pid)
+        assert not procscan.alive(zombie.pid)
         assert node_supervise._until_parent_gone(lambda: False, zombie.pid)()
     finally:
         zombie.wait()
-    assert pid_alive(os.getpid())
+    assert procscan.alive(os.getpid())
 
 
 def test_a_supervisor_stops_when_the_process_that_owns_its_node_has_exited():
@@ -65,7 +64,7 @@ def test_the_devices_own_node_never_watches_a_process_named_by_the_environment(m
     started = []
     monkeypatch.setattr(node_launch.jobs, "detach", lambda module, argv, log: started.append(argv) or node_launch.jobs.Detached(1, log, (), ""))
     monkeypatch.setenv(node_supervise.PARENT_ENV, "4242")
-    node_launch._start_supervisor(node_launch.default_state(), [])
+    node_launch._start_supervisor(node_health.default_state(), [])
     assert "--parent-pid" not in started[0]
 
 

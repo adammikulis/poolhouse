@@ -29,7 +29,7 @@ find_python.rerun()
 import testhistory  # noqa: E402
 import testselectors  # noqa: E402
 
-from poolhouse.fleet import shard_split
+from poolhouse.fleet import shard_split  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE = re.compile(r'<testcase\b[^>]*?\bclassname="([^"]*)"[^>]*?\btime="([^"]+)"')
@@ -39,10 +39,11 @@ def collected_files(root: Path = ROOT) -> list[str]:
     """Every test file the shards run, from ``tests/``, sorted, as repository-relative paths.
 
     A file whose every test is marked ``real_model`` is in no shard: a shard runs without ``--real-model``, so it would deselect all of it,
-    and ``scripts/test`` refuses to be asked for such a file. The ``real-model`` job of ``ci.yml`` names the ones that run on a runner.
+    and ``poolhouse test`` refuses to be asked for such a file. The ``real-model`` job of ``ci.yml`` names the ones that run on a runner.
     """
     return sorted(p.relative_to(root).as_posix() for p in (root / "tests").rglob("test_*.py")
-                  if not testselectors.marks_every_test_real_model(p))
+                  if not any(part.startswith("_generated_") for part in p.relative_to(root).parts)    # running tests make and remove these
+                  and not testselectors.marks_every_test_real_model(p))
 
 
 def shard_files(root: Path, shards: int) -> list[list[str]]:

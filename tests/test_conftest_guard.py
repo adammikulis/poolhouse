@@ -5,8 +5,11 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shutil
 import socket
+import sys
 import time
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -250,3 +253,11 @@ def test_a_folder_is_linked_where_the_account_may(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "symlink_to", lambda self, target, target_is_directory=False: made.append((self, target, target_is_directory)))
     link_or_copy(source, tmp_path / "home" / ".lbdb" / "extension")
     assert made == [(tmp_path / "home" / ".lbdb" / "extension", source, True)]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows finds no script by a bare name")
+def test_every_command_a_test_starts_by_name_runs_this_checkout_and_not_the_installed_runtime():
+    root = Path(__file__).resolve().parents[1]
+    for name in tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]:
+        found = shutil.which(name)
+        assert found and str(root / "src") in Path(found).read_text(encoding="utf-8", errors="replace"), f"{name} is {found}"

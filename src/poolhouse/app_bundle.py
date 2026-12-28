@@ -6,10 +6,13 @@ and executable; both are named Poolhouse, so a prompt or the firewall list says 
 
 from __future__ import annotations
 
+import plistlib
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
+from poolhouse.files import write_json
 from poolhouse.home import home
 
 NAME = "Poolhouse"
@@ -19,6 +22,7 @@ MINIMUM_SYSTEM = "13.0"
 ICON_SVG = Path(__file__).parent / "fleet" / "web" / "poolhouse.svg"
 ICON_SIZES = (16, 32, 128, 256, 512)
 TOOL_TIMEOUT = 60.0
+SOURCE_RECORD = "source.json"
 
 
 class AppError(OSError):
@@ -30,17 +34,39 @@ def apps_directory() -> Path:
     return home() / "apps"
 
 
-def info_plist(bundle_id: str, executable: str, version: str = "0", *, icon: bool = True) -> dict:
-    """A bundle's Info.plist as a dict: its fixed id, no dock icon, and the keys macOS reads to show the Local Network prompt."""
-    plist = {
-        "CFBundleIdentifier": bundle_id, "CFBundleName": NAME, "CFBundleDisplayName": NAME, "CFBundleExecutable": executable,
-        "CFBundlePackageType": "APPL", "CFBundleVersion": version, "CFBundleShortVersionString": version,
-        "LSUIElement": True, "LSMinimumSystemVersion": MINIMUM_SYSTEM, "NSLocalNetworkUsageDescription": USAGE,
-        "NSBonjourServices": list(BONJOUR),
-    }
-    if icon:
-        plist["CFBundleIconFile"] = NAME
-    return plist
+@dataclass(frozen=True)
+class Bundle:
+    """One of the Poolhouse.app bundles: the fixed id macOS keeps its answers against, and the name of the executable inside."""
+
+    id: str
+    executable: str
+
+    def executable_in(self, bundle: Path) -> Path:
+        return bundle / "Contents" / "MacOS" / self.executable
+
+    def info_plist(self, version: str = "0", *, icon: bool = True) -> dict:
+        """The Info.plist: the fixed id, no dock icon, and the keys macOS reads to show the Local Network prompt."""
+        plist = {
+            "CFBundleIdentifier": self.id, "CFBundleName": NAME, "CFBundleDisplayName": NAME, "CFBundleExecutable": self.executable,
+            "CFBundlePackageType": "APPL", "CFBundleVersion": version, "CFBundleShortVersionString": version,
+            "LSUIElement": True, "LSMinimumSystemVersion": MINIMUM_SYSTEM, "NSLocalNetworkUsageDescription": USAGE,
+            "NSBonjourServices": list(BONJOUR),
+        }
+        if icon:
+            plist["CFBundleIconFile"] = NAME
+        return plist
+
+    def requirement(self, certificate_sha1: str) -> str:
+        """The designated requirement: this id, signed by this certificate. It names no cdhash, so a rebuilt executable still satisfies it."""
+        return f'designated => identifier "{self.id}" and certificate leaf = H"{certificate_sha1.lower()}"'
+
+    def describe(self, bundle: Path, version: str, svg: Path | None, source: dict) -> None:
+        """Write what every bundle holds beside its executable: the icon, the Info.plist and the record of what it was made from."""
+        resources = bundle / "Contents" / "Resources"
+        resources.mkdir(parents=True, exist_ok=True)
+        has_icon = svg is not None and svg.is_file() and icns(svg, resources / f"{NAME}.icns")
+        (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps(self.info_plist(version, icon=has_icon)))
+        write_json(resources / SOURCE_RECORD, source)
 
 
 def tool(argv: list[str]) -> None:

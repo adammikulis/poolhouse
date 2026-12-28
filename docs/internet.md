@@ -81,11 +81,11 @@ reaches the internet on its own.
 | 3 | `hub.fetch`, `hub.snapshot` | `hub/listing.py`, `hub/transfer.py`, `spec/engine.py` | `hf_hub_download`, `snapshot_download` | `hub.pull` into the Hugging Face hub cache (blobs named by digest, snapshot links, `refs`); a snapshot skips pickle weights | |
 | 4 | Cached snapshot lookup | `serve/mlx_tree.py` | `snapshot_download(local_files_only=True)` | reads the folder, no network | |
 | 5 | llama-server's own download | `serve/backend.py` | `--hf-repo`, `-hfd`, `--mmproj-url` made the server fetch | the server is handed paths only: `command` refuses an `hf:` model, projector or draft and any download flag in `extra_args`, the draft and projector go through the same pull as the model, and the child's `LLAMA_ARG_` repository, URL and token variables are removed | |
-| 6 | llama.cpp release download | `serve/build_release.py`, `fleet/llama.py`, `fleet/updates.py` | urllib stream, digest from GitHub, no staging, no scan | pipeline, `require_digest`, archive audit, scan | an archive no scanner could look at is refused until ClamAV is installed or `scan-policy archive warn` is set |
+| 6 | llama.cpp release download | `serve/build_release.py`, `fleet/llama.py`, `fleet/releases.py` | urllib stream, digest from GitHub, no staging, no scan | pipeline, `require_digest`, archive audit, scan | an archive no scanner could look at is refused until ClamAV is installed or `scan-policy archive warn` is set |
 | 7 | llama.cpp source | `serve/build_source.py`, `serve/llamacpp_compile.py`, `serve/llamacpp_upstream.py`, `gguf/tools.py` | `git clone`/`fetch` by subprocess | `net.git`: policy, https only, no hooks, no submodules, `fsckObjects`, commit recorded | the cloned source is compiled or run (`convert_hf_to_gguf.py`) by the command that asked for it; `llama-cpp update` compiles it in the sandbox with no network, fixed cmake arguments and `.git` removed, and trusts the binary only after a smoke test |
-| 8 | Self update | `fleet/updates.py` | GitHub API by urllib; `git ls-remote/fetch/pull`; `pip install -e .` | API and asset through the pipeline; git through `net.git`; the remote's host must be allowed | following a branch runs the new code's `pip install -e .`; only a person turns it on |
+| 8 | Self update | `fleet/releases.py`, `build_update.py` | GitHub API by urllib; `git fetch` | API and asset through the pipeline; git through `net.git`; the remote's host must be allowed | a checkout following its development branch builds the fetched commit, whose signature is not checked |
 | 9 | Python runtime | `fleet/environment.py` | urllib stream, tar extracted with `filter="data"` | pipeline, digest required, archive audit, scan | pip installs below |
-| 10 | pip | `fleet/environment.py`, `fleet/updates.py` | pip's own TLS to the index | unchanged | pip is not routed and installs unpinned dependencies |
+| 10 | pip | `fleet/environment.py` | pip's own TLS to the index | unchanged | pip is not routed and installs unpinned dependencies |
 | 11 | Web search | `web.py` | `ddgs` library (its own HTTP); SearXNG by urllib | SearXNG through the pipeline; titles and snippets cleaned | `ddgs` makes its own requests; its answers are untrusted text |
 | 12 | Page reading | `web.py`, `scrape/polite.py` | urllib with a resolve-then-connect check, trafilatura's own fetcher | pipeline (address pinned, every hop checked), hidden-content removal, fence, label | |
 | 13 | Rendered pages, screenshots | `web.py`, `scrape/browser.py` | Playwright navigates anywhere the page links | requests checked, downloads off | the browser resolves names itself, so a name that changes answer between the check and the load is not caught |
@@ -117,7 +117,7 @@ the last is never reported as clean.
 | macOS | says `no malware scanner on macOS; install ClamAV (brew install clamav) for scanning`, adds the `com.apple.quarantine` flag and, for executables, what `spctl --assess` says, labelled as Gatekeeper and not a malware scan | macOS |
 | Hash reputation | the `HashLookup` class takes a key (`VIRUSTOTAL_API_KEY` in the credentials module). It is not in `default_scanners()` and no environment variable or command turns it on yet. Only the SHA-256 is sent. An unknown hash is not clean. | against a local server |
 
-Whether a file nobody could scan is kept is a policy per category, `poolhouse-security
+Whether a file nobody could scan is kept is a policy per category, `poolhouse security
 scan-policy`: executables and archives are refused, data files and model weights are kept with
 a warning. Model weights are not sent to a virus scanner by default (it cannot judge them and a
 scan of a multi-gigabyte file is slow); `scan-policy scan_models on` sends them.
@@ -129,7 +129,7 @@ are accepted as safetensors or GGUF only; pickle-based formats are refused.
 
 ## Commands
 
-`poolhouse-security downloads` lists recent downloads with their provenance, scan status and
+`poolhouse security downloads` lists recent downloads with their provenance, scan status and
 whether the file is still there and unchanged (`--verify` re-hashes). `hosts` lists the
 allow-list and the approvals; `approve-host HOST` records one (a person at a terminal who types
 the host back; refused when an agent started the process). `scanners` says which backends this

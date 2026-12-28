@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from poolhouse import jobs
+from poolhouse import jobs, procscan
 from poolhouse.cli import main as poolhouse
 from tests.kit.waiting import wait_until
 
@@ -84,10 +84,10 @@ def test_stopping_a_sequence_ends_the_step_in_flight_as_a_group_and_starts_no_ot
         wait_until(started.exists, what="the first step is running")
         wait_until(lambda: jobs.latest(job).pid and jobs.latest(job).steps, what="the run names the step in flight")
         running = jobs.latest(job)
-        assert running.steps[0].outcome == "" and not jobs.ended(running.pid)
+        assert running.steps[0].outcome == "" and procscan.alive(running.pid, reap=True)
         stopped = jobs.stop_run(running, reason="asked", grace_s=5)
         assert stopped.outcome == "stopped" and stopped.steps[0].outcome == "stopped"
-        wait_until(lambda: jobs.ended(running.pid), what="the step's process has ended")
+        wait_until(lambda: not procscan.alive(running.pid, reap=True), what="the step's process has ended")
         time.sleep(0.5)
         assert not after.exists(), "the step after it never started"
         assert jobs.latest(job).outcome == "stopped" and [s.outcome for s in jobs.latest(job).steps] == ["stopped"]

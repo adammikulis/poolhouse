@@ -113,7 +113,7 @@ def test_base_image_startup_behavior_is_refused_before_creation(tmp_path):
 def test_wrapper_and_selector_admission_remain_exact():
     with pytest.raises(RuntimeError, match="maintained pytest interpreter"):
         ContainerRun(["bash", "/arbitrary", "tests/test_layers.py"], {})
-    with pytest.raises(RuntimeError, match="fixture admission"):
+    with pytest.raises(RuntimeError, match="fixture plan: source is outside maintained snapshot"):
         ContainerRun([sys.executable, "-m", "pytest", "tests/arbitrary.py"], {})
 
 
@@ -159,7 +159,7 @@ def test_failed_native_preparation_closes_owned_resources(monkeypatch, tmp_path,
     admission = SimpleNamespace(endpoint="test-endpoint", token="test-token", identity=(1, 2, 3),
                                 terminal_admission=lambda: None, finish=lambda: calls.append("admission_close"))
     monkeypatch.setattr(testslots_runner.sys, "platform", "darwin")
-    monkeypatch.setattr(testslots_runner, "environment_for", lambda value: {"DEV_TEST_BUDGET": "1"})
+    monkeypatch.setattr(testslots_runner, "environment_for", lambda value: {"DEV_TEST_BUDGET": "1", "DEV_TEST_CONFINE": "1"})
     monkeypatch.setattr(testslots_runner.testslots, "slots_dir", lambda: tmp_path)
     monkeypatch.setattr(testslots_runner.testslots, "_reject_nested", lambda: None)
     monkeypatch.setattr(testslots_runner.testslots, "lease", lambda *args, **kwargs: contextlib.nullcontext())
@@ -174,7 +174,7 @@ def test_failed_native_preparation_closes_owned_resources(monkeypatch, tmp_path,
 
     monkeypatch.setattr(testslots_runner.subprocess, "Popen", spawn)
     with pytest.raises(RuntimeError) as caught:
-        testslots_runner.run_pytest(["test-command"], 1)
+        testslots_runner.run_pytest([sys.executable, "-m", "pytest", "tests/test_layers.py"], 1)
     assert calls.count("admission_close") == 1
     assert calls.count("terminal_close") == 1
     assert calls.count("confined_close") == (0 if failure == "construct" else 1)

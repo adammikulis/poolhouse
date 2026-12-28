@@ -6,10 +6,9 @@ import contextlib
 import hashlib
 import os
 import re
-import subprocess
 from pathlib import Path
 
-from poolhouse import home, worktreerules
+from poolhouse import home, runtime_git
 from poolhouse.board.client import Client, Denied, Invalid
 from poolhouse.board.terminal import terminal_id
 
@@ -22,20 +21,11 @@ PLACER = "poolhouse-place"
 """The harness of the session that adds the project of a board: the node takes a project from a session of its own board."""
 
 
-def _git(path: Path, *args: str) -> str:
-    """What git says about the repository ``path`` is in: that one, whatever repository the environment's variables select."""
-    try:
-        done = subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, timeout=10, check=False,
-                              env=worktreerules._git_environment())
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return done.stdout.rstrip("\r\n") if done.returncode == 0 else ""
-
-
 def board_id(path: Path) -> tuple[str, Path] | None:
     """``(board id, main working tree)`` of the repository ``path`` is in, or None. Every worktree
     of one repository gives the same id: its name and a few hex of its git common directory."""
-    common = _git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = runtime_git.git(path, "rev-parse", "--path-format=absolute", "--git-common-dir", check=False, timeout=10,
+                             env=runtime_git.environment(account=True))
     if not common:
         return None
     common_dir = Path(common).resolve()

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,10 +26,8 @@ import psutil
 from poolhouse import (
     agent_job_queue,
     agent_job_record,
-    agent_job_store as store,
     agent_job_tree,
     backlog,
-    backlog_board,
     backlog_check,
     backlog_keep,
     backlog_land,
@@ -38,8 +35,10 @@ from poolhouse import (
     devbranch,
     harnessing,
     lock,
+    runtime_git,
 )
 from poolhouse.board import session as sessions
+from poolhouse.board.jobs import Jobs
 from poolhouse.client import counters
 from poolhouse.errors import Error
 from poolhouse.ownership import recorded_servers
@@ -79,8 +78,8 @@ TELL_EVERY = 30
 """Looks between tellings of what waits for a lead when nothing has changed, so a lead that comes later is told too."""
 CANARY = "sentinel-canary"
 """The label of the broker's lease for its canary check of a served model."""
-UNUSING = ("poolhouse-serve up ", CANARY)
-"""How a holder that is nobody's use of the model is labelled: a `poolhouse-serve up` that waits on its server asks it nothing, and the broker's
+UNUSING = ("poolhouse serve up ", CANARY)
+"""How a holder that is nobody's use of the model is labelled: a `poolhouse serve up` that waits on its server asks it nothing, and the broker's
 canary check is Poolhouse's own. A server left up holds itself (its holder's process is the server's), which is no use either."""
 DEFERRED = "llamacpp:requests_deferred"
 UNAVAILABLE = (BrokerError, OSError, RuntimeError, ValueError)
@@ -125,6 +124,28 @@ def rest(seconds: float, pid: int = 0) -> None:
     time.sleep(seconds)
 
 
+TITLE = 200
+CRITERION = 500
+DESCRIPTION = 20000
+"""The bounds the board puts on a work request."""
+
+
+def source_key(spec: backlog.Spec) -> str:
+    """The name under which a job is posted, one request a job."""
+    return f"backlog:{spec.id}"
+
+
+def post_job(session: sessions.Session, release: dict[str, Any], root: Path, spec: backlog.Spec) -> dict[str, str]:
+    """Post ``spec`` to the board of ``session`` and say whose it is: ``job`` (the board's id for it), ``requester`` (the lead that released the
+    runner) and ``claimant`` (the session that works it). The job is assigned to that session, so that no other lead's worker takes it and
+    runs it a second time."""
+    made = Jobs(session).submit({
+        "title": spec.title[:TITLE], "source_key": source_key(spec), "assignees": [str(session.named)],
+        "acceptance": [f"`{spec.check}` passes on the work, and the work stays within {', '.join(spec.write)}"[:CRITERION]],
+        "description": f"{backlog.FOLDER}/{spec.id}.toml in {root.name}: {spec.row}"[:DESCRIPTION]})
+    return {"job": str(made["id"]), "requester": str(release.get("lead") or ""), "claimant": str(session.named)}
+
+
 @dataclass(slots=True)
 class Host:
     """What the runner asks of this computer, and how it starts and stops an agent (`poolhouse job`'s own command line)."""
@@ -153,7 +174,7 @@ class Host:
     tell: Callable[[Path, dict[str, str]], list[str]] = dataclasses.field(default=None)   # type: ignore[assignment]
     """Tells each live lead, once, what waits for one (`backlog_keep.Teller`)."""
     post: Callable[[Path, backlog.Spec], dict[str, str]] = dataclasses.field(default=None)   # type: ignore[assignment]
-    """Posts a job to the board of the release, as the runner's own session (`backlog_board.post`): its board request, requester and claimant."""
+    """Posts a job to the board of the release, as the runner's own session (`post_job`): its board request, requester and claimant."""
     clock: Callable[[], float] = time.time
     """The time of day, which every process of the computer shares: what one sees of the model is timed for all (`backlog_ledger.saw_others`)."""
     sleep: Callable[[float, int], None] = rest
@@ -178,7 +199,7 @@ class Host:
         if self.post is None:
             def post(root: Path, spec: backlog.Spec) -> dict[str, str]:
                 release = backlog_ledger.read(root)["release"]
-                return backlog_board.post(self.session(release, root), release, root, spec)
+                return post_job(self.session(release, root), release, root, spec)
 
             self.post = post
         self.started = self.started or self.code()
@@ -209,11 +230,8 @@ def landed_as(root: Path, spec: backlog.Spec) -> str:
     """The digest of ``job``'s file as the development branch on origin holds it: a change that lands there came by a pull request a lead
     reviewed, so a release covers it as it covers the jobs it recorded. Empty where git holds no such file."""
     branch = devbranch.development_branch(root)
-    try:
-        done = subprocess.run(["git", "-C", str(root), "show", f"refs/remotes/origin/{branch}:{backlog.FOLDER}/{spec.id}.toml"],
-                              capture_output=True, encoding="utf-8", errors="replace", timeout=30, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    done = runtime_git.run(root, "show", f"refs/remotes/origin/{branch}:{backlog.FOLDER}/{spec.id}.toml",
+                           env=runtime_git.environment(account=True), timeout=30)
     return backlog.digest(done.stdout) if done.returncode == 0 else ""
 
 
@@ -323,8 +341,8 @@ def outcome(root: Path, host: Host, spec: backlog.Spec, name: str) -> dict[str, 
     """What the ended run of agent ``name`` on ``job`` came to: the ledger fields of a job in `review`, or `returned` with why. Its commit
     has to stay within the job and the job's check has to pass on it, run here; what the run's record says of a check counts for nothing."""
     state, detail = agent_job_record.state_of(name)
-    result, events = store.result(name), agent_job_record.every(name)
-    tree, rec = result.get("tree") or {}, store.load(name)
+    result, events = agent_job_record.result(name), agent_job_record.every(name)
+    tree, rec = result.get("tree") or {}, agent_job_record.load(name)
     commit = str(tree.get("commit") or "")
     peak = _peak(events)   # a context that reached the window was compacted by the harness and the run went on: no size of it sends work back
     if state != "done":
@@ -335,7 +353,7 @@ def outcome(root: Path, host: Host, spec: backlog.Spec, name: str) -> dict[str, 
         why = "it changed nothing"
     else:
         why = (backlog_check.outside(root, spec, rec.commit, commit)
-               or host.recheck(root, spec, commit, name, store.folder(name) / "recheck.log"))
+               or host.recheck(root, spec, commit, name, agent_job_record.folder(name) / "recheck.log"))
     return {"state": "returned" if why else "review", "why": why, "branch": tree.get("branch") or "", "commit": commit,
             "peak": peak, "window": _window(events), "tokens": {key: result.get(key, 0) for key in ("input_tokens", "output_tokens", "cache_read_tokens")}}
 
@@ -400,7 +418,7 @@ def _others(status: dict[str, Any], mine: set[int], port: int | None = None) -> 
         if waiter.get("pid") not in mine:
             return f"the device is waited for: {(waiter.get('info') or {}).get('purpose') or waiter.get('name')}"
     for ask in status.get("queue") or []:
-        if ask.get("pid") not in mine and not _own_check(ask):   # whatever else waits wants the model, a `poolhouse-serve up` of another one too
+        if ask.get("pid") not in mine and not _own_check(ask):   # whatever else waits wants the model, a `poolhouse serve up` of another one too
             return f"a model is waited for by {ask.get('label') or ask.get('pid')}"
     if why := _requests(status, mine, port):
         return why
@@ -510,11 +528,10 @@ def _watched(root: Path, host: Host, each: Standing) -> tuple[str, str]:
     now = spec_digest(root, each.spec)
     if now != each.entry.get("spec"):
         came: dict[str, Any] = {"state": "returned", "why": "its job changed while it ran",
-                                "branch": str((store.result(name).get("tree") or {}).get("branch") or "")}
+                                "branch": str((agent_job_record.result(name).get("tree") or {}).get("branch") or "")}
     else:
         came = outcome(root, host, each.spec, name)
     _record(root, each.spec.id, **came, spec=now, yielding="")
-    backlog_ledger.ran(root, each.spec.id, came["state"], host.clock())
     said = f"; why:\n{_data(came['why'])}" if came["why"] else f", branch {came['branch']}"
     return "settled", f"{each.spec.id}: {came['state']}{said}"
 
@@ -542,15 +559,15 @@ def _launch(root: Path, host: Host, each: Standing, model: str, lead: str) -> tu
     reasons = [str(one) for one in each.entry.get("reasons") or []]
     pinned = spec_digest(root, spec)
     task = backlog.brief(root, spec, lead, reasons)
-    before = set(store.names())
+    before = set(agent_job_record.names())
     earlier = str(each.entry.get("agent") or each.entry.get("before") or "")   # the run of this job before, which a stop by the runner left too
-    went_on = bool(earlier) and (prior := store.load(earlier)) is not None and agent_job_tree.continuable(prior)   # its branch holds work: go on from it
+    went_on = bool(earlier) and (prior := agent_job_record.load(earlier)) is not None and agent_job_tree.continuable(prior)   # its branch holds work: go on from it
     words = ["start", "--task", task, "--edit", "--as", lead, "--kind", "backlog", "--spec", spec.id, "--model", model,
              *(["--continue", earlier] if went_on else []),
              *(["--memory", "--about", f"{spec.title} {' '.join(spec.write)}"] if spec.memory else [])]
     with contextlib.chdir(root):   # a start from the project's own folder works on that project, as a lead's does
         status = host.start(words)
-    new = [name for name in store.names() if name not in before and (rec := store.load(name)) and rec.spec == spec.id]
+    new = [name for name in agent_job_record.names() if name not in before and (rec := agent_job_record.load(name)) and rec.spec == spec.id]
     if status or not new:
         return _held_for(root, f"{spec.id}: no agent started under {lead}; a lead releases the runner again once what it said is settled")
     _record(root, spec.id, state="running", agent=new[-1], why="", spec=pinned, memory=spec.memory, landing={}, accepted_by="",

@@ -285,7 +285,7 @@ def _install(python: Path, spec: str, timeout: float) -> None:
 
 def _run(argv: list[str], timeout: float, *, input: str | None = None) -> str:
     done = (packages.run(argv[0], argv[3:], timeout=timeout, env=runtime.installer_environment()) if argv[1:3] == ["-m", "pip"]
-            else subprocess.run(argv, input=input, capture_output=True, text=True, timeout=timeout, env=(runtime_git.environment(runtime.installer_environment()) if argv[0] == "git"
+            else subprocess.run(argv, input=input, capture_output=True, text=True, timeout=timeout, env=(runtime_git.environment() if argv[0] == "git"
                                                                                        else worktreerules._git_environment(runtime.installer_environment()))))
     output = f"{done.stdout}{done.stderr}".strip()
     if done.returncode:

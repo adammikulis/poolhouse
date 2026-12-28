@@ -19,6 +19,7 @@ from poolhouse import sentinel
 from poolhouse.hub.discover import ModelInfo
 from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, quant_guard, suggest
 from poolhouse.serve.broker import Ask, Broker
+from poolhouse.serve.broker_leasing import Leasing
 from poolhouse.serve.broker_wire import _Server, spec_from
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.serve.quant_guard import BlockedQuant
@@ -131,8 +132,8 @@ def manager(tmp_path):
 
 
 def lease(manager, model, **options):
-    return manager.lease(ServerSpec(model=model, port=_port(), context=512),
-                         preflight=False, check_flags=False, **options)
+    return manager.broker.take(ServerSpec(model=model, port=_port(), context=512),
+                               preflight=False, check_flags=False, **options)
 
 
 def _port() -> int:
@@ -283,14 +284,14 @@ def test_the_smoke_test_serves_an_iq_model_with_no_flag(metal, tmp_path, monkeyp
 
 def test_poolhouse_serve_up_takes_the_mode_and_exits_3_when_strict(
         metal, tmp_path, iq_model, monkeypatch, capsys):
-    from poolhouse.serve import lifecycle_cli, ops
+    from poolhouse.serve import lifecycle_cli
     from poolhouse.serve.cli import COMMANDS
 
     monkeypatch.setenv("POOLHOUSE_BROKER_LOCAL", "1")
     manager = ServerManager(LlamaServerBackend(binary=canned_binary(tmp_path)),
                             state_file=tmp_path / "servers.json")
     manager._broker = Broker(manager, scan=lambda: [], room=lambda: None)
-    monkeypatch.setattr(ops, "manager_for", lambda *_: manager)
+    monkeypatch.setattr(lifecycle_cli, "manager_for", lambda *_: manager)
     single = gguf(tmp_path / "one" / "Model-UD-IQ4_XS.gguf", "IQ4_XS",
                   (("blk.0.ffn.weight", 64, IQ4_XS),))
 
@@ -311,15 +312,17 @@ def test_poolhouse_serve_up_takes_the_mode_and_exits_3_when_strict(
 
 
 def test_a_strict_client_refuses_before_any_broker_is_asked(metal, tmp_path, iq_model):
-    class Machine:
+    class Machine(Leasing):
         asked = 0
 
         def start(self, *args, **kwargs):
             Machine.asked += 1
             raise AssertionError("the broker was asked")
 
+    machine = Machine()
     manager = ServerManager(LlamaServerBackend(binary=canned_binary(tmp_path)),
-                            state_file=tmp_path / "servers.json", broker=Machine())
+                            state_file=tmp_path / "servers.json", broker=machine)
+    machine.manager, machine.taken = manager, {}
     with pytest.raises(BlockedQuant):
         lease(manager, str(iq_model), iq="block")
     assert Machine.asked == 0

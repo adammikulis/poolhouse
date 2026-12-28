@@ -151,6 +151,6 @@ def test_a_failed_node_build_shows_the_compiler_output_and_its_compiler_holds_no
     (tmp_path / "build").write_text(f"import os, sys\nprint('compiler holds', os.environ.get('{CREDENTIAL}'), file=sys.stderr)\n"
                                     "raise SystemExit(101)\n", encoding="utf-8")
     with pytest.raises(testnode.BuildError) as failed:
-        testnode.compile_node(tmp_path, tmp_path / "target", sys.executable)   # runs the file `build` of the folder as cargo's command
+        testnode.compile_node(tmp_path, tmp_path / "target", sys.executable, 1)   # runs the file `build` of the folder as cargo's command
     assert credential not in str(failed.value), "the build's output showed the credential"
     assert "cargo build -p poolhouse-node failed" in str(failed.value) and "compiler holds None" in str(failed.value)

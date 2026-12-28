@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.hub.probe import (
     GIB,
@@ -20,6 +19,7 @@ from poolhouse.hub.probe import (
 from poolhouse.serve import estimate as est
 from poolhouse.serve.loadlog import parse_load_log
 from poolhouse.serve.suggest import Candidate, Want, suggest, suggest_meta, suggest_model
+from tests.kit.gguf import write_gguf
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "estimate_logs.json").read_text())
 

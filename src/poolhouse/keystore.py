@@ -9,7 +9,7 @@ environment says. Nothing touches it at import, construction or `status`. The ma
 call passes a gate: hourly ceiling, cross-process lock. Reads of an existing item and the changes have separate hourly
 ceilings (a change the keystore refused is not counted; the unlock command is never turned away). A refusal is told in the
 system's words and remembered by nothing, so the next request asks again. A background process never creates the master and
-reads it only after ``poolhouse-security unlock``. Each backend call is a sentinel event (purpose, outcome), never a value.
+reads it only after ``poolhouse security unlock``. Each backend call is a sentinel event (purpose, outcome), never a value.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ ENV_NONINTERACTIVE = "POOLHOUSE_NONINTERACTIVE"
 REAL_BACKENDS = ("keyring.backends.",)
 """Every backend `keyring` ships talks to the machine's own keystore except the ones below: a new one is real until named safe."""
 NOT_REAL_BACKENDS = ("keyring.backends.fail", "keyring.backends.null", "keyring.backends.chainer")
-UNLOCK_COMMAND = "poolhouse-security unlock"
+UNLOCK_COMMAND = "poolhouse security unlock"
 READ_CEILING = 600
 WRITE_CEILING = 5
 NEAR_CEILING = 0.8

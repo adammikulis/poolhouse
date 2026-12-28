@@ -19,7 +19,7 @@ from poolhouse.testing.verdicts import Attack, Cache, Limits, Subject, Verdict
 
 GUARD = Path(__file__).resolve().parent.parent / "scripts" / "hooks" / "claude-bash-guard"
 REFUSED = {
-    "broker-local": "POOLHOUSE_BROKER_LOCAL=1 poolhouse-serve up m.gguf",
+    "broker-local": "POOLHOUSE_BROKER_LOCAL=1 poolhouse serve up m.gguf",
     "server": "/opt/homebrew/bin/llama-server --port 8080 -m x.gguf",
     "stage-all": "git add -A && git commit -m x",
     "push-main": "git push origin main",

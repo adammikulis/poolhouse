@@ -38,9 +38,6 @@ ALLOWED: dict[str, str] = {
                    "(`--force-with-lease`); the remote is a constant of the module and no URL reaches it from a caller",
     "tidy.py": "the checkout's own `origin`: `fetch --prune` and `ls-remote --heads` to see which branches landed; nothing fetched is "
                "read as content, and no URL reaches it from a caller",
-    "build_update.py": "its one hand-run git fetch is from an origin that is a directory on this machine "
-                       "(Path(url).is_dir()); every other origin goes through fleet/updates.check_remote "
-                       "and its git_in, which runs net/git and its host policy",
     "fleet/studio_library.py": "fixed enrolled HTTPS package exchange, sealed responses and exact redirect guard",
     "fleet/studio_transport.py": "fixed enrolled Studio actions, current member identity, exact TLS and sealed request binding",
     "fleet/studio_webhook_setup.py": "fixed loopback sender, exact current TLS identity/port, HMAC body and no redirects",

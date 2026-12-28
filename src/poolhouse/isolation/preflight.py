@@ -76,8 +76,10 @@ def checks(stage: Path) -> tuple[tuple[str, str], ...]:
     found: list[tuple[str, str]] = []
     one = _smallest(stage)
     python = any((stage / each).is_file() for each in ("pyproject.toml", "pytest.ini", "tox.ini", "setup.py", "setup.cfg", "requirements.txt"))
-    if one and (stage / "scripts" / "test").is_file():
-        found.append(("tests", f"scripts/test all {shlex.quote(one)} --collect-only"))
+    runner = next((words for entry, words in (("scripts/testrun.py", "poolhouse test"), ("scripts/test", "scripts/test"))
+                   if (stage / entry).is_file()), "")
+    if one and runner:
+        found.append(("tests", f"{runner} all {shlex.quote(one)} --collect-only"))
     elif one and python:
         found.append(("tests", f"python -m pytest --collect-only -q -p no:cacheprovider {shlex.quote(one)}"))
     if program := _node_test(stage):

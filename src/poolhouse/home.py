@@ -55,9 +55,8 @@ def user_home() -> Path:
 
 
 def account_roots() -> tuple[Path, Path]:
-    """Return the actual account's default state and cache roots."""
-    account = Path(pwd.getpwuid(os.getuid()).pw_dir) if os.name == "posix" else user_home()
-    account = account.resolve()
+    """Return the actual account's default state and cache roots, whatever ``HOME`` or ``USERPROFILE`` say."""
+    account = account_home()
     return account / DEFAULT_NAME, account / ".cache" / CACHE_NAME
 
 
@@ -77,10 +76,11 @@ def account_home() -> Path:
 
 
 def expand(path: str | Path) -> Path:
-    """A path somebody named, with a leading ``~`` resolved; ``~name`` of an account that does not exist stays as written."""
+    """A path somebody named, with a leading ``~`` resolved; ``~name`` of an account that does not exist, or that is no name at
+    all (a NUL byte, half a character), stays as written."""
     try:
         return Path(path).expanduser()
-    except RuntimeError:
+    except (RuntimeError, ValueError):
         return Path(path)
 
 

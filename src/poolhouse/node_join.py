@@ -47,11 +47,6 @@ def consent(port: int, beacon_port: int) -> None:
     say(EXPLANATION.format(port=port, beacon_port=beacon_port))
 
 
-def network_args() -> list[str]:
-    """The arguments that turn the node's network on (`--lan`: every interface, TCP 7447, the beacon on UDP 7448)."""
-    return node_pool.network_args()
-
-
 def pin_binary(state: Path, binary: Path) -> None:
     """Make the node of ``state`` run ``binary`` (recorded with its checksum, checked at every start)."""
     if not binary.is_file():
@@ -92,7 +87,7 @@ def start(state: Path, *, port: int = DEFAULT_PORT, binary: Path | None = None,
     if node_health(state) is not None and _wants_restart(state, port):
         stop_node(state)
     try:
-        return ensure_node(state, extra=[*network_args(), *(extra or [])])
+        return ensure_node(state, extra=[*node_pool.network_args(), *(extra or [])])
     except (NodeUnavailable, node_binary.NodeBinaryError) as exc:
         raise PoolError(str(exc)) from exc
 

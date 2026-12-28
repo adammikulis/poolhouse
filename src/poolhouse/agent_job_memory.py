@@ -17,7 +17,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_job_store as store, files, lock
+from poolhouse import agent_job_record, files, lock
 from poolhouse.memory import project as projects
 from poolhouse.memory.facts import Refused
 from poolhouse.memory.store import Setup, Store, Tampered
@@ -45,7 +45,7 @@ FAILED = (OSError, RuntimeError, ValueError, ImportError)
 def held(name: str) -> dict[str, Any]:
     """What agent ``name`` was told and asked of the memory: the ids ``recalled`` at its start, the ``recalls`` it made, the facts it
     ``proposed``, and once graded what was ``saved`` (None until then)."""
-    found = files.read_json(store.folder(name) / FILE, {})
+    found = files.read_json(agent_job_record.folder(name) / FILE, {})
     found = found if isinstance(found, dict) else {}
     return {"recalled": list(found.get("recalled") or []), "recalls": int(found.get("recalls") or 0),
             "proposed": list(found.get("proposed") or []), "saved": found.get("saved")}
@@ -53,7 +53,7 @@ def held(name: str) -> dict[str, Any]:
 
 @contextlib.contextmanager
 def _edited(name: str) -> Iterator[dict[str, Any]]:
-    folder = store.folder(name)
+    folder = agent_job_record.folder(name)
     with lock.held(folder / "memory.lock"):
         found = held(name)
         yield found
@@ -140,7 +140,7 @@ def proposals(name: str) -> tuple[str, str]:
     return digest, nudge_fence.fenced([f"{at}. {nudge_fence.clean(fact)}" for at, fact in enumerate(found["proposed"], 1)])
 
 
-def unseen(rec: store.AgentJob, from_lead: bool, grade: Mapping[str, Any], seen: str) -> str:
+def unseen(rec: agent_job_record.AgentJob, from_lead: bool, grade: Mapping[str, Any], seen: str) -> str:
     """Why a ``grade`` that would save what ``rec`` proposed is not taken yet, with every proposal shown: its lead's checked `correct` names the
     digest of what it was shown (``seen``), or `DROP`. Empty for a grade that saves nothing or names it."""
     digest, listing = proposals(rec.name)
@@ -150,7 +150,7 @@ def unseen(rec: store.AgentJob, from_lead: bool, grade: Mapping[str, Any], seen:
             f"--facts {digest} to save them, or --facts {DROP} to discard them")
 
 
-def settle(rec: store.AgentJob, from_lead: bool, verdict: str, verified: bool, seen: str = "") -> str:
+def settle(rec: agent_job_record.AgentJob, from_lead: bool, verdict: str, verified: bool, seen: str = "") -> str:
     """What a grade of ``verdict`` does to the facts ``rec`` proposed, as a sentence; empty when there is nothing to say. Only a lead's grade
     (``from_lead``) counts: a checked `correct` that names the digest of the proposals (``seen``, `proposals`) saves them, `DROP` or any lower
     verdict discards them, and one without a check or without the digest leaves them waiting."""
@@ -169,7 +169,7 @@ def settle(rec: store.AgentJob, from_lead: bool, verdict: str, verified: bool, s
         return f"{count} proposed fact(s) discarded: {why}"
     if seen != proposals(rec.name)[0]:
         return f"{count} proposed fact(s) wait until its lead has read them: `poolhouse job result {rec.name}`"
-    commit = str((store.result(rec.name).get("tree") or {}).get("commit") or "")[:12]
+    commit = str((agent_job_record.result(rec.name).get("tree") or {}).get("commit") or "")[:12]
     about = [f"task:{rec.spec or rec.name}", *([f"task:commit {commit}"] if commit else [])]
     try:
         saved, refused = _saved(rec.source, found["proposed"], about)

@@ -12,13 +12,12 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypedDict, Unpack
 
-from poolhouse import agent_dependency, isolation, jobs, roles
+from poolhouse import agent_dependency, isolation, jobs, procscan, roles
 from poolhouse.board import place
 from poolhouse.board.client import NodeError
 from poolhouse.board.session import Native, Registration, Session
 from poolhouse.lock import held
 from poolhouse.serve import broker_wire
-from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.workspace import (
     backlog,
     issuepump,
@@ -194,7 +193,7 @@ def start(s: Session, ask: Ask, **options: Unpack[StartOptions]) -> Started:
         la.save(base, agent)
         entry = lh.RUNNER if prof.name == "coding" else LOOP
         job = (options.get("spawn") or jobs.detach)(entry, [name], log=la.log_file(base, name))
-        la.save(base, replace(agent, pid=job.pid, process_started=started_at(job.pid) or 0.0, log=str(job.log)))
+        la.save(base, replace(agent, pid=job.pid, process_started=procscan.started_at(job.pid) or 0.0, log=str(job.log)))
     repo = ask.repo or (backlog.repository(folder_) if prof.name == "coding" and folder_ else "")
     if repo:
         issuepump.configure_and_start(s, base, name, repo, folder_)
@@ -203,7 +202,7 @@ def start(s: Session, ask: Ask, **options: Unpack[StartOptions]) -> Started:
 
 def _ended(pid: int, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
-    while pid_exists(pid):
+    while procscan.alive(pid):
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.05)

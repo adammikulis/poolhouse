@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from poolhouse import board, caller
+from poolhouse import board, caller, runtime_git
 from poolhouse.workspace import landing
 
 __all__ = ["REVIEW_STATUS", "pull_request", "refusal"]
@@ -22,14 +22,6 @@ __all__ = ["REVIEW_STATUS", "pull_request", "refusal"]
 TIMEOUT_S = 15
 REVIEW_STATUS = "lead-review"
 """The commit status that records the review of a pull request's head, and the check the development branch requires."""
-
-
-def _git(where: str, *args: str) -> tuple[str, str]:
-    """What git printed, and its own error when it failed."""
-    done = subprocess.run(["git", "-C", where, *args], capture_output=True, encoding="utf-8", timeout=TIMEOUT_S, check=False)
-    if done.returncode:
-        return "", done.stderr.strip() or f"git ended with status {done.returncode}"
-    return done.stdout.strip(), ""
 
 
 def pull_request(cwd: str, number: str, *fields: str) -> dict[str, Any]:
@@ -53,13 +45,15 @@ def refusal(cwd: str, environ: dict[str, str] | None = None, commit: str = "") -
     if not caller.marked(environ):
         return ""
     where = cwd or str(Path.cwd())
-    head, error = _git(where, "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}")
-    if not head:
-        return f"git cannot name the commit that would be published ({error})"
-    changes, error = _git(where, "status", "--porcelain")
-    if error:
-        return f"git cannot say whether the checkout is clean ({error})"
-    if changes:
+    checkout = {"env": runtime_git.environment(account=True), "timeout": TIMEOUT_S}
+    named = runtime_git.run(where, "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}", **checkout)
+    head = named.stdout.strip()
+    if named.returncode or not head:
+        return f"git cannot name the commit that would be published ({named.stderr.strip() or f'git ended with status {named.returncode}'})"
+    status = runtime_git.run(where, "status", "--porcelain", **checkout)
+    if status.returncode:
+        return f"git cannot say whether the checkout is clean ({status.stderr.strip() or f'git ended with status {status.returncode}'})"
+    if status.stdout.strip():
         return f"the checkout has uncommitted changes, so {head[:7]} is not what would be published"
     try:
         client = board.client.Client(autostart=False)

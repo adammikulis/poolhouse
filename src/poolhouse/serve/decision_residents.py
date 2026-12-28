@@ -14,12 +14,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import leasetable
+from poolhouse import leasetable, procscan
 from poolhouse.decide.types import MAX_NAME, MAX_OPTIONS, MAX_TEXT
 from poolhouse.graph import GraphStore
 from poolhouse.serve import admission
 from poolhouse.serve.decision_process import DecisionProcess
-from poolhouse.serve.process import pid_exists, started_at
 
 
 def fingerprint(value: Any) -> str:
@@ -128,7 +127,7 @@ class DecisionResidents:
             raise ValueError("A bounded decision request identity is required.")
 
         def current(stage="queue"):
-            if not connected() or not pid_exists(owner.pid) or started_at(owner.pid) != owner.started:
+            if not connected() or not procscan.alive(owner.pid) or procscan.started_at(owner.pid) != owner.started:
                 raise InterruptedError("The decision requester ended or its process identity changed.")
             model = resolve(stage)
             if not isinstance(model, DecisionModel) or not model.identity or model.memory_bytes <= 0:

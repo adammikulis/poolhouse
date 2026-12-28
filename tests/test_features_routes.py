@@ -2,19 +2,11 @@
 
 from __future__ import annotations
 
-import pytest
-
 from poolhouse import features
 
 
-@pytest.fixture
-def daemon(tmp_path, monkeypatch, serving_factory):
-    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "home"))
-    return serving_factory()
-
-
-def test_the_route_lists_every_feature_with_stage_risk_and_state(daemon):
-    status, body, _ = daemon.call("/ui/features")
+def test_the_route_lists_every_feature_with_stage_risk_and_state(serving):
+    status, body, _ = serving.call("/ui/features")
     assert status == 200
     by_name = {row["name"]: row for row in body["features"]}
     assert set(by_name) == set(features.FEATURES)
@@ -22,18 +14,18 @@ def test_the_route_lists_every_feature_with_stage_risk_and_state(daemon):
     assert {row["name"] for row in body["features"] if row["enabled"]} == {"daily-checks"}, "only what the device does by itself is on"
 
 
-def test_the_route_reads_the_daemons_own_settings_file(daemon):
-    features.switch("test-runner-extras", True, root=str(daemon.ui.settings_path.parent))
-    _, body, _ = daemon.call("/ui/features")
+def test_the_route_reads_the_daemons_own_settings_file(serving):
+    features.switch("test-runner-extras", True, root=str(serving.ui.settings_path.parent))
+    _, body, _ = serving.call("/ui/features")
     assert {row["name"] for row in body["features"] if row["enabled"]} == {"daily-checks", "test-runner-extras"}
 
 
-def test_the_route_changes_nothing(daemon):
-    status, _, _ = daemon.call("/ui/features", method="POST", body={"name": "test-runner-extras", "enabled": True})
-    assert status != 200 and not features.enabled("test-runner-extras", str(daemon.ui.settings_path.parent))
+def test_the_route_changes_nothing(serving):
+    status, _, _ = serving.call("/ui/features", method="POST", body={"name": "test-runner-extras", "enabled": True})
+    assert status != 200 and not features.enabled("test-runner-extras", str(serving.ui.settings_path.parent))
 
 
-def test_the_page_carries_the_component_on_the_settings_screen(daemon):
+def test_the_page_carries_the_component_on_the_settings_screen(serving):
     from poolhouse.fleet.page import render
 
     page = render()

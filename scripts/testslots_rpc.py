@@ -71,15 +71,21 @@ def validate_request(value: dict) -> None:
         if not identifier(value.get("parent")):
             raise ValueError("testslots: terminal caller requires admission")
     else:
-        fields = {"operation", "token", "parent", "label", "phase", "heavy"}
+        fields = {"operation", "token", "parent", "label", "phase", "heavy", "pid"}
         if operation not in {"ready", "collected", "acquire", "ping"}:
             raise ValueError("testslots: invalid admission operation")
         if value.get("parent") is not None and not identifier(value.get("parent")):
             raise ValueError("testslots: invalid parent identifier")
         if not isinstance(value.get("label"), str) or len(value["label"]) > 256:
             raise ValueError("testslots: invalid bounded label")
+        if type(value.get("pid")) is not int or value["pid"] <= 0:
+            raise ValueError("testslots: invalid caller process")
         if value.get("phase") not in ("collection", "test") or type(value.get("heavy")) is not bool:
             raise ValueError("testslots: invalid admission settings")
+    if operation == "acquire" and "beat" in value:
+        if value["beat"] is not True:
+            raise ValueError("testslots: invalid admission settings")
+        fields = fields | {"beat"}
     if set(value) != fields:
         raise ValueError("testslots: invalid admission fields")
 
@@ -87,6 +93,10 @@ def validate_request(value: dict) -> None:
 def _write(stream, value: dict) -> None:
     stream.write(json.dumps(value).encode() + b"\n")
     stream.flush()
+
+
+BEAT_EVERY_S = 1.0
+"""How often a waiting request is told that it still waits, when it asked to be."""
 
 
 class Admission(socketserver.ThreadingTCPServer):
@@ -238,14 +248,29 @@ class Handler(socketserver.StreamRequestHandler):
         _write(self.wfile, {operation: True})
         return True
 
+    def teller(self, request: dict):
+        """For a request that asked: a line on its connection while it waits, so its process can tell its stall watch."""
+        if not request.get("beat"):
+            return None
+        told = time.monotonic()
+
+        def tell() -> None:
+            nonlocal told
+            if time.monotonic() - told >= BEAT_EVERY_S:
+                told = time.monotonic()
+                _write(self.wfile, {"waiting": True})
+        return tell
+
     def held(self, server: Admission, request: dict) -> bool:
         """Hold the request's permit until its worker releases it; whether the worker did, with the permit free again on return."""
         export = testslots.EXPORT_LEASE.set(False)
         cancel = testslots.CHECK_CANCELLED.set(self.check_connection)
+        waiting = testslots.ON_WAIT.set(self.teller(request))
         released = False
         try:
             lane = testslots.heavy_lane(str(request.get("label"))) if request.get("heavy") else contextlib.nullcontext()
-            with lane, testslots.aging(server.age), testslots.lease(1, 1, label=str(request.get("label", "pytest")),
+            with lane, testslots.aging(server.age), testslots.held_by(request["pid"]), testslots.lease(1, 1,
+                                                                    label=str(request.get("label", "pytest")),
                                                                     say=lambda message: None, run_class=server.run_class):
                 identifier = secrets.token_hex(24)
                 with server.guard:
@@ -265,6 +290,7 @@ class Handler(socketserver.StreamRequestHandler):
                         server.active.discard(identifier)
                         server.active_resources.pop(identifier, None)
         finally:
+            testslots.ON_WAIT.reset(waiting)
             testslots.CHECK_CANCELLED.reset(cancel)
             testslots.EXPORT_LEASE.reset(export)
         return released
@@ -317,8 +343,13 @@ def request(operation: str, *, label: str = "pytest", phase: str = "test", heavy
         channel.settimeout(testslots.wait_limit())
         with channel.makefile("rwb") as stream:
             _write(stream, {"operation": operation, "token": os.environ["DEV_TEST_PYTEST_TOKEN"],
-                            "parent": os.environ.get("DEV_TEST_REMOTE_LEASE"), "label": label, "phase": phase, "heavy": heavy})
+                            "parent": os.environ.get("DEV_TEST_REMOTE_LEASE"), "label": label, "phase": phase, "heavy": heavy,
+                            "pid": os.getpid(),
+                            **({"beat": True} if operation == "acquire" and os.environ.get(testslots.BEAT_ENV) else {})})
             response = _read(stream)
+            while response.get("waiting"):
+                testslots.beat()
+                response = _read(stream)
             if response.get("expired"):
                 raise AdmissionWaitExpired(response["error"])
             if "error" in response:

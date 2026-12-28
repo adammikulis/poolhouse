@@ -1,4 +1,4 @@
-"""``poolhouse-serve llama-cpp status|update|ensure|rollback|pin|list|prune``: following upstream llama.cpp."""
+"""``poolhouse serve llama-cpp status|update|ensure|rollback|pin|list|prune``: following upstream llama.cpp."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def cmd_llama_cpp(args: argparse.Namespace, *, upstream: Upstream | None = None,
     except net.NeedsApproval as exc:
         if args.json:
             say(json.dumps({"state": "needs_approval", "host": exc.host,
-                            "fix": f"poolhouse-security approve-host {exc.host}"}))
+                            "fix": f"poolhouse security approve-host {exc.host}"}))
         else:
             warn(f"error: {exc}")
         return NEEDS_APPROVAL
@@ -136,7 +136,7 @@ def _list(args, upstream, pipeline) -> int:
     for kept in failed:
         say(f"failed/{kept.name}")
     if not rows:
-        say("no builds; `poolhouse-serve llama-cpp update` makes one")
+        say("no builds; `poolhouse serve llama-cpp update` makes one")
     return 0
 
 

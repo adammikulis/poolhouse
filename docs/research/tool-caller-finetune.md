@@ -46,10 +46,10 @@ inference — the fine-tune has no shortlist to run and no extra context to read
    30-minute ceiling the bench uses unless `--yes` (see "Which model, and how").
 4. **Export and serve.** One command does it: `--export-gguf` merges the adapter back into
    the base, converts through the *managed* llama.cpp checkout
-   (`~/.poolhouse/llama.cpp/src`, the same source `poolhouse-serve build` builds the server
+   (`~/.poolhouse/llama.cpp/src`, the same source `poolhouse serve build` builds the server
    this machine serves with), quantises, and runs `poolhouse.serve.preflight` over the file
    — architecture, shards, fit, flags — before anybody waits on a load. Then
-   `poolhouse-serve up`.
+   `poolhouse serve up`.
 5. **Measure.** `python -m poolhouse.bench run` the fine-tuned caller against its own base, same
    questions, same graph, same finder, same sampling. Nothing below is believed until this
    says so.

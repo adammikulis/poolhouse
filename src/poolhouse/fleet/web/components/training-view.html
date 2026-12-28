@@ -329,7 +329,7 @@ training-view .training-review-actions{display:flex;gap:12px;flex-wrap:wrap;marg
       if (this.mode.value !== 'rl' && !this.data.value.trim()) throw Error('Choose a dataset path before starting.');
       if (this.mode.value !== 'rl' && (!this.out.value.trim() || !this.name.value.trim())) throw Error('Choose an output directory and run name before starting.');
       if (this.mode.value === 'decider') {
-        command = 'poolhouse-decide'; args = ['train', '--data', this.data.value, '--name', this.name.value, '--out', this.out.value];
+        command = 'decide'; args = ['train', '--data', this.data.value, '--name', this.name.value, '--out', this.out.value];
       } else if (this.mode.value === 'rl') {
         try {
           const config = JSON.parse(this.inputs.config.value);

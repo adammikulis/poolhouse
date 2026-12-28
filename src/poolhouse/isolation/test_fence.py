@@ -26,7 +26,7 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
-from poolhouse import home, secretpaths
+from poolhouse import home, secretpaths, testentry
 from poolhouse.isolation import test_nest, test_site, toolchain
 from poolhouse.isolation.profile import interpreter_reads
 from poolhouse.sandbox import denial_log, seatbelt, seatbelt_open
@@ -230,13 +230,14 @@ def _credentials() -> list[str]:
 
 
 def _needed(fence: Fence, writes: Iterable[str] = ()) -> list[str]:
-    """What of the private trees a run reads: what it writes, what the launcher gave it (`Fence.reads`), the launcher's interpreter and this
+    """What of the private trees a run reads: what it writes, what the launcher gave it (`Fence.reads`), the launcher's interpreter, this
+    package where the launcher runs it from a source checkout (a run is started as ``-m poolhouse.cli``, `testentry.source_reads`) and this
     computer's toolchains (as a session's box reads them), the crates and the node's build it starts from, and where the models and the server
     real-model tests load are (`MODELS`). A tree that holds a home is given to no run, whoever named it."""
     homes = _homes()
     named = [Path(os.environ[name]).expanduser() for name in MODELS if os.environ.get(name)]
     beside = [Path(os.environ[name]).expanduser().parent for name in SERVERS if os.environ.get(name)]   # a server's libraries
-    found = [fence.cargo, *fence.reads, *interpreter_reads(), *toolchain.system_toolchain(), *toolchain.interpreter_trees(),
+    found = [fence.cargo, *fence.reads, *interpreter_reads(), *testentry.source_reads(), *toolchain.system_toolchain(), *toolchain.interpreter_trees(),
              *(real for person in homes for real in toolchain.installed(person).values()),
              *(person / each for person in homes for each in CARGO_CACHES), *named, *beside]
     real = (Path(os.path.realpath(each)) for each in found)

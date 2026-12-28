@@ -6,8 +6,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from poolhouse import serverkeys
-from poolhouse.lock import pid_alive
+from poolhouse import procscan, serverkeys
 from poolhouse.ownership import START_TOLERANCE_S
 from poolhouse.serve import exit_guard
 from poolhouse.serve.children import Children, Exit
@@ -36,7 +35,7 @@ def runs_on(entry: Mapping[str, Any]) -> int | None:
     if not isinstance(pid, int):
         return None
     until = time.monotonic() + END_WAIT_S
-    while pid_alive(pid, began if isinstance(began, (int, float)) else None, START_TOLERANCE_S):
+    while procscan.alive(pid, began if isinstance(began, (int, float)) else None, tolerance=START_TOLERANCE_S):
         if time.monotonic() >= until:
             return pid
         time.sleep(0.05)

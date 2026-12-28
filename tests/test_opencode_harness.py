@@ -30,6 +30,7 @@ from poolhouse import (
     isolation,
     opencode,
     opencode_install,
+    pinned_tool,
     provision,
     runtime,
 )
@@ -462,16 +463,16 @@ def test_exactly_the_pinned_release_and_its_ripgrep_are_fetched_once_and_no_othe
     assert opencode_install.VERSION == "v2.4.2"
     older_and_path_copies(tmp_path, monkeypatch)
     assert opencode_install.kept() == "" and harnessing.binary_for("opencode", pinned=True) == "", "a sandboxed run and an agent job"
-    binary = Path(opencode_install.ensure())
+    binary = Path(pinned_tool.ensure(opencode_install.tool()))
     assert binary.name == "opencode" and binary.parts[-3:-1] == ("v2.4.2", "bin") and binary.stat().st_mode & 0o100
     assert subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.startswith("2.4.2")
     assert subprocess.run([str(binary.with_name("rg"))], capture_output=True, text=True, check=True).stdout.startswith("rg ")
     asked = list(releases["asked"])
     assert asked[0] == "/oc/v2.4.2" and f"/rg/{opencode_install.RIPGREP}" in asked and not [each for each in asked if "per_page" in each]
-    assert opencode_install.ensure() == str(binary) and releases["asked"] == asked, "a kept copy is taken without asking the network"
+    assert pinned_tool.ensure(opencode_install.tool()) == str(binary) and releases["asked"] == asked, "a kept copy is taken without asking the network"
     assert harnessing.binary_for("opencode", pinned=True) == str(binary)
     monkeypatch.setattr(opencode_install, "VERSION", "v9.9.9")
-    assert harnessing.binary_for("opencode", pinned=True) == "" and Path(opencode_install.ensure()).parts[-3] == "v9.9.9", "a later pin takes effect"
+    assert harnessing.binary_for("opencode", pinned=True) == "" and Path(pinned_tool.ensure(opencode_install.tool())).parts[-3] == "v9.9.9", "a later pin takes effect"
 
 
 @pytest.mark.usefixtures("loopback_net")
@@ -483,16 +484,16 @@ def test_a_program_still_being_copied_is_never_taken_for_the_pinned_one(releases
         copy(source, target)
         seen.append(opencode_install.kept())
 
-    monkeypatch.setattr(opencode_install.shutil, "copy2", watched)
-    assert opencode_install.ensure() and seen == ["", ""], "neither program counts until it is whole and in place"
+    monkeypatch.setattr(pinned_tool.shutil, "copy2", watched)
+    assert pinned_tool.ensure(opencode_install.tool()) and seen == ["", ""], "neither program counts until it is whole and in place"
     assert releases["asked"]
 
 
 @pytest.mark.usefixtures("loopback_net")
 def test_a_download_that_does_not_match_the_pinned_digest_installs_nothing_whatever_the_feed_reports(releases):
     releases["pins"][opencode_install.VERSION, "opencode-test-arm64.zip"] = "0" * 64
-    with pytest.raises(opencode_install.InstallFailed, match="digest"):
-        opencode_install.ensure()
+    with pytest.raises(pinned_tool.InstallFailed, match="digest"):
+        pinned_tool.ensure(opencode_install.tool())
     assert opencode_install.kept() == ""
 
 
@@ -506,10 +507,10 @@ def test_a_pinned_download_is_kept_only_where_no_scanner_exists_and_no_saved_pol
         files.write_json(home.state("net", "scan-policy.json"), {"schema_version": 1, "archive": saved})
         loopback_net.scan_policy = ScanPolicy.load()
     if not refused:
-        assert opencode_install.ensure() == opencode_install.kept() != ""
+        assert pinned_tool.ensure(opencode_install.tool()) == opencode_install.kept() != ""
         return
-    with pytest.raises(opencode_install.InstallFailed, match=refused):
-        opencode_install.ensure()
+    with pytest.raises(pinned_tool.InstallFailed, match=refused):
+        pinned_tool.ensure(opencode_install.tool())
     assert opencode_install.kept() == ""
 
 
@@ -536,8 +537,8 @@ class Answering:
 @pytest.mark.usefixtures("loopback_net")
 def test_an_asset_with_no_pinned_digest_is_not_downloaded(releases):
     releases["pins"].clear()
-    with pytest.raises(opencode_install.InstallFailed, match="no sha256 is pinned"):
-        opencode_install.ensure()
+    with pytest.raises(pinned_tool.InstallFailed, match="no sha256 is pinned"):
+        pinned_tool.ensure(opencode_install.tool())
     assert opencode_install.kept() == "" and releases["asked"] == []
 
 

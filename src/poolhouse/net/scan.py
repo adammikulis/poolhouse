@@ -173,6 +173,6 @@ class ScanPolicy:
         action = "allow" if allow_unscanned or unset else self.action(kind)
         if action == "refuse":
             return False, (f"{summary.line}; {category(kind)} files are not kept unscanned "
-                           f"(install ClamAV, or `poolhouse-security scan-policy {category(kind)} warn`)")
+                           f"(install ClamAV, or `poolhouse security scan-policy {category(kind)} warn`)")
         return True, summary.line + ("; weights cannot be judged by a virus scanner"
                                      if category(kind) == "model" else "")

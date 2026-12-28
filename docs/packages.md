@@ -20,7 +20,7 @@
 | `poolhouse.ingest` | Documents read into a store section by section, with the page behind every claim |
 | `poolhouse.world` | An invented organisation that talks, and questions about it with known answers |
 | `poolhouse.web` | Search, read and screenshot the web as tools, refused against private addresses |
-| `poolhouse.redact` | Reading a file for a real person's details — the hook's reader and `poolhouse-audit` |
+| `poolhouse.redact` | Reading a file for a real person's details — the hook's reader and `poolhouse audit` |
 | `poolhouse.train` | Atomic checkpoints, schedules, guards, metrics, leak-safe splits, tokenizer fertility |
 | `poolhouse.backend` | One array API over MLX and PyTorch, so math is written once (experimental; the device profile is `poolhouse.fleet.hardware`) |
 | `poolhouse.testing` | Cross-backend numerical parity harness, behind `python -m poolhouse.train run parity`, and the fakes the suite shares |

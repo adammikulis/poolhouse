@@ -400,7 +400,7 @@ def _write_card(out: Path, cfg: dict[str, Any], result: Result) -> None:
     lines = [f"# {_safe(cfg['name'])}", "",
              "A pointer-head decision model: a LoRA on "
              f"`{_safe(cfg['base']['repo'], 80)}` and a pointer head, trained by "
-             "`poolhouse-decide train`.", ""]
+             "`poolhouse decide train`.", ""]
     if small:
         lines += [f"**Pipeline check, not a quality claim.** Trained on {result.n_train} cases "
                   f"for {cfg['training']['steps']} steps.", ""]

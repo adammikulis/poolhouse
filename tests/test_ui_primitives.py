@@ -189,11 +189,11 @@ class TestGallery:
         """The element is fed `estimate.meters()` of a real estimate of a real (header-only)
         GGUF, as the daemon sends it, and nothing else: the rendered verdict must be the
         estimator's, and the segments and capacity what the estimate said."""
-        from conftest import write_gguf
         from test_serve_estimate import dense
 
         from poolhouse.hub.probe import GIB, MachineMemory
         from poolhouse.serve import estimate as est
+        from tests.kit.gguf import write_gguf
 
         path = write_gguf(tmp_path / "m.gguf", dense(layers=16, train=65536))
         got = est.estimate(path, est.Setup(context=8192, flash_attn=True))

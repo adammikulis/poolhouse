@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from poolhouse import runtime, runtime_cli, runtime_deploy, runtime_git, runtime_store
+from poolhouse import node_health, runtime, runtime_cli, runtime_deploy, runtime_git, runtime_store
 
 REAL_PLANNED = runtime_cli._planned
 pytest_plugins = ["node_kit"]
@@ -226,12 +226,12 @@ def test_source_admission_still_precedes_an_automatic_noop(automatic, monkeypatc
 
 @pytest.fixture
 def unpublished(workspace_node, automatic, monkeypatch):
-    from poolhouse import authority, caller, node_launch
+    from poolhouse import authority, caller
     from poolhouse.board import place
 
     args, plan, chosen, starts, snapshot = automatic
     repo = plan.checkout
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     git(repo, "update-ref", "refs/remotes/origin/dev", chosen.commit)
     monkeypatch.delenv("POOLHOUSE_BOARD", raising=False)
     workspace_node.board = place.resolve(workspace_node.client, repo)

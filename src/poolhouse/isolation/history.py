@@ -15,12 +15,11 @@ from __future__ import annotations
 
 import hashlib
 import os
-import subprocess
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from poolhouse import secretpaths
+from poolhouse import runtime_git, secretpaths
 from poolhouse.activity import source_snapshot
 
 __all__ = ["DEPTH", "REVIEW", "committed", "give"]
@@ -37,10 +36,13 @@ Entry = tuple[bytes, bytes, str]
 """One entry of a tree: its mode, its name and its object."""
 
 
-def _git(where: Path, words: Sequence[str], given: bytes = b"") -> bytes:
-    """Git's output for ``words`` in ``where`` with ``given`` on its input, with no configuration of the account's and no hook."""
-    done = subprocess.run([str(source_snapshot.actual_git()), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull, *words],
-                          cwd=where, env=source_snapshot.git_environment(), input=given, capture_output=True, timeout=120, check=False)
+def _git(where: Path, words: Sequence[str], given: bytes = b"", *, staged: bool = False) -> bytes:
+    """Git's output for ``words`` in ``where`` with ``given`` on its input, run by the verified git with no configuration of the account's.
+    ``staged`` is a call on the stage: it reads each tree as the replacement `_leave_out` made for it, which the runner otherwise ignores."""
+    env = runtime_git.environment()
+    if staged:
+        del env["GIT_NO_REPLACE_OBJECTS"]
+    done = runtime_git.run(where, *words, env=env, image=str(source_snapshot.actual_git()), input=given, timeout=120, decode=None)
     if done.returncode:
         raise RuntimeError(f"git {words[0]} failed: {done.stderr.decode(errors='replace').strip()[:300]}")
     return done.stdout
@@ -147,10 +149,10 @@ def _leave_out(stage: Path, roots: Sequence[str], trees: dict[str, list[Entry]],
     with tempfile.TemporaryDirectory(dir=stage / ".git") as folder:
         for name, body in made.items():
             (Path(folder) / name).write_bytes(body)
-        written = _git(stage, ["hash-object", "-w", "-t", "tree", "--stdin-paths"], "".join(f"{folder}/{name}\n" for name in made).encode())
+        written = _git(stage, ["hash-object", "-w", "-t", "tree", "--stdin-paths"], "".join(f"{folder}/{name}\n" for name in made).encode(), staged=True)
     if written.decode().split() != list(made):
         raise RuntimeError("git hash-object failed: a tree without its credential names was not written as it was made")
-    _git(stage, ["update-ref", "--stdin"], "".join(f"create refs/replace/{tree} {other}\n" for tree, other in replaced.items()).encode())
+    _git(stage, ["update-ref", "--stdin"], "".join(f"create refs/replace/{tree} {other}\n" for tree, other in replaced.items()).encode(), staged=True)
 
 
 def _commits(source: Path, stage: Path) -> str:
@@ -175,10 +177,10 @@ def _commits(source: Path, stage: Path) -> str:
         branch = ""
     _leave_out(stage, roots, trees, named, held)
     if branch.startswith("refs/heads/"):
-        _git(stage, ["update-ref", branch, head])
-        _git(stage, ["symbolic-ref", "HEAD", branch])
+        _git(stage, ["update-ref", branch, head], staged=True)
+        _git(stage, ["symbolic-ref", "HEAD", branch], staged=True)
     else:
-        _git(stage, ["update-ref", "--no-deref", "HEAD", head])
+        _git(stage, ["update-ref", "--no-deref", "HEAD", head], staged=True)
     return head
 
 
@@ -186,7 +188,7 @@ def committed(source: Path) -> bool:
     """Whether the project has a commit, so that there is a history to show."""
     try:
         return bool(_git(source, ["rev-parse", "--verify", "--quiet", "HEAD"]))
-    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+    except (OSError, RuntimeError):
         return False
 
 
@@ -197,15 +199,15 @@ def give(source: Path, stage: Path, excluded: Sequence[bytes]) -> str:
         return ""
     try:
         head = _commits(source, stage)
-        kept = [row for row in _git(stage, ["ls-tree", "-r", "-z", head]).split(b"\0") if row and _under(row.partition(b"\t")[2], excluded)]
+        kept = [row for row in _git(stage, ["ls-tree", "-r", "-z", head], staged=True).split(b"\0") if row and _under(row.partition(b"\t")[2], excluded)]
         if kept:
             entries = (b"%s %s\t%s" % (row.split()[0], row.split()[2], row.partition(b"\t")[2]) for row in kept)
-            _git(stage, ["update-index", "-z", "--index-info"], b"\0".join(entries) + b"\0")
-            _git(stage, ["update-index", "-z", "--skip-worktree", "--stdin"], b"\0".join(row.partition(b"\t")[2] for row in kept) + b"\0")
+            _git(stage, ["update-index", "-z", "--index-info"], b"\0".join(entries) + b"\0", staged=True)
+            _git(stage, ["update-index", "-z", "--skip-worktree", "--stdin"], b"\0".join(row.partition(b"\t")[2] for row in kept) + b"\0", staged=True)
         views = stage / ".git" / REVIEW
         views.mkdir(exist_ok=True)
         for name, words in VIEWS:
-            (views / name).write_bytes(_git(stage, words))
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as why:
+            (views / name).write_bytes(_git(stage, words, staged=True))
+    except (OSError, RuntimeError) as why:
         return str(why)
     return ""

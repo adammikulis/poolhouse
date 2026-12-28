@@ -6,6 +6,7 @@ folder; the `serving` and `serving_factory` fixtures in `tests/conftest.py` star
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import threading
@@ -20,7 +21,9 @@ from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.framing import LimitedServer
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.onboard.routes import unverified_context
+from poolhouse.fleet.remote import Member
 from poolhouse.fleet.ui import UI
+from poolhouse.http import Server
 from tests.kit.ports import free_port
 from tests.remote_client_support import REMOTE_ADDRESS, RemoteClientServer
 
@@ -39,12 +42,26 @@ def _maybe_json(raw: bytes) -> dict:
 @pytest.fixture(autouse=True)
 def no_release_lookup(monkeypatch):
     """The settings view asks the daemon for the newest release; a test does not ask GitHub."""
-    from poolhouse.fleet import updates
+    from poolhouse.fleet import releases
 
     def offline(*args, **kwargs):
-        raise updates.UpdateError("no network in tests")
+        raise releases.UpdateError("no network in tests")
 
-    monkeypatch.setattr(updates, "check", offline)
+    monkeypatch.setattr(releases, "check", offline)
+
+
+@contextlib.contextmanager
+def member_daemon(runner, files, token, *args, **options):
+    """A `Daemon` on a loopback port over ``runner``, and a `Member` client of it; the runner and the server are shut down at the end."""
+    port = free_port()
+    httpd = Server(("127.0.0.1", port), make_handler(Daemon(runner, files, token, *args, **options)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        yield Member(f"http://127.0.0.1:{port}", token)
+    finally:
+        runner.shutdown()
+        httpd.shutdown()
+        httpd.server_close()
 
 
 class Serving:

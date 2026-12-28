@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from poolhouse import procscan
 from poolhouse.files import sha256_file
-from poolhouse.lock import pid_alive
 from poolhouse.sentinel import canary as canaries, observers
 from poolhouse.sentinel.canary import Baseline, Results
 from poolhouse.sentinel.events import Bus, Event, EventLog, Severity
@@ -530,7 +530,7 @@ class Sentinel:
                 self.manifest.unpin(record.key)
         for record in self.store.records(kind="server", state=State.WATCH):
             pid = record.evidence.get("pid")
-            if isinstance(pid, int) and not pid_alive(pid):
+            if isinstance(pid, int) and not procscan.alive(pid):
                 self.store.clear("server", record.key, "the server process exited")
 
     def start(self, interval_s: float = 300.0, hashing: int = 4 << 30) -> threading.Thread:

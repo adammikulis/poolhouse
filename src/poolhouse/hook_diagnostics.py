@@ -222,7 +222,7 @@ def inspect(args) -> int:
         return 2
 
 
-COMMAND = Group("poolhouse-doctor hooks", "Inspect credential-redacted local hook failure records.",
+COMMAND = Group("poolhouse doctor hooks", "Inspect credential-redacted local hook failure records.",
                 options=[flag("id", nargs="?", help="diagnostic ID; omitted lists the latest 20 failures")],
                 run=inspect)
 

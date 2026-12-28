@@ -1,4 +1,4 @@
-"""A changed local model file is pinned again only when a person serves it by name with `poolhouse-serve up`."""
+"""A changed local model file is pinned again only when a person serves it by name with `poolhouse serve up`."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def test_a_person_serving_a_changed_file_by_name_pins_it_again_and_says_so(perso
 
 
 def test_a_start_nobody_named_refuses_the_changed_file_and_leaves_it_where_it_is(changed):
-    with pytest.raises(SentinelRefused, match="poolhouse-serve up"):
+    with pytest.raises(SentinelRefused, match="poolhouse serve up"):
         check(changed)
     assert changed.exists() and sentinel.default().store.state_of("model", str(changed)) == State.CLEAR
 

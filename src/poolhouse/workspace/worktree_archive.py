@@ -132,7 +132,8 @@ def _heads(view: Path, saved: Path) -> dict[str, str]:
             raise Denied('obsolete trial bundle has an unsupported recovery reference')
         runtime_git.git(view, 'check-ref-format', ref)
         heads[ref] = commit
-        runtime_git.git(view, 'fetch', '--quiet', '--no-tags', str(saved), ref + ':' + ref)
+        runtime_git.git(view, 'fetch', '--quiet', '--no-tags', str(saved), ref + ':' + ref,
+                        env=runtime_git.environment(protocols='file'))
     return heads
 
 

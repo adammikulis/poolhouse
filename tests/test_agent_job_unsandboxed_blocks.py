@@ -53,6 +53,10 @@ FORCE_AND_DELETE = [
     "git push origin :dev", "git push origin --delete dev", "git push -d origin dev", "git push --mirror elsewhere", "git push --prune origin",
     "git -C . push -fu origin dev", "cd src && git push --force", "sh -c 'git push -f'", "env GIT_SSH=x git push --force", "gh repo delete a/b --yes",
 ]
+THROUGH_ENV = [
+    "env -u FOO git push -f", "env -C src git push --force", "env --chdir src git push -f", "env -S 'git push -f'",
+    "env --split-string='git push -f'", "env -iS 'FOO=1 git push -f'", "env -C {home}/notes tee x", "FOO+=1 git push -f",
+]
 CREDENTIALS = [
     ("Read", {"file_path": "{home}/.ssh/id_ed25519"}),
     ("Read", {"file_path": "~/.aws/credentials"}),
@@ -220,4 +224,13 @@ def test_a_change_of_gits_global_configuration_is_refused_however_its_options_ar
     "git config --global --list", "git config --global -l", "git config --global --show-origin --get-regexp user",
     "git config --global --show-origin --get user.name", "git config --system --get-all core.pager", "git config core.pager ''"])
 def test_a_read_of_gits_global_configuration_is_not_refused(ground, command):
+    assert not judged(ground, "Bash", command=command)
+
+@pytest.mark.parametrize("command", THROUGH_ENV)
+def test_the_blocks_read_a_command_that_env_starts(ground, command):
+    assert judged(ground, "Bash", command=command)
+
+
+@pytest.mark.parametrize("command", ["env FOO=1 git status", "env -u FOO git push origin HEAD", "env -C src tee x", "env -S 'FOO=1 ls'", "FOO+=1 ls"])
+def test_the_blocks_leave_ordinary_work_under_env_alone(ground, command):
     assert not judged(ground, "Bash", command=command)

@@ -2,8 +2,8 @@
 
 Status: every step J0 to J10 is on `integration/jobs`: no retired word remains outside the allowlist, `glossary-words` refuses a new
 use, and the `retired-words` count is zero (its gate and budget line are removed in a later step, because the pull request check runs the base commit's gates and budget rules). What is left is the one install: merge `integration/jobs` into `0.3dev`, run `poolhouse runtime ensure`,
-and check live that a job of each kind runs, stops and shows in the app. The daemon's first start on the new build clears the old state once
-(`poolhouse.state_reset`) and the device founds its new pool with `poolhouse pool found`. `docs/glossary.md` holds the vocabulary.
+and check live that a job of each kind runs, stops and shows in the app. A start removes and converts nothing that is on the device.
+`docs/glossary.md` holds the vocabulary.
 
 ## Owner decisions
 
@@ -21,7 +21,7 @@ and check live that a job of each kind runs, stops and shows in the app. The dae
    `sequence`.
 6. Rename before the 0.3 cut. No migrations, no shims, no old names read. Glossary first.
 7. The whole stack installs once. Every rename pull request J1 to J10 targets the integration branch `integration/jobs` (cut from
-   `0.3dev`), which merges into `0.3dev` once, at the end, with one install and one reset of the old stores. `0.3dev` stays
+   `0.3dev`), which merges into `0.3dev` once, at the end, with one install. `0.3dev` stays
    installable meanwhile and is merged into the branch regularly. Only J0 targets `0.3dev`, because it is warn-only and changes
    no behaviour.
 
@@ -59,7 +59,7 @@ admission signer). They are allowlisted for ever; every other use of the word go
   files folder, and holds each with its latest run as a `fleet.jobs.Live` (a view that reads and changes the two records, never a record
   of its own): what the daemon calls a job's state is read off that run.
 - Store. `~/.poolhouse/jobs` only. The other folders that hold jobs today (`delegates`, `delegate-queue`, `bench`, `train`, `ingest`,
-  `engine-runs`, the test farm's and the setup's) are listed in `contracts/state-folders.toml` and go at the reset.
+  `engine-runs`, the test farm's and the setup's) are not read; nothing removes them.
 - Runner. One runner starts the work in one process group, writes the log and the run, and stops the group as one unit. Kinds
   differ in what they run, not in how it is run.
 - API. The node contract's `tasks.*` domains become `jobs.*` (`submit`, `claim`, `heartbeat`, `checkpoint`, `finish`); the daemon's
@@ -76,7 +76,7 @@ it changes a command or a folder. No step raises a budget.
 
 | Step | Target | What it touches | How a reviewer verifies it |
 |---|---|---|---|
-| J0 | `0.3dev` | `docs/glossary.md`, this document, the retired-word rules and allowlist, `retired-words` and `job-types` gates, `contracts/command-names.toml`, `contracts/state-folders.toml`, `tests/test_console_scripts.py`. No code moves | `scripts/test gate`; `scripts/budgets` shows `retired-words` and `job-types` at today's counts; each new gate has a test that a planted violation fails |
+| J0 | `0.3dev` | `docs/glossary.md`, this document, the retired-word rules and allowlist, `retired-words` and `job-types` gates, `contracts/command-names.toml`, `contracts/state-folders.toml`, `tests/test_console_scripts.py`. No code moves | `poolhouse test gate`; `scripts/budgets` shows `retired-words` and `job-types` at today's counts; each new gate has a test that a planted violation fails |
 | J1 | `integration/jobs` | `poolhouse/jobs.py`: the one `Job` and `Run`, the check, outcomes `done`, `failed`, `stopped`, the store layout; the old per-kind pid record becomes `KindRecord` until J4, and the compile's parameter bundle `serve/llamacpp_compile.Job` is renamed `Build` (it is not a record of work) | `job-types` falls; `tests/test_jobs.py` covers retries, resume and a run that ends without its check holding |
 | J2 | `integration/jobs` | the one runner (process group start, log, stop as one unit) taking over `fleet/jobs.py`'s runner, `detach` and `scripts/testjobs.py`'s runner | one process-group test on macOS and Windows; "Windows Job object" gone from text; no second runner remains (`duplicates` gate) |
 | J3 | `integration/jobs` | `poolhouse job` command; `poolhouse-agent` and `poolhouse-jobs` removed from `pyproject.toml`, the registry and the launchers | `tests/test_console_scripts.py` and the command-names test; `poolhouse job --help` in an isolated state |
@@ -86,16 +86,7 @@ it changes a command or a folder. No step raises a budget.
 | J7 | `integration/jobs` | kinds `setup`, `check`, `sequence`; steps; member placement | setup journeys (`tests/test_fleet_setup_*.py`) pass; `setup-job` and `member-job` landed |
 | J8 | `integration/jobs` | kind `studio`: a Studio run is a job, its resume a run and each node's execution a step (`studio/run_records.py`); the graph keeps no run, child or active-index record | Studio browser tests pass; no second node-run record |
 | J9 | `integration/jobs` | the board's `tasks.*` to `jobs.*`: `contracts/node`, the Rust node, `poolhouse.api`, the app, the apps' Tasks view; the job-state words; the `task` rule is widened to every use that means a unit of work and its ordinary-English uses are allowlisted | the node's contract tests, the cargo tests and the contract-equality gates; `task` widened and landed, `job-state` landed |
-| J10 | `integration/jobs`, then `0.3dev` | every rule `landed = true`, the retired budgets deleted, `job-types` at 1, the install-time reset, the docs sweep, this document's status | `scripts/test gate` green; one install and reset on the owner's setup, checked live: a job of each kind runs, stops and shows in the app |
-
-## Install-time reset
-
-The merge of `integration/jobs` into `0.3dev` is installed once (`poolhouse runtime ensure`). The new runtime, on its first start and
-only when no job is running (it waits for the running ones; it never ends one), removes the folders of the old names listed under
-`retired = true` in `contracts/state-folders.toml` and starts with an empty `~/.poolhouse/jobs`. Nothing is read from the old
-folders and nothing is converted. Boards: the signed `tasks.*` and card entries of the old build are not read by the new one, so the
-owner's pools are re-founded as part of the same install; this is the cost of clean breaks, stated here so the install is planned
-for it.
+| J10 | `integration/jobs`, then `0.3dev` | every rule `landed = true`, the retired budgets deleted, `job-types` at 1, the docs sweep, this document's status | `poolhouse test gate` green; one install on the owner's setup, checked live: a job of each kind runs, stops and shows in the app |
 
 ## The gates J0 adds
 
@@ -105,12 +96,12 @@ for it.
 - `tests/test_command_names.py`: every current name in `contracts/command-names.toml` is a console script or an umbrella
   subcommand, every console script is listed, and no retired name resolves.
 - `tests/test_state_folders.py`: `contracts/state-folders.toml` equals the folders found by an AST scan of every
-  `home.state("...")` and `home.guarded("...")` literal under `src/poolhouse`.
+  `home.state(...)` and `home.guarded(...)` under `src/poolhouse` that names its folder by a literal or a string constant.
 - `tests/test_console_scripts.py`: every `[project.scripts]` target imports and answers `--help` in isolated state.
 
 ## Open points for the owner
 
-- Decided by the owner on 2026-12-14, no longer open: the install founds a new pool and converts nothing. All old state is cleared; no step
-  writes a reader, a converter or a compatibility path for old boards, cards, delegate folders or ledgers. Old entries are not read, and J10's
-  reset removes them.
+- Decided by the owner on 2026-12-14, no longer open: the install founds a new pool and converts nothing. No step
+  writes a reader, a converter or a compatibility path for old boards, cards, delegate folders or ledgers. Old entries are not read, and
+  nothing removes them from the device.
 - `card` and `task` are ordinary English too, so J0 counts `card` only in the files of the board's cards and `task` only by the names of the board's work-request domain (its operations, `domain_tasks`, the `task_*` workspace modules, the board's tasks module and views). J6 widened the `card` rule to every file (the files where `card` means a graphics card, a model's card, an approval card, a card of a page or a payment card are named in `contracts/glossary-allowlist.toml`, each with its meaning) and J9 widens `task` to every use that means a unit of work, each allowlisting the ordinary uses it finds before it sets `landed = true`.

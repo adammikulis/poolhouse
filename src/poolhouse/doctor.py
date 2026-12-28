@@ -1,6 +1,7 @@
 """What the checkouts and the working state are in. It runs nothing from a repository, installs nothing and changes nothing.
 
-`look_checkouts()` reads the repositories (hooks, working tree, branch, worktrees), the bench store and the managed llama.cpp builds. Each is a `Finding`.
+`look_checkouts()` reads the repositories (hooks, working tree, branch, worktrees), the bench store and the managed llama.cpp builds;
+`session_findings()` asks the node about the workspace session that runs this. Each is a `Finding`.
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from poolhouse import hook_diagnostics, hookcheck, node_pool, optional
+from poolhouse import errors, hook_diagnostics, hookcheck, node_pool, optional
+from poolhouse.board import session as board_session
 from poolhouse.checks import Finding, show
 from poolhouse.command import Group, flag
 from poolhouse.home import state
@@ -25,7 +27,7 @@ from poolhouse.serve.build_report import manifest_of
 from poolhouse.serve.process import measuring, measuring_file
 
 __all__ = ["HOOKS", "STALE_BUILD_DAYS", "ahead_of", "bench_of", "builds_of",
-           "hooks_of", "look_checkouts", "main", "repositories", "status_of",
+           "hooks_of", "look_checkouts", "main", "repositories", "session_findings", "status_of",
            "worktrees_of"]
 
 STALE_BUILD_DAYS = 14
@@ -36,20 +38,6 @@ HOOKS = hookcheck.HOOKS
 
 _SHIPPED = ("scripts/hooks", "services/hooks")
 _STAMP = re.compile(r"(\d{8}T\d{6})\.log$")
-
-
-def _git(repo: Path, *args: str, strip: bool = True) -> str:
-    """``git args`` in ``repo``; '' when git refuses, since every caller treats that as
-    'no answer' rather than an error. ``strip=False`` keeps the leading space a porcelain
-    status line carries -- stripped, ``" M note.txt"`` reads as ``"ote.txt"``."""
-    try:
-        words, env = hookcheck.inert(repo)
-        got = subprocess.run([*words, *args], capture_output=True, text=True, timeout=30, env=env)
-    except Exception:  # noqa: BLE001
-        return ""
-    if got.returncode != 0:
-        return ""
-    return got.stdout.strip() if strip else got.stdout
 
 
 CHECKOUTS = "POOLHOUSE_CHECKOUTS"
@@ -63,7 +51,7 @@ def repositories(given: list[str] | None = None) -> list[Path]:
     wanted = [Path(p).expanduser().absolute() for p in given or listed]
     out: list[Path] = []
     for one in wanted:
-        if not given and not (one.is_dir() and _git(one, "rev-parse", "--show-toplevel")):
+        if not given and not (one.is_dir() and hookcheck.look(one, "rev-parse", "--show-toplevel")):
             continue
         if one.resolve() not in [p.resolve() for p in out]:
             out.append(one)
@@ -96,12 +84,12 @@ def hooks_of(repo: Path) -> Finding | None:
         return None
     if shipped == hookcheck.SCRIPTS:
         return _running_hooks(repo)
-    common = _git(repo, "rev-parse", "--git-common-dir")
+    common = hookcheck.look(repo, "rev-parse", "--git-common-dir") or ""
     hooks = Path(common) if Path(common).is_absolute() else repo / common
     missing = [h for h in HOOKS if (repo / shipped / h).exists() and not _installed(hooks / "hooks" / h, shipped)]
-    installer = repo / "scripts" / "install-hooks.sh"
+    installer = repo / "scripts" / "install-hooks.py"
     if installer.is_file():
-        fix = ["sh", "scripts/install-hooks.sh"]
+        fix = [sys.executable, "scripts/install-hooks.py"]
     else:
         fix = ["ln", "-sf", *[f"../../{shipped}/{h}" for h in missing], ".git/hooks/"]
     return Finding(
@@ -120,17 +108,17 @@ def _running_hooks(repo: Path) -> Finding:
     A repair that edits the repository config is only written in the note, for a person to run.
     """
     problems = hookcheck.inspect(repo)
-    installable = bool(problems) and all(p.kind == "install" and p.repair.startswith("sh ") for p in problems)
+    installable = bool(problems) and all("install-hooks.py" in p.repair for p in problems)  # a chmod is not its work
     return Finding(
         name=f"{repo.name}: hooks", good=not problems,
         said=f"installed, from {hookcheck.SCRIPTS}" if not problems else "; ".join(p.what for p in problems),
-        fix=["sh", "scripts/install-hooks.sh"] if installable else [], cwd=str(repo),
+        fix=[sys.executable, "scripts/install-hooks.py"] if installable else [], cwd=str(repo),
         note="; ".join(f"a person runs: {p.repair}" for p in problems if p.repair))
 
 
 def status_of(repo: Path) -> Finding:
     """Clean, or what is not."""
-    lines = [ln for ln in _git(repo, "status", "--porcelain", "--ignore-submodules=all", strip=False).splitlines()
+    lines = [ln for ln in (hookcheck.look(repo, "status", "--porcelain", "--ignore-submodules=all", strip=False) or "").splitlines()
              if ln.strip()]
     paths = [ln[3:].strip() for ln in lines]
     shown = ", ".join(paths[:6]) + (f" ... ({len(paths)} in all)" if len(paths) > 6 else "")
@@ -140,12 +128,12 @@ def status_of(repo: Path) -> Finding:
 
 def ahead_of(repo: Path) -> Finding:
     """How far the branch is past its upstream. A note: nothing here pushes."""
-    branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD") or "?"
-    upstream = _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    branch = hookcheck.look(repo, "rev-parse", "--abbrev-ref", "HEAD") or "?"
+    upstream = hookcheck.look(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}") or ""
     if not upstream:
         return Finding(name=f"{repo.name}: branch", good=True,
                        said=f"{branch}, no upstream to compare with")
-    count = _git(repo, "rev-list", "--count", "@{u}..HEAD")
+    count = hookcheck.look(repo, "rev-list", "--count", "@{u}..HEAD") or ""
     ahead = int(count) if count.isdigit() else 0
     return Finding(
         name=f"{repo.name}: branch", good=True,
@@ -157,7 +145,7 @@ def ahead_of(repo: Path) -> Finding:
 
 def worktrees_of(repo: Path) -> list[Finding]:
     """Every other worktree of this repository, and how far behind HEAD its pin is."""
-    text = _git(repo, "worktree", "list", "--porcelain")
+    text = hookcheck.look(repo, "worktree", "list", "--porcelain") or ""
     if not text:
         return []
     blocks = [b for b in text.split("\n\n") if b.strip()]
@@ -165,7 +153,7 @@ def worktrees_of(repo: Path) -> list[Finding]:
     for block in blocks[1:]:              # the first is this checkout itself
         fields = dict(ln.split(" ", 1) for ln in block.splitlines() if " " in ln)
         where, commit = fields.get("worktree", "?"), fields.get("HEAD", "")
-        behind = _git(repo, "rev-list", "--count", f"{commit}..HEAD") if commit else ""
+        behind = (hookcheck.look(repo, "rev-list", "--count", f"{commit}..HEAD") or "") if commit else ""
         n = int(behind) if behind.isdigit() else 0
         out.append(Finding(
             name=f"{repo.name}: worktree {Path(where).name}", good=True,
@@ -295,13 +283,13 @@ def builds_of(current: Path, named: Path, *, stale_days: int = STALE_BUILD_DAYS)
     server = current / server_name()
     if not (current.is_symlink() or current.exists()):
         out.append(Finding(name="llama.cpp: current", good=False,
-                           said="not built yet", fix=["poolhouse-serve", "build"],
+                           said="not built yet", fix=["poolhouse", "serve", "build"],
                            note="serving falls back to whatever llama-server is on PATH, "
                                 "which lags master by an architecture or two"))
     elif not _answers_help(server):
         out.append(Finding(name="llama.cpp: current", good=False,
                            said=f"{server} does not answer --help",
-                           fix=["poolhouse-serve", "build"],
+                           fix=["poolhouse", "serve", "build"],
                            note="the link is there and the binary behind it is not, or "
                                 "cannot load: it will fail the same way at serve time"))
     else:
@@ -312,7 +300,7 @@ def builds_of(current: Path, named: Path, *, stale_days: int = STALE_BUILD_DAYS)
             name="llama.cpp: current", good=not stale,
             said=f"{commit}, " + (f"{age}d old" if age is not None else "age unknown")
                  + ", answers --help",
-            fix=["poolhouse-serve", "build"] if stale else [],
+            fix=["poolhouse", "serve", "build"] if stale else [],
             note="" if not stale else
                  f"older than {stale_days} days; master has gained an architecture or two "
                  "since, and a model in one of them exits saying only 'unknown model "
@@ -324,7 +312,7 @@ def builds_of(current: Path, named: Path, *, stale_days: int = STALE_BUILD_DAYS)
             out.append(Finding(
                 name="llama.cpp: named builds", good=True,
                 said=", ".join(f"{n} ({manifest_of(p).get('commit', '?')})" for n, p in kept),
-                note="beside current, not replacing it -- poolhouse-serve up --build NAME "
+                note="beside current, not replacing it -- poolhouse serve up --build NAME "
                      "selects one"))
     return out
 
@@ -336,7 +324,7 @@ def look_checkouts(repos: list[Path] | None = None, *, bench_home: Path | None =
     out: list[Finding] = []
     repos = repositories(None) if repos is None else repos
     for repo in repos:
-        if not _git(repo, "rev-parse", "--show-toplevel"):
+        if not hookcheck.look(repo, "rev-parse", "--show-toplevel"):
             out.append(Finding(name=f"{repo.name}: repository", good=False,
                                said=f"{repo} is not a git repository"))
             continue
@@ -352,9 +340,25 @@ def look_checkouts(repos: list[Path] | None = None, *, bench_home: Path | None =
     return out
 
 
+def session_findings() -> list[Finding]:
+    """Whether the node accepts the token of the workspace session that runs this, and the board's logs are whole."""
+    try:
+        session = board_session.connect()
+        damaged = session.status()["damaged"]
+    except (errors.Error, OSError, ValueError) as exc:
+        return [Finding(name="session: token", good=False, said=str(exc))]
+    return [Finding(name="session: token", good=True, said=f"the node accepts this session's token as {session.name}"),
+            Finding(name="session: board logs", good=not damaged, said="damaged" if damaged else "whole",
+                    fix=["poolhouse-workspace", "status"] if damaged else [])]
+
+
 def _findings(args) -> int:
     if args.action == "hooks":
         return hook_diagnostics.inspect(args)
+    if args.action == "session":
+        findings = session_findings()
+        show(findings)
+        return 0 if all(f.good for f in findings) else 1
     say("poolhouse: the repositories and the working state\n")
     pool = node_pool.status()
     findings = node_pool.build_findings(pool) + node_pool.reach_findings(pool) + look_checkouts(
@@ -365,11 +369,12 @@ def _findings(args) -> int:
 
 
 COMMAND = Group(
-    "poolhouse-doctor",
-    "Check what poolhouse-setup does not: the checkouts (hooks, working tree, branch, "
+    "poolhouse doctor",
+    "Check what poolhouse setup does not: the checkouts (hooks, working tree, branch, "
     "worktrees), the bench store (empty runs, a dead lock, a log "
     "with no run) and the managed llama.cpp. Shows the fix for what has one and runs none; never pushes.",
-    options=[flag("action", nargs="?", choices=("hooks",), help="inspect local hook failures"),
+    options=[flag("action", nargs="?", choices=("hooks", "session"),
+                  help="hooks: inspect local hook failures; session: check the workspace session that runs this"),
              flag("id", nargs="?", help="hook diagnostic ID; omitted lists recent failures"),
              flag("--repo", action="append", metavar="PATH",
                   help="a checkout to look at; may repeat. Default: those "
@@ -377,8 +382,9 @@ COMMAND = Group(
              flag("--bench-home", metavar="PATH",
                   help="the bench's home (default: where python -m poolhouse.bench keeps its store)")],
     run=_findings,
-    epilog="poolhouse-doctor hooks [ID] inspects local hook failures, first occurrence, "
-           "checkout branch and installed runtime revision.")
+    epilog="poolhouse doctor hooks [ID] inspects local hook failures, first occurrence, "
+           "checkout branch and installed runtime revision. poolhouse doctor session checks "
+           "whether the node accepts this session's token and the board's logs are whole.")
 
 
 main = COMMAND.run

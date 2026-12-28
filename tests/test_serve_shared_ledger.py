@@ -65,30 +65,30 @@ def asking(path: Path) -> ServerSpec:
 def test_a_pool_start_is_refused_beside_a_core_server_that_holds_the_memory(current_build, model, weights, backend):  # noqa: F811
     with core.serve(model, 2048, preflight=False):
         with pytest.raises(admission.AdmissionRefused, match=r"plumbing-model\.gguf"):
-            pool(backend).lease(asking(weights))
+            pool(backend).broker.take(asking(weights))
         assert backend.started == []
 
 
 def test_a_core_start_is_refused_beside_a_pool_server_that_holds_the_memory(current_build, model, weights, backend):  # noqa: F811
     held = pool(backend)
-    info = held.lease(asking(weights))
+    info = held.broker.take(asking(weights))
     try:
         with pytest.raises(core.AdmissionRefused, match=r"pool-model\.gguf"):
             core.serve(model, 2048, preflight=False)
     finally:
-        held.release(info)
+        held.broker.drop(info)
 
 
 def test_a_pool_start_waits_in_the_ledger_and_not_only_in_the_node(current_build, model, weights, backend):  # noqa: F811
     """Between the moment the pool asks and the moment the node grants, the pool's memory is already a record the core counts."""
     held = pool(backend)
-    info = held.lease(asking(weights))
+    info = held.broker.take(asking(weights))
     try:
         records = recorded_servers(lease_file())
         assert [one["est_mb"] for one in records.values()] == [EACH_MB]
         assert ledger.fits(records, EACH_MB)[0] is False
     finally:
-        held.release(info)
+        held.broker.drop(info)
     assert recorded_servers(lease_file()) == {}
 
 
@@ -107,7 +107,7 @@ def test_a_core_and_a_pool_asking_at_once_cannot_both_take_the_memory(current_bu
     def from_pool():
         barrier.wait()
         try:
-            outcome["pool"] = pool(backend).lease(asking(weights))
+            outcome["pool"] = pool(backend).broker.take(asking(weights))
         except admission.AdmissionRefused as refused:
             outcome["pool"] = refused
 
@@ -127,14 +127,14 @@ def test_a_core_and_a_pool_asking_at_once_cannot_both_take_the_memory(current_bu
 def test_two_holders_in_one_process_keep_each_others_records(current_build, model, weights, backend, monkeypatch):  # noqa: F811
     monkeypatch.setattr(admission, "budget_mb", lambda: 4 * TOTAL_MB)
     held = pool(backend)
-    info = held.lease(asking(weights))
+    info = held.broker.take(asking(weights))
     try:
         with core.serve(model, 2048, preflight=False) as server:
             assert sorted(recorded_servers(lease_file())) == sorted([info.port, server.port])
-            held._save()   # the manager writes its records over the file: the core's stay
+            held.save()   # the manager writes its records over the file: the core's stay
             assert server.port in recorded_servers(lease_file())
     finally:
-        held.release(info)
+        held.broker.drop(info)
 
 
 def test_a_pool_server_gets_its_key_in_a_private_file_and_the_file_goes_with_the_server(current_build, model):  # noqa: F811
@@ -144,7 +144,7 @@ def test_a_pool_server_gets_its_key_in_a_private_file_and_the_file_goes_with_the
     from poolhouse.serve.backend import LlamaServerBackend
 
     held = ServerManager(LlamaServerBackend(), state_file=lease_file())
-    info = held.lease(ServerSpec(model=model, port=free_port(), context=2048), preflight=False)
+    info = held.broker.take(ServerSpec(model=model, port=free_port(), context=2048), preflight=False)
     keyfile = serverkeys.key_file(info.port)
     try:
         argv = json.loads((current_build.parent / "argv.json").read_text())
@@ -152,5 +152,5 @@ def test_a_pool_server_gets_its_key_in_a_private_file_and_the_file_goes_with_the
         assert keyfile.read_text().strip() == serverkeys.for_url(info.base_url) != ""
         assert keyfile.stat().st_mode & 0o777 == 0o600
     finally:
-        held.release(info)
+        held.broker.drop(info)
     assert not keyfile.exists() and serverkeys.for_url(info.base_url) == ""

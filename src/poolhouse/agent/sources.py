@@ -204,7 +204,7 @@ class McpTools:
 
         if not sentinel.default().mcp_allowed(self._label):
             raise McpBlocked(f"{self._label} is held by sentinel and is not connected; a person "
-                             "releases it with `poolhouse-security release`")
+                             "releases it with `poolhouse security release`")
         opened = False
         try:
             self._client = Client(self._transport(self), elicitation_callback=self._elicited)

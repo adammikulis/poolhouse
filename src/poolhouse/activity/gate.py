@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -18,7 +17,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import gitstate
+from poolhouse import gitstate, runtime_git
 from poolhouse.activity import writer
 from poolhouse.activity.schema import Entry, Said, build
 from poolhouse.files import write_json
@@ -45,8 +44,7 @@ def _plain_index(root: Path) -> bool:
 
 def _seed_index(root: Path, index: Path) -> None:
     """Copy the checkout's index, timestamps kept, to ``index`` so ``git add -A`` rehashes only the files that changed."""
-    done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "index"],
-                          capture_output=True, check=False)
+    done = runtime_git.run(root, "rev-parse", "--path-format=absolute", "--git-path", "index", env=runtime_git.environment(account=True), decode=None)
     if done.returncode == 0 and _plain_index(root):
         with contextlib.suppress(OSError):
             shutil.copy2(_path(done.stdout), index)
@@ -59,14 +57,13 @@ def tree_hash(root: Path) -> str:
     with tempfile.TemporaryDirectory() as scratch:
         index = Path(scratch) / "index"
         _seed_index(root, index)
-        env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+        env = {**runtime_git.environment(account=True), "GIT_INDEX_FILE": str(index)}
         return _written(root, env) or _written(root, {**env, **_own_store(root, Path(scratch) / "objects")})
 
 
 def _own_store(root: Path, store: Path) -> dict[str, str]:
     """The environment that has git write new objects into ``store`` and read the checkout's own; empty when ``root`` has none."""
-    done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "objects"],
-                          capture_output=True, check=False)
+    done = runtime_git.run(root, "rev-parse", "--path-format=absolute", "--git-path", "objects", env=runtime_git.environment(account=True), decode=None)
     if done.returncode:
         return {}
     store.mkdir(exist_ok=True)
@@ -79,7 +76,7 @@ def _pin_nested(root: Path, env: dict[str, str]) -> bool:
     this mark on an entry that is there, and an ignored folder around the entry does not matter to it. False when a repository cannot be
     read."""
     def said(where: str | Path, words: list[str], given: dict[str, str]) -> bytes | None:
-        done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(where), *words], env=given, capture_output=True, check=False)
+        done = runtime_git.run(where, *words, env=given, decode=None)
         return None if done.returncode else done.stdout
 
     top = _path(said(root, ["rev-parse", "--show-toplevel"], env) or b"")
@@ -105,7 +102,7 @@ def _written(root: Path, env: dict[str, str]) -> str:
     if not _pin_nested(root, env):
         return ""
     for step in (["add", "-A"], ["write-tree"]):
-        done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root), *step], env=env, capture_output=True, check=False)
+        done = runtime_git.run(root, *step, env=env, timeout=600, decode=None)
         if done.returncode:
             return ""
     return done.stdout.decode().strip()

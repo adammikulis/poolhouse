@@ -8,12 +8,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from poolhouse import worktreerules
+from poolhouse import procscan, worktreerules
 from poolhouse.board.jobs import Jobs
 from poolhouse.board.jobspec import text
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
-from poolhouse.serve.process import pid_exists, started_at
 from poolhouse.workspace import integration_git as repo, job_authority, localagent as la
 
 __all__ = ["dematerialize", "exclusive", "inactive"]
@@ -32,13 +31,13 @@ def inactive(base: Path, task: dict[str, Any], scope: dict[str, Any]) -> None:
         raise Denied('the task execution lease remains active')
     for name in la.names(base):
         runner = la.load(base, name)
-        if runner and runner.identity == scope['worker'] and runner.pid and pid_exists(runner.pid) \
-                and started_at(runner.pid) == runner.process_started:
+        if runner and runner.identity == scope['worker'] and runner.pid and procscan.alive(runner.pid) \
+                and procscan.started_at(runner.pid) == runner.process_started:
             raise Denied('the assigned native worker remains live')
     for value in task.get('allocations', []):
         if value.get('worker') != scope['worker']:
             raise Denied('the task has another worker allocation requiring recovery')
-        if value.get('scheduler_pid') and pid_exists(value['scheduler_pid']):
+        if value.get('scheduler_pid') and procscan.alive(value['scheduler_pid']):
             raise Denied('the task scheduler remains live')
 
 

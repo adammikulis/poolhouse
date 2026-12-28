@@ -9,6 +9,8 @@ the agent says, and that nothing waits for a person (a founding that cannot go o
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 
 import pytest
 from node_kit import enrol_as_phone_key, enrol_first
@@ -131,22 +133,28 @@ def test_a_charter_the_agent_made_without_the_persons_key_founds_nothing(workspa
     assert governance(workspace_node)["mode"] == "unfounded", "a charter nobody's key accepted, asked for by a session nobody granted, is no pool"
 
 
+def founds(node, *argv, who=None, env=None, cwd=None):
+    """``poolhouse pool found`` as a process of its own, as ``who``."""
+    return subprocess.run([sys.executable, "-m", "poolhouse.cli", "pool", "found", *argv], env=node.env(who, env), cwd=cwd,
+                          capture_output=True, text=True, timeout=90, check=False)
+
+
 def test_the_command_for_agents_founds_the_pool_at_once_says_one_sentence_and_says_it_is_there_the_second_time(workspace_node):
     agent = workspace_node.member("agent")
-    done = workspace_node.cli("pool", "found", "home", "--json", who=agent, env={"CLAUDECODE": "1"})
+    done = founds(workspace_node, "home", "--json", who=agent, env={"CLAUDECODE": "1"})
     said = json.loads(done.stdout.strip().splitlines()[-1])
-    assert done.returncode == 0 and said["founded"] is True and said["name"] == "home" and "now in the pool home" in said["say"], done
+    assert done.returncode == 0 and said["already"] is False and said["pool"]["name"] == "home" and "now in the pool home" in said["say"], done
     gov = governance(workspace_node)
     assert gov["mode"] == "governed" and gov["name"] == "home"
-    again = json.loads(workspace_node.cli("pool", "found", "home", "--json", who=agent, env={"CLAUDECODE": "1"}).stdout.strip().splitlines()[-1])
-    assert again["founded"] is False and "already in the pool home" in again["say"]
+    again = json.loads(founds(workspace_node, "home", "--json", who=agent, env={"CLAUDECODE": "1"}).stdout.strip().splitlines()[-1])
+    assert again["already"] is True and "already in the pool home" in again["say"]
 
 
 def test_the_agent_command_needs_no_person_key_passphrase(workspace_node):
     agent = workspace_node.member("agent")
-    done = workspace_node.cli("pool", "found", "home", "--json", who=agent, env={"CLAUDECODE": "1", "POOLHOUSE_SIGNING_PASSPHRASE": ""})
+    done = founds(workspace_node, "home", "--json", who=agent, env={"CLAUDECODE": "1", "POOLHOUSE_SIGNING_PASSPHRASE": ""})
     said = json.loads(done.stdout.strip().splitlines()[-1])
-    assert done.returncode == 0 and said["founded"] is True, done
+    assert done.returncode == 0 and said["already"] is False, done
     assert governance(workspace_node)["mode"] == "governed" and workspace_node.client.call("person_keys")["keys"] == []
 
 
@@ -169,12 +177,12 @@ def test_agent_command_resolves_its_project_session(workspace_node, tmp_path):
     folder.mkdir()
     workspace_node.client.call("project_add", "", agent.token, id=workspace_node.board, kind="folder", path=str(folder))
     keys_before = workspace_node.client.call("person_keys")["keys"]
-    done = workspace_node.cli("pool", "found", "home", "--json", who=agent, cwd=folder, env={"POOLHOUSE_BOARD": ""})
-    assert done.returncode == 0 and json.loads(done.stdout)["founded"] is True, done
+    done = founds(workspace_node, "home", "--json", who=agent, cwd=folder, env={"POOLHOUSE_BOARD": "", "CLAUDECODE": "1"})
+    assert done.returncode == 0 and json.loads(done.stdout)["already"] is False, done
     assert workspace_node.client.call("person_keys")["keys"] == keys_before
 
 
 def test_agent_command_without_an_identity_does_not_found(workspace_node):
-    done = workspace_node.cli("pool", "found", "home", "--json")
-    assert done.returncode == 3 and json.loads(done.stdout)["founded"] is False, done
+    done = founds(workspace_node, "home", "--json", env={"CLAUDECODE": "1"})
+    assert done.returncode == 1 and json.loads(done.stdout)["error"], done
     assert governance(workspace_node)["mode"] == "unfounded"

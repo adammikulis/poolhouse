@@ -64,12 +64,11 @@ Each slice is a `branch-worker` in its own worktree, with model and effort from 
 security or cross-module work at `xhigh`, with a second review for security). Every brief says: one implementation;
 update every caller in the same pull request; no thin pointers, wrappers, forwarding scripts, aliases, re-exports or
 compatibility paths, and the old name is deleted; delete the tests of deleted
-code and keep those of kept behaviour; budgets only fall; affected tests through `scripts/test`; report the net
+code and keep those of kept behaviour; budgets only fall; affected tests through `poolhouse test`; report the net
 from `scripts/drift_scan.py --delta origin/<development branch>`. Review each with `scripts/lead-review` and merge on
 green; then rebase the next wave. After each wave, prove it live on the installed setup.
 
 ## 5 Lock it in
 
-When the files over the limit are under it, widen `scripts/gates/deep_files.py` to the new roots in the same change
-that brings the last one under, so the gate never lands red. End by running the scan again and report the before and
+End by running the scan again and report the before and
 after: lines, files over and near the limit, console scripts, and the rows that remain with the reason each stays.

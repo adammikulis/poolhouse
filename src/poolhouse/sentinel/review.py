@@ -1,7 +1,7 @@
-"""``poolhouse-security review``: everything sentinel holds, as a list.
+"""``poolhouse security review``: everything sentinel holds, as a list.
 
 Viewing is not privileged: `held_items` and `table` work anywhere, for an agent too, and only
-ever print what `explain` has made safe. Acting is `poolhouse-security quarantine release|purge ID`,
+ever print what `explain` has made safe. Acting is `poolhouse security quarantine release|purge ID`,
 which the quarantine gate decides at once.
 """
 
@@ -13,7 +13,7 @@ from poolhouse.sentinel.store import State, Store
 
 __all__ = ["held_items", "hint", "table"]
 
-COMMAND = "poolhouse-security review"
+COMMAND = "poolhouse security review"
 
 
 def held_items(store: Store, now: float) -> list[Item]:

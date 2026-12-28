@@ -1,5 +1,5 @@
 """Keeping the build fresh on its own: a weekly LaunchAgent on macOS, a Scheduled Task on
-Windows, both rerunning ``poolhouse-serve build`` -- a run that fails verification changes
+Windows, both rerunning ``poolhouse serve build`` -- a run that fails verification changes
 nothing, which is what makes leaving it unattended safe."""
 
 from __future__ import annotations
@@ -24,9 +24,9 @@ WEEK_SECONDS = 7 * 24 * 60 * 60
 
 
 def _persist_argv() -> list[str]:
-    found = shutil.which("poolhouse-serve")
+    found = shutil.which("poolhouse")
     if found:
-        return [found, "build"]
+        return [found, "serve", "build"]
     return [sys.executable, "-m", "poolhouse.serve.cli", "build"]
 
 
@@ -80,12 +80,12 @@ def cmd_persist() -> int:
             say(f"installed {path}")
         else:
             warn("no scheduled-refresh install for this platform yet; run "
-                 "'poolhouse-serve build' from cron or a timer of your own")
+                 "'poolhouse serve build' from cron or a timer of your own")
             return 1
     except BuildFailed as exc:
         warn(f"error: {exc}")
         return 2
-    say(f"  poolhouse-serve build will run every {WEEK_SECONDS // 86400} days -- a "
+    say(f"  poolhouse serve build will run every {WEEK_SECONDS // 86400} days -- a "
         "refresh that fails verification changes nothing, which is what makes this safe "
         "to leave unattended")
     return 0

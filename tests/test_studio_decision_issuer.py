@@ -14,12 +14,12 @@ from types import SimpleNamespace
 import pytest
 from service_kit import node_binary, one_node  # noqa: F401  (fixtures)
 
+from poolhouse import procscan
 from poolhouse.fleet import studio_device_routes as routes
 from poolhouse.fleet.service_pool import Pool
 from poolhouse.fleet.studio_decision_issuer import DecisionIssuer
 from poolhouse.serve import decision_launch as launch
 from poolhouse.serve.decision_residents import DecisionModel, fingerprint
-from poolhouse.serve.process import started_at
 from poolhouse.studio.store import Conflict, StudioStore, digest
 
 
@@ -97,7 +97,7 @@ def connected(current):
     connection = None
     try:
         connection, remote = server.accept()
-        current.owned.process, current.owned.started = child, started_at(child.pid)
+        current.owned.process, current.owned.started = child, procscan.started_at(child.pid)
         current.owned.ready = {'pid': child.pid, 'started': current.owned.started,
                                'instance': current.owned.instance, 'port': server.getsockname()[1]}
         request = mint(current)
@@ -434,10 +434,10 @@ for line in sys.stdin:
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     release, output = tmp_path / 'release', tmp_path / 'worker.json'
     try:
-        current.owned.process, current.owned.started = broker, started_at(broker.pid)
+        current.owned.process, current.owned.started = broker, procscan.started_at(broker.pid)
         current.owned.ready = {'pid': broker.pid, 'started': current.owned.started,
                                'instance': current.owned.instance, 'port': server.server_port}
-        broker.stdin.write(json.dumps({'parent': {'pid': os.getpid(), 'started': started_at(os.getpid())},
+        broker.stdin.write(json.dumps({'parent': {'pid': os.getpid(), 'started': procscan.started_at(os.getpid())},
                                        'instance': current.owned.instance, 'secret': current.owned.secret.hex(),
                                        'issuer': current.owned.issuer}) + '\n')
         broker.stdin.flush()
@@ -446,9 +446,9 @@ for line in sys.stdin:
         runner.studio_gate = lambda job: bool(current.issuer._snapshot(current.run_id, current.node_id, job.id))
         worker = (f'import sys;sys.path.insert(0,{src!r});'
                   'from poolhouse.studio_launch import worker_context;'
-                  'from poolhouse.serve.process import started_at;'
+                  'from poolhouse import procscan;'
                   'import os,json,time;worker_context();'
-                  f'open({str(output)!r},"w").write(json.dumps({{"pid":os.getpid(),"started":started_at(os.getpid())}}));'
+                  f'open({str(output)!r},"w").write(json.dumps({{"pid":os.getpid(),"started":procscan.started_at(os.getpid())}}));'
                   f'\nwhile not os.path.exists({str(release)!r}): time.sleep(.01)')
         job = runner.submit('decision.predict', [sys.executable, '-B', '-I', '-c', worker], str(tmp_path),
                             job_id=current.job_id)

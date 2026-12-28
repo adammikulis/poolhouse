@@ -34,6 +34,7 @@ from poolhouse import (
     isolation,
     lead_bridge,
     opencode_install,
+    pinned_tool,
 )
 from poolhouse.claude import DEFAULT_PORT, DEFAULT_SLOTS, alias_of
 from poolhouse.client import families
@@ -429,8 +430,8 @@ def launch(argv: Sequence[str] | None = None, *, say: Callable[[str], None] = sa
     binary = args.opencode or harnessing.binary_for("opencode", pinned=args.sandbox)
     if not binary:
         try:
-            binary = opencode_install.ensure()
-        except opencode_install.InstallFailed as why:
+            binary = pinned_tool.ensure(opencode_install.tool())
+        except pinned_tool.InstallFailed as why:
             say(f"error: {why}")
             return 2
     if not harnessing.checked(args, "opencode", say, interactive=not printing(extra)):

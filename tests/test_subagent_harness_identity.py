@@ -15,132 +15,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from git_world import DEV, World
 from node_kit import SRC
 
 from poolhouse import authority
-from poolhouse.board import session as board_session
 from poolhouse.board.client import Denied
 from poolhouse.caller import AgentRefused
+from tests.kit.subagent_scene import LEAD, ROOT, Scene, wrapped
 
 pytest_plugins = ["node_kit"]
-ROOT = Path(__file__).resolve().parents[1]
-LEAD = ""
-"""The agent id of a call of the lead's own session: its hook events carry none."""
-
-
-def wrapped(exports: str, command: str, cwd_file: Path) -> str:
-    """The text Claude Code gives the shell of a command: its environment file's lines, then the command quoted after `eval`."""
-    return (f"source /nonexistent/snapshot.sh 2>/dev/null || true && {exports}: && eval {shlex.quote(command)} < /dev/null "
-            f"&& pwd -P >| {cwd_file}")
-
-
-class Scene:
-    """A project, a real node with a lead session, and the real session, start, stop and Bash hooks run as Claude Code runs them."""
-
-    def __init__(self, tmp_path: Path, node, monkeypatch) -> None:
-        self.node, self.world = node, World(tmp_path, node)
-        owner = node.member("project-owner")
-        node.allow(owner, "source_add")  # the hooks act only within a project the node already holds
-        node.client.call("project_add", "", owner.token, id=node.board, kind="git", path=str(self.world.proj.root))
-        self.lead = node.member("sess1")
-        self.hooks = ROOT / "scripts/hooks"
-        binary = tmp_path / "bin"
-        binary.mkdir()
-        wrapper = binary / "poolhouse-workspace"
-        wrapper.write_text(f"#!{sys.executable}\nimport sys\nfrom poolhouse.workspace.cli import main\n"
-                           "raise SystemExit(main(sys.argv[1:]))\n")
-        wrapper.chmod(0o700)
-        monkeypatch.setenv("PATH", f"{binary}{os.pathsep}{os.environ['PATH']}")
-        monkeypatch.setenv("PYTHONPATH", SRC)
-        monkeypatch.setenv("POOLHOUSE_HOOK_STATE", str(tmp_path / "hookstate"))
-        monkeypatch.setenv("POOLHOUSE_NONINTERACTIVE", "1")
-        monkeypatch.setenv("POOLHOUSE_RUNTIME_ENSURE", "off")
-        monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", DEV)
-        monkeypatch.chdir(tmp_path)
-        self.tmp = tmp_path
-        harness = tmp_path / "claude-config" / "session-env" / "sess1"
-        harness.mkdir(parents=True, mode=0o700)
-        self.exports = harness / "sessionstart-hook-0.sh"
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
-
-    def session_start(self, source: str = "startup", session: str = "sess1") -> Path:
-        """Run the session start hook, as for ``source``, with the shell environment file the harness offers it; that file."""
-        exports = self.exports.parents[1] / session / self.exports.name
-        exports.parent.mkdir(mode=0o700, exist_ok=True)
-        event = {"session_id": session, "source": source, "cwd": str(self.world.proj.root), "model": "claude-sonnet-5-5"}
-        done = subprocess.run([sys.executable, str(self.hooks / "claude-session-start")], input=json.dumps(event), text=True,
-                              capture_output=True, timeout=90, check=False,
-                              env={**os.environ, **self.inherited(), "CLAUDE_ENV_FILE": str(exports)})
-        assert done.returncode == 0 and exports.is_file(), done.stderr
-        return exports
-
-    def inherited(self) -> dict[str, str]:
-        """The environment every command of the lead's session, and so of its subagents, starts with: the lead's name and the
-        native session the harness exports for it."""
-        native = {"CLAUDE_CODE_SESSION_ID": "sess1", "POOLHOUSE_SESSION_ID": "sess1", "POOLHOUSE_SESSION_HARNESS": "claude-code"}
-        return {**self.node.env(self.lead, {"POOLHOUSE_DEV_BRANCH": DEV, "PATH": os.environ["PATH"], **native}), "CLAUDECODE": "1"}
-
-    def hook(self, name: str, event: dict) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(self.hooks / name)], input=json.dumps(event), text=True,
-                              capture_output=True, timeout=90, check=False)
-
-    def event(self, agent: str, kind: str = "general-purpose", **more: object) -> dict:
-        return {"agent_type": kind, "agent_id": agent, "session_id": "sess1", "cwd": str(self.world.proj.root), **more}
-
-    def start(self, agent: str, kind: str = "general-purpose") -> str:
-        """Start a subagent with an empty brief; the context its hook delivers."""
-        done = self.hook("claude-subagent-start", self.event(agent, kind))
-        assert done.returncode == 0, done.stderr
-        return json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"] if done.stdout else ""
-
-    def stop(self, agent: str, kind: str = "general-purpose") -> None:
-        done = self.hook("claude-subagent-stop", self.event(agent, kind))
-        assert done.returncode == 0 and not done.stdout.strip(), (done.stdout, done.stderr)
-
-    def hand_back(self, agent: str, kind: str = "general-purpose") -> None:
-        """End the turns of a subagent whose tree holds unlanded work: a turn end only notifies, never blocks, and its identity is kept."""
-        for _ in range(3):
-            self.stop(agent, kind)
-
-    def finish(self, agent: str) -> None:
-        """The subagent says it is done: it retires its own session, which is the only thing that ends an identity."""
-        done = self.node.cli("retire", who=self.node.adopt(self.name(agent)))
-        assert done.returncode == 0, done.stderr
-
-    def name(self, agent: str) -> str:
-        return board_session.find("claude-code", agent, client=self.node.client)
-
-    def asked(self, agent: str, command: str, cwd: Path | None = None, **event: str) -> subprocess.CompletedProcess:
-        """The Bash hook's answer to a call, of the subagent ``agent`` or of the lead's own session when it is `LEAD`; ``event``
-        replaces fields of the hook's event."""
-        asked = {"tool_name": "Bash", "session_id": "sess1", "cwd": str(cwd or self.world.proj.root), "permission_mode": "auto",
-                 "tool_input": {"command": command, "description": "a step"}, **({"agent_id": agent} if agent else {}), **event}
-        return self.hook("claude-bash-guard", asked)
-
-    def allow(self, agent: str, command: str, cwd: Path | None = None, tool: str = "Bash", **event: str) -> None:
-        guard = self.asked(agent, command, cwd, tool_name=tool, **event)
-        assert guard.returncode == 0 and not guard.stdout.strip(), (guard.stdout, guard.stderr)
-
-    def shell(self, command: str, cwd: Path | None = None, program: str = "/bin/bash", session: str = "sess1",
-              lines: str = "") -> subprocess.CompletedProcess:
-        """Run ``command`` unchanged in a shell the lead's session ``session`` starts, wrapped as the harness wraps it; ``lines``
-        replaces what the session's environment file holds."""
-        lines = lines or (self.exports.parents[1] / session / self.exports.name).read_text()
-        text = wrapped(lines, command, self.tmp / "claude-0a1b-cwd")
-        return subprocess.run([program, "-c", text], cwd=cwd or self.world.proj.root,
-                              env={**self.inherited(), "CLAUDE_CODE_SESSION_ID": session},
-                              text=True, capture_output=True, timeout=120, check=False)
-
-    def run(self, agent: str, command: str, cwd: Path | None = None, tool: str = "Bash") -> subprocess.CompletedProcess:
-        """The call as it happens: the Bash hook allows it as written, then its shell runs it."""
-        self.allow(agent, command, cwd, tool)
-        return self.shell(command, cwd)
-
-    def lead_runs(self, command: str) -> subprocess.CompletedProcess:
-        """A call of the lead's own session, as it happens."""
-        self.allow(LEAD, command)
-        return self.shell(command)
 
 
 @pytest.fixture
@@ -233,8 +115,10 @@ def test_a_subagent_the_board_cannot_register_is_told_and_so_is_the_board(scene)
     assert any("has no identity" in line for line in heard)
 
 
-def test_the_stamp_removes_the_leads_name_for_a_subagent_the_board_never_registered(scene):
-    done = scene.run("ghost", "poolhouse-workspace whoami")
+def test_the_stamp_removes_the_leads_name_for_a_subagent_the_board_never_registered(scene, tmp_path):
+    # An event from outside every project has no board to register the subagent on, so it stays unregistered.
+    scene.allow("ghost", "poolhouse-workspace whoami", cwd=tmp_path)
+    done = scene.shell("poolhouse-workspace whoami")
     assert done.returncode == 3 and "no name on the board" in done.stderr
     env = scene.run("ghost", "env")
     assert scene.lead.name not in env.stdout and "POOLHOUSE_SUBAGENT=ghost" in env.stdout
@@ -306,7 +190,7 @@ def test_the_bash_hook_never_changes_the_input_of_a_call(scene, mode):
     """A harness reviews the input the agent wrote: a hook that changes it gets the call refused, and the agent told to send other text."""
     scene.start("rev1")
     for command in ("true", "poolhouse-workspace who worktree", "poolhouse-workspace inbox", "git -C /x commit -m y",
-                    "scripts/test all tests/test_x.py"):
+                    "poolhouse test all tests/test_x.py"):
         for agent, tool in (("rev1", "Bash"), ("rev1", "Monitor"), (LEAD, "Bash")):
             done = scene.asked(agent, command, tool_name=tool, permission_mode=mode)
             assert done.returncode == 0 and not done.stdout.strip() and not done.stderr.strip(), (command, done.stdout, done.stderr)
@@ -393,12 +277,16 @@ def test_a_command_with_quotes_pipes_lines_and_a_heredoc_finds_its_caller(scene,
 
 
 def test_a_resumed_session_that_holds_the_loader_twice_still_runs_a_subagent_as_itself(scene):
+    """The harness runs every environment file of a session, so the one a helper's start made and the start hook's own both count."""
     scene.session_start()
-    assert scene.exports.read_text().count("_poolhouse_caller=") == 2
-    assert scene.shell("true").returncode == 0
+    twice = scene.exports.read_text() * 2
+    assert twice.count("_poolhouse_caller=") == 2
+    assert scene.shell("true", lines=twice).returncode == 0
     scene.start("rev1")
-    assert who(scene.run("rev1", ASK)) == scene.name("rev1")
-    assert who(scene.lead_runs(ASK)) == scene.lead.name
+    scene.allow("rev1", ASK)
+    assert who(scene.shell(ASK, lines=twice)) == scene.name("rev1")
+    scene.allow(LEAD, ASK)
+    assert who(scene.shell(ASK, lines=twice)) == scene.lead.name
 
 
 @pytest.mark.redteam
@@ -454,6 +342,7 @@ RECORDS_A_VERDICT = [
     "gh api graphql -f query='mutation{addPullRequestReview(input:{event:APPROVE}){clientMutationId}}'",
     f"env -S 'scripts/lead-review 12 {SHA} --verdict accept --note ok'",
     f"env -i --split-string='scripts/lead-review 12' {SHA} --verdict accept --note ok",
+    f"env -iS 'scripts/lead-review 12 {SHA} --verdict accept --note ok'",
     f"find scripts -name lead-review -exec {{}} 12 {SHA} --verdict accept --note ok \\;",
     f"find /var/empty -exec scripts/lead-review 12 {SHA} --verdict accept --note ok \\;",
     f"git -c alias.r='!scripts/lead-review 12 {SHA} --verdict accept --note ok' r",
@@ -483,12 +372,14 @@ RECORDS_NO_VERDICT = [
     "gh pr view 12",
     "gh pr review 12 --comment -b seen",
     "gh api repos/o/r/pulls/12/reviews",
-    "scripts/test all tests/test_lead_review.py",
+    "poolhouse test all tests/test_lead_review.py",
     "find scripts -name lead-review -exec cat {} \\;",
     "grep -rn lead-review docs | head",
     "git commit -m 'bisect run lead-review next'",
     "printf '%s' 'then lead-review runs' | wc -c",
     "env -S 'grep -n lead-review docs/landing.md'",
+    "grep -rn env scripts/lead-review",
+    "rg -n env scripts/lead-review docs",
     "echo 'scripts/lead-review is next' | sh -c cat",
 ]
 
@@ -706,7 +597,7 @@ BY_HIDDEN_ROUTES = {
     "the library": "{python} -c \"from poolhouse.board import session; from poolhouse.workspace import landing; "
                    "landing.review(session.connect(), 'fix/x', '{sha}', 'accept')\"",
     "a task review": "{python} -c \"from poolhouse.board import session; session.connect().call('job_review', job='T1')\"",
-    "a grade": "printf '%s\\n' '{python} -m poolhouse.agent_jobs grade none correct --critique x' > step.sh && sh step.sh",
+    "a grade": "printf '%s\\n' '{python} -m poolhouse.job_cli grade none correct --critique x' > step.sh && sh step.sh",
 }
 
 
@@ -867,11 +758,11 @@ def test_a_second_line_never_gives_a_helpers_shell_the_sessions_name_again(scene
     monkeypatch.syspath_prepend(str(scene.hooks))
     import shell_identity
 
-    scene.session_start("resume")
+    held = scene.exports.read_text()
     own = shell_identity.loader(tmp_path / "hookstate")
-    before, found, after = scene.exports.read_text().rpartition(own)
-    assert found and own in before, "the session holds its line twice"
-    differing = before + shell_identity.loader(tmp_path / "other-state") + after
+    before, found, after = held.partition(own)
+    assert found and not before, "the session's line stands first"
+    differing = held + shell_identity.loader(tmp_path / "other-state") + after
     says = 'echo "$POOLHOUSE_WORKSPACE_AGENT ${POOLHOUSE_SESSION_ID-unset} ${POOLHOUSE_SESSION_HARNESS-unset}"'
     scene.start("rev1")
     scene.allow("rev1", says)

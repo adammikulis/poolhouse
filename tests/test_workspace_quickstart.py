@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from poolhouse import cli
 from poolhouse.board import credentials
 from poolhouse.briefing import REQUIRED_BRIEFING
 from poolhouse.workspace import onboard, project
@@ -14,22 +17,38 @@ from poolhouse.workspace import onboard, project
 pytest_plugins = ["node_kit"]
 
 
+def checked(node, who):
+    """``poolhouse doctor session`` as a process of its own, as ``who``."""
+    return subprocess.run([sys.executable, "-m", "poolhouse.cli", "doctor", "session"], env=node.env(who), capture_output=True,
+                          text=True, timeout=90, check=False)
+
+
 def test_the_doctor_passes_a_set_up_session_with_no_hooks_anywhere(workspace_node):
-    node = workspace_node
-    s = node.session(node.member("doctor"))
-    found = onboard.doctor(s)
-    assert all(f.ok for f in found), [f for f in found if not f.ok]
-    assert found[0].what.endswith(f"as {s.name}")
-    done = node.cli("doctor", who=node.members["doctor"])
-    assert done.returncode == 0 and "hooks" not in done.stdout
+    who = workspace_node.member("doctor")
+    done = checked(workspace_node, who)
+    assert done.returncode == 0 and f"as {workspace_node.session(who).name}" in done.stdout and "hooks" not in done.stdout, done
 
 
 def test_the_doctor_leaves_no_session_behind(workspace_node):
-    node = workspace_node
-    who = node.member("doctor")
-    before = sorted(a.name for a in node.session(who).agents(True))
-    assert onboard.doctor(node.session(who))
-    assert sorted(a.name for a in node.session(who).agents(True)) == before
+    who = workspace_node.member("doctor")
+    before = sorted(a.name for a in workspace_node.session(who).agents(True))
+    assert checked(workspace_node, who).returncode == 0
+    assert sorted(a.name for a in workspace_node.session(who).agents(True)) == before
+
+
+def test_the_doctor_says_why_a_session_the_node_does_not_accept_fails(workspace_node):
+    who = workspace_node.member("doctor")
+    env = {**workspace_node.env(who), "POOLHOUSE_WORKSPACE_AGENT": "nobody-of-this-board", "POOLHOUSE_WORKSPACE_TOKEN": ""}
+    done = subprocess.run([sys.executable, "-m", "poolhouse.cli", "doctor", "session"], env=env, capture_output=True, text=True,
+                          timeout=90, check=False)
+    assert done.returncode == 1 and "session: token" in done.stdout and "Traceback" not in done.stderr, done
+
+
+@pytest.mark.parametrize("verb", ["doctor", "hook-snippet"])
+def test_the_workspace_command_has_no_doctor_and_no_second_way_to_set_up_hooks(verb, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["workspace", verb])
+    assert "invalid choice" in capsys.readouterr().err
 
 
 def test_the_paste_block_is_short_and_holds_no_secret(workspace_node):

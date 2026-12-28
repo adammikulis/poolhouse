@@ -11,7 +11,8 @@ composes the match.
 from __future__ import annotations
 
 import re
-import subprocess
+
+from poolhouse.redact.added import read
 
 # one word of a name: a capital, then letters, apostrophes and hyphens (no digit, no inner
 # digit-hyphen run such as `qwen3-30b`)
@@ -71,8 +72,7 @@ def documented(root: str | None, phrase: str) -> bool:
     words = phrase.split()
     if len(words) < 2 or not all(w[:1].isupper() for w in words):
         return False
-    done = subprocess.run(["git", "grep", "-q", "-F", "-e", phrase, "HEAD", "--", "*.md"],
-                          cwd=root or None, capture_output=True, check=False)
+    done = read(root, "grep", "-q", "-F", "-e", phrase, "HEAD", "--", "*.md")
     return done.returncode == 0
 
 

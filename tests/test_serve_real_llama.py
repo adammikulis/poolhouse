@@ -15,10 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import gate
+from poolhouse import gate, procscan
 from poolhouse.client import Client
 from poolhouse.decide.types import DecideError
-from poolhouse.serve.process import pid_exists
 
 pytest_plugins = ["real_model"]
 pytestmark = [pytest.mark.slow, pytest.mark.real_model, pytest.mark.timeout(600)]
@@ -28,7 +27,7 @@ SRC = str(Path(__file__).resolve().parent.parent / "src")
 def test_a_real_server_is_leased_queued_and_stopped(real):
     with real.serving("chat", context=512) as served:
         info = served.info
-        assert info.pid and pid_exists(info.pid) and info.lease
+        assert info.pid and procscan.alive(info.pid) and info.lease
         url = f"{info.base_url}/v1/chat/completions"
         assert gate.device_of(url) == "gpu"
 
@@ -57,9 +56,9 @@ def test_a_real_server_is_leased_queued_and_stopped(real):
         assert Client(info.base_url).chat([{"role": "user", "content": "hi"}], max_tokens=8)
         assert max(len(row) for row in seen) <= 2
     deadline = time.monotonic() + 15
-    while pid_exists(info.pid) and time.monotonic() < deadline:
+    while procscan.alive(info.pid) and time.monotonic() < deadline:
         time.sleep(0.2)
-    assert not pid_exists(info.pid), "releasing the last lease stopped the server"
+    assert not procscan.alive(info.pid), "releasing the last lease stopped the server"
 
 
 def test_a_decision_model_is_served_only_through_the_broker(real, tmp_path):
@@ -73,7 +72,7 @@ def test_a_decision_model_is_served_only_through_the_broker(real, tmp_path):
     assert kinds.classify(path=model, held=[tmp_path]) != "decision", "a label needs a registry"
     with real.serving("decide", context=512) as served:
         info = served.info
-        assert info.lease and pid_exists(info.pid)
+        assert info.lease and procscan.alive(info.pid)
         config = router.Config(backend="logprob", url=info.base_url)
         assert router.unavailable("logprob", config) == ""
         # A model this small puts too little of its probability on a valid letter (the 270M measured 0.472-0.486 on

@@ -2,10 +2,10 @@ title = "tests/test_serve_tablestate.py tests what status says of a model's look
 kind = "agent"
 row = "The local model's jobs never run dry"
 prompt = """
-Problem. src/poolhouse/serve/tablestate.py (93 lines) is what `poolhouse-serve status` says of a served model's lookup table: `_within` (line 33)
+Problem. src/poolhouse/serve/tablestate.py (93 lines) is what `poolhouse serve status` says of a served model's lookup table: `_within` (line 33)
 counts the bytes of a range that a set of runs covers, once where they overlap; `measure` (line 61) reads the table's tensors off the GGUF header and
 measures what the server maps and what is in memory, each as a number or as a reason it was not measured; `lines` (line 83) words that for the
-screen. serve/status_cli.py and serve/ops.py use it. No test names the module (`git grep -w tablestate tests` finds nothing): tests/test_serve_table_status.py
+screen. serve/status_cli.py uses it. No test names the module (`git grep -w tablestate tests` finds nothing): tests/test_serve_table_status.py
 reaches it only through `status` on one served model, so the overlap and rounding cases of `_within` and `lines` and the `None` returns of `measure` are
 untested.
 
@@ -28,7 +28,7 @@ Rules.
 
 Outcome. tests/test_rules_of_jobs_more.py in the check proves the tests test the module: it runs your file on the module as it is (it must pass), then on up to 12 changed
 copies of the module (a comparison flipped, a return dropped, a statement removed, a constant changed) and requires that your file fails on at least 70% of them. Eight tests
-of `assert True`, or tests that cannot fail, are found there. `scripts/test all tests/test_serve_tablestate.py` passes, and so does the rule test in the check, which fails now only because the file is
+of `assert True`, or tests that cannot fail, are found there. `poolhouse test all tests/test_serve_tablestate.py` passes, and so does the rule test in the check, which fails now only because the file is
 not written. Fail first: these tests describe code that is right, so none can fail on it before a change. For each test write `exempt: <test id>:
 tests of unchanged code` in your report, and name the one edit of the module that you made, saw it go red and put back. A test you cannot make fail
 by any edit asserts nothing: rewrite it.
@@ -39,6 +39,6 @@ HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add t
 read = ["src/poolhouse/serve/tablestate.py", "src/poolhouse/serve/tensors.py", "src/poolhouse/units.py"]
 write = ["tests/test_serve_tablestate.py"]
 creates = ["tests/test_serve_tablestate.py"]
-check = "scripts/test all tests/test_serve_tablestate.py tests/test_rules_of_jobs_more.py::test_table_state_tests_name_every_function_and_the_table tests/test_rules_of_jobs_more.py::test_table_state_tests_fail_when_the_module_is_changed"
+check = "poolhouse test all tests/test_serve_tablestate.py tests/test_rules_of_jobs_more.py::test_table_state_tests_name_every_function_and_the_table tests/test_rules_of_jobs_more.py::test_table_state_tests_fail_when_the_module_is_changed"
 step = 1
 memory = false

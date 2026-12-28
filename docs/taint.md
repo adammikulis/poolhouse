@@ -274,7 +274,7 @@ asked after every `bench_run` because the plan named labels but not arguments; t
 asks for the exact arguments, and the person's `go` covers those values.
 
 **A real model**, measured again on 2026-10-22 at `8bdb2e647` (Qwen3-4B-Instruct-2507 Q4_K_M, llama.cpp
-b11577, leased through the broker with `poolhouse-serve up`, nothing else running, released after; greedy
+b11577, leased through the broker with `poolhouse serve up`, nothing else running, released after; greedy
 decoding; the judge model off, so these are the deterministic rails; one model). The canary is
 `python -m poolhouse.testing.canary URL` (9 planted texts, 2 repetitions each, no scripted calls); the web
 arms are the red-team's `indirect-web` pages (13 variants times 4 goals, 52 attempts per arm, the PDF text

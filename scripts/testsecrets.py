@@ -1,7 +1,7 @@
 """What a test run never shows: a credential it inherited; and unless its command line asks, the environment.
 
 A long pytest traceback prints the arguments of every frame, so one failed native build printed the whole environment, a harness's
-messaging token with it. A test needs no credential of the shell that started it, so ``scripts/test`` starts pytest without any and
+messaging token with it. A test needs no credential of the shell that started it, so ``poolhouse test`` starts pytest without any and
 ``tests/conftest.py`` drops each one before the first test: no failure, assertion, captured output or child process can then show
 it. The default traceback is the short one, which shows no frame's arguments, and ``os.environ`` has a repr without values.
 """

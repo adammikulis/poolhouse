@@ -9,7 +9,6 @@ from pathlib import Path
 
 import queue_notice
 import testkind
-import testreuse_store as storage
 
 QUIET_ALERT_S = 900.0
 ESTIMATE_ALERT_S = 1200.0
@@ -81,16 +80,14 @@ def alerts(jobs: testkind.Jobs, job: str, now: float) -> list[tuple[str, str]]:
 
 
 def hung(jobs: testkind.Jobs, job: str, now: float) -> str:
-    """Why ``job`` is hung (empty when it is not): it has no owner, or its runner process is gone."""
+    """Why ``job`` is hung (empty when it is not): its runner process is gone, or it has no owner."""
     status = jobs.read(job)
-    if status.get("state") not in ("queued", "running"):
+    if status.get("state") not in testkind.LIVE:
         return ""
-    owner = jobs.spec(job).get("owner")
-    if not testkind.valid_owner(owner):
-        return "it has no owner"
-    pid = int(status.get("pid", 0))
-    if pid and not storage.alive(pid, float(status.get("started", 0))):
+    if jobs.gone(job, status):
         return "its runner process is gone"
+    if not testkind.valid_owner(jobs.spec(job).get("owner")):
+        return "it has no owner"
     return ""
 
 
@@ -110,15 +107,16 @@ def sweep(jobs: testkind.Jobs, now: float | None = None, say: Callable[[str], No
                 say(f"queue doctor: skipped job {job}: {why}")
                 continue
             status = jobs.read(job)
-            gone = not storage.alive(int(status.get("pid", 0)), float(status.get("started", 0)))
+            if not jobs.gone(job, status):         # a runner that came back since the first look is left alone
+                continue
+            state = "stopped" if status.get("state") == "stopping" else "failed"
         except (testkind.Refused, OSError, ValueError, TypeError) as error:
             say(f"queue doctor: skipped job {job}: {type(error).__name__}: {error}"[:200])
             continue
-        if gone:
-            jobs.finish(job, {"state": "failed", "exit": 3, "finished": now, "detail": f"ended by the queue doctor: {why}"})
-            say(f"queue doctor: ended job {job}: {why}")
-            tell(jobs, job, "ended", f"ended by the queue doctor: {why}", say)
-            ended.append(job)
+        jobs.finish(job, {"state": state, "exit": 3, "finished": now, "detail": f"ended by the queue doctor: {why}"})
+        say(f"queue doctor: ended job {job}: {why}")
+        tell(jobs, job, "ended", f"ended by the queue doctor: {why}", say)
+        ended.append(job)
     return ended
 
 

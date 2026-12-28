@@ -14,7 +14,7 @@ from test_serve_up_is_a_lease import (  # noqa: F401 - the fake-binary machine o
 )
 
 import poolhouse as ph
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.api import _node
 from poolhouse.testing.fakehub import fake_hub
 
@@ -27,7 +27,7 @@ REPO = "maker/thing-GGUF"
 @pytest.fixture
 def mine(workspace_node, monkeypatch):
     """This device's node is the test's node: the API finds it the way any caller does."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.setenv("POOLHOUSE_BOARD", BOARD)
     return workspace_node
 

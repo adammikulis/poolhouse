@@ -81,7 +81,7 @@ def ensure(root, *, admit=contextlib.nullcontext, say=lambda text: None):
             if row == {'version': 1, 'key': key, 'sha256': checksum(binary)}:
                 return binary
         say('test: preparing the native app test executable for ' + key[:20])
-        with tempfile.TemporaryDirectory(prefix='poolhouse-app-build-') as work, admit():
+        with tempfile.TemporaryDirectory(prefix='poolhouse-app-build-') as work, admit() as admitted:
             temporary = Path(work)
             isolated = temporary / 'home'
             isolated.mkdir()
@@ -90,7 +90,7 @@ def ensure(root, *, admit=contextlib.nullcontext, say=lambda text: None):
             account = testnode.account()
             environment.update(HOME=str(isolated), TMPDIR=str(temporary), POOLHOUSE_HOME=str(temporary / 'state'),
                                RUSTUP_HOME=str(account / '.rustup'), CARGO_HOME=str(account / '.cargo'),
-                               CARGO_TARGET_DIR=str(build.target), CARGO_BUILD_JOBS='1')
+                               CARGO_TARGET_DIR=str(build.target), CARGO_BUILD_JOBS=str(getattr(admitted, 'workers', 1)))
             testnode.fetch(testnode.tool('cargo'), build.staged, environment)
             argv = [testnode.tool('cargo'), 'test', '--no-run', '--locked', '--offline',
                     '-p', 'poolhouse-app', '--bin', 'poolhouse-app', '--message-format=json']

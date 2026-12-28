@@ -381,7 +381,7 @@ class Store:
             if g is None:
                 if self._status == "locked":
                     raise vault.KeyUnavailable(self._why)
-                raise Tampered(f"{self._why}; `poolhouse-memory forget --all` starts a new store")
+                raise Tampered(f"{self._why}; `poolhouse memory forget --all` starts a new store")
             try:
                 out = change(g)
                 self._save(self._snapshot(g))
@@ -434,7 +434,7 @@ class Store:
                 return self._reconfirm(g, old, d.ents, d.now, d.scope)
         if len(view.facts) >= MAX_FACTS:
             raise Refused(f"the store holds {MAX_FACTS} facts; forget some first "
-                          "(poolhouse-memory list, forget ID)")
+                          "(poolhouse memory list, forget ID)")
         number = int(g.get_doc("memory", {}).get("next", 1))
         g.put_doc("memory", {"next": number + 1})
         fact = Fact(f"m{number:04d}", d.text, d.kind, d.source, d.now, d.now, 1, d.scope,

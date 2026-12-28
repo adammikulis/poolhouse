@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import credentials, person_key, place, session as sessions
 from poolhouse.board.client import Client, Denied
 from poolhouse.board.terminal import terminal_id
@@ -68,7 +68,7 @@ def app_project(root: str | Path, tree: Path, joinable: Callable[[], tuple[Path 
 
 
 def _node() -> Client:
-    state = node_launch.default_state()
+    state = node_health.default_state()
     return Client(state, person=person_key.provider(state))
 
 

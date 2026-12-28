@@ -168,7 +168,7 @@ def test_precollection_bad_nonce_does_not_release_collection():
 @needs_confinement
 def test_admission_rejects_invalid_fields_before_mutation(field, value):
     request = {"operation": "ready", "token": "a" * 48, "parent": None,
-               "label": "pytest", "phase": "test", "heavy": False}
+               "label": "pytest", "phase": "test", "heavy": False, "pid": 1}
     request[field] = value
     with pytest.raises(ValueError):
         testslots_rpc.validate_request(request)
@@ -209,7 +209,7 @@ def test_ended_admission_cannot_transfer_terminal():
 def test_supervisor_rejects_unknown_request_fields_over_actual_rpc():
     with connection(os.environ["DEV_TEST_PYTEST_ENDPOINT"], os.environ["DEV_TEST_PYTEST_IDENTITY"]) as channel, channel.makefile("rwb") as stream:
         testslots_rpc._write(stream, {"operation": "ready", "token": os.environ["DEV_TEST_PYTEST_TOKEN"],
-                                     "parent": None, "label": "pytest", "phase": "test", "heavy": False,
+                                     "parent": None, "label": "pytest", "phase": "test", "heavy": False, "pid": 1,
                                      "command": "forged"})
         assert "invalid admission fields" in json.loads(stream.readline(65537))["error"]
     with testslots_rpc.request("ping") as response:

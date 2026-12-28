@@ -12,13 +12,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import os
 import re
 import sys
 import time
 from collections.abc import Iterable
-from datetime import datetime
 from pathlib import Path
 
 __all__ = ["KEPT_S", "SETTLED_S", "asked_for", "default_state_dir", "digest", "drop", "folder", "helper_above", "state_dir",
@@ -120,6 +118,7 @@ def drop(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError as error:
+        import logging  # costs every hook and shell tens of milliseconds, and only this path says anything
         logging.getLogger(__name__).warning("poolhouse: the record of a command stays (%s)", type(error).__name__)
 
 
@@ -157,6 +156,7 @@ def answered(call: str, lines: list[bytes]) -> tuple[bool, float | None] | None:
             continue
         if found:
             try:
+                from datetime import datetime
                 at = datetime.fromisoformat(str(entry["timestamp"]).replace("Z", "+00:00")).timestamp()
             except (ValueError, KeyError):
                 at = None

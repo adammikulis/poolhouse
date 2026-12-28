@@ -43,7 +43,7 @@ def test_cancellation_stops_a_build_tree_without_signalling_a_bystander(tmp_path
             elif operation == 'compile':
                 from unittest.mock import patch
                 with patch.object(testnode, 'account_environment', return_value=environment):
-                    testnode.compile_node(tmp_path, target, sys.executable)
+                    testnode.compile_node(tmp_path, target, sys.executable, 1)
             elif operation == 'app':
                 testapp.run([sys.executable, str(tmp_path / 'probe')], tmp_path, environment)
             else:

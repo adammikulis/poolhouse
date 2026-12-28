@@ -1,5 +1,5 @@
 """The Broker starts no server for a model sentinel holds or that no longer matches its pin, a
-daemon runs the periodic scan, and `poolhouse-security status` says whether it is armed. Real
+daemon runs the periodic scan, and `poolhouse security status` says whether it is armed. Real
 Broker, real fake-llama-server processes, real sentinel store under the test's state root."""
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import caller, home, sentinel
+from poolhouse import caller, home, procscan, sentinel
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.jobs import JobRunner
@@ -29,7 +29,7 @@ from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec
 from poolhouse.serve.broker import Ask, Broker, BrokerError
 from poolhouse.serve.guarded import SentinelRefused
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import kill_process_tree, pid_exists
+from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
 
 pytest_plugins = ["serve_node"]
@@ -104,7 +104,7 @@ def test_a_tampered_model_is_refused_through_the_manager_too(manager, model):
     node.manifest.pin(model, "model", source="hf://org/repo@rev")
     model.write_bytes(b"GGUF" + b"\x01" * 4096)
     with pytest.raises(SentinelRefused, match="pin"):
-        manager.lease(ServerSpec(context=4096, model=str(model), port=free_port()), roam=False, timeout=5)
+        manager.broker.take(ServerSpec(context=4096, model=str(model), port=free_port()), roam=False, timeout=5)
     assert recorded_servers(manager.state_file) == {}
 
 
@@ -129,7 +129,7 @@ def test_a_quarantined_model_is_not_shared_from_a_server_that_is_still_up(broker
     node = sentinel.default()
     node.store.on_quarantine["model"] = []
     node.store.quarantine(("model", str(model)), "seen misbehaving", {}, Holding())
-    assert pid_exists(broker.servers[first.port].pid)
+    assert procscan.alive(broker.servers[first.port].pid)
     with pytest.raises(BrokerError, match="quarantined"):
         broker.lease(ask(model), timeout=30)
     assert len(broker.servers[first.port].holders) == 1
@@ -138,12 +138,12 @@ def test_a_quarantined_model_is_not_shared_from_a_server_that_is_still_up(broker
 def test_quarantining_a_model_stops_the_servers_started_for_it(broker, manager, model):
     grant = broker.lease(ask(model), timeout=30)
     pid = broker.servers[grant.port].pid
-    assert pid_exists(pid)
+    assert procscan.alive(pid)
     sentinel.default().store.quarantine(("model", str(model)), "pin mismatch", {}, Holding())
     deadline = time.monotonic() + 15
-    while pid_exists(pid) and time.monotonic() < deadline:
+    while procscan.alive(pid) and time.monotonic() < deadline:
         time.sleep(0.2)
-    assert not pid_exists(pid), "the quarantined model's server kept running"
+    assert not procscan.alive(pid), "the quarantined model's server kept running"
 
 
 def test_a_scan_loop_finds_a_pinned_file_changed_while_it_runs(model, monkeypatch):

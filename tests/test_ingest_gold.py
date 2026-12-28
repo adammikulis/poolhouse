@@ -8,9 +8,9 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from test_ingest import EMPTY, a_model
 
 from poolhouse import ingest
+from tests.kit.ingest import EMPTY, a_model
 
 pytest_plugins = ["extras"]
 pytestmark = pytest.mark.needs("pymupdf", reason="pymupdf is the test-only PDF writer here (AGPL, opt-in): pip install pymupdf")

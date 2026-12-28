@@ -34,6 +34,10 @@ class ControlError(RuntimeError):
     """The installed launcher cannot replace the running daemon."""
 
 
+class Unreadable(ControlError):
+    """This process may not read the launcher control record (a sandboxed command)."""
+
+
 class Retryable(ControlError):
     """The replacement was refused only because requests are in progress; asking again later can succeed."""
 
@@ -61,12 +65,14 @@ def _directory(root: Path) -> Path:
 
 
 def _record(root: Path, port: int) -> dict:
-    path = _directory(root) / f'{port}.json'
-    if os.name == 'nt':
-        validate(path)
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
     try:
+        path = _directory(root) / f'{port}.json'
+        if os.name == 'nt':
+            validate(path)
         fd = os.open(path, flags)
+    except PermissionError as exc:
+        raise Unreadable('This process may not read the daemon launcher control record.') from exc
     except OSError as exc:
         raise ControlError('This daemon has no owned launcher control; it must exit before replacement.') from exc
     with os.fdopen(fd, 'rb') as stream:
@@ -85,12 +91,25 @@ def _record(root: Path, port: int) -> dict:
 
 
 def controlled(root: Path, port: int) -> bool:
-    """Whether a daemon of this state root published launcher control on ``port``: the one a status may ask, and the only one a restart can."""
+    """Whether a daemon of this state root published launcher control on ``port``: the one a status may ask, and the only one a restart can.
+    A process that may not read the record asks too, since what the port answers is public."""
     try:
         _record(root, port)
+    except Unreadable:
+        return True
     except ControlError:
         return False
     return True
+
+
+def owns(root: Path, port: int, running: dict) -> bool:
+    """Whether the daemon that answered ``running`` is the one whose launcher control this state root on this system holds (on
+    Windows: a daemon run natively, not the one in WSL, whose record is in WSL)."""
+    try:
+        instance = running.get('launcher_control')
+        return instance is not None and _record(root, port).get('instance') == instance
+    except (ControlError, OSError):
+        return False
 
 
 def launch_of(root: Path, port: int) -> list[str] | None:

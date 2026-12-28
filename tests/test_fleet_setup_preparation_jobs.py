@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 import pytest
 
+from poolhouse import procscan
 from poolhouse.fleet import setup_queue
 
 
@@ -321,7 +322,7 @@ def test_unknown_effect_after_intent_and_restart_never_replays(tmp_path, monkeyp
     saved = row.copy()
     saved.update(state='installing', stage='probe', pid=987654, born=0)
     jobs._save(saved)
-    monkeypatch.setattr(setup_queue, 'pid_exists', lambda pid: False)
+    monkeypatch.setattr(procscan, 'alive', lambda pid: False)
     reopened = setup_queue.Jobs(tmp_path)
     assert reopened.get(row['id'])['state'] == 'failed'
     assert reopened.prepare(request(), lambda p: pytest.fail('must not repeat'), current=lambda: True)['id'] == row['id']

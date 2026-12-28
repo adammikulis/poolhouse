@@ -6,7 +6,7 @@ broker picks. A request for a purpose whose server is held with another model wa
 first-come queue until its holders let go; nothing held is stopped to make room. Holders
 are processes, so a lease whose pid has ended is released by `reap`, and a server of ours
 nobody holds is stopped once it has been idle for ``idle_s`` and is not answering anything.
-A server put up with ``poolhouse-serve up`` is held by itself until it is taken down.
+A server put up with ``poolhouse serve up`` is held by itself until it is taken down.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from poolhouse import activity, gate
+from poolhouse import activity, gate, procscan
 from poolhouse.client import is_healthy, reported_models, serving_params
 from poolhouse.ownership import recorded_servers
 from poolhouse.scopedflag import bound
@@ -45,16 +45,18 @@ from poolhouse.serve import (
 )
 from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.broker_holds import MODEL_START, POLL_S, BrokerHolds
+from poolhouse.serve.broker_launch import Launcher, Starting
+from poolhouse.serve.broker_leasing import Leasing
 from poolhouse.serve.broker_lifecycle import admitted
 from poolhouse.serve.broker_stops import BrokerStops
 from poolhouse.serve.decision_residents import DecisionResidents
 from poolhouse.serve.events import Caller, Growth
 from poolhouse.serve.leases import orphaned
-from poolhouse.serve.manager import ASKING, Measuring, ServerManager, Starting
+from poolhouse.serve.manager import ASKING, Measuring, ServerManager
 from poolhouse.serve.matching import model_matches
 from poolhouse.serve.ports import DEFAULT_HOST, free_port, port_is_free
 from poolhouse.serve.preflight import PreflightFailed
-from poolhouse.serve.process import every_server, kill_process_tree, pid_exists
+from poolhouse.serve.process import every_server, kill_process_tree
 from poolhouse.serve.reclaim import busy_now
 
 __all__ = ["Ask", "Broker", "BrokerError", "Grant", "Held", "Waiting"]
@@ -268,12 +270,12 @@ class Grant:
         return dataclasses.asdict(self)
 
 
-class Broker(BrokerStops, BrokerHolds):
+class Broker(BrokerStops, BrokerHolds, Leasing):
     """Every model server on this machine, who holds each one, and who is waiting."""
 
     def __init__(self, manager: ServerManager | None = None, *, idle_s: float = IDLE_S,
                  room: Callable[[], int | None] | None = None,
-                 alive: Callable[[int | None], bool] = pid_exists,
+                 alive: Callable[[int | None], bool] = procscan.alive,
                  scan: Callable[[], list[dict]] = every_server) -> None:
         self.manager = manager or ServerManager()
         self.table = self.manager.table
@@ -293,7 +295,10 @@ class Broker(BrokerStops, BrokerHolds):
         self.room = room or (lambda: node_memory.free_bytes(self.table))
         self.alive = alive
         self.servers: dict[int, Held] = {}
-        self.managers: dict[str, ServerManager] = {}
+        #: the launcher of ``manager``, and of each derived manager whose backend a caller named
+        self.launcher = Launcher(self.manager)
+        self.launchers: dict[str, Launcher] = {}
+        self.taken: dict[str, ServerInfo] = {}
         self.queue: list[Waiting] = []
         self.claims: dict[str, dict[str, Any]] = {}
         self.claim_waiters: dict[str, dict[str, Any]] = {}
@@ -322,16 +327,16 @@ class Broker(BrokerStops, BrokerHolds):
             self._decision_hosts.close()
 
     # ------------------------------------------------------------------ servers by spec
-    def _manager_for(self, options: Mapping[str, Any]) -> ServerManager:
-        """The manager that starts servers the way ``options["backend"]`` says."""
+    def _launcher_for(self, options: Mapping[str, Any]) -> Launcher:
+        """The launcher that starts servers the way ``options["backend"]`` says."""
         wanted = dict(options.get("backend") or {})
         if not wanted:
-            return self.manager
+            return self.launcher
         key = json.dumps(wanted, sort_keys=True)
         with self._cond:
-            if key not in self.managers:
-                self.managers[key] = self.manager.with_backend(LlamaServerBackend(**wanted))
-            return self.managers[key]
+            if key not in self.launchers:
+                self.launchers[key] = Launcher(self.manager.with_backend(LlamaServerBackend(**wanted)))
+            return self.launchers[key]
 
     @admitted
     def start(self, spec: ServerSpec, caller: Caller | None = None, *,
@@ -344,17 +349,16 @@ class Broker(BrokerStops, BrokerHolds):
         if why := guarded.blocked(spec.model):
             guarded.report("refused", caller=caller.label or f"pid-{caller.pid}", why="model held")
             raise guarded.SentinelRefused(why)
-        manager = self._manager_for(options)
+        launcher = self._launcher_for(options)
         how = Starting(**{**{k: v for k, v in options.items() if k != "backend"},
                           "who": caller.label or who()})
         pid = caller.pid or os.getpid()
         if not how.adopt_only:   # settling a server that refuses the key may replace it
-            refused_keys.settle(self, spec, caller.say or manager.say or self.say)
+            refused_keys.settle(self, spec, caller.say or launcher.manager.say or self.say)
         reservation = self._reserve_model_start(pid, str(spec.model), timeout)
         try:
             with bound(ASKING, pid), grant.broker_grant():
-                info = manager._start_server(spec, timeout=timeout, how=how, on_event=caller.on_event,
-                                             say=caller.say)
+                info = launcher.start(spec, timeout=timeout, how=how, on_event=caller.on_event, say=caller.say)
             return self._held_by(info, spec, pid, caller.label or who(),
                                  provenance.observe(pid, caller.claim))
         finally:
@@ -401,6 +405,7 @@ class Broker(BrokerStops, BrokerHolds):
     def drop(self, info: ServerInfo, *, grace_s: float = 5.0) -> None:
         """Let go of the lease ``info`` was granted under. The server is stopped when
         nobody else holds it and no request is on it."""
+        self.taken.pop(info.lease, None)
         with self._cond:
             held = self.servers.get(info.port)
             if held is not None:
@@ -411,7 +416,7 @@ class Broker(BrokerStops, BrokerHolds):
         self._flush_ended()
         if held is None:
             if not info.adopted and info.pid:
-                self.manager._stop_server(info, grace_s=grace_s)
+                self._end_server(info, grace_s=grace_s)
             return
         if held.holders or held.loading or not held.ours:
             return
@@ -431,7 +436,7 @@ class Broker(BrokerStops, BrokerHolds):
         """Grow the server on ``spec.port`` as ``growth`` says."""
         caller = caller or Caller()
         with bound(ASKING, caller.pid), grant.broker_grant():
-            info = self._manager_for(options or {})._escalate(spec, growth, caller)
+            info = self._launcher_for(options or {}).escalate(spec, growth, caller)
         with self._cond:
             held = self.servers.get(info.port)
             if held is not None:
@@ -441,11 +446,12 @@ class Broker(BrokerStops, BrokerHolds):
     @admitted
     def detach(self, info: ServerInfo) -> None:
         """Record the server under its own pid, held by nobody but itself."""
-        self.manager._detach(info)
+        self.taken.pop(info.lease, None)
+        self.manager.disown(info)
         with self._cond:
             held = self.servers.get(info.port)
             if held is not None and info.pid:
-                held.holders[f"up-{info.port}"] = (info.pid, "poolhouse-serve up")
+                held.holders[f"up-{info.port}"] = (info.pid, "poolhouse serve up")
                 held.records[f"up-{info.port}"] = held.records.get(info.lease, {})
                 self._end(held, info.lease, keep_record=True)
                 self._write_held()
@@ -495,18 +501,35 @@ class Broker(BrokerStops, BrokerHolds):
             if isinstance(turn, Grant):
                 return turn
             placeholder, evicted = turn
-            if not self._all_unused(placeholder, evicted, ask.pid):
-                continue   # one is in use: nothing is loaded in its place, and the ask waits and plans again
-            for held in evicted:
-                said = f"to make room for {ask.models[0]} ({ask.purpose})"
-                self.say(f"stopping port {held.port} ({held.model}) {said}")
-                self._stop(held, f"nothing else uses it; stopped {said}", asker=caller)
+            left = list(evicted)
             try:
+                if not self._all_unused(placeholder, evicted, ask.pid):
+                    continue   # one is in use: nothing is loaded in its place, and the ask waits and plans again
+                for held in evicted:
+                    said = f"to make room for {ask.models[0]} ({ask.purpose})"
+                    self.say(f"stopping port {held.port} ({held.model}) {said}")
+                    self._stop(held, f"nothing else uses it; stopped {said}", asker=caller)
+                    left.remove(held)
                 return self._start(waiting, placeholder)
             except Measuring as why:
-                if time.monotonic() >= deadline:
-                    raise BrokerError(f"waited for {ask.purpose} ({ask.models[0]}): {why}") from why
-                time.sleep(POLL_S)
+                measured = why
+            finally:
+                self._unplace(placeholder, left)
+            if time.monotonic() >= deadline:
+                raise BrokerError(f"waited for {ask.purpose} ({ask.models[0]}): {measured}") from measured
+            time.sleep(POLL_S)
+
+    def _unplace(self, placeholder: Held, left: list[Held]) -> None:
+        """After `_place`, however it ended: a placeholder still loading goes, since nothing is loading it, and the servers
+        it was to replace that were not stopped are listed again. A start that succeeded leaves nothing to do."""
+        with self._cond:
+            if not placeholder.loading:
+                return
+            if self.servers.get(placeholder.port) is placeholder:
+                del self.servers[placeholder.port]
+            for held in left:
+                self.servers.setdefault(held.port, held)
+            self._cond.notify_all()
 
     def release(self, lease: str) -> bool:
         """Let go of ``lease``. False when nothing held it."""
@@ -591,7 +614,7 @@ class Broker(BrokerStops, BrokerHolds):
                 [*(h.short_of(ask.spec) for h in busy if h.serves(ask.models)
                    and h.short_of(ask.spec)), *(self._held_said(h) for h in busy)])
         # a queued ask waits out a failed start on its port and then makes its own: it does not fail with that one
-        if left := max(m.cooling(ask.port) for m in (self.manager, *self.managers.values())):
+        if left := max(one.cooling(ask.port) for one in (self.launcher, *self.launchers.values())):
             return None, [], f"port {ask.port}: a start there failed; the next is made in {left:.1f}s"
         evict = [h for h in mine if h.ours and not ask.spec.get("private")]
         return self._fit(ask, evict)
@@ -626,7 +649,7 @@ class Broker(BrokerStops, BrokerHolds):
         if why := held.spared_why():
             return f"port {held.port} serves {held.model}, left running: {why}"
         who =", ".join(f"pid {pid}" + (f" ({label})" if label else "")
-                        for pid, label in held.holders.values()) or "loading"
+                        for pid, label in held.holders.values()) or ("loading" if held.loading else "nobody")
         return f"port {held.port} serves {held.model} for {held.purpose or 'no purpose'}, held by {who}"
 
     def _share(self, waiting: Waiting, held: Held) -> Grant:
@@ -665,25 +688,21 @@ class Broker(BrokerStops, BrokerHolds):
         spec = waiting.ask.server_spec(placeholder.port)
         try:
             with bound(ASKING, waiting.ask.pid), grant.broker_grant():
-                info = self._manager_for(waiting.ask.options)._start_server(
-                    spec, how=Starting(roam=False, who=waiting.ask.label))
+                info = self._launcher_for(waiting.ask.options).start(spec, how=Starting(roam=False, who=waiting.ask.label))
+            params = serving_params(info.base_url)
+            names = (str(spec.model), *reported_models(info.base_url))
+            self._hand_to(waiting.ask.pid, info.pid)
         except Measuring:
-            with self._cond:
-                self.servers.pop(placeholder.port, None)
-                self._cond.notify_all()
             raise
         except (ServerFailed, PreflightFailed, OSError, TypeError, ValueError) as exc:
-            with self._cond:
-                self.servers.pop(placeholder.port, None)
-                self._cond.notify_all()
             raise BrokerError(f"{spec.model} did not start on port {spec.port}: {exc}") from exc
-        params = serving_params(info.base_url)
-        self._hand_to(waiting.ask.pid, info.pid)
         with self._cond:
             placeholder.info, placeholder.pid, placeholder.loading = info, info.pid, False
-            placeholder.names = (str(spec.model), *reported_models(info.base_url))
-            placeholder.loaded_file = params.model if params else None
-            self._write_held()
+            placeholder.names, placeholder.loaded_file = names, params.model if params else None
+            try:
+                self._write_held()
+            except (OSError, RuntimeError, ValueError) as why:   # it is up: the lease is granted, and reap writes the file again
+                self.say(f"port {placeholder.port}: who holds it was not written yet: {why}")
             self._cond.notify_all()
         ask = waiting.ask
         return Grant(lease=waiting.lease, purpose=ask.purpose, model=placeholder.model,
@@ -694,9 +713,9 @@ class Broker(BrokerStops, BrokerHolds):
         if held.pid:
             inuse.stopped(held.port, held.pid, why, asker=asker)
         if held.info is not None and not held.info.adopted:
-            self.manager._stop_server(held.info, why="")
+            self._end_server(held.info, why="")
         elif held.pid and self.alive(held.pid):   # a number off a record: signalled only while it is still that server
-            if self.manager._proven(held.port, held.pid):
+            if self.manager.proven(held.port, held.pid):
                 kill_process_tree(held.pid)
             else:
                 self.say(f"port {held.port}: pid {held.pid} is not shown to be the server on record; it is left alone and the record forgotten")
@@ -765,11 +784,11 @@ class Broker(BrokerStops, BrokerHolds):
             if not holders and isinstance(owner, int) and owner not in (pid, me) and self.alive(owner):
                 holders = {f"recorded-{port}": (owner, "recorded owner")}
             if owner == pid:
-                holders[f"up-{port}"] = (pid, "poolhouse-serve up")
+                holders[f"up-{port}"] = (pid, "poolhouse serve up")
             if holders and orphaned(entry, strict=True):
                 # the broker that leased it is gone (it handed over, or died) and processes still use it: it is
                 # this broker's now, not an orphan for the next start to stop
-                self.manager._take_over(port, entry, say=self.say)
+                self.manager.take_over(port, entry, say=self.say)
             found.append(Held(port=port, model=str(entry.get("model") or ""), pid=pid,
                               ours=not entry.get("unmanaged"), purpose=str(was.get("purpose") or ""), idle_since=now, holders=holders,
                               records=why,

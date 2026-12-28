@@ -38,7 +38,7 @@ case "$1" in
 esac
 """
 FAKE_SERVE = """#!/bin/sh
-echo "serve $@" >> "@LOG@/serve-calls"
+echo "$@" >> "@LOG@/serve-calls"
 echo "nothing is serving on port 8080."
 """
 
@@ -65,7 +65,7 @@ def world(tmp_path):
     log.mkdir()
     bin_dir.mkdir()
     for name, body in (("poolhouse-claude", FAKE_MODEL), ("claude", FAKE_MODEL), ("gh", FAKE_GH),
-                       ("poolhouse-workspace", FAKE_WORKSPACE), ("poolhouse-serve", FAKE_SERVE)):
+                       ("poolhouse-workspace", FAKE_WORKSPACE), ("poolhouse", FAKE_SERVE)):
         (bin_dir / name).write_text(body.replace("@LOG@", str(log)), encoding="utf-8")
         (bin_dir / name).chmod(0o755)
     (log / "prs.json").write_text("[]", encoding="utf-8")
@@ -297,6 +297,6 @@ def test_the_default_local_model_is_the_broker_pick_and_is_named(monkeypatch):
     assert saw["coding"] is True
     assert any("Qwen3.8-Coder-test" in line for line in said)
     monkeypatch.setattr(module.localmodel, "choose",
-                        lambda *_args, **_kwargs: localmodel.Pick(problem="none downloaded", hint="poolhouse-models find x"))
+                        lambda *_args, **_kwargs: localmodel.Pick(problem="none downloaded", hint="poolhouse models find x"))
     with pytest.raises(SystemExit):
         module.default_local_model(said.append)

@@ -71,7 +71,7 @@ def test_auto_selects_a_dense_qwen_when_it_fits_and_no_moe_is_available(tmp_path
 def test_with_only_flash_next_downloaded_it_says_what_to_fetch_and_picks_nothing():
     pick = localmodel.choose(localmodel.AUTO, installed=[info("Qwen3.8-Flash-Next-Q4.gguf", 4)],
                              selection=localmodel.Selection(machine=BIG, search=False))
-    assert not pick.ok and "poolhouse-models find" in pick.hint and not pick.ref
+    assert not pick.ok and "poolhouse models find" in pick.hint and not pick.ref
 
 def test_a_model_that_does_not_fit_gets_one_line_and_the_smaller_choice():
     have = [info("Qwen3.6-35B-A3B-Q4.gguf", 200), info("Qwen3-30B-A3B-Q4.gguf", 18)]
@@ -149,10 +149,9 @@ def test_model_identity_keeps_valid_claims_and_bounds_display_names(name, expect
 
 
 def test_a_local_agent_is_served_at_the_largest_context_its_model_and_machine_allow(tmp_path, monkeypatch):
-    from conftest import write_gguf
-
     from poolhouse.hub.probe import GIB
     from poolhouse.serve import largest, suggest
+    from tests.kit.gguf import write_gguf
 
     path = write_gguf(tmp_path / "agent-Q4_K_M.gguf", {
         "general.architecture": "llama", "llama.block_count": 32, "llama.context_length": 131072,

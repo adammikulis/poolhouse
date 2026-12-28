@@ -1,4 +1,4 @@
-"""``python -m poolhouse.train decider`` and ``poolhouse-decide train``: the command line of
+"""``python -m poolhouse.train decider`` and ``poolhouse decide train``: the command line of
 `poolhouse.train.decider`."""
 
 from __future__ import annotations
@@ -88,7 +88,7 @@ def run(args: Namespace) -> int:
             f"Brier {b['brier']:.3f}, ECE {b['ece']:.3f}")
     for w in got.warnings:
         warn(w)
-    say(f"registered as {s.name!r}; score it with: poolhouse-decide eval FILE --decider {s.name}")
+    say(f"registered as {s.name!r}; score it with: poolhouse decide eval FILE --decider {s.name}")
     say(json.dumps({"data_hash": got.data_hash}))
     return 0
 

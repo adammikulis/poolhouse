@@ -12,12 +12,11 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import maintenance, runtime
+from poolhouse import maintenance, procscan, runtime
 from poolhouse.lock import Busy
 from poolhouse.log import warn
 from poolhouse.redact.secrets import env_secrets, redact
-from poolhouse.serve import broker_wire, process as processes
-from poolhouse.serve.process import pid_exists, started_at
+from poolhouse.serve import broker_wire
 
 from . import compute_artifact, compute_install
 from .environment import CATALOG
@@ -51,7 +50,7 @@ def managed_busy(environments):
     coordinator = psutil.Process()
     own = (os.getpid(), coordinator.create_time())
     username = coordinator.username()
-    for process, info in processes.readable(['pid', 'cmdline', 'username'], uncertain=True):
+    for process, info in procscan.readable(['pid', 'cmdline', 'username'], uncertain=True):
         try:
             born = process.create_time()
             if (process.pid, born) == own:
@@ -89,7 +88,7 @@ def broker_idle():
     global _retiring
     if _retiring is not None:
         pid, born = _retiring
-        if pid_exists(pid) and started_at(pid) in (None, born):
+        if procscan.alive(pid) and procscan.started_at(pid) in (None, born):
             return False
         _retiring = None
     record = broker_wire._record()
@@ -99,9 +98,9 @@ def broker_idle():
     if (type(pid) is not int or pid <= 0 or type(born) not in (int, float)
             or not math.isfinite(born) or born <= 0):
         return False
-    if not pid_exists(pid):
+    if not procscan.alive(pid):
         return True
-    actual = started_at(pid)
+    actual = procscan.started_at(pid)
     if actual is None:
         return False
     if actual != born:

@@ -18,12 +18,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import coding, coding_policy, errors, harnessing
+from poolhouse import coding, coding_policy, errors, harnessing, procscan
 from poolhouse.board import person
 from poolhouse.fleet import conversation_graph as graph
 from poolhouse.fleet.conversation_types import safe
 from poolhouse.fleet.conversations import Conversations
-from poolhouse.serve.process import kill_process_tree, started_at
+from poolhouse.serve.process import kill_process_tree
 from poolhouse.workspace import coding_events, localeffort
 
 MAX_EVENT = 1048576
@@ -64,7 +64,7 @@ class Turn:
         if process is None:
             return
         if isinstance(process, multiprocessing.process.BaseProcess):
-            birth = started_at(process.pid)
+            birth = procscan.started_at(process.pid)
             self.cancellation.set()
             process.join(timeout=3)
             if process.is_alive():

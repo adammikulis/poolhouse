@@ -10,12 +10,12 @@ from __future__ import annotations
 import argparse
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.bench import fitcontext, thinking
 from poolhouse.bench.serve import _suffix
 from poolhouse.serve.fit import Fit
 from poolhouse.serve.serving import Config, Serving
+from tests.kit.gguf import write_gguf
 
 GIB = 1024**3
 MODEL = "thornfield-8B-Q4_K_M.gguf"

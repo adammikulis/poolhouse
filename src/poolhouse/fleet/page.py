@@ -9,7 +9,8 @@ from pathlib import Path
 from poolhouse.ui import Component, assemble, load
 
 from . import notice_copy, vocabulary
-from .updates import GIT_URL, current_version
+from .releases import REPO
+from .updates import current_version
 
 WEB = Path(__file__).parent / "web"
 COMPONENTS_DIR = WEB / "components"
@@ -77,7 +78,7 @@ def _notice(*, app: bool, measures: bool) -> tuple[str, str]:
         return "", ""
     title = escape(notice_copy.TITLE)
     text = "".join(f"<p>{escape(line)}</p>" for line in notice_copy.PARAGRAPHS) \
-        + f'<a href="{escape(GIT_URL + "/issues")}" target="_blank" rel="noopener noreferrer">Report bugs on GitHub</a>'
+        + f'<a href="{escape(f"https://github.com/{REPO}/issues")}" target="_blank" rel="noopener noreferrer">Report bugs on GitHub</a>'
     if app:
         return "", f'<details class="experimental-note"><summary>{title}</summary><div class="card">{text}</div></details>'
     return f'<aside class="card wide calculation-notice" aria-label="Experimental software"><h1>{title}</h1>{text}</aside>', ""

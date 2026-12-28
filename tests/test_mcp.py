@@ -19,7 +19,7 @@ from poolhouse import mcp as server
 from poolhouse.workspace import tools as workspace_tools
 
 EXPECTED = {"serve_status", "serve_up", "serve_down", "serve_escalate", "models_find",
-            "models_files", "models_fetch", "bench_run", "bench_status", "bench_history",
+            "models_files", "models_pull", "bench_run", "bench_status", "bench_history",
             "bench_show", "fleet_members", "world_make", "setup_look", "doctor",
             "speech_providers", "speech_transcribe", "speech_say", "decide",
             "conversation_compact", *workspace_tools.NAMES}
@@ -110,10 +110,11 @@ class TestTheTools:
         assert "--threads" not in captured[1] and "--context" not in captured[1]
 
     def test_serve_status_calls_the_look_the_command_calls(self, monkeypatch):
-        from poolhouse.serve import ops
+        from poolhouse import mcp
+        from poolhouse.serve import status_cli
 
-        monkeypatch.setattr(ops, "recorded_servers", lambda state: {8083: {"model": "x"}})
-        monkeypatch.setattr(ops, "look", lambda port, records: ops.Snapshot(
+        monkeypatch.setattr(mcp, "recorded_servers", lambda state: {8083: {"model": "x"}})
+        monkeypatch.setattr(status_cli, "look", lambda port, records: status_cli.Snapshot(
             port=port, base_url=f"http://127.0.0.1:{port}", model="quince-2b.gguf",
             context=8192, slots=1, recorded=port in records) if port == 8083 else None)
         (reply,) = drive(rpc(1, "tools/call", name="serve_status", arguments={"port": 8080}))
@@ -165,7 +166,7 @@ class TestTheTools:
         def down(*a, **k):
             raise RuntimeError("the Hub is somebody else's machine")
 
-        monkeypatch.setattr(hub, "find", down)
+        monkeypatch.setattr(hub, "search", down)
         (reply,) = drive(rpc(1, "tools/call", name="models_find", arguments={"words": "larch"}))
         assert reply["result"]["isError"]
         assert "somebody else's machine" in reply["result"]["content"][0]["text"]
@@ -213,7 +214,7 @@ class TestTheCompactTool:
 
 class TestTheSpeechTools:
     """No speech engine is installed where the suite runs, so a fake stands on the registry
-    the tools resolve through -- the same one ``poolhouse-speech`` resolves through."""
+    the tools resolve through -- the same one ``poolhouse speech`` resolves through."""
 
     @pytest.fixture(autouse=True)
     def registered(self, monkeypatch):

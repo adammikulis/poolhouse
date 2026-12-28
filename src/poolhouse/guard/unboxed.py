@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from pathlib import PurePath
 from typing import Any
 
-from poolhouse import protectedwrites, secretpaths, worktreerules
+from poolhouse import protectedwrites, secretpaths, shellprefix, worktreerules
 from poolhouse.guard import shellscan
 
 __all__ = ["Effect", "Ground", "effects", "refusal", "written"]
@@ -205,9 +205,7 @@ def _line(line: str, ground: Ground, here: str | None, depth: int) -> Iterator[E
                 yield Effect(f"{target} {CREDENTIAL}")
             if not reads and target not in NOWHERE and not target.lstrip("&").isdigit() and target != "-":
                 yield _written(target, here, ground)
-        words = list(segment.argv)
-        while words and re.match(r"\w+=", words[0]):
-            words.pop(0)
+        words = shellprefix.assignments(segment.argv)[1]
         if not words:
             continue
         if _program(words[0]) in ("cd", "pushd"):
@@ -236,8 +234,14 @@ def _command(words: list[str], ground: Ground, here: str | None, depth: int) -> 
     name, rest, fed = _program(words[0]), words[1:], False
     while name in LAUNCHERS:
         fed = fed or name == "xargs"
-        while rest and (not rest[0] or rest[0].startswith("-") or re.match(r"(\w+=|\d+(\.\d+)?[smhd]?$)", rest[0])):
-            rest = rest[1:]
+        if name == "env":
+            started = shellprefix.unwrap(name, rest)
+            if started.folder is not None:
+                here = _place(started.folder, here, ground)
+            rest = started.rest
+        else:
+            while rest and (not rest[0] or rest[0].startswith("-") or re.match(r"(\w+=|\d+(\.\d+)?[smhd]?$)", rest[0])):
+                rest = rest[1:]
         if not rest:
             return
         words, name, rest = rest, _program(rest[0]), rest[1:]

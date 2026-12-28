@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pytest
 
+from poolhouse import procscan
 from poolhouse.graph.access import (
     LockError,
     holder,
     lock_path,
-    pid_alive,
     publish,
     read_lock,
     reading,
@@ -62,9 +62,9 @@ def a_store(tmp_path):
 
 
 def test_a_live_process_is_alive_and_a_freed_pid_is_not():
-    assert pid_alive(os.getpid())
-    assert not pid_alive(2 ** 22 - 1)
-    assert not pid_alive(0) and not pid_alive(-1)
+    assert procscan.alive(os.getpid())
+    assert not procscan.alive(2 ** 22 - 1)
+    assert not procscan.alive(0) and not procscan.alive(-1)
 
 
 def test_the_lease_records_who_holds_it(tmp_path):

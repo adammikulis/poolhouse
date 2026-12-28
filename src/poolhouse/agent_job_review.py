@@ -6,7 +6,7 @@ rewritten answer rejected with the same findings), and a pass that goes nowhere 
 
 The verdict is the object the reviewer's own last words end with, holding a token made for that one review and told to that reviewer alone, so no
 text of the task, the project or the worker can hold it. A reviewer that fails, ran no tool before accepting, or ends with no such object never
-accepts. Every round is kept in the run's grading record as a `self-check` entry (`agent_job_store.keep`), which is never a grade, and `result` and
+accepts. Every round is kept in the run's grading record as a `self-check` entry (`agent_job_record.keep`), which is never a grade, and `result` and
 `status` show it from there.
 """
 
@@ -26,7 +26,6 @@ from poolhouse import (
     agent_job_candidate,
     agent_job_record,
     agent_job_recorder,
-    agent_job_store as store,
     harness,
 )
 from poolhouse.briefing import REQUIRED_BRIEFING
@@ -250,7 +249,7 @@ def _tokens(used: harness.Usage) -> dict[str, Any]:
 def noted(name: str, ask: Pass, ran: Ran, began: float) -> None:
     """Keep the pass that has ended in the run's records, with its time and tokens and what broke it off from outside."""
     agent_job_recorder.of(name).ended(ask, ran, time.time() - began)
-    store.keep(name, phase={"phase": ask.phase, "round": ask.round, "attempt": ask.attempt, "seconds": round(time.time() - began, 2),
+    agent_job_record.keep(name, phase={"phase": ask.phase, "round": ask.round, "attempt": ask.attempt, "seconds": round(time.time() - began, 2),
                             **_tokens(ran.answer.spent), "tool_calls": ran.calls, "error": ran.answer.why if ran.answer.is_error else "",
                             "broke": ran.broke})
 
@@ -306,7 +305,7 @@ def verdict_of(text: str, token: str) -> tuple[dict[str, Any] | None, str]:
     return {"verdict": word, "findings": findings, "checks": checks}, ""
 
 
-def _brief(rec: store.AgentJob, tools: tuple[str, ...]) -> str:
+def _brief(rec: agent_job_record.AgentJob, tools: tuple[str, ...]) -> str:
     folder = "a copy of the project" if rec.source else "an empty folder"
     return REQUIRED_BRIEFING.format(owner=rec.lead) + BRIEF.format(tools=", ".join(tools), folder=folder)
 
@@ -351,7 +350,7 @@ def tested(name: str, files: str) -> str:
     return "\n\n".join(_run(*each, files) for each in list(runs.values())[-TESTS_SHOWN:])
 
 
-def _known(rec: store.AgentJob, made: tuple[str, str], before: Before, limit: int) -> str:
+def _known(rec: agent_job_record.AgentJob, made: tuple[str, str], before: Before, limit: int) -> str:
     """What a review is given beside the work itself (``made``: its change and what names the changed files): for work that edits, the size of the
     change and the test runs; and what the rounds ``before`` leave: passes ended unfinished, a verdict that did not hold, the findings still
     open."""
@@ -374,7 +373,7 @@ def _listed(findings: Sequence[dict[str, str]]) -> str:
     return "\n".join(f"{number}. {each['what']}\n   evidence: {each.get('evidence') or 'none given'}" for number, each in enumerate(findings, 1))
 
 
-def review(rec: store.AgentJob, round_: int, made: tuple[str, str, str], window: int, before: Before) -> Pass:
+def review(rec: agent_job_record.AgentJob, round_: int, made: tuple[str, str, str], window: int, before: Before) -> Pass:
     """The pass of review ``round_`` of the work ``made`` (its answer, its change and what names the changed files). Until a review has rejected it,
     the reviewer is told the task and, of work that edits, the change and its test runs, else the answer. After that (``before.narrow``) the change
     in ``made`` is what was changed since the rejected work, and it is told to check only that and the findings. One that has a reviewer ``before``
@@ -398,7 +397,7 @@ def review(rec: store.AgentJob, round_: int, made: tuple[str, str, str], window:
                 anew=anew)
 
 
-def fix(rec: store.AgentJob, work: Pass, rejected: tuple[int, Sequence[dict[str, str]]], made: tuple[str, str, str], window: int) -> Pass:
+def fix(rec: agent_job_record.AgentJob, work: Pass, rejected: tuple[int, Sequence[dict[str, str]]], made: tuple[str, str, str], window: int) -> Pass:
     """The pass that fixes what a review ``rejected`` (its round and findings) in the work ``made`` (as `review` takes it): the worker's tools and
     prompt, in a session of its own, told the findings and, so that it need not find the work again, the change and its test runs, else the
     answer."""
@@ -465,7 +464,7 @@ def _changed_since(bench: Bench, before: Before, whole: str) -> str:
         return whole
 
 
-def looped(rec: store.AgentJob, bench: Bench, work: Pass, answer: harness.Answer) -> tuple[harness.Answer, Outcome]:
+def looped(rec: agent_job_record.AgentJob, bench: Bench, work: Pass, answer: harness.Answer) -> tuple[harness.Answer, Outcome]:
     """Review the work whose last answer is ``answer`` and fix what is found, until a reviewer accepts, a fix fails, the rounds make no progress or
     the limit of rounds the lead named (``rec.review_rounds``) is reached; the answer of the last pass that worked, and what came of it."""
     allowed, limit = rec.review_rounds, max(MIN_SHOWN, bench.window)
@@ -482,7 +481,7 @@ def looped(rec: store.AgentJob, bench: Bench, work: Pass, answer: harness.Answer
         began = time.time()
         ran = bench.run_pass(ask)
         verdict, why = _judged(ran, ask.token)
-        store.keep(rec.name, grade={
+        agent_job_record.keep(rec.name, grade={
             "kind": SELF_CHECK, "grader": SELF_CHECK, "model": rec.model, "at": time.time(), "round": round_,
             "scope": "fix" if before.narrow else "whole",
             "verdict": verdict["verdict"] if verdict else "none", "critique": why, "findings": verdict["findings"] if verdict else [],

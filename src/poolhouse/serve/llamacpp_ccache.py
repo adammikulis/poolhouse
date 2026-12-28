@@ -13,7 +13,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import executable_libraries, home, platform as host, safelaunch
+from poolhouse import home, platform as host, safelaunch
 
 __all__ = ["ABSENT", "LANGUAGES", "MAX_SIZE", "Ccache", "find"]
 
@@ -146,6 +146,6 @@ def find() -> Ccache | None:
         return None
     directory = cache_dir()
     directory.mkdir(parents=True, exist_ok=True)
-    libs = executable_libraries.paths(exe, _spawn)
+    libs = host.shared_libraries(exe, _spawn)
     trees = {_tree(exe), *(_tree(lib) for lib in libs), *(_link_parent(lib) for lib in libs)} - {""}
     return Ccache(exe, Path(os.path.realpath(directory)), tuple(sorted(trees)))

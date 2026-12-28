@@ -115,9 +115,9 @@ def test_cancel_requests_the_owner_without_signalling_the_recorded_pid(table, mo
 
 def start_following(table, argv, tree, pid, owner="alice"):
     """Start a run that follows its job from the process ``pid``; the job id and whether the run joined a job."""
-    jobs, script, root = table
+    jobs, _, root = table
     follower = {"pid": pid, "started": storage.process_start(pid), "owner": owner}
-    return jobs.start(argv, {"id": owner}, root, script, {"key": {"argv": argv, "tree": tree}, "follower": follower})
+    return jobs.start(argv, {"id": owner}, root, {"key": {"argv": argv, "tree": tree}, "follower": follower})
 
 
 def sleepers(count):
@@ -158,7 +158,7 @@ def test_a_cancel_requested_before_the_supervisor_starts_is_honored(table):
               "side = pathlib.Path(os.environ['POOLHOUSE_JOBS_HOME']) / sys.argv[2] / 'test.json'\n"
               "while 'stopping' not in json.loads(side.read_text()): time.sleep(0.01)\n")
     script.write_text(prefix + script.read_text())
-    job, _ = jobs.start(ARGV, {'id': 'alice'}, root, script, {})
+    job, _ = jobs.start(ARGV, {'id': 'alice'}, root, {})
     assert jobs.stop(job, 'alice').endswith('stopped')
     assert jobs.read(job)['state'] == 'stopped'
 
@@ -331,9 +331,9 @@ def test_a_run_that_joined_a_job_is_told_when_the_job_s_tree_is_not_the_tree_it_
     monkeypatch.setattr(jobs, "start", lambda *args: ("job", True))
     monkeypatch.setattr(jobs, "wait", lambda *args, **kwargs: {"state": "done", "exit": 0, "tree": "tree-b"})
     owner = {"id": "alice"}
-    assert jobs.follow(ARGV, owner, root, root / "runner.py", {"key": {"argv": ARGV, "tree": "tree-a"}}) == 4
+    assert jobs.follow(ARGV, owner, root, {"key": {"argv": ARGV, "tree": "tree-a"}}) == 4
     assert "does not describe this run's tree" in capsys.readouterr().err
-    assert jobs.follow(ARGV, owner, root, root / "runner.py", {"key": {"argv": ARGV, "tree": "tree-b"}}) == 0
+    assert jobs.follow(ARGV, owner, root, {"key": {"argv": ARGV, "tree": "tree-b"}}) == 0
 
 
 def test_a_job_records_its_tree_in_its_key_so_a_later_run_can_join_it(table):

@@ -1,4 +1,4 @@
-"""What `ServerManager` does before a process is started: reuse a server that already fits, wait for one that is loading, take the
+"""What the broker's `Launcher` does before a process is started: reuse a server that already fits, wait for one that is loading, take the
 memory and the slot for it from the node's lease table, stop what a dead process left running, and take in an unmanaged server
 when the setting allows it.
 
@@ -12,26 +12,26 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import threading
 import time
 from collections.abc import Callable
-from contextlib import AbstractContextManager
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from poolhouse import leasetable
 from poolhouse.client import is_healthy, reported_models
 from poolhouse.client.health import refuses_key, serving_params
 from poolhouse.node_health import Refused
-from poolhouse.ownership import recorded_servers, same_process
+from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission, engines, inuse, ledger, node_memory, projector, unmanaged
-from poolhouse.serve.backend import Lease, ServerBackend, ServerFailed, ServerInfo, ServerSpec
+from poolhouse.serve.backend import Lease, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.events import Event, emit
-from poolhouse.serve.leases import merge_state, orphaned
+from poolhouse.serve.leases import orphaned
 from poolhouse.serve.matching import model_matches, serving_mismatch
 from poolhouse.serve.ports import DEFAULT_HOST
 from poolhouse.serve.process import kill_process_tree
+
+if TYPE_CHECKING:
+    from poolhouse.serve.manager import ServerManager
 
 __all__ = ["Admitting"]
 
@@ -41,22 +41,9 @@ POLL_S = 0.25
 
 
 class Admitting:
-    """The admission half of `ServerManager`: it reads and writes the manager's records."""
+    """The admission half of the broker's `Launcher`: it reads and writes its manager's records."""
 
-    state_file: Path
-    say: Callable[[str], None] | None
-    table: leasetable.Table
-    if TYPE_CHECKING:
-        _mine: dict[str, dict]
-
-        def _exclusive(self) -> AbstractContextManager[None]: ...
-        def _load(self) -> dict: ...
-        def _write(self, state: dict) -> None: ...
-        def _save(self) -> None: ...
-        def _pending(self, spec: ServerSpec, *, lease: str = "", est_mb: int = 0, spare_mb: int = 0) -> Lease: ...
-        def backend_for(self, spec: ServerSpec) -> ServerBackend: ...
-        def adopt(self, spec: ServerSpec) -> ServerInfo | None: ...
-        def _port_lock(self, port: int) -> threading.Lock: ...
+    manager: ServerManager
 
     def _admitted(self, spec: ServerSpec, *, on_event: Event | None = None, reuse: bool = False, load_s: float = 0.0,
                   asked: ServerSpec | None = None, shared: ServerSpec | None = None) -> Lease | ServerInfo:
@@ -70,7 +57,7 @@ class Admitting:
         serve ``spec`` is still loading (up to ``load_s``) and while either holds the memory for the servers up; raises
         `AdmissionRefused` when it could never fit or no room comes free in `admission.wait_s()`.
         """
-        told = self.say or logger.info
+        told = self.manager.say or logger.info
         began = time.monotonic()
         memory_until = began + admission.wait_s()
         wanted = engines.wanted_bytes(shared or spec)
@@ -83,8 +70,8 @@ class Admitting:
         waiting = last = ""
         try:
             while True:
-                with ledger.reserving(self.state_file):
-                    records = recorded_servers(self.state_file)
+                with ledger.reserving(self.manager.state_file):
+                    records = recorded_servers(self.manager.state_file)
                     found, loading = (self._compatible(shared or spec, records, on_event) if reuse
                                       else (None, False))
                     if found is None and reuse and asked is not None:
@@ -94,21 +81,21 @@ class Admitting:
                     if not loading or time.monotonic() - began >= load_s:
                         room, said = ledger.fits(records, need, besides=spec.port)
                         if not reserved and room:
-                            self._pending(spec, lease="", est_mb=need, spare_mb=spare)
+                            self.manager.pending(spec, lease="", est_mb=need, spare_mb=spare)
                             reserved = True
                         if reserved:
-                            request = request or node_memory.ask(self.table, spec, wanted, pid=os.getpid(),
+                            request = request or node_memory.ask(self.manager.table, spec, wanted, pid=os.getpid(),
                                                                  ttl_s=int(load_s) + admission.KEEP_S)
                             if request["state"] == "held":
                                 handed = True
-                                return self._pending(spec, lease=request["id"], est_mb=need, spare_mb=spare)
-                            waiting = f"waiting for memory -- {node_memory.said(self.table, wanted)}"
+                                return self.manager.pending(spec, lease=request["id"], est_mb=need, spare_mb=spare)
+                            waiting = f"waiting for memory -- {node_memory.said(self.manager.table, wanted)}"
                         else:
                             waiting = f"waiting for memory -- {said}"
                         self._stop_leaked(records, told)
                         if time.monotonic() >= memory_until:
                             raise admission.AdmissionRefused(
-                                f"port {spec.port}: {node_memory.said(self.table, wanted) if reserved else said}; no memory came "
+                                f"port {spec.port}: {node_memory.said(self.manager.table, wanted) if reserved else said}; no memory came "
                                 f"free in {admission.wait_s():.0f}s ({admission.ENV_WAIT} sets the wait)")
                     else:
                         waiting = "waiting for a server that serves it to finish loading"
@@ -120,10 +107,9 @@ class Admitting:
             if not handed:
                 if request is not None:
                     with contextlib.suppress(OSError, Refused):
-                        self.table.release(request["id"])
+                        self.manager.table.release(request["id"])
                 if reserved:
-                    self._mine.pop(str(spec.port), None)
-                    self._save()
+                    self.manager.unreserve(spec.port)
 
     def _polled(self, asked: dict | None) -> dict | None:
         """The request for memory after a short wait on it, or after a short sleep when there is none; None when the node dropped it."""
@@ -131,54 +117,22 @@ class Admitting:
             time.sleep(POLL_S)
             return None
         try:
-            return self.table.wait(asked["id"], POLL_S)
+            return self.manager.table.wait(asked["id"], POLL_S)
         except Refused:
             return None
-
-    def _bound(self, lease: str, pid: int | None) -> None:
-        """Bind the node's lease of a server to the server's process, so the memory comes back when it ends."""
-        if lease and pid:
-            try:
-                self.table.renew(lease, ttl_s=admission.KEEP_S, pid=pid)
-            except (Refused, OSError) as why:
-                logger.warning("the lease %s of the server (pid %s) was not bound to it: %s", lease, pid, why)
-
-    def _given_back(self, entry: dict | None) -> None:
-        """Give the node the lease an entry of the registry holds; the node ends it with the server's process anyway."""
-        if entry and entry.get("lease"):
-            with contextlib.suppress(Refused, OSError):
-                self.table.release(str(entry["lease"]))
-
-    def _record_of(self, port: int, pid: int | None) -> dict | None:
-        """The record naming ``pid`` as the server on ``port``: this manager's own entry, else the one on file."""
-        found = (self._mine.get(str(port)), self._load().get(str(port)))
-        return next((one for one in found if isinstance(one, dict) and one.get("pid") == pid), None)
-
-    def _proven(self, port: int, pid: int | None) -> int | None:
-        """``pid`` while a record names it as the server on ``port`` and `ownership.same_process` holds for that record, else
-        None: a stored number may be anybody's by now, so only a proven one is signalled."""
-        record = self._record_of(port, pid)
-        return pid if record and same_process(record) else None
-
-    def drop_record(self, port: int, pid: int | None) -> None:
-        """Take the record of ``port`` naming ``pid`` out of this manager and off the file, whoever wrote it. Nothing is signalled."""
-        own = self._mine.get(str(port))
-        if own is not None and own.get("pid") == pid:
-            self._given_back(self._mine.pop(str(port)))
-        self._given_back(ledger.forget(self.state_file, port, pid))
 
     def _stop_leaked(self, records: dict[int, dict], told: Callable[[str], None]) -> bool:
         """Stop every server whose leasing process has gone; whether any was."""
         stopped = False
         for port, entry in records.items():
-            if orphaned(entry) and not inuse.why_in_use(port, entry, self.state_file):
+            if orphaned(entry) and not inuse.why_in_use(port, entry, self.manager.state_file):
                 told(f"port {port}: stopping the server (pid {entry['pid']}) left running "
                      f"by pid {entry['owner_pid']}, which has exited")
                 inuse.stopped(port, entry["pid"], f"nothing uses it, pid {entry['owner_pid']} that leased it has exited and its memory is wanted")
                 kill_process_tree(int(entry["pid"]))
                 stopped = True
         if stopped:
-            self._save()
+            self.manager.save()
         return stopped
 
     def _compatible(self, spec: ServerSpec, records: dict[int, dict],
@@ -209,23 +163,16 @@ class Admitting:
 
     def _reusable(self, spec: ServerSpec, *, on_event: Event | None = None) -> ServerInfo | None:
         """A running server on another port that serves ``spec`` as asked, else ``None``."""
-        return self._compatible(spec, recorded_servers(self.state_file), on_event)[0]
+        return self._compatible(spec, recorded_servers(self.manager.state_file), on_event)[0]
 
     def _already_up(self, spec: ServerSpec, *, on_event: Event | None = None, roam: bool = True) -> ServerInfo:
         """The running server that serves ``spec``, on its port or, with ``roam``, another; `ServerFailed` when none does.
         Nothing is started, grown or stopped."""
-        with self._port_lock(spec.port):
-            found = self.adopt(spec) or (self._reusable(spec, on_event=on_event) if roam else None)
+        with self.manager.port_lock(spec.port):
+            found = self.manager.adopt(spec) or (self._reusable(spec, on_event=on_event) if roam else None)
         if found is None:
             raise ServerFailed(f"no server already up serves what port {spec.port} was asked for, and this lease starts none")
         return found
-
-    def register_unmanaged(self, port: int, seen: unmanaged.Examined) -> None:
-        """Put the examined server on ``port`` in the registry as one poolhouse does not own."""
-        with self._exclusive():
-            state = merge_state(self._load(), self._mine, os.getpid())
-            state[str(port)] = unmanaged.adopt_entry(port, seen)
-            self._write(state)
 
     def _unmanaged_on(self, spec: ServerSpec, told: Callable[[str], None]) -> ServerInfo | None:
         """The server poolhouse did not start that listens on ``spec.port``, taken into the
@@ -249,11 +196,11 @@ class Admitting:
             told(f"port {spec.port}: not adopting pid {seen.pid} -- " + "; ".join(mismatch))
             return None
         what = f"pid {seen.pid} on port {spec.port} serving {Path(seen.model).name or '?'}"
-        self.register_unmanaged(spec.port, seen)
+        self.manager.register_unmanaged(spec.port, seen)
         told(f"port {spec.port}: adopted {what} (setting {unmanaged.ENV}={how}); poolhouse "
              "queues its requests and counts its memory, and never stops it")
         logger.warning("adopted unmanaged server: pid=%s port=%s model=%s by pid %s",
                        seen.pid, spec.port, seen.model, os.getpid())
         return ServerInfo(base_url=base_url, port=spec.port, pid=seen.pid,
-                          backend=self.backend_for(spec).name,
+                          backend=self.manager.backend_for(spec).name,
                           adopted=True)

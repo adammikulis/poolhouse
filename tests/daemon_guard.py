@@ -101,25 +101,26 @@ class _Spawns:
 @contextlib.contextmanager
 def watching() -> Iterator[list[Started]]:
     """Yield the processes started through jobs and stop them on exit."""
-    from poolhouse import jobs
+    from poolhouse import jobs, procscan
 
     started: list[Started] = []
     real = jobs.subprocess
-    real_ended = jobs.ended
+    real_alive = procscan.alive
 
-    def ended(pid: int) -> bool:
+    def alive(pid: int | None, *args: Any, **how: Any) -> bool:
+        """A process this guard holds is asked through its owner, which keeps its leader to reap itself."""
         for child in started:
             if child.pid == pid:
-                return not child.running()
-        return real_ended(pid)
+                return child.running()
+        return real_alive(pid, *args, **how)
 
     jobs.subprocess = _Spawns(started)  # type: ignore[assignment]
-    jobs.ended = ended
+    procscan.alive = alive
     try:
         yield started
     finally:
         jobs.subprocess = real
-        jobs.ended = real_ended
+        procscan.alive = real_alive
         for child in started:
             with contextlib.suppress(ChildProcessError):
                 child.owner.cancel()

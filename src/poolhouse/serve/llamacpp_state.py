@@ -1,4 +1,4 @@
-"""The builds `poolhouse-serve llama-cpp` keeps: which is active, which came before, which is pinned."""
+"""The builds `poolhouse serve llama-cpp` keeps: which is active, which came before, which is pinned."""
 
 from __future__ import annotations
 

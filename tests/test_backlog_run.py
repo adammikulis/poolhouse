@@ -24,7 +24,6 @@ from backlog_kit import committed, git, project, spec, work
 
 from poolhouse import (
     agent_job_record,
-    agent_job_store as store,
     backlog,
     backlog_keep,
     backlog_ledger,
@@ -43,7 +42,7 @@ HOLDER = 4321
 
 def asked(pid: int) -> dict:
     """A waiting ask as the broker's snapshot gives it: the broker's own lease id, which is no hold's id, and the asking process."""
-    return {"lease": str(uuid.uuid4()), "purpose": "serve", "model": MODEL, "pid": pid, "label": f"poolhouse-serve up {MODEL}"}
+    return {"lease": str(uuid.uuid4()), "purpose": "serve", "model": MODEL, "pid": pid, "label": f"poolhouse serve up {MODEL}"}
 SERVER = {"model": MODEL, "context": 262_144, "parallel": 1}
 
 
@@ -76,7 +75,7 @@ class Computer:
         self.only_existing.append(sessions._ONLY_EXISTING.is_set())
         if words[0] != "start":
             if not self.stopped:   # `stop` marks the run it ended
-                store.set_status(words[1], "stopped")
+                agent_job_record.end(words[1], "stopped")
             return self.stopped
         if self.refuses:
             return 2
@@ -84,11 +83,11 @@ class Computer:
         name = f"run-{len(self.asked)}"
         source = given.get("--project") or str(Path.cwd())   # with no `--project`, an agent works on the project of the folder it starts in
         assert Path(source).resolve() != Path(__file__).resolve().parents[1], "the work below is committed: never in this repository"
-        store.save(store.AgentJob(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, spec=given["--spec"],
+        agent_job_record.save(agent_job_record.AgentJob(name, given["--as"], self.board, given["--task"], source, given["--model"], source=source, spec=given["--spec"],
                                   memory="--memory" in words, commit=committed(Path(source)), edit="--edit" in words,
                                   branch=f"agent/{name}" if "--edit" in words else ""))
-        store.set_status(name, "working")
         began(name, 4242)
+        agent_job_record.set_phase(name, "working")
         return 0
 
     def status(self) -> dict:
@@ -152,15 +151,15 @@ def states(root: Path) -> dict[str, str]:
 def ended(name: str, state: str = "done", *, changes: dict | None = None, checked: int | None = 0, peak: int = 50_000) -> str:
     """What an agent's runner leaves: a step of ``peak`` tokens, the check its record shows with exit ``checked``, and a commit of ``changes``
     (by default junk.txt deleted; none for an empty mapping) on the commit it started from; that commit."""
-    rec = store.load(name)
+    rec = agent_job_record.load(name)
     changes = {"junk.txt": None} if changes is None else changes
     commit = work(Path(rec.source), rec.commit, changes) if changes else ""
     agent_job_record.append(name, "usage", input_tokens=peak - 1000, cache_read_tokens=500, output_tokens=500)
     if checked is not None:
         agent_job_record.append(name, "result", tool="shell", command="test ! -e junk.txt", exit=checked, status="completed")
-    store.save_result(name, {"state": state, "input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
+    agent_job_record.save_result(name, {"input_tokens": 9, "output_tokens": 3, "cache_read_tokens": 1, "error": "", "text": "", "detail": "",
                              "turns": 1, "seconds": 1.0, "model_seconds": 1.0, "tree": {"branch": f"agent/{name}", "commit": commit}})
-    store.set_status(name, state)
+    agent_job_record.end(name, state)
     return commit
 
 
@@ -191,7 +190,7 @@ def test_a_job_starts_on_a_branch_under_the_runners_own_session_with_memory_and_
     given = dict(pairwise(words))
     assert (given["--as"], given["--spec"], given["--model"]) == ("backlog-runner-1", "junk-job", MODEL) and "--edit" in words
     assert "--memory" in words and "Your lead is backlog-runner-1" in given["--task"], "the session that outlives every lead's"
-    assert "--project" not in words and store.load("run-1").source == str(root.resolve()), "the default reach, from the project's own folder"
+    assert "--project" not in words and agent_job_record.load("run-1").source == str(root.resolve()), "the default reach, from the project's own folder"
     assert "--in-place" not in words and "--no-review" not in words
     assert backlog_run.step(root, computer.host())[0] == "running" and len(computer.asked) == 1
     assert states(root)["junk-job"] == "running"
@@ -203,8 +202,8 @@ def test_a_job_starts_on_a_branch_under_the_runners_own_session_with_memory_and_
     ({"processing": True}, "answering a request"),
     ({"processing": None}, "answering a request"),
     ({"waiting": 1}, "answering a request"),
-    ({"queue": [{"pid": 77, "label": "poolhouse-chat"}]}, "waited for by poolhouse-chat"),
-    ({"queue": [{"pid": 77, "label": "poolhouse-serve up Qwen3.8-27B.gguf"}]}, "waited for by poolhouse-serve up"),
+    ({"queue": [{"pid": 77, "label": "poolhouse chat"}]}, "waited for by poolhouse chat"),
+    ({"queue": [{"pid": 77, "label": "poolhouse serve up Qwen3.8-27B.gguf"}]}, "waited for by poolhouse serve up"),
     ({"claim_waiters": [{"pid": 78, "name": "gpu-training", "info": {"purpose": "a benchmark"}}]}, "a benchmark"),
     ({"requests": {"gpu": [{"pid": 77, "running": False}]}}, "waits for the gpu"),
     ({"taken_up": False}, "never starts another"),
@@ -233,7 +232,7 @@ def checked_turn(running: bool) -> dict:
 def test_a_holder_that_only_keeps_the_server_up_is_no_use_and_a_job_starts_at_once(root):
     release(root)
     computer = Computer()
-    computer.holders = [{"pid": 5, "label": "poolhouse-serve up Qwen.gguf"}, canary(), {"pid": 900, "label": "poolhouse-serve up"}]
+    computer.holders = [{"pid": 5, "label": "poolhouse serve up Qwen.gguf"}, canary(), {"pid": 900, "label": "poolhouse serve up"}]
     assert backlog_run.step(root, computer.host(idle_s=600))[0] == "launched"
 
 
@@ -534,7 +533,7 @@ def test_its_own_server_loading_and_coming_up_starts_the_job_at_once(root):
     computer.hold = dataclasses.replace(computer.hold, status="ready", lease=str(uuid.uuid4()))
     computer.servers = {8080: dict(SERVER)}
     computer.status = lambda: {"claims": {}, "queue": [], "requests": {},
-                               "servers": [{"port": 8080, "pid": 900, "holders": [{"pid": HOLDER, "label": f"poolhouse-serve up {MODEL}"}]}]}
+                               "servers": [{"port": 8080, "pid": 900, "holders": [{"pid": HOLDER, "label": f"poolhouse serve up {MODEL}"}]}]}
     assert backlog_run.step(root, host)[0] == "launched", "no minute's wait after its own load"
 
 
@@ -685,10 +684,10 @@ def test_work_that_is_not_one_commit_on_where_it_started_is_sent_back(root):
     release(root)
     computer = Computer()
     backlog_run.step(root, computer.host())
-    first = work(root, store.load("run-1").commit, {"extra.txt": "more\n"})
+    first = work(root, agent_job_record.load("run-1").commit, {"extra.txt": "more\n"})
     second = work(root, first, {"extra.txt": None, "junk.txt": None})
     ended("run-1", changes={})
-    store.save_result("run-1", {**store.result("run-1"), "tree": {"branch": "agent/run-1", "commit": second}})
+    agent_job_record.save_result("run-1", {**agent_job_record.result("run-1"), "tree": {"branch": "agent/run-1", "commit": second}})
     backlog_run.step(root, computer.host())
     assert "not one commit" in backlog_ledger.read(root)["jobs"]["junk-job"]["why"]
 
@@ -700,7 +699,8 @@ def test_an_ended_run_is_settled_by_whoever_looks_first_with_no_runner_polling(r
     ended("run-1")
     kind, _text = backlog_run.watch(root, computer.host())
     assert kind == "settled" and states(root)["junk-job"] == "review" and backlog_run.watch(root, computer.host()) is None
-    assert backlog_ledger.read(root)["ran"] == {"at": computer.host().clock(), "spec": "junk-job", "state": "review"}, "the check of local compute reads it"
+    over = jobs.epoch(jobs.latest(jobs.load("run-1")).ended)
+    assert backlog_ledger.ran(root) == {"at": over, "spec": "junk-job", "state": "review"}, "the check of local compute reads it"
 
 
 def test_a_job_added_or_changed_since_the_release_waits_for_the_next_one(root):

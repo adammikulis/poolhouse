@@ -23,7 +23,7 @@ def test_it_prints_the_build_the_builds_behind_and_the_age_and_warns_past_a_day(
     told, warned = said(fake)
     assert told == ["llama.cpp: build 11300, 59 behind master (30 hours old)"]
     assert len(warned) == 1 and warned[0].startswith("warning: llama.cpp build 11300 is 30 hours old")
-    assert "poolhouse-serve llama-cpp ensure" in warned[0]
+    assert "poolhouse serve llama-cpp ensure" in warned[0]
     assert fake.updates == []
 
 

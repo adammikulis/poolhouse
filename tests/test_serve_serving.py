@@ -140,17 +140,17 @@ def test_letting_go_releases_every_held_server(leases):
 
 def test_a_draft_that_cannot_be_found_is_served_without_it_out_loud(monkeypatch):
     """Said in silence once, and a model ran undrafted for an hour with nothing to show."""
-    import poolhouse.serve.ops as ops
+    from poolhouse.serve import resolving
 
     said: list[str] = []
-    monkeypatch.setattr(ops, "drafted", lambda *a, **k: (_ for _ in ()).throw(
+    monkeypatch.setattr(resolving, "drafted", lambda *a, **k: (_ for _ in ()).throw(
         RuntimeError("no repository listing")))
     assert draft_for("/models/weights.gguf", "auto", log=said.append) == ""
     assert said == ["no draft head: no repository listing"]
 
 
 def test_a_draft_is_resolved_for_the_build_that_has_to_load_it(monkeypatch):
-    import poolhouse.serve.ops as ops
+    from poolhouse.serve import resolving
 
     asked: list[tuple] = []
 
@@ -158,7 +158,7 @@ def test_a_draft_is_resolved_for_the_build_that_has_to_load_it(monkeypatch):
         asked.append((model, want, binary))
         return "/models/mtp-Q8_0.gguf"
 
-    monkeypatch.setattr(ops, "drafted", fake_drafted)
+    monkeypatch.setattr(resolving, "drafted", fake_drafted)
     from poolhouse.serve import backend
 
     monkeypatch.setattr(backend.LlamaServerBackend, "binary",
@@ -169,7 +169,7 @@ def test_a_draft_is_resolved_for_the_build_that_has_to_load_it(monkeypatch):
 
 
 def test_auto_takes_the_most_precise_projector_and_a_missing_one_is_no_projector(monkeypatch):
-    import poolhouse.serve.ops as ops
+    from poolhouse.serve import resolving
 
     asked: list[tuple] = []
 
@@ -177,11 +177,11 @@ def test_auto_takes_the_most_precise_projector_and_a_missing_one_is_no_projector
         asked.append((model, wanted, prefix, best))
         return "/models/mmproj-BF16.gguf"
 
-    monkeypatch.setattr(ops, "alongside", fake_alongside)
+    monkeypatch.setattr(resolving, "alongside", fake_alongside)
     assert projector_for("/models/weights.gguf", "auto") == "/models/mmproj-BF16.gguf"
     assert asked == [("/models/weights.gguf", "auto", "mmproj-", True)]
 
-    monkeypatch.setattr(ops, "alongside", lambda *a, **k: (_ for _ in ()).throw(OSError("gone")))
+    monkeypatch.setattr(resolving, "alongside", lambda *a, **k: (_ for _ in ()).throw(OSError("gone")))
     said: list[str] = []
     assert projector_for("/models/weights.gguf", "auto", log=said.append) == ""
     assert said == ["no projector: gone"]
@@ -203,13 +203,13 @@ def shipped(monkeypatch):
     that has never built llama.cpp.
     """
     import poolhouse.hub
-    import poolhouse.serve.ops as ops
+    from poolhouse.serve import resolving
     from poolhouse.serve.binary import managed_named
     from poolhouse.serve.profile import package_file, profile_for, records_in
     from poolhouse.testing.fakes import fake_binary
 
     monkeypatch.setattr(poolhouse.hub, "located", lambda name: Path(f"/models/{name}"))
-    monkeypatch.setattr(ops, "alongside", lambda *a, **k: "/models/mmproj-BF16.gguf")
+    monkeypatch.setattr(resolving, "alongside", lambda *a, **k: "/models/mmproj-BF16.gguf")
     found = profile_for(FLASH, records=records_in(package_file()))
     assert found is not None, "the shipped profiles must still hold the Flash-Next record"
     config = found.config(port=8099, slots=2)

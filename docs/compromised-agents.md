@@ -274,7 +274,7 @@ read the calling process (Windows today, `docs/node.md`, "What is left"), nothin
 the fail-closed reading, whose cost is a quiet list where a person expected a buzz until the lineage work lands. The node records
 the ancestors by pid and start time today; it would also record each executable's name and path, and the whole chain above the
 terminal's leader (3.5; the Python `person_ancestry.HARNESS_NAMES` is the precedent). The table of agent harnesses is data (Claude
-Code, Codex, `poolhouse job`, `poolhouse-chat`, local-model launchers); an unknown harness that registers truthfully is an agent
+Code, Codex, `poolhouse job`, `poolhouse chat`, local-model launchers); an unknown harness that registers truthfully is an agent
 by its own harness name.
 
 **A session started inside a lineage that already hosts a live agent session** (`claude -p "..."` run from an agent's shell, a
@@ -632,7 +632,7 @@ result shape nobody checked read as contact, and a hostile result no marker matc
 |---|---|---|
 | Read, Grep or Glob of a file that is tracked in this project and landed, in the session's worktree or the primary checkout, in a worktree whose label (4.8) does not cover it | the pool's authors wrote it and its reviewers read it | the harness hook |
 | The result of an Edit or Write by the session | the session's own output | the hook |
-| A Bash command of a closed local table: `ls`, `pwd`, `cat`, `head`, `tail`, `wc`, `rg` and `grep` over paths of the first row, `git status`, `diff`, `log`, `show`, `add`, `commit`, `branch`, `rev-parse` and `worktree` on local refs, `scripts/test`, `scripts/budgets` and the repository's other scripts that name no host, `poolhouse-workspace` verbs | no network and no file outside the first row | the hook, through the command table that `guard.destructive` already parses, extended in the allow-list direction |
+| A Bash command of a closed local table: `ls`, `pwd`, `cat`, `head`, `tail`, `wc`, `rg` and `grep` over paths of the first row, `git status`, `diff`, `log`, `show`, `add`, `commit`, `branch`, `rev-parse` and `worktree` on local refs, `poolhouse test`, `scripts/budgets` and the repository's other scripts that name no host, `poolhouse-workspace` verbs | no network and no file outside the first row | the hook, through the command table that `guard.destructive` already parses, extended in the allow-list direction |
 | A message, note or task whose writer's label is `T0`, from a device on the landing list (D1, 16.3) | a clean writer of this pool | the node, when it serves `read`, `inbox`, `notes` or `job_get` |
 | A helper's result at the helper's level; a recalled fact or note with a `T0` origin | the origin's level | the node, the loop adapter |
 

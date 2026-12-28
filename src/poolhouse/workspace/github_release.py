@@ -64,8 +64,7 @@ def environment(directory: Path, caller: Caller | None = None) -> dict[str, str]
 
 
 def _read(checkout: Path, args: tuple[str, ...]) -> bytes:
-    done = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(checkout), *args],
-                          env=environment(checkout), capture_output=True, timeout=30, check=False)
+    done = runtime_git.run(checkout, *args, env={**runtime_git.environment(), **environment(checkout)}, timeout=30, decode=None)
     if done.returncode:
         raise remote.Failed("the source repository could not be verified")
     return done.stdout

@@ -19,7 +19,7 @@ from typing import Any
 
 # The package is the namespace the tests patch -- `bench.home_dir()` -- so
 # anything patchable is looked up there at call time, never bound here at import.
-from poolhouse import bench
+from poolhouse import bench, procscan
 from poolhouse.bench.history import _epoch, _span
 from poolhouse.bench.keep import note_beside
 from poolhouse.bench.ops import newest
@@ -28,8 +28,7 @@ from poolhouse.bench.show import table
 from poolhouse.bench.underway import _last_line, measuring, measuring_file
 from poolhouse.client.settings import SAMPLERS
 from poolhouse.log import say, warn
-from poolhouse.serve.ops import processes
-from poolhouse.serve.process import pid_exists
+from poolhouse.serve.status_cli import processes
 from poolhouse.units import human_bytes
 
 __all__ = ["beside_on_the_card", "note_beside_the_run", "results_since", "serving_lines",
@@ -63,12 +62,12 @@ def note_beside_the_run() -> str:
 
 
 def serving_lines() -> list[str]:
-    """One line per port a server is answering on -- what `poolhouse-serve status` knows,
+    """One line per port a server is answering on -- what `poolhouse serve status` knows,
     for `status` here, so what is measuring and what it is measuring against are read
     together and nobody polls ports by hand."""
     try:
         from poolhouse.ownership import lease_file, recorded_servers
-        from poolhouse.serve.ops import look
+        from poolhouse.serve.status_cli import look
     except Exception:  # noqa: BLE001 - no serving side installed is no servers
         return []
     try:
@@ -220,7 +219,7 @@ def tail(*, lines: int = 20, follow: bool = False, every: float = 0.5) -> int:
                 more = fh.read().decode("utf-8", "replace")
                 if more:
                     say(more, end="", flush=True)
-                elif not pid_exists(pid):
+                elif not procscan.alive(pid):
                     break
                 else:
                     time.sleep(every)
@@ -245,9 +244,9 @@ def stop(*, wait: float = 60.0) -> str:
     except ProcessLookupError:
         return f"pid {pid} had already gone"
     began = time.monotonic()
-    while pid_exists(pid) and time.monotonic() - began < wait:
+    while procscan.alive(pid) and time.monotonic() - began < wait:
         time.sleep(0.25)
-    if pid_exists(pid):
+    if procscan.alive(pid):
         return (f"asked pid {pid} to stop; it is still running after {wait:.0f}s. Its log: "
                 f"{record.get('log', '?')}")
     return f"stopped pid {pid} after {time.monotonic() - began:.1f}s; its log: {record.get('log', '?')}"

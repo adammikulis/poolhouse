@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 from pathlib import Path
@@ -61,8 +62,8 @@ def sent_shard(tmp_path: Path, code: str, runtime: str = "") -> Path:
     """A job folder as the node leaves it, from a member: ``spec.json``, ``sender.json`` and a tree with ``code`` in a test file; ``runtime``
     is more that the runner does when it runs (it is never read as code by the watch, which reads only what the checkout lacks in files that look like code)."""
     tree = make_tree(tmp_path / "src", tmp_path / "pids")
-    runner = tree / "scripts" / "test"
-    runner.write_text(runner.read_text().replace("leaked = [", RUNTIME.lstrip() + runtime + "leaked = [", 1))
+    runner = tree / "scripts" / "testrun.py"
+    runner.write_text(runner.read_text().replace("    leaked = [", textwrap.indent(RUNTIME.lstrip() + runtime, "    ") + "    leaked = [", 1))
     (tree / "tests" / "test_canary.py").write_text(code)
     data, _ = shard_tree.pack(tree)
     folder = tmp_path / "job"
@@ -586,8 +587,8 @@ def test_the_received_record_is_written_by_its_caller_and_not_left_to_a_thread_t
     calls = []
     monkeypatch.setattr(member_watch.Watch, "_log", lambda self, outcome, **meta: calls.append((outcome, meta)))
     watch = member_watch.Watch(member_watch.Sender(PRINT, "canary-laptop"), "test shard", [home.home() / "run"])
-    watch.received("scripts/test all tests/test_x.py", built_here=True)
-    assert calls == [("received", {"command": "scripts/test all tests/test_x.py"})]
+    watch.received("poolhouse test all tests/test_x.py", built_here=True)
+    assert calls == [("received", {"command": "poolhouse test all tests/test_x.py"})]
 
 
 def prints_the_decoy(value: str) -> str:

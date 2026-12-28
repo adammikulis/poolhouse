@@ -79,7 +79,7 @@ def test_a_child_killed_before_it_registers_fails_the_wait_at_once_naming_the_si
     finally:
         reap(proc)
     assert time.monotonic() - started < QUICK_S
-    assert raised.value.kind == "exited" and "was killed by SIGKILL" in str(raised.value)
+    assert raised.value.kind == "exited" and "killed by SIGKILL" in str(raised.value)
 
 
 def test_a_child_that_exits_with_an_error_names_its_status_and_the_end_of_its_log(tmp_path):
@@ -202,7 +202,7 @@ def test_a_broker_killed_before_it_registers_fails_the_client_at_once(monkeypatc
     with pytest.raises(BrokerError) as raised:
         broker_wire.call("ping")
     assert time.monotonic() - started < QUICK_S
-    assert "was killed by SIGKILL" in str(raised.value)
+    assert "killed by SIGKILL" in str(raised.value)
 
 
 @pytest.mark.usefixtures("src")

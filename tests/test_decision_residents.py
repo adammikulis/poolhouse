@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import leasetable
+from poolhouse import leasetable, procscan
 from poolhouse.serve.decision_residents import (
     DecisionModel,
     DecisionOwner,
@@ -16,7 +16,6 @@ from poolhouse.serve.decision_residents import (
     fingerprint,
     peak_estimate,
 )
-from poolhouse.serve.process import started_at
 
 pytest_plugins = ['node_kit']
 
@@ -122,7 +121,7 @@ def kit(tmp_path, monkeypatch):
     broker = SimpleNamespace(table=table, claim=claim, unclaim=unclaim, idle_s=600)
     ledger = Ledger()
     residents = DecisionResidents(broker, backend=backend, ledger=ledger)
-    owner = DecisionOwner("fixture-session", os.getpid(), started_at(os.getpid()))
+    owner = DecisionOwner("fixture-session", os.getpid(), procscan.started_at(os.getpid()))
     try:
         yield SimpleNamespace(residents=residents, broker=broker, model=model, owner=owner,
                               processes=processes, table=table, ledger=ledger, claims=claims, active=active)

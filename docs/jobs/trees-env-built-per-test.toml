@@ -24,6 +24,6 @@ finishes the row: delete the row "`tests/test_trees.py` writes the real node sta
 """
 read = ["tests/test_trees.py:1-45", "tests/test_trees.py:240-250", "tests/test_trees.py:455-490", "tests/conftest.py:238-262"]
 write = ["tests/test_trees.py"]
-check = "scripts/test all tests/test_trees.py tests/test_rules_of_jobs.py::test_no_test_of_tests_trees_is_removed_or_skipped tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+check = "poolhouse test all tests/test_trees.py tests/test_rules_of_jobs.py::test_no_test_of_tests_trees_is_removed_or_skipped tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 closes = true
 memory = false

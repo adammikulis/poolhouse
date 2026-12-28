@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from poolhouse import node_health
 from poolhouse.board import credentials, place, session as board_session
 from poolhouse.board.client import Denied
 from poolhouse.testfarm import client as testfarm_client, consent
@@ -126,7 +127,7 @@ def test_the_first_command_in_a_repository_the_node_does_not_hold_registers_it_a
     repo = repository(harness / "shop")
     monkeypatch.chdir(repo)
     monkeypatch.setattr(board_cli, "Client", lambda *a, **k: node)
-    monkeypatch.setattr(board_cli.node_launch, "default_state", lambda: harness)
+    monkeypatch.setattr(node_health, "default_state", lambda: harness)
     held = board_cli.connect(command())
     assert node.methods().count("project_add") == 1 and held.board == node.project and held.name.startswith("agent-")
     assert board_cli.connect(command()).name == held.name and node.methods().count("project_add") == 1, "the second command registers nothing more"
@@ -136,7 +137,7 @@ def test_a_folder_that_is_no_repository_stays_refused_and_nothing_is_added(harne
     node = ScriptedNode(harness)
     monkeypatch.chdir(harness)
     monkeypatch.setattr(board_cli, "Client", lambda *a, **k: node)
-    monkeypatch.setattr(board_cli.node_launch, "default_state", lambda: harness)
+    monkeypatch.setattr(node_health, "default_state", lambda: harness)
     with pytest.raises(Denied, match="not part of a project"):
         board_cli.connect(command())
     assert "project_add" not in node.methods()
@@ -147,6 +148,6 @@ def test_a_board_that_was_named_is_used_as_named_and_adds_no_project(harness, mo
     repo = repository(harness / "shop")
     monkeypatch.chdir(repo)
     monkeypatch.setattr(board_cli, "Client", lambda *a, **k: node)
-    monkeypatch.setattr(board_cli.node_launch, "default_state", lambda: harness)
+    monkeypatch.setattr(node_health, "default_state", lambda: harness)
     assert board_cli.connect(command(board="chosen")).board == "chosen"
     assert "project_add" not in node.methods()

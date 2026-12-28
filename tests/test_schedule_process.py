@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
+from schedule_kit import sequence
 
 from poolhouse import caller, procscan, runtime, schedule_record as record
 from poolhouse.schedule import cli, spawn, who
@@ -42,8 +43,8 @@ def test_a_process_in_a_real_sandbox_is_refused_and_one_outside_is_not(profile):
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Seatbelt is macOS's sandbox")
 def test_the_command_in_a_real_sandbox_adds_nothing(tmp_path):
-    file = tmp_path / "night.queue"
-    file.write_text("agent-job --model m --task x\n", encoding="utf-8")
+    file = tmp_path / "night.toml"
+    file.write_text(sequence("agent-job --model m --task x"), encoding="utf-8")
     # pytest is imported first so the child counts as a test run: its refusal is audited in this test's state, not the account's
     words = ["schedule", "add", str(file), "--at", "+30m"]
     said = python("-c", f"import pytest, sys; from poolhouse.cli import main; sys.exit(main({words!r}))",
@@ -82,9 +83,8 @@ def until(predicate, seconds: float = 60.0) -> None:
 
 
 def stored(at: float, latest: float) -> str:
-    return record.create({"name": "night", "at": at, "latest": latest, "max_hours": 1.0, "created": time.time(), "steps": [],
-                          "by": {"who": "user tester", "board": "", "agent": "", "cwd": "/"}, "code": {}, "pins": {},
-                          "child": None})["id"]
+    side = {"max_hours": 1.0, "steps": [], "by": {"who": "user tester", "board": "", "agent": "", "cwd": "/"}, "code": {}, "pins": {}}
+    return record.create(side, name="night", times=(at, latest, 0.0)).id
 
 
 def test_a_jobs_own_process_holds_it_outlives_no_parent_and_ends_it_when_cancelled(started):
@@ -92,28 +92,28 @@ def test_a_jobs_own_process_holds_it_outlives_no_parent_and_ends_it_when_cancell
     started.append(job)
     assert who.refused_here() == ""
     assert spawn.ensure() == [job]
-    until(lambda: record.alive(job) and record.load(job)["checked"] > 0)
+    until(lambda: record.alive(job) and record.load(job).side.get("checked", 0) > 0)
     [process] = processes(job)
     assert os.getsid(process.pid) != os.getsid(0), "it belongs to no terminal"
     environment = process.environ()
     assert not [name for name in caller.AGENT_MARKERS if name in environment]
     record.cancel(job, "user tester")
-    until(lambda: record.load(job)["state"] == "cancelled" and not record.alive(job))
+    until(lambda: record.load(job).state == "stopped" and not record.alive(job))
 
 
 def test_adding_a_job_returns_only_once_its_own_process_holds_it(started, tmp_path):
-    file = tmp_path / "night.queue"
-    file.write_text("agent-job --model m --task x\n", encoding="utf-8")
+    file = tmp_path / "night.toml"
+    file.write_text(sequence("agent-job --model m --task x"), encoding="utf-8")
     now = time.time()
     job = cli.add_job(file, cli.Asked(now + 3600, now + 7200), identity={"who": "user tester", "sessions": []},
-                      cwd=tmp_path)["id"]
+                      cwd=tmp_path).id
     started.append(job)
     assert record.alive(job), "a job reported as scheduled has a process holding it"
     holder = record.view(record.load(job))["holder"]
     [process] = processes(job)
     assert holder["pid"] == process.pid and holder["python"]
     record.cancel(job, "user tester")
-    until(lambda: record.load(job)["state"] == "cancelled" and not record.alive(job))
+    until(lambda: record.load(job).state == "stopped" and not record.alive(job))
 
 
 def test_a_killed_waiting_process_is_started_again_and_a_passed_time_is_reported_missed(started):
@@ -124,10 +124,10 @@ def test_a_killed_waiting_process_is_started_again_and_a_passed_time_is_reported
     for process in processes(job):
         process.send_signal(signal.SIGKILL)
     until(lambda: not record.alive(job))
-    assert record.load(job)["state"] == "waiting"
-    time.sleep(max(0.0, record.load(job)["latest"] - time.time()) + 1)
+    assert record.load(job).state == "waiting"
+    time.sleep(max(0.0, record.load(job).latest - time.time()) + 1)
     assert spawn.ensure(now=time.time() + spawn.AGAIN_S) == [job]
-    until(lambda: record.load(job)["state"] == "missed" and not record.alive(job))
+    until(lambda: record.load(job).state == "failed" and not record.alive(job) and record.load(job).notice)
     kept = record.load(job)
-    assert kept["why"] and not kept["notice"]["sent"] and "no board" in kept["notice"]["error"]
-    assert [row["state"] for row in caller.audit_rows() if row["event"] == "schedule.end"] == ["missed"]
+    assert kept.why.startswith(record.MISSED) and not kept.notice["sent"] and "no board" in kept.notice["error"]
+    assert [row["state"] for row in caller.audit_rows() if row["event"] == "schedule.end"] == ["failed"]

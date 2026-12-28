@@ -28,5 +28,5 @@ HANDOFF.md stays: it holds other limits. Landing deletes this job's file; add th
 read = ["src/poolhouse/opencode_install.py:55-130", "src/poolhouse/lock.py:155-200"]
 write = ["src/poolhouse/opencode_install.py", "tests/test_opencode_fetch_wait.py"]
 creates = ["tests/test_opencode_fetch_wait.py"]
-check = "scripts/test all tests/test_opencode_fetch_wait.py tests/test_opencode_pinned.py tests/test_opencode_harness.py tests/test_rules_of_jobs.py::test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
+check = "poolhouse test all tests/test_opencode_fetch_wait.py tests/test_opencode_pinned.py tests/test_opencode_harness.py tests/test_rules_of_jobs.py::test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder tests/test_rules_of_jobs.py::test_a_file_a_job_edits_has_no_more_imports_inside_functions_than_it_had"
 memory = false

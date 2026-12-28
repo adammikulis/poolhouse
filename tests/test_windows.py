@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from poolhouse.testing.stand_ins import FakePopen
+from tests.kit.setup_port import setup_asks_a_free_port  # noqa: F401  (a fixture)
 from tests.kit.waiting import wait_until
 
 REPO = Path(__file__).resolve().parent.parent
@@ -484,6 +485,7 @@ class TestTraindPersist:
 
 
 # -- what the firewall has to let through -------------------------------------------
+@pytest.mark.usefixtures("setup_asks_a_free_port")
 class TestTheFirewall:
     def test_the_inbound_rule_names_the_daemons_port(self):
         from poolhouse.fleet.windows_firewall import line, rules

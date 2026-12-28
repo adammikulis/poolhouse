@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
+from node_kit import read_terminal
 
 from poolhouse import caller
 from poolhouse.board import grants as board_grants
@@ -105,9 +106,8 @@ def run_command(tmp_path: Path, target: tuple[str, str, list[str]], *, agent: bo
     import pty  # Windows has none, and only the terminal case asks for one
     master, slave = pty.openpty()
     child = subprocess.Popen([sys.executable, "-c", code], env=env, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+    heard = read_terminal(master, child, TIMEOUT_S).decode(errors="replace")
     os.close(slave)
-    child.wait(timeout=TIMEOUT_S)
-    heard = os.read(master, 65536).decode(errors="replace")
     os.close(master)
     done = subprocess.CompletedProcess(child.args, child.returncode, heard, "")
     done.elapsed = time.monotonic() - began  # type: ignore[attr-defined]
@@ -286,8 +286,8 @@ def test_no_tool_an_agent_is_offered_is_a_human_only_action():
 
 def test_a_tool_argument_naming_the_floor_is_refused_whichever_tool_carries_it():
     from poolhouse.sentinel.permit import agent_may
-    for tool in ("bench_run", "serve_up", "models_fetch", "speech_say", "doctor", "decide"):
-        for text in ("poolhouse security quarantine release q-1", "poolhouse-security mode off",
+    for tool in ("bench_run", "serve_up", "models_pull", "speech_say", "doctor", "decide"):
+        for text in ("poolhouse security quarantine release q-1", "poolhouse security mode off",
                      "python -m poolhouse.sentinel.cli release q-1"):
             assert agent_may(tool, {"argv": [text], "extra": [text]}), (tool, text)
 

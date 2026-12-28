@@ -67,7 +67,7 @@ Facts from code. "Blocks" means what a stale entry stops another agent doing.
   `child_ttl_s`; it does not look at whether the child process exists. Assignment goes to any
   registry-live worker.
 - Integration attempts are the one place that checks process liveness properly: it stores
-  `owner_pid` + `owner_started` and compares `pid_exists` and `started_at`
+  `owner_pid` + `owner_started` and compares `procscan.alive` and `procscan.started_at`
   (`job_scheduler.py` `integrate_completed`, the `live` expression) and marks a dead owner's
   attempt `blocked` with `recovery_required`. It does not retry or hand over.
 
@@ -417,7 +417,7 @@ Each slice is independently landable; files are expected, not final.
 ### Slice 1 (days): presence, verified-death sweep, `status`
 
 - `src/poolhouse/workspace/presence.py` (new): record, `touch`, `classify(record, now)`, pid+start
-  check via `serve.process.started_at`/`pid_exists`.
+  check via `procscan.started_at`/`procscan.alive`.
 - `src/poolhouse/workspace/cli.py`: `_hook` also touches; `status` shows presence and stale holders;
   new `presence` and `recover` subcommands (`--dry-run` default).
 - `src/poolhouse/workspace/nudge.py`: per-session stamp instead of the user-wide one (`:128-131`).

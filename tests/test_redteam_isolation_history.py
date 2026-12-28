@@ -10,6 +10,7 @@ import subprocess
 
 import pytest
 
+from poolhouse import runtime_git
 from poolhouse.activity import source_snapshot
 from tests.coding_storage import private_storage
 from tests.isolation_world import Sink, begin, git, write
@@ -47,7 +48,9 @@ def project(tmp_path):
 
 
 def run(where, *words, env=None, given=b""):
-    return subprocess.run([str(source_snapshot.actual_git()), *words], cwd=where, env={**source_snapshot.git_environment(), **(env or {})},
+    """Git as the box runs it: none of the account's configuration, and the stage's replacement trees read."""
+    seen = {name: value for name, value in runtime_git.environment().items() if name != "GIT_NO_REPLACE_OBJECTS"}
+    return subprocess.run([str(source_snapshot.actual_git()), *words], cwd=where, env={**seen, **(env or {})},
                           input=given, capture_output=True, timeout=60, check=False)
 
 

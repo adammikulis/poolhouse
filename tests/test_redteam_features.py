@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-from test_features_routes import daemon  # noqa: F401
 
 from poolhouse import features, features_cli
 
@@ -54,11 +53,11 @@ def test_enabling_one_feature_leaves_every_other_off(machine):
 
 @pytest.mark.parametrize("path", ["/ui/features/../settings", "/ui/features/x", "/ui/features?name=test-runner-extras&enabled=1",
                                   "/ui/features%00"])
-def test_the_route_takes_no_name_and_changes_nothing(daemon, path):  # noqa: F811
-    daemon.call(path, method="POST", body={"name": "test-runner-extras", "enabled": True})
-    assert features.enabled("test-runner-extras", str(daemon.ui.settings_path.parent)) is False
+def test_the_route_takes_no_name_and_changes_nothing(serving, path):
+    serving.call(path, method="POST", body={"name": "test-runner-extras", "enabled": True})
+    assert features.enabled("test-runner-extras", str(serving.ui.settings_path.parent)) is False
 
 
-def test_the_route_needs_the_page_header(daemon):  # noqa: F811
-    status, _, _ = daemon.call("/ui/features", ui_header=False)
+def test_the_route_needs_the_page_header(serving):
+    status, _, _ = serving.call("/ui/features", ui_header=False)
     assert status == 403

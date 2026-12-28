@@ -7,6 +7,7 @@ import pytest
 from local_kit import team  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
 
+from poolhouse import procscan
 from poolhouse.workspace import localagent as la, localcli, localroute, localstart
 
 
@@ -45,7 +46,7 @@ def test_a_worker_is_registered_as_its_starters_subagent_before_its_process_star
         assert [name for name, a in joined.items() if a.parent == team.lead.name] == [la.load(team.base, 'worker').identity]
         events.append('started')
         return SimpleNamespace(pid=123, log=tmp_path / 'worker.log')
-    monkeypatch.setattr(localstart, 'started_at', lambda *_: 42)
+    monkeypatch.setattr(procscan, 'started_at', lambda *_: 42)
     pick = localstart.localmodel.Pick(ref='qwen', name='qwen')
     got = localstart.start(team.session(team.lead), localstart.Ask(name='worker', max_output_tokens=12345),
                            base=team.base, pick=pick, spawn=spawn)
@@ -58,7 +59,7 @@ def test_a_worker_is_registered_as_its_starters_subagent_before_its_process_star
 def test_only_the_session_that_started_a_worker_or_the_person_manages_it(team, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(localstart.lp, 'admit', lambda *_: ('', ''))
     monkeypatch.setattr(localstart.localmodel, 'context_for', lambda *_args, **_kwargs: 65536)
-    monkeypatch.setattr(localstart, 'started_at', lambda *_: 42)
+    monkeypatch.setattr(procscan, 'started_at', lambda *_: 42)
     spawn = lambda *_a, **_k: SimpleNamespace(pid=123, log=tmp_path / 'worker.log')  # noqa: E731
     localstart.start(team.session(team.lead), localstart.Ask(name='worker'), base=team.base,
                      pick=localstart.localmodel.Pick(ref='qwen', name='qwen'), spawn=spawn)
@@ -71,7 +72,7 @@ def test_only_the_session_that_started_a_worker_or_the_person_manages_it(team, m
 def test_agent_launch_claims_its_own_workers_model_and_leaves_the_launchers_alone(team, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(localstart.lp, 'admit', lambda *_: ('', ''))
     monkeypatch.setattr(localstart.localmodel, 'context_for', lambda *_args, **_kwargs: 65536)
-    monkeypatch.setattr(localstart, 'started_at', lambda *_: 42)
+    monkeypatch.setattr(procscan, 'started_at', lambda *_: 42)
     spawn = lambda *_a, **_k: SimpleNamespace(pid=123, log=tmp_path / 'worker.log')  # noqa: E731
     got = localstart.start(team.session(team.lead), localstart.Ask(name='worker'), base=team.base,
                            pick=localstart.localmodel.Pick(ref='qwen', name='qwen'), spawn=spawn)

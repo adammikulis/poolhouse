@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from launch_support import board_requests_over, short_board_waits
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import person
 from poolhouse.ui import assets_dir
 from poolhouse.workspace import board_page, boardroute
@@ -21,7 +21,7 @@ pytest_plugins = ["node_kit"]
 @pytest.fixture
 def team(workspace_node, monkeypatch):
     node = workspace_node
-    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: node.state)
     node.alice, node.bob = node.member("alice"), node.member("bob")
     node.sessions = {"alice": node.session(node.alice), "bob": node.session(node.bob)}
     node.me = person.session(Path.cwd(), node.client)

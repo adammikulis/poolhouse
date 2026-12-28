@@ -18,6 +18,7 @@ from poolhouse.serve.backend import (
     ServerInfo,
     ServerSpec,
 )
+from poolhouse.serve.broker_launch import Launcher
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
 from poolhouse.testing.canned import Canned, CannedServer
@@ -69,14 +70,14 @@ def test_launch_refuses_anything_that_is_not_a_lease(tmp_path):
 
 
 def test_the_manager_started_outside_the_broker_gets_no_grant(tmp_path):
-    """`_start_server` is the low-level start; called by hand it reaches `_pending` and is
+    """The launcher's `start` is the low-level start; called by hand it reaches `pending` and is
     refused before anything exists."""
     manager = ServerManager(LlamaServerBackend(binary=fake_binary(tmp_path)),
                             state_file=tmp_path / "servers.json")
     gguf = tmp_path / "m.gguf"
     gguf.write_bytes(b"GGUF" + b"\x00" * 64)
     with pytest.raises(grant.NoGrant):
-        manager._start_server(ServerSpec(context=4096, model=gguf, port=free_port()), timeout=1.0)
+        Launcher(manager).start(ServerSpec(context=4096, model=gguf, port=free_port()), timeout=1.0)
 
 
 def test_the_record_exists_before_the_process_and_is_filled_or_forgotten_after(tmp_path):
@@ -96,7 +97,7 @@ def test_the_record_exists_before_the_process_and_is_filled_or_forgotten_after(t
 
     manager = ServerManager(backend=Backend(), state_file=state)
     port = free_port()
-    info = manager.lease(ServerSpec(context=4096, model="fine.gguf", port=port), roam=False, timeout=1.0)
+    info = manager.broker.take(ServerSpec(context=4096, model="fine.gguf", port=port), roam=False, timeout=1.0)
     assert seen["pending"]["pending"] is True and seen["pending"]["pid"] is None, \
         "written down before the process existed"
     after = json.loads(state.read_text())[str(port)]
@@ -105,7 +106,7 @@ def test_the_record_exists_before_the_process_and_is_filled_or_forgotten_after(t
 
     other = free_port()
     with pytest.raises(ServerFailed):
-        manager.lease(ServerSpec(context=4096, model="fail.gguf", port=other), roam=False, timeout=1.0)
+        manager.broker.take(ServerSpec(context=4096, model="fail.gguf", port=other), roam=False, timeout=1.0)
     assert str(other) not in json.loads(state.read_text()), "a start that failed is forgotten"
 
 
@@ -172,7 +173,7 @@ def test_a_lease_stops_an_orphan_of_another_shape_before_starting(tmp_path, serv
         _orphan_record(state, instance.port, orphan.pid, model="other-8B-Q4_K_M.gguf")
         said = []
         manager = ServerManager(backend=_Backend(), state_file=state)
-        info = manager.lease(ServerSpec(context=4096, model="fine.gguf", port=instance.port), roam=False,
+        info = manager.broker.take(ServerSpec(context=4096, model="fine.gguf", port=instance.port), roam=False,
                              timeout=1.0, say=said.append)
         assert _ended(orphan), "the orphaned server is still running"
         assert said and "orphaned" in said[0] and str(orphan.pid) in said[0]
@@ -199,7 +200,7 @@ def test_a_lease_adopts_an_orphan_of_the_same_shape_and_takes_it_over(tmp_path, 
         _orphan_record(state, instance.port, orphan.pid)
         said = []
         manager = ServerManager(backend=_Backend(), state_file=state)
-        info = manager.lease(ServerSpec(context=4096, model="fine.gguf", port=instance.port), roam=False,
+        info = manager.broker.take(ServerSpec(context=4096, model="fine.gguf", port=instance.port), roam=False,
                              timeout=1.0, say=said.append)
         assert orphan.poll() is None, "the matching server is kept, not reloaded"
         assert info.adopted and info.pid == orphan.pid
@@ -224,7 +225,7 @@ def test_a_lease_leaves_a_server_another_live_process_holds(tmp_path):
             "port": port, "pid": held.pid, "owner_pid": os.getpid(), "backend": "fake",
             "model": "fine.gguf"}}))
         said = []
-        ServerManager(backend=_Backend(), state_file=state).lease(
+        ServerManager(backend=_Backend(), state_file=state).broker.take(
             ServerSpec(context=4096, model="fine.gguf", port=port), roam=False, timeout=1.0,
             say=said.append)
         assert held.poll() is None, "a held server is not an orphan"
@@ -237,7 +238,7 @@ def test_a_lease_leaves_a_server_another_live_process_holds(tmp_path):
 
 def test_a_pid_reused_by_another_process_is_not_a_server_to_stop(tmp_path, monkeypatch):
     from poolhouse.serve.leases import orphaned
-    from poolhouse.serve.manager import stop_all_servers
+    from poolhouse.serve.public import stop_all_servers
 
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
     stranger = _sleeper()

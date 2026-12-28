@@ -1,4 +1,4 @@
-"""``poolhouse-serve broker|queue``: run this machine's broker, and see what it holds."""
+"""``poolhouse serve broker|queue``: run this machine's broker, and see what it holds."""
 
 from __future__ import annotations
 
@@ -26,12 +26,12 @@ OPTIONS_QUEUE = [
 
 
 def cmd_broker(args: argparse.Namespace) -> int:
-    """``poolhouse-serve broker`` -- run the broker in the foreground."""
+    """``poolhouse serve broker`` -- run the broker in the foreground."""
     return broker_wire.serve(idle_s=args.idle, quiet_s=args.quit_after)
 
 
 def cmd_queue(args: argparse.Namespace) -> int:
-    """``poolhouse-serve queue`` -- every server the broker holds, who holds it, who waits."""
+    """``poolhouse serve queue`` -- every server the broker holds, who holds it, who waits."""
     try:
         snapshot = broker_wire.status()
     except (BrokerError, OSError) as exc:
