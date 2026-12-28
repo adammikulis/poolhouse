@@ -22,6 +22,7 @@ from poolhouse.net import provenance
 from poolhouse.net.download import Cancel, accept
 from poolhouse.net.hold import staging_dir
 from poolhouse.net.scan import Outcome, ScanPolicy, ScanResult
+from tests.kit.pipe_helpers import make_pipe
 from tests.net_site import EICAR, Site, gguf_bytes, safetensors_bytes
 
 SHA = lambda data: hashlib.sha256(data).hexdigest()  # noqa: E731
@@ -62,10 +63,7 @@ def site():
 
 @pytest.fixture
 def pipe(tmp_path, site):
-    return net.Pipeline(
-        policy=net.Policy(allowed=["127.0.0.1"], path=tmp_path / "approvals.jsonl"),
-        limits=Limits(allow_hosts=frozenset({"127.0.0.1"}), timeout=2.0, deadline_s=8.0),
-        scanners=[Fake()], scan_policy=ScanPolicy())
+    return make_pipe(tmp_path, scanners=[Fake()], scan_policy=ScanPolicy())
 
 
 def pull(pipe, site, path, name, want=None, **hooks):
