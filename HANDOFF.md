@@ -118,9 +118,8 @@ Aim: one phone app, and Mac and Windows apps, ready to pair; tell the owner when
 |---|---|---|
 | Rename `caller` to `agent_marker` and the push-credential role `lander` to `publisher` | An earlier build is the local commit `c67c750c9` (local branch `hold/w3-renames`). Its changes to `scripts/release-key`, `scripts/github-protection-apply` and `scripts/github-protection` need the guard-code rule in section 5 | `git show c67c750c9` |
 | Lead agents installing login units | Decided, not built; open findings are in the document | `docs/agent-login-unit-install.md` |
-| Any workspace command in an unknown repository hosts a board that syncs to pool devices under the folder's name | From #170: decide whether an unadded repository is hosted and synced by default; test it | `src/poolhouse/workspace/board_cli.py`, `tests/test_board_first_command.py` |
-| Outside a project a subagent is still refused and Codex has no device session | From #170: give each a device session, as `session.device` does, or refuse with the reason; with tests | `src/poolhouse/board/session.py`, `tests/test_board_first_command.py` |
-| A session with no agent name gets a different name on the pool board | From #170: one name per session on every board, with a test | `src/poolhouse/board/session.py`, `src/poolhouse/board/founding.py` |
+| Outside a project a subagent is still refused and Codex has no device session | Follow-up from #170: `session.device` serves a session with no project, but not these two; give each a device session or refuse it with the reason, with tests | `src/poolhouse/board/session.py`, `tests/test_board_first_command.py` |
+| A session with no agent name gets a different name on the pool board | Follow-up from #170: use one name for one session on every board, with a test | `src/poolhouse/board/session.py`, `src/poolhouse/board/founding.py` |
 | A refused or shut-down pool is deleted after 3 days; a compromised pool is sealed read-only and never restorable | Not built | `docs/design-phone-free-pools.md` |
 | Retired session registration | Finish the revival design | `docs/design-session-capabilities.md` |
 | Design reviews | Open notes on session capabilities, pool keys and signed ordering | `docs/notes/attack-*.md` |

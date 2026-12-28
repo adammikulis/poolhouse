@@ -62,7 +62,8 @@ def register(path: str, *, issuer: str, source: str, emit: Emit) -> str:
 
 def remove(target: str, *, issuer: str) -> str:
     """Forget the registered project ``target`` names (its id, or a folder of it, one that is gone included) and return its board. The caller has
-    been checked by the launch gate (`gate.remove_project`) before this function. A target that names no project is `IsolationRefused`."""
+    been checked before this function, by the launch gate (`gate.remove_project`) or by the node's sharing rule (`project join`). A target that
+    names no project is `IsolationRefused`."""
     client = board_client.Client(ancestry.node_state())
     try:
         board = place.remove(client, target)

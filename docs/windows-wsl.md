@@ -45,7 +45,7 @@ python -m poolhouse.device_setup
    running and policy `open`: from the Mac's checkout, `python -m poolhouse.device_setup` (a Mac agent does
    this; it changes nothing on the Mac except starting the node and turning the network on). Run the Windows
    command within a minute or two of it; the join check waits 90 s at each step that needs the other device.
-6. **Confirm by exchanging a message.** The join check posts to the board `pool-check` and waits for the other
+6. **Confirm by exchanging a message.** The join check posts to the board `pool` and waits for the other
    device's post; `converge` PASS is that exchange. Then register yourself and say hello to the Mac's session:
    register under your own name as AGENTS.md, "Agent coordination and profiles" says, find the Mac session's
    name with `poolhouse-workspace digest --agent YOUR_NAME`, send it
@@ -113,9 +113,11 @@ commit, a file or a report; the pool does not keep it after use.
 
 Found by reading `docs/workspace.md`, `poolhouse.jobs` and the node's ops:
 
-- **Board messages across the pool** work between members that joined with a code and hold the project's board, so `send`, `inbox`, `thread` and
-  `board read` reach the other device's sessions once the devices share a pool, with no invitation and no token to
-  carry (a member that joined without a code is shared no board until chosen: docs/node.md, "Sharing a board with a device"). Use them to ask the agent on the other device to do something. A session on this
+- **Board messages across the pool** work between members that joined with a code: on the board `pool`, which every member holds,
+  as soon as the devices share a pool, and on a project's board once it is shared (`poolhouse project share DEVICE` in the project's
+  folder here, `poolhouse project join` in the checkout there: docs/node.md, "Sharing a board with a device"). `send`, `inbox`, `thread` and
+  `board read` then reach the other device's sessions, with no invitation and no token to carry (a member that joined without a code
+  is shared nothing until the person chooses). Use them to ask the agent on the other device to do something. A session on this
   device registers on this device's node; a message from another device shows its sender as `name@dN`.
 - **A local model** is started on the device it runs on, with `poolhouse-workspace agent start` there
   (docs/local-agent.md). Nothing starts one on another device from here.

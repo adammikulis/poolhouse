@@ -341,16 +341,22 @@ def test_a_run_longer_than_a_shell_command_goes_on_and_is_answered_by_its_id(tmp
 def test_a_going_run_that_is_cancelled_ends_and_a_question_takes_no_runs_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(test_run, "FOLLOW", 1.0)
     monkeypatch.setattr(test_run, "MOST_RUNS", 1)
-    runs = test_run.Runs(str(project(tmp_path, '[ "$1" = status ] && exit 0\necho $$\nexec /bin/sleep 120\n')))
+    # the question takes longer than a call follows, as on a loaded computer: it is answered by its own id
+    runs = test_run.Runs(str(project(tmp_path, '[ "$1" = status ] && { /bin/sleep 2; exit 0; }\necho $$\nexec /bin/sleep 120\n')))
     try:
         said = runs(["scripts/test", "all", "tests/test_x.py"])
         deadline = time.monotonic() + 30
         while not said["output"].split("ends:\n")[1].split() and time.monotonic() < deadline:
             said = runs(["scripts/test", "wait", runs.went[-1], "--timeout", "1"])
         pid = int(said["output"].split("ends:\n")[1].split()[0])
+        running = runs.went[-1]
         began = time.monotonic()
-        assert runs(["scripts/test", "status"])["exit"] == 0 and time.monotonic() - began < 15, "answered while the one run's turn is taken"
-        ended = runs(["scripts/test", "cancel", runs.went[-1]])
+        answered = runs(["scripts/test", "status"])
+        while answered["exit"] == test_run.STILL and time.monotonic() - began < 30:
+            answered = runs(["scripts/test", "wait", runs.went[-1], "--timeout", "1"])
+        # a question that waited for the one run's turn would not be answered before that run ends, 120 s on
+        assert answered["exit"] == 0 and runs(["scripts/test", "status", running])["exit"] == test_run.STILL, answered
+        ended = runs(["scripts/test", "cancel", running])
         assert ended["exit"] != test_run.STILL and gone(pid), ended
     finally:
         runs.stop()

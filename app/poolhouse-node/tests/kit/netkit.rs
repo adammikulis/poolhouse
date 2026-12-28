@@ -155,6 +155,16 @@ impl Dev {
         self.found_if_unfounded();
         let name = other.node.lock().unwrap().members.get(&other.fp()).map(|d| d.name.clone()).unwrap_or_default();
         self.node.lock().unwrap().enrol_device(&other.net.me.der, &name, "join-code", false).unwrap();
+        self.share_demo(other);
+    }
+
+    /// The person of this device shares its `demo` board with `other`, which it lists: a project's board goes to no member until it is shared.
+    pub fn share_demo(&self, other: &Dev) {
+        self.share_board(other, "demo");
+    }
+
+    pub fn share_board(&self, other: &Dev, board: &str) {
+        self.ok("board_share", "", &self.token, json!({"device": other.fp(), "board": board, "shared": true}));
     }
 
     /// Found a secure pool for the test person here when this device is in none; a device that joined a pool of the test person's and
@@ -177,6 +187,8 @@ impl Dev {
         let code = self.ok("add_device", "", &self.token, json!({}))["code"].as_str().unwrap().to_string();
         let joined = joiner.ok("join_pool", "", &joiner.token, json!({"host": "127.0.0.1", "port": self.net.port, "passphrase": code}));
         super::govnode::grant(joiner, "demo", &joiner.token, &[]);
+        self.share_demo(joiner);
+        joiner.share_demo(self);
         joined
     }
 }

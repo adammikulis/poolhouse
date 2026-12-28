@@ -107,6 +107,7 @@ fn join_policy_open_enrols_a_device_that_names_the_fingerprint() {
     assert!(!b.texts("demo", &b.token).contains(&"from the open pool".to_string()), "joining without a code shares no board");
     kit::govnode::grant(&open, "demo", &open.token, &["board_share"]);
     open.ok("board_share", "", &open.token, json!({"device": b.fp(), "shared": true}));
+    b.share_demo(&open);
     b.ok("sync_now", "", &b.token, json!({}));
     assert!(b.texts("demo", &b.token).contains(&"from the open pool".to_string()));
     assert_eq!(b.status()["policy"], "open", "the policy is one attribute of the pool, and it never changes in place");

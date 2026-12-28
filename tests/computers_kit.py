@@ -10,7 +10,9 @@ as on a person's computer); both are this process's while a call is made for it 
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -56,10 +58,10 @@ class Computer:
         """The names of the active members of this computer's pool, as its node lists them."""
         return {m["name"] for m in self.status()["members"] if m["status"] == "active"}
 
-    def session(self, native: str) -> tuple[Client, str]:
-        """A session on this computer's board, as an agent there registers."""
+    def session(self, native: str, board: str = BOARD) -> tuple[Client, str]:
+        """A session on this computer's ``board``, as an agent there registers."""
         client = Client(self.state)
-        return client, client.call("register", BOARD, "", model="claude-sonnet-5-5", harness="claude-code", session=native)["token"]
+        return client, client.call("register", board, "", model="claude-sonnet-5-5", harness="claude-code", session=native)["token"]
 
 
 def _home(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
@@ -72,7 +74,7 @@ def computers(binary: Path, monkeypatch: pytest.MonkeyPatch, *hosts: str) -> Ite
     """One running computer per listening host (``127.0.0.1`` or ``[::1]``), each stopped and removed when the block ends."""
     for name in STRIPPED:
         monkeypatch.delenv(name, raising=False)
-    for name, value in {"POOLHOUSE_BOARD": BOARD, "PYTHON_KEYRING_BACKEND": "onboard_support.FileKeyring", "PYTHONPATH": f"{SRC}:{HERE}"}.items():
+    for name, value in {"POOLHOUSE_BOARD": BOARD, "PYTHON_KEYRING_BACKEND": "onboard_support.FileKeyring", "PYTHONPATH": os.pathsep.join([SRC, str(HERE)])}.items():
         monkeypatch.setenv(name, value)
     made: list[Computer] = []
     roots: list[Path] = []
@@ -80,7 +82,7 @@ def computers(binary: Path, monkeypatch: pytest.MonkeyPatch, *hosts: str) -> Ite
     keyring.set_keyring(FileKeyring())
     try:
         for host in hosts:
-            root = Path(tempfile.mkdtemp(prefix="ml", dir="/tmp")).resolve()
+            root = Path(tempfile.mkdtemp(prefix="ml", dir=None if sys.platform == "win32" else "/tmp")).resolve()
             roots.append(root)
             state = root / "node"
             state.mkdir(mode=0o700)
