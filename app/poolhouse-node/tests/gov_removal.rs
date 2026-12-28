@@ -213,6 +213,8 @@ fn entries_up_to_the_cut_still_arrive_through_a_relay_that_has_not_heard_of_the_
     let d = device();
     a.join_with_code(&d);
     sync(&b);
+    b.share_demo(&d);
+    d.share_demo(&b);
     let tokens = [&a, &b, &c, &d].map(|x| x.session("demo", &format!("writer-{}", &x.fp()[..6])).1);
     c.say("demo", &tokens[2], "before the removal");
     meet(&a, &c);

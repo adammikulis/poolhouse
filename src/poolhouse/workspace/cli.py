@@ -109,8 +109,7 @@ for _name, _help, _options, _handler in grants_cli.PERSON:
 COMMANDS.add(grants_cli.REBIND[0], grants_cli.REBIND[3], help=grants_cli.REBIND[1], options=[*NODE_COMMON, *grants_cli.REBIND[2]])
 COMMANDS.add("approval", approval_cli.COMMAND, options=[*NODE_COMMON, *approval_cli.OPTIONS],
              help="ask for grants (request): decided at once by policy, this device's key signs what the caller may have and the rest is refused with the reason")
-COMMANDS.add("project", project_cli.COMMAND, options=[*NODE_COMMON, *project_cli.OPTIONS],
-             help="list the projects of this computer, or remove one at once (a launch registers the project it works in by itself)")
+COMMANDS.add("project", project_cli.COMMAND, options=[*NODE_COMMON, *project_cli.OPTIONS], help=project_cli.HELP)
 COMMANDS.add("nudge", board_cli.guarded(board_cli.nudging), hidden=True,
              help="print one line summarising what waits for you (nothing when nothing does); for hooks",
              options=[*NODE_COMMON, flag("--hook", default="", choices=("", *nudge.EVENTS),
