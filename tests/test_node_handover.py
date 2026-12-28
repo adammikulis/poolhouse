@@ -157,7 +157,7 @@ class Device:
         prefix = family / uuid.uuid4().hex
         family.mkdir(parents=True)
         subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(prefix)], check=True)
-        site = prefix / ("Lib/site-packages" if is_windows() else f"lib/python{sys.version_info[0]}.{sys.version_info[1]}/site-packages")
+        site = site_of(prefix)
         shutil.copytree(ROOT / "src" / "poolhouse", site / "poolhouse", ignore=shutil.ignore_patterns("__pycache__"))
         (site / "poolhouse" / "fleet" / "built-from").write_text(head)
         (site / "poolhouse-0.0.0.dist-info").mkdir()
@@ -266,6 +266,10 @@ class Device:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
+def site_of(prefix: Path) -> Path:
+    return prefix / ("Lib/site-packages" if is_windows() else f"lib/python{sys.version_info[0]}.{sys.version_info[1]}/site-packages")
+
+
 def runs_from(process: psutil.Process, prefix: Path) -> bool:
     try:
         return os.path.normcase(process.cmdline()[0]).startswith(os.path.normcase(str(prefix) + os.sep))
@@ -351,6 +355,18 @@ def test_a_successor_that_cannot_start_leaves_the_supervisor_running(device):
     assert runs_from(first, old)
     good = device.install(tail=b"3")   # one selected since is tried at once
     device.until(lambda: device.on(good), "a supervisor and a node of the good runtime", 120)
+    device.stop()
+
+
+def test_a_selected_runtime_that_fails_verification_never_gets_a_successor_on_the_old_interpreter(device):
+    old = device.install(newer=False, hook=SLOW_END)   # the node's move takes long enough to break the runtime before the next look
+    first = device.start(old)
+    new = device.install(tail=b"2")
+    (site_of(new) / "poolhouse" / "fleet" / "built-from").write_text("0" * 40)
+    device.goes_on(first, "fails verification")
+    node = device.until(lambda: device.node_on(new), "a node of the new runtime")
+    time.sleep(QUIET_S)
+    assert (device.supervisor().pid, device.node_on(new), runs_from(first, old)) == (first.pid, node, True), device.logs()
     device.stop()
 
 

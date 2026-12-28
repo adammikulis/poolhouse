@@ -104,6 +104,8 @@ class Handover:
         if not self._due(prefix, node):
             return False
         chosen = runtime.available()   # never the interpreter this process has: a runtime that fails verification is waited for
+        if chosen is None:
+            self._give_up(f"the runtime at {prefix} fails verification; this supervisor goes on")
         if chosen is None or chosen.prefix != prefix:
             return False
         token = uuid.uuid4().hex
