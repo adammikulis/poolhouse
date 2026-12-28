@@ -231,7 +231,8 @@ def _plain(name: str) -> str:
 def known_architectures(binary: str | Path) -> set[str]:
     """The architectures a build reads: the names its own ``BUILD.json`` recorded from the source
     it was built from, else those in the managed source checkout's llama-arch.cpp and what
-    `strings` finds in libllama. A record that is out of date and cannot be read again now gives none, so no opinion.
+    `strings` finds in libllama. With neither a record nor a table, none: the `strings` guess keeps
+    only some families, so alone it cannot show that a build lacks a name.
 
     Measured 2026-09-01: the strings guess keeps only alphanumeric words beginning with a
     family prefix, so `gpt-oss` was never in it and a preflight refused a model the same
@@ -243,15 +244,12 @@ def known_architectures(binary: str | Path) -> set[str]:
         from poolhouse.serve.build_platform import arches_from_source, recorded_arches
 
         recorded = recorded_arches(Path(binary).resolve().parent)
-        if recorded is None:
-            return set()
         if recorded:
             return recorded
         found |= arches_from_source(Path(source_dir()))
     except Exception as exc:  # noqa: BLE001 - no source checkout, or a table that moved
         logging.getLogger(__name__).debug("Managed architecture table unavailable: %s", exc)
-    found |= _arches(binary)
-    return found
+    return found | _arches(binary) if found else found
 
 
 def source_dir() -> Path:
