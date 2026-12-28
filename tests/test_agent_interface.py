@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import poolhouse
-from poolhouse import agent_job_record, agent_jobs, home, job_cli
+from poolhouse import accountroots, agent_job_record, agent_jobs, job_cli
 from poolhouse.cli.registry import registry
 from poolhouse.isolation import ancestry
 
@@ -42,7 +42,7 @@ ASK = "from poolhouse.isolation import ancestry; print(ancestry.unattended())"
 def test_an_unattended_runner_limits_what_it_started_on_its_own_setup_and_not_a_tests(tmp_path, command, state, refused):
     """An agent runs the tests it was given, and they start agents on state made for them; what its runner, and the account, run on stays
     out of reach."""
-    states = {"a test's own": tmp_path / "mine", "the runner's": tmp_path / "runner", "the account's": home.account_roots()[0]}
+    states = {"a test's own": tmp_path / "mine", "the runner's": tmp_path / "runner", "the account's": accountroots.account_roots()[0]}
     for made in (states["a test's own"], states["the runner's"]):
         made.mkdir()
     assert _asked_below_a_runner(command, states["the runner's"], states[state]) == str(refused)
@@ -58,7 +58,7 @@ def _asked_below_a_runner(command: str, runners: Path, mine: Path) -> str:
 @pytest.mark.parametrize("spelled", ["the runner's", "the account's", "not made yet"])
 def test_another_spelling_of_a_state_a_runner_limits_is_no_other_state(tmp_path, spelled):
     """A state root is one folder however its path is spelled; where neither is made yet that cannot be told, and the runner's limit holds."""
-    account, runners = home.account_roots()[0], tmp_path.resolve() / "runner"
+    account, runners = accountroots.account_roots()[0], tmp_path.resolve() / "runner"
     mine = runners.with_name("RUNNER")
     if spelled != "not made yet":
         runners.mkdir()

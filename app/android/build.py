@@ -142,11 +142,11 @@ def main(argv: list[str]) -> int:
     sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "src")]
     import testslots
 
-    from poolhouse import home, provision
+    from poolhouse import accountroots, home, provision
 
     env = dict(os.environ)
     try:
-        folder = build_home(asked.home, env, Path.home(), [home.home(), home.account_roots()[0]])
+        folder = build_home(asked.home, env, Path.home(), [home.home(), accountroots.account_roots()[0]])
         sdk = provided(lambda: tools.find_sdk(sdk_candidates(env, Path.home())),
                        lambda: tools.provide_sdk(folder / "sdk", tools.BUILD, provision.download_refusal), "an Android SDK")
         java = provided(lambda: find_java(env), lambda: tools.provide_java(folder / "jdk", provision.download_refusal), f"a JDK {JDK_MIN}")

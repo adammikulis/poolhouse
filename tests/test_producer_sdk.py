@@ -404,7 +404,7 @@ def test_socket_path_replacement_cannot_receive_record(setup):
 
 def test_runtime_location_override_refuses_before_selection(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        holder.home, "account_roots", lambda: (tmp_path / "fixed", tmp_path / "cache")
+        holder.accountroots, "account_roots", lambda: (tmp_path / "fixed", tmp_path / "cache")
     )
     monkeypatch.setattr(holder.runtime, "directory", lambda: tmp_path / "caller-selected")
     monkeypatch.setattr(
@@ -460,7 +460,7 @@ def test_production_launcher_uses_only_fixed_verified_runtime_entry(monkeypatch,
     chosen = holder.runtime.Runtime(
         expected / ("a" * 40) / ("b" * 32), "a" * 40, "0", holder.runtime.identity()
     )
-    monkeypatch.setattr(holder.home, "account_roots", lambda: (fixed, tmp_path / "cache"))
+    monkeypatch.setattr(holder.accountroots, "account_roots", lambda: (fixed, tmp_path / "cache"))
     monkeypatch.setattr(holder.runtime, "directory", lambda: expected)
     monkeypatch.setattr(holder.runtime, "selected", lambda: chosen)
     monkeypatch.setattr(holder.maintenance, "read", contextlib.nullcontext)
