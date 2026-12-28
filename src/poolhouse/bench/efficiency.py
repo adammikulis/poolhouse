@@ -13,13 +13,19 @@ from dataclasses import dataclass
 from typing import Any
 
 __all__ = ["HALF_THE_TOKENS", "HEAD", "RULE", "SAME_AND_HALF", "Relative", "carried",
-           "counted", "note", "relative", "row_cells", "with_rates"]
+           "counted", "note", "relative", "row_cells", "unbeaten", "with_rates"]
 
 HALF_THE_TOKENS = 0.5
 SAME_AND_HALF = "same accuracy, half the tokens"
 HEAD = "| gen/q | acc vs best | tok vs best | verdict "
 RULE = "| --- | --- | --- | --- "
 _EDGE = 1e-9
+
+
+def unbeaten[K](points: Mapping[K, tuple[float, float]]) -> set[K]:
+    """Of ``{name: (score, cost)}``, the names no other is at least as good on both, and better on one, than."""
+    return {name for name, (score, cost) in points.items()
+            if not any(s >= score and c <= cost and (s > score or c < cost) for s, c in points.values())}
 
 
 def counted(rows: Sequence[Mapping[str, Any]]) -> dict[str, float]:
@@ -98,15 +104,13 @@ def relative(points: Mapping[str, Mapping[str, float]], *, noise: float) -> dict
         return {}
     best = min(have, key=lambda m: (-have[m][0], have[m][1]))
     top, base = have[best]
-    out = {}
+    out, front = {}, unbeaten(have)
     for model, (right, tokens) in have.items():
         share = tokens / base
-        beaten = any(r >= right and t <= tokens and (r > right or t < tokens)
-                     for r, t in have.values())
         said = (SAME_AND_HALF if model != best and top - right <= noise + _EDGE
                 and share <= HALF_THE_TOKENS + _EDGE else "")
         out[model] = Relative(model, tokens, right / top if top else 0.0, share,
-                              model == best, not beaten, said)
+                              model == best, model in front, said)
     return out
 
 

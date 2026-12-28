@@ -230,6 +230,9 @@ def spent(usages: Sequence[harness.Usage]) -> harness.Usage:
         for name in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens", "turns", "seconds"):
             setattr(total, name, getattr(total, name) + getattr(each, name))
         total.session_id, total.subtype = each.session_id, each.subtype
+        for name in ("reasoning_tokens", "failed_tool_calls"):   # None until a pass says
+            if (more := getattr(each, name)) is not None:
+                setattr(total, name, (getattr(total, name) or 0) + more)
     total.seconds = round(total.seconds, 2)
     return total
 
@@ -243,7 +246,8 @@ def served(found: str, alias: str, serving: Any) -> dict[str, Any]:
 
 def _tokens(used: harness.Usage) -> dict[str, Any]:
     return {"turns": used.turns, "input_tokens": used.input_tokens, "output_tokens": used.output_tokens,
-            "cache_read_tokens": used.cache_read_tokens, "model_seconds": used.seconds}
+            "cache_read_tokens": used.cache_read_tokens, "model_seconds": used.seconds,
+            "reasoning_tokens": used.reasoning_tokens, "failed_tool_calls": used.failed_tool_calls}
 
 
 def noted(name: str, ask: Pass, ran: Ran, began: float) -> None:

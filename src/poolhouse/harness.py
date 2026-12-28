@@ -75,6 +75,9 @@ class Usage:
     subtype: str = ""
     model: str = ""
     harness: str = ""
+    reasoning_tokens: int | None = None
+    """Of the output, the reasoning, and the tool calls that ended in an error; None where the harness did not say."""
+    failed_tool_calls: int | None = None
 
     def said(self) -> str:
         attribution = (f"model {self.model or 'unknown'}; harness {self.harness or 'unknown'}; "

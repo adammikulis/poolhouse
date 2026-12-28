@@ -26,6 +26,7 @@ from poolhouse.bench.backends import client_for, describe, http_of, parse_on, ti
 from poolhouse.bench.holding import _idle, said_by
 from poolhouse.bench.keep import read_back, save
 from poolhouse.bench.ops import measured_run, swept
+from poolhouse.bench.record import rate
 from poolhouse.bench.serve import NotLoaded, SmokeFailed, refused, up
 from poolhouse.bench.underway import wants_smoke
 from poolhouse.client.settings import Request, Transport
@@ -141,35 +142,14 @@ def _one(client: Any, text: str, *, generate: int) -> dict[str, Any]:
     take the server's prompt clock instead ("prompt_ms")."""
     began = time.time()
     started = time.perf_counter()
-    first: list[float] = []
-    error = ""
-    reply = None
-
-    def arrived(_kind: str, _text: str) -> None:
-        if not first:
-            first.append(time.perf_counter() - started)
-
-    streamed = getattr(client, "streams", True)
-    try:
-        reply = client.chat([{"role": "user", "content": text}], think=False,
-                            **({"on_delta": arrived} if streamed else {}))
-    except ServerError as exc:  # a failed request is a result
-        error = f"{type(exc).__name__}: {exc}"[:200]
+    reply, first_after, error = timed_chat(client, [{"role": "user", "content": text}], think=False)
     done = time.perf_counter()
     wall = time.time() - began
-    timings = timings_of(reply) if reply is not None else {}
-    usage = ((getattr(reply, "raw", None) or {}).get("usage") or {}) if reply is not None else {}
+    first = [] if first_after is None else [first_after]
     out: dict[str, Any] = {"wall_s": round(wall, 3), "error": error,
                            "sent_at": started, "done_at": done,
                            "first_at": started + first[0] if first else None,
-                           "generate": int(generate),
-                           "completion_tokens": (int(usage["completion_tokens"])
-                                                 if usage.get("completion_tokens") is not None
-                                                 else None)}
-    for key in ("prompt_ms", "predicted_ms", "prompt_n", "cache_n", "predicted_n",
-                "draft_n", "draft_n_accepted", "draft_n_verified", "draft_ms", "verify_ms",
-                "verify_n"):
-        out[key] = timings.get(key)
+                           "generate": int(generate), **reply_figures(reply)}
     if first:
         out["ttft_s"], out["ttft_from"] = round(first[0], 4), "stream"
     elif out["prompt_ms"] is not None:
@@ -179,12 +159,30 @@ def _one(client: Any, text: str, *, generate: int) -> dict[str, Any]:
     return out
 
 
-def _rate(count: Any, ms: Any) -> float | None:
-    """Tokens per second from a count and a clock in milliseconds, None when either is
-    not there."""
-    if count is None or ms is None or not float(ms):
-        return None
-    return float(count) * 1000.0 / float(ms)
+def reply_figures(reply: Any) -> dict[str, Any]:
+    """What one reply cost, in the server's own figures: ``completion_tokens`` and its timings (`timings_of`), None
+    for each it did not say; a request that failed has no reply and says nothing."""
+    raw = getattr(reply, "raw", None) or {}
+    written = (raw.get("usage") or {}).get("completion_tokens")
+    return {"completion_tokens": None if written is None else int(written), **timings_of(reply)}
+
+
+def timed_chat(client: Any, messages: list[dict[str, Any]], **extra: Any) -> tuple[Any, float | None, str]:
+    """``(reply, seconds to the first piece, error)`` for one streamed chat. A client that cannot stream has no
+    time to first token; a failed request is a result, its reply None."""
+    started = time.perf_counter()
+    first: list[float] = []
+
+    def arrived(_kind: str, _text: str) -> None:
+        if not first:
+            first.append(time.perf_counter() - started)
+
+    streamed = getattr(client, "streams", True)
+    try:
+        reply = client.chat(messages, **extra, **({"on_delta": arrived} if streamed else {}))
+    except ServerError as exc:
+        return None, None, f"{type(exc).__name__}: {exc}"[:200]
+    return reply, first[0] if first else None, ""
 
 
 def _mean(values: Sequence[float | None]) -> float | None:
@@ -234,8 +232,8 @@ def cell(client: Any, size: tuple[int, int], *, generate: int,
     with ThreadPoolExecutor(max_workers=streams) as pool:
         got = list(pool.map(lambda text: _abreast(client, text, generate), prompts))
     wall = time.time() - began
-    prefill_each = [_rate(r["prompt_n"], r["prompt_ms"]) for r in got]
-    decode_each = [_rate(r["predicted_n"], r["predicted_ms"]) for r in got]
+    prefill_each = [rate(r["prompt_n"], r["prompt_ms"]) for r in got]
+    decode_each = [rate(r["predicted_n"], r["predicted_ms"]) for r in got]
     ttft_each = [r["ttft_s"] for r in got]
     clocks = {r["ttft_from"] for r in got if r["ttft_from"]}
     ttft_from = "stream" if "stream" in clocks else ("prompt_ms" if clocks else None)
@@ -251,7 +249,7 @@ def cell(client: Any, size: tuple[int, int], *, generate: int,
         "cached_tokens": _sum([r["cache_n"] for r in got]),
         "predicted_tokens": _sum([r["predicted_n"] for r in got]),
         "completion_tokens": _sum([r["completion_tokens"] for r in got]),
-        "prefill_tps": _rate(_sum([r["prompt_n"] for r in got]),
+        "prefill_tps": rate(_sum([r["prompt_n"] for r in got]),
                              _mean([r["prompt_ms"] for r in got])),
         "prefill_tps_per_stream": _mean(prefill_each),
         "decode_tps": _sum(decode_each),

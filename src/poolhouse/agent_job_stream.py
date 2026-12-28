@@ -94,6 +94,7 @@ class Stream:
         self.tokens = dict.fromkeys(("input", "output", "reasoning", "read", "write"), 0)
         self.turns, self.finished, self.model_s = 0, 0, 0.0
         self.tool, self.reason, self.error, self.session = "", "", "", ""
+        self.failed, self.reasoned = 0, False
         self.circles = agent_job_resume.Circles()
 
     def looked(self, with_model: bool, seconds: float, look: prompt_watch.Look | None = None) -> None:
@@ -126,6 +127,8 @@ class Stream:
         elif kind == "tool_use":
             self.tool = str(part.get("tool") or "")
             self.circles.take(part)
+            state = part.get("state") if isinstance(part.get("state"), dict) else {}
+            self.failed += state.get("status") == "error"
         elif kind == "step_finish":
             self._spent(part)
         elif kind == "error":
@@ -142,6 +145,7 @@ class Stream:
         self.reason = str(part.get("reason") or "")
         used = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
         cache = used.get("cache") if isinstance(used.get("cache"), dict) else {}
+        self.reasoned = self.reasoned or used.get("reasoning") is not None
         for key, value in (("input", used.get("input")), ("output", used.get("output")), ("reasoning", used.get("reasoning")),
                            ("read", cache.get("read")), ("write", cache.get("write"))):
             self.tokens[key] += int(value or 0)
@@ -156,6 +160,7 @@ class Stream:
                    "its log is the agent's log")
         spent = harness.Usage(input_tokens=self.tokens["input"], output_tokens=self.tokens["output"] + self.tokens["reasoning"],
                               cache_read_tokens=self.tokens["read"], cache_creation_tokens=self.tokens["write"], turns=self.turns,
+                              reasoning_tokens=self.tokens["reasoning"] if self.reasoned else None, failed_tool_calls=self.failed,
                               seconds=round(self.model_s, 2), session_id=self.session, subtype=self.error.split(":")[0] if self.error else self.reason)
         return harness.Answer(text="\n".join(self.texts if failed else self.last or self.texts), spent=spent, is_error=failed, why=why)
 
