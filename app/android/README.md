@@ -1,10 +1,48 @@
 # The Android app
 
-The phone runs the same app as the computer: the Tauri app of `app/src-tauri`, built for Android. Once a computer is linked, the
-app shows that computer's own Poolhouse pages, every screen of the desktop app, reached over the phone's pinned, signed connection;
-the pages lay themselves out for a phone (the navigation moves to a bar at the bottom). Without a computer it shows the same shell: the desktop's own components are rendered into the app when it is built (`build.py`),
-and `phone-device` puts this phone's linking, its models and a chat with its model into Pool, Models and Chat. It opens on Chat,
-or on Pool when a `poolhouse://link` address opened it. Calls the phone cannot serve yet are refused in words the screens show.
+The phone runs the same app as the computer: the Tauri app of `app/src-tauri`, built for Android, and it is a node of your pools
+by itself, with no computer. Its own page is the desktop's components, rendered into the app when it is built (`build.py`), with
+`phone-device` adding this phone's linking, its models and a chat with its model into Pool, Models and Chat; the daemon on the phone
+answers that page's `/ui/` calls. It opens on Chat, or on Pool when a `poolhouse://link` address opened it. Once a computer is
+linked, the app also shows that computer's own Poolhouse pages, reached over the phone's pinned, signed connection; the pages lay
+themselves out for a phone (the navigation moves to a bar at the bottom).
+
+## The phone's own node
+
+The service `NodeService` (foreground, `connectedDevice`, holding the Wi-Fi multicast lock) runs in a process of its own (`:node`),
+apart from the app's screens and its model, and keeps two things running: the node, a thread of that process
+(`app/src-tauri/src/phone_node.rs`), and the daemon, a child process running the CPython the app carries (`python_bundle.py`).
+
+**When it runs.** A phone in a pool runs it from the moment the app is opened, and after a restart of the phone or an update of the
+app with nobody opening it (`NodeStarter`: `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`; Android allows a `connectedDevice` service to
+start from both). A phone in no pool starts nothing, however the app is opened (another app or a web page can open it by a
+`poolhouse://link` address): **Turn on** under Pool starts the node, to found or join a pool. Swiping the app away from recents
+leaves it running. **Stop** in its notification, or **Turn off** under Pool, ends it, and it stays off across restarts and updates
+until it is turned on there. While it is not running the computer's screens are not drawn, and Pool's switch, linking, models and
+chat still are. No wake lock is held.
+
+**What Android does not let it do.** It cannot start before the phone's first unlock after a restart: the app's files and Keystore keys
+are closed until then, and Android sends `BOOT_COMPLETED` only after it. A force-stopped app (Settings, Apps, Force stop) is started
+by nothing until it is opened again. Without the notification permission the service runs, and its Stop button is not shown.
+
+The page's `fetch()` calls go to the app
+(`app/poolhouse-phone/src/shim.js`, then `app/src-tauri/src/phone_page.rs`), which asks the daemon with a session the page never
+sees, and waits while the daemon is starting. Before each request the daemon proves it is the app's own, so a program that took the
+port of one that stopped is given nothing.
+
+| What listens | Where |
+|---|---|
+| The node: TCP for pool members and joins, UDP 7448 for hearing pools nearby | every interface of the phone, port 7447 |
+| The daemon | `127.0.0.1` only, a port it picks each start, which every app on the phone reaches. Without a session, opened with a launch ticket from a file only the app reads, it answers no `/ui/` data, and `/health` only its name, its job slots, whether it is busy and the proof the app checks |
+| The daemon's decoy (as on a computer) | `127.0.0.1` only, another port; it serves fake data and reports whatever asks for it |
+
+| Key | Where it is |
+|---|---|
+| The node's key, and the daemon's master key | 32 random bytes each, sealed by an AES key of Android Keystore (StrongBox where there is one) that never leaves it, in the app's files that are excluded from backups |
+| The link to a computer | an Android Keystore key, as under Linking |
+
+Not on a phone yet: no graph database (`ladybug` has no Android build), so Studio's datasets and records and the activity graph say
+so; model downloads and producer runtimes that need hard links fail (Android refuses `link()` in an app's files).
 
 How a page reaches the computer: the webview loads `http://computer.localhost/ui/`, which the app's Rust half (`app/poolhouse-phone`)
 serves by asking the phone's plugin (`phone`, Kotlin) to fetch it from the computer; the page's own `fetch()` calls go through the
@@ -15,8 +53,8 @@ computer answers them as its daemon answers a signed-in window.
 **The computer's side is not on this branch yet**: its Phones screen, `poolhouse phone link`, the listener and `docs/phone-api.md`
 come with the phone API. Until that lands, a phone links only to the sample computer of the checks.
 
-The computer's pages may ask the phone for nothing but their own requests; the phone's own page may link, unlink and run the model
-on the phone. Tauri counts both pages as local (`app/src-tauri/capabilities/phone.json`), so the plugin answers each command only
+The computer's pages may ask the phone for nothing but their own requests; the phone's own page may link, unlink, run the model
+on the phone and ask the phone's daemon. Tauri counts both pages as local (`app/src-tauri/capabilities/phone.json`), so the plugin answers each command only
 from the page it belongs to (`PhonePlugin.allowed`). The webview stays on those two origins. On Android 17 the app asks for the
 local network permission the first time it links or reaches the computer.
 
@@ -30,8 +68,8 @@ words, and it keeps the link only when you say they match the computer's. Androi
 app needs to reach the computer. A scanned code is read by the app itself (ZXing, in the plugin): the WebView's own detector is a
 Google Play services module that is often absent, and then reads nothing without saying so.
 
-The app keeps the link, what you have seen and the theme. It stores no conversation, is excluded from backups, and talks to
-nothing but the linked computer.
+The link keeps what you have seen and the theme. It stores no conversation, is excluded from backups, and talks to nothing but the
+linked computer.
 
 ## Build and install
 
@@ -41,6 +79,10 @@ tests load them on the JVM), Gradle, the Tauri command line and Rust with its An
 the first time (`android_tools.py`): each a pinned release checked against its SHA-256 (Rust through `rustup`, which checks the
 release's own sums), kept in the build's own folder, never written into an SDK, JDK or Rust that is yours. The SDK packages are
 Google's and are under its terms (`https://developer.android.com/studio/terms`); the build says so when it fetches them.
+
+The APK also carries CPython for Android and the daemon (`python_bundle.py`): python.org's Android package and libffi, each pinned
+by SHA-256, and the versions and digests of `src/poolhouse/requirements.lock`. Python publishes no Android wheel of `psutil`, `cffi`
+or `cryptography`, so the build compiles the three with the NDK and Rust, once for each set of pins.
 
 ```
 python app/android/build.py          # the checks of :core and :llm, and the debug APK
@@ -80,8 +122,14 @@ killed check leaves neither behind). The arm64 image is
 under Google's `android-sdk-arm-dbt-license`: a computer whose SDK has not accepted it is told the `sdkmanager --licenses` to run,
 and nothing accepts it for you. `emulator.py` prints the `adb` command that reaches its emulator, for anything the check does not do.
 
-Steps: `install`, `home`, `models`, `scan`, `link`, `download`, `chat`, `crashes`. With none named: on the emulator `install`,
-`home`, `models`, `scan`, `link`, `crashes`; on a phone `install`, `home`, `models`, `crashes`. `scan` shows the emulator's camera a
+Steps: `install`, `quiet`, `home`, `models`, `scan`, `link`, `download`, `chat`, `boot`, `swipe`, `off`, `crashes`. With none named:
+on the emulator `install`, `quiet`, `home`, `models`, `scan`, `link`, `boot`, `swipe`, `off`, `crashes`; on a phone `install`, `home`,
+`models`, `crashes`. A step that needs the node's screens turns the node on first; on a phone it only asks its person to. `quiet`
+(the emulator alone) puts the app in no pool, opens it by a `poolhouse://link` address and holds that nothing of the node runs or
+listens until Turn on is pressed. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened,
+then force stops the app and holds that opening it runs the node again; `swipe` swipes
+the app away from recents and holds that the node still runs; `off` turns the node off under Pool, restarts, holds that nothing of it
+runs, and turns it on again. The three never run on a person's phone. `scan` shows the emulator's camera a
 QR code of a sample computer (`core`'s `SampleDay.kt`, canned data marked as such) and links with what the app reads; `link` links by
 the same link opened from outside. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
 gets `report.txt`, numbered pictures of each place and step, the sample computer's log and the app's own log. The emulator's
@@ -106,6 +154,7 @@ the end of an emulator run. Change it here and the check follows.
 | Hardware-backed keys | none | The emulator keeps Keystore keys in software; a phone uses its secure hardware (StrongBox where there is one). | Linking on the phone uses it; nothing else checks it. |
 | Exact screen drawing | none | The emulator draws the screen in software and can leave parts of the app unpainted in its screenshots (seen over the bottom bar). | Look at the screens on the phone. |
 | A maker's Android | none | The emulator runs Google's own Android 17: a maker changes battery rules, permissions, the WebView and gesture areas. | `phone_check.py --serial` on the phone. |
+| The first unlock after a restart | none | The emulator has no screen lock, so it is unlocked as it starts. | Restart the phone, unlock it, and see the node's notice without opening the app. |
 | Long background running | none | Sleep, battery optimisation and a maker ending background work show only over hours on a phone. | Leave the app with the screen off and see that the link still works. |
 <!-- /emulator-cannot -->
 
@@ -114,6 +163,7 @@ the end of an emulator run. Change it here and the check follows.
 | Where | What |
 |---|---|
 | `app/src-tauri` | the app, the same crate as the computer's (`src/lib.rs` is the phone's entry), and its Android project `gen/android` |
+| `python_bundle.py`, `python_launcher.c`, `wheels` | the CPython and packages the APK carries, and the interpreter's entry |
 | `app/poolhouse-phone` | the Rust half of the phone's plugin: the `computer` scheme, the fetch shim, which addresses the webview may show |
 | `phone` | the Kotlin half: the link (Keystore key, pinned certificate), the signed requests, and the model on the phone |
 | `core` | plain Kotlin, no Android class: the phone API's shapes (`api/`), linking and signing (`link/`), pinned TLS (`net/`), the app's state (`store/`) |
@@ -122,12 +172,12 @@ the end of an emulator run. Change it here and the check follows.
 | `build.py`, `android_tools.py` | the build and the pinned tools and SDK packages it fetches |
 | `emulator.py`, `phone_check.py` | Poolhouse's own emulator, and the check of the app on it or on a named phone |
 
-## Where a node goes
+## Code from the pool
 
-The phone is to be a pool node inside this one app. The link's key stays in the plugin (`phone`) and is used only by the app's own
-process; `llm` is given only `ComputerLink`, a call of the linked computer, never the key. Whatever runs code received from the pool
-must run in a separate isolated process (`android:isolatedProcess`, which has no permissions, no files of the app and no Keystore
-key) at the app's own target SDK.
+The link's key stays in the plugin (`phone`) and is used only by the app's own process; `llm` is given only `ComputerLink`, a call of
+the linked computer, never the key. The phone's daemon answers only the phone, so other members send it no jobs. Whatever one day runs code received from it must run in a
+separate isolated process (`android:isolatedProcess`, which has no permissions, no files of the app and no Keystore key) at the
+app's own target SDK.
 
 ## Checks
 
