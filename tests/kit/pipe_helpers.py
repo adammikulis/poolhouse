@@ -1,3 +1,5 @@
+"""One download pipeline for tests, allowed to reach only the loopback site."""
+
 from poolhouse import net
 from poolhouse.httpguard import Limits
 

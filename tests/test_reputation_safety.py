@@ -18,7 +18,8 @@ from poolhouse.reputation import hooks, model
 from poolhouse.reputation.store import Ledger
 from poolhouse.sentinel import observers
 from poolhouse.testing import injection_corpus as corpus
-from tests import kit, memory_keys
+from tests import memory_keys
+from tests.kit.pipe_helpers import make_pipe
 from tests.net_site import Route, Site
 from tests.test_reputation import Clock, make_established
 
@@ -50,7 +51,7 @@ def site():
 
 @pytest.fixture
 def pipe(tmp_path):
-    return kit.pipe_helpers.make_pipe(tmp_path)
+    return make_pipe(tmp_path)
 
 
 def snapshot(ledger):
