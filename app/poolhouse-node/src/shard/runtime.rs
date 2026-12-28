@@ -85,9 +85,10 @@ fn fence_stamp(source: &str) -> FenceStamp {
     (Path::new("/usr/bin/sandbox-exec").exists(), written("poolhouse/isolation/test_fence.py"), written("poolhouse/fleet/shard_runner.py"))
 }
 
-/// Asks `shard_runner` why a received run cannot start on this device: the fence a Mac applies, and the environment the tests run in (there, or
-/// installable). The one answer that `shard_caps` advertises and `shard_start` obeys, so a device never says it takes tests it then cannot run. It
-/// spawns Python once for what the answer depends on and then again after `FRESH`: `shard_caps` is asked often, and the node's lock is held.
+/// Asks `shard_runner` why a received run cannot start on this device: the fence a Mac applies, and the environment the tests run in, which must
+/// have passed the preflight of a test run (asking the first time starts building it, in a process of its own). The one answer that `shard_caps`
+/// advertises and `shard_start` obeys, so a device never says it takes tests it then cannot run. It spawns Python once for what the answer depends
+/// on and then again after `FRESH`: `shard_caps` is asked often, and the node's lock is held.
 pub fn runner_ready(python: &str, source: &str) -> Result<()> {
     let (key, stamp) = ((python.to_string(), source.to_string()), fence_stamp(source));
     let known = FENCES.get_or_init(|| Mutex::new(BTreeMap::new()));

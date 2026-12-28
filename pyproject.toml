@@ -48,12 +48,10 @@ privacy = ["presidio-analyzer>=2.2.364", "spacy>=3.8"]
 # presidio over a transformers NER model rather than spaCy's own
 privacy-transformers = ["poolhouse[privacy]", "presidio-analyzer[transformers]>=2.2.364"]
 test = [
-    "poolhouse[agents,claude,memory,store,arrays,github-app,coordinator,train,torch,vision,pdf,gguf,fleet-onboard,hub,scrape,test-runner]", "distlib", "pip", "build", "hatchling", "setuptools>=68",
-    "pytest-testmon>=2.2", "pyyaml>=6.0", "defusedxml>=0.7",
+    "poolhouse[agents,claude,memory,store,arrays,github-app,coordinator,train,torch,vision,pdf,gguf,fleet-onboard,hub,scrape]", "distlib", "pip", "build", "hatchling", "setuptools>=68", "pytest>=9.1.1",
+    "pytest-xdist>=3.8.0", "pytest-timeout>=2.3", "pytest-testmon>=2.2", "pyyaml>=6.0", "defusedxml>=0.7",
 ]
 
-# what runs a test another device of the pool sent (`fleet.shard_runner`), and nothing of what the tests themselves import
-test-runner = ["pytest>=9.1.1", "pytest-xdist>=3.8.0", "pytest-timeout>=2.3"]
 # `poolhouse.harness` (`poolhouse job ask`): the SDK bundles the Claude Code binary it drives, about 170 MB
 # per platform wheel. It is in `installed.STANDARD`, so every runtime and installer carries it.
 claude = ["claude-agent-sdk>=0.2.152"]
@@ -250,6 +248,9 @@ exclude = [
 [tool.hatch.build.targets.wheel.force-include]
 "contracts" = "poolhouse/contracts/_data"
 "patches" = "poolhouse/serve/_patches"
+# the preflight of a test run, which the environment a device runs received tests in must pass (`fleet.shard_runner`)
+"scripts/envcheck.py" = "poolhouse/fleet/_preflight/scripts/envcheck.py"
+"pyproject.toml" = "poolhouse/fleet/_preflight/pyproject.toml"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

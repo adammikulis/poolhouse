@@ -48,7 +48,7 @@ _TMP = r"(?:tmp|private/tmp|var/folders|private/var/folders|dev/null)\b"
 _OUTSIDE_PATH = rf"[\"']?(?:~|\$\{{?HOME\b|/(?!{_TMP}))"
 _FOLDERS = "|".join(re.escape(entry).replace("/", r"[/\\]") for entry in secretpaths.HOME_DIRS)
 """The credential folders of `secretpaths`, the one list of them, as they are looked for under a home folder."""
-_NOT_PROGRAMS = r"(?![/\\](?:apps|runtimes?|envs?|venvs?|bin|tools|toolchains|cache|models|uv|python)(?:[/\\]|$))"
+_NOT_PROGRAMS = r"(?![/\\](?:apps|runtimes?|envs?|venvs?|shard-runner|bin|tools|toolchains|cache|models|uv|python)(?:[/\\]|$))"
 """Not followed by one of the state root's folders of programs and downloads, which any run may use."""
 _SHELL_FILE = r"\.(?:zshrc|zshenv|zprofile|zlogin|bashrc|bash_profile|bash_login|profile)\b"
 

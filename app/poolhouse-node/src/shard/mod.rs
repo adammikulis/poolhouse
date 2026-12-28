@@ -10,7 +10,7 @@
 //!
 //! | piece | does |
 //! |---|---|
-//! | `consent` | `<state>/shards.json`: on or off (`on` by default), the Python 3.13 and the checkout that run shards |
+//! | `consent` | `<state>/shards.json`: on or off (`on` by default), the Python 3.13 and the package folder that run shards |
 //! | `spec` | every check on a request before anything is stored or run |
 //! | `host` | the five peer ops, the lease for CPU slots, the run and its kill |
 //! | `proc` | the executor's process group: start, ask to stop, kill |

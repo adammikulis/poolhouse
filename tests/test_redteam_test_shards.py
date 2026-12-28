@@ -14,6 +14,7 @@ import secrets
 import tarfile
 
 import pytest
+from shard_env import runner_is_there  # noqa: F401  (autouse: a shard's environment)
 from testfarm_kit import enter, jobs_on, member, until
 
 from poolhouse import node_health

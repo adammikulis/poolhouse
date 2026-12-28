@@ -18,7 +18,7 @@ FENCE = "poolhouse.isolation.test_fence"
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 
 def _fence() -> ModuleType | None:
-    """The fence module where this device can apply it: macOS, with ``sandbox-exec``, from a checkout that has the fence; None otherwise."""
+    """The fence module where this device can apply it: macOS, with ``sandbox-exec``, in an installation that has the fence; None otherwise."""
     if sys.platform != "darwin" or not os.access(SANDBOX_EXEC, os.X_OK):
         return None
     try:

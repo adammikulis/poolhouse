@@ -313,10 +313,14 @@ def _put(extra: str, python: Path, needed: list, run: Installer) -> None:
 
 
 def install(what: str, python: Path, releases: list) -> None:
-    """Install the locked ``releases`` into the environment of ``python``, one Poolhouse made for them. Raises `Unavailable`."""
+    """Install the locked ``releases`` into the environment of ``python``, one Poolhouse made for them. Raises `Unavailable`, a refused
+    package source included."""
     if refused := _held_back():
         raise Unavailable(f"the {what!r} libraries are not ready here, and {refused}")
-    _put(what, python, releases, _install)
+    try:
+        _put(what, python, releases, _install)
+    except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
+        raise Unavailable(f"the {what!r} libraries could not be installed: {exc}") from exc
 
 
 def ensure(extra: str, *modules: str, python: Path | None = None,
