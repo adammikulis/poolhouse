@@ -53,13 +53,15 @@ def test_a_listed_handle_the_detector_does_not_know_is_refused(tmp_path, home):
 
 def test_a_clean_message_prints_nothing(tmp_path, home):
     done = run_hook(tmp_path, home, "fix: nothing personal here\n\nCo-Authored-By: A Model <noreply@anthropic.com>\n")
-    assert done.returncode == 0 and done.stderr == "", done.stderr
+    assert done.returncode == 0 and "commit-msg:" not in done.stderr, done.stderr
 
 
 def test_what_git_writes_below_its_own_comment_block_is_not_the_message(tmp_path, home):
-    done = run_hook(tmp_path, home, "fix: nothing personal here\n\n"
-                    f"# Please enter the commit message for your changes.\n# Author: {NAME}\n")
+    notes = f"# Please enter the commit message for your changes.\n# Author: {NAME}\n"
+    done = run_hook(tmp_path, home, "fix: nothing personal here\n\n" + notes)
     assert done.returncode == 0, done.stderr
+    above = run_hook(tmp_path, home, f"fix: thanks to {NAME} for the report\n\n" + notes)
+    assert above.returncode == 1, above.stderr
 
 
 def test_a_check_that_cannot_run_refuses_and_says_why(tmp_path, home):

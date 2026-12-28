@@ -8,7 +8,6 @@ bug this module exists to prevent is precisely a key that is silently absent.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 from extras import optional

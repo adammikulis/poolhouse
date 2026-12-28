@@ -88,6 +88,21 @@ def check_wrapper(where: Path, tmp_path: Path, script: str = str(HOOK),
     return done.returncode, done.stdout + done.stderr
 
 
+def test_a_merge_is_checked_for_what_it_adds_not_for_what_the_other_parent_brought(tmp_path):
+    where = repo(tmp_path)
+    git = lambda *a: subprocess.run(["git", *a], cwd=where, check=True, capture_output=True)  # noqa: E731
+    commit(where, {"base.txt": "clean\n"}, "base")
+    git("checkout", "-q", "-b", "other")
+    commit(where, {"theirs.txt": "Ask \"Wren Halloway\" about the kiln.\n"}, "theirs")
+    git("checkout", "-q", "-")
+    commit(where, {"ours.txt": "clean too\n"}, "ours")
+    git("merge", "--no-commit", "--no-ff", "other")
+    said = io.StringIO()
+    assert hook.main(env=wiring(tmp_path), root=where, stdout=said) == 0, said.getvalue()
+    code, said = check(where, tmp_path, added="Ask \"Wren Halloway\" about the kiln.\n")
+    assert code == 1 and "Wren Halloway" in said
+
+
 def test_a_one_letter_surname_is_shaped_like_a_name(tmp_path):
     """The heuristic demanded two letters of surname, so a person called "Jane O" passed
     straight through it."""
@@ -306,7 +321,7 @@ def test_a_file_may_declare_itself_a_catalogue_of_invented_labels(tmp_path):
                  'EVENTS = ["All Hands", "Hack Week", "Winter Party"]\n')
     code, said = check(where, tmp_path, **{"events.py": catalogue})
     assert code == 0, said
-    code, said = check(where, tmp_path, **{"events.py": catalogue + 'X = "Margaret Thornbury"\n'})
+    code, said = check(where, tmp_path, **{"events.py": catalogue + "# asked for by Margaret Thornbury\n"})
     assert code == 1 and "Margaret Thornbury" in said
 
 

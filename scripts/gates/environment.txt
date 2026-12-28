@@ -37,7 +37,7 @@ CLAUDE_CONFIG_DIR the folder a person gave Claude Code for its settings
 CLAUDE_ENV_FILE set by Claude Code for a session-start hook
 CODEX_HOME the folder a person gave Codex
 CODEX_THREAD_ID set by Codex for its own commands
-CUDA_VISIBLE_DEVICES the graphics cards a person lets CUDA use
+CUDA_VISIBLE_DEVICES the GPUs a person lets CUDA use
 DDGS_BACKEND the search back end of the installed ddgs library
 GITHUB_TOKEN a person's GitHub token, for a script that asks GitHub
 GIT_CONFIG_COUNT git's configuration passed in the environment
