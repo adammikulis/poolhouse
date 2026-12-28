@@ -1,7 +1,7 @@
 {
  "surfaces": 904,
  "by_status": {
-  "covered": 596,
+  "covered": 597,
   "partial": 162,
   "uncovered": 51,
   "n/a": 95,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 96,
+   "covered": 97,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -11955,6 +11955,19 @@
     "tests/test_node_binary_build.py::test_a_tree_without_the_node_crate_is_refused_before_cargo_starts"
    ],
    "note": "cargo starts with a fixed argument list; a source path with shell punctuation or a leading dash is only the working directory"
+  },
+  {
+   "id": "spawn:node_handover.py:_become",
+   "kind": "spawn",
+   "source": "node_handover.py:_become",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_node_handover.py::test_an_older_supervisor_hands_its_node_to_one_from_the_selected_runtime",
+    "tests/test_node_handover.py::test_a_successor_that_cannot_be_executed_leaves_the_supervisor_running"
+   ],
+   "note": "The program is the verified selected runtime's interpreter, run isolated with no shell; the state folder (tried with shell punctuation in its path), node arguments and parent pid are one argument each; a program that cannot be executed leaves the supervisor running"
   },
   {
    "id": "spawn:node_permission.py:default_gateway",
