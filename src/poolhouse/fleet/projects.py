@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import ipaddress
 import json
@@ -9,13 +10,16 @@ import os
 import re
 import subprocess
 import threading
+import time
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 
-from poolhouse import paths
+from poolhouse import paths, runtime_git
 from poolhouse.activity import source_snapshot
+from poolhouse.asked import Asked
 from poolhouse.files import read_json, write_json, writing
 from poolhouse.home import DEFAULT_NAME
 from poolhouse.net import git
@@ -105,16 +109,31 @@ def git_identity(root: Path) -> str:
         elif ":" in origin:
             origin = origin.split("@")[-1].replace(":", "/", 1)
         origin = origin.removesuffix(".git").rstrip("/")
-    except git.GitFailed:
+    except git.GitFailed as why:
+        if why.status == runtime_git.UNANSWERED:
+            raise   # no answer is not "no origin": naming the project by its first commit would name another one
         origin = git.run(["rev-list", "--max-parents=0", "HEAD"], cwd=root).stdout.strip()
     if not origin:
         raise source.ProjectError("Project has no Git identity")
     return hashlib.sha256(origin.encode()).hexdigest()[:32]
 
 
+LIST_WAIT_S = 2.0
+"""How long a listing waits for the project folders, all of them together."""
+UNCHECKED = "not checked yet"
+WITHHELD_BY_MACOS = "cannot be read: macOS is not letting Poolhouse into this folder"
+NOT_ALLOWED = "cannot be read: Poolhouse is not allowed into this folder"
+SILENT = "cannot be read: git did not answer in this folder"
+REFUSALS = (os.strerror(errno.EPERM), os.strerror(errno.EACCES))
+"""What git passes on of the system's own refusal to let it into a folder."""
 MOVED = "This project folder moved or changed. Choose it again in Projects."
 TERMINAL_ONLY = ("The app cannot join a submodule, a separate git directory or a worktree of a bare repository: "
                  "start work from a terminal agent in this folder.")
+
+
+def _unreadable(root: Path, otherwise: str) -> str:
+    """Why a folder that could not be read is not offered: one macOS protects is one it is withholding."""
+    return WITHHELD_BY_MACOS if runtime_git.protected_by_macos(root) else otherwise
 
 
 def _git_line(path: Path) -> str:
@@ -197,13 +216,18 @@ class Project:
 
 
 class ProjectRegistry:
-    """Registered local projects and immutable source bundles."""
+    """Registered local projects and immutable source bundles. Making one reads only its own state: a project folder may be one that
+    never answers, so folders are asked in `discover` and on threads of their own (`boards`)."""
 
-    def __init__(self, root: Path, machine: str, candidates: tuple[Path, ...] = ()):
+    def __init__(self, root: Path, machine: str):
         self.root, self.machine = root, machine
         self.path = root / "projects.json"
         self.lock = threading.RLock()
+        self._rows = threading.Lock()
+        """Held for the tables below and never for a folder's answer: a listing does not wait on a change that reads a folder."""
+        self._checks: dict[str, Asked[Path | str | None]] = {}
         self._candidates: dict[str, Path] = {}
+        self._registered: set[str] = set()
         self._projects: dict[str, Project] = {}
         stored = read_json(self.path, {})
         self._coding = stored.get("coding_selection", {"id": None, "revision": 0})
@@ -212,17 +236,19 @@ class ProjectRegistry:
             project = Project(**{key: value for key, value in row.items() if key in Project.__dataclass_fields__})
             source.project_id(project.id)
             self._projects[project.id] = project
+
+    def discover(self, candidates: tuple[Path, ...]) -> None:
+        """Add the checkouts among ``candidates``. It waits on their folders, so the daemon calls it on a thread of its own."""
         for path in candidates:
-            path = path.resolve()
             try:
-                path = Path(git.run(["rev-parse", "--show-toplevel"], cwd=path).stdout.strip()).resolve()
+                path = Path(git.run(["rev-parse", "--show-toplevel"], cwd=path.resolve()).stdout.strip()).resolve()
                 identifier = identity(path)
-                self._candidates[identifier] = path
-                if identifier not in self._projects:
-                    self._projects[identifier] = Project(
-                        id=identifier, name=path.name, root=str(path), source_machine=self.machine)
             except (OSError, git.GitFailed, source.ProjectError):
                 continue
+            with self._rows:
+                if identifier not in self._registered:   # the folder that was registered stays the one
+                    self._candidates[identifier] = path
+                self._projects.setdefault(identifier, Project(id=identifier, name=path.name, root=str(path), source_machine=self.machine))
 
     def register(self, root: Path, expected_project: str) -> dict:
         """Register a verified local Git project and return its Board metadata."""
@@ -239,19 +265,22 @@ class ProjectRegistry:
             project = self._projects.get(identifier)
             if project is None:
                 project = Project(id=identifier, name=top.name, root=str(top), source_machine=self.machine)
-                self._projects[identifier] = project
             if Path(project.root) == top:
                 project.chosen, project.git_id = True, git_identity(top)
-            self._candidates[identifier] = top
+            with self._rows:
+                self._projects[identifier] = project
+                self._candidates[identifier] = top
+                self._registered.add(identifier)
             self._save()
-            return self._board(project)
+        return self._board(project, self._check(identifier).ask(), LIST_WAIT_S)
 
     def candidates(self) -> list[dict]:
-        return [{"id": identifier, "name": path.name} for identifier, path in self._candidates.items()]
+        with self._rows:
+            return [{"id": identifier, "name": path.name} for identifier, path in self._candidates.items()]
 
     def get(self, identifier: str) -> Project:
         source.project_id(identifier)
-        with self.lock:
+        with self._rows:
             project = self._projects.get(identifier)
             if project is None:
                 raise source.ProjectError("Project is not registered here")
@@ -277,11 +306,13 @@ class ProjectRegistry:
             return root
 
     def list(self) -> list[dict]:
-        with self.lock:
+        with self._rows:
             return [project.public() for project in self._projects.values() if project.shared]
 
     def _save(self) -> None:
-        write_json(self.path, {"projects": [asdict(p) for p in self._projects.values()],
+        with self._rows:
+            projects = [asdict(p) for p in self._projects.values()]
+        write_json(self.path, {"projects": projects,
                                "coding_selection": self._coding, "coding_receipts": self._coding_receipts})
 
     @staticmethod
@@ -386,7 +417,8 @@ class ProjectRegistry:
             target = self._bundle(project)
             with writing(target) as temporary:
                 temporary.write_bytes(packed)
-            self._projects[identifier] = project
+            with self._rows:
+                self._projects[identifier] = project
             self._save()
             return project
 
@@ -414,19 +446,50 @@ class ProjectRegistry:
             return data
 
     def boards(self) -> list[dict]:
-        """Return registered board metadata without checkout paths or source bundles."""
-        with self.lock:
-            return [self._board(project) for project in self._projects.values()]
+        """Return registered board metadata without checkout paths or source bundles. Each folder is asked on a thread of its own and the
+        listing waits `LIST_WAIT_S` for all of them: one that has not answered is not checked yet, never gone."""
+        with self._rows:
+            projects = list(self._projects.values())
+        asked = [(project, self._check(project.id).ask()) for project in projects]
+        until = time.monotonic() + LIST_WAIT_S
+        return [self._board(project, check, max(0.0, until - time.monotonic())) for project, check in asked]
 
-    def _board(self, project: Project) -> dict:
-        root = Path(project.root)
+    def _check(self, identifier: str) -> Asked[Path | str | None]:
+        """The one question of a project's folder (`_inspect`): None until it has answered."""
+        with self._rows:
+            check = self._checks.get(identifier)
+            if check is None:
+                check = self._checks[identifier] = Asked(partial(self._inspect, identifier), None)
+        return check
+
+    def _inspect(self, identifier: str) -> Path | str:
+        """Where the project's folder really is, while it is still that project; else why it is not offered, "" for one that is not
+        there or holds another."""
+        root = Path(self.get(identifier).root)
         try:
-            available = root.is_dir() and identity(root) == project.id
-        except (OSError, git.GitFailed, source.ProjectError):
-            available = False
-        return {"id": project.id, "name": project.name, "machine": self.machine,
-                "available": available,
-                "preferred": available and self._candidates.get(project.id) == root.resolve()}
+            root.stat()   # not `is_dir`, which calls a folder it may not read no folder
+            return root.resolve() if identity(root) == identifier else ""
+        except git.GitFailed as why:
+            if why.status == runtime_git.UNANSWERED:
+                return _unreadable(root, SILENT)
+            return _unreadable(root, NOT_ALLOWED) if any(words in str(why) for words in REFUSALS) else ""
+        except PermissionError:
+            return _unreadable(root, NOT_ALLOWED)
+        except (OSError, source.ProjectError):
+            return ""
+
+    def _board(self, project: Project, check: Asked[Path | str | None], wait_s: float) -> dict:
+        found = check.get(wait_s)
+        if check.waiting_s() > runtime_git.LOCAL_S:
+            found = _unreadable(Path(project.root), SILENT)
+        elif found is None:
+            found = UNCHECKED
+        available = isinstance(found, Path)
+        row = {"id": project.id, "name": project.name, "machine": self.machine, "available": available,
+               "preferred": available and self._candidates.get(project.id) == found}
+        if not available and found:
+            row["problem"] = found
+        return row
 
     def catalogue(self) -> dict:
         code = bootstrap()

@@ -41,7 +41,7 @@ def test_a_host_the_policy_does_not_list_needs_approval(tmp_path):
 
 def test_a_network_command_is_refused_before_git_runs(tmp_path, monkeypatch):
     ran = []
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a))
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: ran.append(a))
     with pytest.raises(net.NeedsApproval):
         netgit.run(["clone", "--", "https://git.example.org/a/b", str(tmp_path / "x")],
                    url="https://git.example.org/a/b", policy=local_policy(tmp_path, "github.com"))
