@@ -48,7 +48,7 @@
       if (session !== M.sessionContext() || !current() || epoch !== this.chat.loadEpoch || open !== this.chat.open || capability !== this.capability) return;
       if (!projects.ok) throw Error(projects.error || 'Projects are unavailable.');
       this.data = data; this.dataSession = session;
-      this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
+      this.projectRows = (projects.workspaces || []).filter(row => row.is_self && (row.available || row.problem));
       this.projects();
       this.harness.replaceChildren(el("option", {value:""}, "Choose a tool runtime"), ...data.harnesses.map((one) => el("option", { value: one.name,
         ...(one.available ? {} : { disabled: "" }) }, one.name === "claude" ? "Claude Code" : one.name === "pi" ? "Pi" : "Codex")));
@@ -73,8 +73,9 @@
       this.render(model);
     }
     projects(selected = this.project.value) {
-      this.project.replaceChildren(el('option', {value:''}, 'Choose a project'), ...(this.projectRows || []).map(row => el('option', {value:row.id}, row.name)));
-      this.project.value = selected;
+      this.project.replaceChildren(el('option', {value:''}, 'Choose a project'), ...(this.projectRows || []).map(row =>
+        el('option', {value:row.id, ...(row.available ? {} : {disabled:''})}, row.available ? row.name : `${row.name} · ${row.problem}`)));
+      this.project.value = (this.projectRows || []).some(row => row.id === selected && row.available) ? selected : '';
     }
     async chooseProject() {
       const note = this.chat.querySelector('#chat-project-note'), session = M.sessionContext(), epoch = this.chat.loadEpoch, open = this.chat.open;
@@ -99,7 +100,7 @@
               if (!made.ok || made.selected !== true || !made.project) throw Error(made.error || 'The selected folder changed. Choose it again.');
               const projects = await M.api('/ui/projects');
               if (!current()) return;
-              this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
+              this.projectRows = (projects.workspaces || []).filter(row => row.is_self && (row.available || row.problem));
               this.projects(made.project.id);
               if (!this.project.value) throw Error('The new project is unavailable. Choose it again.');
               note.textContent = `Selected ${made.project.title}.`;
@@ -112,7 +113,7 @@
         if (result.status !== 'complete' || !result.project) throw Error('Folder selection did not finish.');
         const projects = await M.api('/ui/projects');
         if (!current()) return;
-        this.projectRows = (projects.workspaces || []).filter(row => row.is_self && row.available);
+        this.projectRows = (projects.workspaces || []).filter(row => row.is_self && (row.available || row.problem));
         this.projects(result.project.id);
         if (!this.project.value) throw Error('The chosen project is unavailable. Choose it again.');
         note.textContent = `Selected ${result.project.title}.`;

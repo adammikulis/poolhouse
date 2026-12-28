@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import home, keystore, provision
+from poolhouse import accountroots, home, keystore, provision
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "poolhouse"
 ABSENT = {"grp"}
@@ -50,9 +50,9 @@ def test_the_kernel_calls_of_linux_are_made_on_android_too():
 
 
 def test_the_home_of_a_phone_is_the_folder_its_app_names(tmp_path, monkeypatch):
-    monkeypatch.setattr(home.sys, "platform", "android")
+    monkeypatch.setattr(accountroots.sys, "platform", "android")
     monkeypatch.setenv("HOME", str(tmp_path))
-    assert home.account_home() == tmp_path.resolve()
+    assert accountroots.account_home() == tmp_path.resolve()
 
 
 def test_a_machine_id_is_minted_where_android_refuses_hard_links(tmp_path, monkeypatch):

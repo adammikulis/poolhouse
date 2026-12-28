@@ -327,7 +327,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       this.projectRows = new Map(projects.map(row => [row.id, row]));
       this.project.replaceChildren(M.el('option', {value:''}, 'Choose a workspace'),
         ...projects.map(row => M.el('option', {value:row.id, disabled:row.available !== true},
-          row.name + (row.available === true ? '' : ' · unavailable'))),
+          row.name + (row.available === true ? '' : ' · ' + (row.problem || 'unavailable')))),
         ...(saved && saved !== 'local' && !this.projectRows.has(saved) ?
           [M.el('option', {value:saved, disabled:true}, 'Previously selected workspace · unavailable')] : []),
         M.el('option', {value:'local'}, 'Device-local Board'));
@@ -357,7 +357,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       }
       if (id !== 'local' && this.projectRows?.get(id)?.available !== true) {
         this.team.replaceChildren();
-        this.channels.textContent = 'This workspace is unavailable. Choose an available workspace to see its current activity.';
+        this.channels.textContent = `This workspace is ${this.projectRows?.get(id)?.problem || 'unavailable'}. Choose an available workspace to see its current activity.`;
         return;
       }
       this.channels.textContent = 'Connecting to workspace…';

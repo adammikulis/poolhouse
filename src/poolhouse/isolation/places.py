@@ -7,7 +7,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from poolhouse import home, secretpaths
+from poolhouse import accountroots, home, secretpaths
 
 __all__ = ["STAGE_PREFIX", "SYSTEM", "never", "project_refusal"]
 
@@ -34,7 +34,7 @@ def never(real: str) -> str:
         return "home folder"
     if secretpaths.holds_home_dir(path):
         return "credential location"
-    if _around(path, {home.home().resolve(), home.account_roots()[0].resolve()}):
+    if _around(path, {home.home().resolve(), accountroots.account_roots()[0].resolve()}):
         return "state root"
     return ""
 

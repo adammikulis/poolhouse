@@ -19,7 +19,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from poolhouse import home
+from poolhouse import accountroots, home
 from poolhouse.isolation import test_fence, test_run
 from tests.isolation_world import git
 from tests.sandbox_kit import seatbelt  # noqa: F401  (a fixture)
@@ -130,7 +130,7 @@ def test_a_given_folder_that_holds_the_home_gives_a_run_nothing_of_it(tmp_path, 
 def test_the_accounts_own_home_is_refused_whatever_home_the_launcher_has(tmp_path, monkeypatch):
     """The kernel is asked what it allows a fenced process; nothing of the account's home is opened, and no setting an app keeps is read."""
     monkeypatch.setenv("HOME", str(tmp_path / "person"))
-    account = home.account_roots()[0].parent
+    account = accountroots.account_roots()[0].parent
     token = a_token()
     child = subprocess.Popen(test_fence.wrapped(["/bin/sleep", "60"], test_fence.Fence(tmp_path / "run"), token))
     library = ctypes.CDLL("/usr/lib/system/libsystem_sandbox.dylib")

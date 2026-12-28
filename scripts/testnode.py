@@ -33,7 +33,7 @@ import testartifacts
 import testprocess
 import testsecrets
 
-from poolhouse import home, node_binary, worktreerules
+from poolhouse import accountroots, node_binary, worktreerules
 from poolhouse.files import writing
 from poolhouse.lock import held
 from poolhouse.redact.secrets import env_secrets, redact
@@ -70,7 +70,7 @@ class BuildError(RuntimeError):
 
 def account() -> Path:
     """The account's home directory, whatever HOME says."""
-    return home.account_roots()[0].parent
+    return accountroots.account_roots()[0].parent
 
 
 def tool(name: str) -> str:

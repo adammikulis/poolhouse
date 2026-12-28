@@ -7,7 +7,15 @@ import pytest
 from git_world import git
 from test_runtime_unmerged import cli_args, reviewed as _reviewed
 
-from poolhouse import authority, home, runtime_cli, runtime_source, runtime_trust, runtime_unmerged
+from poolhouse import (
+    accountroots,
+    authority,
+    home,
+    runtime_cli,
+    runtime_source,
+    runtime_trust,
+    runtime_unmerged,
+)
 from poolhouse.workspace import landing
 
 pytest_plugins = ["node_kit"]
@@ -122,7 +130,7 @@ def test_malicious_or_noncommit_refs_never_select_runtime_source(reviewed, ref):
 
 def test_equivalent_inherited_state_root_is_removed_without_warning(tmp_path, monkeypatch, capsys):
     state = tmp_path / "account" / ".poolhouse"
-    monkeypatch.setattr(home, "account_roots", lambda: (state, tmp_path / "cache"))
+    monkeypatch.setattr(accountroots, "account_roots", lambda: (state, tmp_path / "cache"))
     monkeypatch.setenv("POOLHOUSE_AGENT", "1")
     monkeypatch.setenv(home.ROOT_ENV, str(state))
     args = Namespace(cmd="status")
@@ -134,7 +142,7 @@ def test_equivalent_inherited_state_root_is_removed_without_warning(tmp_path, mo
 def test_conflicting_state_root_stays_ignored_and_warns_without_its_value(tmp_path, monkeypatch, capsys):
     state = tmp_path / "account" / ".poolhouse"
     conflict = tmp_path / "private-value"
-    monkeypatch.setattr(home, "account_roots", lambda: (state, tmp_path / "cache"))
+    monkeypatch.setattr(accountroots, "account_roots", lambda: (state, tmp_path / "cache"))
     monkeypatch.setenv("POOLHOUSE_AGENT", "1")
     monkeypatch.setenv(home.ROOT_ENV, str(conflict))
     assert home.ROOT_ENV in runtime_trust.ignore_redirects()

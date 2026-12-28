@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from poolhouse import real_machine
-from poolhouse.home import account_roots
+from poolhouse.accountroots import account_roots
 from poolhouse.log import warn
 
 CERT_NAME = "Poolhouse Local Signing"

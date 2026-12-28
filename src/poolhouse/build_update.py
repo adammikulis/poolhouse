@@ -157,7 +157,9 @@ def fast_forward(checkout: Path) -> tuple[int, str]:
     """Fetch the development branch from the checkout's own origin and fast-forward it; never anything else."""
     branch = devbranch.development_branch(checkout)
     rc, current = _local(checkout, "branch", "--show-current")
-    if rc or current != branch:
+    if rc:
+        return rc, f"could not read {checkout}: {current}"   # what git said is not a branch name
+    if current != branch:
         return 1, f"{checkout} is on {current or 'a detached HEAD'}, not the development branch {branch}"
     rc, url = _local(checkout, "config", "--get", "remote.origin.url")
     if rc or not url:
