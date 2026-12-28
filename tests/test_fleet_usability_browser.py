@@ -287,6 +287,59 @@ def test_settings_library_failure_preserves_explicit_retry_and_ignores_old_ack(u
     assert posts == [{'install': ['core'], 'remove': []}] * 2
     assert not errors
 
+def _open_guide_from_the_bar(page, expect, controls, height, picture):
+    """A phone: the four places and Settings along the bottom, within reach; the guide is in Settings."""
+    _, explore, training, settings = controls
+    bar = page.locator('.workspace-rail').bounding_box()
+    assert bar['y'] + bar['height'] <= height and bar['y'] > height / 2
+    expect(explore).to_be_hidden()
+    expect(training).to_be_hidden()
+    links = page.locator('#nav-tabs a, #nav-settings')
+    expect(links).to_have_count(5)
+    boxes = [links.nth(i).bounding_box() for i in range(5)]
+    assert all(box['y'] == boxes[0]['y'] for box in boxes)
+    assert [box['x'] for box in boxes] == sorted(box['x'] for box in boxes)
+    assert all(box['height'] >= 44 for box in boxes)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    if picture:
+        page.screenshot(path=str(picture))
+    settings.click()
+    page.get_by_role('button', name='Explore Poolhouse', exact=True).click()
+
+
+def _open_guide_from_the_rail(page, expect, controls, theme, picture):
+    """A computer: every control the size of a place, all in the rail, the utilities below the places."""
+    tools, explore, training, settings = controls
+    expect(explore).to_be_visible()
+    expect(training).to_be_visible()
+    expect(explore.locator('span')).to_have_text('Explore')
+    expect(training.locator('span').first).to_have_text('Training')
+    reference = page.locator('#nav-tabs a').first.bounding_box()
+    for button in (explore, training, settings):
+        bounds = button.bounding_box()
+        assert (bounds['width'], bounds['height']) == pytest.approx((reference['width'], reference['height']), abs=0.001)
+        assert button.locator('svg').bounding_box()['width'] == page.locator('#nav-tabs a svg').first.bounding_box()['width']
+    assert tools.bounding_box()['y'] > page.locator('#nav-tabs').bounding_box()['y']
+    main = page.locator('.rail-main').bounding_box()
+    assert page.locator('.rail-utilities').bounding_box()['y'] >= main['y'] + main['height']
+    expect(settings).to_be_in_viewport()
+    assert page.locator('.workspace-rail').evaluate('node => getComputedStyle(node).overflowY') == 'auto'
+    assert page.locator('.workspace-rail').evaluate('''node => {
+        const rail=node.getBoundingClientRect();
+        return getComputedStyle(node).overflowX === 'hidden' &&
+          [...node.querySelectorAll('.rail-link')].every(link => {
+            const bounds=link.getBoundingClientRect();
+            return bounds.left >= rail.left && bounds.right <= rail.right;
+          });
+    }''')
+    expect(explore).to_be_in_viewport()
+    if picture:
+        expect(page.locator('html')).to_have_attribute('data-theme', theme)
+        page.screenshot(path=str(picture))
+    explore.focus()
+    explore.press('Enter')
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_workspace_tools_and_utilities_at_all_sizes(usability_page, theme, tmp_path):
     from playwright.sync_api import expect
@@ -308,52 +361,13 @@ def test_workspace_tools_and_utilities_at_all_sizes(usability_page, theme, tmp_p
         settings = page.get_by_role('link', name='Settings', exact=True)
         assert page.locator('.connection-dot').count() == 0
         assert utilities.locator('.rail-link').evaluate_all('nodes => nodes.map(node => node.id)') == ['nav-guide', 'nav-settings']
+        controls = (tools, explore, training, settings)
         if width <= 760:
-            # a phone: the four places and Settings along the bottom, within reach; the guide is in Settings
-            bar = page.locator('.workspace-rail').bounding_box()
-            assert bar['y'] + bar['height'] <= height and bar['y'] > height / 2
-            expect(explore).to_be_hidden()
-            expect(training).to_be_hidden()
-            links = page.locator('#nav-tabs a, #nav-settings')
-            expect(links).to_have_count(5)
-            boxes = [links.nth(i).bounding_box() for i in range(5)]
-            assert all(box['y'] == boxes[0]['y'] for box in boxes)
-            assert [box['x'] for box in boxes] == sorted(box['x'] for box in boxes)
-            assert all(box['height'] >= 44 for box in boxes)
-            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            if width == 390:
-                page.screenshot(path=str(tmp_path / f'explore-{theme}-{width}-bar.png'))
-            settings.click()
-            page.get_by_role('button', name='Explore Poolhouse', exact=True).click()
+            picture = tmp_path / f'explore-{theme}-{width}-bar.png' if width == 390 else None
+            _open_guide_from_the_bar(page, expect, controls, height, picture)
         else:
-            expect(explore).to_be_visible()
-            expect(training).to_be_visible()
-            expect(explore.locator('span')).to_have_text('Explore')
-            expect(training.locator('span').first).to_have_text('Training')
-            reference = page.locator('#nav-tabs a').first.bounding_box()
-            for button in (explore, training, settings):
-                bounds = button.bounding_box()
-                assert (bounds['width'], bounds['height']) == pytest.approx((reference['width'], reference['height']), abs=0.001)
-                assert button.locator('svg').bounding_box()['width'] == page.locator('#nav-tabs a svg').first.bounding_box()['width']
-            assert tools.bounding_box()['y'] > page.locator('#nav-tabs').bounding_box()['y']
-            main = page.locator('.rail-main').bounding_box()
-            assert page.locator('.rail-utilities').bounding_box()['y'] >= main['y'] + main['height']
-            expect(settings).to_be_in_viewport()
-            assert page.locator('.workspace-rail').evaluate('node => getComputedStyle(node).overflowY') == 'auto'
-            assert page.locator('.workspace-rail').evaluate('''node => {
-                const rail=node.getBoundingClientRect();
-                return getComputedStyle(node).overflowX === 'hidden' &&
-                  [...node.querySelectorAll('.rail-link')].every(link => {
-                    const bounds=link.getBoundingClientRect();
-                    return bounds.left >= rail.left && bounds.right <= rail.right;
-                  });
-            }''')
-            expect(explore).to_be_in_viewport()
-            if width == 1440:
-                expect(page.locator('html')).to_have_attribute('data-theme', theme)
-                page.screenshot(path=str(tmp_path / f'explore-{theme}-{width}-rail.png'))
-            explore.focus()
-            explore.press('Enter')
+            picture = tmp_path / f'explore-{theme}-{width}-rail.png' if width == 1440 else None
+            _open_guide_from_the_rail(page, expect, controls, theme, picture)
         expect(page.locator('.demo-slice')).to_have_count(10)
         if width in (1440, 390):
             page.screenshot(path=str(tmp_path / f'explore-{theme}-{width}-guide.png'))
