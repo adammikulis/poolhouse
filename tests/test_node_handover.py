@@ -4,6 +4,7 @@ runtime's own site-packages; nothing in this process is replaced."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -20,7 +21,15 @@ import pytest
 from node_kit import runner_binary
 from test_runtime_trust import commit, git
 
-from poolhouse import build_update, node_binary, node_launch, node_supervise, runtime, runtime_store, worktreerules
+from poolhouse import (
+    build_update,
+    node_binary,
+    node_launch,
+    node_supervise,
+    runtime,
+    runtime_store,
+    worktreerules,
+)
 from poolhouse.lock import only_one
 from poolhouse.node_health import node_health
 from poolhouse.platform import is_windows
@@ -139,10 +148,10 @@ class Device:
         git(self.source, "update-ref", "refs/remotes/origin/dev", head)
         return head
 
-    def install(self, *, newer: bool = True, tail: bytes = b"", broken: bool = False, hook: str = "",
-                files: dict[str, str] | None = None, select: bool = True) -> Path:
+    def install(self, *, newer: bool = True, tail: bytes | None = b"", hook: str = "", files: dict[str, str] | None = None,
+                select: bool = True) -> Path:
         """A verified runtime tree of its own commit, its node the runner's binary with ``tail`` appended (another checksum), or no
-        program at all when ``broken``. ``newer`` dates its verification after every process now running."""
+        program at all for a ``tail`` of None. ``newer`` dates its verification after every process now running."""
         head = self._commit() if self.commits else git(self.source, "rev-parse", "HEAD")
         family = runtime.directory() / head
         prefix = family / uuid.uuid4().hex
@@ -161,7 +170,7 @@ class Device:
             (site / "handover_hook.py").write_text(hook)
             (site / "zz-hook.pth").write_text("import handover_hook\n")
         binary = prefix / "made-node"
-        binary.write_bytes(b"not a program\n" if broken else self.built.read_bytes() + tail)
+        binary.write_bytes(b"not a program\n" if tail is None else self.built.read_bytes() + tail)
         node_binary.install(prefix, binary, commit=head)
         (prefix / "verified.json").write_text(json.dumps({"verified_at": time.time() + (60 if newer else 0), "commit": head,
                                                           "identity": runtime.identity(), "version": "0.0.0"}))
@@ -245,10 +254,8 @@ class Device:
         deadline = time.monotonic() + 10
         while (left := self.processes()) and time.monotonic() < deadline:
             for process in left:   # every one of them runs from, or for, this test's own root
-                try:
+                with contextlib.suppress(psutil.Error):
                     process.kill()
-                except psutil.Error:
-                    pass
             time.sleep(0.2)
         shutil.rmtree(self.root, ignore_errors=True)
 
@@ -314,7 +321,7 @@ def test_a_stop_while_the_node_is_ended_for_the_handover_leaves_nothing_running(
 def test_a_rolled_back_move_keeps_the_supervisor_and_a_good_one_replaces_it(device):
     old = device.install(newer=False)
     first = device.start(old)
-    device.install(broken=True)
+    device.install(tail=None)
     node = device.until(lambda: node_supervise.pointer(device.state) and device.node_on(old), "the previous node back")
     time.sleep(QUIET_S)
     assert (first.is_running(), device.supervisor().pid, device.node_on(old)) == (True, first.pid, node), device.logs()
