@@ -40,8 +40,9 @@ node refuses (a certificate the pool record does not hold as active). A device t
 (`shard_caps`) and nothing else: `shard_put`, `shard_start`, `shard_status` and `shard_cancel` are refused with `denied`, and the
 refusal is an audit entry on the pool board (at most one a minute for each device).
 
-The Python and checkout that run a shard are the interpreter and checkout of the process that started the node
-(`--shard-python`, `--shard-repo`, from the supervisor; the Python must be 3.13), and from nothing else: `shard_consent` takes no interpreter or checkout, because a node runs a received tree on them and a session must not choose what it is run with.
+The node's supervisor names the Python and the package folder that run a shard (`--shard-python`, `--shard-source`): the code is
+the installation's own, and the Python is the recorded checkout's `.venv` where it has a 3.13 one, else the installation's, into which
+the test libraries are installed the first time (the Python must be 3.13), and from nothing else: `shard_consent` takes no interpreter or checkout, because a node runs a received tree on them and a session must not choose what it is run with.
 No other device sets them, and no session of this device does.
 
 ### Running a member's tests

@@ -155,7 +155,7 @@ fn changing_the_mode_needs_a_registered_session_and_nothing_else() {
     assert_eq!(b.call("shard_consent", "", "", json!({"mode": "on"}))["error"]["code"], "denied", "an unregistered caller changes nothing");
     assert_eq!(b.call("shard_consent", "", &b.token, json!({"mode": "maybe"}))["error"]["code"], "invalid");
     assert_eq!(b.call("shard_consent", "", &b.token, json!({"allow": [b.fp()]}))["ok"], false, "there is no accept list to name a device in");
-    for params in [json!({"python": "/bin/sh"}), json!({"repo": "/tmp"}), json!({"mode": "on", "python": "/bin/sh", "repo": "/tmp"})] {
+    for params in [json!({"python": "/bin/sh"}), json!({"source": "/tmp"}), json!({"mode": "on", "python": "/bin/sh", "source": "/tmp"})] {
         assert_eq!(b.call("shard_consent", "", &b.token, params)["ok"], false, "the interpreter and the checkout come from the process that started the node, from nobody else");
     }
     assert_eq!(held(&b)["mode"], "off", "and nothing else was saved");

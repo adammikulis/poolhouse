@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from poolhouse import files, runtime_git, testentry
+from poolhouse import files, provision, runtime_git, testentry
 from poolhouse.credentials import child_environment
 from poolhouse.owned_process import start
 
@@ -198,6 +198,7 @@ def run_shard(shard: dict, data: bytes, folder: Path,
         watch.own(root)  # the fence's real path of the scratch folder, which may be spelled another way
         tree, junit = root / "tree", root / "junit.xml"
         checkout(data, shard["tree_sha256"], tree)
+        provision.ensure("test", "pytest", "xdist", "pytest_timeout")   # the runner's own, the first time a device takes tests
         argv = command(tree, shard["tier"], shard["files"], junit)
         env = testentry.environment(tree, box.environment(tree) if box else environment(scratch))
         code = execute(box.wrapped(argv) if box else argv, tree, env, log,
@@ -205,7 +206,7 @@ def run_shard(shard: dict, data: bytes, folder: Path,
                                   (box.temp,) if box else ()))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
-    except (OSError, ValueError, runtime_git.DeployError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, provision.Unavailable, runtime_git.DeployError, subprocess.SubprocessError) as exc:
         result = {**shard_result.build(shard, junit, 70, (time.monotonic() - began, 0.0), str(exc)), "state": "failed"}
     finally:
         output = member_watch.tail(log)  # before the file goes: the decoy check reads what the run printed

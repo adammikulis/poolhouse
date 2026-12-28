@@ -356,7 +356,7 @@ class RecordingNode:
 
     def call(self, method, board, token, **params):
         self.asked.append({"method": method, **params})
-        return {"mode": params.get("mode", "on"), "python": "/py", "repo": "/repo", "accepts": [], "by": "", "at_ms": 0}
+        return {"mode": params.get("mode", "on"), "python": "/py", "source": "/source", "accepts": [], "by": "", "at_ms": 0}
 
 
 @pytest.fixture
@@ -384,16 +384,16 @@ def test_each_word_is_one_call_to_the_node_and_none_names_an_interpreter(asked, 
 
 def test_what_a_person_reads_names_whether_it_is_on_and_whose_tests_are_taken():
     names = {"a" * 64: "Mac", "b" * 64: "Windows PC"}
-    held = {"mode": "on", "python": "/py", "repo": "/repo", "accepts": ["a" * 64, "b" * 64]}
-    assert consent.describe(held, names) == "test shards: on, takes tests from 2 device(s): Mac, Windows PC (python /py, checkout /repo)"
-    assert consent.describe({**held, "accepts": []}, names) == "test shards: on, takes tests from no device (python /py, checkout /repo)"
+    held = {"mode": "on", "python": "/py", "source": "/source", "accepts": ["a" * 64, "b" * 64]}
+    assert consent.describe(held, names) == "test shards: on, takes tests from 2 device(s): Mac, Windows PC (python /py, code /source)"
+    assert consent.describe({**held, "accepts": []}, names) == "test shards: on, takes tests from no device (python /py, code /source)"
     assert consent.describe({**held, "mode": "off", "accepts": []}, names) == "test shards: off here, takes tests from no device"
 
 
 def test_the_node_is_started_with_the_interpreter_and_checkout_the_shards_run_on():
     words = node_supervise.shard_places()
     assert words[0] == "--shard-python" and words[1] == sys.executable
-    assert words[2] == "--shard-repo" and Path(words[3]) == ROOT and (Path(words[3]) / "src/poolhouse/fleet/shard_exec.py").is_file()
+    assert words[2] == "--shard-source" and Path(words[3]) == ROOT / "src" and (Path(words[3]) / "poolhouse/fleet/shard_exec.py").is_file()
 
 
 def regular(tmp_path, name="junit.xml", text="<testsuite/>"):

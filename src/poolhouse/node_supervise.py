@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -191,8 +192,24 @@ def _program(binary: Path, sha: str, extra: list[str]) -> Path:
 
 
 def shard_places() -> list[str]:
-    """Interpreter and checkout used for received tests."""
-    return ["--shard-python", sys.executable, "--shard-repo", str(Path(__file__).resolve().parents[2])]
+    """Interpreter and package folder for received tests. The code that runs them is this installation's own (`src` of a
+    checkout, `site-packages` of a runtime); the interpreter is the recorded checkout's environment where it has a 3.13 one,
+    which holds the test libraries already, else this one."""
+    return ["--shard-python", _test_python(), "--shard-source", str(Path(__file__).resolve().parents[1])]
+
+
+def _test_python() -> str:
+    checkout = runtime_store.read_state().get("checkout")
+    if isinstance(checkout, str) and checkout:
+        venv = Path(checkout) / ".venv"
+        python = venv / ("Scripts/python.exe" if is_windows() else "bin/python")
+        try:
+            made = (venv / "pyvenv.cfg").read_text(encoding="utf-8")
+        except OSError:
+            return sys.executable
+        if python.is_file() and re.search(r"(?m)^\s*version(?:_info)?\s*=\s*3\.13\b", made):
+            return str(python)
+    return sys.executable
 
 
 def _spawn(state: Path, binary: Path, sha: str, extra: list[str], key: node_key.Released | None) -> subprocess.Popen:

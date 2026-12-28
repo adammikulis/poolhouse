@@ -4,7 +4,7 @@
 //! person (`Pool::vouched`), with no grant, no approval and no list. `<state>/shards.json` holds the one thing a person may change on a
 //! device: `off`, which stops the next upload and the next send at once. The file is absent on a device nobody changed: that is `on`. A file
 //! that cannot be read, or that is of an older shape, counts as `off`, never as `on`, and the next change replaces it. Changing it is
-//! `shard_consent` on the local API, for any registered session. The Python and checkout that run a shard are the starter's alone (`Places`).
+//! `shard_consent` on the local API, for any registered session. The Python and package folder that run a shard are the starter's alone (`Places`).
 
 use std::path::Path;
 
@@ -17,7 +17,7 @@ use crate::row::is_line;
 
 pub const FILE: &str = "shards.json";
 /// The file inside a checkout the executor is started from; a `repo` that lacks it is refused.
-pub const EXECUTOR: &str = "src/poolhouse/fleet/shard_exec.py";
+pub const EXECUTOR: &str = "poolhouse/fleet/shard_exec.py";
 
 /// Whether this device takes test shards and sends them.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,12 +56,12 @@ pub struct Consent {
     pub at_ms: u64,
 }
 
-/// The interpreter and checkout the process that started this node named (`--shard-python`, `--shard-repo`): what runs a shard here, and
+/// The interpreter and package folder (the one holding `poolhouse/`) the process that started this node named (`--shard-python`, `--shard-source`): what runs a shard here, and
 /// nothing else does. Neither a peer nor a session of the local API changes them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Places {
     pub python: String,
-    pub repo: String,
+    pub source: String,
 }
 
 /// The saved consent; the default (on) when there is none.
@@ -81,10 +81,10 @@ pub fn load_or_off(dir: &Path) -> Consent {
 impl Places {
     /// The reason the interpreter and checkout cannot run a shard; Ok when they can be tried.
     pub fn usable(&self) -> Result<()> {
-        if self.python.is_empty() || self.repo.is_empty() {
-            return Err(Error::Invalid("this device's node was started with no Python 3.13 and checkout for shards: restart it from the checkout whose Python 3.13 should run them".into()));
+        if self.python.is_empty() || self.source.is_empty() {
+            return Err(Error::Invalid("this device's node was started with no Python 3.13 and package folder for shards: restart it from the installation whose Python 3.13 should run them".into()));
         }
-        check_places(&self.python, &self.repo)
+        check_places(&self.python, &self.source)
     }
 }
 
@@ -103,8 +103,8 @@ fn absolute(text: &str) -> bool {
 }
 
 /// Check the interpreter and checkout a person named; the reason when one cannot be used.
-pub fn check_places(python: &str, repo: &str) -> Result<()> {
-    for (what, text) in [("python", python), ("repo", repo)] {
+pub fn check_places(python: &str, source: &str) -> Result<()> {
+    for (what, text) in [("python", python), ("source", source)] {
         if text.is_empty() || text.len() > 500 || !is_line(text) || !absolute(text) || text.contains("..") {
             return Err(Error::Invalid(format!("{what} is one absolute path with no .. in it")));
         }
@@ -112,8 +112,8 @@ pub fn check_places(python: &str, repo: &str) -> Result<()> {
     if !Path::new(python).is_file() {
         return Err(Error::Invalid(format!("python {python} is not a file on this device")));
     }
-    if !Path::new(repo).join(EXECUTOR).is_file() {
-        return Err(Error::Invalid(format!("repo {repo} has no {EXECUTOR}: name this device's own checkout")));
+    if !Path::new(source).join(EXECUTOR).is_file() {
+        return Err(Error::Invalid(format!("{source} has no {EXECUTOR}: restart this device's node so its supervisor names the installed package")));
     }
     Ok(())
 }

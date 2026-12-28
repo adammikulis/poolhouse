@@ -106,7 +106,7 @@ def test_a_malformed_id_or_digest_is_refused(pool, bad, value):
     assert shards.call(fp, "shard_status", id=request["id"])["state"] == "uploading", "the real shard is untouched"
 
 
-@pytest.mark.parametrize("field", ["argv", "env", "cwd", "command", "shell", "python", "repo", "requester", "owner", "mine", "extra"])
+@pytest.mark.parametrize("field", ["argv", "env", "cwd", "command", "shell", "python", "repo", "source", "requester", "owner", "mine", "extra"])
 def test_extra_fields_are_refused_whatever_they_say(pool, field):
     a, b, shards, _tree = pool
     fp = member(a)["fingerprint"]

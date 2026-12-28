@@ -37,7 +37,7 @@ pub const OPS: [&str; 5] = ["shard_caps", "shard_put", "shard_start", "shard_sta
 
 /// `shard_consent`: show the state; with `mode` (`on` or `off`), change it and write it to the pool board. Any registered session may change it: a member
 /// takes tests with no grant, so turning a device off needs none either. A `shards.json` that cannot be read, or that is of an older shape, shows as `off`
-/// and the next change replaces it. What it shows is the mode, the interpreter and checkout the node was started with (nothing here sets them), and
+/// and the next change replaces it. What it shows is the mode, the interpreter and package folder the node was started with (nothing here sets them), and
 /// `accepts`: the members whose tests this device takes now.
 pub fn consent_call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Result<Value> {
     let mut saved = consent::load_or_off(&node.dir);
@@ -56,5 +56,5 @@ pub fn consent_call(node: &mut Node, token: &str, p: &Map<String, Value>) -> Res
         }
     }
     let places = &node.shard_places;
-    Ok(json!({"mode": saved.mode.word(), "python": places.python, "repo": places.repo, "accepts": accepts, "by": saved.by, "at_ms": saved.at_ms}))
+    Ok(json!({"mode": saved.mode.word(), "python": places.python, "source": places.source, "accepts": accepts, "by": saved.by, "at_ms": saved.at_ms}))
 }
