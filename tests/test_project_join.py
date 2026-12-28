@@ -122,7 +122,8 @@ def test_only_the_accepted_join_registers_anything(app, suffix, options, status)
 
 def test_an_unshared_local_folder_can_join_without_publishing_source(app, project_tasks):
     root = repository(app.tmp / 'found', 'found by the app')
-    registry = ProjectRegistry(app.tmp / 'found-registry', 'local', (root,))
+    registry = ProjectRegistry(app.tmp / 'found-registry', 'local')
+    registry.discover((root,))
     project_tasks[0].ui.projects = registry
     ident = registry.boards()[0]['id']
     status, body = app.ask(ident)
@@ -423,7 +424,8 @@ def test_a_layout_the_app_cannot_verify_is_refused_and_sent_to_a_terminal_agent(
 
 def test_unsharing_keeps_local_workspace_available(tmp_path):
     root = repository(tmp_path / 'one', 'one')
-    registry = ProjectRegistry(tmp_path / 'registry', 'local', (root,))
+    registry = ProjectRegistry(tmp_path / 'registry', 'local')
+    registry.discover((root,))
     ident = identity(root)
     registry.share(ident)
     registry.unshare(ident)
@@ -435,7 +437,8 @@ def test_sharing_needs_a_signed_in_window(tmp_path):
     root = repository(tmp_path / 'one', 'one')
     served = Serving(tmp_path / 'ui')
     try:
-        served.ui.projects = registry = ProjectRegistry(tmp_path / 'registry', 'local', (root,))
+        served.ui.projects = registry = ProjectRegistry(tmp_path / 'registry', 'local')
+        registry.discover((root,))
         ident = identity(root)
         share = {'method': 'POST', 'body': {'action': 'share', 'candidate_id': ident}}
         status, answer, _ = served.call('/ui/projects', **share)
@@ -450,7 +453,8 @@ def test_sharing_needs_a_signed_in_window(tmp_path):
 @pytest.mark.parametrize('signed_in', [False, True])
 def test_unsharing_needs_a_signed_in_window(tmp_path, signed_in):
     root = repository(tmp_path / 'one', 'one')
-    registry = ProjectRegistry(tmp_path / 'registry', 'local', (root,))
+    registry = ProjectRegistry(tmp_path / 'registry', 'local')
+    registry.discover((root,))
     ident = identity(root)
     registry.share(ident)
     answers = []
@@ -485,7 +489,8 @@ def test_the_tasks_page_offers_to_join_a_chosen_project_and_then_shows_it(tasks_
 
 def test_the_registry_remembers_what_the_person_chose_and_tells_no_other_device(tmp_path):
     root = repository(tmp_path / 'one', 'one')
-    registry = ProjectRegistry(tmp_path / 'registry', 'local', (root,))
+    registry = ProjectRegistry(tmp_path / 'registry', 'local')
+    registry.discover((root,))
     ident = identity(root)
     assert registry.get(ident).chosen is False
     registry.register(Path(root), ident)
@@ -497,7 +502,8 @@ def test_the_registry_remembers_what_the_person_chose_and_tells_no_other_device(
 
 def test_locally_selected_project_connects_without_sharing(app, project_tasks):
     root = repository(app.tmp / 'local', 'local')
-    registry = ProjectRegistry(app.tmp / 'local-registry', 'local', (root,))
+    registry = ProjectRegistry(app.tmp / 'local-registry', 'local')
+    registry.discover((root,))
     project_tasks[0].ui.projects = registry
     ident = registry.boards()[0]['id']
     status, body = app.join(ident)
