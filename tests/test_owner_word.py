@@ -78,7 +78,10 @@ def test_words_that_do_not_ask_for_it_grant_nothing(text):
     [{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "x", "content": ASKED}]}}],
     dialog("Delete the remote branch HEAD?", "Yes", tool="mcp__web__fetch"),
     [typed(ASKED, ago=ownerword.LASTS_S + 60)],
-], ids=["peer", "subagent-report", "schedule", "headless", "sidechain", "meta", "tool-result", "another-tools-answers", "expired"])
+    [{"type": "user", "uuid": "summary", "isCompactSummary": True, "turnOrigin": "human", "timestamp": stamp(),
+      "message": {"role": "user", "content": ASKED}}],
+], ids=["peer", "subagent-report", "schedule", "headless", "sidechain", "meta", "tool-result", "another-tools-answers", "expired",
+        "compaction-summary"])
 def test_nothing_but_a_persons_own_message_of_the_last_hour_grants(rows):
     assert not granted(rows)
 
