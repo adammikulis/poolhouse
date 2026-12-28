@@ -33,7 +33,8 @@ def activity_workspace(chat_browser, team, tmp_path, monkeypatch):
     git.run(['init', '-q'], cwd=device)
     place.add(team.client, device)
     monkeypatch.chdir(device)
-    registry = ProjectRegistry(tmp_path / 'registry', 'fixture-device', (checkout,))
+    registry = ProjectRegistry(tmp_path / 'registry', 'fixture-device')
+    registry.discover((checkout,))
     monkeypatch.setattr(project_client, 'members', lambda ui: [])
     app, page = chat_browser
     app.ui.projects = registry

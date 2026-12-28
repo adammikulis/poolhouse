@@ -120,7 +120,7 @@ def test_the_host_hands_its_served_models_over_when_it_follows(tmp_path, monkeyp
     leaving = captured_follow(monkeypatch, host)["leaving"]
     monkeypatch.undo()
     monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
-    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "_installed_commit", lambda *_: OLD)
     monkeypatch.setattr(updates, "restart_after_update", lambda: done.append("restart") or "relaunched")
     updates.follow_runtime(in_the_way=lambda: "", leaving=leaving,
                            every=0.02, first_after_s=0, retry_after_s=60, stop=stop)
@@ -148,7 +148,7 @@ def test_the_host_follows_under_its_own_install_lock_and_no_model_drain(tmp_path
 def test_the_loop_says_why_it_waits_and_moves_at_once_when_nothing_is_running(tmp_path, monkeypatch, stop):
     selected, restarts, why = [NEW], [], ["a job is running"]
     monkeypatch.setattr(updates, "selected_commit", lambda: selected[0])
-    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "_installed_commit", lambda *_: OLD)
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(selected[0]) or "launcher")
     updates.follow_runtime(in_the_way=lambda: why[0], every=0.05, first_after_s=0, retry_after_s=60, stop=stop)
     assert until(lambda: "a job is running" in updates.state()["following"])
@@ -162,7 +162,7 @@ def test_the_loop_says_why_it_waits_and_moves_at_once_when_nothing_is_running(tm
 
 def test_a_host_on_the_selected_runtime_says_so(monkeypatch):
     monkeypatch.setattr(updates, "selected_commit", lambda: OLD)
-    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "_installed_commit", lambda *_: OLD)
     updates.follow_runtime(in_the_way=lambda: "", every=0.05, first_after_s=0, rounds=1).join(5)
     assert updates.state()["following"] == "on the selected runtime"
 
@@ -196,7 +196,7 @@ def test_a_new_commit_selected_while_a_job_is_running_waits_for_the_job_then_mov
     monkeypatch.undo()
     restarts = []
     monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
-    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "_installed_commit", lambda *_: OLD)
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(NEW) or "launcher")
     updates.follow_runtime(in_the_way=gate, every=0.05, first_after_s=0, retry_after_s=60, stop=stop)
     assert until(lambda: "a job is running" in updates.state()["following"])
@@ -212,7 +212,7 @@ def test_a_restart_that_is_refused_leaves_the_host_looking_and_saying_what_it_wa
     the loop goes on, and `following` does not stay at "moving" for good."""
     restarts, why = [], [""]
     monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
-    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "_installed_commit", lambda *_: OLD)
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(NEW) or "launcher")
     thread = updates.follow_runtime(in_the_way=lambda: why[0], every=0.02, first_after_s=0, retry_after_s=0.2, stop=stop)
     assert until(lambda: restarts)
@@ -226,7 +226,7 @@ def test_a_restart_that_is_refused_leaves_the_host_looking_and_saying_what_it_wa
 def test_a_restart_that_started_is_not_asked_again_while_it_is_being_proved(monkeypatch, stop):
     restarts = []
     monkeypatch.setattr(updates, "selected_commit", lambda: NEW)
-    monkeypatch.setattr(updates, "_installed_commit", lambda: OLD)
+    monkeypatch.setattr(updates, "_installed_commit", lambda *_: OLD)
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(NEW) or "launcher")
     updates.follow_runtime(in_the_way=lambda: "", every=0.02, first_after_s=0, retry_after_s=60, stop=stop)
     assert until(lambda: restarts)
