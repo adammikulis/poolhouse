@@ -35,8 +35,8 @@ def source(tmp_path, monkeypatch):
     return root
 
 
-def install(source, cwd=None):
-    return subprocess.run([sys.executable, str(source / 'scripts' / 'install-hooks.py')],
+def install(source, cwd=None, args=()):
+    return subprocess.run([sys.executable, str(source / 'scripts' / 'install-hooks.py'), *args],
                           cwd=cwd or source, env=os.environ, text=True, capture_output=True)
 
 
@@ -153,3 +153,57 @@ def test_git_directory_override_cannot_make_a_foreign_cwd_installable(source, tm
     done = install(source, foreign)
     assert done.returncode != 0 and 'own checkout' in done.stderr
     assert snapshot(foreign) == before and snapshot(source) == own
+
+
+RUNS = {'commit-msg': 'exec "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/scripts/hooks/commit-msg" "$@"',
+        'pre-commit': 'exec "$(git rev-parse --show-toplevel)/scripts/hooks/pre-commit" "$@"'}
+SETTINGS = ('#!/bin/sh\n# Machine-local wiring, untracked.\nexport EXAMPLE_PEOPLE="$HOME/other-app/data/people.json"\n'
+            'export EXAMPLE_LOG="$HOME/other-app/data/log.jsonl"\n')
+
+
+@pytest.mark.parametrize('name', sorted(RUNS))
+def test_a_wrapper_that_only_exports_and_runs_our_hook_is_replaced(source, name):
+    hook = source / '.git/hooks' / name
+    hook.write_text(SETTINGS + RUNS[name] + '\n')
+    done = install(source)
+    assert done.returncode == 0, done.stderr
+    assert 'poolhouse managed hook' in hook.read_text() and 'EXAMPLE_PEOPLE' not in hook.read_text()
+
+
+@pytest.mark.parametrize('theirs', [
+    SETTINGS + 'echo also\n' + RUNS['commit-msg'] + '\n',
+    SETTINGS + 'exec "$HOME/other-app/scripts/hooks/commit-msg" "$@"\n',
+    SETTINGS + RUNS['pre-commit'] + '\n',
+    '#!/bin/sh\nexport EXAMPLE_PEOPLE="$(cat people)"\n' + RUNS['commit-msg'] + '\n',
+    '#!/bin/sh\nexport EXAMPLE_PEOPLE=`cat people`\n' + RUNS['commit-msg'] + '\n',
+    '#!/bin/sh\nexport EXAMPLE_PEOPLE=a;true\n' + RUNS['commit-msg'] + '\n',
+    SETTINGS + RUNS['commit-msg'] + ' && echo chained\n',
+], ids=['another-command', 'another-path', 'another-hook', 'substitution', 'backticks', 'joined-command', 'chained'])
+def test_a_wrapper_that_does_more_stays_while_ours_is_replaced(source, theirs):
+    hook, ours = source / '.git/hooks/commit-msg', source / '.git/hooks/pre-commit'
+    hook.write_text(theirs)
+    ours.write_text(SETTINGS + RUNS['pre-commit'] + '\n')
+    done = install(source)
+    assert done.returncode == 0, done.stderr
+    assert hook.read_text() == theirs and 'commit-msg exists and is not ours' in done.stderr
+    assert 'poolhouse managed hook' in ours.read_text()
+
+
+def test_a_link_elsewhere_stays_while_ours_is_replaced(source, tmp_path):
+    elsewhere = tmp_path / 'their-hook'
+    elsewhere.write_text(SETTINGS + RUNS['commit-msg'] + '\n')
+    hook, ours = source / '.git/hooks/commit-msg', source / '.git/hooks/pre-commit'
+    hook.symlink_to(elsewhere)
+    ours.write_text(SETTINGS + RUNS['pre-commit'] + '\n')
+    done = install(source)
+    assert done.returncode == 0, done.stderr
+    assert hook.is_symlink() and elsewhere.read_text() == SETTINGS + RUNS['commit-msg'] + '\n'
+    assert 'poolhouse managed hook' in ours.read_text()
+
+
+@pytest.mark.parametrize('args, status', [(['--help'], 0), (['--dry-run'], 2), (['elsewhere'], 2)])
+def test_asking_for_help_or_passing_an_unknown_argument_installs_nothing(source, args, status):
+    before, config = snapshot(source), (source / '.git/config').read_bytes()
+    done = install(source, args=args)
+    assert done.returncode == status and 'usage:' in done.stdout + done.stderr, done.stdout + done.stderr
+    assert snapshot(source) == before and (source / '.git/config').read_bytes() == config

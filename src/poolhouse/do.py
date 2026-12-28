@@ -101,8 +101,8 @@ EXAMPLES: dict[str, tuple[tuple[str, str], ...]] = {
     "setup_look": (("can this machine serve a 100 GB model?", "setup_look()"),
                    ("what is downloaded?", "setup_look()")),
     "doctor": (("is the checkout healthy?", "doctor()"),
-               ("check the repos under ~/Documents/repos",
-                'doctor(repos=["~/Documents/repos/poolhouse"])')),
+               ("check the repos under ~/projects",
+                'doctor(repos=["~/projects/quenlow"])')),
     "bench_compare": (("compare the last three runs",
                        'bench_compare(args=["Qwen3.8-Flash--plain", "Qwen3.8-Flash--nodraft-plain", '
                        '"Qwen3.8-Flash--ollama-plain", "--export", "compare.json"])'),

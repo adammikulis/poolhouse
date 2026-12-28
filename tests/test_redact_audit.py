@@ -48,7 +48,7 @@ class FakeEngine:
         return hits
 
 
-def repo(tmp_path: Path, fixtures: str = "", graph: dict | None = None, **files: str) -> Path:
+def repo(tmp_path: Path, fixtures: str = "", **files: str) -> Path:
     """A git repository with those files committed."""
     where = tmp_path / "repo"
     where.mkdir()
@@ -60,7 +60,6 @@ def repo(tmp_path: Path, fixtures: str = "", graph: dict | None = None, **files:
     git("config", "user.email", "nobody@example.invalid")
     git("config", "user.name", "Nobody")
     (where / "known-fixtures.txt").write_text(fixtures, encoding="utf-8")
-    (tmp_path / "graph.json").write_text(json.dumps(graph or {"nodes": [], "messages": {}}))
     for name, body in files.items():
         (where / name).parent.mkdir(parents=True, exist_ok=True)
         (where / name).write_text(body, encoding="utf-8")
@@ -70,8 +69,7 @@ def repo(tmp_path: Path, fixtures: str = "", graph: dict | None = None, **files:
 
 
 def wiring(tmp_path: Path) -> dict[str, str]:
-    return {"NAMES_GRAPH": str(tmp_path / "graph.json"), "NAMES_SCRAPE": "",
-            "NAMES_FIXTURES": "known-fixtures.txt", "HOME": str(tmp_path)}
+    return {"NAMES_FIXTURES": "known-fixtures.txt", "HOME": str(tmp_path)}
 
 
 def run(where: Path, tmp_path: Path, *argv: str, engine=None) -> tuple[int, str]:
@@ -139,14 +137,12 @@ def test_an_identifier_is_not_a_card_number(tmp_path):
     assert run(where, tmp_path, engine=engine)[0] == 0
 
 
-def test_a_name_from_the_database_is_reported_without_presidio(tmp_path, monkeypatch):
-    where = repo(tmp_path, graph={"nodes": [{"kind": "person", "label": "Wren Halloway"}],
-                                  "messages": {}},
-                 **{"a.md": "ask Wren Halloway\n"})
+def test_a_quoted_name_is_reported_without_presidio(tmp_path, monkeypatch):
+    where = repo(tmp_path, **{"a.md": 'ask "Wren Halloway"\n'})
     monkeypatch.setattr(audit, "recogniser", lambda: None)
     code, said = run(where, tmp_path)
     assert code == 1, said
-    assert "Wren Halloway" in said and "someone in the data" in said
+    assert "Wren Halloway" in said
     assert "presidio is not installed" in said
 
 
@@ -176,10 +172,8 @@ def test_json_prints_one_object_per_finding(tmp_path):
 
 
 def test_staged_is_the_hook_over_the_index_and_tracked_is_the_working_tree(tmp_path):
-    where = repo(tmp_path, graph={"nodes": [{"kind": "person", "label": "Wren Halloway"}],
-                                  "messages": {}},
-                 **{"a.md": "warm\n"})
-    (where / "a.md").write_text("ask Wren Halloway\n", encoding="utf-8")
+    where = repo(tmp_path, **{"a.md": "warm\n"})
+    (where / "a.md").write_text('ask "Wren Halloway"\n', encoding="utf-8")
     engine = FakeEngine()
     assert run(where, tmp_path, "--staged", engine=engine)[0] == 0
     assert run(where, tmp_path, "--tracked", engine=engine)[0] == 1
@@ -210,18 +204,16 @@ def test_findings_take_the_kinds_and_the_floor(tmp_path):
     one reader of one file."""
     engine = FakeEngine(Marla_Quinn=("PERSON", 0.9), **{"GB33 0000": ("IBAN_CODE", 0.7)})
     rules = hook.shapes()
-    found = list(hook._findings("a.md", "Marla Quinn GB33 0000\n", set(), set(), engine, rules,
+    found = list(hook._findings("a.md", "Marla Quinn GB33 0000\n", set(), engine, rules,
                                 None, hook.Reading(frozenset({"IBAN_CODE"}), 0.6)))
     assert [w for _, _, w in found] == ["'GB33 0000' reads as iban code"]
-    assert list(hook._findings("a.md", "GB33 0000\n", set(), set(), engine, rules,
+    assert list(hook._findings("a.md", "GB33 0000\n", set(), engine, rules,
                                None, hook.Reading(frozenset({"IBAN_CODE"}), 0.8))) == []
 
 
 @pytest.mark.slow
 def test_the_script_runs_the_module_over_a_checkout(tmp_path):
-    where = repo(tmp_path, graph={"nodes": [{"kind": "person", "label": "Wren Halloway"}],
-                                  "messages": {}},
-                 **{"a.md": "ask Wren Halloway\n"})
+    where = repo(tmp_path, **{"a.md": 'ask "Wren Halloway"\n'})
     done = subprocess.run(["sh", str(SCRIPT), "--root", str(where)], capture_output=True,
                           text=True, env={**os.environ, **wiring(tmp_path),
                                           "PYTHON": sys.executable})

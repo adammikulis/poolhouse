@@ -7,7 +7,7 @@
     poolhouse audit --floor 0.4         report a hit the recogniser is less sure of
     poolhouse audit --json              one object per finding on stdout
 
-The reader is the hook's: names from ``NAMES_GRAPH`` and ``NAMES_SCRAPE``, the allow-lists
+The reader is the hook's: the allow-lists
 ``NAMES_FIXTURES`` (``--fixtures`` overrides it), ``tests/known-fixtures.txt`` and
 ``~/.config/pii-allow.txt``, the shape rules and the recogniser -- asked here for every kind
 in ``SIGNAL`` rather than people alone. Exit 1 when there is anything to look at.
@@ -30,7 +30,6 @@ from poolhouse.redact.hook import (
     DEFAULT_FIXTURES,
     FLOOR,
     Reading,
-    from_database,
     permitted,
     recogniser,
 )
@@ -70,8 +69,6 @@ def audit(root: str, *, env: Mapping[str, str] | None = None, kinds: frozenset[s
     fixtures = fixtures or env.get("NAMES_FIXTURES", DEFAULT_FIXTURES)
     account = env.get("HOME") or str(home.user_home())
     allowed = permitted(root, fixtures, f"{account}/.config/pii-allow.txt")
-    known = {n for n in from_database(env.get("NAMES_GRAPH", ""), env.get("NAMES_SCRAPE", ""))
-             if n.casefold() not in allowed}
     found: list[Finding] = []
     for path in tracked(root, rules):
         try:
@@ -81,7 +78,7 @@ def audit(root: str, *, env: Mapping[str, str] | None = None, kinds: frozenset[s
             continue
         if not blob or "\0" in blob[:2048]:
             continue
-        for _, line, what in hook._findings(path, blob, known, allowed, engine, rules,
+        for _, line, what in hook._findings(path, blob, allowed, engine, rules,
                                             None, Reading(kinds, floor)):
             found.append(Finding(path, line, what))
     return list(dict.fromkeys(found))

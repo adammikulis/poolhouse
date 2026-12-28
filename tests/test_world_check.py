@@ -196,9 +196,7 @@ def test_the_truth_may_be_a_graph_file_or_a_world_directory(tmp_path):
 
 # -- privacy -------------------------------------------------------------------------------------
 
-def test_a_made_worlds_names_pass_the_detector(tmp_path, empty_lists, monkeypatch):
-    monkeypatch.delenv("NAMES_GRAPH", raising=False)
-    monkeypatch.delenv("NAMES_SCRAPE", raising=False)
+def test_a_made_worlds_names_pass_the_detector(tmp_path, empty_lists):
     _, talk = _world(tmp_path)
     report = check.privacy(talk, **empty_lists)
     assert report.hits == []
@@ -208,8 +206,6 @@ def test_a_made_worlds_names_pass_the_detector(tmp_path, empty_lists, monkeypatc
 
 def test_a_truth_doctored_with_a_name_the_detector_knows_fails_privacy(tmp_path, empty_lists,
                                                                          monkeypatch):
-    monkeypatch.delenv("NAMES_GRAPH", raising=False)
-    monkeypatch.delenv("NAMES_SCRAPE", raising=False)
     monkeypatch.setattr(check, "recogniser", lambda: FakeDetector("Grace Hopper"))
     _, talk = _world(tmp_path)
     graph = json.loads((talk / "graph.json").read_text(encoding="utf-8"))
@@ -221,8 +217,6 @@ def test_a_truth_doctored_with_a_name_the_detector_knows_fails_privacy(tmp_path,
 
 
 def test_a_name_on_the_fixtures_list_is_allowed(tmp_path, empty_lists, monkeypatch):
-    monkeypatch.delenv("NAMES_GRAPH", raising=False)
-    monkeypatch.delenv("NAMES_SCRAPE", raising=False)
     monkeypatch.setattr(check, "recogniser", lambda: FakeDetector("Grace Hopper"))
     _, talk = _world(tmp_path)
     graph = json.loads((talk / "graph.json").read_text(encoding="utf-8"))
@@ -230,19 +224,6 @@ def test_a_name_on_the_fixtures_list_is_allowed(tmp_path, empty_lists, monkeypat
     write_json(talk / "graph.json", graph)
     empty_lists["fixtures"].write_text("Grace Hopper\n", encoding="utf-8")
     assert check.privacy(talk, **empty_lists).hits == []
-
-
-def test_a_name_the_machines_own_list_holds_fails_privacy(tmp_path, empty_lists, monkeypatch):
-    _, talk = _world(tmp_path)
-    graph = json.loads((talk / "graph.json").read_text(encoding="utf-8"))
-    someone = next(n["label"] for n in graph["nodes"] if n.get("kind") == "person")
-    write_json(tmp_path / "names.json", {"nodes": [{"kind": "person", "label": someone}]})
-    monkeypatch.setenv("NAMES_GRAPH", str(tmp_path / "names.json"))
-    monkeypatch.delenv("NAMES_SCRAPE", raising=False)
-    monkeypatch.setattr(check, "recogniser", lambda: None)
-    report = check.privacy(talk, **empty_lists)
-    assert [h for h in report.hits if someone in h and "list" in h]
-    assert report.counts["detector"] == "not installed"
 
 
 # -- the command ---------------------------------------------------------------------------------
@@ -258,8 +239,6 @@ def test_help_lists_check(capsys):
 
 
 def test_the_command_exits_1_on_a_miss_and_0_on_none(tmp_path, empty_lists, monkeypatch, capsys):
-    monkeypatch.delenv("NAMES_GRAPH", raising=False)
-    monkeypatch.delenv("NAMES_SCRAPE", raising=False)
     monkeypatch.setattr(check, "recogniser", lambda: None)
     _, talk = _world(tmp_path)
     corpus = [str(p) for p in _corpus(tmp_path, talk)]

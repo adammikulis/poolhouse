@@ -476,15 +476,13 @@ class TestCommandLine:
         assert code == 0 and "already exists, skipping" in capsys.readouterr().out
 
     def test_export_without_a_converter_names_it(self, dataset, tmp_path, monkeypatch, capsys):
-        from poolhouse.gguf import tools as gguf_tools
-
         data, base = dataset
         out = tmp_path / "out"
         out.mkdir()
         (out / "data").symlink_to(data)
         for key in ("LLAMA_CPP_ROOT", "LLAMA_CPP_DIR"):
             monkeypatch.delenv(key, raising=False)
-        monkeypatch.setattr(gguf_tools, "source_dirs", tuple)
+        monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
         monkeypatch.setenv("PATH", str(tmp_path))
         main(["--tools", "unused.json", "--out", str(out), "--base", str(base),
               "--only", "train", "--set", "steps=20", "--set", "batch_size=2"])

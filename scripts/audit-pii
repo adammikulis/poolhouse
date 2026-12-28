@@ -9,8 +9,8 @@
 #   scripts/audit-pii --root ../other  another one
 #   scripts/audit-pii --staged         what the hook would say, without a commit
 #
-# Configuration by environment variable, the hook's: NAMES_GRAPH, NAMES_SCRAPE,
-# NAMES_FIXTURES (or --fixtures PATH), NAMES_SHAPES, PYTHON (default: python3).
+# Configuration by environment variable, the hook's: NAMES_FIXTURES (or --fixtures PATH),
+# NAMES_SHAPES, PYTHON (default: python3).
 # Where that Python has no poolhouse installed, the source tree beside this script is used.
 # The exit status is 1 when there is anything to look at.
 

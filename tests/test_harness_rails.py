@@ -241,7 +241,7 @@ class TestAdmission:
 
 class TestCodex:
     def test_the_config_names_the_provider_the_window_and_the_hook(self):
-        mcp = ("/py", "-I", "/home/client.py", "--socket", "/tmp/ph-x/s", "--pid", "7", "mcp")
+        mcp = ("/py", "-I", "/opt/client.py", "--socket", "/tmp/ph-x/s", "--pid", "7", "mcp")
         text = codex.config_toml("http://127.0.0.1:8080/", "qwen", 262144, ("PRE", "POST", 300.0), mcp)
         got = tomllib.loads(text)
         assert got["model_provider"] == "poolhouse" and got["model"] == "qwen"

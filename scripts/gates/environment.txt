@@ -1,0 +1,91 @@
+# Environment variables the repository reads that docs/switches.md does not list, one `NAME what it is` line each. A name ending
+# in * declares a family. What belongs here is set by the system, by a tool Poolhouse installs or runs, by the person as their own
+# setting of such a tool, or by this repository itself. A variable that only points at another project's files or data does not.
+
+# the operating system and the desktop session
+APPDATA Windows' per-user application data folder
+LOCALAPPDATA Windows' per-user local application data folder
+PROGRAMDATA Windows' shared application data folder
+PROGRAMFILES Windows' program folder
+USERPROFILE Windows' home folder
+USERNAME the account's name on Windows
+USER the account's name
+COMPUTERNAME Windows' machine name
+COMSPEC Windows' command interpreter
+DISPLAY the X11 display, where a keyring prompt could be shown
+WAYLAND_DISPLAY the Wayland display, for the same
+XPC_SERVICE_NAME macOS' launch service name, which tells a login item apart from a terminal
+SSH_CONNECTION set in a remote shell, where no keyring prompt can be answered
+WSL_DISTRO_NAME set inside Windows Subsystem for Linux
+XDG_CACHE_HOME the person's cache folder
+XDG_STATE_HOME the person's state folder
+
+# tools Poolhouse installs or runs, under their own documented names
+ANTHROPIC_API_KEY the Claude API key a person set for that client
+BUN_INSPECT_PRELOAD Bun's preload, cleared before the pinned OpenCode starts
+CARGO_BUILD_JOBS how many jobs a person lets cargo run at once
+CARGO_HOME where cargo keeps its own files
+CARGO_TARGET_DIR where cargo writes what it builds
+CARGO_CFG_TARGET_ARCH set by cargo for a build script
+CARGO_CFG_TARGET_OS set by cargo for a build script
+CARGO_MANIFEST_DIR set by cargo for a build script
+OUT_DIR set by cargo for a build script
+PROFILE set by cargo for a build script
+TARGET set by cargo for a build script
+CLAUDE_CODE_SESSION_ID set by Claude Code for its own commands
+CLAUDE_CODE_TMPDIR set by Claude Code
+CLAUDE_CONFIG_DIR the folder a person gave Claude Code for its settings
+CLAUDE_ENV_FILE set by Claude Code for a session-start hook
+CODEX_HOME the folder a person gave Codex
+CODEX_THREAD_ID set by Codex for its own commands
+CUDA_VISIBLE_DEVICES the GPUs a person lets CUDA use
+DDGS_BACKEND the search back end of the installed ddgs library
+GITHUB_TOKEN a person's GitHub token, for a script that asks GitHub
+GIT_CONFIG_COUNT git's configuration passed in the environment
+GIT_CONFIG_KEY_ the same, one key
+GIT_CONFIG_VALUE_ the same, one value
+GIT_DIR git's repository, cleared or set for a run
+GIT_NO_REPLACE_OBJECTS git's replace-ref switch
+GRADLE the Gradle a person builds the phone app with
+JAVA_HOME the Java a person builds the phone app with
+HF_ENDPOINT the Hugging Face mirror a person chose
+HF_HOME the Hugging Face cache a person chose
+HF_HUB_CACHE the Hugging Face hub cache a person chose
+HF_TOKEN_PATH where a person keeps their Hugging Face token
+LLAMA_CPP_DIR a llama.cpp build a person uses in place of the one Poolhouse installs
+LLAMA_CPP_SERVER the same, as the server binary
+NO_PROXY the hosts a person reaches without a proxy
+OLLAMA_HOST where a person's Ollama listens
+PYENV_ROOT where pyenv keeps the interpreters
+PYTHONPATH Python's module path
+PYTEST_XDIST_WORKER set by pytest-xdist in a worker
+SDKROOT the macOS SDK the compiler uses
+SEARXNG_URL a person's own SearXNG instance for web search
+SOURCE_DATE_EPOCH the reproducible-build time
+SUMO_HOME the SUMO traffic simulator Poolhouse installs, or a person's own
+VULKAN_SDK the Vulkan SDK a build uses
+CFLAGS compiler options, checked to be cleared for a managed build
+CXXFLAGS the same, for C++
+
+# this repository's own hooks and tests
+DEV_TEST_* set by `poolhouse test` for the runs it starts
+NAMES_FIXTURES the allow-list the name hooks read, `tests/known-fixtures.txt` when unset
+NAMES_SHAPES another copy of the shape rules, for a test of a rule
+NAMES_WHY makes the name hook say which rule cleared each pair
+
+# opt-ins a person passes to one test by hand; without them that test skips
+PLUMBING_SCREENSHOTS a folder to keep screenshots of the plumbing pages in
+POOLHOUSE_SCREENSHOTS the same, for the schedule page
+POOLHOUSE_UI_SHOTS rewrites docs/brand-ui
+POOLHOUSE_PRISM_ARCHIVE the pinned PrismML release archive, to inspect
+POOLHOUSE_TEST_DRONE_PYTHON a Python that PyFlyt installs into
+POOLHOUSE_TEST_HOSTKEY the host key the localhost-sshd test accepts
+POOLHOUSE_LIVE_GGUF a model file for the live hub test
+POOLHOUSE_LIVE_LLAMA the server binary for the live hub test
+POOLHOUSE_MEMORY_TRUST asserted absent: no switch of that name exists
+
+# written inside a string that a test hands to a child or to a checker
+AAA_CANARY_MESSAGING_TOKEN a canary the secret-output test prints
+GEMINI_API_KEY code the no-live-calls test reads as data
+NESTED_ENV replaced with the real name before the child runs
+POOLHOUSE_X a variable of a toy repository a test writes

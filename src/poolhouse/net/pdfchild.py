@@ -183,7 +183,7 @@ class Device(PDFPageAggregator):
         if self.seen > self.max_page_chars:
             raise Refusal(f"a page holds more than {self.max_page_chars} characters")
         advance = super().render_char(matrix, font, fontsize, scaling, rise, cid, ncs, graphicstate)
-        self.cur_item._objs[-1].pcbe_hidden = (
+        self.cur_item._objs[-1].drawn_hidden = (
             getattr(self.itp.textstate, "render", 0) in HIDDEN_RENDER
             or white(getattr(graphicstate, "ncolor", None))
             or self.itp.alpha <= 0.02 or any(self.itp.marked))
@@ -309,7 +309,7 @@ class Reader:
             if not isinstance(ch, LTChar):
                 continue
             size = round(float(ch.size), 2)
-            hidden = bool(getattr(ch, "pcbe_hidden", False)) or size < MIN_POINTS or box.outside(ch)
+            hidden = bool(getattr(ch, "drawn_hidden", False)) or size < MIN_POINTS or box.outside(ch)
             font = _FONT_PREFIX.sub("", str(ch.fontname))
             if (font, size, hidden) != last or not spans:
                 spans.append({"text": "", "size": size, "font": font, "hidden": hidden})

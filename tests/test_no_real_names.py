@@ -22,8 +22,8 @@ from poolhouse.redact import hook
 HOOK = Path(__file__).resolve().parent.parent / "scripts" / "hooks" / "no-real-names"
 
 
-def repo(tmp_path: Path, graph: dict | None = None, fixtures: str = "") -> Path:
-    """A git repository with a graph to check against, and nothing staged yet."""
+def repo(tmp_path: Path, fixtures: str = "") -> Path:
+    """A git repository with its own allow-list, and nothing staged yet."""
     where = tmp_path / "repo"
     where.mkdir()
     def run(*a):
@@ -33,7 +33,6 @@ def repo(tmp_path: Path, graph: dict | None = None, fixtures: str = "") -> Path:
     run("git", "config", "user.email", "nobody@example.invalid")
     run("git", "config", "user.name", "Nobody")
     (where / "known-fixtures.txt").write_text(fixtures)
-    (tmp_path / "graph.json").write_text(json.dumps(graph or {"nodes": [], "messages": {}}))
     return where
 
 
@@ -55,8 +54,6 @@ def commit(where: Path, files: dict[str, str], message: str) -> str:
 
 def wiring(tmp_path: Path) -> dict[str, str]:
     return {**os.environ,
-            "NAMES_GRAPH": str(tmp_path / "graph.json"),
-            "NAMES_SCRAPE": "",
             "NAMES_FIXTURES": "known-fixtures.txt",
             "SKIP_NAME_CHECK": ""}
 
@@ -91,93 +88,44 @@ def check_wrapper(where: Path, tmp_path: Path, script: str = str(HOOK),
     return done.returncode, done.stdout + done.stderr
 
 
-PEOPLE = {"nodes": [{"id": "person:1", "kind": "person", "label": "Wren Halloway"},
-                    {"id": "person:2", "kind": "person", "label": "Bo Ng"},
-                    {"id": "person:3", "kind": "person", "label": "Li"},
-                    {"id": "org:1", "kind": "org", "label": "Tinsley Works"}],
-          "messages": {}}
-
-
-def test_a_name_from_the_graph_is_refused(tmp_path):
-    where = repo(tmp_path, PEOPLE)
-    code, said = check(where, tmp_path, notes="Ask Wren Halloway about the kiln.\n")
-    assert code == 1
-    assert "Wren Halloway" in said
-
-
-def test_a_name_source_that_cannot_be_read_is_said_and_one_that_is_not_configured_is_not(tmp_path):
-    """The graph a machine's wrapper pointed at was gone for good and every commit passed as if its names had been checked."""
-    where = repo(tmp_path, PEOPLE)
-    (tmp_path / "graph.json").unlink()
-    code, said = check(where, tmp_path, notes="Nothing personal.\n")
-    assert code == 0, said
-    assert f"NAMES_GRAPH={tmp_path / 'graph.json'} could not be read" in said
-    assert "NAMES_SCRAPE" not in said
-
-
 def test_a_merge_is_checked_for_what_it_adds_not_for_what_the_other_parent_brought(tmp_path):
-    where = repo(tmp_path, PEOPLE)
+    where = repo(tmp_path)
     git = lambda *a: subprocess.run(["git", *a], cwd=where, check=True, capture_output=True)  # noqa: E731
     commit(where, {"base.txt": "clean\n"}, "base")
     git("checkout", "-q", "-b", "other")
-    commit(where, {"theirs.txt": "Ask Wren Halloway about the kiln.\n"}, "theirs")
+    commit(where, {"theirs.txt": "Ask \"Wren Halloway\" about the kiln.\n"}, "theirs")
     git("checkout", "-q", "-")
     commit(where, {"ours.txt": "clean too\n"}, "ours")
     git("merge", "--no-commit", "--no-ff", "other")
     said = io.StringIO()
     assert hook.main(env=wiring(tmp_path), root=where, stdout=said) == 0, said.getvalue()
-    code, said = check(where, tmp_path, added="Ask Wren Halloway about the kiln.\n")
+    code, said = check(where, tmp_path, added="Ask \"Wren Halloway\" about the kiln.\n")
     assert code == 1 and "Wren Halloway" in said
 
 
-def test_a_short_real_name_keeps_its_protection(tmp_path):
-    """Li, Bo, Ng, Wu are names. A length floor meant for guessed-at handles dropped anything
-    under four characters out of the list entirely, so the shortest real names -- which a
-    heuristic is least likely to catch either -- had no protection at all."""
-    where = repo(tmp_path, PEOPLE)
-    code, said = check(where, tmp_path, notes="Li signed it off.\n")
-    assert code == 1, said
-    assert "'Li'" in said
-
-    # and an org name that short stays out: those are guessed at, and two letters of
-    # lowercase is an ordinary word, not a company
-    other = tmp_path / "b"
-    other.mkdir()
-    where2 = repo(other, {"nodes": [{"id": "org:2", "kind": "org", "label": "Co"}],
-                          "messages": {}})
-    assert check(where2, other, notes="Co-ordinate the release.\n")[0] == 0
-
-
 def test_a_one_letter_surname_is_shaped_like_a_name(tmp_path):
-    """The heuristic demanded two letters of surname, so a person called "Jane O" who was
-    not already in the graph passed straight through it."""
-    where = repo(tmp_path, {"nodes": [], "messages": {}})
+    """The heuristic demanded two letters of surname, so a person called "Jane O" passed
+    straight through it."""
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, notes='greeted = "Jane O"\n')
     assert code == 1
     assert "Jane O" in said
 
 
 def test_an_invented_name_on_the_allow_list_passes(tmp_path):
-    where = repo(tmp_path, PEOPLE, fixtures="Jane O\nWren Halloway\n")
+    where = repo(tmp_path, fixtures="Jane O\nWren Halloway\n")
     code, _ = check(where, tmp_path, notes='greeted = "Jane O"\nAsk Wren Halloway.\n')
     assert code == 0
 
 
 def test_ordinary_prose_is_not_refused(tmp_path):
-    where = repo(tmp_path, PEOPLE)
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, notes="The kiln needs firing before the studio opens.\n")
     assert code == 0, said
 
 
-def test_a_word_that_merely_contains_a_name_is_not_a_name(tmp_path):
-    """Matching is word-bounded, which is what makes protecting a two-letter name affordable."""
-    where = repo(tmp_path, PEOPLE)
-    code, said = check(where, tmp_path, notes="The bongo drums and the Ngultrum exchange.\n")
-    assert code == 0, said
-
-
 def test_an_email_address_is_refused(tmp_path):
-    where = repo(tmp_path, PEOPLE)
+    where = repo(tmp_path)
     # assembled so the commit hook does not read this file as holding an address
     address = "someone@" + "elsewhere.co"
     code, said = check(where, tmp_path, notes=f"write to {address}\n")
@@ -186,35 +134,25 @@ def test_an_email_address_is_refused(tmp_path):
 
 @pytest.mark.parametrize("body", ["nothing to see", "a = 1"])
 def test_a_clean_file_commits(tmp_path, body):
-    where = repo(tmp_path, PEOPLE)
+    where = repo(tmp_path)
     assert check(where, tmp_path, notes=body + "\n")[0] == 0
 
 
-def test_a_name_from_the_graph_is_refused_inside_a_json_file(tmp_path):
+def test_a_person_is_refused_inside_a_data_file(tmp_path):
     """`docs/bench-runs.json` is committed to a public repository, and the shape rule is
-    deliberately off for data files -- so the exact list has to carry json on its own."""
-    where = repo(tmp_path, graph={"nodes": [{"kind": "person", "label": "Marta Quillon"}]})
+    deliberately off for data files -- so the recogniser has to carry json on its own."""
+    where = repo(tmp_path)
     code, said = check(where, tmp_path,
-                       **{"runs.json": '[{"label": "asked by Marta Quillon", "f1": 0.7}]'})
+                       **{"runs.json": '[{"label": "asked by Margaret Thornbury", "f1": 0.7}]'})
     assert code == 1
-    assert "Marta Quillon" in said and "runs.json" in said
-
-
-def test_an_org_from_the_graph_is_refused_inside_a_json_file(tmp_path):
-    """A bench label names whatever was measured, and a real community's name is as much a
-    leak as a person's."""
-    where = repo(tmp_path, graph={"nodes": [{"kind": "org", "label": "Brayfield Survey Co"}]})
-    code, said = check(where, tmp_path,
-                       **{"runs.json": '[{"label": "Brayfield Survey Co nightly", "f1": 0.7}]'})
-    assert code == 1
-    assert "Brayfield Survey Co" in said
+    assert "Margaret Thornbury" in said and "runs.json" in said
 
 
 def test_a_data_file_full_of_proper_nouns_still_commits(tmp_path):
     """The shape rule is off for json/csv on purpose: a gazetteer's towns and a map's
     countries are quoted proper nouns and none of them are people. Turning it on there would
     refuse every data file, which is the same as turning the hook off."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path,
                        **{"places.json": '["Dunmore", "Calderwick", "Ashby Weald"]'})
     assert code == 0, said
@@ -223,7 +161,7 @@ def test_a_data_file_full_of_proper_nouns_still_commits(tmp_path):
 def test_the_bench_export_shape_commits(tmp_path):
     """What `poolhouse-bench show --export` actually writes: totals and server settings, no
     question, no entry, no answer."""
-    where = repo(tmp_path, graph={"nodes": [{"kind": "person", "label": "Marta Quillon"}]})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"bench-runs.json": json.dumps([{
         "label": "gptoss-plain", "model": "gpt-oss-120b-mxfp4-00001-of-00003.gguf",
         "f1": 0.6, "recall": 0.7, "precision": 0.6, "questions": 34, "seconds": 487,
@@ -236,7 +174,7 @@ def test_geography_is_not_shaped_like_a_person(tmp_path):
     geocoder's tests are full of quoted pairs that look like names and are places. The shape
     rule stands down when the first word is a direction or place prefix, or the last a place
     kind. Mutation: drop the `is_place` clause."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"geo.py": (
         'SHORTHAND = {"nc": "North Carolina", "sf": "San Francisco"}\n'
         'rows = ["Colorado River", "Raleigh County", "United Kingdom", "The Bay"]\n')})
@@ -255,7 +193,7 @@ def test_technical_phrases_that_look_like_people_are_stood_down(tmp_path, monkey
                                           end=start + len(phrase))
 
     monkeypatch.setattr(hook, "recogniser", Engine)
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"recovery.md": (
         "LM Studio manages local models.\n"
         "Git metadata still points at the original checkout.\n"
@@ -287,7 +225,7 @@ def test_the_technical_phrase_rule_does_not_clear_similar_person_names():
 def test_a_person_quoted_beside_a_place_is_still_refused(tmp_path):
     """The place rule must not widen into a hole: an ordinary name-shaped pair on the same
     line as a place is still flagged."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"geo.py": 'x = ["North Carolina", "Bea Marlow"]\n'})
     assert code == 1
     assert "Bea Marlow" in said
@@ -297,14 +235,14 @@ def test_a_reserved_documentation_domain_is_not_a_contact(tmp_path):
     """`ada.lovelace@pellard.example`, `one@example.com`: RFC 2606 reserves these so that
     nobody can be reached at them, which is exactly why tests use them. Mutation: drop the
     RESERVED_DOMAIN check."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"t.py": (
         'A = "ada.lovelace@pellard.example"\nB = "one@example.com"\nC = "x@site.test"\n')})
     assert code == 0, said
 
 
 def test_a_real_looking_address_is_still_refused(tmp_path):
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     address = "ada.lovelace@" + "pellard.co"
     code, said = check(where, tmp_path, **{"t.py": f'A = "{address}"\n'})
     assert code == 1
@@ -314,13 +252,13 @@ def test_a_real_looking_address_is_still_refused(tmp_path):
 def test_a_decorator_after_a_newline_escape_in_a_string_is_not_an_address(tmp_path):
     """A decorator written after a newline escape was read as an address whose name is the escape's letter, and refused a commit
     of new tests. Mutation: read the line with its escapes."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"t.py": 'A = "x = 1\\n@pytest.mark.skip\\n\\t@pytest.fixture"\n'})
     assert code == 0, said
 
 
 def test_an_address_after_a_newline_escape_is_still_refused_without_the_escape_letter(tmp_path):
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     address = "ada.lovelace@" + "pellard.co"
     code, said = check(where, tmp_path, **{"t.py": f'A = "to:\\n{address}"\n'})
     assert code == 1
@@ -331,7 +269,7 @@ def test_an_address_after_a_newline_escape_is_still_refused_without_the_escape_l
 def test_the_middle_of_a_uuid_is_not_a_phone_number(tmp_path):
     """`6f1b2a3c-4d5e-4f60-8172-839405a6b7c8` holds `60-8172-839405`, which is digits and
     dashes and the right length. Mutation: drop the UUIDISH check."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"t.py": (
         'NS = "6f1b2a3c-4d5e-4f60-8172-839405a6b7c8"\n')})
     assert code == 0, said
@@ -340,7 +278,7 @@ def test_the_middle_of_a_uuid_is_not_a_phone_number(tmp_path):
 def test_a_compact_date_time_stamp_is_not_a_phone_number(tmp_path):
     """A log named `NAME-PORT-YYYYMMDD-HHMMSS-PID.log` holds a run of digits and dashes at a
     phone number's length."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"t.py": (
         'LOG = f"llama-server-{port}-20260923-170000-1.log"\n')})
     assert code == 0, said
@@ -349,14 +287,14 @@ def test_a_compact_date_time_stamp_is_not_a_phone_number(tmp_path):
 def test_digits_inside_an_identifier_are_not_a_phone_number(tmp_path):
     """A bundle named for a hash that ends in digits, a dash and a date holds a digit run at a phone
     number's length. A phone number stands alone; a run glued to letters on either side is part of a name."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     for text in ("".join(("land-old-cd6da", "681", "-", "20261008", ".bundle")), "sha-9f3c1204-5551234567x", "run_20261008-123456-7890ab"):
         code, said = check(where, tmp_path, **{"t.py": f'NAME = "{text}"\n'})
         assert code == 0, (text, said)
 
 
 def test_a_phone_number_beside_words_is_still_refused(tmp_path):
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     number = "-".join(("415", "555", "0134"))
     for text in (f"call {number} today", f"tel:+1 (415) {number[4:]}."):
         code, said = check(where, tmp_path, **{"t.py": f'NOTE = "{text}"\n'})
@@ -366,7 +304,7 @@ def test_a_phone_number_beside_words_is_still_refused(tmp_path):
 def test_a_job_title_is_not_shaped_like_a_person(tmp_path):
     """A role catalogue is a page of "Software Engineer", "Account Manager", "Site Reliability
     Engineer". Mutation: drop the `is_role` clause."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"roles.py": (
         'TITLES = ["Software Engineer", "Account Manager", "Site Reliability Engineer",\n'
         '          "Payroll Specialist", "People Partner", "Technical Writer"]\n')})
@@ -376,16 +314,15 @@ def test_a_job_title_is_not_shaped_like_a_person(tmp_path):
 def test_a_file_may_declare_itself_a_catalogue_of_invented_labels(tmp_path):
     """"All Hands", "Hack Week", "Winter Party": a catalogue of event names is name-shaped
     and no heuristic will ever know every shape. A file saying `no-real-names: shapes off`
-    in its first lines turns off the shape rule for itself and nothing else -- a name from
-    the graph in that file is still refused. Mutation: drop the `shapes_off` clause."""
-    where = repo(tmp_path, PEOPLE)
+    in its first lines turns off the shape rule for itself and nothing else -- a person the
+    recogniser reads in that file is still refused. Mutation: drop the `shapes_off` clause."""
+    where = repo(tmp_path)
     catalogue = ('"""Event names.  no-real-names: shapes off"""\n'
                  'EVENTS = ["All Hands", "Hack Week", "Winter Party"]\n')
     code, said = check(where, tmp_path, **{"events.py": catalogue})
     assert code == 0, said
-    # a name from the graph, so the exact list catches it with or without presidio
-    code, said = check(where, tmp_path, **{"events.py": catalogue + 'X = "Wren Halloway"\n'})
-    assert code == 1 and "Wren Halloway" in said
+    code, said = check(where, tmp_path, **{"events.py": catalogue + "# asked for by Margaret Thornbury\n"})
+    assert code == 1 and "Margaret Thornbury" in said
 
 
 def test_the_recogniser_is_built_once_per_process():
@@ -396,9 +333,9 @@ def test_the_recogniser_is_built_once_per_process():
 def test_against_a_revision_checks_a_committed_range_not_the_index(tmp_path):
     """`--against REV`: the diff between REV and HEAD, the shape CI checks a pushed range in,
     rather than the staged index a commit uses."""
-    where = repo(tmp_path, PEOPLE)
+    where = repo(tmp_path)
     base = commit(where, {"notes.txt": "The kiln needs firing.\n"}, "base")
-    commit(where, {"notes.txt": "The kiln needs firing.\nAsk Wren Halloway about it.\n"},
+    commit(where, {"notes.txt": "The kiln needs firing.\nAsk \"Wren Halloway\" about it.\n"},
           "adds a note")
     said = io.StringIO()
     code = hook.main(["--against", base], env=wiring(tmp_path), root=where, stdout=said)
@@ -415,11 +352,11 @@ def test_against_a_revision_checks_a_committed_range_not_the_index(tmp_path):
 
 def test_the_shell_wrapper_runs_the_hook_end_to_end(tmp_path):
     """`sh scripts/hooks/no-real-names`, the way git runs it: a clean file commits, a name
-    from the graph is refused with the same exit codes and message as in-process."""
-    where = repo(tmp_path, PEOPLE)
+    in a quoted string is refused with the same exit codes and message as in-process."""
+    where = repo(tmp_path)
     code, said = check_wrapper(where, tmp_path, notes="The kiln needs firing.\n")
     assert code == 0, said
-    code, said = check_wrapper(where, tmp_path, notes="Ask Wren Halloway about the kiln.\n")
+    code, said = check_wrapper(where, tmp_path, notes="Ask \"Wren Halloway\" about the kiln.\n")
     assert code == 1
     assert "Wren Halloway" in said and "refusing to commit" in said
 
@@ -429,7 +366,7 @@ def test_the_shell_wrapper_runs_the_hook_end_to_end(tmp_path):
 
 def test_the_wrapper_finds_the_source_tree_when_poolhouse_is_not_installed(tmp_path):
     """The copied hook loads checkout source with no installed site packages."""
-    where = repo(tmp_path, PEOPLE)
+    where = repo(tmp_path)
     bare = tmp_path / "bare-python"
     bare.write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" -I -S "$@"\n')
     bare.chmod(0o755)
@@ -437,14 +374,14 @@ def test_the_wrapper_finds_the_source_tree_when_poolhouse_is_not_installed(tmp_p
     link.parent.mkdir(exist_ok=True)
     shutil.copyfile(HOOK, link)
     code, said = check_wrapper(where, tmp_path, script=".git/hooks/pre-commit", python=str(bare),
-                               notes="Ask Wren Halloway about the kiln.\n")
+                               notes="Ask \"Wren Halloway\" about the kiln.\n")
     assert code == 1, said
     assert "Wren Halloway" in said
     assert "presidio is not installed" in said
 
 
 def test_the_wrapper_prefers_the_current_checkout_to_an_installed_package(tmp_path):
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     source = where / "src" / "poolhouse" / "redact"
     source.mkdir(parents=True)
     (where / "src" / "poolhouse" / "__init__.py").write_text("")
@@ -478,10 +415,10 @@ def test_the_wrapper_prefers_the_current_checkout_to_an_installed_package(tmp_pa
 
 
 def test_a_clean_commit_is_still_refused_without_presidio(tmp_path):
-    """A file with nothing the exact list or the shape rule would catch still fails the hook
+    """A file with nothing the shape rule would catch still fails the hook
     when presidio cannot be imported: without it, a name the hook has never seen passes
     unnoticed, so the hook refuses rather than passing silently."""
-    where = repo(tmp_path, {"nodes": [], "messages": {}})
+    where = repo(tmp_path)
     bare = tmp_path / "bare-python"
     bare.write_text(f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" -I -S "$@"\n')
     bare.chmod(0o755)
@@ -532,7 +469,7 @@ def test_a_word_added_to_the_data_changes_the_verdict_without_a_code_change(tmp_
     copy = tmp_path / "shapes.json"
     copy.write_text(json.dumps(data))
     hero = "Hollow " + "Knight"
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     stage(where, {"t.py": f'HERO = "{hero}"\n'})
 
     said = io.StringIO()
@@ -547,7 +484,7 @@ def test_a_word_added_to_the_data_changes_the_verdict_without_a_code_change(tmp_
 def test_why_names_the_rule_that_cleared_each_pair(tmp_path):
     """`--why` (or `NAMES_WHY=1`) prints, for every name-shaped pair and contact-shaped run
     a rule stood down, which section and which word did it -- the line to edit next time."""
-    where = repo(tmp_path, graph={"nodes": []}, fixtures="Jane O\n")
+    where = repo(tmp_path, fixtures="Jane O\n")
     body = ('SHORTHAND = {"nc": "North Carolina", "sf": "Colorado River"}\n'
             'TITLE = "Payroll Specialist"\n'
             'WHO = "Jane O"\n'
@@ -580,12 +517,12 @@ def test_why_names_the_rule_that_cleared_each_pair(tmp_path):
 
 
 def test_only_the_lines_a_commit_adds_are_judged_not_what_the_file_already_said(tmp_path):
-    where = repo(tmp_path, PEOPLE)
-    commit(where, {"notes.txt": "Ask Wren Halloway about the kiln.\n"}, "old text, accepted then")
-    code, said = check(where, tmp_path, **{"notes.txt": "Ask Wren Halloway about the kiln.\nA clean new line.\n"})
+    where = repo(tmp_path)
+    commit(where, {"notes.txt": "Ask \"Wren Halloway\" about the kiln.\n"}, "old text, accepted then")
+    code, said = check(where, tmp_path, **{"notes.txt": "Ask \"Wren Halloway\" about the kiln.\nA clean new line.\n"})
     assert code == 0, said
-    code, said = check(where, tmp_path, **{"notes.txt": "Ask Wren Halloway about the kiln.\nA clean new line.\n"
-                                                         "And Wren Halloway again.\n"})
+    code, said = check(where, tmp_path, **{"notes.txt": "Ask \"Wren Halloway\" about the kiln.\nA clean new line.\n"
+                                                         "And \"Wren Halloway\" again.\n"})
     assert code == 1 and "notes.txt:3" in said and "notes.txt:1" not in said
 
 
@@ -628,13 +565,13 @@ FRICTION_LINES = (
 def test_technical_phrases_model_ids_and_path_data_are_not_people(tmp_path):
     """Phrases and numbers an agent writes in ordinary docs and markup. Mutation: drop the
     `benign` calls in `hook` and each of these is refused again."""
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"notes.md": FRICTION_LINES})
     assert code == 0, said
 
 
 def test_real_contacts_are_still_refused_beside_the_friction_lines(tmp_path):
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, **{"notes.md": FRICTION_LINES
                                            + "Write to bea.marlow@" + "gmail.com or +1 (415) " + "555-0134.\n"})
     assert code == 1
@@ -643,7 +580,7 @@ def test_real_contacts_are_still_refused_beside_the_friction_lines(tmp_path):
 
 def test_a_phrase_the_documents_already_carry_is_the_repositorys_vocabulary(tmp_path):
     from poolhouse.redact.benign import documented
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     commit(where, {"glossary.md": "Quartz" + " Lantern is a term.\n"}, "chore: glossary")
     assert documented(str(where), "Quartz" + " Lantern")
     assert not documented(str(where), "Bea Marlow")
@@ -652,7 +589,7 @@ def test_a_phrase_the_documents_already_carry_is_the_repositorys_vocabulary(tmp_
 
 def test_a_phrase_shaped_like_a_git_option_or_a_pathspec_is_only_searched_for(tmp_path):
     from poolhouse.redact.benign import documented
-    where = repo(tmp_path, graph={"nodes": []})
+    where = repo(tmp_path)
     commit(where, {"glossary.md": "Quartz" + " Lantern is a term.\n"}, "chore: glossary")
     for hostile in ("--output=leak.txt Of", "Quartz --open-files-in-pager=sh", "Quartz; touch leak"):
         assert not documented(str(where), hostile)
@@ -661,19 +598,19 @@ def test_a_phrase_shaped_like_a_git_option_or_a_pathspec_is_only_searched_for(tm
 
 @pytest.mark.parametrize("phrase", ["Land " + "X", "Branch " + "Y", "Step " + "X"])
 def test_a_phrase_that_ends_in_a_variable_letter_is_not_a_name(tmp_path, phrase):
-    where = repo(tmp_path, {"nodes": [], "messages": {}})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, notes=f'a request to {phrase} lands only {phrase}.\n')
     assert code == 0, said
 
 
 def test_a_sentence_break_between_single_letters_is_not_a_name(tmp_path):
-    where = repo(tmp_path, {"nodes": [], "messages": {}})
+    where = repo(tmp_path)
     code, said = check(where, tmp_path, notes="the step fails because " + "Y" + ". " + "A" + " report names the fix.\n")
     assert code == 0, said
 
 
 def test_the_other_lone_capitals_keep_their_protection(tmp_path):
-    where = repo(tmp_path, {"nodes": [], "messages": {}})
+    where = repo(tmp_path)
     name = "Jane " + "N"
     code, said = check(where, tmp_path, notes=f'greeted = "{name}"\n')
     assert code == 1 and name in said

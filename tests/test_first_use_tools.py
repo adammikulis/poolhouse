@@ -89,7 +89,7 @@ def test_a_named_path_that_is_missing_is_not_stood_in_for(switched_on, releases,
 
 
 def test_a_missing_quantiser_comes_with_a_release_downloaded_once(switched_on, releases, monkeypatch, tmp_path):
-    monkeypatch.setattr(tools, "source_dirs", tuple)
+    monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("PATH", str(tmp_path))
     first = tools.require_quantize()
     assert first == (builds_dir() / "b9999" / "llama-quantize").resolve()
@@ -102,7 +102,6 @@ def test_a_missing_quantiser_comes_with_a_release_downloaded_once(switched_on, r
 
 def test_a_missing_converter_is_fetched_whole_at_the_verified_commit_the_first_time(switched_on, monkeypatch, tmp_path):
     monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
-    monkeypatch.setattr(tools, "source_dirs", lambda: (tools.llama_cpp_src(),))
     fetched = []
 
     def checkout(upstream, sha, dest, pipeline):

@@ -42,10 +42,12 @@ instead. Wire it into a project's `.claude/settings.json` (the docstring shows t
 
 The `no-real-names` hook needs the privacy extra: `pip install '.[privacy]' && python -m spacy download
 en_core_web_sm`; with it the hook refuses a person it has never seen, not merely a known list. Invented
-names go in `tests/known-fixtures.txt`. Both name hooks (`no-real-names`, `commit-msg`) read `NAMES_GRAPH`,
-`NAMES_SCRAPE`, `NAMES_FIXTURES` and `PYTHON` from the environment, so a machine holding a local database of
-names can wrap them with an untracked `.git/hooks/` script that exports those and execs the tracked one; the
-installer leaves such a wrapper alone.
+names go in `tests/known-fixtures.txt`. Both name hooks (`no-real-names`, `commit-msg`) read `NAMES_FIXTURES`
+and `PYTHON` from the environment. `commit-msg` reads the message with the same detector as a staged file,
+from the hook's own checkout, and also refuses the names a person lists in the optional
+`~/.config/pii-deny.txt`; a detector that cannot run refuses the commit and says why. The installer replaces
+an installed wrapper that only exports values and execs the tracked hook of the same name, and leaves any
+other hook alone.
 
 Set `git config --local pull.ff only` for editor sync: a divergent pull refuses before
 creating a merge. Reconcile divergence in an integration worktree, then land with a reviewed

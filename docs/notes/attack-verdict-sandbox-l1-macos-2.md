@@ -1,7 +1,7 @@
 # Attack verdict: sandbox L1 macOS redesign, second pass
 
 The second non-author attack on branch `fix/sandbox-l1` at `bbe00f957` (base `fe2dab9a6`, itself merged from `origin/0.3dev`),
-worktree `/Users/adammikulis/Documents/repos/poolhouse-l1`, run on 2026-10-23 on this Mac (macOS 26.6, build 25G70, Darwin
+in the sibling worktree `poolhouse-l1`, run on 2026-10-23 on this Mac (macOS 26.6, build 25G70, Darwin
 25.6.0, Apple silicon, load average 27 to 30 from other agents' concurrent work). The first attack's verdict is
 `docs/notes/attack-verdict-sandbox-l1.md` on `origin/0.3dev` (against the pre-redesign code, `f38cdce19`); this pass re-runs
 its F1 to F4 against the redesign and adds new probes the brief asked for. Every probe below ran a real confined process

@@ -128,13 +128,12 @@ def test_the_offered_fix_installs_them_and_the_next_look_is_good(tmp_path, monke
 
 
 def test_an_untracked_wrapper_that_execs_the_shipped_script_counts_as_installed(tmp_path):
-    """A machine points the tracked hook at its own database with a wrapper; that is the
-    documented shape, and it must not read as 'not installed'."""
+    """A wrapper that sets a value and then runs the tracked hook must not read as 'not installed'."""
     repo = make_repo(tmp_path / "quenlow")
     for hook, script in (("pre-commit", "no-real-names"), ("commit-msg", "commit-msg"),
                          ("pre-push", "pre-push")):
         _script(repo / ".git" / "hooks" / hook,
-                'export NAMES_GRAPH=/nowhere\nexec "$(git rev-parse --show-toplevel)/'
+                'export EXAMPLE_SETTING=nothing\nexec"$(git rev-parse --show-toplevel)/'
                 f'scripts/hooks/{script}" "$@"\n')
     assert hooks_of(repo).good
 

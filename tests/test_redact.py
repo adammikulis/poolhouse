@@ -137,9 +137,8 @@ def test_a_name_on_the_list_is_allowed_with_the_sentences_punctuation_on_it(tmp_
                      root=repo, stdout=out) == 0, out.getvalue()
 
 
-def _repo(tmp_path, fixtures: str = "", graph: dict | None = None):
-    """A git repository with an allow-list and a graph of invented people, nothing staged."""
-    import json
+def _repo(tmp_path, fixtures: str = ""):
+    """A git repository with an allow-list, nothing staged."""
     import subprocess
 
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
@@ -147,8 +146,6 @@ def _repo(tmp_path, fixtures: str = "", graph: dict | None = None):
         subprocess.run(["git", "-C", str(tmp_path), "config", setting, value], check=True)
     (tmp_path / "tests").mkdir(exist_ok=True)
     (tmp_path / "tests" / "known-fixtures.txt").write_text(fixtures, encoding="utf-8")
-    (tmp_path / "graph.json").write_text(json.dumps(graph or {"nodes": [], "messages": {}}),
-                                         encoding="utf-8")
     return tmp_path
 
 
@@ -163,8 +160,7 @@ def _check(tmp_path, why: bool = False, **files: str):
         (tmp_path / name).write_text(body, encoding="utf-8")
         subprocess.run(["git", "-C", str(tmp_path), "add", name], check=True)
     said = io.StringIO()
-    env = {"NAMES_FIXTURES": "tests/known-fixtures.txt", "HOME": str(tmp_path),
-           "NAMES_GRAPH": str(tmp_path / "graph.json")}
+    env = {"NAMES_FIXTURES": "tests/known-fixtures.txt", "HOME": str(tmp_path)}
     code = hook.main(["--why"] if why else [], env=env, root=tmp_path, stdout=said)
     return code, said.getvalue()
 
@@ -280,23 +276,13 @@ def test_an_invented_name_in_a_javascript_string_is_still_refused(tmp_path):
 
 def test_an_invented_name_in_a_table_cell_is_still_refused(tmp_path):
     """A table cell stands down when it has no letters in it. A cell with a name in it is
-    a name: nobody is in the graph here, so only the recogniser can catch this one.
+    a name, which only the recogniser can catch here.
     Mutation: drop the `LETTER` check from `_table_cell`."""
     _needs_recogniser()
     repo = _repo(tmp_path)
     code, said = _check(repo, **{"who.md": "| who | kiln |\n| --- | --- |\n| Marla Quinn | 3 |\n"})
     assert code == 1, said
     assert "Marla Quinn" in said
-
-
-def test_a_name_from_the_data_inside_an_expression_is_still_refused(tmp_path):
-    """The exact list read from the graph is never stood down by a context rule: brackets
-    and operators around a real name are exactly how one gets committed by accident."""
-    repo = _repo(tmp_path, graph={"nodes": [{"kind": "person", "label": "Wren Halloway"}],
-                                  "messages": {}})
-    code, said = _check(repo, **{"pick.js": "const who = (Wren Halloway) || null;\n"})
-    assert code == 1, said
-    assert "Wren Halloway" in said and "someone in the data" in said
 
 
 def test_allow_why_names_the_rule_that_almost_applied(tmp_path):

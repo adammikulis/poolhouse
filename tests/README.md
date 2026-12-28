@@ -139,8 +139,6 @@ or `monkeypatch.setattr`, which runs after the autouse fixture and is undone wit
 
 What still reads the real machine, on purpose:
 
-- `test_gguf.py` compares the shipped `source_dirs()` against `Path.home() / ".unsloth"`, which
-  is the value under test — it asserts what the default *is*, and never opens the path.
 - `test_web.py`'s one live search is marked `live_net` and skipped unless `POOLHOUSE_LIVE_NET=1`.
 - `test_fleet_install.py` asserts the `HF_HOME` an installer *writes* into a plist or unit
   file. It composes a path from a home directory; it does not read one.

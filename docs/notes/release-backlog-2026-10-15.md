@@ -251,18 +251,16 @@ What the 2026-10 hardening pass left open; `docs/security.md` has the model and 
   For a corpus of standards a subscription grants one reader -- CSA, ASME -- this is the
   failure that matters, and the app driving this library had to invent `attrs.licensed` and
   a note about the reader's own subscription because the library offers nothing. A `licence`
-  on the source record, and a refusal in `fold` and in `judge`'s quote path. The beehavior
-  repository has the gate to port (`src/beehavior/tooling/graph/ingestion/copyright_carveout.py`,
-  183 lines): it refuses a verbatim provenance snippet from a source that embeds third-party
-  material under a permission granted to somebody else.
+  on the source record, and a refusal in `fold` and in `judge`'s quote path: it refuses a verbatim
+  provenance snippet from a source that embeds third-party material under a permission granted to
+  somebody else.
 - [ ] **Nothing redacts at runtime.** `redact.Redactor` and `redact.names_in` have no caller
   anywhere in `src/`; the only non-test use is `world/check.py`, which imports the
   commit-time recogniser, and `poolhouse-audit` runs over `git ls-files` -- repository
   source, not the text a person feeds it. Prompts, answers and stored turns pass through
   unfiltered. A redaction pass in `ingest/fold.py` before the write and in
-  `graph/serve.py`'s remember path, on by default, off by a flag. The beehavior repository has
-  the sanitizer to port (`src/beehavior/tooling/compliance/{text_sanitizer,llm_sanitization}.py`,
-  ~380 lines): a Presidio sanitizer built once per configuration.
+  `graph/serve.py`'s remember path, on by default, off by a flag: a Presidio sanitizer built once per
+  configuration.
 - [ ] **The licence and redaction gates have to run before `_keep_reads`, not only before
   the store.** `<store>.<slug>.reads.json` is written as each unit comes back, with
   `extracted` (every concept with its source-worded definition) and `raw` (the model's whole
@@ -1142,9 +1140,8 @@ Capabilities that do not exist yet.
   MST parts of `build_topology` entirely.
 
 ### A terminal command centre
-- [ ] **A terminal command centre** (`~/Documents/repos/beehavior/src/beehavior/tooling/daemon/tui.py`,
-  477 lines, Textual): the facts the pool app's view already shows, in a terminal. Worth it only
-  if a headless machine wants one.
+- [ ] **A terminal command centre** (Textual): the facts the pool app's view already shows, in a
+  terminal. Worth it only if a headless machine wants one.
 
 ### Integration (0.3.0)
 `docs/notes/INTEGRATION-REPORT.md` has the merge order, the commands and the numbers.
