@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+
 from tests.kit.proposal_helpers import proposal_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
