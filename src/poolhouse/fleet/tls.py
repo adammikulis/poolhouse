@@ -240,35 +240,75 @@ def local() -> Identity:
     return _PRESENTED or identity(device_directory(), socket.gethostname())
 
 
+def _no_flags(flags: int) -> None:
+    if flags:
+        raise ValueError('non-zero flags are not allowed on a TLS socket')
+
+
 class _ExactSocket(ssl.SSLSocket):
     """Checks the leaf it was shown as the handshake ends, whoever starts it (a cancellable request starts its own), and
-    carries nothing until it has."""
+    moves bytes only through TLS after that. `ssl.SSLSocket`'s own `sendall`, `recv` and the rest use the plain socket
+    once the TLS object is gone (a shutdown or close, on this thread or another), which would send or take in the clear."""
 
     checked = False
 
     def do_handshake(self, block: bool = False) -> None:
-        super().do_handshake(block)
+        try:
+            super().do_handshake(block)
+            shown = self.getpeercert(binary_form=True)
+        except AttributeError as exc:   # another thread's cancel took the TLS object meanwhile
+            raise ssl.SSLError('The connection closed during the handshake.') from exc
         expected = self.context.expected_der
-        if not expected or not hmac.compare_digest(self.getpeercert(binary_form=True), expected):
+        if not expected or not hmac.compare_digest(shown, expected):
             self.close()
             raise ssl.SSLError('The certificate is not the enrolled one.')
         self.checked = True
 
-    def _require_checked(self) -> None:
+    def _over_tls(self, move: Callable[..., Any], *args: Any) -> Any:
         if not self.checked:
             raise ssl.SSLError('The certificate has not been checked.')
-
-    def send(self, data, flags: int = 0) -> int:
-        self._require_checked()
-        return super().send(data, flags)
+        try:
+            return move(*args)
+        except (ValueError, AttributeError) as exc:
+            if self._sslobj is not None:
+                raise
+            raise ssl.SSLError('The connection is closed.') from exc
 
     def read(self, len: int = 1024, buffer=None):
-        self._require_checked()
-        return super().read(len, buffer)
+        return self._over_tls(super().read, len, buffer)
 
     def write(self, data) -> int:
-        self._require_checked()
-        return super().write(data)
+        return self._over_tls(super().write, data)
+
+    def send(self, data, flags: int = 0) -> int:
+        _no_flags(flags)
+        return self.write(data)
+
+    def sendall(self, data, flags: int = 0) -> None:
+        _no_flags(flags)
+        with memoryview(data) as view, view.cast('B') as rest:
+            sent = 0
+            while sent < len(rest):
+                sent += self.send(rest[sent:])
+
+    def sendfile(self, file, offset: int = 0, count: int | None = None) -> int:
+        return self._sendfile_use_send(file, offset, count)
+
+    def recv(self, buflen: int = 1024, flags: int = 0) -> bytes:
+        _no_flags(flags)
+        return self.read(buflen)
+
+    def recv_into(self, buffer, nbytes: int | None = None, flags: int = 0) -> int:
+        _no_flags(flags)
+        if nbytes is None:
+            with memoryview(buffer) as view:
+                nbytes = view.nbytes or 1024
+        return self.read(nbytes, buffer)
+
+    def sendto(self, *args: Any) -> int:
+        raise ssl.SSLError('A pinned connection has no datagram calls.')
+
+    recvfrom = recvfrom_into = sendto
 
 
 class ExactContext(ssl.SSLContext):
@@ -276,6 +316,10 @@ class ExactContext(ssl.SSLContext):
 
     expected_der: bytes = b''
     sslsocket_class = _ExactSocket
+
+    def wrap_bio(self, incoming, outgoing, server_side=False, server_hostname=None, session=None):
+        """A memory BIO has no point where the leaf is checked, so a pinned context gives none."""
+        raise ssl.SSLError('A pinned context wraps sockets only.')
 
 
 def certificate_context(cert: str, *, context_type: type[ssl.SSLContext] = ssl.SSLContext) -> ssl.SSLContext:
