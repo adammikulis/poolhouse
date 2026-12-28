@@ -9,12 +9,12 @@ import home_guard
 import pytest
 import testreuse_key as keys
 
-from poolhouse import home
+from poolhouse import accountroots, home
 
 
 def test_the_home_of_a_test_is_not_the_accounts():
     for found in (Path.home(), Path("~").expanduser(), home.user_home()):
-        assert found.resolve() != home.account_home()
+        assert found.resolve() != accountroots.account_home()
     assert Path.home() == Path(os.environ["HOME"])
 
 
@@ -32,7 +32,7 @@ def test_moving_home_leaves_the_installed_toolchains_where_they_were(tmp_path):
         mp.setenv("LOCALAPPDATA", str(tmp_path / "local"))
         home_guard.move_home(mp, tmp_path / "away")
         found = [os.environ.get(name) for name in ("RUSTUP_HOME", "CARGO_HOME", "UV_CACHE_DIR")]
-    account = home.account_home()
+    account = accountroots.account_home()
     assert found == ([str(account / ".rustup"), str(account / ".cargo"), str(tmp_path / "local" / "uv" / "cache")]
                      if os.name == "nt" else [None, None, None])
 
@@ -40,7 +40,7 @@ def test_moving_home_leaves_the_installed_toolchains_where_they_were(tmp_path):
 def test_the_account_s_roots_do_not_follow_the_home_variables(tmp_path, monkeypatch):
     for name in ("HOME", "USERPROFILE"):
         monkeypatch.setenv(name, str(tmp_path))
-    assert home.account_roots()[0] == home.account_home() / ".poolhouse"
+    assert accountroots.account_roots()[0] == accountroots.account_home() / ".poolhouse"
 
 
 def test_a_file_written_in_a_service_folder_is_reported(tmp_path):

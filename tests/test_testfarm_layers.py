@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from test_layers import REPO, ROOT, _loaded, imported
 
-from poolhouse import home
+from poolhouse import accountroots, home
 from poolhouse.testfarm import cli
 from poolhouse.testfarm.model import ConfigError
 
@@ -18,7 +18,8 @@ L0 = ("files", "lock", "platform", "redact", "sandbox", "errors", "log")
 """The modules of poolhouse the runner's core may import, and no others."""
 LEGACY = frozenset({"client.py", "consent.py", "devices.py", "ledger.py", "report.py"})
 """The files of the carriers and the farm that the generalised path replaces; they hold the old imports until they are deleted."""
-NEVER = ("scripts", "tests", "poolhouse.board", "poolhouse.workspace", "poolhouse.home", "poolhouse.serve", "poolhouse.fleet")
+NEVER = ("scripts", "tests", "poolhouse.board", "poolhouse.workspace", "poolhouse.home", "poolhouse.accountroots", "poolhouse.serve",
+         "poolhouse.fleet")
 PLUGINS = {"presets": (), "transports": (), "resources": ("poolhouse.leases", "poolhouse.serve.grant")}
 """The Poolhouse modules each kind of plugin may import besides the runner's core and model."""
 
@@ -102,7 +103,7 @@ def test_the_state_path_is_not_under_the_pool_home(tmp_path, monkeypatch):
         monkeypatch.setattr(sys, "platform", platform)
         found = cli.state_dir(home.user_home())
         assert found.name == "poolhouse-testfarm" and found.is_relative_to(tmp_path)
-        for pool in (home.state(), home.account_roots()[0], tmp_path / ".poolhouse"):
+        for pool in (home.state(), accountroots.account_roots()[0], tmp_path / ".poolhouse"):
             assert not found.is_relative_to(pool) and not pool.is_relative_to(found), (found, pool)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
     assert cli.state_dir(home.user_home()) == tmp_path / "xdg" / "poolhouse-testfarm"

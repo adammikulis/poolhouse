@@ -122,9 +122,9 @@ def build_home(asked: Path | None, env: dict[str, str], user: Path, states: list
 
 def folder_for(asked: Path | None, env: dict[str, str]) -> Path:
     """This account's build folder, `asked` or the default, outside every Poolhouse state folder."""
-    from poolhouse import home
+    from poolhouse import accountroots, home
 
-    return build_home(asked, env, Path.home(), [home.home(), home.account_roots()[0]])
+    return build_home(asked, env, Path.home(), [home.home(), accountroots.account_roots()[0]])
 
 
 def environment(env: dict[str, str], sdk: Path, java: Path, folder: Path) -> dict[str, str]:
