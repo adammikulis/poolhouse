@@ -25,9 +25,10 @@ from poolhouse.serve.binary import child_env, managed_current, managed_named
 from poolhouse.serve.build_platform import server_name
 from poolhouse.serve.build_report import manifest_of
 from poolhouse.serve.process import measuring, measuring_file
+from poolhouse.testfarm.client import ShardError, Shards
 
 __all__ = ["HOOKS", "STALE_BUILD_DAYS", "ahead_of", "bench_of", "builds_of",
-           "hooks_of", "look_checkouts", "main", "repositories", "session_findings", "status_of",
+           "hooks_of", "look_checkouts", "main", "pool_findings", "repositories", "session_findings", "status_of",
            "worktrees_of"]
 
 STALE_BUILD_DAYS = 14
@@ -352,6 +353,51 @@ def session_findings() -> list[Finding]:
                     fix=["poolhouse-workspace", "status"] if damaged else [])]
 
 
+HEARD_WITHIN_S = 24 * 3600.0
+"""A board that took nothing from another device for this long is taken not to be shared with one."""
+
+
+def pool_findings(pool: dict | None) -> list[Finding]:
+    """Whether this device and the others of its pool work together: joined, the same build, reached, takes tests, messages arrive."""
+    others = [r for r in node_pool.rows(pool or {}) if r["state"] != "this machine"]
+    if not others:
+        join = "to join one: `poolhouse pool add-device` there, then `poolhouse pool join CODE --host ADDRESS` here"
+        return [Finding(name="pool: joined", good=True, said="no other device", note=join), *node_pool.build_findings(pool)]
+    joined = Finding(name="pool: joined", good=True, said="with " + ", ".join(r["name"] for r in others))
+    return [joined, *node_pool.build_findings(pool), *node_pool.reach_findings(pool), *_test_findings(others), _message_finding()]
+
+
+def _test_findings(others: list[dict]) -> list[Finding]:
+    """Whether each other device takes this one's tests, in its own words when it does not."""
+    out = []
+    for row in others:
+        try:
+            said = Shards().capability(row["fingerprint"])
+        except (ShardError, errors.Error, OSError, ValueError) as exc:
+            said = {"accepts": False, "reason": str(exc)}
+        out.append(Finding(name=f"tests: {row['name']}", good=bool(said.get("accepts")),
+                           said="takes them" if said.get("accepts") else str(said.get("reason", "does not take them"))))
+    return out
+
+
+def _message_finding() -> Finding:
+    """Whether an entry written on another device reached the board of the project this runs in, lately."""
+    name = "messages: this project"
+    try:
+        session = board_session.connect()
+        newest, page = 0, session.read()
+        while page.entries:
+            newest = max([newest, *(e.at_ms for e in page.entries if e.foreign)])
+            page = session.read(since=page.cursor)
+    except (errors.Error, OSError, ValueError) as exc:
+        return Finding(name=name, good=False, said=str(exc), note="run this inside the project both devices work in")
+    if time.time() - newest / 1000 <= HEARD_WITHIN_S:
+        return Finding(name=name, good=True, said="another device's entries arrive")
+    return Finding(name=name, good=False, said=f"connected, but this project is not shared between the devices: nothing from another "
+                   f"device has reached board {session.board} in the last day",
+                   note="compare `poolhouse workspace whoami` on both: a board is named from its folder's path, so two checkouts can get two")
+
+
 def _findings(args) -> int:
     if args.action == "hooks":
         return hook_diagnostics.inspect(args)
@@ -359,9 +405,13 @@ def _findings(args) -> int:
         findings = session_findings()
         show(findings)
         return 0 if all(f.good for f in findings) else 1
+    if args.action == "pool":
+        findings = pool_findings(node_pool.status())
+        show(findings)
+        return 0 if all(f.good for f in findings) else 1
     say("poolhouse: the repositories and the working state\n")
     pool = node_pool.status()
-    findings = node_pool.build_findings(pool) + node_pool.reach_findings(pool) + look_checkouts(
+    findings = pool_findings(pool) + look_checkouts(
         repositories(args.repo) if args.repo else None,
         bench_home=Path(args.bench_home).expanduser() if args.bench_home else None)
     show(findings)
@@ -373,8 +423,9 @@ COMMAND = Group(
     "Check what poolhouse setup does not: the checkouts (hooks, working tree, branch, "
     "worktrees), the bench store (empty runs, a dead lock, a log "
     "with no run) and the managed llama.cpp. Shows the fix for what has one and runs none; never pushes.",
-    options=[flag("action", nargs="?", choices=("hooks", "session"),
-                  help="hooks: inspect local hook failures; session: check the workspace session that runs this"),
+    options=[flag("action", nargs="?", choices=("hooks", "session", "pool"),
+                  help="hooks: inspect local hook failures; session: check the workspace session that runs this; "
+                       "pool: check that this device and the others of its pool work together"),
              flag("id", nargs="?", help="hook diagnostic ID; omitted lists recent failures"),
              flag("--repo", action="append", metavar="PATH",
                   help="a checkout to look at; may repeat. Default: those "
@@ -384,7 +435,8 @@ COMMAND = Group(
     run=_findings,
     epilog="poolhouse doctor hooks [ID] inspects local hook failures, first occurrence, "
            "checkout branch and installed runtime revision. poolhouse doctor session checks "
-           "whether the node accepts this session's token and the board's logs are whole.")
+           "whether the node accepts this session's token and the board's logs are whole. "
+           "poolhouse doctor pool checks the other devices: joined, build, reach, tests and messages.")
 
 
 main = COMMAND.run
