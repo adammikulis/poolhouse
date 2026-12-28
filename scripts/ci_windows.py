@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Whether a pull request into development can affect the ``windows`` job of ``ci.yml``.
 
-The job starts and reports on every run. Its steps are left out only when every changed path is named by ``SAFE`` and is not
-something the job reads; anything else, and any error, runs them. CI runs the base commit's copy of this file over the base
+The job starts and reports on every run. Its steps are left out only when every changed path is named by ``SAFE`` and not
+by ``READS``; anything else, and any error, runs them. CI runs the base commit's copy of this file over the base
 commit's tree, so a pull request does not change the rule that judges it.
 """
 from __future__ import annotations
 
 import argparse
-import ast
 import os
 import re
 import subprocess
@@ -22,67 +21,16 @@ SAFE = (
     r"tests/(test_[^/]+\.py|README\.md|ci-durations\.json)",
     r"scripts/(affected|affected_rules|ci_shards)\.py",                                 # which tests a run takes
 )
-"""The only paths a change may hold and still be left out; a path the job reads is taken back out by :func:`used`."""
-IMPORT_ROOTS = ("", "tests", "scripts", "scripts/hooks")
+"""The only paths a change may hold and still be left out."""
+READS = (
+    "tests/test_node_windows.py", "tests/test_confinement_windows.py", "tests/test_windows_launcher_acl.py",
+    "tests/test_setup_project_windows.py",
+    "docs/limits.md",
+)
+"""The paths ``SAFE`` names that the job reads all the same: the test files its steps name and the documents the crate's tests open.
+tests/test_ci_windows.py holds the list true."""
 REGULAR = {"000000", "100644", "100755"}
 RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.IGNORECASE)
-
-
-def job_tests(root: Path) -> list[str]:
-    """The test files the steps of the ``windows`` job name."""
-    text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    block = re.search(r"(?ms)^  windows:\n(.*?)(?=^  [\w-]+:\n|\Z)", text)
-    names = sorted(set(re.findall(r"tests/test_\w+\.py", block[1]))) if block else []
-    if not names:
-        raise ValueError("ci.yml names no test file in the windows job")
-    return names
-
-
-def _statements(tree: ast.AST, functions: bool):
-    """Every node of ``tree``, leaving out what only a call runs where ``functions`` is false."""
-    for child in ast.iter_child_nodes(tree):
-        if functions or not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            yield child
-            yield from _statements(child, functions)
-
-
-def _imported(root: Path, name: str) -> list[str]:
-    """The files of ``tests/`` and ``scripts/`` that importing the module ``name`` may load."""
-    found = []
-    for base in IMPORT_ROOTS:
-        where = root.joinpath(base, *name.split("."))
-        found += [each.relative_to(root).as_posix() for each in (where.with_suffix(".py"), where / "__init__.py") if each.is_file()]
-    return found
-
-
-def used(root: Path) -> set[str]:
-    """What the job reads that ``SAFE`` could otherwise name: its test files, ``conftest.py``, what they import, and the
-    documents the crate's tests open.
-
-    A fixture runs inside a function, so every import of a file under ``tests/`` counts. A script counts by what it imports
-    when it is loaded: the job runs pytest itself and never ``poolhouse test``, whose functions import the selection scripts.
-    """
-    seen: set[str] = set()
-    todo = ["tests/conftest.py", *job_tests(root)]
-    while todo:
-        path = todo.pop()
-        if path in seen:
-            continue
-        seen.add(path)
-        tree = ast.parse((root / path).read_text(encoding="utf-8"))
-        for node in _statements(tree, not path.startswith("scripts/")):
-            if isinstance(node, ast.Import):
-                names = [each.name for each in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                above = Path(path).parents[node.level - 1].parts if node.level else ()
-                module = ".".join([*above, *([node.module] if node.module else [])])
-                names = [module, *(f"{module}.{each.name}" for each in node.names)]
-            else:
-                continue
-            todo += [each for name in names for each in _imported(root, name)]
-    for source in (root / "app").rglob("*.rs"):
-        seen.update(re.findall(r"\.\./(docs/[\w./-]+)", source.read_text(encoding="utf-8")))
-    return seen
 
 
 def portable(path: str) -> bool:
@@ -108,8 +56,9 @@ def changed(repo: Path) -> list[tuple[str, str, list[str]]]:
     return found
 
 
-def decide(event: str, base: str, repo: Path, rules: Path) -> tuple[bool, str]:
-    """``(run, why)``: whether the job runs in full. ``repo`` is the merge commit under test and ``rules`` the base commit's tree."""
+def decide(event: str, base: str, repo: Path) -> tuple[bool, str]:
+    """``(run, why)``: whether the job runs in full for the merge commit checked out at ``repo``. A path is written with ``repr``,
+    so a line break in a name cannot start a workflow command in the log."""
     if event != "pull_request":
         return True, f"the event is {event!r}, not a pull request"
     if base == "main" or not base.endswith("dev"):
@@ -117,18 +66,18 @@ def decide(event: str, base: str, repo: Path, rules: Path) -> tuple[bool, str]:
     changes = changed(repo)
     if not changes:
         return True, "the diff is empty"
-    reads = used(rules)
+    reads = {path.casefold() for path in READS}   # Windows holds two spellings of a name in one file
     for status, mode, paths in changes:
         for path in paths:
             if status not in "AMRC":
-                return True, f"{path}: status {status} (deleted or changed in kind)"
+                return True, f"{path!r}: status {status} (deleted or changed in kind)"
             if mode not in REGULAR:
-                return True, f"{path}: mode {mode} is not a regular file"
-            if path in reads:
-                return True, f"{path}: the job reads it"
+                return True, f"{path!r}: mode {mode} is not a regular file"
+            if path.casefold() in reads:
+                return True, f"{path!r}: the job reads it"
             if not portable(path) or not any(re.fullmatch(pattern, path) for pattern in SAFE):
-                return True, f"{path}: not in the list of what is safe to leave out"
-    return False, "every changed path is safe to leave out: " + ", ".join(path for _, _, paths in changes for path in paths)
+                return True, f"{path!r}: not in the list of what is safe to leave out"
+    return False, "every changed path is safe to leave out: " + ", ".join(repr(path) for _, _, paths in changes for path in paths)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -138,9 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        run, why = decide(args.event, args.base, args.repo, Path(__file__).resolve().parents[1])
+        run, why = decide(args.event, args.base, args.repo)
     except Exception as exc:  # noqa: BLE001 - whatever goes wrong here, the job runs
-        run, why = True, f"the rule failed: {type(exc).__name__}: {exc}"
+        run, why = True, f"the rule failed: {exc!r}"
     print(f"windows job {'runs in full' if run else 'is left out'}: {why}")
     if not run and (output := os.environ.get("GITHUB_OUTPUT")):
         with Path(output).open("a", encoding="utf-8") as sink:
