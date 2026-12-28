@@ -13,11 +13,13 @@ The service `NodeService` (foreground, `connectedDevice`, holding the Wi-Fi mult
 apart from the app's screens and its model, and keeps two things running: the node, a thread of that process
 (`app/src-tauri/src/phone_node.rs`), and the daemon, a child process running the CPython the app carries (`python_bundle.py`).
 
-**When it runs.** From the first time the app is opened. After the phone restarts and after the app is updated, a phone that is in a
-pool starts it again with nobody opening the app (`NodeStarter`: `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`; Android allows a
-`connectedDevice` service to start from both). Swiping the app away from recents leaves it running. **Stop** in its notification, or
-**Turn off** under Pool, ends it, and it stays off across restarts and updates until it is turned on there; with it off the computer's
-screens are not drawn, and Pool's switch, linking, models and chat still are. No wake lock is held.
+**When it runs.** A phone in a pool runs it from the moment the app is opened, and after a restart of the phone or an update of the
+app with nobody opening it (`NodeStarter`: `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`; Android allows a `connectedDevice` service to
+start from both). A phone in no pool starts nothing, however the app is opened (another app or a web page can open it by a
+`poolhouse://link` address): **Turn on** under Pool starts the node, to found or join a pool. Swiping the app away from recents
+leaves it running. **Stop** in its notification, or **Turn off** under Pool, ends it, and it stays off across restarts and updates
+until it is turned on there. While it is not running the computer's screens are not drawn, and Pool's switch, linking, models and
+chat still are. No wake lock is held.
 
 **What Android does not let it do.** It cannot start before the phone's first unlock after a restart: the app's files and Keystore keys
 are closed until then, and Android sends `BOOT_COMPLETED` only after it. A force-stopped app (Settings, Apps, Force stop) is started
@@ -25,12 +27,13 @@ by nothing until it is opened again. Without the notification permission the ser
 
 The page's `fetch()` calls go to the app
 (`app/poolhouse-phone/src/shim.js`, then `app/src-tauri/src/phone_page.rs`), which asks the daemon with a session the page never
-sees, and waits while the daemon is starting.
+sees, and waits while the daemon is starting. Before each request the daemon proves it is the app's own, so a program that took the
+port of one that stopped is given nothing.
 
 | What listens | Where |
 |---|---|
 | The node: TCP for pool members and joins, UDP 7448 for hearing pools nearby | every interface of the phone, port 7447 |
-| The daemon | `127.0.0.1` only, a port it picks each start; `/ui/` needs a session opened with a launch ticket from a file only the app reads |
+| The daemon | `127.0.0.1` only, a port it picks each start, which every app on the phone reaches. Without a session, opened with a launch ticket from a file only the app reads, it answers no `/ui/` data, and `/health` only its name, its job slots, whether it is busy and the proof the app checks |
 | The daemon's decoy (as on a computer) | `127.0.0.1` only, another port; it serves fake data and reports whatever asks for it |
 
 | Key | Where it is |
@@ -119,9 +122,11 @@ killed check leaves neither behind). The arm64 image is
 under Google's `android-sdk-arm-dbt-license`: a computer whose SDK has not accepted it is told the `sdkmanager --licenses` to run,
 and nothing accepts it for you. `emulator.py` prints the `adb` command that reaches its emulator, for anything the check does not do.
 
-Steps: `install`, `home`, `models`, `scan`, `link`, `download`, `chat`, `boot`, `swipe`, `off`, `crashes`. With none named: on the
-emulator `install`, `home`, `models`, `scan`, `link`, `boot`, `swipe`, `off`, `crashes`; on a phone `install`, `home`, `models`,
-`crashes`. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened; `swipe` swipes
+Steps: `install`, `quiet`, `home`, `models`, `scan`, `link`, `download`, `chat`, `boot`, `swipe`, `off`, `crashes`. With none named:
+on the emulator `install`, `quiet`, `home`, `models`, `scan`, `link`, `boot`, `swipe`, `off`, `crashes`; on a phone `install`, `home`,
+`models`, `crashes`. A step that needs the node's screens turns the node on first; on a phone it only asks its person to. `quiet`
+(the emulator alone) puts the app in no pool, opens it by a `poolhouse://link` address and holds that nothing of the node runs or
+listens until Turn on is pressed. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened; `swipe` swipes
 the app away from recents and holds that the node still runs; `off` turns the node off under Pool, restarts, holds that nothing of it
 runs, and turns it on again. The three never run on a person's phone. `scan` shows the emulator's camera a
 QR code of a sample computer (`core`'s `SampleDay.kt`, canned data marked as such) and links with what the app reads; `link` links by

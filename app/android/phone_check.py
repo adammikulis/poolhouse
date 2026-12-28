@@ -3,8 +3,11 @@
     python app/android/phone_check.py --out FOLDER [step ...]                                  on the emulator: the standard check
     python app/android/phone_check.py --serial SERIAL --apk app.apk --out FOLDER [step ...]    on a real phone: the last check
 
-Steps: ``install``, ``home``, ``models``, ``scan``, ``link``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``, ``crashes``. With
-none named: on the emulator install, home, models, scan, link, boot, swipe, off, crashes; on a phone install, home, models, crashes.
+Steps: ``install``, ``quiet``, ``home``, ``models``, ``scan``, ``link``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``,
+``crashes``. With none named: on the emulator install, quiet, home, models, scan, link, boot, swipe, off, crashes; on a phone install,
+home, models, crashes. A step that needs the node's screens turns the node on first, on a phone only by asking its person to.
+``quiet`` is the emulator's alone: it puts the app in no pool, opens it by a link and holds that nothing of the node runs or listens
+until Turn on is pressed.
 ``scan`` and ``link`` are the emulator's alone: each links to a sample computer on this computer that answers canned data, ``scan`` by
 the app reading that computer's QR code with the camera (which is shown the code), ``link`` by the same link opened from outside.
 ``download`` and ``chat`` need the model on the phone. ``boot``, ``swipe`` and ``off`` are the emulator's alone too: they restart it,
@@ -77,9 +80,11 @@ BARS = ("Chat", "Jobs", "Pool", "Studio", "Settings", "Devices", "Models", "What
 CLEAR = (0.1, 0.87)
 #: The app's bottom bar, top to bottom of each place, and words each shows on a phone with no computer linked.
 TABS = (("Chat", ""), ("Jobs", ""), ("Pool", "Link a computer"), ("Studio", ""), ("Settings", ""))
-STEPS = ("install", "home", "models", "scan", "link", "download", "chat", "boot", "swipe", "off", "crashes")
+STEPS = ("install", "quiet", "home", "models", "scan", "link", "download", "chat", "boot", "swipe", "off", "crashes")
 PHONE_STEPS = ("install", "home", "models", "crashes")
-EMULATOR_STEPS = ("install", "home", "models", "scan", "link", "boot", "swipe", "off", "crashes")
+EMULATOR_STEPS = ("install", "quiet", "home", "models", "scan", "link", "boot", "swipe", "off", "crashes")
+#: A link as another app or a web page may hand one to Poolhouse; nothing answers at it.
+QUIET_LINK = "poolhouse://link?v=1&at=10.0.2.2%3A9&code=quiet"
 #: Seconds a restarted emulator has to finish starting.
 BOOT_PATIENCE = 420
 #: CPU permits held while the emulator runs: as many as it is given processors.
@@ -314,6 +319,11 @@ class OwnEmulator(Phone):
     def open_link(self, link: str) -> None:
         self._shell(f"am start -a android.intent.action.VIEW -d {shlex.quote(link)} {PACKAGE}")
 
+    def forget_pool(self) -> None:
+        """Stops the app and removes its node's membership and switch: a phone in no pool again, with the models it had."""
+        self._shell(f"am force-stop {PACKAGE}")
+        self._shell(f"run-as {PACKAGE} rm -rf files/home/.poolhouse/node files/home/.poolhouse/node-off")
+
     def size(self) -> tuple[int, int]:
         width, height = (int(side) for side in re.findall(r"(\d+)x(\d+)", self._shell("wm size"))[-1])
         return width, height
@@ -481,6 +491,21 @@ class Check:
         self.phone.launch()
         self.wait("the app", lambda nodes: nodes or None)
 
+    def node_on(self) -> None:
+        """The app open with its node on, which is when it has its five places. A phone in no pool starts none until Turn on is
+        pressed, which this check does only on its own emulator."""
+        self.start()
+        place = TABS[1][0]
+        shown = self.wait("the app's places, or the button that turns the node on",
+                          lambda nodes: next((n for words in (place, "Turn on") for n in nodes if n.words == words), None))
+        if shown.words == place:
+            return
+        if self.own:
+            self.press("Turn on")
+        else:
+            self.report("ON THE PHONE: its node is off. Tap the button that turns it on; this check does not.")
+        self.see(place)
+
     def tab(self, name: str) -> None:
         """A place of the app, by its button in the bottom bar."""
         self.press(name)
@@ -499,9 +524,24 @@ class Check:
         if others:
             raise Failed(f"The phone has more than the one app: {others}")
 
+    def quiet(self) -> None:
+        """A phone in no pool runs nothing of the node, however the app is opened, until its person turns it on."""
+        self.mine().forget_pool()
+        self.mine().open_link(QUIET_LINK)
+        self.wait("the app", lambda nodes: nodes or None)
+        self.pause(15)  # the node and its daemon are up well within this where they are started
+        if self.mine().node_service() or self.mine().listening(NODE_PORT):
+            raise Failed("The node runs on a phone in no pool that nobody turned on: opening a link started it.")
+        self.see("Turn on")
+        self.picture("00-quiet")
+        self.report("opened by a link, in no pool: nothing of the node runs or listens")
+        self.press("Turn on")
+        self.until("the node", self.serving)
+        self.report("turned on: the node runs and listens")
+
     def check_home(self) -> None:
         """The five places of the app, each opened from the bottom bar and photographed."""
-        self.start()
+        self.node_on()
         for number, (name, shows) in enumerate(TABS, start=1):
             self.tab(name)
             if shows:
@@ -510,7 +550,7 @@ class Check:
         self.tab(TABS[0][0])
 
     def models(self) -> None:
-        self.start()
+        self.node_on()
         self.tab("Pool")
         self.press("Models")
         self.see("Models on this phone")
@@ -550,7 +590,7 @@ class Check:
     def scan(self) -> None:
         """Linking by the join code: the app reads the sample computer's QR code with the camera, which is shown it."""
         self.sampled()
-        self.start()
+        self.node_on()
         self.tab("Pool")
         self.press("Devices")
         self.press("Scan the code")
@@ -562,7 +602,7 @@ class Check:
     def link(self) -> None:
         """Linking by a `poolhouse://link` address opened from outside the app, as a tapped one does."""
         sample = self.sampled()
-        self.start()
+        self.node_on()
         self.own.open_link(sample.link)
         # An opened link reloads the page on Pool. Wait for the address it fills in: the page from before may show the same card.
         self.see(urllib.parse.parse_qs(urllib.parse.urlsplit(sample.link).query)["at"][0])
@@ -598,7 +638,7 @@ class Check:
         self.picture("12-downloaded")
 
     def chat(self) -> None:
-        self.start()
+        self.node_on()
         self.tab("Chat")
         self.see(f"Chat with {MODEL}")
         self.press("Message")
@@ -623,7 +663,7 @@ class Check:
 
     def pooled(self) -> None:
         """A pool on the phone, founded from its own Pool screen when it is in none."""
-        self.start()
+        self.node_on()
         self.tab("Pool")
         self.see("Add a device")
         if not pick(self.phone.nodes() or [], "Found a new pool"):
@@ -658,7 +698,7 @@ class Check:
     def swipe(self) -> None:
         """Swiping the app away from recents leaves its node running."""
         self.mine()
-        self.start()
+        self.node_on()
         pid = self.until("the node", self.serving)
         for _ in range(3):  # recents' first showing explains itself and swallows a swipe
             self.mine().swipe_away(self.pause)
@@ -686,7 +726,6 @@ class Check:
             raise Failed("The node runs after a restart although it was turned off.")
         self.report("turned off and restarted: nothing of the node runs or listens")
         self.start()
-        self.tab("Pool")
         self.press("Turn on")
         self.until("the node", self.serving)
         self.report("turned on again: the node runs and listens")

@@ -91,11 +91,12 @@ impl Daemon {
             return Err("The phone's page may ask only for Poolhouse's own page routes.".into());
         }
         let (port, _) = launch::recorded(&self.root).ok_or(STARTING)?;
-        let held = self.held().clone();
-        // The daemon proves itself before it is given the launch secret, or a body a person wrote (a join code).
-        if (held.is_none() || !body.is_empty()) && !identity::healthy(port, &self.root) {
+        // The daemon proves itself before it is given anything: the session, the launch secret or a body a person wrote (a join code).
+        // One that stopped or started again may have left its port to another program, so every request asks.
+        if !identity::healthy(port, &self.root) {
             return Err(STARTING.into());
         }
+        let held = self.held().clone();
         let session = match held {
             Some(session) => session,
             None => self.sign_in(port)?,

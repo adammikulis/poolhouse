@@ -1,5 +1,6 @@
 package app.poolhouse.phone.bridge
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -31,8 +32,8 @@ internal object NodeLibrary {
         System.loadLibrary("poolhouse_app_lib")
     }
 
-    /** Tell this process where the phone's state root is, for the app's page to ask the daemon there. */
-    external fun place(root: String)
+    /** Tell this process where the phone's state root is, and whether the node is up there, for the app's page to ask its daemon. */
+    external fun place(root: String, up: Boolean)
 
     /** Whether the phone is an active member of a pool, by the record its node keeps under `root`. */
     external fun inPool(root: String): Boolean
@@ -129,7 +130,8 @@ class NodeService : Service() {
         val log = File(home.parentFile, "daemon.log")
         if (log.length() > LOG_BYTES) log.delete()
         val command = ProcessBuilder(
-            "$libraries/libpoolhouse_python.so", "-u", "-m", "poolhouse.cli.daemon", "--android-app", "--name", deviceName(),
+            // `-P`: nothing is imported from the folder it starts in, which is the app's files.
+            "$libraries/libpoolhouse_python.so", "-u", "-P", "-m", "poolhouse.cli.daemon", "--android-app", "--name", deviceName(),
         ).directory(home).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
         command.environment().putAll(
             mapOf(
@@ -177,15 +179,37 @@ class NodeService : Service() {
     }
 
     companion object {
+        /** Whether this process asked for the node's service. */
+        @Volatile private var asked = false
+
+        /** Whether the node is up or coming up: it is on, and the phone is in a pool or its service was asked for. */
+        fun up(context: Context): Boolean =
+            NodeSwitch.isOn(context) && (asked || NodeLibrary.inPool(NodeSwitch.root(context).path) || running(context))
+
+        /**
+         * As the app opens, by its icon or by a link anything may hand it: a phone in a pool is its node from then. One in no pool
+         * starts none, so it listens on nothing, until the person turns the node on to found or join a pool.
+         */
+        fun open(context: Context) {
+            val root = NodeSwitch.root(context).path
+            if (NodeLibrary.inPool(root)) start(context) else NodeLibrary.place(root, up(context))
+        }
+
         /**
          * Start the node's service, unless the person turned the node off. Android lets an app do this while the person is in it, and
          * after the phone's restart or the app's update (`NodeStarter`).
          */
         fun start(context: Context) {
-            NodeLibrary.place(NodeSwitch.root(context).path)
-            if (!NodeSwitch.isOn(context)) return
+            val on = NodeSwitch.isOn(context)
+            NodeLibrary.place(NodeSwitch.root(context).path, on)
+            if (!on) return
+            asked = true
             runCatching { context.startForegroundService(Intent(context, NodeService::class.java)) }
                 .onFailure { Log.w(TAG, "the node's service could not start: ${it.javaClass.simpleName}") }
         }
+
+        @Suppress("DEPRECATION") // since Android 8 it names the caller's own services only, which is all this asks about
+        private fun running(context: Context): Boolean = context.getSystemService(ActivityManager::class.java)
+            .getRunningServices(Int.MAX_VALUE).any { it.service.className == NodeService::class.java.name }
     }
 }

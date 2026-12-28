@@ -306,8 +306,11 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 root = getattr(daemon.ui, "root", None)
                 # The proof is this daemon's signature under its owner's secret, so another device is given none.
                 proof = app_identity.prove(root, self.headers.get(app_identity.HEADER, "")) if root and not self._requester() else ""
-                self._send(200, {"ok": True, "name": self._name(), **({"proof": proof} if proof else {}),
-                                 **status, **report(),
+                said = {"ok": True, "name": self._name(), **({"proof": proof} if proof else {})}
+                if ui is not None and ui.signed_only:  # what the app's identity check reads (`identity::valid_health`), and no more
+                    self._send(200, {**said, **{key: status[key] for key in ("slots", "free", "busy")}})
+                    return
+                self._send(200, {**said, **status, **report(),
                                  **({"availability": sched} if sched else {}),
                                  **({"serving": serving.public()} if serving is not None
                                     else {})})

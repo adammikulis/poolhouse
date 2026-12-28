@@ -221,7 +221,7 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun nodeState(invoke: Invoke) {
         if (!allowed(invoke, OWN_PAGE)) return
-        invoke.resolve(JSObject().put("on", NodeSwitch.isOn(activity)))
+        invoke.resolve(JSObject().put("on", NodeService.up(activity)))
     }
 
     /** Turn this phone's node on or off. Off stops its service now and keeps it from starting again. */

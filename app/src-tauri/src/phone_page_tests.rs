@@ -37,9 +37,9 @@ fn a_request_waits_while_the_daemon_is_starting_and_no_longer_than_its_patience(
     assert_eq!((refused, asked), (Err("refused".to_string()), 1), "only a daemon that is starting is asked again");
 }
 
-#[test]
-fn a_listener_that_cannot_prove_itself_is_given_neither_the_secret_nor_a_body() {
-    let root = std::env::temp_dir().join(format!("poolhouse-phone-page-{}", std::process::id()));
+/// A daemon's records in `root`, whose port another program holds: it answers in the right shape and can prove nothing.
+fn taken_port(name: &str) -> (std::path::PathBuf, Arc<Mutex<Vec<String>>>) {
+    let root = std::env::temp_dir().join(format!("poolhouse-phone-page-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("launch")).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -64,6 +64,23 @@ fn a_listener_that_cannot_prove_itself_is_given_neither_the_secret_nor_a_body() 
             std::fs::set_permissions(root.join(name), std::fs::Permissions::from_mode(0o600)).unwrap();
         }
     }
+    (root, heard)
+}
+
+#[test]
+fn a_program_that_took_the_daemons_port_is_not_given_the_session_the_app_holds() {
+    let (root, heard) = taken_port("held");
+    let daemon = Daemon::new(root.clone());
+    *daemon.held() = Some("kept-session".into());
+    assert_eq!(daemon.ask("GET", "/ui/pool", &BTreeMap::new(), b"").err().as_deref(), Some(STARTING));
+    let heard = heard.lock().unwrap().join("\n");
+    assert!(heard.starts_with("GET /health ") && !heard.contains("kept-session"), "{heard}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_listener_that_cannot_prove_itself_is_given_neither_the_secret_nor_a_body() {
+    let (root, heard) = taken_port("fresh");
     let daemon = Daemon::new(root.clone());
     let refused = daemon.ask("POST", "/ui/pool/join", &BTreeMap::new(), br#"{"code":"SECRET-CODE"}"#).err();
     assert_eq!(refused.as_deref(), Some(STARTING));

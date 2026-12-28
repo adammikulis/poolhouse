@@ -20,8 +20,8 @@ class MainActivity : TauriActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       insets
     }
-    // The phone's node runs from the first time the app is opened, in its own foreground service.
-    NodeService.start(this)
+    // A phone in a pool is its node from the moment the app opens, in its own foreground service.
+    NodeService.open(this)
     ask()
   }
 

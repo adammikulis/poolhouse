@@ -177,7 +177,7 @@ def test_a_whole_run_on_a_phone_asks_it_only_about_the_app(tmp_path):
              "Chat with Gemma 4 E2B|Message|Send|391"
     canned = CannedPhone(screen=(screen,), raw=raw(4, 100))
     run = checking(phone(canned), tmp_path / "out")
-    emulator_only = ("scan", "link", "boot", "swipe", "off")
+    emulator_only = ("quiet", "scan", "link", "boot", "swipe", "off")
     assert run.run([step for step in check.STEPS if step not in emulator_only]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
     strange = [said for said in canned.asked if not any(re.fullmatch(pattern, said) for pattern in ALLOWED)]
     assert not strange, strange
@@ -195,7 +195,7 @@ def test_no_link_is_made_on_a_persons_phone(tmp_path, step):
 class CannedEmulator(CannedPhone):
     """Canned `adb` for the check's own emulator: Android asks for the camera when the scanner opens."""
 
-    SCREEN = "Pool|Devices|Scan the code|Check the words|They match|Linked computer|Unlink|Link a computer|Link"
+    SCREEN = "Pool|Devices|Scan the code|Check the words|They match|Linked computer|Unlink|Link a computer|Link|Jobs"
     SCAN = "shell input tap 50 825"
 
     def __init__(self, *windows: str):
@@ -234,11 +234,11 @@ def test_on_its_own_emulator_it_allows_the_camera_and_links_with_what_the_app_sc
 class Reloading(CannedPhone):
     """Canned `adb`: after a link is opened the old page is still shown for a few reads, then the reloaded one with the address filled in."""
 
-    OLD = "Link a computer|Link"
-    NEW = "10.0.2.2:54321|Link|Link a computer|Check the words|They match|Linked computer|Unlink"
+    OLD = "Link a computer|Link|Jobs"
+    NEW = "10.0.2.2:54321|Link|Link a computer|Check the words|They match|Linked computer|Unlink|Jobs"
 
     def __init__(self):
-        super().__init__(screen=(self.OLD, self.OLD, self.OLD, self.NEW), raw=raw(4, 100))
+        super().__init__(screen=(self.OLD, self.OLD, self.OLD, self.OLD, self.NEW), raw=raw(4, 100))
         self.shown, self.pressed_on_the_new_page = "", []
 
     def __call__(self, command, **named):
@@ -269,7 +269,7 @@ def test_a_failed_step_leaves_a_picture_only_on_its_own_emulator(tmp_path):
 
 
 def test_its_own_emulator_is_woken_and_brought_back_by_itself(tmp_path):
-    canned = CannedPhone(*[NOT_ALONE["the lock screen"]] * 40, CLEAN, screen=("Chat|Pool|Models|Models on this phone|Gemma 4 E2B",),
+    canned = CannedPhone(*[NOT_ALONE["the lock screen"]] * 40, CLEAN, screen=("Chat|Jobs|Pool|Models|Models on this phone|Gemma 4 E2B",),
                          raw=raw(4, 100))
     said: list[str] = []
     clock = iter(range(0, 100_000, 5))
@@ -412,19 +412,26 @@ def test_a_button_off_the_screen_is_scrolled_to_before_it_is_tapped(tmp_path, aw
 
 class CannedNode(CannedPhone):
     """Canned `adb` for the check's own emulator with a node on it: it runs or not, a restart starts it or not, and a swipe up
-    removes the app from recents."""
+    removes the app from recents. The app shows its places while the node runs, and the button that turns it on while it does not."""
 
-    SCREEN = "Pool|Add a device|Turn off|Turn on"
+    RUNNING, STOPPED = "Pool|Add a device|Turn off|Jobs", "Turn on|This phone as a node"
 
-    def __init__(self, *, starts_at_boot: bool = True, opened_at_boot: bool = False, survives_swipe: bool = True):
-        super().__init__(screen=(self.SCREEN,), raw=raw(4, 100))
+    def __init__(self, *, starts_at_boot: bool = True, opened_at_boot: bool = False, survives_swipe: bool = True,
+                 starts_when_opened: bool = False):
+        super().__init__(screen=(self.RUNNING,), raw=raw(4, 100))
         self.starts_at_boot, self.opened_at_boot, self.survives_swipe = starts_at_boot, opened_at_boot, survives_swipe
+        self.starts_when_opened = starts_when_opened
         self.node, self.boots, self.recent, self.off, self.opened, self.idle = "77", 1, True, False, False, ""
 
     def __call__(self, command, **named):
         said = " ".join(command[3:])
+        self.screen = [self.RUNNING if self.node else self.STOPPED]
         out = None
-        if said.startswith("shell pidof"):
+        if said.startswith("shell run-as"):
+            self.node, self.off, out = "", False, ""
+        elif said.startswith("shell am start -a android.intent.action.VIEW"):
+            self.node, out = "77" if self.starts_when_opened else "", ""
+        elif said.startswith("shell pidof"):
             out = f"{self.node or self.idle}\n" if self.node or self.idle else ""
         elif said == "shell dumpsys activity services app.poolhouse.phone":
             out = "  * ServiceRecord{1 u0 app.poolhouse.phone/.bridge.NodeService}\n" if self.node else "  (nothing)\n"
@@ -453,7 +460,7 @@ class CannedNode(CannedPhone):
         if out is None:
             done = super().__call__(command, **named)
             if said.startswith("shell input tap"):
-                pressed = self.SCREEN.split("|")[(int(said.split()[-1]) - 600) // 100]
+                pressed = self.screen[0].split("|")[(int(said.split()[-1]) - 600) // 100]
                 if pressed in ("Turn off", "Turn on"):
                     self.off = pressed == "Turn off"
                     self.node = "" if self.off else "90"
@@ -494,7 +501,26 @@ def test_off_stays_off_across_a_restart_and_on_brings_the_node_back(tmp_path):
     assert canned.node == "90"
 
 
-@pytest.mark.parametrize("step", ["boot", "swipe", "off"])
+def test_a_phone_in_no_pool_must_start_nothing_until_it_is_turned_on(tmp_path):
+    canned = CannedNode()
+    ok, report = ran(tmp_path / "good", canned, "quiet")
+    assert ok and "nothing of the node runs or listens" in report and "turned on: the node runs" in report, report
+    forgotten, opened = (next(i for i, said in enumerate(canned.asked) if said.startswith(words))
+                         for words in ("shell run-as", "shell am start -a android.intent.action.VIEW"))
+    assert forgotten < opened, "the phone is in no pool before the link is opened"
+    ok, report = ran(tmp_path / "eager", CannedNode(starts_when_opened=True), "quiet")
+    assert not ok and "nobody turned on" in report, report
+
+
+def test_a_node_that_is_off_on_a_persons_phone_is_left_for_them_to_turn_on(tmp_path):
+    canned = CannedPhone(screen=("Turn on|This phone as a node",), raw=raw(4, 100))
+    run = checking(phone(canned), tmp_path / "out")
+    assert not run.run(["models"])
+    assert "its node is off" in (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    assert not [said for said in canned.asked if said.startswith("shell input tap")], canned.asked
+
+
+@pytest.mark.parametrize("step", ["quiet", "boot", "swipe", "off"])
 def test_a_persons_phone_is_never_restarted_or_its_node_stopped(tmp_path, step):
     canned = CannedPhone(screen=("Pool|Turn off",), raw=raw(4, 100))
     run = checking(phone(canned), tmp_path / "out")

@@ -52,5 +52,6 @@ def test_the_phone_app_gets_a_daemon_that_answers_the_phone_alone_and_holds_the_
     [(argv, handed)] = received
     assert argv[:2] == ["--name", "Pixel"] and argv[2:4] == ["--host", "127.0.0.1"] and argv[4] == "--port" and int(argv[5]) > 0
     assert (handed.pool_actions, handed.announcer, handed.compute_service, handed.member_box, handed.keepers) == (pool, None, None, None, ())
+    assert handed.signed_only, "every app on the phone reaches its port"
     settings = Settings.load(runtime_paths.default_root() / "settings.json")
     assert (settings.setup_done, settings.auto_update, settings.autodownload_models) == (True, False, False)

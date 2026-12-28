@@ -16,15 +16,26 @@ pub const OFF: &str = "node-off";
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 /// Whether this process serves the node.
 static SERVING: AtomicBool = AtomicBool::new(false);
+/// Whether the node is up or coming up, as the Kotlin half told the app's own process: its page asks a daemon only then.
+static UP: AtomicBool = AtomicBool::new(false);
 
 /// Where this phone keeps its state, or `None` until the app's Kotlin half named it.
 pub fn root() -> Option<&'static Path> {
     ROOT.get().map(PathBuf::as_path)
 }
 
-/// Name the state root for this process. The app's screens ask the daemon there; the node runs in a process of its own.
-pub fn place(root: &Path) {
+/// Name the state root for this process, and say when the node is up there. The app's screens ask the daemon there; the node runs in a
+/// process of its own.
+pub fn place(root: &Path, up: bool) {
     let _ = ROOT.set(root.to_path_buf());
+    if up {
+        UP.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Whether the node is up or coming up: false while a phone in no pool has not had its node turned on.
+pub fn up() -> bool {
+    UP.load(Ordering::SeqCst)
 }
 
 /// Serve the node of the state root ``root`` with ``seed`` as its key, on a thread of its own, once for this process. It listens on the local
@@ -33,7 +44,7 @@ pub fn place(root: &Path) {
 pub fn start(root: &Path, seed: [u8; 32]) -> Result<(), String> {
     let state = root.join("node");
     std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
-    place(root);
+    place(root, true);
     if SERVING.swap(true, Ordering::SeqCst) {
         return Ok(()); // the service was started again in the same process: its node is still running
     }
@@ -66,10 +77,10 @@ pub extern "system" fn Java_app_poolhouse_phone_bridge_NodeLibrary_start<'local>
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_app_poolhouse_phone_bridge_NodeLibrary_place<'local>(
-    mut env: jni::JNIEnv<'local>, _library: jni::objects::JObject<'local>, root: jni::objects::JString<'local>,
+    mut env: jni::JNIEnv<'local>, _library: jni::objects::JObject<'local>, root: jni::objects::JString<'local>, up: jni::sys::jboolean,
 ) {
     if let Ok(root) = env.get_string(&root).map(String::from) {
-        place(Path::new(&root));
+        place(Path::new(&root), up != 0);
     }
 }
 

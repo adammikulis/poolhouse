@@ -27,8 +27,9 @@ def main(argv: list[str] | None = None) -> int:
 
 def _in_the_phone_app(words: list[str]) -> int:
     """The daemon of a phone. The first line of standard input is the master key of its keystore, 64 hex digits, which the app unwrapped with
-    Android Keystore. It answers this device only, on a port it chooses (the launch record names it), needs no first-run questions, fetches
-    no model and no release by itself, and takes no other device's job: Android gives it no box to run one in."""
+    Android Keystore. It answers this device only, on a port it chooses (the launch record names it), and every app on the phone reaches
+    that port, so it answers its page only signed in. It needs no first-run questions, fetches no model and no release by itself, and takes
+    no other device's job: Android gives it no box to run one in."""
     keystore.hold_app_master(bytes.fromhex(sys.stdin.readline().strip()))  # first: it refuses anywhere but on a phone
     path = runtime_paths.default_root() / "settings.json"
     settings = Settings.load(path)
@@ -38,7 +39,8 @@ def _in_the_phone_app(words: list[str]) -> int:
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
-    return daemon.run([*words, "--host", "127.0.0.1", "--port", str(port)], handed=daemon.DaemonOptions(pool_actions=pool))
+    return daemon.run([*words, "--host", "127.0.0.1", "--port", str(port)],
+                      handed=daemon.DaemonOptions(pool_actions=pool, signed_only=True))
 
 
 if __name__ == "__main__":

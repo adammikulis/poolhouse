@@ -57,7 +57,7 @@
     thisPhone.replaceChildren(node("h2", {}, "This phone as a node"),
       node("p", {class:"hint"}, state.on
         ? "On. The phone stays in your pools while Poolhouse is closed, and Android shows a notice while it does."
-        : "Off. Nothing of Poolhouse runs in the background or listens on the network until you turn it on."),
+        : "Off. Nothing of Poolhouse runs in the background or listens on the network. Turn it on to found, join or use a pool."),
       button(state.on ? "Turn off" : "Turn on", turn), note);
   }
 
@@ -192,8 +192,9 @@
       window.scrollTo(0, 0);
       if (route === "pool") { drawNode(); drawLink(); } else drawModels();
     });
-    // The computer's screens need the node's daemon. With the node off they are not drawn, so what only this phone does is shown
-    // by itself; and when the notice's Stop turned it off behind this page, the page is loaded again.
+    // The computer's screens need the node's daemon. With the node off, turned off or never turned on in a phone in no pool, they are
+    // not drawn, so what only this phone does is shown by itself; and when the notice's Stop turned it off behind this page, the page is
+    // loaded again.
     let loaded = null;
     const seen = () => ask("node_state").catch(() => null);
     seen().then((state) => {

@@ -29,11 +29,11 @@ pub const GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 116, 1);
 pub const MAX_AGE_MS: u64 = 60_000;
 /// What `--lan` stands for: the node listens for its peers on every interface, and hears beacons there. Nothing binds either without
 /// `--lan`, which `poolhouse-node run` has from whoever starts it and the phone's app passes (`phone_node`).
-pub const LAN_LISTEN: &str = "0.0.0.0:7447";
-pub const LAN_BEACON_PORT: u16 = 7448;
+pub(crate) const LAN_LISTEN: &str = "0.0.0.0:7447";
+pub(crate) const LAN_BEACON_PORT: u16 = 7448;
 
 /// Where the beacon socket binds under `--lan`.
-pub fn lan_beacon_bind() -> String {
+pub(crate) fn lan_beacon_bind() -> String {
     format!("0.0.0.0:{LAN_BEACON_PORT}")
 }
 const MAX_DATAGRAM: usize = 1024;

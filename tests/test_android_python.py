@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ast
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,7 +12,8 @@ import pytest
 
 from poolhouse import accountroots, home, keystore, provision
 
-SOURCE = Path(__file__).resolve().parents[1] / "src" / "poolhouse"
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "src" / "poolhouse"
 ABSENT = {"grp"}
 """Standard modules CPython for Android does not have."""
 
@@ -98,3 +101,13 @@ def test_a_library_the_phone_does_not_carry_is_said_plainly(monkeypatch):
         provision.ensure("studio", "ladybug_that_no_computer_has")
     assert refused.value.name == "ladybug_that_no_computer_has"
     assert "on a phone" in provision.refusal()
+
+
+def test_the_phones_daemon_imports_nothing_from_the_folder_it_starts_in(tmp_path):
+    """`-m` puts the working folder first on the path: a file there named like a module would be run as part of the daemon."""
+    service = ROOT / "app/android/phone/src/main/kotlin/app/poolhouse/phone/bridge/NodeService.kt"
+    words = re.search(r'libpoolhouse_python\.so",(.*?)"-m", "poolhouse\.cli\.daemon"', service.read_text(encoding="utf-8"), re.S)
+    flags = re.findall(r'"(-\w)"', words.group(1))
+    (tmp_path / "left_by_another.py").write_text("print('imported')\n", encoding="utf-8")
+    ran = subprocess.run([sys.executable, *flags, "-m", "left_by_another"], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert ran.returncode != 0 and "No module named left_by_another" in ran.stderr, (flags, ran.stdout, ran.stderr)

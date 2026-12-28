@@ -57,9 +57,10 @@ def app_test(binary, tmp_path, selector: str, **environment) -> str:
 def test_the_page_of_a_phone_is_signed_in_and_answered_by_its_daemon(tmp_path, app_tests_binary):  # noqa: F811
     machine = Serving(tmp_path / "ui", secure=False)
     machine.ui.root = machine.files.parent  # where the daemon keeps the secret it proves itself with
+    machine.ui.signed_only = True  # as a phone's daemon is
     try:
         said = app_test(app_tests_binary, tmp_path, "phone_page::tests", DEV_TEST_PHONE_ROOT=str(machine.files.parent))
-        assert "test result: ok. 4 passed" in said, said
+        assert "test result: ok. 5 passed" in said, said
         first, second = (next(line for line in said.splitlines() if f"{turn}=" in line) for turn in ("first", "second"))
         for line in (first, second):
             assert "=200 " in line and '"name"' in line and "set-cookie" not in line, line
