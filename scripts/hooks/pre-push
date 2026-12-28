@@ -35,7 +35,20 @@ zero=0000000000000000000000000000000000000000
 refuse() {
     echo "pre-push: refused: ${remote_ref:-malformed record} ($1)" >&2
     echo "Push your own branch and open a pull request into ${dev:-<development branch>}; release through refs/heads/promote/<date>." >&2
+    echo "A tag, a deletion or a rewrite the owner asks for in the session runs as one git push command after their word (docs/owner-word.md)." >&2
     exit 1
+}
+
+# Whether the guard used the owner's word for action $1 on $2 a moment ago (poolhouse.owneraudit; docs/owner-word.md).
+owner_asked() {
+    src="$here/../../src"
+    python=$("${PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv[1]); import find_python
+sys.stdout.write(str(find_python.capable() or ""))' "$here" </dev/null) || python=
+    [ "$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE PYTHONPATH="$src${PYTHONPATH:+:$PYTHONPATH}" \
+        "${python:-${PYTHON:-python3}}" -c '
+import sys
+from poolhouse import owneraudit
+sys.stdout.write("yes" if owneraudit.recent(*sys.argv[1:3]) else "")' "$1" "$2" </dev/null 2>/dev/null)" = yes ]
 }
 
 # Why the agent may not publish $1 to main, empty when it may: the commit has a standing independent land-review accept and the checkout is clean.
@@ -69,6 +82,10 @@ while read -r local_ref local_sha remote_ref remote_sha extra ||
     [ -n "$local_ref" ] && [ -n "$local_sha" ] && [ -n "$remote_ref" ] &&
         [ -n "$remote_sha" ] && [ -z "$extra" ] || refuse "malformed record"
     if [ "$local_sha" = "$zero" ]; then
+        case "$remote_ref" in
+            refs/heads/main | refs/heads/master) ;;
+            refs/heads/?*) owner_asked delete-branch "${remote_ref#refs/heads/}" && continue ;;
+        esac
         [ "${POOLHOUSE_DELETE_BRANCH-}" = "$remote_ref" ] ||
             refuse "deletions are not development pushes: scripts/close-work deletes a branch development holds"
         why=$(deletion_refusal "$remote_name" "$remote_ref" "$remote_sha")
@@ -79,6 +96,8 @@ while read -r local_ref local_sha remote_ref remote_sha extra ||
     case "$remote_ref" in
         refs/heads/main) merging=1 ;;
         refs/heads/?*) ;;
+        refs/tags/?*) owner_asked push-tag "${remote_ref#refs/tags/}" && continue
+            refuse "only branches are pushed: a tag or another ref is not" ;;
         *) refuse "only branches are pushed: a tag or another ref is not" ;;
     esac
     git check-ref-format "$remote_ref" >/dev/null 2>&1 || refuse "invalid destination ref"
@@ -93,6 +112,7 @@ while read -r local_ref local_sha remote_ref remote_sha extra ||
         [ "$(git --no-replace-objects cat-file -t "$remote_sha" 2>/dev/null || true)" = commit ] ||
             refuse "fetch the remote commit before pushing"
         git --no-replace-objects merge-base --is-ancestor "$remote_sha" "$local_sha" ||
+            { [ "$merging" = 0 ] && owner_asked force-push "${remote_ref#refs/heads/}"; } ||
             refuse "the update is not a fast-forward"
     fi
 done

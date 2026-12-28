@@ -254,7 +254,11 @@ def main() -> int:
                       "write a file of the project instead")
     target = str(given.get("file_path") or given.get("notebook_path") or "")
     rules = rules_loader.load()
-    if rules is not None and (why := rules.hard_edit_refusal([target], event.get("cwd") or "")):
+    if rules is not None and rules.owner_word().is_transcript(target, event, rules):
+        return refuse("only the harness writes a session transcript, since the owner's word is read from it: read it, or write a "
+                      "copy elsewhere")
+    if rules is not None and (why := rules.hard_edit_refusal([target], event.get("cwd") or "")) \
+            and (why := rules.owner_word().decide(event, rules, why)):
         return refuse(why)
     if switched or tool == "NotebookEdit":
         return ALLOWED

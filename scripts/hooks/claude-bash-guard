@@ -60,6 +60,13 @@ PERSON_STORE = (r"\.poolhouse/person\b|person/harness-sessions|"
                 r"(import|from)\s+poolhouse\.workspace(\.|\s+import\s+[^;\n]*\b)harness_ancestry|"
                 r"-m\s+poolhouse\.workspace\.harness_ancestry|"
                 + RUN + r"(\S*python\S*\s+|(ba)?sh\s+)?(\S*/)?claude-harness-bind")
+# A row saying the owner asked for something is written by the guards alone.
+FORGES_A_GRANT = (r"(import|from)\s+poolhouse(\.|\s+import\s+[^;\n]*\b)owneraudit|-m\s+poolhouse\.owneraudit|"
+                  r"\brecord\(\s*\\?[\"']owner-grant")
+# The transcript of a session is where a guard reads the owner's word (`poolhouse.ownerword`), so no command line writes one.
+TRANSCRIPT = r"[\"']?[^\s\"';&|<>]*\.claude[\w-]*/projects/[^\s\"';&|<>]+\.(jsonl|meta\.json)[\"']?"
+WRITES_A_TRANSCRIPT = (r">\s*" + TRANSCRIPT + r"|" + RUN + r"(sudo\s+)?(tee|rm|mv|truncate|dd|sed\s+(-\S+\s+)*-i\S*)\b[^;&|\n]*"
+                       + TRANSCRIPT + r"|" + RUN + r"(sudo\s+)?cp\b[^;&|\n]*\s" + TRANSCRIPT + r"\s*($|[;&|])")
 SKIP_HOOKS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(commit|push|merge|am|cherry-pick|rebase)\b[^;&|\n]*"
               r"--no-verify\b"
               r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*commit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(\s|$)"
@@ -94,6 +101,13 @@ REFUSE = [
      "refused to an agent without a `poolhouse-workspace land-review` accept and a clean checkout."),
     (MINT,
      "Start a new agent with `poolhouse-workspace invite`: `mint` and `delegate` are refused to an agent."),
+    (WRITES_A_TRANSCRIPT,
+     "Only the harness writes a session transcript, since the owner's word is read from it: read it, or work on a copy elsewhere."),
+    (FORGES_A_GRANT,
+     "Only a guard records that the owner asked for something: run the action itself, and the guard looks for their words."),
+    (r"CLAUDE_CODE_MESSAGING_(SOCKET|TOKEN)",
+     "The harness's session socket puts messages into this session: talk to another session with SendMessage or "
+     "`poolhouse-workspace send`."),
     (PERSON_STORE,
      "Use a file or folder of the project or the task: the person folder holds sign-in secrets and the record of which processes "
      "are harnesses, so it is refused to an agent. `scripts/hooks/harness-ancestry` answers whether this shell is under one."),
@@ -149,7 +163,7 @@ def without_search_patterns(command: str) -> str:
     return re.sub(rf"\b({SEARCHERS})\b[^|;&\n]*", strip, command)
 
 
-HARD = (PUSH_FLAGS, MOVE_REMOTE_REFS, PUSH_MAIN, MINT, PERSON_STORE, SKIP_HOOKS, STASH)
+HARD = (PUSH_FLAGS, MOVE_REMOTE_REFS, PUSH_MAIN, MINT, PERSON_STORE, SKIP_HOOKS, STASH, WRITES_A_TRANSCRIPT, FORGES_A_GRANT)
 """Patterns that stay in force when POOLHOUSE_GUARD=off is set: this guard only ever runs on an agent's call."""
 
 MESSAGE = re.compile(r"(-m|--message)(\s+|=)('[^']*'|\"[^\"]*\")")
@@ -349,6 +363,7 @@ def main() -> int:
     judged, note = False, ""
     try:
         refused = judge(event, switched, rules)
+        refused = rules.owner_word().decide(event, rules, refused) if rules else refused
         judged = not refused
         refused = refused or unnamed_verdict(event, rules)
         note = "" if refused else name_caller(event)

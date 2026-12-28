@@ -21,7 +21,7 @@ from poolhouse import files, home
 from poolhouse.lock import only_one
 
 __all__ = ["HARNESS_PREFIXES", "MOST", "VERSION", "ancestors", "bind", "bound", "harness_parent", "on_event", "path",
-           "under_harness", "valid_session"]
+           "process_of", "under_harness", "valid_session"]
 
 SHELLS = {"sh", "bash", "zsh", "dash", "fish", "ksh", "env", "sudo", "login"}
 HARNESS_PREFIXES = ("claude", "codex")
@@ -87,6 +87,12 @@ def _running(pid: int, created: float) -> bool:
 def bound(where: Path | None = None) -> set[tuple[int, float]]:
     """The ``(pid, create_time)`` of each harness process a hook recorded; empty when there is no readable record."""
     return {(r["pid"], float(r["created"])) for r in _rows(where or path())}
+
+
+def process_of(session: str, where: Path | None = None) -> tuple[int, float] | None:
+    """The harness process a hook last recorded for ``session``."""
+    found = [r for r in _rows(where or path()) if r.get("session") == session]
+    return (found[-1]["pid"], float(found[-1]["created"])) if found else None
 
 
 def bind(session: str, pid: int, created: float, where: Path | None = None) -> None:

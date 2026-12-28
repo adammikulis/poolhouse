@@ -13,8 +13,9 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
-__all__ = ["AGENT_MARKERS", "bash_refusal", "checkouts", "commit_refusal", "hard_bash_refusal", "hard_edit_refusal",
-           "in_poolhouse", "patch_paths", "plain_merge", "project_rules", "protected", "switched_off"]
+__all__ = ["AGENT_MARKERS", "bash_refusal", "checkouts", "commit_refusal", "expand", "hard_bash_refusal", "hard_edit_refusal",
+           "here_is", "in_package", "in_poolhouse", "owner_word", "patch_paths", "plain_merge", "project_rules", "protected",
+           "switched_off"]
 
 if __package__:  # imported from the package, which may be a wheel holding no file to load
     from poolhouse import pathlook
@@ -137,7 +138,7 @@ def project_rules(cwd: str) -> Callable[[str], bool] | None:
     return None if in_poolhouse(cwd or Path.cwd()) else in_poolhouse
 
 
-def _unquote(word: str) -> str:
+def expand(word: str) -> str:
     return protected().native(re.sub(r"^~(?=/|$)", lambda _: os.environ.get("HOME", "~"), word.strip("'\"")))
 
 
@@ -185,7 +186,7 @@ def _slug(named: str) -> str:
     return found[1].casefold() if found else ""
 
 
-def _here_is(cwd: str, named: str) -> bool:
+def here_is(cwd: str, named: str) -> bool:
     """Whether ``named`` is the repository `origin` of the checkout at ``cwd`` points at."""
     done = subprocess.run(["git", "-C", cwd or ".", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=5,
                           check=False, env=_git_environment())
@@ -198,7 +199,7 @@ def _into_development(cwd: str, selector: str, repo: str) -> bool:
     the development branch of this project, as `gh` says; OSError, SubprocessError, ValueError, KeyError or TypeError when it
     cannot say, ValueError for another repository."""
     named = repo or (selector if "://" in selector else "")
-    if named and not _here_is(cwd, named):
+    if named and not here_is(cwd, named):
         raise ValueError(f"{named} is not this checkout's repository: run the merge from a checkout of it")
     asked = ["gh", "pr", "view", *([selector] if selector else []), *(["--repo", repo] if repo else []), "--json", "baseRefName"]
     done = subprocess.run(asked, cwd=cwd or None, capture_output=True, text=True, timeout=GH_TIMEOUT_S, check=False)
@@ -210,28 +211,38 @@ def _into_development(cwd: str, selector: str, repo: str) -> bool:
     return development not in devbranch.PROTECTED and base == development
 
 
-def _release_check(cwd: str, commit: str) -> str:
-    """What `poolhouse.workspace.release_check` says, asked in a child Python that has the package's dependencies: in a source
-    checkout `scripts/hooks/find_python.py` names it, since a hook may run under any Python; an installed package runs its own."""
+def in_package(code: str, args: list[str], cwd: str, given: str = "") -> subprocess.CompletedProcess[str]:
+    """``code`` run by a child Python that has the package's dependencies: in a source checkout `scripts/hooks/find_python.py`
+    names it, since a hook may run under any Python; an installed package runs its own. OSError when there is none."""
     source = Path(__file__).resolve().parents[1]
     launcher = source.parent / "scripts" / "hooks" / "find_python.py"
     python, environment = sys.executable, dict(os.environ)
+    if launcher.is_file():
+        hooks = _by_file("_poolhouse_find_python", launcher)
+        if lacking := hooks.missing():
+            found = hooks.capable()
+            if found is None:
+                raise OSError(hooks.unavailable(lacking))
+            python, environment = str(found), hooks.environment()
+    return subprocess.run([python, "-c", code, *args], cwd=cwd or None, input=given, capture_output=True, text=True, timeout=45,
+                          check=False, env={**environment, "PYTHONPATH": str(source)})
+
+
+def owner_word():
+    """`ownerword`: whether the person at this session asked for what a guard is about to refuse."""
+    return _by_file("_poolhouse_ownerword", Path(__file__).with_name("ownerword.py"))
+
+
+def _release_check(cwd: str, commit: str) -> str:
+    """What `poolhouse.workspace.release_check` says."""
     try:
-        if launcher.is_file():
-            hooks = _by_file("_poolhouse_find_python", launcher)
-            if lacking := hooks.missing():
-                found = hooks.capable()
-                if found is None:
-                    return f"the release check could not run: {hooks.unavailable(lacking)}"
-                python, environment = str(found), hooks.environment()
-        done = subprocess.run([python, "-c", RELEASE_CHECK, commit], cwd=cwd or None, capture_output=True, text=True,
-                              timeout=45, check=False, env={**environment, "PYTHONPATH": str(source)})
+        done = in_package(RELEASE_CHECK, [commit], cwd)
     except (OSError, subprocess.SubprocessError) as error:
-        return f"the release check could not run under {python} ({type(error).__name__}: {error})"
+        return f"the release check could not run: {error}"
     if not done.returncode:
         return ""
     lines = done.stderr.strip().splitlines()
-    return done.stdout.strip() or (f"the release check could not run under {python} "
+    return done.stdout.strip() or (f"the release check could not run under {done.args[0]} "
                                    f"({lines[-1] if lines else f'status {done.returncode}, no error output'})")
 
 
@@ -258,7 +269,7 @@ def hard_edit_refusal(paths: Iterable[str], cwd: str, owns: Callable[[str], bool
     base = Path(cwd or Path.cwd())
     rules = protected()
     for raw in filter(None, paths):
-        target = base / _unquote(raw)
+        target = base / expand(raw)
         place = os.path.normpath(str(target))
         if rules.guarded(place, owns=owns) or rules.guarded(pathlook.real(place), owns=owns) or rules.secret(place):
             if rules.secret(place):
@@ -289,7 +300,7 @@ def _segments(command: str) -> list[str]:
 
 def _cd(segment: str, here: Path) -> Path | None:
     found = re.match(RUN + r"cd\s+(\S+)", segment)
-    return here / _unquote(found.group(found.lastindex)) if found else None
+    return here / expand(found.group(found.lastindex)) if found else None
 
 
 def _landing(segment: str) -> bool:
@@ -355,7 +366,7 @@ def _restores_published_files(rest: str, verb: str, where: Path, primary: Path) 
         return False
     if "--" not in words:
         return False
-    options, paths = words[:words.index("--")], [_unquote(one) for one in words[words.index("--") + 1:]]
+    options, paths = words[:words.index("--")], [expand(one) for one in words[words.index("--") + 1:]]
     flags = RESTORE_FLAGS if verb == "restore" else {"-q", "--quiet"}
     index = 0
     while index < len(options):
@@ -380,7 +391,7 @@ def _restores_published_files(rest: str, verb: str, where: Path, primary: Path) 
 
 def _worktree_target(segment: str) -> str | None:
     try:
-        words = [_unquote(word) for word in shlex.split(segment, posix=os.name != "nt")]
+        words = [expand(word) for word in shlex.split(segment, posix=os.name != "nt")]
     except ValueError:
         return None
     if "worktree" not in words:
@@ -422,13 +433,13 @@ def bash_refusal(command: str, cwd: str, owns: Callable[[str], bool] | None = No
         git = re.match(GIT, segment)
         if git and git["verb"] == "worktree" and (target := _worktree_target(segment)):
             given = re.search(r"\s-C\s+(\S+)", segment)
-            where = here / _unquote(given.group(1)) if given else here
+            where = here / expand(given.group(1)) if given else here
             found = checkouts(where)
             if found and _enforced(found[1]) and (why := worktree_refusal(where / target, where)):
                 return why
         if git and git["verb"] in CHANGES_THE_TREE and not _reads_only(segment):
             given = re.search(r"\s-C\s+(\S+)", segment)
-            where = here / _unquote(given.group(1)) if given else here
+            where = here / expand(given.group(1)) if given else here
             primary = in_primary(where)
             found = checkouts(where)
             if found and _enforced(found[1]) and git["verb"] in {"add", "commit"}:
