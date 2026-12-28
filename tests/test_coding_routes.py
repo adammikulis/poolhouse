@@ -36,7 +36,8 @@ def coding_api(tmp_path, monkeypatch, workspace_node):  # noqa: F811
     owner = workspace_node.member("project-owner")
     workspace_node.allow(owner, "source_add")
     workspace_node.client.call("project_add", "", owner.token, id=workspace_node.board, kind="folder", path=str(folder))
-    server.ui.projects = ProjectRegistry(tmp_path / "registry", "test-device", (folder,))
+    server.ui.projects = ProjectRegistry(tmp_path / "registry", "test-device")
+    server.ui.projects.discover((folder,))
     made =server.ui.conversations.start(model="test-model", settings={"project_id": identity(folder), "permissions": "read-only", "execution_mode": "execute", "harness": "codex"})
     try:
         yield server, made, workspace_node

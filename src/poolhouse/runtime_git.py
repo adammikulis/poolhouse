@@ -3,6 +3,7 @@ policy is `poolhouse.net.git`."""
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import ntpath
 import os
@@ -21,6 +22,10 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 # Seconds a build waits for another cutover to leave the boundary, and the most any caller may ask for.
 BOUNDARY_WAIT_S = 5.0
 BOUNDARY_WAIT_MAX_S = 10.0
+LOCAL_S = 60.0
+"""The limit on a git call that talks to no remote."""
+REAP_S = 5.0
+"""How long a git killed at its limit is waited for: one blocked in the kernel, as in a folder the system withholds, may not die."""
 
 
 APPLE_GIT = Path("/Library/Developer/CommandLineTools/usr/bin/git")
@@ -103,7 +108,7 @@ def command(checkout: Path | str | None, words: Sequence[str], *, hooks: bool = 
             *([] if checkout is None else ["-C", str(checkout)]), *words]
 
 
-def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None = None, timeout: float | None = 60.0, hooks: bool = False,
+def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None = None, timeout: float | None = LOCAL_S, hooks: bool = False,
         image: str = "", input: bytes | None = None,
         decode: tuple[str, str] | None = ("utf-8", "replace")) -> subprocess.CompletedProcess:
     """Run git and return what came of it; it never raises for git. A stall past ``timeout`` seconds is status 124 and a git that
@@ -115,15 +120,28 @@ def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None 
         said = "git is not installed"
         return subprocess.CompletedProcess(argv, 127, empty, said.encode() if decode is None else said)
     how: dict = {} if decode is None else {"text": True, "encoding": decode[0], "errors": decode[1]}
-    how.update({"stdin": subprocess.DEVNULL} if input is None else {"input": input})
     try:
-        return subprocess.run(argv, env=environment() if env is None else dict(env), capture_output=True, timeout=timeout,
-                              check=False, **how)
+        return _completed(argv, env=environment() if env is None else dict(env), timeout=timeout, input=input, **how)
     except subprocess.TimeoutExpired:
         code, said = 124, f"git {_verb(words)} did not answer in {timeout:g} seconds"
     except OSError as why:
         code, said = 127, f"git could not be started: {why}"
     return subprocess.CompletedProcess(argv, code, empty, said.encode() if decode is None else said)
+
+
+def _completed(argv: list[str], *, timeout: float | None, input: bytes | str | None = None, **how) -> subprocess.CompletedProcess:
+    """`subprocess.run` with both outputs captured, whose wait for the process it killed ends too, after `REAP_S`."""
+    process = subprocess.Popen(argv, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, **how)
+    try:
+        out, err = process.communicate(input, timeout=timeout)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            process.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.communicate(timeout=REAP_S)
+        raise
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
 
 
 def _verb(words: Sequence[str]) -> str:
