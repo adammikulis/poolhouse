@@ -240,17 +240,42 @@ def local() -> Identity:
     return _PRESENTED or identity(device_directory(), socket.gethostname())
 
 
+class _ExactSocket(ssl.SSLSocket):
+    """Checks the peer's leaf as the handshake ends, whoever starts it (a cancellable request starts its own), and
+    carries nothing until it has."""
+
+    checked = False
+
+    def do_handshake(self, block: bool = False) -> None:
+        super().do_handshake(block)
+        expected = self.context.expected_der
+        if not expected or not hmac.compare_digest(self.getpeercert(binary_form=True), expected):
+            self.close()
+            raise ssl.SSLError('The peer certificate is not the enrolled one.')
+        self.checked = True
+
+    def _require_checked(self) -> None:
+        if not self.checked:
+            raise ssl.SSLError('The peer certificate has not been checked.')
+
+    def send(self, data, flags: int = 0) -> int:
+        self._require_checked()
+        return super().send(data, flags)
+
+    def read(self, len: int = 1024, buffer=None):
+        self._require_checked()
+        return super().read(len, buffer)
+
+    def write(self, data) -> int:
+        self._require_checked()
+        return super().write(data)
+
+
 class ExactContext(ssl.SSLContext):
     """A fixed holder checks the exact enrolled leaf before any application bytes."""
 
     expected_der: bytes = b''
-
-    def wrap_socket(self, *args, **kwargs):
-        connection = super().wrap_socket(*args, **kwargs)
-        if not self.expected_der or not hmac.compare_digest(connection.getpeercert(binary_form=True), self.expected_der):
-            connection.close()
-            raise ssl.SSLError('The local webhook certificate changed.')
-        return connection
+    sslsocket_class = _ExactSocket
 
 
 def certificate_context(cert: str, *, context_type: type[ssl.SSLContext] = ssl.SSLContext) -> ssl.SSLContext:

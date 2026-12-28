@@ -6,6 +6,7 @@ import socket
 import ssl
 import threading
 import time
+from http.server import BaseHTTPRequestHandler
 
 import pytest
 
@@ -202,6 +203,54 @@ def test_with_neither_cryptography_nor_openssl_the_error_says_what_to_install(tm
     monkeypatch.setattr(tls.shutil, "which", lambda *_: None)
     with pytest.raises(tls.TlsUnavailable, match="fleet-tls"):
         tls.identity(tmp_path / "tls", "box")
+
+
+@pytest.mark.parametrize("cancellable", [False, True])
+def test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled(tmp_path, cancellable):
+    ident = tls.identity(tmp_path / "tls", "box")
+    asked = []
+
+    class Answering(BaseHTTPRequestHandler):
+        timeout = 5
+
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *_args):
+            pass
+
+    server = http.Server(("127.0.0.1", 0), Answering)
+    # each connection shakes hands in its own thread, so a client that gives up never stalls the accept loop
+    server.socket = tls.server_context(ident).wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        context = tls.certificate_context(ident.beacon, context_type=tls.ExactContext)
+        context.expected_der = ident.der
+        options = http.Options(tls_context=context)
+        url = f"https://127.0.0.1:{server.server_port}/held"
+
+        def scope():
+            return http.cancel_scope(http.Cancellation()) if cancellable else contextlib.nullcontext()
+
+        with scope(), http.open_stream(url, options=options) as response:
+            assert response.read() == b"ok"
+        context.expected_der = b"another device's certificate"
+        with scope(), pytest.raises(http.ServerUnreachable, match="not the enrolled one"):
+            http.open_stream(url, options=options)
+        assert asked == ["/held"], "no request reaches a peer that is not the enrolled one"
+        with socket.create_connection(server.server_address[:2]) as raw, \
+                context.wrap_socket(raw, do_handshake_on_connect=False) as early:
+            with pytest.raises(ssl.SSLError, match="not been checked"):
+                early.sendall(b"GET / HTTP/1.1\r\n\r\n")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 # -- talking to it ----------------------------------------------------------------------
