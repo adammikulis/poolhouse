@@ -10,7 +10,9 @@ from typing import Any
 
 from poolhouse import errors, node_join
 from poolhouse.api import pool
+from poolhouse.fleet import roster
 from poolhouse.fleet.onboard.cli import add_service_commands, run as run_service
+from poolhouse.fleet.remote import NO_SERVICES
 from poolhouse.log import say
 
 JOIN_CODE_ENV = "POOLHOUSE_JOIN_CODE"
@@ -78,6 +80,16 @@ def execute(args: argparse.Namespace) -> Any:
             raise errors.Error("Unknown pool operation.")
 
 
+def _serving() -> list[dict[str, Any]]:
+    """Which device of the pool serves what now: each one whose compute service answers, its served models as ``model:port``.
+    A session here uses another device's with ``--on DEVICE``."""
+    try:
+        rows = roster.members()
+    except NO_SERVICES:
+        return []   # no compute service answers for this device, which `status` itself does not need
+    return [{"device": row["name"], "self": row["is_self"], "models": row["serving"]} for row in rows]
+
+
 def _structured(value: Any) -> Any:
     if is_dataclass(value) and not isinstance(value, type):
         return asdict(value)
@@ -93,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd in ("bootstrap", "share", "fetch", "signing"):
             return run_service(args)
         result = _structured(execute(args))
+        if args.cmd == "status":
+            result = {**result, "serving": _serving()}
     except errors.Error as exc:
         result = {"error": str(exc)}
         if isinstance(exc, pool.Refusal):

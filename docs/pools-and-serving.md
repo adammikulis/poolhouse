@@ -1273,6 +1273,23 @@ screen has the stop button without a grant. Removing a member ends its calls at 
   but a new job's own folders. An upload or a fetch into `out` is refused however the folder is spelled (`./out`, `Out`).
 * The page, on a device in a pool or in none, answers only a signed-in window; this computer's own signs in with a launch ticket, so no
   other program here acts through it. First-run setup from another machine still needs the setup token (`--setup-from-lan`).
+* A member uses a model served here from its own computer with `--on DEVICE` (`poolhouse.member_model`, on `poolhouse claude`,
+  `codex`, `opencode` and `chat`; `poolhouse pool status` lists which device serves what). Who can reach what:
+  * A non-member gets nothing from the lease routes, as from every route. A removed member is refused at its next request, and a
+    lease it held is let go within 5 s.
+  * A member asks the running model through `/infer`, as the app's chat does, and holds a lease in this device's broker on a
+    server that is already running (`/leases`, `poolhouse.fleet.member_leases`): while it lasts that model is not unloaded to make
+    room for another. A lease starts no server, stops none that anyone else holds, lapses 60 s after its last renewal and is
+    capped at 16 per member and 64 in all. A member sees and ends only its own leases; the owner sees all.
+  * Between the devices nothing new listens and there is no new credential: the same signed, sealed, certificate-pinned
+    connection to the daemon.
+  * On the calling device a loopback listener lasts as long as the use. It answers only the holder of its port's key
+    (`serverkeys`, readable by that account alone) and passes only the model paths `/infer` passes, to the one model named.
+  * The serving device sees every prompt and tool result sent to it and writes the replies that drive the caller's tool calls:
+    an in-place session acts on what that device returns. `--sandbox` confines it and is not forced.
+  * A lease that is gone there is taken again while the model is still served. A device that stays unreachable, a stopped
+    server or a removal ends the use, at the latest once the lease would have lapsed: the launcher or chat says why, and each
+    later call is answered with that reason.
 * Not closed: a boxed benchmark or node has no network, so it reaches no model server or other device (`poolhouse.fleet.calibration`
   finds no member); a member's requests through `/infer` share the owner's model servers, so the prompt cache is a timing channel (7.4's
   per-member erase is not built); a member can pause the device, fill the disk with files or the processor with its jobs; a process forked
@@ -1327,6 +1344,9 @@ question).
 | `ph.serve.connect(model, *, pool="", device="")` | A `Remote`: `base_url`, `pool`, `device`, `model`, `expires_ms`; without `device` it picks the offering device with the shortest queue and keeps it for the conversation (cache). |
 | `ph.serve.usage(pool="")` | `Usage` per pool and member for this device (as a server) and calls it made (as a caller). |
 | `ph.serve.Offer`, `Offered`, `Remote`, `Usage` | Frozen dataclasses. |
+
+**As built.** A member's served model is used from the command line with `--on DEVICE` (7.6.1); offers, limits, the queue,
+choosing a device by load and the public names above are not.
 
 **The endpoint a member sees.** `Remote.base_url` is `http://127.0.0.1:<port>/v1` on the caller's own device, served by a small
 loopback relay (`poolhouse.serve.relay`) that translates OpenAI-compatible HTTP to `serve_call`: `POST /v1/chat/completions`

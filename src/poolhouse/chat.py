@@ -13,6 +13,7 @@ command the owner runs outside the agent. Nothing waits for an answer; the perso
 from __future__ import annotations
 
 import argparse
+import contextlib
 import inspect
 import json
 import os
@@ -33,6 +34,7 @@ from poolhouse import (
     guard as rails,
     home,
     mcp,
+    member_model,
     memory,
     modelid,
     roles,
@@ -549,7 +551,11 @@ def _slash(chat: Chat, word: str, rest: str, stdout: TextIO,
         elif connect is None:
             stdout.write("this chat cannot switch models\n")
         else:
-            chat.client = connect(rest.strip())
+            try:
+                chat.client = connect(rest.strip())
+            except member_model.Unavailable as why:
+                stdout.write(f"{why}\n")
+                return
             chat.session.model = rest.strip()
             stdout.write(f"model: {rest.strip()}\n")
     elif word[1:] in chat.extension.commands:
@@ -597,6 +603,8 @@ OPTIONS = (
     flag("--model", default="", help="a model to lease (default: the best downloaded "
          "mixture-of-experts model ranked for an agent)"),
     flag("--url", default="", help="a server already up, e.g. http://127.0.0.1:8080"),
+    flag("--on", default="", metavar="DEVICE", help="a device of this pool, by name or fingerprint, whose served model to chat with "
+         "(--model names which, when it serves several)"),
     flag("--resume", nargs="?", const="last", default="", metavar="ID",
          help="continue a saved chat: the newest, or the id given"),
     option("port", default=8080, help="where --model is served"),
@@ -645,14 +653,26 @@ def _task_of(args: argparse.Namespace) -> str:
     return args.task or " ".join(args.words)
 
 
+def _connector(args: argparse.Namespace, held: contextlib.ExitStack, stdout: TextIO) -> Callable[[str], Any]:
+    """What gives a chat its client on a model: leased here, or, with --on, held on that device until ``held`` closes."""
+    def connect(ref: str) -> Any:
+        url = ""
+        if args.on:
+            taken = held.enter_context(member_model.used(args.on, ref, say=lambda line: stdout.write(line + "\n")))
+            stdout.write(f"model: {taken.model}, served by {taken.device}\n")
+            url = taken.base_url
+        return _compacting(do.client_for(argparse.Namespace(**{**vars(args), "model": ref, "url": url})), args, stdout)
+    return connect
+
+
 def serve(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
     """Run the session the parsed ``args`` describe over ``stdin`` and ``stdout``."""
     if args.words and args.words[0] == "rules" and (
             len(args.words) == 1 or args.words[1] in ("list", "always", "never", "remove", "flip", "tainted", "clear")):
         stdout.write(saved.run_command(saved.Rules(), args.words[1:]) + "\n")
         return 0
-    if args.model and args.url:
-        stdout.write("--model and --url name two servers: give one\n")
+    if args.url and (args.model or args.on):
+        stdout.write("--url names one server: give it without --model and without --on\n")
         return 2
     provenance.told(args.lease_for)
     task = _task_of(args)
@@ -674,36 +694,38 @@ def serve(args: argparse.Namespace, stdin: TextIO, stdout: TextIO) -> int:
     except LookupError as exc:
         stdout.write(f"{exc}\n")
         return 1
-    if not args.model and not args.url:
+    if not args.model and not args.url and not args.on:
         args.model, why = (session.model, "the model this chat used") if session.model \
             else default_model()
         if not args.model:
             stdout.write(why + "\n")
             return 1
         stdout.write(f"model: {args.model} ({why})\n")
-    session.model = args.model or session.model
+    session.model = session.model if args.on else args.model or session.model
     activity.bind_session(session.id)
     activity.attach()
 
-    def connect(ref: str) -> Any:
-        client = do.client_for(argparse.Namespace(**{**vars(args), "model": ref, "url": ""}))
-        return _compacting(client, args, stdout)
-
-    client = connect(args.model) if not args.url else _compacting(do.client_for(args), args, stdout)
-    screen = native_screen()
-    chat = Chat(client, person, session=session, screen=screen, role=role, task=bool(task),
-                extension=extensions(person, mem))
-    chat.rounds = args.rounds
-    if args.rounds is None or args.timeout is None or args.n_predict is None:
-        stdout.write("Task limits include none. Tasks could run indefinitely until cancelled.\n")
-    if session.messages:
-        stdout.write(f"resumed {len(session.messages)} messages\n")
-    try:
-        if task:
-            return 0 if chat.turn(task).done else 1
-        return repl(chat, stdin, stdout, connect=connect)
-    finally:
-        _close(screen)
+    with contextlib.ExitStack() as held:
+        connect = _connector(args, held, stdout)
+        try:
+            client = connect(args.model) if not args.url else _compacting(do.client_for(args), args, stdout)
+        except member_model.Unavailable as why:
+            stdout.write(f"--on {args.on}: {why}\n")
+            return 1
+        screen = native_screen()
+        chat = Chat(client, person, session=session, screen=screen, role=role, task=bool(task),
+                    extension=extensions(person, mem))
+        chat.rounds = args.rounds
+        if args.rounds is None or args.timeout is None or args.n_predict is None:
+            stdout.write("Task limits include none. Tasks could run indefinitely until cancelled.\n")
+        if session.messages:
+            stdout.write(f"resumed {len(session.messages)} messages\n")
+        try:
+            if task:
+                return 0 if chat.turn(task).done else 1
+            return repl(chat, stdin, stdout, connect=connect)
+        finally:
+            _close(screen)
 
 
 COMMAND = Group(

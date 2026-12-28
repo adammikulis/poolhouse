@@ -1,4 +1,4 @@
-"""The server a launcher is pointed at with ``--on``: whether this computer's key may go to it.
+"""What ``--on`` names, a device of the pool or a server's address, and whether this computer's key may go to that server.
 
 A key goes only to a server this computer can show is the one it started and keyed: the address is a plain ``http`` one of this computer's
 loopback, the process of the lease record for the port is still that very process (its start time and command line), the key is bound to that
@@ -8,13 +8,14 @@ written; one that does not is sent no key, and `Named.why` says what could not b
 
 from __future__ import annotations
 
+import re
 import urllib.parse
 from dataclasses import dataclass
 
 from poolhouse import serverkeys
 from poolhouse.ownership import listens_on, recorded_servers, same_process
 
-__all__ = ["Named", "named"]
+__all__ = ["Named", "named", "names_a_device"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,11 @@ class Named:
     why: str = ""
     unreadable: bool = False
     keyed: bool = False
+
+
+def names_a_device(value: str) -> bool:
+    """Whether what ``--on`` was given names a device of the pool and not a server: a server's address has a scheme, a path or a port."""
+    return bool(value) and "/" not in value and not re.search(r":[0-9]*$", value)
 
 
 def named(url: str) -> Named:
