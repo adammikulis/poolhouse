@@ -104,7 +104,20 @@ second selector validation in the job process.
 CPU capacity defaults to the logical CPU count minus two, with a minimum of
 one, for all agents together. `DEV_TEST_RESERVED_CORES` changes that reservation. This reserves capacity;
 it does not pin execution to a particular efficiency core. `DEV_TEST_BUDGET` can only lower the budget of the
-machine-wide broker folder (a private folder takes any value). The capacity does not change with the machine's load.
+machine-wide broker folder (a private folder takes any value).
+
+The budget is in processor cores, and counts what a permit's whole process tree uses: the test, and every compiler, browser
+or emulator it starts, one whose parent has gone included (`scripts/testcores.py`, `scripts/testplan.py`). The meter that
+measures memory reads each tree's processor time about every second. A permit counts for what it is expected to use (one
+core, or for a test file that has been measured higher the mean of its last eight peaks, in `cores.json` beside the leases)
+until it has been held for 10 s, then for what it is measured to use, a quarter of a core at least. A new permit is given
+only while that sum stays within the budget, so a run that turns out heavier holds back new admissions; running work is
+never stopped or paused. With nothing running a request is admitted however heavy it was measured, so a very heavy test
+runs, alone. What other programs use beyond the reserved cores is taken from the machine-wide budget, never more than
+three quarters of it (`DEV_TEST_OTHER_CORES` states the figure instead). `scripts/testslots.py status` and `poolhouse test
+status` show the cores in use against the budget and for each run. macOS and Windows do not report the processor time of
+processes that have already exited, so a child shorter than a second is missed from its test's figure there; it is still
+in the computer's load.
 
 Memory is admitted too (`scripts/testmemory.py`). A permit is granted when the measured room covers what its work is
 expected to use: the room is the memory the machine can still give (Windows: the smaller of free physical memory and free

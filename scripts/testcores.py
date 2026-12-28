@@ -29,6 +29,7 @@ IDLE = 0.25
 """Cores a settled permit counts for when it uses less."""
 SETTLED_S = 10.0
 """Seconds after its grant from which a permit counts for what it is measured to use, not for what was expected."""
+SETTLED_ENV = "DEV_TEST_SETTLED_S"
 STALE_S = 5.0
 """Seconds after which the record of the other programs' cores says nothing."""
 OTHER_ENV = "DEV_TEST_OTHER_CORES"
@@ -43,12 +44,17 @@ def expected(history: dict[str, list[int]], key: str) -> float:
     return max(EXPECTED, sum(values) / len(values) / 1000) if values else EXPECTED
 
 
+def settled_s() -> float:
+    named = os.environ.get(SETTLED_ENV, "")
+    return float(named) if named.replace(".", "", 1).isdigit() else SETTLED_S
+
+
 def charge(data: dict, now: float) -> float:
     """The cores a granted record counts for."""
     workers = data.get("granted", 0)
     admitted = data.get("cores_unit", EXPECTED) * workers
     cores = data.get("cores")
-    if cores is None or now - float(data.get("granted_at") or now) < SETTLED_S:
+    if cores is None or now - float(data.get("granted_at") or now) < settled_s():
         return max(cores or 0.0, admitted)
     return max(cores, IDLE * workers)
 

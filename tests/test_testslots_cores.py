@@ -23,9 +23,6 @@ WAITER = r'''
 import importlib.util, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-if (Path(sys.argv[1]) / "testcores.py").exists():
-    import testcores
-    testcores.SETTLED_S = float(sys.argv[3])
 spec = importlib.util.spec_from_file_location("testslots", Path(sys.argv[1]) / "testslots.py")
 m = importlib.util.module_from_spec(spec); sys.modules["testslots"] = m; spec.loader.exec_module(m)
 with m.lease(1, 1, label=sys.argv[2], say=lambda s: None):
@@ -48,7 +45,7 @@ def broker(tmp_path, monkeypatch):
     for name in ("DEV_TEST_REMOTE_LEASE", "DEV_TEST_LEASE", "DEV_TEST_CLASS", "DEV_TEST_ESTIMATE_S", "DEV_TEST_ID", "DEV_TEST_AGENT"):
         monkeypatch.delenv(name, raising=False)
     for name, value in (("SLOTS_DIR", str(tmp_path / "slots")), ("BUDGET", "3"), ("OTHER_CORES", "0"),
-                        ("MEMORY_AVAILABLE_MB", "64000"), ("WAIT_S", "60")):
+                        ("MEMORY_AVAILABLE_MB", "64000"), ("WAIT_S", "60"), ("SETTLED_S", "10")):
         monkeypatch.setenv(f"DEV_TEST_{name}", value)
     monkeypatch.syspath_prepend(str(SCRIPTS))
     spec = importlib.util.spec_from_file_location("testslots", SCRIPTS / "testslots.py")
@@ -83,9 +80,9 @@ def busy(started, cores):
     return started("-c", "import time; time.sleep(120)", f"busy-{cores}")
 
 
-def waiter(started, label, settled=10.0):
+def waiter(started, label):
     """Another process asking for a permit; the lease this test holds is not its parent's."""
-    return started("-c", WAITER, str(SCRIPTS), label, str(settled),
+    return started("-c", WAITER, str(SCRIPTS), label,
                    env={name: value for name, value in os.environ.items() if name != "DEV_TEST_LEASE"})
 
 
@@ -158,10 +155,9 @@ def test_a_very_heavy_test_still_runs_alone(broker, started, tmp_path):
 
 def test_a_permit_that_uses_no_processor_stops_holding_back_work(broker, started, monkeypatch):
     monkeypatch.setenv("DEV_TEST_BUDGET", "1")
+    monkeypatch.setenv("DEV_TEST_SETTLED_S", "0.5")
     with broker.lease(1, 1, label="tests/test_sleeps.py::test_one", say=quiet):
-        if CORES.exists():
-            monkeypatch.setattr(sys.modules["testcores"], "SETTLED_S", 0.5)
-        light = waiter(started, "tests/test_light.py::test_one", settled=0.5)
+        light = waiter(started, "tests/test_light.py::test_one")
         assert light.wait(timeout=30) == 0, "admitted beside a permit that has used nothing"
 
 

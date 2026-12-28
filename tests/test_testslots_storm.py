@@ -90,6 +90,7 @@ def test_three_hundred_waiters_take_the_mutex_a_bounded_number_of_times_and_a_fr
     assert not any(thread.is_alive() for thread in (*threads, *waiting)) and len(granted) == WAITERS
     storm = WAITERS * 100 * 1.5
     assert during < storm / 10, f"{during} mutex acquisitions in 1.5 s with {WAITERS} waiting (a 100 Hz poll takes {storm:.0f})"
+    assert min(granted) >= freed, f"a waiter was granted {freed - min(granted):.2f}s before the workers were freed"
     assert min(granted) - freed < 2.0, f"first waiter granted {min(granted) - freed:.2f}s after the workers were freed"
     assert max(granted) - freed < 30.0
     assert broker.status()["in_use"] == 0
