@@ -8,6 +8,7 @@ What the phone's own page may ask: the link, and the model on the phone.
 - `allow-link`
 - `allow-confirm`
 - `allow-unlink`
+- `allow-read-code`
 - `allow-models`
 - `allow-download`
 - `allow-stop-download`
@@ -203,6 +204,32 @@ Enables the models command without any pre-configured scope.
 <td>
 
 Denies the models command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:allow-read-code`
+
+</td>
+<td>
+
+Enables the read_code command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:deny-read-code`
+
+</td>
+<td>
+
+Denies the read_code command without any pre-configured scope.
 
 </td>
 </tr>

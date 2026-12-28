@@ -3,7 +3,7 @@
 [default]
 description = "What the phone's own page may ask: the link, and the model on the phone."
 permissions = [
-    "allow-state", "allow-link", "allow-confirm", "allow-unlink",
+    "allow-state", "allow-link", "allow-confirm", "allow-unlink", "allow-read-code",
     "allow-models", "allow-download", "allow-stop-download", "allow-use-model", "allow-delete-model", "allow-chat", "allow-stop-chat",
 ]
 

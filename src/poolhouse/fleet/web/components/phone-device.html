@@ -12,6 +12,9 @@
 <script>
 (function () {
   if (location.hostname !== "tauri.localhost" || !window.__TAURI__) return;
+  // The phone opens on Chat, the first place in its bar. A poolhouse:// link opened from outside (the plugin loads /?stay) opens
+  // Pool, where the computer it names is shown before anything is done.
+  if (!location.hash) history.replaceState(null, "", location.search === "?stay" ? "#pool" : "#chat");
   const answers = {
     "/ui/setup": {needs_setup:false, needs_sign_in:false, in_pool:false, group:""},
     "/ui/session": {signed_in:true},
@@ -28,12 +31,34 @@
   };
 
   const core = () => window.__TAURI__.core;
-  const ask = (command, args = {}) => core().invoke(`plugin:poolhouse-phone|${command}`, args);
+  // A plugin's refusal arrives as {message}: passed on as its words, or a screen would print "[object Object]".
+  const ask = (command, args = {}) => core().invoke(`plugin:poolhouse-phone|${command}`, args)
+    .catch((error) => Promise.reject(error?.message ?? error));
   const node = (tag, attrs = {}, ...kids) => window.fleetModel.el(tag, attrs, ...kids);
   const size = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`;
   const status = () => node("p", {class:"hint", role:"status"});
   const attempt = async (note, work) => { try { note.textContent = ""; await work(); } catch (error) { note.textContent = String(error); } };
   const button = (text, onclick, cls = "small") => node("button", {type:"button", class:cls, onclick}, text);
+
+  // ------------------------------------------------------------------ reading a QR code with the camera
+  // Android's WebView offers BarcodeDetector, but its decoder is a Google Play services module that is often absent: it then reads
+  // nothing and says nothing. The app reads the frames itself, for this page's scanner and the desktop components' one.
+  const frame = document.createElement("canvas");
+  window.BarcodeDetector = class {
+    async detect(video) {
+      const scale = Math.min(1, 1024 / Math.max(video.videoWidth, video.videoHeight));
+      const width = Math.round(video.videoWidth * scale), height = Math.round(video.videoHeight * scale);
+      if (!width || !height) return [];
+      frame.width = width; frame.height = height;
+      const pen = frame.getContext("2d", {willReadFrequently:true});
+      pen.drawImage(video, 0, 0, width, height);
+      const pixels = pen.getImageData(0, 0, width, height).data;
+      let grey = "";
+      for (let i = 0; i < pixels.length; i += 4) grey += String.fromCharCode((pixels[i] * 77 + pixels[i+1] * 150 + pixels[i+2] * 29) >> 8);
+      const {text} = await ask("read_code", {data:btoa(grey), width, height});
+      return text ? [{rawValue:text}] : [];
+    }
+  };
 
   // ------------------------------------------------------------------ Pool: a computer this phone is linked to
   const part = (label) => Object.assign(document.createElement("section"), {className:"card phone-part", ariaLabel:label});
@@ -69,19 +94,21 @@
   }
   async function scan(video, found) {
     if (stopScan) { stopScan(); return; }
-    if (!("BarcodeDetector" in window)) throw new Error("This phone cannot read codes. Type the address and code.");
     const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
-    const detector = new window.BarcodeDetector({formats:["qr_code"]});
+    const detector = new window.BarcodeDetector();
     let open = true;
     stopScan = () => { open = false; stream.getTracks().forEach((t) => t.stop()); video.hidden = true; stopScan = null; };
     video.srcObject = stream; video.hidden = false;
-    await video.play();
-    while (open && video.isConnected) {
-      const code = (await detector.detect(video).catch(() => [])).find((c) => c.rawValue.startsWith("poolhouse://link"));
-      if (code) { stopScan(); found(code.rawValue); return; }
-      await new Promise((resolve) => setTimeout(resolve, 250));
+    try {
+      await video.play();
+      while (open && video.isConnected) {
+        const code = (await detector.detect(video)).find((c) => c.rawValue.startsWith("poolhouse://link"));
+        if (code) { stopScan(); found(code.rawValue); return; }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } finally {
+      stopScan?.();
     }
-    stopScan?.();
   }
 
   // ------------------------------------------------------------------ Models and Chat: the model on this phone
@@ -159,6 +186,8 @@
       const part = PARTS[route]?.();
       if (!part) return;
       workspace.prepend(part);
+      // The page keeps its scroll from one place to the next, and this phone's own part is at the top.
+      window.scrollTo(0, 0);
       if (route === "pool") drawLink(); else drawModels();
     });
   });

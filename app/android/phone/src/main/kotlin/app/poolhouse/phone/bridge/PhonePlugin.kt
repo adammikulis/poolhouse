@@ -10,6 +10,7 @@ import android.util.Base64
 import android.webkit.WebView
 import app.poolhouse.core.link.LinkOffer
 import app.poolhouse.core.link.linkPhone
+import app.poolhouse.core.link.readQr
 import app.poolhouse.core.net.Link
 import app.poolhouse.core.net.PhoneApi
 import app.poolhouse.core.net.PhoneClient
@@ -73,6 +74,13 @@ class RequestArgs {
 class FetchArgs {
     lateinit var method: String
     lateinit var path: String
+}
+
+@InvokeArg
+class FrameArgs {
+    lateinit var data: String
+    var width: Int = 0
+    var height: Int = 0
 }
 
 @InvokeArg
@@ -247,6 +255,17 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         links.link = made
         client = PhoneClient(made, key).also { PoolNode.worker(activity, PhoneApi(it)) }
         invoke.resolve()
+    }
+
+    /** The text of the QR code in one camera frame (grey, a byte a pixel), for every scanner on the phone's page. */
+    @Command
+    fun readCode(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
+        val args = invoke.parseArgs(FrameArgs::class.java)
+        background(invoke) {
+            val text = readQr(Base64.decode(args.data, Base64.DEFAULT), args.width, args.height)
+            JSObject().apply { text?.let { put("text", it) } }
+        }
     }
 
     @Command
