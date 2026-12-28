@@ -50,7 +50,7 @@ There are two roles, and a role is not a stored field: it is **which person the 
 | Call a model the pool offers | yes | yes, and by default nothing else: list, chat, messages, responses, token count; no slot, cache or adapter request fields or paths |
 | See a project's board | every project | none until given; then `read` |
 | Post notes, messages, files | yes | only on a project given `write` |
-| Pool board | read and post | read (roster and audit rows, which name board ids); no posting |
+| The board `pool` | read and post | read (roster and audit rows, which name board ids); no posting |
 | Run jobs on other devices | yes | only on a project given `run`, in a box; a job, file or fetch naming no such project is refused |
 | Send and receive test shards | yes | only on a project given `run`, and only where the receiver has a fence |
 | Have work run on its own computer by the pool | yes | only for a project it has `run` on |
@@ -95,10 +95,10 @@ Test ids are new or changed tests; each fails on the base before the change.
 
 | # | Slice | Release | Lands after; parallel with | Fails first |
 |---|---|---|---|---|
-| A | PR #593: project boards are not shared by default; `project share/unshare` | needed | first; with B | its tests |
+| A | PR #593: a board is not shared by default; `project share/unshare` | needed | first; with B | its tests |
 | B | PR #527: the phone is a node; joins by code; QR shown and read | needed | first; with A | its tests |
 | 1 | Delete `open` and the chosen passphrase; the join link's `fingerprint` form goes with them | needed | A, B; with 6 | `tests/test_pool_join_code.py::there_is_no_join_without_a_code` |
-| 2 | Role: `person` on the admit, `add-device --role`, `may`, the guest column of 2.2 (model paths only, no shards, jobs or files, no pool-board posting). Owner devices are shared every board, which narrows A's default to guests; sharing with a guest is person-only | needed | 1; with 6, 8 | `tests/roles.rs::a_guest_sees_no_project_board`, `::a_guest_admits_nobody`, `::an_owner_device_sees_every_board`, `::an_agent_cannot_make_an_owner_code`; `tests/test_member_scope.py::a_guest_gets_model_calls_only` |
+| 2 | Role: `person` on the admit, `add-device --role`, `may`, the guest column of 2.2 (model paths only, no shards, jobs or files, no posting on the board `pool`). Owner devices are shared every board, which narrows A's default to guests; sharing with a guest is person-only | needed | 1; with 6, 8 | `tests/roles.rs::a_guest_sees_no_project_board`, `::a_guest_admits_nobody`, `::an_owner_device_sees_every_board`, `::an_agent_cannot_make_an_owner_code`; `tests/test_member_scope.py::a_guest_gets_model_calls_only` |
 | 3 | **PR #587: guest access deleted** | needed | **2**; with 4, 6, 7, 8 | #587's tests |
 | 4 | `pool role` and the member row's action | needed | 2; with 3, 6, 7, 8 | `tests/roles.rs::demoting_cuts_boards_shards_and_key_in_one_act` |
 | 5 | `access` acts by person replace `sharing.json` and `device_trust`; level `run` opens shards and boxed jobs for that project | needed | 4; with 7, 8 | `tests/access.rs::give_then_take_stops_the_next_pull`, `::a_lower_level_beats_a_concurrent_grant`, `::a_shard_is_refused_without_run_on_its_project`, `::a_shard_is_refused_where_there_is_no_fence` |
@@ -125,4 +125,4 @@ Slices 1, 2 and 5 change the signed formats; a pool is founded again, not conver
 
 Network listeners, authentication, membership and unattended agents reading outside content keep their protections. Widening access is the person's own act, so an agent that read hostile content cannot make an owner code, promote a guest or share a project with one.
 
-Not covered: a leaked `owner` code, used before the person's own device uses it, admits a device with full access until it is removed (the code is single-use, ten minutes, shown on the issuer the moment it is used); a removed or demoted device keeps what its disk holds; a guest reads board ids in the pool board and act chain; each guest device is its own person, so a friend with two devices takes two rows; a key held on a phone is only as strong as that phone's Keystore.
+Not covered: a leaked `owner` code, used before the person's own device uses it, admits a device with full access until it is removed (the code is single-use, ten minutes, shown on the issuer the moment it is used); a removed or demoted device keeps what its disk holds; a guest reads board ids in the board `pool` and the act chain; each guest device is its own person, so a friend with two devices takes two rows; a key held on a phone is only as strong as that phone's Keystore.
