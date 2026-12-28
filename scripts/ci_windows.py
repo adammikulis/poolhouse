@@ -24,7 +24,7 @@ SAFE = (
 """The only paths a change may hold and still be left out."""
 READS = (
     "tests/test_node_windows.py", "tests/test_confinement_windows.py", "tests/test_windows_launcher_acl.py",
-    "tests/test_setup_project_windows.py",
+    "tests/test_setup_project_windows.py", "tests/test_hangup.py",
     "docs/limits.md",
 )
 """The paths ``SAFE`` names that the job reads all the same: the test files its steps name and the documents the crate's tests open.
