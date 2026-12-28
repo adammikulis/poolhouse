@@ -13,6 +13,10 @@ from poolhouse import doctor
 from poolhouse.board.client import Denied
 
 
+def canned(said: dict):
+    return SimpleNamespace(capability=lambda _: said), lambda: None
+
+
 def pool(*others: dict) -> dict:
     members = [{"name": "here", "fingerprint": "a" * 64, "status": "active", "self": True, "build_state": "self"}]
     members += [{"name": "Mac", "fingerprint": "b" * 64, "status": "active", "reach": "direct", "build_state": "current",
@@ -25,7 +29,7 @@ def node(monkeypatch):
     """Canned replies (plumbing): the other device takes tests and this folder is board demo-1."""
     monkeypatch.setattr(doctor.place, "existing", lambda client, path: "demo-1")
     monkeypatch.setattr(doctor, "Client", lambda: None)
-    monkeypatch.setattr(doctor, "_shards", lambda: SimpleNamespace(capability=lambda _: {"accepts": True}))
+    monkeypatch.setattr(doctor, "_shards", lambda: canned({"accepts": True}))
 
 
 def rows(shown: dict | None) -> dict:
@@ -59,7 +63,7 @@ def test_an_offline_or_unsynced_member_is_not_checked_rather_than_not_shared(mem
 
 
 def test_a_device_that_refuses_tests_says_why_and_what_to_run(monkeypatch):
-    monkeypatch.setattr(doctor, "_shards", lambda: SimpleNamespace(capability=lambda _: {"accepts": False, "reason": "no Python 3.13"}))
+    monkeypatch.setattr(doctor, "_shards", lambda: canned({"accepts": False, "reason": "no Python 3.13"}))
     row = rows(pool({}))["tests: Mac"]
     assert not row.good and row.said == "no Python 3.13" and "poolhouse runtime update" in row.note
 
@@ -75,7 +79,9 @@ def test_a_plain_terminal_registers_its_own_session_for_the_tests_row(monkeypatc
 
     monkeypatch.setattr(doctor, "Shards", no_session)
     monkeypatch.setattr(doctor, "Client", lambda: SimpleNamespace(call=lambda *a, **k: calls.append(a) or {"token": "t"}))
-    assert doctor._shards().token == "t" and calls == [("register", "pool", "")]
+    shards, done = doctor._shards()
+    done()
+    assert shards.token == "t" and [(c[0], c[1]) for c in calls] == [("register", "pool"), ("retire", "pool")]
 
 
 @pytest.mark.parametrize(("shown", "status"), [(None, 1), (pool({}), 0), (pool({"boards": []}), 1)])

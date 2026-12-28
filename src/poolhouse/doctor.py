@@ -1,4 +1,4 @@
-"""What the checkouts and the working state are in. It runs nothing from a repository, installs nothing and changes nothing.
+"""What the checkouts and the working state are in. It runs nothing from a repository and installs nothing; the one thing it makes is a session, ended at once, to ask another device about tests from a plain terminal.
 
 `look_checkouts()` reads the repositories (hooks, working tree, branch, worktrees), the bench store and the managed llama.cpp builds;
 `session_findings()` asks the node about the workspace session that runs this. Each is a `Finding`.
@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -369,14 +370,16 @@ def pool_findings(pool: dict | None) -> list[Finding]:
     return [joined, *node_pool.build_findings(pool), *node_pool.reach_findings(pool), *_test_findings(others), *_shared_findings(others)]
 
 
-def _shards() -> Shards:
-    """This session's shard calls, else (a plain terminal has no session) those of a session this command registers on the device's board."""
+def _shards() -> tuple[Shards, Callable[[], object]]:
+    """This session's shard calls and nothing to undo, else (the node answers only a session, and a plain terminal has none) those of a
+    session this command registers on the device's board, with what ends it."""
     try:
-        return Shards()
+        return Shards(), lambda: None
     except Denied:
         client = Client()
         token = client.call("register", place.DEVICE, "", model="", harness="poolhouse-doctor", session=f"doctor-{terminal_id()}")["token"]
-        return Shards(board_session.Session(client, place.DEVICE, str(token), ""))
+        session = board_session.Session(client, place.DEVICE, str(token), "")
+        return Shards(session), lambda: session.retire(reason="done")
 
 
 def _test_findings(others: list[dict]) -> list[Finding]:
@@ -389,7 +392,11 @@ def _test_findings(others: list[dict]) -> list[Finding]:
                                note=f"start Poolhouse on {name} with `poolhouse runtime ensure`, then run `poolhouse doctor pool` again"))
             continue
         try:
-            said = _shards().capability(row["fingerprint"])
+            shards, done = _shards()
+            try:
+                said = shards.capability(row["fingerprint"])
+            finally:
+                done()
         except (ShardError, errors.Error, NodeError, OSError, ValueError) as exc:
             said = {"accepts": False, "reason": f"not checked: {exc}"}
         takes = bool(said.get("accepts"))
@@ -460,7 +467,8 @@ COMMAND = Group(
     epilog="poolhouse doctor hooks [ID] inspects local hook failures, first occurrence, "
            "checkout branch and installed runtime revision. poolhouse doctor session checks "
            "whether the node accepts this session's token and the board's logs are whole. "
-           "poolhouse doctor pool checks the other devices: joined, build, reach, tests and this project's sharing.")
+           "poolhouse doctor pool checks the other devices: joined, build, reach, tests and this project's sharing. "
+           "From a terminal with no agent session it registers one on the device's board to ask about tests, and ends it.")
 
 
 main = COMMAND.run
