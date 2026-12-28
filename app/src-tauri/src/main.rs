@@ -14,6 +14,9 @@ mod settings;
 mod studio_watch;
 mod coding_project;
 mod native_picker;
+/// The phone's page's calls (`lib.rs`), whose logic is tested with the computer's app.
+#[cfg(test)]
+mod phone_page;
 mod window_size;
 #[cfg(target_os = "macos")]
 mod service_availability;
@@ -174,7 +177,7 @@ fn main() {
             if port != PORT {
                 app.add_capability(origin::capability(port))?;
             }
-            let started = if daemon::healthy(port, &root) {
+            let started = if identity::healthy(port, &root) {
                 None
             } else {
                 Some(daemon::start(&handle, port, &root.to_string_lossy())?)

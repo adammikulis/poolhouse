@@ -2723,7 +2723,9 @@ dependencies = [
 name = "poolhouse-app"
 version = "0.3.0-dev.1"
 dependencies = [
+ "base64 0.22.1",
  "getrandom 0.3.4",
+ "jni",
  "poolhouse-node",
  "serde_json",
  "sha2 0.10.9",
