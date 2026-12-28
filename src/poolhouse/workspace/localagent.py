@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, node_launch, procscan, roles
+from poolhouse import home, node_health, procscan, roles
 from poolhouse.board import credentials, grants
 from poolhouse.board.client import Client
 from poolhouse.board.names import valid_id, valid_name
@@ -123,7 +123,7 @@ def native_id(starter: str, name: str) -> str:
 
 def session_of(agent: Agent, client: Client | None = None) -> Session:
     """The agent's own session on its board, with the token its registration left in the client folder."""
-    node = client or Client(node_launch.default_state())
+    node = client or Client(node_health.default_state())
     return Session(node, agent.board, credentials.load(node.state, agent.board, agent.identity), agent.identity)
 
 

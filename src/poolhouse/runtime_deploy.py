@@ -18,7 +18,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,7 +31,6 @@ from poolhouse import (
     runtime_launchers,
     runtime_store,
 )
-from poolhouse.files import writing
 from poolhouse.fleet import runtime_wheel
 from poolhouse.fleet.environment import Environment
 from poolhouse.lock import Busy, only_one
@@ -75,6 +74,8 @@ class Plan:
     automatic_from: tuple[str, ...] | None = None
     boundary_wait_s: float = 0.0
     queue_s: float = 0.0
+    release: Callable[[Path, str], AbstractContextManager] = lambda _directory, _commit: nullcontext()
+    """Held around the swap of the installed launchers, with their directory and the new commit: frees one a running host holds."""
 
 
 class Superseded(DeployError):
@@ -157,10 +158,11 @@ def smoke(chosen: runtime.Runtime, source: Path, stage: Path) -> None:
     bin_dir.mkdir(parents=True, exist_ok=True)
     runtime_launchers.install(bin_dir, chosen, follow_selection=False)
     env = _clean_environment(home, bin_dir)
-    done = subprocess.run([str(bin_dir / "poolhouse-workspace"), "--help"], capture_output=True, text=True,
+    front = bin_dir / ("poolhouse.exe" if os.name == "nt" else "poolhouse")
+    done = subprocess.run([str(front), "workspace", "--help"], capture_output=True, text=True,
                           timeout=SMOKE_TIMEOUT, env=env, cwd=home)
     if done.returncode or not done.stdout.strip():
-        raise DeployError(f"poolhouse-workspace --help exited {done.returncode}: {done.stderr.strip()[-300:]}")
+        raise DeployError(f"poolhouse workspace --help exited {done.returncode}: {done.stderr.strip()[-300:]}")
     event = json.dumps({"session_id": "runtime-smoke", "cwd": str(home), "model": "runtime-smoke",
                         "agent_id": "smoke", "agent_type": "smoke", "description": "runtime smoke"})
     for name in HOOKS:
@@ -195,29 +197,31 @@ def switch(chosen: runtime.Runtime, plan: Plan) -> None:
             runtime.verify(chosen)
             if runtime_launchers.entrypoints(chosen) != runtime_bridges.declared(plan.checkout, chosen.commit):
                 raise DeployError("runtime command metadata does not match the reviewed source")
-        original = _snapshot(plan.launchers)
-        bridges = runtime_bridges.snapshot(expected)
-        published = False
-        try:
-            runtime_identity.adopt(chosen)
-            if plan.launchers is not None:
-                if plan.launchers == runtime_launchers.directory():
-                    runtime.plain(plan.launchers)
-                    plan.launchers.mkdir(mode=0o700, parents=True, exist_ok=True)
-                    runtime.protect(plan.launchers)  # on Windows the mode above is not enough: it grants the system and administrators too
-                    runtime._owned(plan.launchers)
-                runtime_launchers.install(plan.launchers, chosen, follow_selection=plan.launchers == runtime_launchers.directory())
-            runtime_bridges.install(expected, bridges)
-            _automatic(plan)
-            runtime.publish(chosen)
-            published = True
-            _record(plan)
-        finally:
-            if not published:
-                try:
-                    _restore(plan.launchers, original)
-                finally:
-                    runtime_bridges.restore(bridges, expected)
+        installed = plan.launchers is not None and plan.launchers == runtime_launchers.directory()
+        with plan.release(plan.launchers, chosen.commit) if installed else nullcontext():
+            original = _snapshot(plan.launchers)
+            bridges = runtime_bridges.snapshot(expected)
+            published = False
+            try:
+                runtime_identity.adopt(chosen)
+                if plan.launchers is not None:
+                    if plan.launchers == runtime_launchers.directory():
+                        runtime.plain(plan.launchers)
+                        plan.launchers.mkdir(mode=0o700, parents=True, exist_ok=True)
+                        runtime.protect(plan.launchers)  # on Windows the mode above is not enough: it grants the system and administrators too
+                        runtime._owned(plan.launchers)
+                    runtime_launchers.install(plan.launchers, chosen, follow_selection=plan.launchers == runtime_launchers.directory())
+                runtime_bridges.install(expected, bridges)
+                _automatic(plan)
+                runtime.publish(chosen)
+                published = True
+                _record(plan)
+            finally:
+                if not published:
+                    try:
+                        _restore(plan.launchers, original)
+                    finally:
+                        runtime_bridges.restore(bridges, expected)
 
 
 def _snapshot(directory: Path | None) -> dict[Path, tuple[bytes, int]]:
@@ -233,13 +237,18 @@ def _restore(directory: Path | None, original: dict[Path, tuple[bytes, int]]) ->
     if directory is None:
         return
     with suppress(OSError):
-        for path in directory.glob("poolhouse*"):
-            if path not in original and path.is_file() and not path.is_symlink():
-                path.unlink()
-        for path, (data, mode) in original.items():
-            with writing(path) as temporary:
+        changes: dict[Path, Path | None] = {path: None for path in directory.glob("poolhouse*")
+                                            if path not in original and path.is_file() and not path.is_symlink()}
+        try:
+            for path, (data, mode) in original.items():
+                temporary = changes[path] = runtime_launchers.staging(directory)
                 temporary.write_bytes(data)
                 temporary.chmod(mode)
+            runtime_launchers.replace_files(changes)
+        finally:
+            for temporary in changes.values():
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
 
 
 def build_and_switch(plan: Plan, builder: Builder = build) -> runtime.Runtime:

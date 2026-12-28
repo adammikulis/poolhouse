@@ -226,7 +226,7 @@ def test_a_refusal_holds_back_nothing_the_next_request_asks_the_keystore_again(t
             (first if turn % 2 else second).subkey("memory", "a")
     assert counting.calls == ["get"] * 6, "every request reached the keystore, so the system's own prompt came again at once"
     assert "minutes" not in str(said.value) and "not ask again" not in str(said.value)
-    assert "poolhouse-security unlock" in str(said.value)
+    assert "poolhouse security unlock" in str(said.value)
     denied = [e for e in bus.recent(kind="keystore") if e.kind == "keystore.denied"]
     assert len(denied) == 3 and {e.severity.name for e in denied} == {"WARNING"}, "each refusal is told to the sentinel, none is swallowed"
     counting.refuse = None
@@ -341,7 +341,7 @@ def test_a_refusal_at_a_ceiling_says_what_is_repeating_and_what_to_do_never_only
     with pytest.raises(keystore.KeystoreBusy) as said:
         Keystore(directory=tmp_path / "ks", ceiling=1, wires=wires).subkey("memory", "a")
     text = str(said.value)
-    assert "poolhouse-security unlock" in text and "loop" in text and "not ask again" not in text
+    assert "poolhouse security unlock" in text and "loop" in text and "not ask again" not in text
 
 
 def test_one_instance_locking_and_reading_in_a_loop_is_capped_too(tmp_path, counting):

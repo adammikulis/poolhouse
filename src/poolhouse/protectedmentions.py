@@ -6,16 +6,26 @@ What cannot be told is judged as reaching the path. Standard library only: `prot
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 import shlex
 from collections.abc import Mapping
 from pathlib import Path
 
-KEPT = re.compile(r"\.poolhouse/(person|node/client|node/person|authority|schedule/)", re.I)
+_spec = importlib.util.spec_from_file_location("_poolhouse_protectedstate", Path(__file__).with_name("protectedstate.py"))
+state = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(state)
+
+SECRET = "(?:" + "|".join(map(re.escape, state.SECRETS)) + r")(?![\w-])"
+"""A secret of the state folder (`protectedstate.SECRETS`) as a pattern, from the folder down."""
+KEPT = re.compile(r"\.poolhouse/(" + SECRET + r"|authority|schedule/)", re.I)
 MENTION = re.compile(r"\.git/hooks|" + KEPT.pattern, re.I)
-"""What code run from a shell may not reach: git's hooks, the owner's keys, the session tokens, the authority registry and stored jobs. Code that only
-names git's settings or a guard's file runs (a test or a document does); writing those by redirect, copy, edit in place or `git config`
-is refused."""
+"""What code run from a shell may not reach: git's hooks, the state folder's keys, tokens and sign-in secrets, the authority registry and
+stored jobs. Code that only names git's settings or a guard's file runs (a test or a document does); writing those by redirect, copy,
+edit in place or `git config` is refused."""
+PLACED = re.compile(r"(^|/)\.poolhouse/" + SECRET + r"(/|$)", re.I)
+HOLDERS = tuple(sorted({name.rsplit("/", 1)[0] for name in state.SECRETS if "/" in name}))
+"""The folders under the state folder that hold a secret: reading one of them whole reads it."""
 SCRIPT_BYTES = 65536
 PROSE_VERBS = frozenset({"gh", "git", "poolhouse-workspace", "lead-review"})
 PROSE_FLAGS = frozenset({"--body", "--title", "--note", "--notes", "--subject", "--message"})
@@ -33,6 +43,13 @@ QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\$`])*\"")
 """A quoted word that runs nothing."""
 REACHES_OUT = frozenset({"__builtins__", "__import__", "eval", "exec", "globals", "redirect_stdout", "setattr", "stdout", "vars"})
 """Names through which Python code can make `print` or a docstring mean something else, or send what is printed elsewhere."""
+
+
+def in_secret(path: str, roots: list[str]) -> bool:
+    """Whether ``path`` lies in a secret of the account's state folder or of one of ``roots``, case-folded state folders."""
+    low = path.casefold()
+    places = (f"{root}/{name}" for root in roots for name in state.SECRETS)
+    return bool(PLACED.search(path)) or any(low == place or low.startswith(place + "/") for place in places)
 
 
 def flatten(command: str) -> str:
@@ -92,14 +109,16 @@ def operands(rest: list[str], printed: bool, shells: frozenset[str] | None) -> l
     text, or where it is code judged by itself: Python's, and that of one of ``shells``. None for ``shells``: the line could not
     be split with certainty, and nothing is left out for being a mention."""
     verb = rest[0].rsplit("/", 1)[-1]
+    routed = verb == "poolhouse" and rest[1:2] == ["workspace"]
+    said = rest[1:] if routed else rest  # the workspace command and its words, however it was reached
     quiet: set[int] = set()
     if shells is not None:
         if verb in ("echo", "printf") and printed and "-v" not in rest:
             quiet.update(range(1, len(rest)))
         elif verb in ("grep", "egrep", "fgrep", "rg"):
             quiet.update(_pattern_at(rest))
-        elif verb in PROSE_VERBS:
-            posts = verb == "poolhouse-workspace" and (rest[1:2] in (["announce"], ["send"]) or rest[1:3] == ["board", "post"])
+        elif verb in PROSE_VERBS or routed:
+            posts = (routed or verb == "poolhouse-workspace") and (said[1:2] in (["announce"], ["send"]) or said[1:3] == ["board", "post"])
             quiet.update(i for i, word in enumerate(rest) if i and (
                 rest[i - 1] in PROSE_FLAGS or word.partition("=")[0] in PROSE_FLAGS or (posts and any(c.isspace() for c in word))))
         inline = r"-c" if verb in PYTHON_CODE else r"-[a-z]*c" if verb in shells else ""

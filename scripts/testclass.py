@@ -1,4 +1,4 @@
-"""Which admission class a scripts/test run belongs to: decided by its estimated duration, not by names."""
+"""Which admission class a poolhouse test run belongs to: decided by its estimated duration, not by names."""
 from __future__ import annotations
 
 from dataclasses import dataclass

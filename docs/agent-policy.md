@@ -76,7 +76,7 @@ handling, HTTP framing) may stand in only where no model behaviour is under test
 
 A failed model call stops the run loudly; no silent fallback substitutes a default, a cached answer or another action. A
 recording exists only as a mode the user selects, is a replay of a genuine run and is labelled recorded. Before briefing
-a demo or test around a model, read how existing code and tests already load it (`poolhouse-decide fetch|ask`, the
+a demo or test around a model, read how existing code and tests already load it (`poolhouse decide fetch|ask`, the
 decider tests) and have the worker use that path.
 
 ### One thing computing on the GPU at a time
@@ -91,7 +91,7 @@ a smoke test during a long run. A second request waits for the first.
   compared with one measured alone): measured on one machine with Qwen3.8-Flash-Next, a one-line reply on a second
   slot during an extraction took 81s against a second or two alone and slowed the extraction too. So `--parallel 1`
   unless something genuinely needs concurrent conversations; a program that reads and answers over the same model does
-  both through the same server, one after the other. `poolhouse-serve status` shows a server's slots and the resident
+  both through the same server, one after the other. `poolhouse serve status` shows a server's slots and the resident
   models; check it before a run that will take hours.
 
 ### Never a real person
@@ -629,7 +629,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
 **Landing, step by step.** These steps are the whole procedure, in this order (docs/landing.md).
 
 1. **Prepare.** In your own worktree beside the primary checkout: fetch, merge `origin/<dev>`, run the change's own
-   tests with `scripts/test all <files>`, commit by named files.
+   tests with `poolhouse test all <files>`, commit by named files.
 2. **Open a pull request.** `git push origin HEAD` (your own branch), then `gh pr create --base <dev>`. The commit
    hook records the authoring agent in each commit message. Never merge your own. The pre-push hook guards refs only.
 3. **Review.** The agent that spawned the author, or any other session than its authors, reads the diff and records its verdict on that commit:
@@ -702,13 +702,13 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
   behaviour it drops. A feature is not landed until a person can reach it in the interface.
 - A conflict resolution does not weaken an authority, locality or verification check by accident; a weakening the owner
   ordered is made on purpose and named in the commit message. A diff removing or weakening an assertion in a red-team, guard or
-  authority test fails the pull request's `gates` job (`scripts/hooks/weakened-assertions`, which the commit-msg hook only
+  authority test, or in a helper file under `tests/` (not a `test_*.py` module), fails the pull request's `gates` job (`scripts/hooks/weakened-assertions`, which the commit-msg hook only
   reports) unless the pull request carries an attestation: a reviewer other than the authors reads it and pushes one empty commit
   under its own git name whose message has a `Reviewed-by-second: NAME` line. Any such session may
   attest; the check refuses a line that names an author (an `Author-agent:` or `Co-Authored-By:` of a commit or of the description, compared without case) and a commit by the git
   identity of a commit that changed files. The reviewer sets its own git name for that one empty commit, since all sessions here share one:
-  `git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty` with `Reviewed-by-second: NAME` in the message. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
-- Code on the default path of `scripts/test` or a hook has a measured fixed cost and a test that bounds it.
+  `git -c user.name=NAME -c user.email=NAME@example.invalid commit --allow-empty` with `Reviewed-by-second: NAME` in the message; the commit hook adds no `Author-agent:` line to it. The line names a reviewer and is no signature, as with `lead-review`. An `Owner-order:` line is the owner's.
+- Code on the default path of `poolhouse test` or a hook has a measured fixed cost and a test that bounds it.
 
 ### Cleanup
 
@@ -743,7 +743,7 @@ installation and verification. Reproduce the exact installed command at once and
 checkout test; never swallow a failure or proceed as though a broken hook succeeded, fabricate a trust hash or bypass
 authorization. The fix is complete only when the actual configuration selects the repaired artifact, trust approval is
 saved and the installed and the normal host-triggered hook both run; anything short of that is a checkpoint ("Updating
-to a fix"). Inspect records with `poolhouse-doctor hooks [ID]` or `python -m poolhouse.hook_diagnostics [ID]`. Procedure:
+to a fix"). Inspect records with `poolhouse doctor hooks [ID]` or `python -m poolhouse.hook_diagnostics [ID]`. Procedure:
 docs/development.md, "Hook failures and runtime cutover checks".
 
 ### Reviewing the backlog
@@ -772,7 +772,7 @@ reads only what it flags.
 
 ### Scoped merge gates and background verification
 
-For maintenance of this repository, agents test changed behavior through `scripts/test` with reviewed explicit selectors.
+For maintenance of this repository, agents test changed behavior through `poolhouse test` with reviewed explicit selectors.
 This is repository workflow guidance, not a runtime prerequisite for library consumers or their test commands.
 Use `scripts/affected.py` to identify relevant importers and checks, then choose the smallest useful scope that covers
 the changed behavior, including browser, subprocess, packaging and platform checks where relevant. Its selection
@@ -810,7 +810,7 @@ test file. The available `quick` and `gate` commands serve relevant verification
 
 Mechanics: tests/README.md, docs/test-execution.md, docs/test-reuse.md, docs/agent-rules.md ("Running the tests").
 
-- This repository's maintained test runs use the test broker (`scripts/test`, `scripts/test-on-linux`; shared CPU admission,
+- This repository's maintained test runs use the test broker (`poolhouse test`, `scripts/test-on-linux`; shared CPU admission,
   `scripts/testslots.py status`; model-backed work also needs the model/GPU grant). Do not bypass a queue or a lease,
   start a competing full run, disable platform isolation, grant container privileges, or extend a temporary preview
   pause indefinitely to get a quiet gate. Ordinary pytest commands are not intercepted or required to register a workspace. A CPU lease is not
@@ -869,11 +869,11 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
   a number rises or falls unrecorded). A commit is never stopped for a quality check: the pre-commit and commit-msg hooks
   report a new budgeted site (`scripts/hooks/budgets`), a `budgets.json` number that rose
   (`scripts/hooks/budgets-only-fall`) and a guard, authority or red-team test that lost strength
-  (`scripts/hooks/weakened-assertions`), and the commit goes ahead. The merge decides: the `gates` job of `ci.yml`, a
+  (`scripts/hooks/weakened-assertions`, test helpers included), and the commit goes ahead. The merge decides: the `gates` job of `ci.yml`, a
   required check on the development branch, runs `scripts/budgets` over the tree and all three with `--against` the pull
   request's base. A data file, a real person's name and an agent's commit on `main` or a development branch where
   `scripts/hooks/primary-only` refuses it still stop a commit.
-- The size gates carry no number: `deep-files` (1,000 lines of Python, with a warning over 900) and `deep-components` (500 lines of the HTML,
+- The size gates carry no number: `deep-files` (1,000 lines of hand-written Python and Rust, with a warning over 900) and `deep-components` (500 lines of the HTML,
   JavaScript and CSS a page is assembled from) are `HARD = True`, take no line in `budgets.json` and fail on a single
   finding; a file over the limit is a file to split, never an allowance to record. `mutation-survivors: 0`
   means no recorded survivor is left, not that the tests catch everything. The metrics, floors, ratchet, duplicates,
@@ -885,7 +885,7 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 - **Install what can be installed.** Nothing fails, refuses or quietly does less for want of a library, tool, browser,
   runtime or built artifact that Poolhouse can install or build: it does so the first time it is needed, with the
   installers it has (`poolhouse.provision` for a declared extra, `serve.build_recover` for llama.cpp,
-  `opencode_install.keep` for a pinned release asset, `fleet.environment.provide` for the job environment). It goes
+  `pinned_tool.keep` for a pinned release asset, `fleet.environment.provide` for the job environment). It goes
   into Poolhouse's state or the project's environment (never a system Python or the account's own settings), says what
   it is doing, is done by one process while the others go on with what is already here, works offline once cached, and
   never happens at upgrade time. `POOLHOUSE_INSTALL_AT_NEED=off` and a LAN-only download source stop every download
@@ -907,19 +907,19 @@ no shape this repository has decided to live with. Budgets and red-team debt onl
 - A write is never held back for code quality. Claude Code's edit guard (`scripts/hooks/claude-edit-guard`) tells the
   agent beside the edit when it adds a function whose body already exists elsewhere, a raw HTTP call, a docstring over
   twelve lines or a signature over eight parameters, or takes a file over its line limit or makes an already-over file
-  longer; the gates judge it before the work merges (`scripts/install-hooks.sh` installs the pre-commit chain).
+  longer; the gates judge it before the work merges (`scripts/install-hooks.py` installs the pre-commit chain).
 
 ## 6. Models and GPU
 
 ### Driving a model on this machine
 
-- Never point `poolhouse-claude`, `poolhouse job` or `poolhouse-chat` at a checkout you are editing: an agent with
+- Never point `poolhouse-claude`, `poolhouse job` or `poolhouse chat` at a checkout you are editing: an agent with
   file access edits the files it finds, and a small model will happily rewrite `CLAUDE.md` because it was asked to say
   hello (a 0.8B model driven in the primary checkout deletes paragraphs of this file and changes a heading, and
   `git add -A` sweeps the edit into an unrelated commit). Drive them in a scratch directory; stage the files you changed
   by name (section 4, "Worktrees").
-- **Never start a model server by hand.** `poolhouse-serve up MODEL` is a lease from the broker (it admits against
-  memory, queues, picks the port, applies the measured profile, and is held until `poolhouse-serve down MODEL`);
+- **Never start a model server by hand.** `poolhouse serve up MODEL` is a lease from the broker (it admits against
+  memory, queues, picks the port, applies the measured profile, and is held until `poolhouse serve down MODEL`);
   `poolhouse-claude`, `poolhouse job` and `agent start` take a lease too. This is the explanation, not the
   enforcement: a `Lease` cannot be made outside the broker's grant (`poolhouse.serve.grant`),
   `tests/test_serve_no_bypass.py` and the hard `server-starts` budget gate fail on a new spawn site, and the bash guard
@@ -941,7 +941,7 @@ Owner's standing choices; do not ask again.
   stay as history, not as a matrix row.
 - MTP (multi-token prediction) draft heads are on by default when the model has a matching trusted head and the managed
   llama.cpp build supports it; llama.cpp tracks the bleeding edge through the managed head builds, not a pinned stable
-  release, and `poolhouse-serve llama-cpp ensure` updates to upstream master whenever the machine is idle.
+  release, and `poolhouse serve llama-cpp ensure` updates to upstream master whenever the machine is idle.
 - Decision models are as easy to call locally as hosted ones (a state and closed questions in, typed answers with
   probabilities out, no text generation); the default decider is `StrandsAgents/strands-decider-2B-hobson-v19`
   (Qwen3.5-2B base). Fine-tuned deciders are never committed: datasets and weights stay in caches, the repo keeps

@@ -20,7 +20,7 @@ process 1. The supervisor restarts the node when it exits, so the node does not 
 State directories of tests are `<temp root>/ml*/node` (`tempfile.mkdtemp(prefix="ml")`), on macOS under `/tmp` or the per-user
 `/var/folders/.../T`. Read-only look at this machine, 2026-10-16: the two supervisors in `HANDOFF.md` (19693 and 39662, states
 `/tmp/mlsbrww15g/node` and `/tmp/mlvty3d6mq/node`) have parent 1, a test interpreter, a node child (19776 for the first), and
-these entries in their own environment, which the test broker (`scripts/test`, `testboard.identity`) exports to every run:
+these entries in their own environment, which the test broker (`poolhouse test`, `testboard.identity`) exports to every run:
 `DEV_TEST_AGENT={"id": ..., "parent": "", "source": "workspace-session", "job": ...}`, `DEV_TEST_NODE_BINARY` (a binary in the
 runner's cache folder `~/.cache/poolhouse/test-node/`), `POOLHOUSE_WORKSPACE_AGENT` (the same id, a Codex session) and a
 `POOLHOUSE_HOME` inside a pytest temporary folder. The production supervisor (5989, parent 1, started 2026-10-14) differs in
@@ -175,7 +175,7 @@ is logged with its rule so a later plan can say "refused before, unchanged". The
   stop the process.
 - The shared production node and its supervisor, on any state directory under the account's state root: stop, swap, restart.
 - A run that is still going, however long (a parent that is a live test worker), a model server and its broker lease
-  (`poolhouse-serve down`), and any process of another OS user.
+  (`poolhouse serve down`), and any process of another OS user.
 - Deleting a state directory or any file; signalling a process group; Windows (the verb refuses with one sentence; the
   controller there uses events, not signals).
 - Nothing waits for a person under any preset (owner, 2026-10-16). `tests.reap` is in `PROD_DELEGATED`, so a lead's `--apply`

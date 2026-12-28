@@ -1,6 +1,6 @@
 """Three callers, three models, one machine: the broker holds all three leases.
 
-Each caller is its own process calling `ServerManager.lease` with nothing else set. The
+Each caller is its own process calling `Broker.take` with nothing else set. The
 broker (a real daemon process) starts the servers, records who holds each, rates their
 memory together, and queues the requests sent to them.
 """
@@ -40,8 +40,8 @@ from poolhouse.serve import ServerManager, ServerSpec, free_port
 from poolhouse.serve.backend import ServerFailed
 manager = ServerManager()
 try:
-    info = manager.lease(ServerSpec(model=sys.argv[1], port=free_port(), context=512),
-                         preflight=False, timeout=60)
+    info = manager.broker.take(ServerSpec(model=sys.argv[1], port=free_port(), context=512),
+                               preflight=False, timeout=60)
 except ServerFailed as why:
     print(json.dumps({"refused": type(why).__name__, "said": str(why)}), flush=True)
     raise SystemExit(0)

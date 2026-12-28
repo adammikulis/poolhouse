@@ -10,7 +10,7 @@ of the pool, with one claim for each job: [design-pool-jobs.md](../design-pool-j
 
 ## A job file, `docs/jobs/ID.toml`
 
-A job file is a job file, in the one format every job written in a repository shares (`poolhouse.jobfile`): `kind`, `title` and `check`
+A job file is a job file, in the one format every job written in a repository shares (`poolhouse.jobfile`): `kind` and `title`
 come first, and the kind says the rest. A job is a job of kind `agent`.
 
 | Field | Holds |
@@ -20,7 +20,7 @@ come first, and the kind says the rest. A job is a job of kind `agent`.
 | `row` | The first words of its HANDOFF.md row |
 | `read` | Files to read, or `path:first-last` lines of one |
 | `write` | Files it may change. Work that changes anything else, beside the edits that land the job, is sent back |
-| `check` | The acceptance check: `scripts/test all SELECTORS` or `test [!] -e PATH`, joined by `&&`. The agent runs it in its worktree and the runner again on the commit, with no sandbox |
+| `check` | The acceptance check: `poolhouse test all SELECTORS` or `test [!] -e PATH`, joined by `&&`. The agent runs it in its worktree and the runner again on the commit, with no sandbox |
 | `creates` | Files and test selectors the work itself makes |
 | `step`, `after` | Order within the row, and jobs that must land first |
 | `closes` | Landing it finishes the row |
@@ -80,7 +80,7 @@ with no wait after its own jobs. After someone else was seen with the model it l
 up and nobody else was seen, it asks the broker at once for the job model, in the owner's shape (`backlog_keep.JOB_SERVE`, or one plain sentence saying the job model is not installed), under a lease of its own: one compute job
 through the broker, which admits it against the device's memory. It gives that lease back as soon as any other ask is queued (the job model in
 another shape too), anyone claims or waits for the device, or no job is ready; an ask of its own still queued is withdrawn. Nobody shares its hold: a
-`poolhouse-serve up` of the same shape takes a hold of its own on that server, on its own terms, which stays up when the runner gives its lease back.
+`poolhouse serve up` of the same shape takes a hold of its own on that server, on its own terms, which stays up when the runner gives its lease back.
 A job's agent takes a server already up and never starts one, and
 the runner stops it when someone else comes for the model: a process outside the agent's own that holds a server, claims the device, waits for
 either or asks the job's server through Poolhouse, which the stopped run's result names. Poolhouse's own canary check counts as nobody's use. The

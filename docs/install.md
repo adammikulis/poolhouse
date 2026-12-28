@@ -2,13 +2,6 @@
 
 One script per platform, four modes. Re-running any of them upgrades in place.
 
-**From ml-stack 0.2.1** (the earlier name of Poolhouse): run the script, or download the app and open it. The old install is removed
-with no command from you: its start at login, daemon, commands, app, program folders and pool state. Models, measurements, training
-outputs, files pushed to the machine and a source checkout stay. A headless install that started at login still does. While the old
-install runs a job or a model server nothing is removed and no work is ended; the next start of Poolhouse removes it. On Windows it is
-removed once the WSL runtime Poolhouse needs ([windows-runtime.md](windows-runtime.md)) is ready. Nothing is converted: found a new
-pool. The old app's own update check cannot install Poolhouse.
-
 **macOS and Linux:**
 
 ```
@@ -45,7 +38,7 @@ while you are logged in; the fourth is per machine:
 | as | you | still you — see below |
 | the Windows firewall | one approval prompt, once | the same, in the same step |
 | the macOS firewall and Local Network prompts | name "Poolhouse" (never python3.13), asked once; the answer belongs to Poolhouse alone | the same |
-| the macOS wired limit | `sudo` once, offered by the app's first run and by `poolhouse-setup` | applied in the same step, since it already has the rights |
+| the macOS wired limit | `sudo` once, offered by the app's first run and by `poolhouse setup` | applied in the same step, since it already has the rights |
 | the model cache | yours, `~/.cache/huggingface` | **the same one.** One cache per machine, shared, never duplicated |
 
 That last row is why `--system` installs the service to run **as the account that ran it**
@@ -58,7 +51,7 @@ says they would be downloaded again; `--adopt-cache` *moves* the cache to the sh
 leaves a symlink behind, so your own tools keep working and every file still exists once.
 Declining leaves your cache alone. It never copies.
 
-That cache is also where Poolhouse puts what it downloads. `poolhouse-models pull`, `fetch`, `snapshot`
+That cache is also where Poolhouse puts what it downloads. `poolhouse models pull` (with `--snapshot` for a whole repository)
 and serving an `hf:` reference write the layout `huggingface_hub` writes (`models--owner--repo/blobs`,
 `snapshots/<commit>`, `refs`) into whichever folder `HF_HUB_CACHE`, `HF_HOME` or `XDG_CACHE_HOME` names,
 so `hf`, transformers and Poolhouse share one copy.
@@ -104,10 +97,10 @@ validated local wheel or a bundle containing it, for example
 `python -m pip install --find-links dist '.[telemetry]'` from the source checkout. This
 build option creates local install artifacts; it does not publish or commit either project.
 
-Past the install, every step is a Poolhouse command rather than shell -- `poolhouse-setup`
-(what this machine can do), `poolhouse-serve build` (llama.cpp), `poolhouse-models fetch`
+Past the install, every step is a Poolhouse command rather than shell -- `poolhouse setup`
+(what this machine can do), `poolhouse serve build` (llama.cpp), `poolhouse models pull`
 (into the one cache, every download checked against its sha256), `poolhouse-traind
---persist`, and `poolhouse-doctor` at the end, whose lines it prints.
+--persist`, and `poolhouse doctor` at the end, whose lines it prints.
 
 **Or download it yourself** from the [latest release](https://github.com/adammikulis/poolhouse/releases/latest):
 
@@ -136,31 +129,31 @@ decided in one place (`poolhouse/platform.py`): a job gets its own process group
 stopped with a `CTRL_BREAK_EVENT` it can catch as `SIGBREAK`, the one-runner lock is
 `msvcrt.locking` where POSIX has `flock`, the daemon token is made private with `icacls`
 where `chmod 600` would only flip the read-only bit, and `poolhouse-traind --persist`
-registers a Scheduled Task at logon (`com.poolhouse.traind.login`) the way `poolhouse-serve
+registers a Scheduled Task at logon (`com.poolhouse.traind.login`) the way `poolhouse serve
 build --persist` registers its weekly refresh. `--system` registers a second one
 (`com.poolhouse.traind.system`) at `ONSTART` instead, so the machine is a device before anyone
 logs in -- with `/RU <you>` rather than `/RU SYSTEM`, because SYSTEM has its own profile and
 would download every model again into an empty cache. It is a Scheduled Task rather than a
 real service because a service needs a wrapper to hold a long-lived Python process, while a
 startup task is one line and survives a reboot either way. Two things a Windows machine needs that the
-others do not: llama.cpp comes from `poolhouse-serve build --from release` (a release zip,
+others do not: llama.cpp comes from `poolhouse serve build --from release` (a release zip,
 since most Windows installs have no compiler), and **Windows Defender Firewall blocks the
-daemon's TCP 8770 inbound by default**, so `poolhouse-pool members` on
+daemon's TCP 8770 inbound by default**, so `poolhouse pool members` on
 another machine sees nothing until, in a prompt opened as administrator:
 
 ```
 netsh advfirewall firewall add rule name="Poolhouse" dir=in action=allow profile=private protocol=TCP localport=8770
 ```
 
-`poolhouse-setup` prints that line as a finding until the rule exists. The first time on a
+`poolhouse setup` prints that line as a finding until the rule exists. The first time on a
 new Windows machine, in this order, each of which should say what follows it:
 `pip install -e .` (an editable install, so `poolhouse-traind` is on PATH);
-`poolhouse-setup` (the firewall finding, `!` until the rule is added, then `ok`);
-`poolhouse-doctor` (the checkout and hooks);
-`poolhouse-serve build --from release` ("current -> ...\builds\bNNNN" after "verifying");
+`poolhouse setup` (the firewall finding, `!` until the rule is added, then `ok`);
+`poolhouse doctor` (the checkout and hooks);
+`poolhouse serve build --from release` ("current -> ...\builds\bNNNN" after "verifying");
 `poolhouse-traind --persist` ("installed to start at login", then a `traind.log` under
 `~\.poolhouse` that begins `poolhouse traind on http://0.0.0.0:8770`);
-`poolhouse-pool members` from another machine (the Windows box listed with its GPU). `ci.yml`'s
+`poolhouse pool members` from another machine (the Windows box listed with its GPU). `ci.yml`'s
 `windows` job runs `install.ps1 -Headless` end to end on a Windows runner -- a venv under a
 scratch prefix, the console scripts on its own PATH, then `-Uninstall` taking the venv away
 again -- against a wheel built in the same job, with no model and no network.
@@ -237,7 +230,7 @@ a runtime launcher, or the service manager does not hold the unit.
 |---|---|---|
 | `pool-daemon` | the daemon, at login | restart on failure, 30 s apart, at most five starts in five minutes (systemd), a throttle interval (launchd), a retry count (Windows) |
 | `runtime-ensure` | `poolhouse runtime ensure` at load and hourly, with no agent identity in its environment | a schedule, not a resident process |
-| `llama-cpp-ensure` | `poolhouse-serve llama-cpp ensure` at load and daily (optional; see [llama-cpp-tracking.md](llama-cpp-tracking.md)) | a schedule, not a resident process |
+| `llama-cpp-ensure` | `poolhouse serve llama-cpp ensure` at load and daily (optional; see [llama-cpp-tracking.md](llama-cpp-tracking.md)) | a schedule, not a resident process |
 
 The daemon holds a per-root lock, so a second start exits instead of competing, and rotates the
 log files under `~/.poolhouse/autostart/logs` when one passes 5 MiB (three copies kept; systemd
@@ -255,7 +248,7 @@ Checking a reboot is manual, because a test cannot reboot a machine:
 
 1. `prepare`, `install`, then `status` prints `autostart: current`.
 2. Reboot, log in, wait a minute. `status` prints `autostart: current` and
-   `poolhouse-pool members` from another machine lists this one.
+   `poolhouse pool members` from another machine lists this one.
 3. Kill the daemon process: it returns within the restart interval; kill it six times in
    five minutes and the manager stops restarting it (systemd), which `status` shows as drifted.
 4. Edit the unit file: `status` prints `drifted`. `rollback` restores the file it replaced.
@@ -299,9 +292,9 @@ The first `ensure` records `--checkout`. Commands live in Poolhouse's state `bin
 
 1. builds the commit into a new tree beside the old ones;
 2. smokes it: the package imports under `-I`, its stamped commit equals the commit, `poolhouse-workspace --help` runs through freshly written launchers, and `claude-session-start`, `claude-session-end`, `claude-subagent-start` and `claude-subagent-stop` from that commit run against a temporary home and state root;
-3. rewrites every launcher with a temporary file and a rename, then publishes `selected.json`.
+3. rewrites every launcher, all of them or none, then publishes `selected.json`. Windows refuses to overwrite the file of a running program (the host is `poolhouse-traind.exe`), so there the old launcher is renamed aside and deleted by a later deploy once nothing runs it.
 
-A failed build or smoke removes the new tree, records the failure and leaves the previous runtime selected. Nothing waits for agents, jobs or models: running processes keep executing the tree they started from, and only new invocations see the new one. The daemon restarts onto the selected runtime at its own idle boundary (no job, no measurement, no busy model server).
+A failed build or smoke removes the new tree, records the failure and leaves the previous runtime selected. Nothing waits for agents, jobs or models: running processes keep executing the tree they started from, and only new invocations see the new one. The daemon restarts onto the selected runtime at its own idle boundary (no job, no measurement, no busy model server). Every `ensure` also asks the service manager to start an installed host that is not running (not one a person ended with the Windows task's End or disabled, and not while a restart holds the handover claim), stops a running host that holds its own launcher open, when no other launcher is held (at its job-preserving boundary; it is started again after the swap, also when the `ensure` is killed), puts back a launcher a killed or failed swap left missing, registers again a Windows task that stops on battery, and `restart-host` starts a stopped host and waits for it to answer.
 
 **The checkout's own environments.** A copy of Poolhouse installed into the recorded checkout's `.venv` or `venv` stays at the commit it was built from. An `ensure` that was not refused, whether or not its build succeeded, replaces such a copy while the checkout's HEAD is a published commit and, for a process an agent started, while `runtime.deploy` is not held back; the build a background `ensure` starts leaves this to the command that started it. The `ensure` process writes the editable install itself (a path file naming `src`, and metadata read from the published commit's `pyproject.toml`) and removes the copy: no build backend, environment interpreter or installer runs, and no dependency is installed. Commands the copy installed stay; a command added since needs an install. An environment in which git tracks a file, or with a link anywhere from its folder down to `site-packages`, is left alone, as are global environments, other projects and managed environments. Each copy replaced or left is one line and one activity record, and changes nothing else about the result; with no copy nothing is printed.
 
@@ -313,7 +306,7 @@ A failed build or smoke removes the new tree, records the failure and leaves the
 
 **Rollback.** `rollback` selects the newest earlier verified runtime (or `--to`), rewrites the launchers and holds the commit it left; `ensure` skips a held commit until the branch moves, or with `--force`.
 
-**Board.** A failed build or recovery posts `blocked` with the `poolhouse-doctor hooks` diagnostic id, as the live lead agent the node authenticates for the process (a name `--agent` or `POOLHOUSE_WORKSPACE_AGENT` supplies is checked against it, never taken on trust) when the board knows it; a switch to a new build posts nothing, and a board that does not answer changes nothing about the deploy. Each agent's device profile carries the commit of the runtime it runs.
+**Board.** A failed build or recovery posts `blocked` with the `poolhouse doctor hooks` diagnostic id, as the live lead agent the node authenticates for the process (a name `--agent` or `POOLHOUSE_WORKSPACE_AGENT` supplies is checked against it, never taken on trust) when the board knows it; a switch to a new build posts nothing, and a board that does not answer changes nothing about the deploy. Each agent's device profile carries the commit of the runtime it runs.
 
 **Who may deploy.** Any process of the user may run `ensure` of a published tip and `restart-host`: a person, an installer, a launcher, a login unit, CI, an agent with or without a session. They are attributed and audited and never refused for lack of a person, a lead agent or a session. `rollback` is the same for a process no agent started; a process an agent started needs the node to authenticate its session as a live lead (its session is registered again from its native session id first), and a process that cannot is refused and audited as refused. `ensure --allow-unmerged` needs the same session and an exact independent approval. What a deploy may select is decided by admission, not by the caller: a published ancestor of the development branch of the recorded repository, an epoch at or above the floor, a runtime that verifies, and for an unmerged commit an exact independent approval. `pin` and `unpin` keep the `runtime.deploy` authority gate: a lead agent passes while the owner has it delegated, which the Dev preset does and `poolhouse-workspace authority preset prod` takes back (`authority set person runtime.deploy` revokes it alone, `authority show` says which); the gate also stands in front of `--allow-unmerged` (with `runtime.deploy-unmerged`) and in front of nothing else, so holding it back does not stop an agent from `ensure` of a published tip, `restart-host` or naming the first source repository. `ensure --background` is as ungated as the foreground command; normal session and Git hooks do not request runtime updates.
 

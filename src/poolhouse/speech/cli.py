@@ -1,9 +1,9 @@
-"""``poolhouse-speech``: what this machine can hear and say, and doing either.
+"""``poolhouse speech``: what this machine can hear and say, and doing either.
 
-    poolhouse-speech providers
-    poolhouse-speech transcribe clip.wav --language en
-    poolhouse-speech say "the model is up" --out said.wav
-    poolhouse-speech regions clip.wav
+    poolhouse speech providers
+    poolhouse speech transcribe clip.wav --language en
+    poolhouse speech say "the model is up" --out said.wav
+    poolhouse speech regions clip.wav
 
 Every subcommand takes ``--provider NAME`` to pick one engine rather than the first that
 works, and ``--json`` to print what a program would read.
@@ -88,9 +88,9 @@ def _regions(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``poolhouse-speech`` -- transcribe a file, say a line, find the speech in a recording."""
+    """``poolhouse speech`` -- transcribe a file, say a line, find the speech in a recording."""
     parser = argparse.ArgumentParser(
-        prog="poolhouse-speech",
+        prog="poolhouse speech",
         description="Speech recognition, synthesis and voice activity on this machine, "
                     "whichever engine is installed.")
     subs = parser.add_subparsers(dest="command", required=True)
@@ -126,10 +126,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.run(args))
     except ProviderError as why:
-        log.warn(f"poolhouse-speech: {why}")
+        log.warn(f"poolhouse speech: {why}")
         return 1
     except OSError as why:
-        log.warn(f"poolhouse-speech: {why}")
+        log.warn(f"poolhouse speech: {why}")
         return 1
 
 

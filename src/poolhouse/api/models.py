@@ -2,7 +2,7 @@
 
 `pull` downloads one file of a Hub repository (every shard of a sharded build) into the standard cache layout
 (``$HF_HUB_CACHE``, else ``$HF_HOME/hub``, else ``~/.cache/huggingface/hub``); `path` says where it is without
-downloading anything. Anything that serves or loads a model (`ph.serve`, `poolhouse-serve`) finds it there.
+downloading anything. Anything that serves or loads a model (`ph.serve`, `poolhouse serve`) finds it there.
 """
 
 from __future__ import annotations

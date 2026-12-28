@@ -123,8 +123,7 @@ def test_offline_app_install_preserves_quarantine_and_opens_poolhouse(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     assert (destination / "Poolhouse.app/Contents/MacOS/app").read_text() == "native"
     assert log.read_text() == str(destination / "Poolhouse.app")
-    # an earlier ml-stack is replaced by the app's own program before the window opens
-    assert Path(f"{log}.ran").read_text() == "-m poolhouse.fleet.autostart replace-ml-stack --start-at-login --next-login "
+    assert not Path(f"{log}.ran").exists(), "the installer ran the daemon program"
     assert "xattr" not in (ROOT / "packaging/install.sh").read_text()
 
 

@@ -60,11 +60,6 @@ class NodeUnavailable(OSError, errors.NotRunning):
     """The node could not be started or did not answer in time."""
 
 
-def default_state() -> Path:
-    """The node's state directory on this machine (`node_health.default_state`, which the fleet reads too)."""
-    return health.default_state()
-
-
 SOURCE = Path(__file__).resolve().parents[2]
 """The source checkout this code runs from, which a first-need build of the node compiles."""
 BUILD_LOCK = "node-build.lock"
@@ -108,7 +103,7 @@ def start_carried() -> str:
     if node_binary.shipped() is None:
         return ""
     try:
-        _end_earlier(default_state())
+        _end_earlier(health.default_state())
         ensure_node()
     except (OSError, ValueError, Busy, node_binary.NodeBinaryError) as exc:
         return str(exc)
@@ -176,7 +171,7 @@ def _presence(extra: list[str] | None) -> list[str]:
 
 
 def _start_supervisor(state: Path, extra: list[str]) -> spawned.Child:
-    parent = "" if state == default_state() else os.environ.get(node_supervise.PARENT_ENV, "")
+    parent = "" if state == health.default_state() else os.environ.get(node_supervise.PARENT_ENV, "")
     argv = ["supervise", "--state", str(state), *(f"--arg={word}" for word in extra), *(["--parent-pid", parent] if parent.isdigit() else [])]
     return spawned.child_of(jobs.detach("poolhouse.node_launch", argv, log=state / "supervisor.log"))
 
@@ -198,7 +193,7 @@ def _answers_or_ends(state: Path, supervisor: spawned.Child, wait_s: float) -> d
 def _starting_args(state: Path, extra: list[str] | None = None) -> list[str]:
     """The arguments a node of ``state`` is started with: ``extra``, else on the device's own state directory the machine's
     (`node_pool.network_args`); the LAN only where `lan.allowed`."""
-    if extra is None and state == default_state():
+    if extra is None and state == health.default_state():
         extra = node_pool.network_args()
     return _presence(lan.clamp(extra) if extra else extra)
 
@@ -212,7 +207,7 @@ def ensure_node(state: Path | None = None, *, extra: list[str] | None = None, wa
     Raises `NodeUnavailable` when it still does not answer after ``wait_s``, and `node_binary.NodeBinaryError` before starting
     anything when the binary is missing or does not match its recorded checksum.
     """
-    state = state or default_state()
+    state = state or health.default_state()
     extra = _starting_args(state, extra)
     if (said := node_health(state)) is not None:
         return said
@@ -265,7 +260,7 @@ def _ask_to_stop(state: Path, run: dict) -> None:
 
 def status(state: Path | None = None) -> dict:
     """What `runtime status` shows: whether the node answers, its version, pid, socket, uptime and binary, and whether it is supervised."""
-    state = state or default_state()
+    state = state or health.default_state()
     said, run = node_health(state), node_supervise.running(state)
     mine = said is not None and run.get("pid") == said.get("pid")
     return {"state": str(state), "healthy": said is not None, "supervised": supervised(state),
@@ -290,12 +285,12 @@ def _on_selection(state: Path, sha: str) -> dict | None:
 
 def behind(state: Path | None = None) -> bool:
     """Whether the node of ``state`` answers and advertises another build than the selected runtime's."""
-    return build_update.advertises_other(node_health(state or default_state()) or {})
+    return build_update.advertises_other(node_health(state or health.default_state()) or {})
 
 
 def supervisor_behind(state: Path | None = None) -> bool:
     """Whether the supervisor of ``state`` runs the code of a runtime other than the selected one."""
-    state, prefix = state or default_state(), runtime.selection_prefix()
+    state, prefix = state or health.default_state(), runtime.selection_prefix()
     return prefix is not None and _older_supervisor(state, node_supervise.running(state), prefix)
 
 
@@ -338,7 +333,7 @@ def swap(state: Path | None = None, *, wait_s: float = SWAP_WAIT_S, allow_unmerg
     nothing was changed). One node owns a state directory, so the old node stops and the new one starts on the same socket
     (pipe) path; the board is its logs on disk and is read again at start.
     """
-    state = state or default_state()
+    state = state or health.default_state()
     try:
         prefix = runtime.selection_prefix()
         if prefix is None:
@@ -450,7 +445,7 @@ def smoke(prefix: Path, *, wait_s: float = START_WAIT_S) -> dict:
 def _command(run):
     """A handler that prints the JSON of ``run(state, args)`` and exits 1 on a failure."""
     def handler(args) -> int:
-        state = Path(args.state) if args.state else default_state()
+        state = Path(args.state) if args.state else health.default_state()
         try:
             result = run(state, args)
         except OSError as exc:
@@ -469,7 +464,7 @@ GROUP.add("ensure", _command(lambda state, args: ensure_node(state, extra=args.a
 GROUP.add("status", _command(lambda state, args: status(state)), help="the node's health", options=STATE)
 GROUP.add("stop", _command(lambda state, args: {"stopped": stop_node(state)}), help="stop the node and its supervisor", options=STATE)
 GROUP.add("swap", _command(lambda state, args: swap(state)), help="move the node onto the selected runtime's binary", options=STATE)
-GROUP.add("supervise", lambda args: node_supervise.supervise(Path(args.state) if args.state else default_state(), args.arg, args.parent_pid),
+GROUP.add("supervise", lambda args: node_supervise.supervise(Path(args.state) if args.state else health.default_state(), args.arg, args.parent_pid),
           help="keep the node running (what `ensure` starts)",
           options=[*STATE, flag("--arg", action="append", default=[], help="an argument for `poolhouse-node run`"),
                    flag("--parent-pid", type=int, default=0, help="stop when this process has exited")])

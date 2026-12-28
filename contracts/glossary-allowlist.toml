@@ -117,9 +117,9 @@ reason = "images"
 # -- "pairing" as ordinary English: a bare pair, pairs or paired is banned only beside a device (glossary-rules.toml, near.pair) --
 
 [[allow]]
-path = ["src/poolhouse/graph/web/components/graph-detail.html", "tests/test_graph_page.py"]
+path = ["src/poolhouse/graph/web/components/graph-detail.html"]
 words = ["pair"]
-reason = "sentences pairing a subject with an object, and each test paired with the edit that makes it fail"
+reason = "sentences pairing a subject with an object"
 
 [[allow]]
 path = ["src/poolhouse/fleet/web/components/chat-preview.html", "tests/test_chat_preview_browser.py"]
@@ -376,7 +376,7 @@ path = ["src/poolhouse/fleet/web/*", "src/poolhouse/fleet/page.py", "examples/rb
         "tests/test_page_shell_browser.py", "tests/test_poolhouse_shots.py", "tests/test_rbmk_app.py",
         "tests/test_rbmk_room_2d.py", "tests/test_schedule_ui.py", "tests/test_setup_preparation_browser.py",
         "tests/test_startup_model_page.py", "tests/test_studio_*browser.py", "tests/test_vocabulary_browser.py",
-        "tests/test_fleet_daemon.py"]
+        "tests/test_fleet_daemon.py", "tests/test_fleet_device_report.py"]
 names = ["card"]
 reason = "a card of a page: a panel of the app's web components and styles, a machine's, a member's or a scenario's card, the first-run card, a room's card of the RBMK example; or a card of a video; never a job"
 
@@ -409,16 +409,6 @@ names = ["task"]
 reason = "history pinned to the commit it was measured at: the evidence files name the source paths and operations of that commit, the earned-trust document cites 0.2dev, the redteam coverage map names the hand-matched source ids of that code, the replication note and the test-time table name the old module and test names they describe"
 
 [[retired_allow]]
-path = ["src/poolhouse/state_reset.py", "tests/test_state_reset.py"]
-names = ["card", "delegate"]
-reason = "the install-time reset removes the folders of the retired names (`cards`, `delegates`, `delegate-queue`) by name: the names are what it deletes, and nothing else reads them"
-
-[[retired_allow]]
 path = ["scripts/hooks/claude-tool-guard", "scripts/hooks/review_verdicts.py", "scripts/hooks/stop_jobs.py"]
 names = ["task", "agent-task", "poolhouse-agent", "test-job", "job-state"]
 reason = "CI checks a pull request with the base commit's hooks laid over its tree (anti-tamper), and until this rename lands those three base hook files still say the retired words; the pull request's own copies are reworded. Remove this entry in the first change after the rename lands on the base branch"
-
-[[allow]]
-path = ["packaging/upgrade_check.py"]
-words = ["cluster"]
-reason = "names the key file an installed v0.2.1 wrote, to check that an upgrade removes it"

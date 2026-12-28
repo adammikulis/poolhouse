@@ -9,9 +9,7 @@ everything; where a rule is unsure it selects more.
 from __future__ import annotations
 
 import ast
-import json
 import re
-import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -172,9 +170,9 @@ PLUGINS = re.compile(r"""["']-p["'],\s*["'](\w+)["']""")
 def infrastructure(files: Mapping[str, Source]) -> dict[str, str]:
     """Files that run in every test session: conftest, the package marker and the ``-p`` plugins."""
     out = {"tests/conftest.py": "tests/conftest.py", "tests/__init__.py": "tests/__init__.py"}
-    runner = files.get("scripts/test")
+    runner = files.get("scripts/testrun.py")
     for name in PLUGINS.findall(runner.text) if runner else ():
-        out[f"scripts/{name}.py"] = f"the {name} plugin that scripts/test loads"
+        out[f"scripts/{name}.py"] = f"the {name} plugin that scripts/testrun.py loads"
     return out
 
 
@@ -228,37 +226,60 @@ def script_tests(files: dict[str, Source], rel: str) -> tuple[dict[str, str], se
     return ReferenceIndex(files).script_tests(rel)
 
 
-def lowered_only(old: object, new: object) -> bool:
-    """True when ``new`` differs from ``old`` only by integers that did not rise."""
-    if isinstance(old, dict) and isinstance(new, dict):
-        return old.keys() == new.keys() and all(lowered_only(old[k], new[k]) for k in old)
-    ints = isinstance(old, int) and isinstance(new, int) and not isinstance(old, bool) \
-        and not isinstance(new, bool)
-    return ints and new <= old  # type: ignore[operator]
-
-
-def budgets_lowered(root: Path, base: str) -> bool:
-    """True when budgets.json against its merge-base with ``base`` only fell; unsure is False."""
-    try:
-        mb = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=root, capture_output=True,
-                            text=True, check=True).stdout.strip()
-        old = subprocess.run(["git", "show", f"{mb}:{BUDGETS}"], cwd=root, capture_output=True,
-                             text=True, check=True).stdout
-        return lowered_only(json.loads(old), json.loads((root / BUDGETS).read_text(encoding="utf-8")))
-    except (subprocess.CalledProcessError, OSError, ValueError):
+def opens(source: Source, name: str) -> bool:
+    """Whether a script opens the file ``name``: joins it to a folder, hands it to ``open`` or ``Path``, or asks git for it at a
+    revision. Holding the name in a list or comparing a path with it opens nothing."""
+    if name not in source.blob:
         return False
+    tree = ast.parse(source.text)
+    held = {target.id for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+            and node.value.value == name for target in node.targets if isinstance(target, ast.Name)}
+
+    def named(node: ast.AST) -> bool:
+        return (isinstance(node, ast.Constant) and node.value == name) or (isinstance(node, ast.Name) and node.id in held)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and named(node.right):
+            return True
+        if (isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in ("open", "Path", "join", "joinpath")
+                and any(map(named, node.args))):
+            return True
+        if isinstance(node, ast.JoinedStr) and any(
+                isinstance(left, ast.Constant) and str(left.value).endswith(":") and isinstance(right, ast.FormattedValue)
+                and named(right.value) for left, right in zip(node.values, node.values[1:], strict=False)):
+            return True
+    return False
+
+
+def users_of(index: ReferenceIndex, rel: str) -> dict[str, str]:
+    """The test files that import, run or name ``rel`` themselves or through a tests helper. Another script that does is not
+    followed: what it opens for itself is judged by :func:`opens`."""
+    out: dict[str, str] = {}
+    seen, todo = {rel}, [rel]
+    while todo:
+        for name, reason in index.referrers(todo.pop()):
+            if is_test(name):
+                out.setdefault(name, f"{name} {reason}")
+            elif name.startswith("tests/") and name != "tests/conftest.py" and name not in seen:
+                seen.add(name)
+                todo.append(name)
+    return out
 
 
 def budget_tests(files: dict[str, Source]) -> dict[str, str]:
-    """Test files that check or read budgets.json, directly or through the scripts that read it."""
+    """Test files that check or read budgets.json: the budget tests, those that name it, and those that run a script that opens it."""
     why = {n: f"{n} checks the budgets" for n in files if is_test(n) and Path(n).name.startswith(
         ("test_budget", "test_optional_task_budget"))}
+    index = ReferenceIndex(files)
     for name, src in files.items():
-        if BUDGETS in src.text and not name.startswith("src/"):
-            if is_test(name):
-                why.setdefault(name, f"{name} reads {BUDGETS}")
-            elif not name.startswith("tests/"):
-                why.update({k: f"{v} (reads {BUDGETS})" for k, v in reaching(files, name)[0].items()})
+        if is_test(name):
+            if any(BUDGETS in value for value in src.consts) or (not src.parsed and BUDGETS in src.text):
+                why.setdefault(name, f"{name} names {BUDGETS}")
+        elif name.startswith(("scripts/", "tests/")) and src.parsed and opens(src, BUDGETS):
+            why.update({user: f"{reason} (reads {BUDGETS})" for user, reason in users_of(index, name).items() if user not in why})
+    while more := {name: f"{name} imports a test that reads {BUDGETS}" for name, src in files.items()
+                   if is_test(name) and name not in why and src.segments & {Path(test).stem for test in why}}:
+        why.update(more)
     return why
 
 

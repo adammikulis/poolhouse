@@ -132,7 +132,7 @@ def ensure(env: Env | None = None, *, max_behind_hours: float = 0.0) -> Result:
         return Result("current", f"current: {mine} is the newest upstream", build=str(got["build"] or ""))
     if got["pinned"]:
         return Result("pinned", f"pinned: the track is pinned to {got['pinned']}, so newer upstream builds are "
-                      "not used; `poolhouse-serve llama-cpp pin --off` resumes tracking", 2)
+                      "not used; `poolhouse serve llama-cpp pin --off` resumes tracking", 2)
     age = env.age_hours()
     if max_behind_hours and age is not None and age < max_behind_hours:
         return Result("current", f"current: {mine} was made {age:.0f}h ago, within the {max_behind_hours:g}h allowed")

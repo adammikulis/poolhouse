@@ -87,7 +87,7 @@ def compared(against: str) -> tuple[str, str, tuple[str, ...]] | None:
     if os.environ.get("SKIP_BUDGETS") and not any(os.environ.get(m) for m in ("CLAUDECODE", "POOLHOUSE_AGENT")):
         return None  # a person's override; an agent's is ignored, as the budget rise below is refused to it
     if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").strip():
-        # a merge brings in commits that passed this hook already, and `scripts/test gate`
+        # a merge brings in commits that passed this hook already, and `poolhouse test gate`
         # (the shared gate) counts every metric over the whole tree; re-counting the
         # whole merge here took 65 s for a 675-file merge (docs/test-time.md)
         return None

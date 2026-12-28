@@ -4,7 +4,7 @@ holds and every checkout shares.
 The folder is named by a key: the cargo workspace's files (``app/Cargo.toml``, ``app/Cargo.lock``, the node crate and the app
 crate) and the compiler that builds them. The runner stages those files at a fixed path under the cache and builds there, in a
 cargo target folder of its own, so a build never writes under a checkout and every checkout reuses the dependencies another
-compiled. ``scripts/testnode.py build`` prints the binary's path for a run that is not started by ``scripts/test``.
+compiled. ``scripts/testnode.py build`` prints the binary's path for a run that is not started by ``poolhouse test``.
 
 A run that may not write the account's build folder, since others execute what is there (`isolation.test_fence`), builds in one of its own
 and is told the account's as a seed: what its folder lacks is first cloned from it, copy on write (`seeded`).
@@ -367,11 +367,17 @@ def fetch(cargo: str, work: Path, environment: dict[str, str]) -> None:
     raise BuildError(f"cargo fetch failed:\n{done.stderr.strip()[-2000:]}")
 
 
-def compile_node(work: Path, target: Path, cargo: str) -> Path:
+def build_jobs() -> int:
+    """The compiler processes one build asks for: a quarter of the cores, since the tests it serves each run on one."""
+    return max(1, (os.cpu_count() or 1) // 4)
+
+
+def compile_node(work: Path, target: Path, cargo: str, jobs: int) -> Path:
     """Build the node from the staged workspace; the binary cargo wrote."""
     try:
         done = testprocess.run([cargo, "build", "--locked", "-p", "poolhouse-node"], cwd=work,
-                               timeout=BUILD_TIMEOUT_S, env={**account_environment(), "CARGO_TARGET_DIR": str(target)})
+                               timeout=BUILD_TIMEOUT_S, env={**account_environment(), "CARGO_TARGET_DIR": str(target),
+                                                             "CARGO_BUILD_JOBS": str(jobs)})
     except (OSError, subprocess.TimeoutExpired) as error:
         raise BuildError(f"cargo build -p poolhouse-node did not run: {error}") from error
     made = target / "debug" / node_binary.name()
@@ -400,10 +406,11 @@ def ensure(root: Path, *, cache: Path | None = None, cargo: str = "",
                 for kept in ("workspace", "target"):
                     seeded(base / kept, lock=f"{FOLDER}/build.lock", say=say)
                 say(f"test: building the node binary for sources {key}")
-                with admit():
+                with admit() as admitted:
                     stage(app, files, base / "workspace" / "app")
                     stage_fixtures(root, base / "workspace")
-                    made = compile_node(base / "workspace" / "app", base / "target", compiler)
+                    made = compile_node(base / "workspace" / "app", base / "target", compiler,
+                                        getattr(admitted, "workers", build_jobs()))
                     staging = base / f".{key}.{os.getpid()}"
                     shutil.rmtree(staging, ignore_errors=True)
                     staging.mkdir()
@@ -427,8 +434,11 @@ def main(argv: list[str]) -> int:
     if argv != ["build"]:
         print("usage: scripts/testnode.py build", file=sys.stderr)
         return 2
+    import testslots
+
     try:
-        print(ensure(Path(__file__).resolve().parent.parent, say=lambda text: print(text, file=sys.stderr, flush=True)))
+        print(ensure(Path(__file__).resolve().parent.parent, say=lambda text: print(text, file=sys.stderr, flush=True),
+                     admit=lambda: testslots.lease(build_jobs(), 1, label="node build")))
     except BuildError as error:
         print(f"testnode: {error}", file=sys.stderr)
         return 1

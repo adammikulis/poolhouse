@@ -8,11 +8,11 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import scored_rows
 
 from poolhouse.bench import invented_digest, runs, save
 from poolhouse.bench.comparison import assemble, read_standards, write
 from poolhouse.bench.speed import KIND as SPEED
+from tests.kit.bench import scored_rows
 
 G = 2**30
 

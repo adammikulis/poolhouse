@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from tests.test_graph_bench import TINY, _Scripted
+from tests.kit.bench import TINY, Scripted
 
 
 def _measurable(tmp_path, monkeypatch):
@@ -22,7 +22,7 @@ def _measurable(tmp_path, monkeypatch):
 
     monkeypatch.setenv("POOLHOUSE_BENCH_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(bench, "footprint", lambda url: {"base_url": url})
-    monkeypatch.setattr(bench, "ask_from", lambda spec: _Scripted)
+    monkeypatch.setattr(bench, "ask_from", lambda spec: Scripted)
     graph = tmp_path / "g.json"
     graph.write_text(json.dumps(TINY))
     asked = tmp_path / "q.jsonl"

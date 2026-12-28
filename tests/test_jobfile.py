@@ -46,6 +46,27 @@ def test_a_job_written_and_read_again_is_the_same_job():
     assert tomllib.loads(jobfile.render(spec))["kind"] == "agent"
 
 
+SEQUENCE = 'kind = "sequence"\ntitle = "Night"\nsteps = ["smoke: quants build-tool", "then: quants report"]\n'
+
+
+def test_a_sequence_is_a_job_file_of_the_same_format_whose_steps_are_lines():
+    found = jobfile.read("night", SEQUENCE, jobfile.Sequence, kind="sequence")
+    assert (found.id, found.title, found.steps) == ("night", "Night", ("smoke: quants build-tool", "then: quants report"))
+    assert jobfile.read("night", jobfile.render(found), jobfile.Sequence, kind="sequence") == found
+
+
+@pytest.mark.parametrize(("text", "said"), [
+    (SEQUENCE.replace('title = "Night"\n', ""), "missing field(s): title"),
+    (SEQUENCE.replace('kind = "sequence"', 'kind = "agent"'), "reads jobs of kind 'sequence'"),
+    (SEQUENCE.replace('steps = ["smoke: quants build-tool", "then: quants report"]\n', ""), "missing field(s): steps"),
+    (SEQUENCE.replace('["smoke: quants build-tool", "then: quants report"]', '"quants report"'), "steps is a list of texts"),
+    (SEQUENCE + 'check = "test -e x"\n', "unknown field(s): check"),
+])
+def test_a_sequence_file_that_is_wrong_is_refused_and_says_how(text, said):
+    with pytest.raises(ValueError, match=said.replace("(", r"\(").replace(")", r"\)")):
+        jobfile.read("night", text, jobfile.Sequence, kind="sequence")
+
+
 def test_every_job_file_of_this_repository_is_read_in_the_one_format():
     found, broken = backlog.load(REPO)
     assert broken == {}

@@ -73,7 +73,7 @@ def test_a_lease_is_refused_while_somebody_else_measures(tmp_path, stranger):
     manager = ServerManager(backend=backend, state_file=tmp_path / "servers.json")
 
     with pytest.raises(Measuring) as why:
-        manager.lease(_spec(), roam=False, timeout=1.0)
+        manager.broker.take(_spec(), roam=False, timeout=1.0)
 
     said = str(why.value)
     assert "the card is being measured by python -m poolhouse.bench ask --model m.gguf" in said
@@ -89,7 +89,7 @@ def test_a_lock_with_no_record_beside_it_still_refuses(tmp_path, stranger):
     manager = ServerManager(backend=_Backend(), state_file=tmp_path / "servers.json")
 
     with pytest.raises(Measuring, match="wrote no record of itself"):
-        manager.lease(_spec(), roam=False, timeout=1.0)
+        manager.broker.take(_spec(), roam=False, timeout=1.0)
 
 
 def test_anyway_starts_it_regardless(tmp_path, stranger):
@@ -97,7 +97,7 @@ def test_anyway_starts_it_regardless(tmp_path, stranger):
     backend = _Backend()
     manager = ServerManager(backend=backend, state_file=tmp_path / "servers.json")
 
-    info = manager.lease(_spec(), roam=False, timeout=1.0, anyway=True)
+    info = manager.broker.take(_spec(), roam=False, timeout=1.0, anyway=True)
     assert backend.started == [info.port]
 
 
@@ -112,7 +112,7 @@ def test_the_measurement_adopts_the_server_it_is_serving_with(tmp_path, stranger
     monkeypatch.setattr("poolhouse.serve.manager.reported_models", lambda *a, **k: ["m.gguf"])
     monkeypatch.setattr("poolhouse.serve.manager.serving_params", lambda *a, **k: None)
 
-    info = manager.lease(spec, roam=False, timeout=1.0)
+    info = manager.broker.take(spec, roam=False, timeout=1.0)
     assert info.adopted, "a server already up costs the measurement no memory"
     assert backend.started == []
 
@@ -122,7 +122,7 @@ def test_the_process_holding_the_lock_serves_its_own_model(tmp_path):
     backend = _Backend()
     manager = ServerManager(backend=backend, state_file=tmp_path / "servers.json")
 
-    info = manager.lease(_spec(), roam=False, timeout=1.0)
+    info = manager.broker.take(_spec(), roam=False, timeout=1.0)
     assert backend.started == [info.port], "the holder is not refused by its own lock"
 
 

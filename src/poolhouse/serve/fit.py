@@ -16,7 +16,7 @@ which. llama.cpp does: at load it prints exactly what it allocated, per cache, i
 `poolhouse.serve.loadlog` reads those lines into **bytes per token of context** and **bytes
 fixed per sequence**, and this module keeps them, per model, in one file:
 `poolhouse/data/fit.json`, with `~/.poolhouse/fit.json` layered over it for a machine's own
-additions. `poolhouse-serve fit` is the command over this.
+additions. `poolhouse serve fit` is the command over this.
 
 The two numbers are what make the question answerable in either direction::
 
@@ -84,7 +84,7 @@ what the header formula cannot give) come across, and the weights do not -- they
 other file's, so they are read again off the file asked about (its size less its table, from
 its own header), never charged at the measured file's size.
 
-For a specific model, ``poolhouse-serve fit MODEL --tensors`` (`poolhouse.serve.tensors`)
+For a specific model, ``poolhouse serve fit MODEL --tensors`` (`poolhouse.serve.tensors`)
 totals the GGUF header's own per-tensor sizes -- the largest tensors with their type and
 shape, the lookup tables flagged, and experts against attention against table -- which
 answers "what is the 15.7G *of*" without serving anything.
@@ -396,7 +396,7 @@ def render(fits: Iterable[Fit], per_user: Sequence[int] = DEFAULT_PER_USER,
     """
     rows = [fit.at_room(room) for fit in fits] if room is not None else list(fits)
     if not rows:
-        return ("No model has been measured yet. `poolhouse-serve fit MODEL --measure` "
+        return ("No model has been measured yet. `poolhouse serve fit MODEL --measure` "
                 "serves it once and records what it allocated.")
     contexts = [int(c) for c in per_user if int(c) > 0] or list(DEFAULT_PER_USER)
     return ("\n\n".join(_block_md(f, contexts) for f in rows) if md

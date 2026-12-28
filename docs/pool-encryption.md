@@ -62,7 +62,7 @@ a test run, not on a state root other than the account's own, not from a checkou
 says; there is no variable that turns it on, so a script, a rig process or a test child that forgot a flag still cannot
 raise a Keychain prompt. The Rust node never touches the OS keystore: it reads its key from standard input
 (`--key-stdin`). Unattended processes never create the
-master and read it only after `poolhouse-security unlock`. Consequence: a headless device holds its
+master and read it only after `poolhouse security unlock`. Consequence: a headless device holds its
 secrets in a passphrase-wrapped key file (decision 8.1), the only mode section 3 counts as protection
 against a stolen disk.
 

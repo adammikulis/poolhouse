@@ -86,7 +86,7 @@ there; `import_runs(FILE.json, into, host=...)` does the same by hand from a
 `refused` saying which) when its checkout's commit is not the dispatcher's, when its
 `measuring.lock` is held or a bench of its own is still running, or when a model's
 estimated bytes exceed its room; otherwise it runs `python -m poolhouse.bench ... --detach` on itself
-and adopts the pid into its job list, so `poolhouse-pool status` shows it `measuring` and no
+and adopts the pid into its job list, so `poolhouse pool status` shows it `measuring` and no
 training job starts beside it. The dispatcher counts as a device through `here()`.
 
 ## Restarting the daemon
@@ -124,7 +124,7 @@ under the same name on every system, and the name is Poolhouse:
 | Windows | `python.exe` of the runtime (the file name and the version resource are Python's, and the path changes with every runtime, so a rule that names the program would be asked again at every update) | an inbound rule by port named "Poolhouse" (TCP 8770), added with one administrator prompt |
 
 `/health` says which program answered: `process` holds its `executable` (relative to the state root when it is inside it, else its
-name alone), its `name` and its `bundle_id` (empty when it is not Poolhouse's own). `poolhouse-setup` shows "fleet: daemon runs as",
+name alone), its `name` and its `bundle_id` (empty when it is not Poolhouse's own). `poolhouse setup` shows "fleet: daemon runs as",
 and `poolhouse runtime restart-host` replaces a host on the selected commit that is not yet running as Poolhouse.
 
 ## Joining a pool
@@ -133,10 +133,10 @@ A pool is founded and approved by a person's admin key on the Rust node (docs/no
 `poolhouse-traind`; a device joins with a short join code:
 
 ```
-owner$   poolhouse-pool add-device                     # prints a short join code
-newbox$  poolhouse-pool join CODE --host 192.0.2.44  # joins the owner's pool
-owner$   poolhouse-pool members                        # the new device is a member
-poolhouse-pool status                                  # the devices that answered
+owner$   poolhouse pool add-device                     # prints a short join code
+newbox$  poolhouse pool join CODE --host 192.0.2.44  # joins the owner's pool
+owner$   poolhouse pool members                        # the new device is a member
+poolhouse pool status                                  # the devices that answered
 ```
 
 `status` is that listing on its own:
@@ -163,10 +163,10 @@ following nothing, which is a machine somebody has to visit.
 3. Join it with the code from the first device, as above. Then, from the first device:
 
 ```
-poolhouse-pool members                                    the second device is a member
-scripts/test devices                                       each member, whether it takes tests, its platform, Python and last result
-scripts/test all tests/test_x.py --on NAME                those files there; its output arrives as it is written, prefixed [NAME]
-scripts/test all tests/test_x.py tests/test_y.py --on NAME --split     divide the files between this machine and NAME
+poolhouse pool members                                    the second device is a member
+poolhouse test devices                                       each member, whether it takes tests, its platform, Python and last result
+poolhouse test all tests/test_x.py --on NAME                those files there; its output arrives as it is written, prefixed [NAME]
+poolhouse test all tests/test_x.py tests/test_y.py --on NAME --split     divide the files between this machine and NAME
 ```
 
 A member takes tests from the pool's other members once the node authorizes the compute service for it (docs/test-farm.md). It runs them on
@@ -190,7 +190,7 @@ threat model and what is not built are in `docs/onboarding.md`.
 conversations at once:
 
 ```
-poolhouse-pool plan --users 36 --context 16384
+poolhouse serve plan --users 36 --context 16384
 DEVICE             MODEL                                            SLOTS  CONTEXT     USED     ROOM
 studio           Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf    31    16384   109.9G   110.0G
 larch            gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf                   5    16384     5.7G    24.0G
@@ -209,7 +209,7 @@ machine with room for the best model at one slot and a smaller one at six gives 
 a smaller model:
 
 ```
-poolhouse-pool plan --users 36 --context 16384 --prefer slots
+poolhouse serve plan --users 36 --context 16384 --prefer slots
 ```
 
 A user who gets no slot is counted, with every device's reason; so is a model with no memory
@@ -217,34 +217,18 @@ measurement and a memory measurement for a model nobody has scored. `--apply` se
 plan: each placed device's daemon runs its model with those slots (`POST /serve`), and what
 each is serving afterwards is printed. `--json` is the same as data.
 
-### Following main
+### Keeping current
 
-A machine that is a git checkout with an editable install can follow a branch instead of
-waiting for a release:
+A release install asks once a day for a newer release and installs it when the signature holds (`docs/release.md`); *install
+updates automatically* in Settings turns it off. A machine that runs from a git checkout follows its development branch: it
+fast-forwards from the checkout's own origin and never any other merge (a checkout holding commits origin does not have is
+reported and left alone, because resetting somebody's work in progress at three in the morning is unforgivable), then
+`poolhouse runtime ensure` builds, checks and selects the commit, and a running daemon restarts onto the selected runtime by
+itself. `poolhouse runtime pin` leaves a device as it is.
 
-```
-poolhouse-traind --persist --track main
-```
-
-Every five minutes it asks `git ls-remote` for the head of `main`, and when it has moved it
-fetches it and checks the tip commit's signature against the release key (`docs/release.md`);
-an unsigned commit, or one signed by another key, is not pulled. Then `git merge --ff-only
-FETCH_HEAD` (never any other merge -- a checkout holding commits `main` does not have is
-reported and left alone, because resetting somebody's work in progress at three in the
-morning is unforgivable), `pip install -e .` only if `pyproject.toml` or a lock file moved,
-and then a restart -- `launchctl kickstart` or `systemctl restart` where a login service is
-installed, a re-exec where there is not. A pull that fails changes nothing, so the daemon
-keeps running the code it started with and says so on the next `poolhouse-pool status`.
-
-Neither this nor the release update ever interrupts work: both wait for no job running, no
-benchmark measuring (the same lock `python -m poolhouse.bench status` reads, so a run started at the
-keyboard counts) and no model loaded. A machine part way through a sweep is left alone
-until it is not, however new the code is.
-
-What this is: **it runs a signed commit minutes after it is pushed**, with no review between
-the signature and the machine. `--track off` goes back to releases, and it is off unless asked
-for. It is remembered in the daemon's settings, so it is asked for once and
-survives a reboot.
+Neither ever interrupts work: an update waits for no job running and no benchmark measuring (the same lock
+`python -m poolhouse.bench status` reads, so a run started at the keyboard counts). A machine part way through a sweep is left
+alone until it is not, however new the code is.
 
 **Who can reach it.** The daemon listens on TCP 8770 and nothing else. It listens on this machine alone
 until `--lan`, `--host ADDRESS` or `--setup-from-lan` says otherwise. A request from another machine
@@ -273,8 +257,8 @@ claude mcp add poolhouse -- poolhouse-mcp
 
 or in a project's `.mcp.json`: `{"mcpServers": {"poolhouse": {"command": "poolhouse-mcp"}}}`.
 The tools are `serve_status`, `serve_up`, `serve_down`, `models_find`, `models_files`,
-`models_fetch`, `bench_run`, `bench_status`, `bench_history`, `bench_show`, `fleet_members`,
+`models_pull`, `bench_run`, `bench_status`, `bench_history`, `bench_show`, `fleet_members`,
 `world_make`, `setup_look` and `doctor`; a model load, a download and a
 measurement never block the call -- each returns a log path and a pid, and `bench_status`
-follows it. Joining a pool is a command a person runs (`poolhouse-pool join`), never an MCP tool. With `pip install 'poolhouse[mcp]'` the SDK's server is used; without it the
+follows it. Joining a pool is a command a person runs (`poolhouse pool join`), never an MCP tool. With `pip install 'poolhouse[mcp]'` the SDK's server is used; without it the
 command speaks the protocol itself.

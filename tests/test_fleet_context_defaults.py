@@ -8,12 +8,12 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.fleet import conversation_settings, serving, setup_preparation, startup_models
 from poolhouse.fleet.settings import Settings, apply_preferences
 from poolhouse.hub.probe import GIB, Gpu, MachineMemory
 from poolhouse.serve import estimate as est, largest, suggest
+from tests.kit.gguf import write_gguf
 
 MAC = MachineMemory(64 * GIB, 32 * GIB, True, 48 * GIB, (), "Darwin")
 
@@ -35,7 +35,7 @@ def model(tmp_path):
 
 
 def lease_into(captured):
-    return SimpleNamespace(lease=lambda spec, **_kw: captured.append(spec) or SimpleNamespace(port=23456))
+    return SimpleNamespace(broker=SimpleNamespace(take=lambda spec, **_kw: captured.append(spec) or SimpleNamespace(port=23456)))
 
 
 def start(tmp_path, model, monkeypatch, settings=None):

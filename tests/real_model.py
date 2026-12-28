@@ -6,7 +6,7 @@ and never started by hand. Nothing here skips: a missing model, a missing binary
 machine without the GPU a test needs fails that test and names the cause and the command that fixes it.
 
 Name the plugin in a test module (``pytest_plugins = ["real_model"]``), mark the module ``pytest.mark.real_model`` and
-run it with ``--real-model`` (``scripts/test all tests/FILE.py --real-model``). Shape assertions only for a small
+run it with ``--real-model`` (``poolhouse test all tests/FILE.py --real-model``). Shape assertions only for a small
 model: it is weak, and a test that needs a right answer asks for the use that pins a model able to give one.
 """
 
@@ -53,7 +53,7 @@ class Pin:
 
     @property
     def fetch(self) -> str:
-        return f"poolhouse-models fetch {self.ref}"
+        return f"poolhouse models pull {self.ref}"
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ def server_problem(account: Path) -> tuple[Path | None, str]:
     return None, ("LLAMA-SERVER MISSING: no llama-server binary "
                   + (f"at POOLHOUSE_TEST_LLAMA_SERVER={named}" if named else
                      "at ~/.poolhouse/llama.cpp/current or on PATH")
-                  + ". A test of a model needs a real one and never skips: poolhouse-serve llama-cpp update "
+                  + ". A test of a model needs a real one and never skips: poolhouse serve llama-cpp update "
                     "(or point POOLHOUSE_TEST_LLAMA_SERVER at a build).")
 
 
@@ -151,7 +151,7 @@ def busy_problem(running: list[Any]) -> str:
                       if isinstance(one, dict) else str(one) for one in running)
     return (f"COMPUTE BUSY: another llama-server is running ({named}) and stayed up for {BUSY_WAIT_S} s. A test "
             "does not load a model beside someone else's work, so it waits for it to finish and then fails. "
-            "`poolhouse-serve status` shows it, `poolhouse-serve down MODEL` stops one that is yours.")
+            "`poolhouse serve status` shows it, `poolhouse serve down MODEL` stops one that is yours.")
 
 
 def gpu_problem(system: str, machine: str) -> str:
@@ -256,11 +256,11 @@ class Real:
         if wanted.companion is not None and "mmproj" not in fields:
             fields["mmproj"] = self.projector(use)
         held = ServerManager(LlamaServerBackend(binary=binary, sandboxed=sandboxed))
-        info = held.lease(ServerSpec(model=model, port=free_port(), **fields), timeout=LEASE_S)
+        info = held.broker.take(ServerSpec(model=model, port=free_port(), **fields), timeout=LEASE_S)
         try:
             yield Served(info, model, binary, use)
         finally:
-            held.release(info)
+            held.broker.drop(info)
 
     @contextmanager
     def pointer(self) -> Iterator[str]:
@@ -277,7 +277,7 @@ class Real:
             self.monkeypatch.setenv("HF_HUB_CACHE", str(cache))
         why = router.unavailable("pointer", router.Config(backend="pointer"))
         stop(f"REAL MODEL MISSING: the Strands decider {STRANDS_V19.name} cannot run here ({why}). A test of a model never runs on a "
-             "stand-in and never skips; fetch it once: poolhouse-decide fetch" if why else "")
+             "stand-in and never skips; fetch it once: poolhouse decide fetch" if why else "")
         self.idle()
         self.request.getfixturevalue("serve_leases")
         with gpu.hold("test of the Strands decider", wait_s=BUSY_WAIT_S):
@@ -292,7 +292,7 @@ class Real:
         try:
             yield held
         finally:
-            held.close()
+            held.broker.stop_all()
 
 
 @pytest.fixture

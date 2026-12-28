@@ -1,4 +1,4 @@
-"""``poolhouse-memory``: it runs directly for a process no agent started, with no terminal and no prompt; an agent passes while the
+"""``poolhouse memory``: it runs directly for a process no agent started, with no terminal and no prompt; an agent passes while the
 `memory.admin` gate is delegated and is refused at once when it is held back, and the audit log says who ran each command."""
 
 from __future__ import annotations
@@ -30,9 +30,9 @@ COMMANDS = [["list"], ["show", "m0001"], ["add", "prefers short answers", "--sco
 
 
 def _ran(action: str, event: str = "ran") -> list[dict]:
-    """The audit rows of ``poolhouse-memory <action>``: `ran` when a gate held back from agents let a process no agent started through,
+    """The audit rows of ``poolhouse memory <action>``: `ran` when a gate held back from agents let a process no agent started through,
     `authority.use` when a delegated gate was passed."""
-    return [r for r in caller.audit_rows() if r["event"] == event and r["action"] == f"poolhouse-memory {action}"]
+    return [r for r in caller.audit_rows() if r["event"] == event and r["action"] == f"poolhouse memory {action}"]
 
 
 @pytest.mark.parametrize("argv", COMMANDS)
@@ -63,7 +63,7 @@ def test_an_agents_process_is_refused_at_once_while_the_gate_is_held_back_and_no
     err = capsys.readouterr().err
     assert marker in err and "held back from agents" in err
     assert store.path.read_bytes() == before
-    refused = [r for r in caller.audit_rows() if r["event"] == "refused" and r["action"] == f"poolhouse-memory {argv[0]}"]
+    refused = [r for r in caller.audit_rows() if r["event"] == "refused" and r["action"] == f"poolhouse memory {argv[0]}"]
     assert len(refused) == 1 and refused[0]["who"].startswith(f"agent {marker}")
     assert _ran(argv[0]) == [] and _ran(argv[0], "authority.use") == []
 

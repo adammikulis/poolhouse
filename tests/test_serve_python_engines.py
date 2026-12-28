@@ -51,11 +51,11 @@ def test_an_engine_server_is_leased_recorded_and_released(tmp_path, monkeypatch)
     monkeypatch.setattr(VllmBackend, "command",
                         lambda self, spec: [sys.executable, str(engine), "--port", str(spec.port)])
     manager = ServerManager(state_file=tmp_path / "servers.json")
-    info = manager.lease(ServerSpec(context=4096, model="Qwen/Qwen3-0.6B", port=free_port(), engine="vllm"),
+    info = manager.broker.take(ServerSpec(context=4096, model="Qwen/Qwen3-0.6B", port=free_port(), engine="vllm"),
                          roam=False, timeout=30.0)
     try:
         assert info.backend == "vllm" and procscan.alive(info.pid)
         assert info.log_path.name.startswith(f"vllm-{info.port}-") and info.log_path.is_file()
     finally:
-        manager.release(info)
+        manager.broker.drop(info)
     assert not procscan.alive(info.pid)

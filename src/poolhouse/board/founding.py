@@ -216,7 +216,10 @@ def _pool_key(session: Session, ks: keystore.Keystore | None) -> computer_key.Co
     """The key of this computer that governs the pool this device is in, if there is one."""
     status = session.client.call("pool_status")
     listed = {str(k["fingerprint"]) for k in status["governance"].get("admins", []) if k["role"] == "admin"}
-    key = computer_key.PoolKeys(session.client.state, session.client, session.token, ks=ks).find(listed)
+    try:
+        key = computer_key.PoolKeys(session.client.state, session.client, session.token, ks=ks).find(listed)
+    except PermissionError:  # the call goes on without this key's act, and the node decides on it
+        return None
     return key.use(session.token) if key is not None else None
 
 
@@ -278,7 +281,11 @@ def govern(client: Client, kind: str, body: dict[str, Any], *, ks: keystore.Keys
     except NodeError as err:
         raise _refused(err, needs="none") from None
     listed = {str(k["fingerprint"]) for k in status["governance"].get("admins", []) if k["role"] == "admin"}
-    key = computer_key.PoolKeys(client.state, client, "", ks=ks).find(listed)
+    try:
+        key = computer_key.PoolKeys(client.state, client, "", ks=ks).find(listed)
+    except PermissionError:
+        raise Refusal("The pool keys kept on this computer are unreadable to this process (a sandbox keeps them from it), so it cannot make "
+                      "that change.", needs="device", where="a process of this computer outside the sandbox", then="stop") from None
     if key is None:
         raise NoComputerKey("No key of this computer governs this pool, so it cannot make that change here.", needs="device", where="the computer that founded the pool", then="stop")
     session = asking_session(client)

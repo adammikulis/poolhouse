@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import coding_workspace
+from poolhouse import coding_workspace, runtime_git
 from poolhouse.activity import source_snapshot as source
 
 REPO = Path(__file__).resolve().parent.parent
@@ -27,7 +27,7 @@ TEXT = b"x = 1\n"
 
 def git(root: Path, *args: str) -> None:
     subprocess.run([str(source.actual_git()), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=root, check=True,
-                   capture_output=True, env={**source.git_environment(), "HOME": str(root)})
+                   capture_output=True, env={**runtime_git.environment(), "HOME": str(root)})
 
 
 @pytest.fixture(autouse=True)

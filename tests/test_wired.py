@@ -11,9 +11,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.serve import wired, wired_state as state
+from tests.kit.gguf import write_gguf
 
 GIB = 1024**3
 SRC = str(Path(__file__).resolve().parent.parent / "src")

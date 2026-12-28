@@ -103,7 +103,7 @@ def spec(path: Path, **fields) -> ServerSpec:
 def test_a_leased_server_reports_the_canned_id_and_the_file_it_holds(tmp_path, backend, machine):
     """Admission reads a server by what it says; a plumbing server says it is not a model."""
     path = weights(tmp_path, "qwen.gguf", 1)
-    info = manager(tmp_path, backend).lease(spec(path))
+    info = manager(tmp_path, backend).broker.take(spec(path))
     assert reported_models(info.base_url) == [CANNED_MODEL_ID]
     assert serving_params(info.base_url).model == "qwen.gguf"
 
@@ -115,15 +115,15 @@ def test_servers_that_fit_run_together_and_a_third_that_does_not_is_refused(
     held = manager(tmp_path, backend)
     held.say = told.append
 
-    a = held.lease(spec(first))
-    b = held.lease(spec(second))
+    a = held.broker.take(spec(first))
+    b = held.broker.take(spec(second))
     assert a.port != b.port and procscan.alive(a.pid) and procscan.alive(b.pid)
 
     pinned(third)
     assert sentinel.default().verify_before_load(third, cached=True)
     began = time.monotonic()
     with pytest.raises(admission.AdmissionRefused) as why:
-        held.lease(spec(third))
+        held.broker.take(spec(third))
     said = str(why.value)
     assert 0.9 <= time.monotonic() - began < 5.0, "it waited for memory before refusing"
     assert "this server needs" in said and "m0.gguf" in said and "m1.gguf" in said
@@ -136,12 +136,12 @@ def test_a_start_that_would_be_red_goes_ahead_when_memory_comes_free(tmp_path, b
     monkeypatch.setenv(admission.ENV_WAIT, "20")
     first, second, third = (weights(tmp_path, f"m{n}.gguf", 3.6) for n in range(3))
     held = manager(tmp_path, backend)
-    a = held.lease(spec(first))
-    held.lease(spec(second))
-    threading.Timer(0.8, lambda: held.release(a)).start()
+    a = held.broker.take(spec(first))
+    held.broker.take(spec(second))
+    threading.Timer(0.8, lambda: held.broker.drop(a)).start()
 
     began = time.monotonic()
-    c = held.lease(spec(third))
+    c = held.broker.take(spec(third))
     assert time.monotonic() - began >= 0.7
     assert procscan.alive(c.pid) and len(backend.started) == 3
 
@@ -152,11 +152,11 @@ def test_a_lease_of_a_process_that_has_ended_does_not_count_against_the_memory(
     serve_leases.budget(admission.budget_mb())
     serve_leases.acquire([leasetable.memory(9 * 1024)], leasetable.Terms(tag="server.1", pid=gone.pid))
     with pytest.raises(admission.AdmissionRefused):
-        manager(tmp_path, backend).lease(spec(weights(tmp_path, "m.gguf", 3.6)))
+        manager(tmp_path, backend).broker.take(spec(weights(tmp_path, "m.gguf", 3.6)))
     gone.kill()
     gone.wait()
 
-    info = manager(tmp_path, backend).lease(spec(weights(tmp_path, "m.gguf", 3.6)))
+    info = manager(tmp_path, backend).broker.take(spec(weights(tmp_path, "m.gguf", 3.6)))
     assert procscan.alive(info.pid)
 
 
@@ -173,7 +173,7 @@ def test_a_server_left_by_a_process_that_has_gone_is_stopped_to_make_room(
     held = manager(tmp_path, backend)
     held.say = told.append
     try:
-        info = held.lease(spec(weights(tmp_path, "m.gguf", 3.6)))
+        info = held.broker.take(spec(weights(tmp_path, "m.gguf", 3.6)))
         left.wait(timeout=10)
         assert left.returncode is not None, "the leaked server was stopped"
         assert procscan.alive(info.pid)
@@ -191,7 +191,7 @@ def test_a_server_whose_owner_is_alive_is_never_stopped_for_room(tmp_path, backe
     serve_leases.acquire([leasetable.memory(9 * 1024)], leasetable.Terms(tag=admission.tag_of(port), pid=held_by_someone.pid))
     try:
         with pytest.raises(admission.AdmissionRefused):
-            manager(tmp_path, backend).lease(spec(weights(tmp_path, "m.gguf", 3.6)))
+            manager(tmp_path, backend).broker.take(spec(weights(tmp_path, "m.gguf", 3.6)))
         assert held_by_someone.poll() is None
     finally:
         held_by_someone.kill()
@@ -201,8 +201,8 @@ def test_a_server_whose_owner_is_alive_is_never_stopped_for_room(tmp_path, backe
 def test_a_second_lease_for_the_same_model_uses_the_server_already_up(tmp_path, backend,
                                                                        machine):
     path = weights(tmp_path, "m.gguf", 1)
-    first = manager(tmp_path, backend).lease(spec(path))
-    second = manager(tmp_path, backend).lease(spec(path))
+    first = manager(tmp_path, backend).broker.take(spec(path))
+    second = manager(tmp_path, backend).broker.take(spec(path))
     assert second.port == first.port and second.adopted
     assert len(backend.started) == 1
 
@@ -210,16 +210,16 @@ def test_a_second_lease_for_the_same_model_uses_the_server_already_up(tmp_path, 
 @pytest.mark.parametrize("asked", [{"context": 16384}, {"parallel": 4}, {"embedding": True}])
 def test_a_server_that_does_not_fit_the_ask_is_not_reused(tmp_path, backend, machine, asked):
     path = weights(tmp_path, "m.gguf", 1)
-    first = manager(tmp_path, backend).lease(spec(path))
+    first = manager(tmp_path, backend).broker.take(spec(path))
     wanted = ServerSpec(model=path, port=free_port(), **{"context": 4096, **asked})
-    second = manager(tmp_path, backend).lease(wanted)
+    second = manager(tmp_path, backend).broker.take(wanted)
     assert second.port != first.port
     assert len(backend.started) == 2
 
 
 def test_another_model_is_never_reused(tmp_path, backend, machine):
-    first = manager(tmp_path, backend).lease(spec(weights(tmp_path, "a.gguf", 1)))
-    second = manager(tmp_path, backend).lease(spec(weights(tmp_path, "b.gguf", 1)))
+    first = manager(tmp_path, backend).broker.take(spec(weights(tmp_path, "a.gguf", 1)))
+    second = manager(tmp_path, backend).broker.take(spec(weights(tmp_path, "b.gguf", 1)))
     assert second.port != first.port and len(backend.started) == 2
 
 
@@ -234,7 +234,7 @@ def test_two_threads_asking_for_one_model_start_it_once(tmp_path, backend, machi
     backend.start = slowly
     path = weights(tmp_path, "m.gguf", 1)
     got: list[ServerInfo] = []
-    threads = [threading.Thread(target=lambda: got.append(manager(tmp_path, backend).lease(
+    threads = [threading.Thread(target=lambda: got.append(manager(tmp_path, backend).broker.take(
         spec(path)))) for _ in range(2)]
     for thread in threads:
         thread.start()
@@ -256,7 +256,7 @@ def test_a_lease_does_not_wait_for_a_different_model_that_is_loading(tmp_path, b
 
     backend.start = slowly
     paths = [weights(tmp_path, f"m{n}.gguf", 1) for n in range(2)]
-    threads = [threading.Thread(target=lambda path=path: manager(tmp_path, backend).lease(
+    threads = [threading.Thread(target=lambda path=path: manager(tmp_path, backend).broker.take(
         spec(path))) for path in paths]
     for thread in threads:
         thread.start()
@@ -279,7 +279,7 @@ def test_two_processes_that_do_not_fit_together_do_not_both_start(tmp_path, mach
             f"import poolhouse.hub as hub\nhub.machine_room = lambda: {16 * GIB}\n"   # the machine of the test, as in `machine`
             "from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, free_port\n"
             f"m = ServerManager(LlamaServerBackend(binary={str(binary)!r}))\n"
-            "i = m.lease(ServerSpec(model=sys.argv[1], port=free_port(), context=512), "
+            "i = m.broker.take(ServerSpec(model=sys.argv[1], port=free_port(), context=512), "
             "preflight=False, timeout=60)\n"
             "print(i.pid, flush=True)\n"
             "time.sleep(120)\n")
@@ -291,13 +291,13 @@ def test_two_processes_that_do_not_fit_together_do_not_both_start(tmp_path, mach
     mine = ServerManager(LlamaServerBackend(binary=binary))
     try:
         with pytest.raises(admission.AdmissionRefused, match="this server needs"):
-            mine.lease(ServerSpec(model=second, port=free_port(), context=512),
+            mine.broker.take(ServerSpec(model=second, port=free_port(), context=512),
                        preflight=False, timeout=60)
         assert procscan.alive(server_pid)
 
         holder.kill()
         holder.wait(timeout=10)
-        info = mine.lease(ServerSpec(model=second, port=free_port(), context=512),
+        info = mine.broker.take(ServerSpec(model=second, port=free_port(), context=512),
                           preflight=False, timeout=60)
         deadline = time.monotonic() + 10
         while procscan.alive(server_pid) and time.monotonic() < deadline:
@@ -306,7 +306,7 @@ def test_two_processes_that_do_not_fit_together_do_not_both_start(tmp_path, mach
         assert procscan.alive(info.pid)
     finally:
         holder.kill()
-        mine.stop_all()
+        mine.broker.stop_all()
 
 
 def test_the_budget_is_the_red_share_of_what_the_machine_allows(machine, monkeypatch):
@@ -364,11 +364,11 @@ def test_compatible_draft_paths_can_name_the_same_installed_file(tmp_path):
 def test_chat_and_coding_share_matching_cache_but_not_different_cache(tmp_path, backend, machine):
     path = weights(tmp_path, "qwen.gguf", 1)
     managed = manager(tmp_path, backend)
-    first = managed.lease(spec(path, cache_type_k="q8_0", cache_type_v="q8_0"))
-    second = managed.lease(spec(path, cache_type_k="q8_0", cache_type_v="q8_0"))
+    first = managed.broker.take(spec(path, cache_type_k="q8_0", cache_type_v="q8_0"))
+    second = managed.broker.take(spec(path, cache_type_k="q8_0", cache_type_v="q8_0"))
     assert second.port == first.port and second.adopted
     assert len(backend.started) == 1
-    third = managed.lease(spec(path, cache_type_k="q4_0", cache_type_v="q4_0"))
+    third = managed.broker.take(spec(path, cache_type_k="q4_0", cache_type_v="q4_0"))
     assert third.port != first.port
     assert len(backend.started) == 2
     record = recorded_servers(tmp_path / "servers.json")[first.port]

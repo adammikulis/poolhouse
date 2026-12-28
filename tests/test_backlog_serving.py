@@ -21,7 +21,7 @@ from machine_guard import stop_started
 from test_backlog_run import release
 
 from poolhouse import backlog_keep, backlog_ledger, backlog_run, limits
-from poolhouse.serve import broker_wire, holding, ops, public
+from poolhouse.serve import broker_wire, holding, public
 from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
 from tests.model_pins import pinned
@@ -92,7 +92,7 @@ def device(tmp_path, monkeypatch) -> Iterator[Callable[[str], str]]:
     finally:
         try:
             for each in holding.holds():   # the holders this test's own `up`s started, under this test's own state
-                holding.down([each], manager=ops.manager_for(), wait_s=10)
+                holding.down([each], manager=public.manager_for(), wait_s=10)
             with contextlib.suppress(OSError, ValueError, broker_wire.BrokerError):
                 stop_started(broker_wire.status()["servers"])
         finally:

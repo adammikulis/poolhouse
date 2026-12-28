@@ -668,7 +668,7 @@ class JobRunner:
         env = self._environment(job)
         try:
             program = Path(job.argv[0])
-            managed = (program.name in {"python", "python3", "python.exe"}
+            managed = (program.name in {"python", "python3", "python.exe", "poolhouse", "poolhouse.exe"}
                        or program.name.startswith("poolhouse-")
                        or (self.environment is not None and program == self.environment.python))
             if self.environment is not None and managed:

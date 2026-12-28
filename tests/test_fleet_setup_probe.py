@@ -42,7 +42,7 @@ def native_probe(tmp_path, monkeypatch, serve_leases, probe_executable):
     model = tmp_path / 'model.gguf'
     model.write_bytes(b'GGUF' + struct.pack('<IQQ', 3, 0, 0))
     manager = ServerManager(LlamaServerBackend(binary=binary), state_file=home.state('servers.json'))
-    info = manager.lease(ServerSpec(model=model, port=free_port(), context=2048), roam=False, check_flags=False,
+    info = manager.broker.take(ServerSpec(model=model, port=free_port(), context=2048), roam=False, check_flags=False,
                          preflight=False, warmup_request=False)
     server, thread = None, None
     try:
@@ -65,7 +65,7 @@ def native_probe(tmp_path, monkeypatch, serve_leases, probe_executable):
         if thread is not None:
             thread.join(timeout=3)
             assert not thread.is_alive()
-        manager.release(info, grace_s=.1)
+        manager.broker.drop(info, grace_s=.1)
         assert info.process.poll() is not None
 
 

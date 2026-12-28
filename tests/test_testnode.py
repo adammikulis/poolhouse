@@ -226,10 +226,10 @@ def test_no_test_builds_the_node_inside_the_checkout():
 
 def test_a_run_the_runner_did_not_start_has_no_node_and_is_told_to_use_the_runner(tmp_path, monkeypatch):
     monkeypatch.delenv(testnode.ENV, raising=False)
-    with pytest.raises(pytest.fail.Exception, match=r"scripts/test"):
+    with pytest.raises(pytest.fail.Exception, match=r"poolhouse test"):
         node_kit.runner_binary()
     monkeypatch.setenv(testnode.ENV, str(tmp_path / "gone"))
-    with pytest.raises(pytest.fail.Exception, match=r"scripts/test"):
+    with pytest.raises(pytest.fail.Exception, match=r"poolhouse test"):
         node_kit.runner_binary()
 
 

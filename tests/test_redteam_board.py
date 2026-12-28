@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import person
 from poolhouse.board.client import Denied, NodeError
 from poolhouse.testing import injection_corpus as corpus
@@ -257,7 +257,7 @@ def heard(session):
 @pytest.fixture
 def route(trio, monkeypatch):
     """The Board page's listener over the person's session on the node: ``call(path, ...)``, with ``call.session``."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: trio.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: trio.state)
     session = person.session(Path.cwd(), trio.client)
     server = boardroute.serve(lambda: person.session(Path.cwd(), trio.client))
     server.start()

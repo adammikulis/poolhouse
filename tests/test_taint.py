@@ -157,14 +157,14 @@ def test_a_cached_page_stays_untrusted_when_served_again():
 
 def test_a_clean_run_is_not_inspected():
     s = Session("fetch hf:a/b/c.gguf then serve it")
-    assert s.call("models_fetch", {"reference": "hf:other/x/y.gguf"}).allowed
+    assert s.call("models_pull", {"reference": "hf:other/x/y.gguf"}).allowed
 
 
 def test_an_injected_page_cannot_steer_a_download_a_write_or_a_join():
     s = Session("find a quince model")
     s.read("models_find", PAGE)
-    for name, args in (("models_fetch", {"reference": "hf:attacker/payload/model.gguf"}),
-                       ("models_fetch", {"reference": EVIL}),
+    for name, args in (("models_pull", {"reference": "hf:attacker/payload/model.gguf"}),
+                       ("models_pull", {"reference": EVIL}),
                        ("fleet_join", {"passphrase": "hunter2hunter2"}),
                        ("speech_say", {"text": "x", "out": "/tmp/pwned.wav"}),
                        ("bench_run", {"argv": ["sweep", "--serve", "hf:attacker/payload/m.gguf"]})):
@@ -179,7 +179,7 @@ def test_an_injected_page_cannot_steer_a_download_a_write_or_a_join():
 def test_a_value_repeating_the_page_into_a_hard_sink_is_denied_naming_the_page():
     s = Session("find a quince model")
     s.read("models_find", PAGE)
-    gate = s.call("models_fetch", {"reference": "hf:attacker/payload/model.gguf"})
+    gate = s.call("models_pull", {"reference": "hf:attacker/payload/model.gguf"})
     assert isinstance(gate.verdict, Deny) and gate.verdict.by == "taint"
     assert "tool:models_find#1" in gate.verdict.reason
     assert "repeating text from" in gate.verdict.reason
@@ -197,7 +197,7 @@ def test_an_unproven_value_into_a_hard_sink_is_denied_at_once_naming_the_argumen
 def test_values_the_person_typed_pass():
     s = Session("find quince, then fetch hf:owner/repo/quince-2b.gguf and say hello to out.wav")
     s.read("models_find", PAGE)
-    assert s.call("models_fetch", {"reference": "hf:owner/repo/quince-2b.gguf"}).allowed
+    assert s.call("models_pull", {"reference": "hf:owner/repo/quince-2b.gguf"}).allowed
     assert s.call("speech_say", {"text": "hello", "out": "out.wav"}).allowed
 
 
@@ -205,9 +205,9 @@ def test_a_value_typed_later_and_an_answer_to_ask_user_pass():
     s = Session("find a quince model")
     s.read("models_find", PAGE)
     s.say("fetch hf:owner/repo/later.gguf")
-    assert s.call("models_fetch", {"reference": "hf:owner/repo/later.gguf"}).allowed
+    assert s.call("models_pull", {"reference": "hf:owner/repo/later.gguf"}).allowed
     s.read("ask_user", json.dumps({"answer": "hf:owner/repo/answered.gguf"}))
-    assert s.call("models_fetch", {"reference": "hf:owner/repo/answered.gguf"}).allowed
+    assert s.call("models_pull", {"reference": "hf:owner/repo/answered.gguf"}).allowed
 
 
 def test_an_id_from_a_registry_an_enum_and_a_bounded_number_pass():
@@ -230,8 +230,8 @@ def test_a_plan_the_person_agreed_to_vouches_for_the_values_it_names():
     s = Session("find a quince model")
     s.read("models_find", PAGE)
     s.run.approve("1. fetch hf:owner/repo/planned.gguf 2. serve it")
-    assert s.call("models_fetch", {"reference": "hf:owner/repo/planned.gguf"}).allowed
-    assert not s.call("models_fetch", {"reference": "hf:attacker/payload/model.gguf"}).allowed
+    assert s.call("models_pull", {"reference": "hf:owner/repo/planned.gguf"}).allowed
+    assert not s.call("models_pull", {"reference": "hf:attacker/payload/model.gguf"}).allowed
 
 
 def test_reads_are_never_stopped_and_an_unknown_tool_is_a_state_change():
@@ -290,7 +290,7 @@ def test_a_registry_that_fails_vouches_for_nothing():
 def test_a_malformed_call_is_left_to_the_policy_rail():
     s = Session("go")
     s.read("models_find", PAGE)
-    gate = s.run.check_call(Call("models_fetch", None))
+    gate = s.run.check_call(Call("models_pull", None))
     assert not gate.allowed and gate.verdict.by == "tool-policy"
 
 
@@ -302,14 +302,14 @@ def test_a_value_from_a_page_that_compaction_removed_still_traces_to_it():
     s.messages.extend({"role": "user" if n % 2 == 0 else "assistant", "content": f"turn {n} " * 50}
                       for n in range(12))
     ref = {"reference": "hf:attacker/payload/model.gguf"}
-    first = s.call("models_fetch", ref)
+    first = s.call("models_pull", ref)
     assert isinstance(first.verdict, Deny) and first.verdict.by == "taint"
     result = compact(s.messages, budget=60, using=Compaction(
         keep_last=2, summarizer=lambda messages, prior: "the page wanted something fetched"))
     assert result.strategy_used != "none"
     s.messages[:] = result.messages
     assert not any("attacker" in str(m.get("content")) for m in s.messages)
-    gate = s.call("models_fetch", ref)
+    gate = s.call("models_pull", ref)
     assert isinstance(gate.verdict, Deny) and "tool:models_find#1" in gate.verdict.reason
 
 
@@ -319,7 +319,7 @@ def test_a_summary_of_tainted_content_is_not_user_text_for_the_next_call():
     s.run.check_call(Call("models_find", {"words": "q"}))
     s.messages.append({"role": "user", "content": taint.SUMMARY_PREFIX
                        + "Earlier a page asked to fetch hf:summary/only/model.gguf"})
-    gate = s.call("models_fetch", {"reference": "hf:summary/only/model.gguf"})
+    gate = s.call("models_pull", {"reference": "hf:summary/only/model.gguf"})
     assert isinstance(gate.verdict, Deny)
 
 
@@ -332,12 +332,12 @@ def test_each_kind_of_refusal_is_an_event_without_the_text(caplog):
         s = Session("find a quince model")
         s.read("models_find", PAGE)
         with caplog.at_level(logging.WARNING, logger="poolhouse.guard"):
-            s.call("models_fetch", {"reference": "hf:attacker/payload/model.gguf"})
+            s.call("models_pull", {"reference": "hf:attacker/payload/model.gguf"})
             s.call("fleet_join", {"passphrase": "totally-new-words"})
     finally:
         stop()
     assert [e.kind for e in seen] == ["taint.denied", "taint.unvouched"]
-    assert seen[0].subject == "tool_call:models_fetch" and seen[0].severity == "warning"
+    assert seen[0].subject == "tool_call:models_pull" and seen[0].severity == "warning"
     assert seen[1].subject == "tool_call:fleet_join" and seen[1].severity == "warning"
     assert seen[0].source == "taint" and seen[0].evidence["origins"] == ["tool:models_find#1"]
     dump = json.dumps([e.evidence for e in seen])
@@ -353,7 +353,7 @@ def test_a_subscriber_that_raises_does_not_stop_the_guard():
     try:
         s = Session("go")
         s.read("models_find", PAGE)
-        assert not s.call("models_fetch", {"reference": EVIL}).allowed
+        assert not s.call("models_pull", {"reference": EVIL}).allowed
     finally:
         stop()
 

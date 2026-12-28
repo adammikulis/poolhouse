@@ -81,12 +81,12 @@ def test_a_hostile_argument_is_one_argv_item_and_never_reaches_a_shell(tmp_path,
     jobs.detach("poolhouse.serve.cli", ["up", text], log=tmp_path / "a.log")
     if text.startswith("-"):
         assert mcp.call("serve_up", {"model": text, "extra": [text]})["isError"]
-        assert mcp.call("models_fetch", {"reference": text})["isError"]
+        assert mcp.call("models_pull", {"reference": text})["isError"]
         assert len(recorded.calls) == 1
         return
     mcp.serve_up(text, extra=[text])
     seen_before = len(recorded.calls)
-    mcp.models_fetch(text)
+    mcp.models_pull(text)
     assert seen_before == 2 and len(recorded.calls) == 3
     for command, kwargs in recorded.calls:
         assert isinstance(command, list) and text in command
@@ -95,7 +95,7 @@ def test_a_hostile_argument_is_one_argv_item_and_never_reaches_a_shell(tmp_path,
 
 @pytest.mark.parametrize("text", ["x" * 100_000, "a\x00b"], ids=["oversized-name", "nul-name"])
 def test_a_name_no_file_system_can_hold_is_an_error_and_starts_nothing(recorded, text):
-    for tool, arguments in (("models_fetch", {"reference": text}), ("serve_up", {"model": text})):
+    for tool, arguments in (("models_pull", {"reference": text}), ("serve_up", {"model": text})):
         assert mcp.call(tool, arguments)["isError"], (tool, text[:10])
     assert recorded.calls == []
 

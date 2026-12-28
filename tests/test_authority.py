@@ -8,7 +8,7 @@ import re
 import pytest
 from jobboard_kit import board as _board_fixture
 
-from poolhouse import authority, caller, chatpolicy, keystore, node_launch
+from poolhouse import authority, caller, chatpolicy, keystore, node_health
 from poolhouse.caller import AgentRefused
 from poolhouse.errors import Denied
 from poolhouse.files import write_json
@@ -38,7 +38,7 @@ def registry(monkeypatch, tmp_path):
 @pytest.fixture
 def authenticated(workspace_node, monkeypatch):
     actor = workspace_node.member("lead")
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", actor.name)
     monkeypatch.setenv("CLAUDECODE", "1")
     return actor
@@ -173,7 +173,8 @@ def test_the_keystore_reset_is_refused_to_an_agent_whatever_the_registry_says(mo
 def test_what_no_registry_name_may_open_is_refused_at_its_own_call_and_never_reads_the_registry():
     from pathlib import Path
     root = Path(authority.__file__).parent
-    pinned = {"net/cli.py": 'refuse_agent("keystore-reset"', "fleet/runtime_paths.py": "if not caller.marked():"}
+    pinned = {"net/cli.py": 'refuse_agent("keystore-reset"',
+              "fleet/runtime_paths.py": 'if not lazy.load("poolhouse.caller", "marked")():'}
     for name, call in pinned.items():
         assert call in (root / name).read_text()
     assert not re.search(r"authority\.require\([^)]*(keystore|passphrase|unlock)", (root / "net/cli.py").read_text())

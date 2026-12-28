@@ -20,6 +20,14 @@ SERVER_BINARIES = ("llama-server", "llama_server", "llama-server.exe")
 DEFAULT_HOST = "127.0.0.1"
 """The interface servers are bound to. Loopback: a local model server on 0.0.0.0 is an"""
 
+PROBE_TIMEOUT = 2.0
+"""The seconds a health probe of a server on this machine waits."""
+
+
+def base_url_for(port: int) -> str:
+    """Where the server of this machine on ``port`` answers."""
+    return f"http://{DEFAULT_HOST}:{port}"
+
 
 def port_is_free(port: int, host: str = DEFAULT_HOST) -> bool:
     """Whether ``port`` can be bound on ``host``. A pure socket check, no state."""

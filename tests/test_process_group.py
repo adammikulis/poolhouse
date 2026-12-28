@@ -126,7 +126,7 @@ def test_a_run_naming_a_number_another_process_has_now_ends_stopped_and_signals_
     leader, child = _unrelated_group(tmp_path)
     try:
         job = jobs.save(jobs.Job(kind="command", argv=("true",), home=tmp_path))
-        run = jobs.begin(job, pid=leader.pid, process_group=leader.pid)
+        run = jobs.record_process(jobs.begin(job), leader.pid)
         assert run.process_started > 0
         _stale(tmp_path / job.id / "runs" / "1.json", "process_started")
         run = jobs.latest(job)

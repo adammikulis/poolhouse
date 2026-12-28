@@ -12,12 +12,15 @@ import dataclasses
 from dataclasses import dataclass
 
 from poolhouse import hub
-from poolhouse.serve import holding, ops
+from poolhouse.ownership import lease_file, recorded_servers, same_process
+from poolhouse.serve import broker_wire, holding
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.fitted import fitted
 from poolhouse.serve.holding import Hold
+from poolhouse.serve.manager import ServerManager, manager_for
+from poolhouse.serve.resolving import resolve_spec
 
-__all__ = ["Served", "down", "held", "status", "up"]
+__all__ = ["Served", "down", "held", "status", "stop_all_servers", "up"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,8 +66,8 @@ def held(model: str, size: tuple[int, int], terms: holding.Terms, mmproj: str = 
     asked = ServerSpec(model=found)
     spec_in = ServerSpec(model=found, context=size[0] or asked.context, parallel=size[1] or asked.parallel, mmproj=mmproj or None,
                          spec_draft_max=ahead)
-    manager = ops.manager_for()
-    spec = fitted(ops.resolve_spec(spec_in, manager=manager).spec)[0]
+    manager = manager_for()
+    spec = fitted(resolve_spec(spec_in, manager=manager).spec)[0]
     weight = holding.check_fits(spec, ask=model)
     return _served(holding.up(spec, manager=manager, say=lambda _line: None, terms=dataclasses.replace(terms, weight=weight)))
 
@@ -73,9 +76,27 @@ def down(target: str) -> list[str]:
     """Release the lease named by ``target``: a lease id, a port, or part of a model name. The server stops when
     no other lease uses it. Returns the ids released (none when nothing matched)."""
     found = [h for h in holding.holds() if h.id == target] or holding.target(target)
-    return [released.id for released, *_ in holding.down(found, manager=ops.manager_for())]
+    return [released.id for released, *_ in holding.down(found, manager=manager_for())]
 
 
 def status() -> list[Served]:
     """The leases held through `up` on this device whose holder is running."""
     return [_served(h) for h in holding.holds()]
+
+
+def stop_all_servers() -> list[int]:
+    """Stop every model server recorded on this machine by any live owner, and drop the records of those that have gone; an
+    unmanaged one is left. Returns the pids of those stopped."""
+    state_file = lease_file()
+    manager = ServerManager(state_file=state_file)
+    broker = broker_wire.records_broker(manager)
+    stopped = []
+    for port, entry in sorted(recorded_servers(state_file).items()):
+        pid = entry.get("pid")
+        if entry.get("unmanaged") or not isinstance(pid, int):
+            continue
+        if not same_process(entry):
+            manager.drop_record(port, pid)
+        elif broker.stop(port, "every recorded server was asked to stop", force=True)["stopped"]:
+            stopped.append(pid)
+    return stopped

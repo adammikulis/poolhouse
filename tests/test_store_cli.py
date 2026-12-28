@@ -1,4 +1,4 @@
-"""``poolhouse-store``: ``check`` and ``docs``, run in-process on stores built in tmp_path.
+"""``poolhouse store``: ``check`` and ``docs``, run in-process on stores built in tmp_path.
 
 Nothing under ``~/.poolhouse`` is touched, and no real graph is read.
 """

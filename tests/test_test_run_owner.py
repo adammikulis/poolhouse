@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from poolhouse import testentry
 from poolhouse.workspace import testboard
 
 pytest_plugins = ["node_kit"]
@@ -22,11 +23,11 @@ BARE = ("PATH", "HOME", "TMPDIR", "LANG", "GIT_CONFIG_NOSYSTEM")
 
 
 def run_test_script(tmp_path: Path, **markers: str) -> subprocess.CompletedProcess:
-    """`scripts/test all` on one file from a process that has only ``markers`` of an agent harness."""
+    """`poolhouse test all` on one file from a process that has only ``markers`` of an agent harness."""
     env = {name: os.environ[name] for name in BARE if name in os.environ}
     env.update(PYTHONPATH=str(ROOT / "src"), POOLHOUSE_HOME=str(tmp_path / "home"),
                DEV_TEST_SLOTS_DIR=str(tmp_path / "slots"), DEV_TEST_REUSE_DIR=str(tmp_path / "reuse"), **markers)
-    return subprocess.run([sys.executable, str(ROOT / "scripts/test"), "all", "tests/test_queue_doctor.py"], cwd=ROOT, env=env,
+    return subprocess.run(testentry.command("all", "tests/test_queue_doctor.py"), cwd=ROOT, env=env,
                           capture_output=True, text=True, timeout=120, check=False)
 
 
@@ -88,7 +89,7 @@ def test_workspace_failure_warning_redacts_environment_credentials(monkeypatch, 
 
 
 def test_a_missing_session_clears_the_previous_run_identity(monkeypatch):
-    script = runpy.run_path(str(ROOT / "scripts/test"), run_name="test_runner_module")
+    script = runpy.run_path(str(ROOT / "scripts/testrun.py"), run_name="test_runner_module")
     monkeypatch.setenv("DEV_TEST_AGENT", "stale")
     script["REUSE"]["agent"] = {"id": "old-session", "source": "workspace-session"}
     script["REUSE"]["events"] = object()

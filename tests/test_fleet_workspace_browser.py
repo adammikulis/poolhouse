@@ -36,9 +36,9 @@ def test_dataset_upload_preview_and_specialist_help(alone, tmp_path, monkeypatch
         assert page.get_by_label('Dataset path (relative to files root)').input_value() == 'datasets/demo.jsonl'
         reach(page, 'tools')
         page.get_by_role('tab', name='Command library', exact=True).click()
-        page.get_by_label('Installed command').select_option('poolhouse-doctor')
+        page.get_by_label('Installed command').select_option('doctor')
         page.get_by_role('button', name='Review', exact=True).click()
-        pw.expect(page.locator('tools-view #runner pre')).to_contain_text('poolhouse-doctor --help')
+        pw.expect(page.locator('tools-view #runner pre')).to_contain_text('poolhouse doctor --help')
         args = page.evaluate("document.querySelector('training-view').spec()")
         from poolhouse.train.run import _parser
         parsed = _parser().parse_args(args['args'][1:])

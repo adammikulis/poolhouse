@@ -145,8 +145,8 @@ def test_a_push_from_a_terminal_of_your_own_is_not_stopped(checkout):
 
 
 def test_the_installer_wires_it_up():
-    installer = HOOK.parent.parent / "install-hooks.sh"
-    assert "install-hooks.py" in installer.read_text()
+    installer = HOOK.parent.parent / "install-hooks.py"
+    assert '"pre-push"' in installer.read_text()
 
 
 @pytest.mark.parametrize("ref", ["main", "feature/library-user"])

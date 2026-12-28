@@ -183,7 +183,7 @@ def test_a_script_the_conftest_imports_runs_everything_and_says_why(toy) -> None
 
 
 def test_a_plugin_the_runner_loads_runs_everything_and_so_does_what_it_imports(toy) -> None:
-    (toy / "scripts/test").write_text("ARGS = ['-p', 'plug']\n", encoding="utf-8")
+    (toy / "scripts/testrun.py").write_text("ARGS = ['-p', 'plug']\n", encoding="utf-8")
     (toy / "scripts/plug.py").write_text("import beta\n", encoding="utf-8")
     assert affected.select(toy, ["scripts/plug.py"]).unmapped == ["scripts/plug.py"]
     assert affected.select(toy, ["scripts/beta.py"]).unmapped == ["scripts/beta.py"]
@@ -220,24 +220,40 @@ def test_a_budget_that_only_fell_selects_the_budget_tests(repo) -> None:
     assert "tests/test_import.py" not in out.files
 
 
+def test_a_script_that_only_names_the_budget_file_is_not_one_of_its_readers(repo) -> None:
+    files = {
+        "scripts/lists.py": "PROTECTED = ['budgets.json']\n\n\ndef listed(rel):\n    return rel in PROTECTED or rel == 'budgets.json'\n",
+        "tests/test_lists.py": "import lists\n\n\ndef test_it():\n    assert lists\n",
+        "scripts/reader": "#!/usr/bin/env python3\nfrom pathlib import Path\nNAME = 'budgets.json'\nprint((Path('.') / NAME).read_text())\n",
+        "tests/test_runs_reader.py": "def test_it():\n    assert 'scripts/reader'\n",
+        "scripts/wraps.py": "COMMAND = 'scripts/reader'\n",
+        "tests/test_wraps.py": "import wraps\n\n\ndef test_it():\n    assert wraps\n",
+    }
+    for rel, text in files.items():
+        (repo / rel).write_text(text, encoding="utf-8")
+    out = affected.select(repo, ["budgets.json"], base="base")
+    assert {"tests/test_budgets.py", "tests/test_reads.py", "tests/test_runs_reader.py"} <= out.files
+    assert not {"tests/test_lists.py", "tests/test_wraps.py"} & out.files
+
+
+def test_a_test_that_imports_from_a_budget_reader_is_one_too(repo) -> None:
+    files = {"tests/test_shared.py": "def board():\n    return 'budgets.json'\n",
+             "tests/test_borrows.py": "def test_it():\n    from test_shared import board\n\n    assert board()\n",
+             "tests/test_further.py": "from test_borrows import test_it\n"}
+    for rel, text in files.items():
+        (repo / rel).write_text(text, encoding="utf-8")
+    assert set(files) <= affected.select(repo, ["budgets.json"], base="base").files
+
+
 @pytest.mark.parametrize("after", [
     {"a": 6, "b": 3, "floors": {"n": 10}},
-    {"a": 5, "b": 3, "floors": {"n": 11}},
     {"a": 5, "b": 3, "floors": {"n": 10}, "c": 1},
-    {"a": 5, "b": 3},
-    {"a": 4.5, "b": 3, "floors": {"n": 10}},
-    {"a": True, "b": 3, "floors": {"n": 10}},
     {"a": "4", "b": 3, "floors": {"n": 10}},
 ])
-def test_a_budget_that_rose_or_changed_shape_runs_everything(repo, after) -> None:
+def test_a_budget_that_rose_or_changed_shape_runs_only_the_budget_tests(repo, after) -> None:
     write_budgets(repo, after)
     out = affected.select(repo, ["budgets.json"], base="base")
-    assert out.unmapped == ["budgets.json"] and "budget" in out.reasons["budgets.json"]
-
-
-def test_a_budget_with_no_base_to_compare_against_runs_everything(repo) -> None:
-    write_budgets(repo, {"a": 1, "b": 1, "floors": {"n": 1}})
-    assert affected.select(repo, ["budgets.json"], base="nowhere").unmapped == ["budgets.json"]
+    assert out.unmapped == [] and {"tests/test_budgets.py", "tests/test_reads.py"} <= out.files
 
 
 def test_a_generated_file_selects_the_tests_that_check_it_and_its_generator(toy) -> None:

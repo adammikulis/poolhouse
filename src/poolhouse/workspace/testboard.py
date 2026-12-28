@@ -113,5 +113,5 @@ class BoardEvents(Events):
         summary = status.get("summary", {})
         body = (f"testkind job={job} tier={(spec.get('argv') or ['?'])[0]} outcome={outcome} "
                 f"exit={status.get('exit')} ran={summary.get('ran', '?')} reused={summary.get('reused', '?')} "
-                f"result=scripts/test result {job}")
+                f"result=poolhouse test result {job}")
         self.session.post(CHANNEL, "status", body + "".join(f" @{name}" for name in named), subject=f"test run {job} {outcome}")

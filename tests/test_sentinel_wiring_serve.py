@@ -1,5 +1,5 @@
 """The Broker starts no server for a model sentinel holds or that no longer matches its pin, a
-daemon runs the periodic scan, and `poolhouse-security status` says whether it is armed. Real
+daemon runs the periodic scan, and `poolhouse security status` says whether it is armed. Real
 Broker, real fake-llama-server processes, real sentinel store under the test's state root."""
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def test_a_tampered_model_is_refused_through_the_manager_too(manager, model):
     node.manifest.pin(model, "model", source="hf://org/repo@rev")
     model.write_bytes(b"GGUF" + b"\x01" * 4096)
     with pytest.raises(SentinelRefused, match="pin"):
-        manager.lease(ServerSpec(context=4096, model=str(model), port=free_port()), roam=False, timeout=5)
+        manager.broker.take(ServerSpec(context=4096, model=str(model), port=free_port()), roam=False, timeout=5)
     assert recorded_servers(manager.state_file) == {}
 
 

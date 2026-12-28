@@ -435,7 +435,7 @@ To have GitHub enforce an approval as well, use the `--owner-review` switch desc
 
 The first promotion after this configuration is applied runs under the gates `main` holds, which are older than those
 on `0.2dev`: `scripts/budgets` from `main` scores a tree with budgets and checkers it has never seen. Dry-run it before
-opening the pull request: check out `main`, merge the snapshot into a scratch branch, run `scripts/test gate`, and
+opening the pull request: check out `main`, merge the snapshot into a scratch branch, run `poolhouse test gate`, and
 settle what fails there before the pull request exists. Changes to a gate land before the numbers they move (the
 checker code comes from the base commit and the data beside it from the pull request).
 
@@ -447,7 +447,7 @@ specific lines record which paths decide what the gates accept: `.github/`, `.cl
 `pyproject.toml`, `budgets.json`, `scripts/hooks/`, `scripts/gates/`, `scripts/budgets`, `scripts/sealed_git*`, `scripts/primary_sync.py`, `scripts/ci_watch.py`,
 `scripts/test*`, `scripts/release-key`, `scripts/github-protection*`, `scripts/audit_gate.py`, `scripts/notices.py`,
 `tests/known-fixtures.txt`, the three gate tests, `release-please-config.json`, `.release-please-manifest.json`,
-`src/poolhouse/fleet/signing.py`, `src/poolhouse/fleet/updates.py`, `src/poolhouse/guard/`, `src/poolhouse/redact/`,
+`src/poolhouse/fleet/signing.py`, `src/poolhouse/fleet/updates.py`, `src/poolhouse/fleet/releases.py`, `src/poolhouse/guard/`, `src/poolhouse/redact/`,
 `src/poolhouse/worktreerules.py` and `src/poolhouse/board/person.py`.
 `scripts/github-protection` holds the same list and reports a tracked path that falls under the `*` rule, and a listed
 pattern that matches nothing. A pull request that lowers a number in `budgets.json` is reviewed like any other.

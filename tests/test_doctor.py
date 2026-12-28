@@ -1,4 +1,4 @@
-"""``poolhouse-doctor`` reads the repositories and the working state, and says what is wrong.
+"""``poolhouse doctor`` reads the repositories and the working state, and says what is wrong.
 
 Everything it reads is built here: a repository is ``git init`` in ``tmp_path`` with an
 invented author, a worktree is added to it, a venv is a shell script that prints a path,
@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import time
+import venv
 from pathlib import Path
 
 import pytest
@@ -71,7 +72,7 @@ def make_repo(where: Path, *, hooks_dir: str = "scripts/hooks", commits: int = 1
     for name in ("no-real-names", "commit-msg", "pre-commit", "pre-push"):
         _script(where / hooks_dir / name, "exit 0\n")
     if hooks_dir == "scripts/hooks":
-        for installer in ("install-hooks.sh", "install-hooks.py", "envcheck.py", "../pyproject.toml"):   # the wrapper runs the Python installer, which imports envcheck
+        for installer in ("install-hooks.py", "envcheck.py", "../pyproject.toml"):   # the installer imports envcheck
             shutil.copy(REPO / "scripts" / installer, where / "scripts" / installer)
     (where / ".gitignore").write_text(".venv/\n")
     for n in range(commits):
@@ -94,13 +95,31 @@ def test_hooks_not_installed_is_named_with_the_installer_as_the_fix(tmp_path):
     found = hooks_of(repo)
     assert not found.good
     assert found.said == "not installed: pre-commit, commit-msg, pre-push"
-    assert (found.fix, found.cwd) == (["sh", "scripts/install-hooks.sh"], str(repo))
+    assert (found.fix, found.cwd) == ([sys.executable, "scripts/install-hooks.py"], str(repo))
 
 
-def test_the_offered_fix_installs_them_and_the_next_look_is_good(tmp_path):
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows runs a hook whatever its mode says")
+def test_a_hook_that_is_not_executable_is_not_offered_the_installer_which_leaves_it_alone(tmp_path):
     repo = make_repo(tmp_path / "quenlow")
+    for hook, script in (("pre-commit", "no-real-names"), ("commit-msg", "commit-msg"), ("pre-push", "pre-push")):
+        _script(repo / ".git" / "hooks" / hook, f'exec "$(git rev-parse --show-toplevel)/scripts/hooks/{script}" "$@"\n')
+    (repo / ".git" / "hooks" / "pre-commit").chmod(0o644)
     found = hooks_of(repo)
-    subprocess.run(found.fix, cwd=found.cwd, check=True, capture_output=True)
+    assert not found.good and found.fix == [] and "chmod +x" in found.note, found
+
+
+def test_the_offered_fix_installs_them_and_the_next_look_is_good(tmp_path, monkeypatch):
+    """The fix runs where ``python3`` is a new Python with none of the packages the preflight asks for: it takes the project's own."""
+    repo = make_repo(tmp_path / "quenlow")
+    shutil.copy(REPO / "scripts" / "hooks" / "find_python.py", repo / "scripts" / "hooks" / "find_python.py")
+    (repo / ".venv").symlink_to(sys.prefix, target_is_directory=True)
+    venv.create(tmp_path / "bare", symlinks=True)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bare' / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("PYTHON", raising=False)
+    monkeypatch.delenv("POOLHOUSE_PROJECT", raising=False)
+    found = hooks_of(repo)
+    done = subprocess.run(found.fix, cwd=found.cwd, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
     found = hooks_of(repo)
     assert found.good
     assert found.said == "installed, from scripts/hooks"
@@ -320,18 +339,18 @@ def test_a_build_older_than_fourteen_days_is_noted_with_build_as_the_fix(tmp_pat
     found = builds_of(current, tmp_path / "named")[0]
     assert not found.good
     assert found.said == "abc1234, 20d old, answers --help"
-    assert found.fix == ["poolhouse-serve", "build"]
+    assert found.fix == ["poolhouse", "serve", "build"]
     assert builds_of(current, tmp_path / "named", stale_days=30)[0].good
 
 
 def test_no_current_and_a_current_that_does_not_answer_are_both_told_to_build(tmp_path):
     found = builds_of(tmp_path / "current", tmp_path / "named")[0]
-    assert (found.good, found.said, found.fix) == (False, "not built yet", ["poolhouse-serve", "build"])
+    assert (found.good, found.said, found.fix) == (False, "not built yet", ["poolhouse", "serve", "build"])
     broken = make_build(tmp_path / "broken", commit="bad0000", days_old=1, answers=False)
     found = builds_of(broken, tmp_path / "named")[0]
     assert not found.good
     assert found.said == f"{broken / 'llama-server'} does not answer --help"
-    assert found.fix == ["poolhouse-serve", "build"]
+    assert found.fix == ["poolhouse", "serve", "build"]
 
 
 def test_named_builds_are_listed_beside_current(tmp_path):
@@ -365,7 +384,7 @@ def test_repositories_are_those_given_or_named_by_the_environment(tmp_path, monk
 
 
 def test_a_directory_an_installer_ran_from_is_not_a_checkout(tmp_path, monkeypatch):
-    """`install.sh` runs `poolhouse-doctor` from wherever it was started, often no repository."""
+    """`install.sh` runs `poolhouse doctor` from wherever it was started, often no repository."""
     (tmp_path / "home").mkdir()
     (tmp_path / "downloads").mkdir()
     monkeypatch.chdir(tmp_path / "downloads")
@@ -430,7 +449,7 @@ def test_the_doctor_runs_nothing_an_untrusted_repository_supplies(tmp_path, monk
     git(repo, "add", "tracked.txt")
     git(repo, "commit", "-q", "-m", "chore: tracked")
     internal = repo / ".git"
-    for planted in (repo / ".venv" / "bin" / "python", repo / "scripts" / "install-hooks.sh", internal / "hooks" / "post-index-change"):
+    for planted in (repo / ".venv" / "bin" / "python", repo / "scripts" / "install-hooks.py", internal / "hooks" / "post-index-change"):
         _script(planted, f"echo {planted.name} >> {marker}\n")
     (internal / "info").mkdir(exist_ok=True)
     (internal / "info" / "attributes").write_text("*.txt filter=planted\n")

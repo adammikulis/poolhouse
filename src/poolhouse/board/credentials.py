@@ -103,7 +103,8 @@ def person_secret(state: Path) -> str:
     """The secret the node keeps for the person's own session in ``<state>/person/ui.secret``; `Denied` when this process cannot read it.
 
     What keeps it from an agent is the harness and nothing else: the file is the account's (mode 0600 in a 0700 folder keeps other accounts out, not a
-    process of the same user), Claude Code's sandbox and sandbox-runtime deny the folder to what an agent starts, and so do the file tools' rules. A
+    process of the same user), Claude Code's sandbox and sandbox-runtime deny reading the file to what an agent starts (as they do the pool keys in
+    ``person/pools``; the rest of the folder stays readable to them), and the file tools' rules refuse the whole folder. A
     process outside those (an agent under the staged Codex fragment, which has no per-path read deny; a hook, an MCP server or an excluded command that
     runs unsandboxed) reads it. It is only the right to ask the node for the first key, a pool's card or a window: nobody is asked, so a process
     that holds it is "a program running as you", and that is what the pool's `computer` level says."""

@@ -28,7 +28,7 @@ from poolhouse.bench.show import table
 from poolhouse.bench.underway import _last_line, measuring, measuring_file
 from poolhouse.client.settings import SAMPLERS
 from poolhouse.log import say, warn
-from poolhouse.serve.ops import processes
+from poolhouse.serve.status_cli import processes
 from poolhouse.units import human_bytes
 
 __all__ = ["beside_on_the_card", "note_beside_the_run", "results_since", "serving_lines",
@@ -62,12 +62,12 @@ def note_beside_the_run() -> str:
 
 
 def serving_lines() -> list[str]:
-    """One line per port a server is answering on -- what `poolhouse-serve status` knows,
+    """One line per port a server is answering on -- what `poolhouse serve status` knows,
     for `status` here, so what is measuring and what it is measuring against are read
     together and nobody polls ports by hand."""
     try:
         from poolhouse.ownership import lease_file, recorded_servers
-        from poolhouse.serve.ops import look
+        from poolhouse.serve.status_cli import look
     except Exception:  # noqa: BLE001 - no serving side installed is no servers
         return []
     try:

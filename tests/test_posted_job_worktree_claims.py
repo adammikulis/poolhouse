@@ -1,4 +1,4 @@
-"""A worker that claimed its task holds its task checkout; the harness hooks refuse every other session there."""
+"""A worker that claimed its task holds its task checkout by claims; the edit hook asks for no claim to make an ordinary edit."""
 
 from dataclasses import replace
 from pathlib import Path
@@ -7,7 +7,7 @@ import pytest
 from jobboard_kit import board, worker_on  # noqa: F401
 from node_kit import node_binary, workspace_node  # noqa: F401
 
-from poolhouse import harnesshook
+from poolhouse import coding_policy, harnesshook
 from poolhouse.board.client import Conflict
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
@@ -26,6 +26,7 @@ def native_task(board, tmp_path):  # noqa: F811
     git.run(['add', 'code.py'], cwd=repository)
     git.run(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'baseline'], cwd=repository)
     git.run(['worktree', 'add', '-b', 'source', str(source)], cwd=repository)
+    board.node.client.call('source_add', '', board.project_owner.token, id=board.node.board, kind='git', path=str(repository))
     localagent.save(board.base, replace(board.runner, project=str(source)))
     board.task = board.board.submit({**board.spec, 'source_key': 'native-handoff'})
     board.allocation = job_scheduler.assign_next(board.parent, board.base, board.worker_id, task=board.task['id'])
@@ -44,20 +45,22 @@ def edit(board, actor):  # noqa: F811
     target = board.project / 'code.py'
     payload = {'tool_name': 'Edit', 'tool_input': {'file_path': str(target),
                'old_string': 'ORIGINAL', 'new_string': 'UPDATED'}, 'cwd': str(board.project)}
-    result = harnesshook.pre(payload, harnesshook.Rail('plan-and-go', actor,
-                                                     roots=[str(board.project)], wait_s=0))
+    rail = harnesshook.Rail(coding_policy.Policy(coding_policy.GUARDED), actor, [str(board.project)], ())
+    result = harnesshook.pre(payload, rail)
     decision = result['hookSpecificOutput']['permissionDecision']
     if decision == 'allow':
         target.write_text(target.read_text().replace('ORIGINAL', 'UPDATED'))
     return decision
 
 
-def test_the_worker_that_claimed_its_task_holds_the_checkout_and_only_it_may_edit_there(native_task):
+def test_the_worker_that_claimed_its_task_holds_the_checkout_and_the_edit_hook_asks_for_no_claim(native_task):
     board = native_task  # noqa: F811
     work(board)
     other = board.node.member('unrelated', parent=board.lead)
-    assert edit(board, other.name) == 'deny'
-    assert (board.project / 'code.py').read_text() == 'ORIGINAL = True\n'
+    assert edit(board, other.name) == 'allow'
+    assert (board.project / 'code.py').read_text() == 'UPDATED = True\n'
+    assert not [c for c in board.child.claims() if c.owner == other.name]
+    (board.project / 'code.py').write_text('ORIGINAL = True\n')
     assert edit(board, board.worker_id) == 'allow'
     held = {(c.kind, c.key): c.owner for c in board.child.claims()}
     assert held[('worktree', str(board.project))] == board.worker_id

@@ -38,7 +38,7 @@ from .autostart_manifest import (
 from .autostart_units import render
 
 __all__ = ["PrepareError", "Prepared", "Spec", "environment_for", "launcher_path", "platform_of", "prepare",
-           "read_manifest", "role_argv", "staging_root"]
+           "read_manifest", "role_argv", "role_log", "staging_root"]
 
 LOG_BYTES = 5 * 1024 * 1024
 LOG_KEEP = 3
@@ -116,13 +116,18 @@ def role_argv(role: str, launcher: Path, spec: Spec) -> tuple[str, ...]:
     return tuple(out)
 
 
+def role_log(name: str) -> Path:
+    """Where the unit of role ``name`` writes its output."""
+    return home.state("autostart", "logs", f"{name}.log")
+
+
 def _role(name: str, platform: str, spec: Spec, launchers: Path) -> Role:
     launcher = launcher_path(launchers, name, platform)
     problem = launcher_problem(launcher) or identity_problem(platform)
     if problem:
         raise PrepareError(problem)
     run = home.state("autostart", "run", name)
-    logs = home.state("autostart", "logs", f"{name}.log")
+    logs = role_log(name)
     daemon = name == "pool-daemon"
     return Role(
         name, ROLE_INFO[name]["label"], role_argv(name, launcher, spec), environment_for(platform),

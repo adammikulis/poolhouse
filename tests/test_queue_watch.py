@@ -17,6 +17,7 @@ import queue_doctor  # noqa: E402
 import testkind  # noqa: E402
 import testqueue  # noqa: E402
 
+from poolhouse import testentry  # noqa: E402
 from poolhouse.workspace import testboard  # noqa: E402
 
 pytest_plugins = ["node_kit"]
@@ -154,14 +155,15 @@ def environment(tmp_path: Path) -> dict[str, str]:
             "POOLHOUSE_JOBS_HOME": str(tmp_path / "jobs")}
 
 
-@pytest.mark.parametrize("command", [["scripts/testslots.py", "status"], ["scripts/test", "status"]])
+@pytest.mark.parametrize("command", [["scripts/testslots.py", "status"], ["-m", "poolhouse.cli", "test", "status"]])
 def test_every_status_starts_with_the_longest_run(tmp_path, command):
     directory = tmp_path / "slots"
     directory.mkdir()
     small = run_record(directory, "small run", 30.0, "agent-small")
     big = run_record(directory, "big run", 10080.0, "agent-big", state="queued")
     try:
-        done = subprocess.run([sys.executable, str(ROOT / command[0]), *command[1:]], cwd=ROOT, env=environment(tmp_path),
+        program = [command[0]] if command[0] == "-m" else [str(ROOT / command[0])]
+        done = subprocess.run([sys.executable, *program, *command[1:]], cwd=ROOT, env=testentry.environment(ROOT, environment(tmp_path)),
                               capture_output=True, text=True, timeout=120, check=False)
     finally:
         small.close()
@@ -178,7 +180,7 @@ def test_a_scripts_test_call_runs_the_doctor_and_leaves_an_agents_two_hour_job_r
     process = sleeper()
     try:
         name = make_job(jobs, "j1", {"id": "claude-aaaaaa", **AGENT}, estimate=10080.0, process=process)
-        done = subprocess.run([sys.executable, str(ROOT / "scripts/test"), "status"], cwd=ROOT, env=env,
+        done = subprocess.run(testentry.command("status"), cwd=ROOT, env=testentry.environment(ROOT, env),
                               capture_output=True, text=True, timeout=120, check=False)
         assert done.returncode == 0, done.stderr
         assert "queue doctor: ended job" not in done.stderr

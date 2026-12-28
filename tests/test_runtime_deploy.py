@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -99,11 +100,12 @@ def wheel(stage, commit_id):
     path.parent.mkdir(parents=True)
     contents = {
         "poolhouse/__init__.py": b"",
+        "poolhouse/cli.py": b"from poolhouse.workspace.cli import main\n",
         "poolhouse/workspace/__init__.py": b"",
         "poolhouse/workspace/cli.py": f"def main():\n    print('help {commit_id[:7]}')\n    return 0\n".encode(),
         "poolhouse-0.1.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: poolhouse\nVersion: 0.1.0\n",
         "poolhouse-0.1.0.dist-info/WHEEL": b"Wheel-Version: 1.0\nGenerator: t\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-        "poolhouse-0.1.0.dist-info/entry_points.txt": b"[console_scripts]\npoolhouse-workspace = poolhouse.workspace.cli:main\n",
+        "poolhouse-0.1.0.dist-info/entry_points.txt": b"[console_scripts]\npoolhouse = poolhouse.cli:main\npoolhouse-workspace = poolhouse.workspace.cli:main\n",
         "poolhouse-0.1.0.dist-info/RECORD": b"",
     }
     with zipfile.ZipFile(path, "w") as archive:
@@ -338,7 +340,7 @@ def test_the_daemon_follows_the_selected_runtime_only_when_idle(world, monkeypat
     monkeypatch.setattr(updates, "restart_after_update", lambda: restarts.append(updates.selected_commit()) or "restarted")
     stop = threading.Event()
     updates.follow_runtime(in_the_way=lambda: '' if idle else 'a job is running',
-                           schedule=updates.UpdateSchedule(interval=0.05, first_after_s=0, retry_after_s=60), stop=stop)
+                           every=0.05, first_after_s=0, retry_after_s=60, stop=stop)
     time.sleep(0.4)
     assert restarts == []
     idle.append(True)
@@ -680,14 +682,14 @@ def test_an_unset_state_root_is_refused_while_a_test_runs(world, monkeypatch, tm
 
 def test_a_malformed_git_file_does_not_stop_the_session_hook(tmp_path, monkeypatch):
     import importlib.util
-    spec = importlib.util.spec_from_file_location("workspace_hook_d8", Path(__file__).resolve().parents[1] / "scripts/hooks/workspace_hook.py")
+    spec = importlib.util.spec_from_file_location("find_python_d8", Path(__file__).resolve().parents[1] / "scripts/hooks/find_python.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     (tmp_path / ".git").write_bytes(b"\xff\xfe not text")
-    assert module.primary_checkout(tmp_path) == tmp_path
+    assert module.main_checkout(tmp_path) is None
     (tmp_path / ".git").unlink()
     (tmp_path / ".git").mkdir()
-    assert module.primary_checkout(tmp_path) == tmp_path
+    assert module.main_checkout(tmp_path) is None
 
 
 def test_the_background_log_is_private_and_the_runtimes_root_is_owner_only(world):
@@ -854,3 +856,19 @@ def test_automatic_refresh_refuses_a_changed_epoch_without_building(world):
     outcome = runtime_deploy.ensure(replace(plan_for(repo, launchers), automatic_from=baseline),
                                    builder=lambda *a: pytest.fail("must not build"))
     assert outcome.action == "superseded" and runtime.selected() == chosen
+
+
+def test_the_installed_launchers_are_swapped_inside_the_release_of_a_host_that_holds_one(world):
+    repo, _launchers, _ = world
+    commit(repo, "a")
+    seen = []
+
+    @contextmanager
+    def release(directory, commit_id):
+        seen.append(("enter", directory, commit_id, runtime.available()))
+        yield
+        seen.append(("exit", runtime.available().commit))
+
+    directory = runtime_launchers.directory()
+    built = runtime_deploy.build_and_switch(replace(plan_for(repo, directory), release=release), builder())
+    assert seen == [("enter", directory, built.commit, None), ("exit", built.commit)]

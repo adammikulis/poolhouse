@@ -3,7 +3,7 @@
 import pytest
 from harness_kit import checkouts
 
-from poolhouse import caller, node_launch
+from poolhouse import caller, node_health
 from poolhouse.board import client, place, public, session
 
 pytest_plugins = ['node_kit']
@@ -19,7 +19,7 @@ def known(workspace_node, tmp_path, monkeypatch):
     node.board = place.resolve(node.client, project)
     actor = node.member('existing-native', harness='codex')
     monkeypatch.setenv('CODEX_THREAD_ID', actor.session)
-    monkeypatch.setattr(node_launch, 'default_state', lambda: node.state)
+    monkeypatch.setattr(node_health, 'default_state', lambda: node.state)
     monkeypatch.chdir(project)
     return node, actor, project
 

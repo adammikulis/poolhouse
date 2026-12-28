@@ -14,7 +14,7 @@ from poolhouse.reputation.store import Ledger
 from poolhouse.sentinel.events import Event, Severity
 from poolhouse.serve.broker import Ask
 from tests.activity_support import CANARY, entries, person, ring
-from tests.conftest import a_row
+from tests.kit.bench import a_row
 from tests.net_site import gguf_bytes
 from tests.test_chat import call, session
 from tests.test_net_download import SHA, pipe, pull, site

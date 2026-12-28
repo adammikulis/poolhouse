@@ -8,6 +8,7 @@ import os
 import sys
 
 from poolhouse import hub
+from poolhouse.platform import sysctl_number
 
 
 class _MemoryStatus(ctypes.Structure):
@@ -23,8 +24,8 @@ class _MemoryStatus(ctypes.Structure):
                 ("ullAvailExtendedVirtual", ctypes.c_ulonglong))
 
 
-def _windows_memory() -> tuple[int, int] | None:
-    """``(installed, free)`` in bytes on Windows, or None anywhere else."""
+def _windows_memory() -> tuple[int, int, int] | None:
+    """``(installed, free, commit free)`` in bytes on Windows, or None anywhere else."""
     if sys.platform != "win32":
         return None
     try:
@@ -32,7 +33,7 @@ def _windows_memory() -> tuple[int, int] | None:
         status.dwLength = ctypes.sizeof(_MemoryStatus)
         if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             return None
-        return int(status.ullTotalPhys), int(status.ullAvailPhys)
+        return int(status.ullTotalPhys), int(status.ullAvailPhys), int(status.ullAvailPageFile)
     except (AttributeError, OSError, ValueError):
         return None
 
@@ -66,6 +67,37 @@ def free_memory() -> int | None:
     return both[1] if both is not None else None
 
 
+def _sysctl(name: str) -> int:
+    """`sysctl_number`, or 0 where this system has no such value or no way to ask for one."""
+    try:
+        return sysctl_number(name)
+    except (OSError, AttributeError, TypeError):  # AttributeError: no sysctlbyname (Linux); TypeError: no CDLL(None) (Windows)
+        return 0
+
+
+def _macos_pressure() -> int:
+    """The kernel's memory pressure level: 1 normal, 2 warning, 4 critical; 1 when it will not say."""
+    return _sysctl("kern.memorystatus_vm_pressure_level") or 1
+
+
+def headroom() -> tuple[int, str] | None:
+    """Bytes a new program can take now without the machine swapping or refusing it, with the name of the figure that
+    limits it, or None when nothing says. Windows: the smaller of free physical memory and free commit. Linux:
+    ``MemAvailable``. macOS: free and inactive memory, halved under warning pressure and nothing under critical."""
+    both = _windows_memory()
+    if both is not None:
+        physical, commit = both[1], both[2]
+        return (commit, "commit headroom") if commit < physical else (physical, "available physical memory")
+    free = free_memory()
+    if free is None:
+        return None
+    if sys.platform == "darwin":
+        level = _macos_pressure()
+        if level >= 2:
+            return (0 if level >= 4 else free // 2), "memory pressure"
+    return free, "available memory"
+
+
 def machine_room() -> int:
     """How much memory this machine would let a model use, in bytes, or 0 when unknown.
 
@@ -73,23 +105,14 @@ def machine_room() -> int:
     than `iogpu.wired_limit_mb`, and a model plus its KV cache has to fit under that. A
     limit of 0 is macOS saying nobody has set one, so Metal's own default share of
     `hw.memsize` stands. On a machine with a separate card it is that card's memory.
-    """
-    import subprocess
 
-    try:
-        got = subprocess.run(["sysctl", "-n", "iogpu.wired_limit_mb"],
-                             capture_output=True, text=True, timeout=5)
-        said = got.stdout.strip()
-        wired = int(said) if got.returncode == 0 and said.isdigit() else 0
-        if wired > 0:
-            return wired * 1024 * 1024
-        got = subprocess.run(["sysctl", "-n", "hw.memsize"],
-                             capture_output=True, text=True, timeout=5)
-        if got.returncode == 0 and got.stdout.strip().isdigit():
-            return int(int(got.stdout.strip()) * 0.75)   # Metal's own default share
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-    return 0
+    Read in this process: admission asks several times a second while a start waits for memory, and before it starts
+    anything.
+    """
+    wired = _sysctl("iogpu.wired_limit_mb")
+    if wired > 0:
+        return wired * 1024 * 1024
+    return int(_sysctl("hw.memsize") * 0.75)   # Metal's own default share
 
 
 def room() -> int:

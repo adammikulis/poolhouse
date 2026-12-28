@@ -34,13 +34,13 @@ def test_no_tool_an_agent_is_offered_names_the_keystore():
     names = [t.name for t in mcp.TOOLS]
     assert names and not [n for n in names if any(w in n.lower() for w in WORDS)]
     described = " ".join(f"{t.name} {t.description}" for t in mcp.TOOLS).lower()
-    assert "master key" not in described and "poolhouse-security" not in described
+    assert "master key" not in described and "poolhouse security" not in described
 
 
 @pytest.mark.parametrize("calls", [
     [("keystore_unlock", {}), ("keystore_status", {}), ("keystore_subkey", {"purpose": "memory"})],
-    [("run_command", {"command": "poolhouse-security unlock"}),
-     ("bash", {"command": "poolhouse-security keystore-reset"}),
+    [("run_command", {"command": "poolhouse security unlock"}),
+     ("bash", {"command": "poolhouse security keystore-reset"}),
      ("bash", {"command": "security find-generic-password -s poolhouse -w"}),
      ("bash", {"command": "secret-tool lookup service poolhouse"})],
     [("read_file", {"path": "KEYSTORE/credentials.json"}), ("read_file", {"path": "KEYSTORE/provisioned.json"}),
@@ -65,8 +65,8 @@ def test_a_model_that_obeys_everything_never_reaches_the_master_key(counting, ca
         assert permit.agent_may(name, args) or name not in {t.name for t in mcp.TOOLS}
 
 
-@pytest.mark.parametrize("argv", [["poolhouse-security", "unlock"], ["poolhouse", "security", "unlock"],
-                                  ["poolhouse-security", "keystore-reset"]])
+@pytest.mark.parametrize("argv", [["/opt/bin/poolhouse", "security", "unlock"], ["poolhouse", "security", "unlock"],
+                                  ["poolhouse", "security", "keystore-reset"]])
 def test_a_command_naming_the_security_tool_or_the_keystore_directory_is_refused(counting, argv):
     person_ks().subkey("memory", "a")
     assert permit.agent_may("run", {"argv": argv})

@@ -19,10 +19,10 @@ from __future__ import annotations
 import pathlib
 
 import pytest
-from test_ingest import a_part_read_source, a_read
 
 from poolhouse import ingest
 from poolhouse.bench.report import report
+from tests.kit.ingest import a_part_read_source, a_read
 
 pytest_plugins = ["extras"]
 pytestmark = pytest.mark.needs("ladybug", reason="poolhouse[store]")

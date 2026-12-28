@@ -17,7 +17,7 @@ names and layout. `AGENTS.md` holds the working rules in full; the short version
   On Windows, activate with `.venv\Scripts\Activate.ps1` in PowerShell. The install is a regular
   wheel install; tests load the checkout's source. The privacy extra and English model power the
   commit name checks. Preflight prints missing dependencies and the command that supplies them.
-- Run affected tests with explicit selectors: `python scripts/test all tests/<affected-file>.py -n 1`.
+- Run affected tests with explicit selectors: `poolhouse test all tests/<affected-file>.py -n 1`.
   See [development.md](docs/development.md) for additional toolchains and checks.
 - Commit subjects start with `feat:`, `fix:` or `chore:`; release-please builds the changelog from them.
 - Comments say what the code does, not why it was written that way.

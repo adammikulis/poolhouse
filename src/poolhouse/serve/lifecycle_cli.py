@@ -1,4 +1,4 @@
-"""``poolhouse-serve up|down|escalate|build``: starting a server, adopting one, growing its
+"""``poolhouse serve up|down|escalate|build``: starting a server, adopting one, growing its
 slots in place, stopping it, and switching the binary it is served by."""
 
 from __future__ import annotations
@@ -6,37 +6,48 @@ from __future__ import annotations
 import argparse
 import json
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from poolhouse import caller, hub, limits as limits_mod, optional, platform
-from poolhouse.client import thinking
-from poolhouse.command import flag, option
+from poolhouse.client import is_healthy, thinking
+from poolhouse.client.health import serving_params
+from poolhouse.command import Refused, flag, option
+from poolhouse.fleet.serving import announce
 from poolhouse.log import say, warn
 from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import (
     build,
     engines,
+    fit,
     freeing,
     guarded,
     holding,
     kvcache,
     mtp,
-    ops,
     plan_cli,
+    preflight,
     projector,
     quant_guard,
     warm,
 )
-from poolhouse.serve.backend import ServerFailed, ServerSpec
+from poolhouse.serve.backend import LlamaServerBackend, ServerFailed, ServerInfo, ServerSpec
 from poolhouse.serve.binary import BinaryNotFound
 from poolhouse.serve.contextsize import parse_context
+from poolhouse.serve.events import Caller, Growth
 from poolhouse.serve.fitted import fitted
 from poolhouse.serve.kvcache import DEFAULT_KV_CACHE
-from poolhouse.serve.ops import Refused
+from poolhouse.serve.manager import ServerManager, manager_for
+from poolhouse.serve.mlx_tree import report_for
+from poolhouse.serve.mlxref import is_mlx
+from poolhouse.serve.ports import PROBE_TIMEOUT, base_url_for
 from poolhouse.serve.profile import ASK, WORKLOADS, profile_for, resolved
 from poolhouse.serve.quant_guard import BlockedQuant
+from poolhouse.serve.resolving import resolve_spec
 from poolhouse.serve.serving import split_cache_type
+from poolhouse.serve.slotdump import default_slot_save_path
 from poolhouse.units import human_bytes, parse_duration
 
 __all__ = ["OPTIONS_BUILD", "OPTIONS_DOWN", "OPTIONS_ESCALATE", "OPTIONS_UP",
@@ -180,15 +191,15 @@ OPTIONS_UP = [
     option("context", type=parse_context, default=DEFAULT_CONTEXT,
            help="tokens across all slots -- 32768, 256k, 1m (default: the largest this "
                 "machine holds safely for the model and the slots, up to what the model "
-                "trained at; `poolhouse-serve fit` and `plan` show the arithmetic). Beyond "
+                "trained at; `poolhouse serve fit` and `plan` show the arithmetic). Beyond "
                 "what the model trained at, YaRN is turned on by itself; it scales every "
                 "position, so shorter conversations on this server pay for it too"),
     option("parallel", default=DEFAULT_PARALLEL,
            help=f"slots to serve at once, each with its share of the context "
-                f"(default: {DEFAULT_PARALLEL}; `poolhouse-serve escalate` grows a running "
+                f"(default: {DEFAULT_PARALLEL}; `poolhouse serve escalate` grows a running "
                 "server)"),
     flag("--escalate", action="store_true",
-         help="refused: `poolhouse-serve escalate PORT` grows the slots of a server you hold"),
+         help="refused: `poolhouse serve escalate PORT` grows the slots of a server you hold"),
     flag("--wait", action=argparse.BooleanOptionalAction, default=True,
          help="when memory is short the lease queues behind the others: --wait (the "
               "default) prints the queue position and waits for the server, --no-wait "
@@ -198,7 +209,7 @@ OPTIONS_UP = [
               "(default: %(default)s)"),
     flag("--idle", default="", metavar="DURATION",
          help="release the lease after the server has been unused this long, e.g. 10m "
-              "(default: `poolhouse-serve limits --idle`, else held until `down`)"),
+              "(default: `poolhouse serve limits --idle`, else held until `down`)"),
     option("json", help="print one JSON object instead of the human line"),
     flag("--preflight-only", action="store_true",
          help="run every check a load would run -- shards present, architecture this "
@@ -214,7 +225,7 @@ OPTIONS_UP = [
               "in the current release, qwen4exp is not, so Qwen3.8-Flash-Next needs a "
               "build from master and says 'unknown model architecture' without one"),
     flag("--build", default="", metavar="NAME",
-         help="serve with a named build 'poolhouse-serve build --name NAME' made -- a "
+         help="serve with a named build 'poolhouse serve build --name NAME' made -- a "
               "fork kept beside 'current' rather than replacing it, e.g. a fork whose "
               "fixes have not reached mainline yet. Ignored if --binary is also given"),
     flag("--mmproj", default="", metavar="PATH_OR_AUTO",
@@ -256,7 +267,7 @@ OPTIONS_UP = [
     flag("--plan", default="", choices=["", "auto"],
          help="auto: read the model's GGUF headers and this machine's card and RAM, set "
               "--on-cpu / --n-cpu-moe / --cpu-moe to what fits, and print what was chosen "
-              "(`poolhouse-serve plan MODEL` shows the same placement for any machine). A "
+              "(`poolhouse serve plan MODEL` shows the same placement for any machine). A "
               "placement flag given here wins and nothing is set"),
     flag("--ngram-rows", action="store_true",
          help="mlx: models with an n-gram table, off by default: also write the table as "
@@ -308,7 +319,7 @@ OPTIONS_UP = [
     flag("--profile", action=argparse.BooleanOptionalAction, default=True,
          help="fill every flag not given from this model's measured profile -- the "
               "build, head, cache, thinking and llama-server flags that answered best "
-              "(`poolhouse-serve profile MODEL` prints it). A flag given wins over the "
+              "(`poolhouse serve profile MODEL` prints it). A flag given wins over the "
               "record. --no-profile serves the model bare, at this command's own "
               "defaults rather than the ones that measured best"),
     flag("--for", dest="reason", default="", metavar="TEXT",
@@ -371,10 +382,10 @@ def cmd_up(args: argparse.Namespace) -> int:
 
     chosen = str(getattr(args, "binary", "") or "")
     fork_head(args, model)
-    manager = ops.manager_for(chosen, str(getattr(args, "build", "") or ""))
+    manager = manager_for(chosen, str(getattr(args, "build", "") or ""))
     extra = tuple(profile.extra_args) if profile is not None else ()
     manager.iq = str(getattr(args, "iq", "") or "")
-    resolved_spec = ops.resolve_spec(_asked_spec(args, model, extra), manager=manager)
+    resolved_spec = resolve_spec(_asked_spec(args, model, extra), manager=manager)
     for note in resolved_spec.notes:
         warn(note)
     spec = resolved_spec.spec
@@ -390,7 +401,7 @@ def cmd_up(args: argparse.Namespace) -> int:
 
     if getattr(args, "preflight_only", False):
         try:
-            report = ops.preflight(spec, manager=manager)
+            report = preflight_report(spec, manager=manager)
         except (BinaryNotFound, OSError) as exc:
             warn(f"error: {exc}")
             return 2
@@ -398,7 +409,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         return 0 if report.ok else 1
 
     if getattr(args, "escalate", False):
-        warn("error: up no longer grows a server; `poolhouse-serve escalate PORT` does")
+        warn("error: up no longer grows a server; `poolhouse serve escalate PORT` does")
         return 2
     return _lease(args, spec, manager, chosen=chosen, profile=profile)
 
@@ -411,7 +422,7 @@ def _up_engine(args: argparse.Namespace, model: str) -> int:
     spec = replace(_asked_spec(args, model, extra), engine=args.engine)
     if str(spec.mmproj or "").lower() == projector.NONE:   # an engine is served text only when no projector is named
         spec = replace(spec, mmproj=None, vision=False)
-    manager = ops.manager_for()
+    manager = manager_for()
     try:
         spec, said = fitted(spec)
     except (ServerFailed, ValueError) as exc:
@@ -426,7 +437,7 @@ def _up_engine(args: argparse.Namespace, model: str) -> int:
 
 
 def _planned(args: argparse.Namespace, spec: ServerSpec) -> ServerSpec | int:
-    """``spec`` with the placement `poolhouse-serve plan` chooses for this machine, or the
+    """``spec`` with the placement `poolhouse serve plan` chooses for this machine, or the
     exit code when nothing fits. Placement flags given on the command line win."""
     if args.on_cpu or args.cpu_moe or args.n_cpu_moe is not None:
         warn("plan auto: a placement flag was given, so none is set")
@@ -462,7 +473,7 @@ def _lease(args: argparse.Namespace, spec: ServerSpec, manager: object, *, chose
     try:
         if not spec.engine:   # the IQ warning is about llama.cpp's kernels
             quant_guard.enforce(spec.model, gpu_layers=spec.n_gpu_layers,
-                                asked=str(getattr(args, "iq", "") or ""), who="poolhouse-serve up")
+                                asked=str(getattr(args, "iq", "") or ""), who="poolhouse serve up")
         if not (getattr(args, "no_repin", False) or caller.marked()):
             guarded.pin_served(args.model, args.draft, "" if args.mmproj.lower() == projector.NONE else args.mmproj)
         weight = holding.check_fits(spec, ask=str(ask))
@@ -482,7 +493,7 @@ def _lease(args: argparse.Namespace, spec: ServerSpec, manager: object, *, chose
     told = ""
     kept = kvcache.effective(spec)
     if held.status == "ready":
-        told = ops.announce(args.root, replace(spec, port=held.port))
+        told = announce(args.root, replace(spec, port=held.port))
         if args.port and int(args.port) != held.port:
             warn(f"port {args.port} was only a request; the broker picked {held.port}")
     if args.json:
@@ -520,11 +531,24 @@ def _lease(args: argparse.Namespace, spec: ServerSpec, manager: object, *, chose
 
 
 def cmd_hold(args: argparse.Namespace) -> int:
-    """``poolhouse-serve hold ID`` -- the process `up` starts to hold its lease (not typed by
+    """``poolhouse serve hold ID`` -- the process `up` starts to hold its lease (not typed by
     hand)."""
     stop = threading.Event()
     platform.on_quit(lambda *_: stop.set())
-    return holding.run_holder(args.id, manager=ops.manager_for(), stop=stop)
+    return holding.run_holder(args.id, manager=manager_for(), stop=stop)
+
+
+def preflight_report(spec: ServerSpec, *, manager: ServerManager) -> Any:
+    """Every check a load would run, without starting or adopting anything."""
+    if is_mlx(spec.model):
+        return report_for(spec, limit_bytes=hub.room())
+    binary = manager.backend.binary
+    # a draft named by hf: file is fetched and served by path, exactly as start() does
+    seen = projector.chosen(spec)
+    if seen.note:
+        warn(seen.note)
+    return preflight.Preflight(LlamaServerBackend.resolved_draft(seen.spec), binary=binary,
+                               limit_bytes=hub.room())
 
 
 OPTIONS_DOWN = [
@@ -544,7 +568,7 @@ OPTIONS_DOWN = [
 
 def cmd_down(args: argparse.Namespace) -> int:
     if getattr(args, "orphans", False):
-        found = ops.orphans(root=args.root)
+        found = freeing.orphans(root=args.root)
         if not found:
             say("no orphaned server on record.")
             return 0
@@ -559,9 +583,9 @@ def cmd_down(args: argparse.Namespace) -> int:
         return int(any(stopped.still_running for stopped, _said in found))
 
     which = str(getattr(args, "target", "") or (args.port or ""))
-    freed = freeing.free(which, root=args.root, manager=ops.manager_for())
+    freed = freeing.free(which, root=args.root, manager=manager_for())
     if not freed:
-        say(f"no lease held for {which}; `poolhouse-serve status` lists them" if which else "no model server is held on this machine")
+        say(f"no lease held for {which}; `poolhouse serve status` lists them" if which else "no model server is held on this machine")
         return int(bool(which))
     for one in freed:
         for line in one.lines:
@@ -589,14 +613,34 @@ OPTIONS_ESCALATE = [
 ]
 
 
+def escalate(port: int, *, add: int = 1, room: str = "", timeout: float | None = None,
+             slot_save_path: str = "",
+             on_event: Callable[[dict], None] | None = None) -> ServerInfo:
+    """Grow the slots the server on ``port`` holds, keeping every live conversation."""
+    manager = ServerManager(state_file=lease_file())
+    base_url = base_url_for(port)
+    if not is_healthy(base_url, timeout=PROBE_TIMEOUT):
+        raise Refused(f"nothing is answering on port {port} to escalate")
+    params = serving_params(base_url)
+    if params is None or not params.model or params.n_ctx is None or params.total_slots is None:
+        raise Refused(f"port {port} does not say enough about its own settings to escalate "
+                      "-- is /props answering, with --slots enabled?")
+    current = ServerSpec(model=params.model, port=port,
+                         context=int(params.n_ctx) * int(params.total_slots),
+                         parallel=int(params.total_slots),
+                         slot_save_path=slot_save_path or str(default_slot_save_path()))
+    return manager.broker.escalate(current, Growth(max(1, int(add)), fit.parse_room(room) if room else None, timeout),
+                                   Caller(on_event=on_event))
+
+
 def cmd_escalate(args: argparse.Namespace) -> int:
-    """``poolhouse-serve escalate`` -- grow a running server's slots in place."""
+    """``poolhouse serve escalate`` -- grow a running server's slots in place."""
     try:
-        info = ops.escalate(args.port, add=args.add,
-                            room=str(getattr(args, "room", "") or ""),
-                            timeout=args.timeout,
-                            slot_save_path=str(getattr(args, "slot_save_path", "") or ""),
-                            on_event=_print_event)
+        info = escalate(args.port, add=args.add,
+                        room=str(getattr(args, "room", "") or ""),
+                        timeout=args.timeout,
+                        slot_save_path=str(getattr(args, "slot_save_path", "") or ""),
+                        on_event=_print_event)
     except (Refused, ServerFailed, ValueError) as exc:
         warn(f"error: {exc}")
         return 2
@@ -650,7 +694,7 @@ OPTIONS_BUILD = [
               "default: the newest release with a matching asset)"),
     flag("--name", default="", metavar="NAME",
          help="keep this build at ~/.poolhouse/llama.cpp/named/NAME instead of replacing "
-              "'current' -- requires --repo. Select it with 'poolhouse-serve up --build "
+              "'current' -- requires --repo. Select it with 'poolhouse serve up --build "
               "NAME' or $POOLHOUSE_LLAMA_BUILD=NAME"),
     flag("--list", action="store_true",
          help="show 'current' and every named build, with commit, age and repo -- "

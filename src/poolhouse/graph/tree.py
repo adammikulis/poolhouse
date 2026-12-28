@@ -6,7 +6,7 @@ is called, what the link means, and which details are worth keeping — so that 
 :class:`Shape` carries, and everything else here is shared.
 
 The reading is done by whatever model the caller hands in. A picture needs one served with
-its vision projector (`poolhouse-serve up --mmproj auto`), which is the failure worth knowing
+its vision projector (`poolhouse serve up --mmproj auto`), which is the failure worth knowing
 about: without a projector a multimodal model serves as a text model and ignores the image
 in silence, answering confidently about nothing.
 
@@ -120,7 +120,7 @@ def transcribe(reader: Any, images: Sequence[Path | str | bytes], *,
     a chat model then turns that text into structure. Either can be the same model.
 
     The model must be served with its vision projector or it will answer about nothing at
-    all, confidently and without erroring: `poolhouse-serve up <model> --mmproj auto`.
+    all, confidently and without erroring: `poolhouse serve up <model> --mmproj auto`.
     """
     wanted = ask or (
         "Transcribe everything in this image as plain text. Keep the layout: one name per "

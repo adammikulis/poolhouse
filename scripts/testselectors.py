@@ -48,7 +48,7 @@ def refuse_unrequested(target: Path, shown: str, arguments: list[str]) -> None:
     deselect all of it and report nothing, which hides a real-model test that was asked for."""
     if "--real-model" not in arguments and marks_every_test_real_model(target):
         raise ValueError(f"{shown} marks every test real_model, so a run without --real-model leaves all of it out "
-                         f"and says nothing; ask for it: scripts/test all {shown} --real-model")
+                         f"and says nothing; ask for it: poolhouse test all {shown} --real-model")
 
 
 def validate(arguments: list[str], root: Path) -> None:

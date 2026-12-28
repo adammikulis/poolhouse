@@ -1,6 +1,6 @@
-"""``poolhouse`` -- one command in front of every ``poolhouse-<command>``.
+"""``poolhouse`` -- one command in front of every command.
 
-``poolhouse chat ...`` runs ``poolhouse-chat ...`` in this process; bare, it
+``poolhouse chat ...`` runs that command in this process; bare, ``poolhouse``
 starts the app the way ``poolhouse.fleet.launch`` does.
 """
 

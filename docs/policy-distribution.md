@@ -40,7 +40,7 @@ specified in a note, not built.
 | 14 | Landing queue: <10 commits/branch, <=20 behind, ~10 worktrees, finish before starting | prose | b (numbers d) | `policy check landing` (reads git; tighten-only numbers) |
 | 15 | Merged worktree removed; cleanup checks | `pushed` hook, `worktree_lifecycle` | b | packaged |
 | 16 | Hook failures are incidents; installed-hook smoke after cutover | `hook_diagnostics`, `doctor hooks`, prose | a/e | code + `policy selftest` |
-| 17 | Scoped tests through the broker; workers run no full or shared suite | `scripts/test`, `testslots`; worker rule is prose | b | shipped runner; worker-tier refusal is new |
+| 17 | Scoped tests through the broker; workers run no full or shared suite | `poolhouse test`, `testslots`; worker rule is prose | b | shipped runner; worker-tier refusal is new |
 | 18 | Shared gates once per batch, scaled to the diff | prose | e/b | tree-hash gate record (test-reuse branch) |
 | 19 | No live API/net test without the person's env; no real keystore in tests | `conftest`, markers | b, **hard** | shipped pytest plugin |
 | 20 | A budget only falls; `--allow-increase` refused for agents | `budgets-only-fall`, `test_budgets`, `scripts/budgets` | b, **hard** | packaged ratchet hook, generalised |
@@ -74,7 +74,7 @@ src/poolhouse/policy/
   render.py         marker blocks (AGENTS, CLAUDE), briefing text, hashes
   lock.py           policy.lock: write, read, verify
   install.py        plan/apply: git hooks, harness settings entries
-  check.py          the drift checks behind `poolhouse-doctor policy check`
+  check.py          the drift checks behind `poolhouse doctor policy check`
   diff.py           lock versus installed registry
   hooks/            bash_guard, edit_guard, pre_push, commit_msg, ratchet, session_start
   conformance/      pytest plugin + canary cases consumers run
@@ -82,7 +82,7 @@ src/poolhouse/policy/
 ```
 
 It sits in the `core` layer (standard library, `worktreerules` folded in, `hook_diagnostics`,
-`checks`). Wiring: console script `poolhouse-policy` and a `policy` group in `poolhouse-doctor`;
+`checks`). Wiring: console script `poolhouse-policy` and a `policy` group in `poolhouse doctor`;
 `cli/reference.py` gains `HELP`/`TABLE` rows so the command-table drift check covers them.
 
 Hooks run from the wheel: the settings entry is `poolhouse-policy hook bash-guard`. No script is
@@ -238,10 +238,10 @@ hard rule to a red-team test. No parameter, variable or config key reaches
 | `pre-commit`, `commit-msg`, `pre-push` | `install` writes shims into the git hooks dir (`export PYTHON=...; exec poolhouse-policy hook NAME`) | `sync` | `check` hashes them; CI runs the same checks, so a skipped local hook is caught there |
 | ratchet (`budgets-only-fall`, generalised to policy file and `--against REV`) | pre-commit chain and CI | with the wheel | CI `--against $BASE` |
 | gates framework (`budgets`, size, duplicates, layers) | wheel; project supplies `budgets.json`, layer map | with the wheel | `policy check` runs the project's registered gates in `--fast` mode |
-| test runner/broker (`scripts/test`, `testslots`) | wheel entry point; project supplies selectors | with the wheel | the pytest plugin refuses an unbrokered run when an agent marker is set |
+| test runner/broker (`poolhouse test`, `testslots`) | wheel entry point; project supplies selectors | with the wheel | the pytest plugin refuses an unbrokered run when an agent marker is set |
 | harness adapters | claude-code: settings entries; codex: the managed block pattern in `agent_hooks.py` (`BEGIN`/`END`); local models: in-process call of `policy.check_bash` / `check_edit` in the `poolhouse job` tool loop | `sync` | `check` prints a per-harness coverage table (which events are guarded, which are not) |
 
-`poolhouse-doctor policy check` (CI-safe, no network, no `~/.poolhouse` writes) does, in order:
+`poolhouse doctor policy check` (CI-safe, no network, no `~/.poolhouse` writes) does, in order:
 
 1. Load registry; verify `rules_sha` and hard ids against code.
 2. Validate `.poolhouse/policy.toml`.
@@ -371,7 +371,7 @@ kept to preserve an old path: tests move with the code in the same commit.
   `worktreerules.py` and `rules_loader.py` in; `scripts/hooks/*` and `scripts/install-hooks.*`
   deleted. `.claude/settings.json` points at `poolhouse-policy hook NAME`.
 - New: `policy/{install,lock,diff}.py`, `.poolhouse/policy.lock`, `selftest`.
-- Edit: `doctor.hooks_of`/`HOOKS` (read the lock), `agent_hooks.py`, `onboard.hook_snippet`.
+- Edit: `doctor.hooks_of`/`HOOKS` (read the lock), `agent_hooks.py`.
 - Tests rewritten in the same commits: `test_bash_guard.py`, `test_edit_guard.py`,
   `test_hook_installer.py`, `test_hooks_installed.py`, `test_claude_workspace_hooks.py`; new
   `test_policy_install.py` (plan only for agents, writes for a pty person, leaves foreign hooks),
@@ -426,7 +426,7 @@ kept to preserve an old path: tests move with the code in the same commit.
 3. `install` and `sync` are person-only (`policy.sync` gate fixed at `person`).
 4. `.poolhouse/policy.lock` is committed in consumers.
 5. The generated block carries rule summaries and a link, not the full prose.
-6. The commands are a `policy` group in `poolhouse-doctor`; no new console script (the entry-points
+6. The commands are a `policy` group in `poolhouse doctor`; no new console script (the entry-points
    budget does not rise).
 7. No waivers; debt goes in a ratchet file that only falls.
 8. Making `scripts/gates` and the test runner public library API before 1.0 is acceptable.

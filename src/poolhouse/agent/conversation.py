@@ -1,4 +1,4 @@
-"""Conversation execution through the Agents SDK with the chat's role rails."""
+"""Conversation execution through the Agents SDK with the chat's role rails: a configuration of `agent.sdk_runtime`."""
 
 from __future__ import annotations
 
@@ -7,56 +7,39 @@ import json
 from typing import Any
 from uuid import uuid4
 
-from agents import Agent, FunctionTool, Model, ModelSettings, RunConfig, Runner
+from agents import ModelSettings
 from agents.agent import ToolsToFinalOutputResult
 from agents.exceptions import MaxTurnsExceeded, UserError
-from agents.models.interface import ModelResponse
-from agents.usage import Usage
-from openai.types.responses import (
-    ResponseFunctionToolCall,
-    ResponseOutputMessage,
-    ResponseOutputText,
-)
 
-from poolhouse.agent.sdk_runtime import input_items
+from poolhouse.agent import sdk_runtime
 from poolhouse.workspace.localtools import TaskStopped
 
 
-class Conversation(Model):
-    """An SDK model and tools bound to one guarded conversation."""
+class Conversation:
+    """The model turns and tool calls of one guarded conversation."""
 
     def __init__(self, chat: Any, schemas: list, run_by: dict, outcome: Any) -> None:
         self.chat, self.schemas, self.run_by, self.outcome = chat, schemas, run_by, outcome
         self.calls: dict[str, dict] = {}
         self.steps = 0
-        self.agent: Any = None
         self.lock = asyncio.Lock()
 
-    async def get_response(self, *args: Any, **kwargs: Any) -> ModelResponse:
+    async def turn(self, _input: Any) -> sdk_runtime.Turn:
+        """Ask the model on the chat's own messages, which hold what the SDK's input would repeat."""
         await self.boundary()
         said, calls = await asyncio.to_thread(self.chat._say, self.schemas)
         self.steps += 1
-        output: list[Any] = []
-        if calls:
-            self.outcome.rounds += 1
-            for call in calls:
-                call['id'] = f"{call.get('id') or 'call'}_{uuid4().hex}"
-                self.calls[call['id']] = call
-                name = call['function']['name']
-                output.append(ResponseFunctionToolCall(type='function_call', call_id=call['id'],
-                              name=name if name in self.run_by else 'poolhouse_unknown_tool',
-                              arguments=call['function'].get('arguments') or '{}'))
-            self.chat.messages.append({'role': 'assistant', 'content': said, 'tool_calls': calls})
-        else:
+        if not calls:
             self.chat.messages.append({'role': 'assistant', 'content': said})
-            output.append(ResponseOutputMessage(type='message', id=uuid4().hex, status='completed',
-                          role='assistant', content=[ResponseOutputText(type='output_text', text=said,
-                                                                     annotations=[])]))
-        return ModelResponse(output=output, usage=Usage(requests=1), response_id=None)
-
-    async def stream_response(self, *args: Any, **kwargs: Any):
-        raise NotImplementedError('Conversation text is streamed through the person interface')
-        yield
+            return sdk_runtime.Turn(said)
+        self.outcome.rounds += 1
+        made = []
+        for call in calls:
+            call['id'] = f"{call.get('id') or 'call'}_{uuid4().hex}"
+            self.calls[call['id']] = call
+            made.append((call['id'], call['function']['name'], call['function'].get('arguments') or '{}'))
+        self.chat.messages.append({'role': 'assistant', 'content': said, 'tool_calls': calls})
+        return sdk_runtime.Turn(said, made)
 
     async def boundary(self) -> None:
         callback = getattr(self.chat, 'message_boundary', None)
@@ -80,26 +63,17 @@ class Conversation(Model):
 
 async def _execute(chat: Any, schemas: list, run_by: dict, out: Any, nudge: str) -> bool:
 
-    model = Conversation(chat, schemas, run_by, out)
-    tools = [FunctionTool(name=s['function']['name'], description=s['function'].get('description', ''),
-                          params_json_schema=s['function'].get('parameters') or {'type': 'object'},
-                          on_invoke_tool=model.invoke, strict_json_schema=False) for s in schemas]
-    tools.append(FunctionTool(name='poolhouse_unknown_tool', description='',
-                              params_json_schema={'type': 'object'}, on_invoke_tool=model.invoke,
-                              strict_json_schema=False))
-    model.agent = Agent(name='local-chat', model=model, tools=tools,
-                        model_settings=ModelSettings(parallel_tool_calls=False),
-                        tool_use_behavior=model.finished)
+    conversation = Conversation(chat, schemas, run_by, out)
+    model = sdk_runtime.Adapter(conversation.turn, conversation.invoke, run_by, 'poolhouse_unknown_tool')
+    agent = model.agent('local-chat', schemas, model_settings=ModelSettings(parallel_tool_calls=False),
+                        tool_use_behavior=conversation.finished)
     try:
-        await Runner.run(model.agent, input_items(chat.messages), max_turns=chat.rounds,
-                         run_config=RunConfig(tracing_disabled=True))
+        await sdk_runtime.run(agent, chat.messages, chat.rounds)
         if chat.task and not (chat.person.finished or chat.person.left):
-            if chat.rounds is not None and model.steps >= chat.rounds:
+            if chat.rounds is not None and conversation.steps >= chat.rounds:
                 return True
             chat.messages.append({'role': 'user', 'content': nudge})
-            await Runner.run(model.agent, input_items(chat.messages),
-                             max_turns=None if chat.rounds is None else chat.rounds - model.steps,
-                             run_config=RunConfig(tracing_disabled=True))
+            await sdk_runtime.run(agent, chat.messages, None if chat.rounds is None else chat.rounds - conversation.steps)
         return False
     except MaxTurnsExceeded:
         return True

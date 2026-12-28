@@ -13,7 +13,6 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import load_or_create_token
@@ -21,6 +20,7 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.serving import Endpoint, ServeSettings, Serving, answers
 from poolhouse.http import Server, build_request
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer, canned_binary, marked
+from tests.kit.gguf import write_gguf
 from tests.kit.ports import free_port
 
 pytest_plugins = ["serve_node"]
@@ -410,13 +410,13 @@ class TestStartingAModelWithoutTheInterface:
 
         observed = []
         hosted, escalate, expected = scenario
-        lease = manager.lease
+        lease = manager.broker.take
 
         def tracked(spec, **kwargs):
             observed.append(kwargs['escalate'])
             return lease(spec, **kwargs)
 
-        monkeypatch.setattr(manager, 'lease', tracked)
+        monkeypatch.setattr(manager.broker, 'take', tracked)
         settings = ServeSettings(escalate=escalate)
         if hosted:
             hosting = Hosting(tmp_path, Serving(tmp_path / 'serving.json'), manager=manager)

@@ -112,7 +112,7 @@ def _selectors() -> list[tuple[str, str]]:
 
 
 _LOOKUP = "looking up this session"
-_DOCTOR = "run `poolhouse-workspace doctor` in this session"
+_DOCTOR = "run `poolhouse doctor session` in this session"
 _SELECTORS = "CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, POOLHOUSE_SESSION_ID and POOLHOUSE_SUBAGENT"
 
 

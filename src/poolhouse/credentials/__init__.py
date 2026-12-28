@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -117,8 +118,18 @@ def _entries(path: Path) -> dict[str, str]:
     return {key: clean(value, f"{key} in {path}") for key, value in table.items()}
 
 
+def _visible(path: Path) -> dict[str, str]:
+    """`_entries`, empty when a sandbox keeps the file from this process: it holds nothing for it."""
+    try:
+        return _entries(path)
+    except PermissionError as error:
+        if error.errno != errno.EPERM:
+            raise
+        return {}
+
+
 def _from_file(name: str) -> str | None:
-    return _entries(file_path()).get(name)
+    return _visible(file_path()).get(name)
 
 
 def _from_hf_file(name: str) -> str | None:
@@ -265,7 +276,7 @@ def describe() -> list[dict[str, Any]]:
     whether that source can be used. Never a value."""
     names = list(KNOWN)
     with contextlib.suppress(CredentialError):
-        names += sorted({*_entries(file_path())} - {*names})
+        names += sorted({*_visible(file_path())} - {*names})
     return [{"name": name, **status(name)} for name in names]
 
 

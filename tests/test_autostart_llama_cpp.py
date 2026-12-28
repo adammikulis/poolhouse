@@ -30,7 +30,7 @@ def test_the_role_runs_poolhouse_serve_llama_cpp_ensure_and_nothing_else(tmp_pat
     assert "llama-cpp-ensure" in ROLES
     done = staged(tmp_path, roles=("llama-cpp-ensure",), platform="linux")
     role = done.manifest.roles[0]
-    assert Path(role.argv[0]).name == "poolhouse-serve" and role.argv[1:] == ("llama-cpp", "ensure")
+    assert Path(role.argv[0]).name == "poolhouse" and role.argv[1:] == ("serve", "llama-cpp", "ensure")
     assert Path(role.argv[0]).is_relative_to(home.state("bin"))
 
 

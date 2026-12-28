@@ -59,18 +59,18 @@ def smallest_model() -> Path | None:
 
 def run(binary: Path, model: Path | None = None, *, timeout: float = 300.0,
         say: Callable[[str], None] = lambda _text: None) -> Result:
-    """Serve ``model`` (default: the smallest local GGUF) with ``binary`` through a manager
+    """Serve ``model`` (default: the smallest local GGUF) with ``binary`` through a broker
     lease, then check /health, a chat completion, ``top_logprobs`` and a slot save and restore."""
     result = Result()
     model = model or smallest_model()
     if model is None:
         result.add("model", False, "no local GGUF to load; set POOLHOUSE_SMOKE_GGUF")
         return result
-    manager = ServerManager(LlamaServerBackend(binary=binary))
+    broker = ServerManager(LlamaServerBackend(binary=binary)).broker
     with tempfile.TemporaryDirectory(prefix="poolhouse-smoke-") as made:
         slots = Path(made)
         try:
-            info = manager.lease(ServerSpec(model=model, port=free_port(), context=512,
+            info = broker.take(ServerSpec(model=model, port=free_port(), context=512,
                                             slot_save_path=slots), timeout=timeout,
                                 reason="smoke test of a llama-server build")
         except (RuntimeError, OSError, ValueError) as exc:
@@ -80,7 +80,7 @@ def run(binary: Path, model: Path | None = None, *, timeout: float = 300.0,
             result.add("lease", True, info.base_url)
             _checks(result, info.base_url, slots, say)
         finally:
-            manager.release(info)
+            broker.drop(info)
     return result
 
 

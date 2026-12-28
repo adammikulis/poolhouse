@@ -37,11 +37,11 @@ watch at once and one notice is queued. An unknown source that misbehaves is jus
 
 **Recovery.** Waiting restores nothing. A watched source returns after `POOLHOUSE_REPUTATION_RECOVER`
 clean runs in a row (default 10); a bad source steps to watch after three times as many. A person
-clears a source with `poolhouse-reputation forget`.
+clears a source with `poolhouse reputation forget`.
 
 ## No notice
 
-A reliable source that diverges steps to watch and nobody is asked: no dialog, no queued notice. The state shows in `poolhouse-reputation list` and in the counts of `poolhouse-security status`, and clean runs bring it back.
+A reliable source that diverges steps to watch and nobody is asked: no dialog, no queued notice. The state shows in `poolhouse reputation list` and in the counts of `poolhouse security status`, and clean runs bring it back.
 
 ## Observation points
 
@@ -67,7 +67,7 @@ refuses, and never touches a role, rule or human-only step.
 
 ## Commands
 
-`poolhouse-reputation list | show kind:name | forget kind:name | forget --all | export | stats`.
+`poolhouse reputation list | show kind:name | forget kind:name | forget --all | export | stats`.
 A person at a terminal only; an agent marker in the environment refuses every one.
 
 ## Verified work

@@ -44,7 +44,7 @@ def test_every_row_names_a_command_that_exists():
 
 
 def test_a_row_is_about_the_word_either_spelling_names():
-    assert Row("poolhouse-serve fit", "x").word == "serve"
+    assert Row("poolhouse serve fit", "x").word == "serve"
     assert Row("poolhouse serve fit", "x").word == "serve"
     assert Row("poolhouse device-setup", "x").word == "device-setup"
     assert Row("poolhouse runtime ensure\\|status", "x").word == "runtime"
@@ -68,7 +68,7 @@ def test_a_command_without_prose_gets_a_row_from_its_registry_summary(monkeypatc
 
 def test_the_pool_row_names_listen_and_the_developer_commands_are_written_through_the_front_door():
     invocations = [row.invocation for row in TABLE]
-    assert any(i.startswith("poolhouse-pool ") and "listen" in i for i in invocations)
+    assert any(i.startswith("poolhouse pool ") and "listen" in i for i in invocations)
     for word in ("open", "help", "device", "device-setup", "features",
                  "credentials", "local-network"):
         assert not any(i.split()[0] == f"poolhouse-{word}" for i in invocations), word
@@ -87,7 +87,7 @@ def test_reference_check_rejects_a_stale_table_without_writing(tmp_path):
     page.write_text(original, encoding="utf-8")
     command = [sys.executable, str(REPO / "scripts/reference"), "--check", "--page", str(page)]
     assert subprocess.run(command, capture_output=True).returncode == 0
-    stale = original.replace("| `poolhouse-models", "| `stale-models", 1)
+    stale = original.replace("| `poolhouse models", "| `stale-models", 1)
     assert stale != original
     page.write_text(stale, encoding="utf-8")
     result = subprocess.run(command, capture_output=True, text=True)

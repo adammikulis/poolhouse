@@ -8,7 +8,7 @@ machine, selected only by one application setting ``LLAMA_CPP_SERVER`` for one m
 Every other bench run, on every other machine, kept loading the stale bottle without saying
 so.
 
-``poolhouse-serve build`` clones or fast-forwards llama.cpp's own master into a managed
+``poolhouse serve build`` clones or fast-forwards llama.cpp's own master into a managed
 directory and builds it (``--from source``), or downloads the newest GitHub release with an
 asset for this machine (``--from release``, the fallback when no compiler is on PATH -- the
 only path on a machine with no toolchain, such as most Windows installs). Either way, the
@@ -23,7 +23,7 @@ The steps live beside this file: `build_paths` (where a build lives, and its pat
 master or a fork's ref from source), `build_release` (downloading a release instead),
 `build_verify` (trusting a build, then switching to it), `build_report` (what is built,
 and rolling back), `build_persist` (a weekly unattended rerun). This module dispatches
-``poolhouse-serve build`` to them.
+``poolhouse serve build`` to them.
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ def cmd_build(args) -> int:
     kind = args.source_kind or ("source" if can_build_from_source() else "release")
     if kind == "release" and patch_files():
         warn(f"a downloaded release carries none of poolhouse's {len(patch_files())} "
-             "llama.cpp patches; 'poolhouse-serve build --from source' applies them")
+             "llama.cpp patches; 'poolhouse serve build --from source' applies them")
     try:
         if name:
             if kind == "release":

@@ -1,5 +1,5 @@
-"""``python -m poolhouse.hub``: what `jobs.detach` re-runs in its own session, and what
-the ``poolhouse-models`` script is."""
+"""``python -m poolhouse.hub``: what `jobs.detach` re-runs in its own session, and the same
+code ``poolhouse models`` runs."""
 
 from poolhouse.hub import main
 

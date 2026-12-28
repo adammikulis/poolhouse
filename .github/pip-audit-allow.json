@@ -1,4 +1,11 @@
 {
   "comment": "Accepted pip-audit findings. Each entry needs id, package, reason and an ISO expires date in the future; an expired entry stops suppressing and the audit job fails again. Empty means every finding fails the job.",
-  "allow": []
+  "allow": [
+    {
+      "id": "CVE-2026-137940",
+      "package": "pillow",
+      "reason": "no fixed release, ImageMath unused in our code, accepted by the owner 2026-12-22",
+      "expires": "2027-01-21"
+    }
+  ]
 }

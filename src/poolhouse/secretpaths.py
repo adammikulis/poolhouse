@@ -18,10 +18,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import home
+from poolhouse import home, pathlook, protectedstate
 
-__all__ = ["ABSOLUTE", "HOME_DIRS", "NAMES", "STATE_NAMES", "SUFFIXES", "TOO_LARGE", "WEAK", "Hit", "beyond", "exists", "expanded", "find_hit", "glob_hit",
-           "holds_home_dir", "holds_secrets", "inside_home", "is_dir", "path_hit", "sensitive_path", "tree_hit"]
+__all__ = ["ABSOLUTE", "HOME_DIRS", "NAMES", "STATE_NAMES", "SUFFIXES", "TOO_LARGE", "WEAK", "Hit", "beyond", "expanded", "find_hit", "glob_hit",
+           "holds_home_dir", "holds_secrets", "inside_home", "path_hit", "sensitive_path", "state_entry", "tree_hit"]
 
 HOME_DIRS = tuple(json.loads(importlib.resources.files("poolhouse").joinpath("data", "credential-home-dirs.json").read_text(encoding="utf-8")))
 """Folders of credentials, matched as a run of names anywhere in a path."""
@@ -33,9 +33,8 @@ NAMES = frozenset({
 })
 """File names that hold credentials wherever they are."""
 SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".kdbx", ".tfvars")
-STATE_NAMES = ("node", "keystore", "pool.key", "server-keys.json", "server-keys.d", "engine-runs", "credentials.toml", "person", "authority.json",
-               "harness", "harness-fetched")
-"""What the state root holds that is a key, a credential or a launcher's session."""
+STATE_NAMES = (*protectedstate.SECRETS, *protectedstate.GUARD_ONLY)
+"""What the state root holds that is a key, a credential or a launcher's session, each a path under it (`protectedstate`)."""
 ABSOLUTE = ("/etc/shadow", "/etc/gshadow", "/etc/sudoers", "/etc/sudoers.d", "/etc/master.passwd", "/etc/ssh", "/etc/kubernetes",
             "/private/etc/sudoers", "/private/etc/ssh", "/private/var/db/dslocal", "/var/run/secrets", "/run/secrets")
 PLACEHOLDER_ENV = frozenset({".env.example", ".env.sample", ".env.template", ".env.dist", ".env.defaults", ".env.schema"})
@@ -63,22 +62,6 @@ class Hit:
 
     rule: str
     path: Path
-
-
-def is_dir(path: Path) -> bool:
-    """Whether ``path`` is a folder; a name the file system refuses is not."""
-    try:
-        return path.is_dir()
-    except (OSError, ValueError):
-        return False
-
-
-def exists(path: Path) -> bool:
-    """Whether ``path`` exists; a name the file system refuses does not."""
-    try:
-        return path.exists()
-    except (OSError, ValueError):
-        return False
 
 
 def expanded(text: str) -> str:
@@ -118,16 +101,26 @@ def _run(parts: tuple[str, ...], entry: str) -> bool:
     return any(parts[at:at + len(want)] == tuple(want) for at in range(len(parts) - len(want) + 1))
 
 
-def _state(path: Path) -> str:
-    for root in {home.home(), home.user_home() / home.DEFAULT_NAME}:
-        if path == root or root in path.parents:
-            first = path.relative_to(root).parts[:1]
-            if first and first[0] in STATE_NAMES:
-                return f"{root.name}/{first[0]}"
+def state_entry(relative: str) -> str:
+    """The entry of `STATE_NAMES` that ``relative``, a path under the state root written with either separator, is or lies in."""
+    low = fold(relative).replace("\\", "/")
+    return next((name for name in STATE_NAMES if low == name or low.startswith(name + "/")), "")
+
+
+def _states() -> tuple[tuple[Path, str], ...]:
+    """Each state folder, as it is named and as it resolves, with the name a hit is reported under. Resolving reads the disk, so a walk asks
+    for this once."""
+    return tuple((form, root.name) for root in {home.home(), home.user_home() / home.DEFAULT_NAME} for form in (root, Path(pathlook.real(root))))
+
+
+def _state(path: Path, states: tuple[tuple[Path, str], ...]) -> str:
+    for form, held in states:
+        if form in path.parents and (name := state_entry("/".join(path.relative_to(form).parts))):
+            return f"{held}/{name}"
     return ""
 
 
-def _rule(path: Path, directory: bool = False) -> str:
+def _rule(path: Path, states: tuple[tuple[Path, str], ...], directory: bool = False) -> str:
     low = fold(str(path))
     parts = tuple(fold(p) for p in path.parts)
     for entry in HOME_DIRS:
@@ -135,7 +128,7 @@ def _rule(path: Path, directory: bool = False) -> str:
             return entry
     if any(low == a or low.startswith(a + "/") for a in ABSOLUTE) or PROC.fullmatch(low):
         return low
-    return _state(path) or (_named(path.name) if path.name and not directory else "")
+    return _state(path, states) or (_named(path.name) if path.name and not directory else "")
 
 
 def path_hit(text: str, base: str = "") -> Hit | None:
@@ -143,20 +136,17 @@ def path_hit(text: str, base: str = "") -> Hit | None:
     path = _normal(text, base)
     if path is None:
         return None
-    try:
-        real = Path(os.path.realpath(path))
-    except (OSError, ValueError):
-        real = path
-    if real != path and (found := _rule(real, is_dir(real))):
+    real, states = Path(pathlook.real(path)), _states()
+    if real != path and (found := _rule(real, states, pathlook.is_dir(real))):
         return Hit(found, real)
-    rule = _rule(path, is_dir(path))
+    rule = _rule(path, states, pathlook.is_dir(path))
     return Hit(rule, path) if rule else None
 
 
 def name_hit(relative: str) -> str:
     """The credential entry a project-relative path names by its spelling alone: no link is followed and nothing is read, so a whole tree is
-    matched in one pass; empty when it names none."""
-    return _rule(Path(relative))
+    matched in one pass; empty when it names none. The state folders are not asked: what lies in one is named by a path from a root."""
+    return _rule(Path(relative), ())
 
 
 def _braces(text: str) -> list[str]:
@@ -263,7 +253,7 @@ def holds_home_dir(path: Path) -> str:
     user = home.user_home()
     for entry in HOME_DIRS:
         folder = user / entry
-        if not exists(folder):
+        if not pathlook.exists(folder):
             continue
         for form in dict.fromkeys((folder, folder.resolve())):
             for around in (form, *form.parents):
@@ -285,7 +275,7 @@ def tree_hit(path: Path, *, suffixes: bool = True) -> Hit | None:
     to look through, nothing when it holds none; links are not followed and build caches are skipped. With ``suffixes`` off the
     key and certificate extensions (`SUFFIXES`) are not credentials: a program tree holds certificate bundles and test data under them, and
     what marks a stolen folder is a credential's name or location."""
-    stack, seen, stop = [path], 0, time.monotonic() + WALK_SECONDS
+    stack, seen, stop, states = [path], 0, time.monotonic() + WALK_SECONDS, _states()
     while stack:
         try:
             with os.scandir(stack.pop()) as entries:
@@ -295,7 +285,7 @@ def tree_hit(path: Path, *, suffixes: bool = True) -> Hit | None:
                         return Hit(TOO_LARGE, path)
                     here = Path(entry.path)
                     directory = entry.is_dir(follow_symlinks=False)
-                    if (rule := _rule(here, directory)) and (suffixes or rule not in SUFFIXES):
+                    if (rule := _rule(here, states, directory)) and (suffixes or rule not in SUFFIXES):
                         return Hit(rule, here)
                     if directory and entry.name not in SKIP_DIRS:
                         stack.append(here)

@@ -82,26 +82,37 @@ permissions. Claims require an allocation the worker was assigned on a model lea
 same independent-review and idempotent outcome adapter as the person UI; a locked credit store leaves the saved
 review intact and reports pending credit.
 
-Reviewed native work can land through `job_integration.integrate(workspace, token, task_id)`.
-The same authenticated operation is available as `poolhouse-workspace job-integrate ID`
-and the `workspace_job_integrate` tool. It needs existing development-branch claim authority;
-an accepted review does not grant publication rights. A foreign live development claim
+A review is counted by the node from a registered session other than the worker and the sessions it started. When a job
+another device posted was done here, or one posted here was done elsewhere, the posting device does not review it. A device
+is the key that signs its logs, so a second log of its own is the same device. The node refuses the call, and ignores such a
+review when it arrives in a log. What a device allocates is its own: only that device claims it, another device lists no
+such assignment, the checkout it names is never the job's `scope` elsewhere, and only the device that did the work, or this
+one, completes it.
+
+Reviewed native work reaches development only by pull request, through
+`job_integration.integrate(session, base, task_id)`, `poolhouse-workspace job-integrate ID` or the
+`workspace_job_integrate` tool. It needs existing development-branch claim authority. A foreign live development claim
 blocks integration before any candidate or source-claim changes.
 The helper requires the exact committed task branch, tracked artifact hashes and committed
 full patch that the independent review accepted. It merges unchanged source into its own
 candidate worktree, runs the maintained quick, structural and serving-security gates,
-then fast-forwards the checked-out development branch. Local integration is the default;
-publication requires an explicitly authorized `publish=True` request.
-Where GitHub's rules on the development branch take work only by pull request, publishing does not push it or move the
-checkout: it pushes the candidate branch, opens the pull request with an `Author-agent` line for the worker and reports the
-integration `blocked` with its address. Once the pull request is merged, the same request fast-forwards the checkout to
-origin's development branch and cleans up.
+pushes the candidate branch, opens the pull request with an `Author-agent` line for the worker and reports the
+integration `blocked` with its address. It neither pushes development nor moves the checkout. Once the pull request is
+merged, the same request fast-forwards the checkout to origin's development branch and cleans up. With no origin there
+is no pull request to open: the candidate branch is left for whoever reviews it to land, and the same request then cleans
+up. Where the branch is pushed and `gh` opens no pull request (an origin that is not GitHub, `gh` missing or signed out), the
+reason names the branch and why, and it is reviewed and merged there. However publishing ends, the integration holds no claim
+on development while it waits. The scheduler makes one attempt for each accepted review, which opens the pull request; it does not watch for the
+merge.
+The checks of work another device posted run only in a box (docs/agent-policy.md, section 3), on a copy of the
+candidate that writes nothing outside its own folder and reads no credential, and no hook of the candidate's tree runs.
+Where nothing can box them (anywhere but macOS) they are not run here and the pull request says so.
 Before preparing a candidate and before landing, it fetches and refuses a stale or divergent
 remote baseline. A repository lock serializes integration. Clean-tree checks reject unfinished
 merges and uncommitted changes. It removes the landed task and candidate worktrees and their
 merged branches, verifies removal, and records completion only after cleanup succeeds. Unknown
 ignored files or other unique work preserve a cleanup-required outcome for inspection and retry.
-It records integration, gate, commit and outcome records on the task. Publishing
+It records integration, gate, commit and outcome records on the task. Integrating
 does not award credits or grant permissions.
 
 Conflicting changes, changed review evidence, failed gates and push-hook ownership blocks

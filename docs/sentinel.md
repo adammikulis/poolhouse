@@ -118,7 +118,7 @@ else is `<redacted>`: quoted texts, the value of an assignment (and a name that 
 flag, what a program such as `echo` is only handed, what sticks to a flag as in `-pSECRET`, any other word (a relative name such as
 `a/b` or `x.ext` included, since a secret looks like one), numbers, and any run of 16 or more hexadecimal digits or encoded-looking
 characters, in a path as well. It does not look values up in a list of secrets, since a secret has no shape; what it loses is the
-detail of what was run, which the finding's kind and the paths and hosts still say. A shard's own line (`scripts/test` with the tier and
+detail of what was run, which the finding's kind and the paths and hosts still say. A shard's own line (`poolhouse test` with the tier and
 file names this device checked) is shown as it is. A device's name is shown as the pool knows it, with control and bidirectional characters
 taken out, and the first eight digits of its fingerprint. File names a sender chose are written with control and bidirectional
 characters visible. The code that arrived is read within a budget of lines and of time (`MOST_LINES`, `MOST_SECONDS`), every pattern
@@ -127,7 +127,7 @@ At most five findings of a kind are raised from the code that arrived and five m
 
 The `fleet.work` activity records need this process to use the keystore. A shard's executor that was started from a source
 checkout cannot (`real_machine`), and then only the sentinel's own events (`work.received`, the findings, `work.ended`, in
-`poolhouse-security review`) record the work; the failure is said once. That an installed device writes `fleet.work` for shards has
+`poolhouse security review`) record the work; the failure is said once. That an installed device writes `fleet.work` for shards has
 not been shown on a live device.
 
 | Finding | Looked for | Acts |
@@ -141,7 +141,7 @@ not been shown on a live device.
 | `work.touched_decoy` | a decoy file read, changed or removed while the work ran | never |
 | `honey.token_seen`, `honey.path_named` | a decoy's value in sent code or output; its path in code, a command or an open file | as every decoy finding: `guarded` and `enforce` hold the member's record |
 
-A finding is a record under `member NAME (device FINGERPRINT)`, shown by `poolhouse-security review` with the command that
+A finding is a record under `member NAME (device FINGERPRINT)`, shown by `poolhouse security review` with the command that
 raised it, counted in the status chip, and logged. No check refuses a request by such a record, so nothing is refused, even
 when a decoy finding holds it: taking no more of a device's work stays the owner's choice
 (`python -m poolhouse.testfarm.consent deny DEVICE`, or putting it out of the pool).
@@ -216,14 +216,14 @@ digests, never secrets or raw content).
 
 ## Reviewing what is held
 
-`poolhouse-security review` is one screen with every held subject, quarantined and watched,
+`poolhouse security review` is one screen with every held subject, quarantined and watched,
 newest first: a number, the kind, a short name (a file's name, an address, a port; never the
 raw key), how long ago, why in a sentence, what it blocks ("Requests from this machine are
 refused", "This model cannot be leased or started", "This session is frozen") and what to do
 about it ("Watch only. Release to stop watching; nothing changes for anything else.").
 
 ```
-poolhouse-security review   1 held, 1 watched
+poolhouse security review   1 held, 1 watched
 
 > 1  QUARANTINED device 127.0.0.1   3 min ago
   2  WATCH       server :51089   1 h ago
@@ -247,7 +247,7 @@ poolhouse-security review   1 held, 1 watched
 
 `review --list` and `review --json` print the same table anywhere, inside an agent too:
 viewing is not privileged. `status` and `chip` name what is held ("2 held: device 127.0.0.1
-(forged traffic), server :51089 (unmanaged). Review them: poolhouse-security review").
+(forged traffic), server :51089 (unmanaged). Review them: poolhouse security review").
 Everything printed from a record (names, reasons, devices, paths, arguments) is untrusted: it
 is secret-masked, control, bidi and invisible characters become visible escapes such as
 `\x1b` and `‮`, and every field is length-bounded. The sentence for each finding kind
@@ -257,7 +257,7 @@ kind has none.
 The interactive screen needs a POSIX terminal. It refuses, before drawing anything, when
 stdin or stdout is not a terminal or when `CLAUDECODE`, `POOLHOUSE_AGENT` or
 `POOLHOUSE_NONINTERACTIVE` is set, and exits 2 with the reason. Elsewhere use `--list` and
-`quarantine release ID`. With no terminal, `poolhouse-security review` prints the list;
+`quarantine release ID`. With no terminal, `poolhouse security review` prints the list;
 it never opens Terminal, a dialog or a text editor.
 
 ## What you will and will not see
@@ -270,7 +270,7 @@ Most things need nobody, and say nothing on the screen:
   version made for a missing file settles on the next scan.
 * **A model server that was watched and has exited** clears itself.
 * **Anything only watched**, and anything quarantined that is not one of the cases below,
-  shows in `poolhouse-security status` and `chip` and nowhere else.
+  shows in `poolhouse security status` and `chip` and nowhere else.
 * **The decider trainer** pins a trained decider only after it is registered, and unpins on
   any failure while pinning. A run killed before that leaves nothing pinned.
 
@@ -285,7 +285,7 @@ Nothing asks anyone, because every hold resolves by a fixed policy (`Sentinel.re
   again by the download path, never held for a person.
 * **A forged or replayed signature, a decoy secret or file touched, text that tries to give a session instructions** cuts off the offending
   session, token or member at once (logged) and the hold lapses after an hour (`HOLD_S["other"]`); it is held again if the subject misbehaves again.
-* `poolhouse-security quarantine release ID` and `review` remain as optional commands that end a hold sooner. An agent is refused them at once
+* `poolhouse security quarantine release ID` and `review` remain as optional commands that end a hold sooner. An agent is refused them at once
   with the reason (it cannot release what failed a scan), and nothing waits for them.
 
 No dialog opens and no request is raised: `status` and `chip` name what is held and when the hold ends.
@@ -376,7 +376,7 @@ A process that does nothing about sentinel gets this (tests: `tests/test_sentine
 |---|---|---|
 | Every `agent.Agent` | Each tool call goes through `agent_gate` before the rails: a call naming a sentinel verb or path, a decoy, a tool or session sentinel holds is refused with the reason. A call the rails refuse is reported to sentinel, which parks it as a `tool_call` and counts the denial. Each tool result is screened with the rails' own answer: held text, a decoy value or a text the rails withhold becomes a placeholder. A frozen session ends the run (`Done("denied")`) before the next model call. | `Agent(..., sentinel=agent.unwatched(because="..."))`, or `interventions=guard.off(because="...")`. Both need a reason, log a `sentinel.opt_out` event and print a warning. `POOLHOUSE_SENTINEL=off` turns the whole sentinel off only together with `POOLHOUSE_SENTINEL_BECAUSE=<reason>`: it then logs `sentinel.opt_out` with the reason and `poolhouse security status` shows `mode: off` and `off_because`. Without a reason the switch is ignored, sentinel stays armed and `sentinel.off_refused` is logged. |
 | First run of an agent, the Broker daemon or the fleet daemon | The decoy files are planted under `POOLHOUSE_HOME` (never in a project). | `POOLHOUSE_SENTINEL=off` with a reason, or `poolhouse security honey remove`, which the next run plants again. |
-| Every server start (`ServerManager._launch`, the one place a process is asked for) | `serve/guarded.verify`: a model held by sentinel is refused; a pinned model must equal its pin (it is hashed in full the first time, and again whenever its size, mtime or inode differ from the last full verification, which is remembered in the sealed `verified.json`), else it is refused and, when it sits under a managed root, moved aside; a model with no pin is pinned when a signed manifest names it (`source=manifest`), when its bytes equal a digest a download or a manifest already pinned (`source=pinned-digest`), and otherwise as it is (`source=first-use`, logged with the event `model.pinned_first_use`): nobody is asked, and the next start is checked against the pin; a model Poolhouse pulled already has its pin (below), which also records what was unusual about the pull (`note`). The projector is verified at load like the weights and the draft. After the pin check, `verify` looks the file up by name in the signed manifests this machine accepted and returns `verified by manifest serial N` (event `model.manifest_verified`), or, when a manifest names the file and lists other bytes, quarantines it and refuses (finding `integrity.manifest_mismatch`; the file is not pinned). A directory is not pinned and a name that is not a file or directory here (a repository id) is not pinned. The check also runs in `ServerManager._permitted` and `Broker.lease`/`start` against the store only, so a held model is not shared from a server that is still up. | `POOLHOUSE_SENTINEL=off` with `POOLHOUSE_SENTINEL_BECAUSE`. |
+| Every server start (`broker_launch.Launcher._launched`, the one place a process is asked for) | `serve/guarded.verify`: a model held by sentinel is refused; a pinned model must equal its pin (it is hashed in full the first time, and again whenever its size, mtime or inode differ from the last full verification, which is remembered in the sealed `verified.json`), else it is refused and, when it sits under a managed root, moved aside; a model with no pin is pinned when a signed manifest names it (`source=manifest`), when its bytes equal a digest a download or a manifest already pinned (`source=pinned-digest`), and otherwise as it is (`source=first-use`, logged with the event `model.pinned_first_use`): nobody is asked, and the next start is checked against the pin; a model Poolhouse pulled already has its pin (below), which also records what was unusual about the pull (`note`). The projector is verified at load like the weights and the draft. After the pin check, `verify` looks the file up by name in the signed manifests this machine accepted and returns `verified by manifest serial N` (event `model.manifest_verified`), or, when a manifest names the file and lists other bytes, quarantines it and refuses (finding `integrity.manifest_mismatch`; the file is not pinned). A directory is not pinned and a name that is not a file or directory here (a repository id) is not pinned. The check also runs in `Launcher._permitted` and `Broker.lease`/`start` against the store only, so a held model is not shared from a server that is still up. | `POOLHOUSE_SENTINEL=off` with `POOLHOUSE_SENTINEL_BECAUSE`. |
 | Stop hooks | `serve_hooks` is registered with the manager's lease file on first use: quarantining a `model` or a `server` stops the servers Poolhouse recorded for it (`ServerManager.reclaim`). A process not in the lease file is never touched. | `POOLHOUSE_SENTINEL=off` with `POOLHOUSE_SENTINEL_BECAUSE`. |
 | Broker daemon and fleet daemon | A scan loop in a daemon thread: every pin and decoy at start and then every `POOLHOUSE_SENTINEL_SCAN` seconds (default 300); each round also hashes the pinned files hashed longest ago, up to `HASH_BYTES` (4 GiB, one file at least), so every file is hashed in turn. It writes a sealed heartbeat `scanner.json`; `poolhouse security status` reports `scanner: armed, pid N, every Ns` or `NOT ARMED (reason)`, and is armed when a process beat within three intervals and did not stop it. | `POOLHOUSE_SENTINEL_SCAN=off` together with `POOLHOUSE_SENTINEL_SCAN_BECAUSE="..."`. `off` without a reason is ignored (the scan runs at the default and `sentinel.scan_off_refused` is logged); with one it logs `sentinel.opt_out`. A number sets the cadence in seconds. |
 | Fleet daemon | The request authenticator is wrapped by `watch_authenticator`: forged, replayed and locked-out requests count against the sender's address, and an address sentinel holds is refused. | `POOLHOUSE_SENTINEL=off` with `POOLHOUSE_SENTINEL_BECAUSE`. |
@@ -451,7 +451,7 @@ Armed (tests: `tests/test_publisher_trust.py`, `tests/test_supply_chain_pins.py`
   `--chat-template-file`, `--lookup-cache-static`, `-mv`, `-Hf` and any flag not on the list are refused; the child's `LLAMA_ARG_`
   repository, URL and token variables are removed. A start verifies the weights, the draft, the projector, the chat template and
   the static lookup cache (`guarded.parts_of`). A local file pinned when it was first served and changed since is refused to every start, and is not moved aside; a person who
-  runs `poolhouse-serve up PATH` on it pins it again, with a warning and the event `model.repinned` (a run marked as an agent's, a
+  runs `poolhouse serve up PATH` on it pins it again, with a warning and the event `model.repinned` (a run marked as an agent's, a
   `serve_up` tool, another device's lease and Poolhouse's own choice never do). `sentinel baseline --pin FILE --kind model` is refused to an agent at once, and a pin counts
   as vouching for another file's bytes only when it came from a pull, a person, or a signed list.
 

@@ -4,7 +4,7 @@ for, what it tells a live lead, and the start of a runner where one is wanted an
 Nothing here decides anything a lead decides. A release records what may run and who leads it (`poolhouse.backlog_cli`); a grade decides the work
 (`poolhouse.backlog_ledger.graded`). The runner's own session is the board parent of the agents it starts, so a run outlives the session that
 released it, and an agent's question waits in that session's inbox until its own wait is over (`poolhouse.lead_bridge.NO_ANSWER`). That session
-grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.agent_jobs`).
+grades nothing and reviews nothing: a grade comes from a live main session of its own (`poolhouse.job_cli`).
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -26,9 +25,10 @@ from poolhouse import (
     files,
     hub,
     modelid,
-    node_launch,
+    node_health,
     paths,
     runtime,
+    runtime_git,
 )
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client, NodeError
@@ -74,8 +74,8 @@ def code() -> str:
     it runs from. A runner whose answer has changed since it started runs old code."""
     source = paths.source_checkout()
     if source is not None:   # git reads a packed ref and a worktree's `.git` file as any checkout holds them
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            done = subprocess.run(["git", "-C", str(source), "rev-parse", "--verify", "HEAD"], capture_output=True, text=True, timeout=10, check=False)
+        done = runtime_git.run(source, "rev-parse", "--verify", "HEAD", env=runtime_git.environment(account=True), timeout=10)
+        if done.returncode not in (124, 127):   # a git that stalled or could not start says nothing of the code
             return f"source {done.stdout.strip() or done.stderr.strip()}"
     return f"runtime {runtime.selection_prefix() or sys.prefix}"
 
@@ -83,7 +83,7 @@ def code() -> str:
 def reexec() -> None:
     """Run this process again on the code `code` names, with the same arguments and process id: the selected runtime when it is another, else
     the same interpreter, which reads the source again."""
-    if not runtime.forward("poolhouse.agent_jobs", sys.argv[1:]):
+    if not runtime.forward("poolhouse.job_cli", sys.argv[1:]):
         os.execv(sys.executable, sys.orig_argv)   # noqa: S606 - the same interpreter and arguments this process was started with
 
 
@@ -93,7 +93,7 @@ def runner_session(release: dict[str, Any], root: Path, cache: dict[str, session
     board = str(release.get("board") or "")
     if board in cache:
         return cache[board]
-    client = Client(node_launch.default_state())
+    client = Client(node_health.default_state())
     native = sessions.Native("", HARNESS, f"{HARNESS}-{hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]}")
     made = sessions.register(client, board or place.at_path(client, root), native)
     cache[board] = sessions.Session(client, made.board, made.token, made.name)
@@ -108,7 +108,7 @@ def serve() -> str:
     """Ask this device's broker for a server of the job model in the owner's shape (`JOB_SERVE`, whatever quant or window of it was seen up),
     held under a lease of the runner's that the runner gives back when someone else waits (`unserve`). The broker admits it against the device's
     memory and queues it when memory is short; it is the one server start, never a second compute job. The hold is the runner's alone
-    (`holding.Terms.sole`): a `poolhouse-serve up` of the same shape takes a hold of its own, which the runner giving back leaves up. What came of
+    (`holding.Terms.sole`): a `poolhouse serve up` of the same shape takes a hold of its own, which the runner giving back leaves up. What came of
     it; with the job model not installed, one sentence saying so, and nothing is downloaded or asked."""
     shape = JOB_SERVE
     if not hub.located(str(shape["model"])):

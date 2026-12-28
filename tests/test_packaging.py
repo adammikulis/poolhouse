@@ -50,7 +50,7 @@ def test_the_contract_data_ships_in_the_contracts_wheel(tmp_path):
 
 @pytest.mark.slow
 def test_the_measured_fit_records_ship_in_the_wheel(tmp_path):
-    """`poolhouse-serve fit` reads `poolhouse/data/fit.json` at runtime, and a wheel without
+    """`poolhouse serve fit` reads `poolhouse/data/fit.json` at runtime, and a wheel without
     it is a command that says nothing has ever been measured."""
     wheel = build(tmp_path)
     names = zipfile.ZipFile(wheel).namelist()
@@ -66,7 +66,7 @@ def console_scripts() -> dict:
 
 def test_serving_a_model_has_a_command_of_its_own():
     """Without it, answering 'what is serving, on which port' is lsof and curl."""
-    assert console_scripts().get("poolhouse-serve") == "poolhouse.serve.cli:main"
+    assert console_scripts().get("poolhouse") == "poolhouse.cli:main"
 
 
 def _binds(path: Path, attr: str) -> bool:

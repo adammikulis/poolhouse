@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import errors, node_launch
-from poolhouse.node_health import API_VERSION, MAX_FRAME, exchange
+from poolhouse import errors, node_health, node_launch
+from poolhouse.node_health import MAX_FRAME, Refused, exchange, request_body, result_of
 
 __all__ = ["Client", "Conflict", "Denied", "Invalid", "NodeError", "Quota"]
 
@@ -40,10 +39,9 @@ class Conflict(Denied, errors.Conflict):
     """Another session holds what a claim asked for."""
 
 
-def _error(reply: dict[str, Any]) -> NodeError:
-    code, message = reply["error"]["code"], str(reply["error"]["message"])
-    kind = {"denied": Denied, "invalid": Invalid, "quota": Quota}.get(code, NodeError)
-    return kind(code, message, reply["error"].get("grant"))
+def _error(refused: Refused) -> NodeError:
+    kind = {"denied": Denied, "invalid": Invalid, "quota": Quota}.get(refused.code, NodeError)
+    return kind(refused.code, str(refused), refused.grant)
 
 
 class Client:
@@ -51,8 +49,7 @@ class Client:
 
     def __init__(self, state: Path | None = None, *, person: Callable[[str, dict[str, Any]], str] | None = None,
                  autostart: bool = True, timeout: float = 660.0) -> None:
-        self.state = state or node_launch.default_state()
-        self.requests = 0
+        self.state = state or node_health.default_state()
         self.person = person
         self.autostart = autostart
         self.timeout = timeout
@@ -71,24 +68,12 @@ class Client:
             return self._send(method, board, again, params)
 
     def _send(self, method: str, board: str, token: str, params: dict[str, Any]) -> Any:
-        self.requests += 1
-        request: dict[str, Any] = {"v": API_VERSION, "id": self.requests, "method": method, "params": params}
-        if board:
-            request["board"] = board
-        if token:
-            request["token"] = token
-        reply = self._exchange(request)
-        if reply.get("ok") is not True:
-            raise _error(reply)
-        return reply["result"]
-
-    def _exchange(self, request: dict[str, Any]) -> dict[str, Any]:
         if self.autostart:
             node_launch.ensure_node(self.state)
-        body = json.dumps(request).encode()
+        body = request_body(method, params, board=board, token=token)
         if len(body) > MAX_FRAME:
             raise Quota("quota", "the request is larger than a frame may be")
-        got = json.loads(exchange(self.state, body, self.timeout))
-        if not isinstance(got, dict):
-            raise ValueError("the node answered with something that is not a JSON object")
-        return got
+        try:
+            return result_of(exchange(self.state, body, self.timeout))
+        except Refused as why:
+            raise _error(why) from None

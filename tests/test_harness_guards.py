@@ -163,7 +163,7 @@ def test_the_guard_lets_an_agent_read_the_ancestry_answer_and_write_about_the_ho
     assert bash(f"{HOOKS}/harness-ancestry; true", state).returncode == 0
     for text in ('git commit -m "docs: mention ~/.poolhouse/person/harness-sessions.json and harness_ancestry"',
                  "git add scripts/hooks/harness-ancestry scripts/hooks/claude-harness-bind",
-                 "scripts/test all tests/test_harness_ancestry.py", "grep -rn 'git push origin main' docs/"):
+                 "poolhouse test all tests/test_harness_ancestry.py", "grep -rn 'git push origin main' docs/"):
         assert bash(text, state).returncode == 0, text
 
 
@@ -202,7 +202,7 @@ def test_source_files_are_an_agents_to_edit_since_review_covers_them(tmp_path, p
 
 
 @pytest.mark.parametrize("command", [
-    "CLAUDE_CONFIG_DIR=/tmp/x python3 -c 1", "CLAUDE_CONFIG_DIR=$TMPDIR/claude scripts/test all tests/test_bash_guard.py",
+    "CLAUDE_CONFIG_DIR=/tmp/x python3 -c 1", "CLAUDE_CONFIG_DIR=$TMPDIR/claude poolhouse test all tests/test_bash_guard.py",
     "git push origin fix/main-menu", "git push -u origin docs/main-page", "git push origin main:work",
     "git fetch origin 0.9dev:refs/remotes/origin/0.9dev", "git fetch origin pull/7/head:refs/remotes/pr/7",
     "git fetch origin work:maintenance"])

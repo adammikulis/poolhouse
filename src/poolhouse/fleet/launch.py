@@ -21,17 +21,16 @@ from poolhouse.log import say, warn
 from . import (
     launch_health,
     launch_open,
-    remove_ml_stack,
     wsl_network,
     wsl_registration,
     wsl_startup,
 )
-from .daemon_control import ControlError, launch_of, request_replacement
+from .daemon_control import ControlError, launch_of, owns, request_replacement
 from .daemon_service import Replaced, Service, hand_back, unit_for
 from .handover import claim, finish
 from .onboard.lan import can_bind, primary_ip
 from .runtime_paths import default_root
-from .updates import state
+from .updates import checkout_here, state
 from .wsl import (
     WSLError,
     authenticated_health as wsl_authenticated_health,
@@ -40,7 +39,7 @@ from .wsl import (
     start,
 )
 
-__all__ = ["already_running", "last_screen", "main", "wait_for_health"]
+__all__ = ["already_running", "host_on", "last_screen", "main", "wait_for_health"]
 
 HTTP_PORT = 8770
 
@@ -92,6 +91,17 @@ def already_running(port: int = HTTP_PORT) -> dict[str, Any] | None:
     return _health(port)
 
 
+def host_on(port: int = HTTP_PORT) -> tuple[dict[str, Any] | None, bool]:
+    """What the daemon on ``port`` says about itself, and whether something holds the port. A held port that stays silent at first is
+    asked again patiently: a loaded daemon is slow, not absent."""
+    said = already_running(port)
+    if said is not None:
+        return said, True
+    if not port_held(port):
+        return None, False
+    return _held_health(port), True
+
+
 def wait_for_health(port: int = HTTP_PORT, *, seconds: float = 20.0,
                     child: spawned.Child | None = None, clean_exit_ends: bool = True) -> dict[str, Any] | None:
     """Block until the daemon answers, or give up. Returns its health.
@@ -116,7 +126,7 @@ def wait_for_health(port: int = HTTP_PORT, *, seconds: float = 20.0,
     return None
 
 
-def last_screen(name: str, *, track: str = "", port: int = HTTP_PORT) -> list[str]:
+def last_screen(name: str, *, port: int = HTTP_PORT) -> list[str]:
     """The lines an installer ends on: what this machine runs, and how to open its page."""
     said = state()
     version = said["version"] or "?"
@@ -131,13 +141,13 @@ def last_screen(name: str, *, track: str = "", port: int = HTTP_PORT) -> list[st
     if already_running(port) is None:
         return [*lines, "",
                 f"  next        poolhouse                        -- starts it and opens {url}",
-                "              poolhouse-pool status           -- shows the pool this machine is in"]
+                "              poolhouse pool status           -- shows the pool this machine is in"]
     return [*lines,
             f"  open        {url}",
-            f"  updates     {'follows ' + track if track else 'releases'}, "
+            f"  updates     {'follows its source checkout' if checkout_here() else 'releases'}, "
             "whenever nothing is running here",
             "",
-            "  next        poolhouse-pool status    -- other devices in the pool"]
+            "  next        poolhouse pool status    -- other devices in the pool"]
 
 
 def _root(arguments: list[str]) -> Path:
@@ -195,14 +205,15 @@ def _reuse(running: dict[str, Any], known: argparse.Namespace, rest: list[str]) 
 
 def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any], expected: str,
              release: Callable[[], None]) -> int | None:
-    """Ask the running daemon to stop and put another in its place. On Windows the daemon is the WSL one: its exit is waited for and
-    None comes back, for the caller to start it. Elsewhere the successor is started and proved here (`handover`), so the exit status
+    """Ask the running daemon to stop and put another in its place. A Windows daemon that is the WSL one has its exit waited for and
+    None comes back, for the caller to start it. For any other (`daemon_control.owns`) the successor is started and proved here (`handover`), so the exit status
     says whether a daemon answers."""
+    wsl = sys.platform == "win32" and not owns(_root(rest), known.port, running)
     previous = launch_of(_root(rest), known.port)
-    flags = [f"--port={known.port}", *rest] if sys.platform == "win32" else None  # no record to read: the daemon is in WSL
+    flags = [f"--port={known.port}", *rest] if wsl else None  # no record to read: the daemon is in WSL
     service = unit_for(Replaced(known.port, _root(rest), previous, flags))  # before the daemon is told to stop: a refusal leaves nothing half done
     try:
-        if sys.platform == "win32":
+        if wsl:
             replace_running(rest, known.port, running, expected, restart="preserve")
         else:
             answer = request_replacement(_root(rest), known.port, running, expected, restart="preserve")
@@ -213,7 +224,7 @@ def _replace(known: argparse.Namespace, rest: list[str], running: dict[str, Any]
         return 1
     while not _wait_for_exit(known.port):
         say("The previous daemon was told to stop and is still exiting; waiting for it.")
-    if sys.platform == "win32":
+    if wsl:
         return _handed_back(service, known.port)
     code = finish(_daemon_arguments(known, rest), previous, lambda: _health(known.port), release, service)
     if code == 0 and not known.no_browser:
@@ -251,14 +262,12 @@ def _daemon_arguments(known: argparse.Namespace, rest: list[str]) -> list[str]:
 
 def _settle(known: argparse.Namespace, rest: list[str], release: Callable[[], None]) -> int | None:
     """What the launcher does about the daemon already on the port: an exit status when that settles it, None when none runs."""
-    running = already_running(known.port)
-    if running is None and port_held(known.port):
-        running = _held_health(known.port)
-        if running is None:
-            warn(f"Something holds port {known.port} and did not answer /health; not starting a second daemon. Retry shortly.")
-            return 1
+    running, held = host_on(known.port)
     if running is None:
-        return None
+        if not held:
+            return None
+        warn(f"Something holds port {known.port} and did not answer /health; not starting a second daemon. Retry shortly.")
+        return 1
     if known.restart:
         expected = str(state().get("commit") or "")
         return _replace(known, rest, running, expected, release)
@@ -280,19 +289,9 @@ def main(argv: list[str] | None = None, *,
     if daemon_main is None and known.restart:
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
 
-    linux_executable = None
-    try:
-        if remove_ml_stack.present():
-            if sys.platform == "win32":
-                linux_executable = prepare()   # the old install goes only once this one can start
-            remove_ml_stack.remove()
-    except (WSLError, OSError) as exc:
-        warn(f"{exc} ml-stack stays installed until Poolhouse can start.")
-        return 1
     try:
         with contextlib.ExitStack() as held:
-            if sys.platform != "win32":
-                held.enter_context(claim(_root(rest), known.port))
+            held.enter_context(claim(_root(rest), known.port))
             settled = _settle(known, rest, held.close)
     except ControlError as exc:
         warn(str(exc))
@@ -302,7 +301,7 @@ def main(argv: list[str] | None = None, *,
     if daemon_main is None and not known.restart:
         runtime.forward("poolhouse.fleet.launch", list(sys.argv[1:] if argv is None else argv))
 
-    if sys.platform == "win32" and linux_executable is None:
+    if sys.platform == "win32":
         try:
             linux_executable = prepare()
         except (WSLError, OSError) as exc:

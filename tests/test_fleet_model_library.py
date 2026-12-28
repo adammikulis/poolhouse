@@ -5,11 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 import test_fleet_page as fleet_page
-from conftest import write_gguf
 
 from poolhouse.fleet import routes
 from poolhouse.fleet.models import Models
 from poolhouse.fleet.serving import Serving
+from tests.kit.gguf import write_gguf
 
 daemon = fleet_page.daemon
 joined = fleet_page.joined

@@ -21,7 +21,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from poolhouse import branches
+from poolhouse import branches, runtime_git
 from poolhouse.workspace import nudge_fence
 
 __all__ = ["HOLDS_S", "MARK", "PUSH_S", "fetch", "holds", "network", "note", "origin_of", "push"]
@@ -34,16 +34,14 @@ MARK = "\n\nThis run continues the work of "
 """Where the words of a note begin in a brief: a run that continues a run that continued takes the brief before it, so the notes do not pile up."""
 SHOWN = 3000
 """The characters of a diff stat, a test run or the reason a run ended that a note quotes; the rest is in the branch and the run's record."""
-PROTOCOLS = "file:https:ssh:git"
-"""The only transports a push may use: `ext::` and the like start programs the address names."""
 ADDRESS = re.compile(r"(?:https://|ssh://|git://)[^\s\"'`$;&|<>]+|[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^\s\"'`$;&|<>]+|/[^\"'`$;&|<>\n]+")
-"""What an address looks like that a push may use: a URL of a transport in `PROTOCOLS`, an `user@host:path` or an absolute path."""
+"""What an address looks like that a push may use: a URL of a transport in `runtime_git.TRANSPORTS`, an `user@host:path` or an absolute path."""
 REJECTION = re.compile(r"^(?:!|error:|fatal:|remote: (?:error|fatal)|remote: [A-Z]+\d+:|.*rejected|.*denied|.*Permission)", re.I)
 """The lines of what git printed that say why a push failed (a `warning:` line is not one)."""
 
 
 def _env() -> dict[str, str]:
-    return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": PROTOCOLS, "GIT_PROXY_COMMAND": ""}
+    return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": runtime_git.TRANSPORTS, "GIT_PROXY_COMMAND": ""}
 
 
 def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: float | None = None) -> tuple[int, str]:

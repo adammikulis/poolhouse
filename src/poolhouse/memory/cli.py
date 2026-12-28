@@ -1,4 +1,4 @@
-"""``poolhouse-memory``: look at, add to and delete what the chat agent remembers; an agent is refused at once while the `memory.admin` gate is held back."""
+"""``poolhouse memory``: look at, add to and delete what the chat agent remembers; an agent is refused at once while the `memory.admin` gate is held back."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def _guarded(fn: Handler, *, writes: bool) -> Callable[[argparse.Namespace], int
     """``fn`` run when the `memory.admin` gate lets this caller through: an agent is refused at once while the gate is held back."""
     def run(args: argparse.Namespace) -> int:
         try:
-            authority.require("memory.admin", f"poolhouse-memory {args.cmd}")
+            authority.require("memory.admin", f"poolhouse memory {args.cmd}")
         except AgentRefused as exc:
             warn(str(exc))
             return DENIED
@@ -178,7 +178,7 @@ def _relink(args: argparse.Namespace, mem: Memory) -> int:
     return 0
 
 
-COMMAND = Group("poolhouse-memory",
+COMMAND = Group("poolhouse memory",
                 "What the chat agent remembers across sessions, as an encrypted graph of facts "
                 "and the models, builds, settings and tasks they are about: list, show, add, edit, "
                 "confirm, link and forget facts, rekey the store, export it, and see its size and "

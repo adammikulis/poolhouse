@@ -11,9 +11,9 @@ import json
 import time
 
 import pytest
-from test_ingest import a_part_read_source, a_read, in_store, said
 
 from poolhouse import ingest
+from tests.kit.ingest import a_part_read_source, a_read, in_store, said
 
 pytest_plugins = ["extras"]
 pytestmark = pytest.mark.needs("ladybug", reason="poolhouse[store]")
@@ -648,7 +648,7 @@ def test_a_reset_mid_request_is_read_once_more_and_the_second_answer_stands(monk
 
     monkeypatch.setattr(ingest, "extract_unit", once)
     monkeypatch.setattr(ingest, "_alive", lambda client: True)
-    from test_ingest import a_unit
+    from tests.kit.ingest import a_unit
 
     row = ingest.read_unit(object(), a_unit(), {})
 
@@ -665,7 +665,7 @@ def test_the_second_failure_is_the_units_and_it_is_not_read_a_third_time(monkeyp
 
     monkeypatch.setattr(ingest, "extract_unit", always)
     monkeypatch.setattr(ingest, "_alive", lambda client: True)
-    from test_ingest import a_unit
+    from tests.kit.ingest import a_unit
 
     row = ingest.read_unit(object(), a_unit(), {})
 
@@ -683,7 +683,7 @@ def test_a_server_that_is_gone_is_not_read_again(monkeypatch):
 
     monkeypatch.setattr(ingest, "extract_unit", gone)
     monkeypatch.setattr(ingest, "_alive", lambda client: False)
-    from test_ingest import a_unit
+    from tests.kit.ingest import a_unit
 
     row = ingest.read_unit(object(), a_unit(), {})
 
@@ -693,7 +693,7 @@ def test_a_server_that_is_gone_is_not_read_again(monkeypatch):
 def test_a_run_whose_server_reset_reads_the_unit_again_and_carries_on(tmp_path, server,
                                                                      monkeypatch, capsys):
     """A reset on the first unit costs one extra read; the source is still finished."""
-    from test_ingest import a_reading
+    from tests.kit.ingest import a_reading
 
     source, instance, _asked = a_reading(tmp_path, server)
     store = tmp_path / "sources.ladybug"

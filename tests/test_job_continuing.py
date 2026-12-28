@@ -9,7 +9,6 @@ from test_backlog_run import Computer, ended, release
 
 from poolhouse import (
     agent_job_record as record,
-    agent_job_store as store,
     backlog_ledger as ledger,
     backlog_run as runner,
 )
@@ -30,7 +29,7 @@ def test_a_job_that_is_ready_again_goes_on_from_the_work_of_the_run_before_it_no
     host = computer.host()
     runner.step(root, host)
     if how == "gave-the-model-up":   # the run is live and someone else asks for the model: it is stopped, and its runner left its branch
-        tip = work(root, store.load("run-1").commit, {"junk.txt": None})
+        tip = work(root, record.load("run-1").commit, {"junk.txt": None})
         git(root, "update-ref", "refs/heads/agent/run-1", tip)
         computer.holders = [{"pid": 77, "label": "the app's chat"}]
         assert runner.step(root, host)[0] == "waiting"

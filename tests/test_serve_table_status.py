@@ -1,4 +1,4 @@
-"""``poolhouse-serve status`` says where a served model's lookup table is: its size off the GGUF header, how much of it the
+"""``poolhouse serve status`` says where a served model's lookup table is: its size off the GGUF header, how much of it the
 server maps from the file and how much is in memory now, each measured or said to be unmeasured.
 
 The server is a real health answering port; the process on its record is a real one that maps the model file or does not.

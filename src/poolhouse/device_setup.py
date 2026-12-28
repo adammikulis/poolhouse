@@ -22,7 +22,7 @@ from pathlib import Path
 from poolhouse import device_host, node_binary, node_join, node_join_check, runtime
 from poolhouse.command import Group, flag
 from poolhouse.log import say, warn
-from poolhouse.node_launch import default_state
+from poolhouse.node_health import default_state
 
 SECTION = "[wsl2]"
 SETTING = "networkingMode"

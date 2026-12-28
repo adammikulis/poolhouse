@@ -28,7 +28,7 @@ from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home, maintenance, optional, procscan, safelaunch
+from poolhouse import home, maintenance, optional, procscan, runtime_git, safelaunch
 from poolhouse.home import machine_id
 from poolhouse.hub import room as machine_room
 from poolhouse.lock import held_by
@@ -109,15 +109,12 @@ def installed_commit() -> str:
         return built.read_text(encoding="utf-8").strip()
     where = repo_root(Path(__file__).resolve().parent)
     if where is not None:
-        def git(*words: str) -> str:
-            return subprocess.run(["git", "-C", str(where), *words], capture_output=True,
-                                  text=True, timeout=15, check=True).stdout.strip()
-
+        account = {"env": runtime_git.environment(account=True), "timeout": 15}
         # no git on the box: the version below still answers
-        with contextlib.suppress(OSError, subprocess.SubprocessError):
-            sha = git("rev-parse", "--short", "HEAD")
+        with contextlib.suppress(runtime_git.DeployError):
+            sha = runtime_git.git(where, "rev-parse", "--short", "HEAD", **account)
             if sha:
-                return f"{sha} (dirty)" if git("status", "--porcelain") else sha
+                return f"{sha} (dirty)" if runtime_git.git(where, "status", "--porcelain", **account) else sha
     try:
         return _vcs_commit() or f"v{version('poolhouse')}"
     except PackageNotFoundError:

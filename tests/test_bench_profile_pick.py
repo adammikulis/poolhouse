@@ -5,7 +5,7 @@ from poolhouse.bench import invented_digest, runs, save
 from poolhouse.bench.keep import SHORT
 from poolhouse.bench.profiles import measured_best
 from poolhouse.bench.score import held_up, separated
-from tests.test_graph_bench import scored_rows
+from tests.kit.bench import scored_rows
 
 
 def _run(store, label, *, questions, hits, seconds, **server):

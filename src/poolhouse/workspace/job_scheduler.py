@@ -1,4 +1,4 @@
-"""Registered parents allocate ready jobs to their local workers and land what is accepted."""
+"""Registered parents allocate ready jobs to their local workers and propose what is accepted to development by pull request."""
 
 from __future__ import annotations
 

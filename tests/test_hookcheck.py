@@ -47,7 +47,7 @@ def make_repo(where: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"#!/bin/sh\nexit 0\n# {name}\n")
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    for installer in ("install-hooks.sh", "install-hooks.py", "envcheck.py", "../pyproject.toml"):   # the wrapper runs the Python installer, which imports envcheck
+    for installer in ("install-hooks.py", "envcheck.py", "../pyproject.toml"):   # the installer imports envcheck
         shutil.copy(ROOT / "scripts" / installer, where / "scripts" / installer)
     git(where, "add", "scripts")
     git(where, "commit", "-q", "-m", "chore: scripts")
@@ -56,7 +56,7 @@ def make_repo(where: Path) -> Path:
 
 def install_hooks(where: Path) -> None:
     """Run the repository's own installer with this interpreter, which has the packages its preflight asks for."""
-    subprocess.run(["sh", "scripts/install-hooks.sh"], cwd=where, check=True, capture_output=True, env={**os.environ, "PYTHON": sys.executable})
+    subprocess.run([sys.executable, "scripts/install-hooks.py"], cwd=where, check=True, capture_output=True, env=os.environ)
 
 
 @pytest.fixture
@@ -85,7 +85,7 @@ def test_the_installer_reads_git_config_without_the_system_file_where_its_caller
     shim.write_text(f'#!/bin/sh\necho "${{GIT_CONFIG_NOSYSTEM-unset}}" >> {shlex.quote(str(seen))}\nexec {shlex.quote(shutil.which("git"))} "$@"\n')
     shim.chmod(0o755)
     env = {**os.environ, "PYTHON": sys.executable, "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1"}
-    done = subprocess.run(["sh", "scripts/install-hooks.sh"], cwd=made, capture_output=True, text=True, env=env, check=False)
+    done = subprocess.run([sys.executable, "scripts/install-hooks.py"], cwd=made, capture_output=True, text=True, env=env, check=False)
     assert done.returncode == 0, done.stderr
     assert set(seen.read_text().split()) == {"1"}
 
@@ -182,7 +182,7 @@ def test_the_doctor_finding_offers_only_the_installer_and_leaves_config_for_a_pe
     git(repo, "config", "--unset-all", "core.hooksPath")
     shutil.rmtree(repo / ".git" / "hooks")
     missing = doctor.hooks_of(repo)
-    assert not missing.good and missing.fix == ["sh", "scripts/install-hooks.sh"] and missing.cwd == str(repo)
+    assert not missing.good and missing.fix == [sys.executable, "scripts/install-hooks.py"] and missing.cwd == str(repo)
     show([missing])
     assert not doctor.hooks_of(repo).good, "the doctor installs nothing"
 

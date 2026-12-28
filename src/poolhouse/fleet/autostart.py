@@ -25,7 +25,7 @@ from typing import Any
 from poolhouse import home, jobs, runtime, runtime_identity
 from poolhouse.log import say, warn
 
-from . import autostart_cli, autostart_keystore, remove_ml_stack, wsl, wsl_startup
+from . import autostart_cli, autostart_keystore, wsl_startup
 from .autostart_backends import NEEDS_ROOT
 from .autostart_models import (
     ADOPTED,
@@ -106,6 +106,11 @@ def _args(slots: int = 1, labels: tuple[str, ...] = (), report: str = "") -> lis
     return out
 
 
+def daemon_log(log_dir: Path) -> Path:
+    """Where a daemon `install` sets up writes its output, under ``log_dir``."""
+    return log_dir / "traind.log"
+
+
 # -- macOS ---------------------------------------------------------------
 def _mac_path(mode: str) -> Path:
     if mode == "boot":
@@ -120,8 +125,8 @@ def _mac_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
         "ProgramArguments": runtime_identity.launch_argv(argv) if Path(argv[0]).name == SERVICE else argv,
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},
-        "StandardOutPath": str(log_dir / "traind.log"),
-        "StandardErrorPath": str(log_dir / "traind.log"),
+        "StandardOutPath": str(daemon_log(log_dir)),
+        "StandardErrorPath": str(daemon_log(log_dir)),
         "WorkingDirectory": str(home.user_home()),
         "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
     }
@@ -184,7 +189,7 @@ def _systemd_install(mode: str, argv: list[str], log_dir: Path) -> Autostart:
 
 
 # -- Windows -------------------------------------------------------------
-# Two Scheduled Tasks, the way `poolhouse-serve build --persist` keeps llama.cpp fresh:
+# Two Scheduled Tasks, the way `poolhouse serve build --persist` keeps llama.cpp fresh:
 # LABEL at boot (as SYSTEM: refused at once, as on macOS and Linux, since it needs an administrator) and LOGIN_TASK at this user's
 # logon (needs nothing). Both run a .cmd wrapper rather than the daemon directly, because a
 # task's /TR cannot redirect output and a daemon with no log is a daemon nobody can debug.
@@ -205,7 +210,7 @@ def _windows_wrapper(log_dir: Path) -> Path:
 
 def _windows_wrapper_body(argv: list[str], log_dir: Path) -> str:
     quoted = _quote(argv)
-    return f'@echo off\r\n{quoted} >> "{log_dir / "traind.log"}" 2>&1\r\n'
+    return f'@echo off\r\n{quoted} >> "{daemon_log(log_dir)}" 2>&1\r\n'
 
 
 def _quote(argv: list[str]) -> str:
@@ -257,7 +262,7 @@ def _windows_install(mode: str, argv: list[str], log_dir: Path, *, start_now: bo
                            capture_output=True, check=False)
         return Autostart(mode, installed=True, path=wrapper,
                          note=f"scheduled task {LOGIN_TASK!r} runs it at logon; "
-                              f"log at {log_dir / 'traind.log'}")
+                              f"log at {daemon_log(log_dir)}")
     # The Startup folder needs no schtasks and no permission; it starts the daemon in a
     # visible console window, which is the price.
     path = _windows_startup()
@@ -389,7 +394,7 @@ def service_environment(home: Path | str, *, path: str = "") -> dict[str, str]:
     """What the daemon needs in its environment when nobody logged in to give it one.
 
     ``HF_HOME`` is the point: it names the cache the models are already in, so a service
-    that starts at boot resolves to the same directory the person's own ``poolhouse-models
+    that starts at boot resolves to the same directory the person's own ``poolhouse models
     fetch`` writes to, rather than a second one under a service account's home.
     """
     where = Path(home).expanduser()
@@ -581,25 +586,6 @@ def _install_system(user: str, home_dir: str, *, only_print: bool = False) -> in
 
 
 
-def _replace_ml_stack(account: str, *, start_at_login: bool, start_now: bool = True) -> int:
-    """Remove ml-stack for the installer, and start this install at login when ml-stack was. On Windows the old install goes only
-    once the runtime that replaces it is ready in WSL."""
-    places = remove_ml_stack.here(Path(account) if account else None)
-    if not remove_ml_stack.present(places):
-        return 0
-    if places.platform == "win32":
-        try:
-            wsl.prepare()
-        except (wsl.WSLError, OSError, subprocess.SubprocessError, ValueError) as exc:
-            warn(f"{exc} ml-stack stays installed until Poolhouse can start; starting Poolhouse then removes it.")
-            return 0
-    gone = remove_ml_stack.remove(places)
-    if start_at_login and gone.started_at_login and not gone.waiting:
-        done = install("login", start_now=start_now)
-        say("starts at login, as ml-stack did" if done.installed else f"not set to start at login: {done.note}")
-    return 0
-
-
 def _windows_owner(request: dict[str, Any]) -> dict[str, object]:
     mode = request["mode"]
     subprocess.run(["schtasks", "/Delete", "/F", "/TN", LOGIN_TASK], capture_output=True, check=False)
@@ -650,13 +636,6 @@ def main(argv: list[str] | None = None) -> int:
 
     donep = sub.add_parser("done", help="the installer's last screen")
     donep.add_argument("--name", required=True)
-    donep.add_argument("--track", default="")
-
-    oldp = sub.add_parser("replace-ml-stack", help="remove an installed ml-stack, the earlier name of this program")
-    oldp.add_argument("--home", default="", help="the home of the account it is installed for, when run as root")
-    oldp.add_argument("--start-at-login", action="store_true", help="start at login if ml-stack did")
-    oldp.add_argument("--next-login", action="store_true",
-                      help="with --start-at-login, wait for the next login on Windows, where the window about to open starts the daemon")
 
     autostart_cli.add_commands(sub)
     a = ap.parse_args(argv)
@@ -664,11 +643,8 @@ def main(argv: list[str] | None = None) -> int:
         return autostart_cli.run(a)
 
     if a.cmd == "done":
-        say("\n".join(last_screen(a.name, track=a.track)))
+        say("\n".join(last_screen(a.name)))
         return 0
-
-    if a.cmd == "replace-ml-stack":
-        return _replace_ml_stack(a.home, start_at_login=a.start_at_login, start_now=not a.next_login)
 
     if a.cmd == "system":
         return _install_system(a.user, a.home, only_print=a.only_print)

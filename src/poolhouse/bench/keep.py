@@ -12,7 +12,6 @@ import contextlib
 import json
 import os
 import socket
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -23,7 +22,7 @@ from typing import Any
 # The package is the namespace the tests patch -- `bench.home_dir`,
 # `bench.runs` -- so anything patchable is looked up there at call time, never bound here
 # at import.
-from poolhouse import activity, bench, jsonl
+from poolhouse import activity, bench, jsonl, runtime_git
 from poolhouse.bench import system
 from poolhouse.home import machine_id, state
 from poolhouse.paths import BENCH_RECEIPT_ENV
@@ -83,12 +82,9 @@ def _commit(root: Path | None = None) -> str:
     out = ""
     if where is not None:
         try:
-            def git(*words: str) -> str:
-                return subprocess.run(["git", "-C", str(where), *words], capture_output=True,
-                                      text=True, timeout=15, check=True).stdout.strip()
-
-            sha = git("rev-parse", "--short", "HEAD")
-            out = f"{sha} (dirty)" if sha and git("status", "--porcelain") else sha
+            account = {"env": runtime_git.environment(account=True), "timeout": 15}
+            sha = runtime_git.git(where, "rev-parse", "--short", "HEAD", **account)
+            out = f"{sha} (dirty)" if sha and runtime_git.git(where, "status", "--porcelain", **account) else sha
         except Exception:  # noqa: BLE001 - a commit line is never worth a run not starting
             out = ""
     if root is None:

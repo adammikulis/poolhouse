@@ -79,7 +79,7 @@ def _lease_elsewhere(tmp_path, state, **kw):
     model.write_bytes(b"GGUF" + b"\x00" * 64)
     manager = ServerManager(backend=LlamaServerBackend(binary=canned_binary(tmp_path)),
                             state_file=state, **kw)
-    info = manager.lease(ServerSpec(context=4096, model=model, port=free_port()), roam=False, timeout=30.0,
+    info = manager.broker.take(ServerSpec(context=4096, model=model, port=free_port()), roam=False, timeout=30.0,
                          check_flags=False, preflight=False, warmup_request=False)
     return manager, info
 
@@ -100,7 +100,7 @@ def test_the_next_start_stops_a_verified_orphan_on_another_port(tmp_path, childr
     manager.say = told.append
     model = tmp_path / "model.gguf"
     model.write_bytes(b"GGUF" + b"\x00" * 64)
-    info = manager.lease(ServerSpec(context=4096, model=model, port=free_port()), roam=False, timeout=30.0,
+    info = manager.broker.take(ServerSpec(context=4096, model=model, port=free_port()), roam=False, timeout=30.0,
                          check_flags=False, preflight=False, warmup_request=False)
     try:
         deadline = time.monotonic() + 10
@@ -111,7 +111,7 @@ def test_the_next_start_stops_a_verified_orphan_on_another_port(tmp_path, childr
         assert any("orphaned server" in line and "9001" in line for line in told)
         assert procscan.alive(info.pid)
     finally:
-        manager.release(info)
+        manager.broker.drop(info)
 
 
 @pytest.mark.slow
@@ -124,4 +124,4 @@ def test_a_server_whose_owner_is_alive_is_not_swept(tmp_path, children):
     try:
         assert live.poll() is None
     finally:
-        manager.release(info)
+        manager.broker.drop(info)

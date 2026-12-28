@@ -54,7 +54,7 @@ person is asked:
   Homebrew Cellar file (real path under a Cellar, owned by this user, writable by no one else).
 - A changed binary nothing vouches for, including one whose `BUILD.json` records another digest, is not run. The newest earlier
   mainline build kept under `llama.cpp/builds/` that still hashes to its own record replaces it (`FELL BACK`). With none, a good
-  build is made the way `poolhouse-serve build` makes one (the verified commit from source when a compiler is installed, else the
+  build is made the way `poolhouse serve build` makes one (the verified commit from source when a compiler is installed, else the
   verified release, and the other if that fails), switched to as `current` and pinned (`RECOVERED`). Only when that fails too does `BinaryTampered` say
   so, naming every attempt.
 - A pin file that cannot be read is moved aside as `pins.json.unreadable-<UTC timestamp>` and the pins start again
@@ -79,7 +79,7 @@ and ignores it. That is why such a field must never be the only carrier of a res
 it: a binary that no longer hashes to its pin is judged by `binary_trust.vet`. Nothing is held and no flag keeps a binary from running
 (a `held` written by another build is an unknown field), so a newer restriction is safe against an older reader only as a digest
 that no longer matches. A schema bump is not used to fail closed: `LocalPolicy` reads a newer `schema_version` on purpose
-(`tests/test_serve_policy.py`), because refusing it would stop `poolhouse-serve up` on every older snapshot, which is the failure
+(`tests/test_serve_policy.py`), because refusing it would stop `poolhouse serve up` on every older snapshot, which is the failure
 this section exists to prevent.
 
 ## Threat note: what `LocalPolicy` weakens, and what still protects

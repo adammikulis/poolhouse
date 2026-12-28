@@ -9,7 +9,7 @@ import time
 
 import psutil
 
-from poolhouse import node_launch, node_supervise, procscan
+from poolhouse import node_health, node_launch, node_supervise, procscan
 
 
 def exited_unreaped():
@@ -70,7 +70,7 @@ def test_the_devices_own_node_never_watches_a_process_named_by_the_environment(m
     started = []
     monkeypatch.setattr(node_launch.jobs, "detach", lambda module, argv, log: started.append(argv) or node_launch.jobs.Detached(1, log, (), ""))
     monkeypatch.setenv(node_supervise.PARENT_ENV, "4242")
-    node_launch._start_supervisor(node_launch.default_state(), [])
+    node_launch._start_supervisor(node_health.default_state(), [])
     assert "--parent-pid" not in started[0]
 
 

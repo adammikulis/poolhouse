@@ -15,7 +15,14 @@ import numpy as np
 import pytest
 
 from poolhouse import hub, procscan
-from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, admission, estimate, ops
+from poolhouse.serve import (
+    LlamaServerBackend,
+    ServerManager,
+    ServerSpec,
+    admission,
+    estimate,
+    resolving,
+)
 from poolhouse.serve.preflight import PreflightFailed
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakehub import fake_hub
@@ -102,7 +109,7 @@ def test_a_lease_asking_prompt_reuse_gets_a_projector_only_when_it_asks_and_no_h
     assert "--mmproj" not in argv and after(argv, "--cache-reuse") == "256"
     assert any("asks for prompt reuse" in line for line in said), said
     spec = ServerSpec(model=model, port=plain.port, context=512, cache_reuse=256, mmproj="auto")
-    asking = manager.lease(spec, timeout=60, preflight=False, warmup_request=False)
+    asking = manager.broker.take(spec, timeout=60, preflight=False, warmup_request=False)
     stop(manager, asking)
     assert asking.port != plain.port and procscan.alive(plain.pid), "the server already up is left running"
     assert after(argv_of(binary), "--mmproj") == str(projector) and any("context shift are off" in line for line in said), said
@@ -258,9 +265,9 @@ def test_a_projector_goes_only_with_the_model_it_belongs_to(cache, tmp_path):
     flat = tmp_path / "flat"
     writer, seer = a_gguf(flat / "Writer-7B-Q4_K_M.gguf"), a_gguf(flat / "Seer-VL-7B-Q4_K_M.gguf")
     (flat / "mmproj-F16.gguf").write_bytes(gguf())
-    assert ops.alongside(str(writer), "auto", "mmproj-", best=True) == "", "a plain projector beside two models is neither's"
+    assert resolving.alongside(str(writer), "auto", "mmproj-", best=True) == "", "a plain projector beside two models is neither's"
     seer.unlink()
-    assert ops.alongside(str(writer), "auto", "mmproj-", best=True) == str(flat / "mmproj-F16.gguf")
+    assert resolving.alongside(str(writer), "auto", "mmproj-", best=True) == str(flat / "mmproj-F16.gguf")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symbolic links need a privilege there")

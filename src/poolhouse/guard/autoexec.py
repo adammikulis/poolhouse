@@ -15,7 +15,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-from poolhouse import files, home, secretpaths
+from poolhouse import files, home, pathlook, secretpaths
 from poolhouse.guard import fetchexec, runs_later
 from poolhouse.guard.harm import Finding, outside, resolve
 from poolhouse.guard.verbs import words_of
@@ -44,18 +44,10 @@ def _parts(path: str, roots: Sequence[str]) -> tuple[str, ...]:
     return tuple(p.lower() for p in parts)
 
 
-def _real(path: str, roots: Sequence[str]) -> tuple[str, list[str]]:
-    full = resolve(path, roots)
-    try:
-        return os.path.realpath(full), [os.path.realpath(home.expand(r)) for r in roots]
-    except (OSError, ValueError):
-        return str(full), list(roots)
-
-
 def path_reason(path: str, roots: Sequence[str] = ()) -> str:
     """Why a write to ``path`` runs by itself later (relative to the project root, or the home folder
     outside it, a link being followed), or empty when it does not."""
-    return _reason(path, roots) or _reason(*_real(path, roots))
+    return _reason(path, roots) or _reason(pathlook.real(resolve(path, roots)), [pathlook.real(home.expand(r)) for r in roots])
 
 
 def _reason(path: str, roots: Sequence[str]) -> str:
@@ -106,7 +98,7 @@ def escapes(path: str, roots: Sequence[str]) -> list[Finding]:
     if hit and secretpaths.beyond(hit.path, roots):
         return [Finding(D, f"writes a credential file ({hit.rule}) outside the project, which an agent never does", forbidden=True)]
     if roots and not outside(path, roots) and secretpaths.beyond(path, roots):
-        return [Finding(D, f"writes through a link to {fetchexec.ascii_line(os.path.realpath(resolve(path, roots)), SHOWN)}, outside the project")]
+        return [Finding(D, f"writes through a link to {fetchexec.ascii_line(pathlook.real(resolve(path, roots)), SHOWN)}, outside the project")]
     return []
 
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-from conftest import write_gguf
+from tests.kit.gguf import write_gguf
 
 F32, BF16, Q4_K, Q6_K, Q8_0, IQ4_NL = 0, 30, 12, 14, 8, 20
 UNKNOWN = 42

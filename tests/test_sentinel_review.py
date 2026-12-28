@@ -1,4 +1,4 @@
-"""``poolhouse-security review`` lists what is held, and ``quarantine release|purge`` act on it, against a real store.
+"""``poolhouse security review`` lists what is held, and ``quarantine release|purge`` act on it, against a real store.
 
 Nothing here is interactive: the listing prints for anyone with no terminal, no key and no prompt and never reads input, and
 releasing or purging is decided at once by the quarantine gate (an agent is refused with the reason while the gate is held
@@ -149,7 +149,7 @@ def test_list_json_status_and_chip_work_for_an_agent_and_stay_escaped(capsys, mo
     assert {r["kind"] for r in rows} == {"member", "session"}
     assert all(set(r) >= {"number", "id", "state", "name", "why", "blocks", "advice"} for r in rows)
     code, out, _ = run(capsys, "status")
-    assert code == 0 and "2 held:" in out and "Review them: poolhouse-security review" in out
+    assert code == 0 and "2 held:" in out and "Review them: poolhouse security review" in out
     assert "\x1b" not in out and "‮" not in out
     code, out, _ = run(capsys, "chip")
     assert code == 0 and "yellow" in out and "member 127.0.0.1 (forged traffic)" in out
@@ -164,7 +164,7 @@ def test_status_names_what_is_held_and_exit_codes_are_unchanged(capsys):
     code, out, _ = run(capsys, "status")
     assert code == 0
     assert ("2 held: server :51089 (unmanaged), member 127.0.0.1 (forged traffic). "
-            "Review them: poolhouse-security review") in out
+            "Review them: poolhouse security review") in out
     assert run(capsys, "chip")[0] == 0 and run(capsys, "review")[0] == 0
 
 

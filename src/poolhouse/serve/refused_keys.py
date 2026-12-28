@@ -72,5 +72,5 @@ def _stop(broker: Broker, port: int, entry: dict) -> None:
         raise ServerFailed(f"port {port}: the server (pid {entry['pid']}) refuses this build's key and did not stop")
     with broker._cond:
         broker.servers.pop(port, None)
-    broker.manager._given_back(entry)
-    broker.manager._forget(port)
+    broker.manager.given_back(entry)
+    broker.manager.forget(port)

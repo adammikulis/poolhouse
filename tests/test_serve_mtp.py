@@ -75,7 +75,7 @@ def server(tmp_path: Path, help_text: str = MTP_HELP) -> tuple[Path, ServerManag
 
 def leased(manager: ServerManager, model: Path, **over):
     spec = ServerSpec(model=model, port=free_port(), context=512, **over)
-    return manager.lease(spec, timeout=60, preflight=False, warmup_request=False)
+    return manager.broker.take(spec, timeout=60, preflight=False, warmup_request=False)
 
 
 def argv_of(binary: Path) -> list[str]:
@@ -91,7 +91,7 @@ def stop(tmp_path):
     held: list[tuple[ServerManager, object]] = []
     yield lambda manager, info: held.append((manager, info))
     for manager, info in held:
-        manager.release(info)
+        manager.broker.drop(info)
         deadline = time.monotonic() + 10
         while info.pid and procscan.alive(info.pid) and time.monotonic() < deadline:
             time.sleep(0.1)
@@ -302,12 +302,12 @@ def test_a_real_server_drafts_by_default_and_keeps_greedy_output(cache, tmp_path
     ask = [{"role": "user", "content": "Count from one to twelve in words."}]
     answers = {}
     for label, over in (("mtp", {}), ("plain", {"mtp": False})):
-        info = manager.lease(ServerSpec(model=model, port=free_port(), context=2048, **over),
+        info = manager.broker.take(ServerSpec(model=model, port=free_port(), context=2048, **over),
                              timeout=600)
         try:
             assert (info.mtp == "embedded") == (label == "mtp")
             answers[label] = Client(info.base_url).chat(ask, max_tokens=64, temperature=0).content
         finally:
-            manager.release(info)
+            manager.broker.drop(info)
     assert answers["mtp"] == answers["plain"] != ""
     assert os.environ.get(mtp.ENV) is None

@@ -5,13 +5,12 @@ from __future__ import annotations
 import re
 import time
 import urllib.error
-import urllib.parse
 from dataclasses import dataclass
 from typing import Any
 
 from poolhouse import net
 from poolhouse.http import ServerError
-from poolhouse.hub import kinds, publishers
+from poolhouse.hub import kinds, publishers, remote
 
 from .weights import QUANTS, is_a_piece, is_beside
 
@@ -394,11 +393,10 @@ def _searched(query: str, free_gb: float, ram_gb: float, *, limit: int,
     """The hub's answer to a search, resolved the same way the popular list is."""
     if query not in _found:
         try:
-            listed = _hub(f"{HUB}?filter=gguf&search={urllib.parse.quote(query)}"
-                          f"&sort=downloads&direction=-1&limit={SCAN}")
-        except (ServerError, urllib.error.URLError, OSError, ValueError):
+            listed = remote.search(query, remote.Filters(limit=SCAN, files=False))
+        except (remote.RemoteError, ServerError, OSError, ValueError):
             return []
-        _found[query] = _resolve_rows(listed if isinstance(listed, list) else [])
+        _found[query] = _resolve_rows([{"id": one.id, "pipeline_tag": one.pipeline} for one in listed])
     out = _fitting(_found[query], free_gb, ram_gb, rude)
     start = max(0, page) * limit
     return out[start:start + limit]

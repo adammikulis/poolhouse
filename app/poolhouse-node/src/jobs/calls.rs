@@ -367,8 +367,8 @@ fn review(node: &mut Node, board: &str, token: &str, p: &Map<String, Value>) -> 
     if t.state != REVIEW {
         return invalid("the job has no proposal awaiting independent review");
     }
-    if actor == t.worker {
-        return denied("independent review requires a registered member other than the worker");
+    if let Some(why) = b.review_refusal(&t, &b.own, &actor) {
+        return denied(why);
     }
     let accepted = p.get("accepted").and_then(Value::as_bool).ok_or_else(|| Error::Invalid("review requires a boolean accepted decision".into()))?;
     let outcome = if text(p, "outcome").is_empty() { if accepted { "accepted" } else { "rejected" } } else { text(p, "outcome") };

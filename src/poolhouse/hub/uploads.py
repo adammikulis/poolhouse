@@ -1,6 +1,6 @@
 """What Unsloth has uploaded for the models this machine holds, and whether a held file is still what its repository serves.
 
-`difference` is the one comparison of a held file with a listed one; `poolhouse-models files` uses it too. `check` lists each
+`difference` is the one comparison of a held file with a listed one; `poolhouse models files` uses it too. `check` lists each
 downloaded ``unsloth/*`` repository on the official Hub, sending no token, and keeps what changed: a held file the repository
 replaced, a model file it added, and a draft head or projector it added or changed. It only lists: nothing is downloaded or
 deleted, and a change only informs. The first listing of a repository is what counts as already seen.

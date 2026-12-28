@@ -299,10 +299,10 @@ def test_the_command_line_pulls_for_a_person_and_refuses_an_agent_with_the_reaso
 
     server = stand({"maker/thing": {"config.json": b'{"model_type": "llama"}', FILE: gguf_bytes(extra=4096)}})
     monkeypatch.setenv("CLAUDECODE", "1")
-    assert models_cli.run(["snapshot", "maker/thing"]) != 0
+    assert models_cli.run(["pull", "--snapshot", "maker/thing"]) != 0
     assert "Not fetched for an agent" in capsys.readouterr().err and server.downloads == {}
     monkeypatch.delenv("CLAUDECODE")
-    assert models_cli.run(["snapshot", "maker/thing"]) == 0
+    assert models_cli.run(["pull", "--snapshot", "maker/thing"]) == 0
     assert server.downloads and "maker, who Poolhouse does not know" in next(iter(pins().values())).note
 
 
@@ -465,5 +465,5 @@ def test_a_projector_that_no_longer_matches_its_pin_is_refused_at_load(tmp_path)
                             state_file=tmp_path / "servers.json")
     spec = ServerSpec(context=4096, model=model, mmproj=projector, port=free_port())
     with pytest.raises(guarded.SentinelRefused, match="does not match its pin"):
-        manager.lease(spec, roam=False, timeout=30.0, check_flags=False, preflight=False,
+        manager.broker.take(spec, roam=False, timeout=30.0, check_flags=False, preflight=False,
                       warmup_request=False)

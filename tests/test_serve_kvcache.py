@@ -10,9 +10,9 @@ import argparse
 from dataclasses import replace
 
 import pytest
-from conftest import fake_binary, write_gguf
+from conftest import fake_binary
 
-from poolhouse.serve import admission, cli, holding, kvcache, lifecycle_cli, ops
+from poolhouse.serve import admission, cli, holding, kvcache, lifecycle_cli
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
 from poolhouse.serve.broker_wire import spec_from, spec_to_json
 from poolhouse.serve.kvcache import DEFAULT_KV_CACHE, effective
@@ -21,6 +21,7 @@ from poolhouse.serve.preflight import draft_kv_estimate_bytes
 from poolhouse.serve.profile import Profile
 from poolhouse.testing.canned import Canned, CannedServer
 from poolhouse.testing.registry import record_server
+from tests.kit.gguf import write_gguf
 
 pytestmark = pytest.mark.usefixtures("named_context")
 META = {"general.architecture": "llama", "llama.block_count": 8,
@@ -228,7 +229,7 @@ class TestWhatIsSaid:
     @pytest.fixture
     def state(self, tmp_path, monkeypatch):
         path = tmp_path / "servers.json"
-        monkeypatch.setattr(ops, "lease_file", lambda: path)
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         return path
 
     def test_status_names_the_cache_the_server_was_started_with(self, state, capsys):

@@ -13,17 +13,13 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from poolhouse import procscan
 from poolhouse.bench.member_runs import gather, import_runs
-from poolhouse.fleet.api import Daemon, make_handler
-from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.measuring import (
     BenchHost,
@@ -46,111 +42,19 @@ from poolhouse.fleet.sweeps import (
     submit_bench,
     wait,
 )
-from poolhouse.http import Server
 from poolhouse.platform import process_group_kwargs
-from tests.command_support import any_command
+from tests.kit.fleet_bench import (
+    COMMIT,
+    G,
+    a_job,
+    kept_run,
+    later,
+    scripted_launch,
+)
 from tests.kit.ports import free_port
 from tests.kit.waiting import wait_until
 
-pytest_plugins = ["node_kit"]
-
-G = 2**30
-COMMIT = "ab12cd3"
-
-
-# -- a bench that is a script --------------------------------------------------------
-def scripted_launch(*, seconds: float = 1.5, says: str = "kept as bench:tried:20260902T101010",
-                    fails: bool = False):
-    """A `BenchHost.launch`: starts a child in its own session that writes ``says`` to a
-    log under ``home/logs`` after ``seconds`` -- or ``error: ...`` and exit 1 -- and
-    returns (pid, log) as `detach_bench` does. The child is reaped by a thread so its pid
-    goes when it exits, the way a detached bench's does once launchd has it."""
-    calls: list[list[str]] = []
-
-    def launch(line, home: Path, python: Path):
-        calls.append(list(line))
-        launch.pythons.append(python)
-        logs = home / "logs"
-        logs.mkdir(parents=True, exist_ok=True)
-        log = logs / f"sweep-{len(calls)}-{int(time.time() * 1000)}.log"
-        line_said = "error: boom, nothing kept" if fails else says
-        code = (f"import time; time.sleep({seconds}); print({line_said!r}, flush=True); "
-                f"raise SystemExit({1 if fails else 0})")
-        with log.open("ab") as out:
-            out.write(f"argv: {' '.join(line)}\n".encode())
-            proc = subprocess.Popen([sys.executable, "-c", code], stdout=out,
-                                    stderr=subprocess.STDOUT, **process_group_kwargs())
-        threading.Thread(target=proc.wait, daemon=True).start()
-        return proc.pid, log
-
-    launch.calls = calls
-    launch.pythons = []
-    return launch
-
-
-@dataclass
-class Box:
-    """One fake daemon: its client, its host, and where it keeps things."""
-
-    name: str
-    member: Member
-    host: BenchHost
-    runner: JobRunner
-    home: Path
-    httpd: Server
-
-    @property
-    def store(self) -> Path:
-        return self.home / "runs.ladybug"
-
-
-def _box(tmp_path: Path, name: str, *, room: int, launch=None, busy: bool = False) -> Box:
-    root = tmp_path / name
-    files = root / "files"
-    files.mkdir(parents=True)
-    home = root / "bench"
-    token = load_or_create_token(root)
-    runner = JobRunner(root, files)
-    host = BenchHost(runner, home=home, room=lambda: room,
-                     launch=launch or scripted_launch(), name=name)
-    host.commit, host.poll_s, host.machine = COMMIT, 0.1, f"id-{name}"
-
-    def report():
-        return {"cpus": 8, **host.report()}
-
-    httpd = Server(("127.0.0.1", 0),
-                                make_handler(Daemon(runner, files, token, name, report, bench=host,
-                                         command=any_command)))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    member = Member(f"http://127.0.0.1:{httpd.server_address[1]}", token)
-    box = Box(name=name, member=member, host=host, runner=runner, home=home, httpd=httpd)
-    if busy:
-        box.member.submit([sys.executable, "-c", "import time; time.sleep(30)"], name="training")
-        deadline = time.time() + 5
-        while time.time() < deadline and not runner.status()["busy"]:
-            time.sleep(0.05)
-    return box
-
-
-@pytest.fixture
-def boxes(tmp_path):
-    """Two daemons announcing room and idle: ``roomy`` may use 96G, ``small`` 24G."""
-    made = [_box(tmp_path, "roomy", room=96 * G), _box(tmp_path, "small", room=24 * G)]
-    try:
-        yield made
-    finally:
-        for box in made:
-            box.runner.shutdown()
-            box.httpd.shutdown()
-            box.httpd.server_close()
-
-
-def _job(*models: str, needs: dict | None = None, commit: str = COMMIT, label: str = "sweep"):
-    line = ["sweep", "--short"]
-    for m in models:
-        line += ["--serve", m]
-    return BenchRequest(argv=tuple(line), models=models, commit=commit, kept_label=label,
-               needs=needs or dict.fromkeys(models, 4 * G))
+pytest_plugins = ["node_kit", "tests.kit.fleet_boxes"]
 
 
 # -- what a member says about itself ---------------------------------------------------
@@ -192,23 +96,17 @@ def test_plan_puts_the_big_model_on_the_roomy_member_and_reports_what_fits_nowhe
     assert "huge-120B.gguf" in text and "fits nowhere" in text
 
 
-def test_plan_skips_a_busy_member_and_says_so(tmp_path):
-    busy = _box(tmp_path, "taken", room=96 * G, busy=True)
-    idle = _box(tmp_path, "free", room=24 * G)
-    try:
-        said: list[str] = []
-        got = plan(["m.gguf", "n.gguf"], [busy.member, idle.member], needs={"m.gguf": 8 * G,
-                                                                      "n.gguf": 50 * G},
-                   log=said.append)
-        assert got[idle.member] == ["m.gguf"]
-        assert got[busy.member] == []
-        assert got.unplaced[0][0] == "n.gguf"
-        assert "taken: busy" in got.unplaced[0][1]
-    finally:
-        for box in (busy, idle):
-            box.runner.shutdown()
-            box.httpd.shutdown()
-            box.httpd.server_close()
+def test_plan_skips_a_busy_member_and_says_so(make_box):
+    busy = make_box("taken", room=96 * G, busy=True)
+    idle = make_box("free", room=24 * G)
+    said: list[str] = []
+    got = plan(["m.gguf", "n.gguf"], [busy.member, idle.member], needs={"m.gguf": 8 * G,
+                                                                  "n.gguf": 50 * G},
+               log=said.append)
+    assert got[idle.member] == ["m.gguf"]
+    assert got[busy.member] == []
+    assert got.unplaced[0][0] == "n.gguf"
+    assert "taken: busy" in got.unplaced[0][1]
 
 
 def test_the_dispatcher_counts_as_a_member(tmp_path, boxes):
@@ -279,18 +177,18 @@ def test_estimate_of_a_model_that_is_nowhere_is_unknown_not_enormous(tmp_path):
 def test_a_daemon_refuses_a_mismatched_commit(boxes):
     roomy, _ = boxes
     with pytest.raises(Refused) as caught:
-        submit_bench(roomy.member, _job("m.gguf", commit="ff00ee1"))
+        submit_bench(roomy.member, a_job("m.gguf", commit="ff00ee1"))
     assert caught.value.kind == "commit"
     assert "roomy runs poolhouse ab12cd3, the dispatcher ff00ee1" in str(caught.value)
     # what the wire says: 409 with the reason and which refusal it was
     with pytest.raises(MemberError) as raw:
-        roomy.member._json("POST", "/bench", _job("m.gguf", commit="ff00ee1").public())
+        roomy.member._json("POST", "/bench", a_job("m.gguf", commit="ff00ee1").public())
     assert "409" in str(raw.value) and '"refused": "commit"' in str(raw.value)
 
 
 def test_a_dirty_tree_on_one_side_is_still_the_same_commit(boxes):
     roomy, _ = boxes
-    got = submit_bench(roomy.member, _job("m.gguf", commit=f"{COMMIT} (dirty)"))
+    got = submit_bench(roomy.member, a_job("m.gguf", commit=f"{COMMIT} (dirty)"))
     assert got["state"] == "preparing"
 
 
@@ -301,7 +199,7 @@ def test_a_daemon_refuses_while_its_measuring_lock_is_held(boxes):
     with only_one(roomy.home / "measuring.lock"):
         assert roomy.member.health()["measuring"] is True
         with pytest.raises(Refused) as caught:
-            submit_bench(roomy.member, _job("m.gguf"))
+            submit_bench(roomy.member, a_job("m.gguf"))
     assert caught.value.kind == "lock"
     assert "measuring.lock is held by pid" in str(caught.value)
     assert roomy.member.health()["measuring"] is False
@@ -309,9 +207,9 @@ def test_a_daemon_refuses_while_its_measuring_lock_is_held(boxes):
 
 def test_a_daemon_refuses_a_second_job_while_its_own_is_running(boxes):
     roomy, _ = boxes
-    first = submit_bench(roomy.member, _job("m.gguf"))
+    first = submit_bench(roomy.member, a_job("m.gguf"))
     with pytest.raises(Refused) as caught:
-        submit_bench(roomy.member, _job("n.gguf"))
+        submit_bench(roomy.member, a_job("n.gguf"))
     assert caught.value.kind == "lock"
     assert first["id"] in str(caught.value)
 
@@ -319,7 +217,7 @@ def test_a_daemon_refuses_a_second_job_while_its_own_is_running(boxes):
 def test_a_daemon_refuses_a_model_that_does_not_fit_its_room(boxes):
     _, small = boxes
     with pytest.raises(Refused) as caught:
-        submit_bench(small.member, _job("big.gguf", needs={"big.gguf": 60 * G}))
+        submit_bench(small.member, a_job("big.gguf", needs={"big.gguf": 60 * G}))
     assert caught.value.kind == "room"
     assert "big.gguf needs 60.0G and small may use 24.0G" in str(caught.value)
     assert small.host.launch.calls == [], "nothing was started"
@@ -335,7 +233,7 @@ def test_a_malformed_job_is_400_not_409(boxes):
 # -- dispatch and wait ---------------------------------------------------------------
 def test_dispatch_and_wait_see_done_and_the_job_is_listed_like_any_other(boxes):
     roomy, small = boxes
-    jobs = {roomy.member: _job("big.gguf"), small.member: _job("tiny.gguf")}
+    jobs = {roomy.member: a_job("big.gguf"), small.member: a_job("tiny.gguf")}
     said: list[str] = []
 
     handles = dispatch(jobs, log=said.append)
@@ -391,7 +289,7 @@ def test_a_member_nobody_answers_for_is_said_and_the_rest_go_on(boxes, tmp_path)
                   log=said.append)
     assert placed[roomy.member] == ["big.gguf"] and "did not answer" in "\n".join(said)
 
-    handles = dispatch({gone: _job("tiny.gguf"), roomy.member: _job("big.gguf")},
+    handles = dispatch({gone: a_job("tiny.gguf"), roomy.member: a_job("big.gguf")},
                        log=said.append)
     assert handles[0].state == "refused" and handles[0].why.startswith("unreachable: ")
     assert handles[1].state == "preparing"
@@ -432,18 +330,18 @@ def test_a_bench_runs_on_this_interpreter_unless_the_app_is_frozen(boxes, monkey
     from poolhouse.fleet.measuring import bench_python
 
     roomy, _ = boxes
-    (handle,) = dispatch({roomy.member: _job("big.gguf")}, log=lambda _l: None)
+    (handle,) = dispatch({roomy.member: a_job("big.gguf")}, log=lambda _l: None)
     assert roomy.host.launch.pythons == [Path(sys.executable)]
     wait([handle], poll_s=0.1, timeout_s=20, log=lambda _l: None)
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     with pytest.raises(RuntimeError, match="What this machine can train with"):
         bench_python(None)
-    accepted = roomy.host.submit(_job("big.gguf"))
+    accepted = roomy.host.submit(a_job("big.gguf"))
     assert wait_until(lambda: roomy.runner.jobs[accepted.id].state == "failed")
     assert accepted.state == "preparing", "the answer is the job as accepted, whatever came after"
     said: list[str] = []
-    (failed,) = wait(dispatch({roomy.member: _job("big.gguf")}, log=said.append),
+    (failed,) = wait(dispatch({roomy.member: a_job("big.gguf")}, log=said.append),
                      poll_s=0.1, timeout_s=20, log=said.append)
     assert failed.state == "failed"
     assert "error: roomy could not start python -m poolhouse.bench" in "\n".join(said)
@@ -522,7 +420,7 @@ def test_a_frozen_member_installs_the_bench_after_accepting_the_job(boxes, tmp_p
     impatient = Member(roomy.member.base_url, roomy.member.token, timeout=2.0)
     said: list[str] = []
     began = time.monotonic()
-    (handle,) = dispatch({impatient: _job("big.gguf")}, log=said.append)
+    (handle,) = dispatch({impatient: a_job("big.gguf")}, log=said.append)
     assert handle.state == "preparing" and time.monotonic() - began < 2.0
     (done,) = wait([handle], poll_s=0.2, timeout_s=120, log=said.append)
     assert done.state == "done", "\n".join(said)
@@ -537,9 +435,9 @@ def test_an_export_reads_the_store_through_member_runs(tmp_path):
     from poolhouse.bench.member_runs import exported
 
     store = tmp_path / "runs.ladybug"
-    _kept(store, "kept-before", "2020-01-01T00:00:00")
-    _kept(store, "kept-over-another", "2026-09-02T10:00:00", invented=False)
-    _kept(store, "kept-after", "2026-09-02T11:00:00")
+    kept_run(store, "kept-before", "2020-01-01T00:00:00")
+    kept_run(store, "kept-over-another", "2026-09-02T10:00:00", invented=False)
+    kept_run(store, "kept-after", "2026-09-02T11:00:00")
     since = "2026-09-02T00:00:00"
     flat = exported(store, since=since)
     assert [r["label"] for r in flat["runs"]] == ["kept-after"] and flat["skipped"] == 1
@@ -575,26 +473,21 @@ def test_a_real_bench_that_refuses_its_only_model_is_failed_with_the_refusal(tmp
         runner.shutdown()
 
 
-def test_a_bench_that_says_error_is_failed(tmp_path):
-    box = _box(tmp_path, "shaky", room=96 * G, launch=scripted_launch(fails=True))
-    try:
-        said: list[str] = []
-        handles = dispatch({box.member: _job("m.gguf")}, log=said.append)
-        done = wait(handles, poll_s=0.1, timeout_s=20, log=said.append)
-        assert done[0].state == "failed"
-        assert "error: boom" in "\n".join(said)
-        assert box.member.job(handles[0].id)["returncode"] == 1
-    finally:
-        box.runner.shutdown()
-        box.httpd.shutdown()
-        box.httpd.server_close()
+def test_a_bench_that_says_error_is_failed(make_box):
+    box = make_box("shaky", room=96 * G, launch=scripted_launch(fails=True))
+    said: list[str] = []
+    handles = dispatch({box.member: a_job("m.gguf")}, log=said.append)
+    done = wait(handles, poll_s=0.1, timeout_s=20, log=said.append)
+    assert done[0].state == "failed"
+    assert "error: boom" in "\n".join(said)
+    assert box.member.job(handles[0].id)["returncode"] == 1
 
 
 def test_a_refusal_is_a_handle_not_an_exception(boxes):
     roomy, small = boxes
     said: list[str] = []
-    handles = dispatch({small.member: _job("big.gguf", needs={"big.gguf": 60 * G}),
-                        roomy.member: _job("big.gguf", needs={"big.gguf": 60 * G})},
+    handles = dispatch({small.member: a_job("big.gguf", needs={"big.gguf": 60 * G}),
+                        roomy.member: a_job("big.gguf", needs={"big.gguf": 60 * G})},
                        log=said.append)
     assert handles[0].state == "refused" and handles[0].why.startswith("room:")
     assert handles[1].state == "preparing"
@@ -602,20 +495,15 @@ def test_a_refusal_is_a_handle_not_an_exception(boxes):
     wait(handles, poll_s=0.1, timeout_s=20, log=said.append)
 
 
-def test_stopping_a_bench_job_terminates_the_detached_pid(tmp_path):
-    box = _box(tmp_path, "slow", room=96 * G, launch=scripted_launch(seconds=30))
-    try:
-        handle = dispatch({box.member: _job("m.gguf")}, log=lambda _l: None)[0]
-        pid = box.member.job(handle.id)["pid"]
-        box.member.stop(handle.id)
-        assert box.member.job(handle.id)["state"] == "stopped"
-        assert wait_until(lambda: not procscan.alive(pid), timeout=10, what="the pid should be gone")
-        time.sleep(0.3)
-        assert box.member.job(handle.id)["state"] == "stopped", "the watcher must not unsettle it"
-    finally:
-        box.runner.shutdown()
-        box.httpd.shutdown()
-        box.httpd.server_close()
+def test_stopping_a_bench_job_terminates_the_detached_pid(make_box):
+    box = make_box("slow", room=96 * G, launch=scripted_launch(seconds=30))
+    handle = dispatch({box.member: a_job("m.gguf")}, log=lambda _l: None)[0]
+    pid = box.member.job(handle.id)["pid"]
+    box.member.stop(handle.id)
+    assert box.member.job(handle.id)["state"] == "stopped"
+    assert wait_until(lambda: not procscan.alive(pid), timeout=10, what="the pid should be gone")
+    time.sleep(0.3)
+    assert box.member.job(handle.id)["state"] == "stopped", "the watcher must not unsettle it"
 
 
 def test_a_job_stopped_while_preparing_stays_stopped_when_its_pid_arrives(tmp_path):
@@ -647,39 +535,17 @@ def test_the_log_tail_names_what_failed():
 
 
 # -- gather --------------------------------------------------------------------------
-def _kept(store: Path, label: str, at: str, *, invented: bool = True, hits: int = 2) -> str:
-    """A run in ``store`` as `save` would keep it: rows over the invented community."""
-    from poolhouse.bench import invented_digest
-    from poolhouse.graph.store import GraphStore
-
-    rows = [{"label": label, "question": f"q{n}?", "expected": ["person:iris"],
-             "shown": ["person:iris"] if n < hits else [], "seconds": 3.0, "calls": 2,
-             "prompt_tokens": 900, "cached_tokens": 300, "processed_tokens": 600,
-             "completion_tokens": 80, "answer_chars": 120, "error": "", "steps": ""}
-            for n in range(4)]
-    server = {"model": "invented-4B.gguf", "context": 32768, "slots": 1, "binary": "/b/llama",
-              "graph": invented_digest() if invented else "someone-elses-graph"}
-    key = f"bench:{label}:{at.replace('-', '').replace(':', '')}"
-    with GraphStore(store) as held:
-        held.put_doc(key, {"at": at, "label": label, "server": server, "rows": rows})
-    return key
-
-
-def _later(seconds: float) -> str:
-    return time.strftime("%FT%T", time.localtime(time.time() + seconds))
-
-
 def test_gather_imports_each_members_runs_with_host_set_and_skips_duplicates(boxes, tmp_path):
     from poolhouse.bench import runs
 
     roomy, small = boxes
     into = tmp_path / "home.ladybug"
-    handles = dispatch({roomy.member: _job("big.gguf"), small.member: _job("tiny.gguf")},
+    handles = dispatch({roomy.member: a_job("big.gguf"), small.member: a_job("tiny.gguf")},
                        log=lambda _l: None)
     # kept while the jobs ran: one each, and one before the job began, which stays there
-    _kept(roomy.store, "big-plain", _later(30))
-    _kept(roomy.store, "big-old", "2020-01-01T00:00:00")
-    _kept(small.store, "tiny-plain", _later(30))
+    kept_run(roomy.store, "big-plain", later(30))
+    kept_run(roomy.store, "big-old", "2020-01-01T00:00:00")
+    kept_run(small.store, "tiny-plain", later(30))
     wait(handles, poll_s=0.1, timeout_s=20, log=lambda _l: None)
     said: list[str] = []
 
@@ -712,9 +578,9 @@ def test_gather_brings_home_a_run_over_another_graph_and_export_here_still_holds
 
     roomy, _ = boxes
     into = tmp_path / "home.ladybug"
-    handles = dispatch({roomy.member: _job("big.gguf")}, log=lambda _l: None)
-    _kept(roomy.store, "big-real", _later(30), invented=False)
-    _kept(roomy.store, "big-plain", _later(31))
+    handles = dispatch({roomy.member: a_job("big.gguf")}, log=lambda _l: None)
+    kept_run(roomy.store, "big-real", later(30), invented=False)
+    kept_run(roomy.store, "big-plain", later(31))
     wait(handles, poll_s=0.1, timeout_s=20, log=lambda _l: None)
 
     got = gather(handles, into=into, log=lambda _l: None)
@@ -728,7 +594,7 @@ def test_gather_brings_home_a_run_over_another_graph_and_export_here_still_holds
 
 def test_a_member_that_kept_nothing_is_said_not_skipped_silently(boxes, tmp_path):
     roomy, _ = boxes
-    handles = dispatch({roomy.member: _job("big.gguf")}, log=lambda _l: None)
+    handles = dispatch({roomy.member: a_job("big.gguf")}, log=lambda _l: None)
     wait(handles, poll_s=0.1, timeout_s=20, log=lambda _l: None)
     said: list[str] = []
     got = gather(handles, into=tmp_path / "home.ladybug", log=said.append)
@@ -736,40 +602,34 @@ def test_a_member_that_kept_nothing_is_said_not_skipped_silently(boxes, tmp_path
     assert "roomy: kept no run since" in "\n".join(said)
 
 
-def test_two_machines_of_one_name_gather_as_two_machines(tmp_path):
+def test_two_machines_of_one_name_gather_as_two_machines(tmp_path, make_box):
     from poolhouse.bench import runs
     from poolhouse.bench.score import machine_of
 
-    made = [_box(tmp_path / where, "Mac", room=24 * G) for where in ("one", "two")]
+    made = [make_box("Mac", where=where, room=24 * G) for where in ("one", "two")]
     made[1].host.machine = "id-Mac-other"
-    try:
-        into = tmp_path / "home.ladybug"
-        handles = dispatch({box.member: _job("tiny.gguf") for box in made},
-                           log=lambda _l: None)
-        assert [h.host for h in handles] == ["Mac", "Mac"]
-        assert [h.machine for h in handles] == ["id-Mac", "id-Mac-other"]
-        at = _later(30)
-        for box in made:
-            _kept(box.store, "tiny-plain", at)
-        wait(handles, poll_s=0.1, timeout_s=20, log=lambda _l: None)
+    into = tmp_path / "home.ladybug"
+    handles = dispatch({box.member: a_job("tiny.gguf") for box in made},
+                       log=lambda _l: None)
+    assert [h.host for h in handles] == ["Mac", "Mac"]
+    assert [h.machine for h in handles] == ["id-Mac", "id-Mac-other"]
+    at = later(30)
+    for box in made:
+        kept_run(box.store, "tiny-plain", at)
+    wait(handles, poll_s=0.1, timeout_s=20, log=lambda _l: None)
 
-        got = gather(handles, into=into, log=lambda _l: None)
+    got = gather(handles, into=into, log=lambda _l: None)
 
-        assert sorted(got) == ["id-Mac", "id-Mac-other"]
-        assert all(len(keys) == 1 for keys in got.values()), got
-        kept = runs(into)
-        assert sorted(machine_of(r) for r in kept) == ["id-Mac", "id-Mac-other"]
-        assert {r["server"]["host"] for r in kept} == {"Mac"}
-    finally:
-        for box in made:
-            box.runner.shutdown()
-            box.httpd.shutdown()
-            box.httpd.server_close()
+    assert sorted(got) == ["id-Mac", "id-Mac-other"]
+    assert all(len(keys) == 1 for keys in got.values()), got
+    kept = runs(into)
+    assert sorted(machine_of(r) for r in kept) == ["id-Mac", "id-Mac-other"]
+    assert {r["server"]["host"] for r in kept} == {"Mac"}
 
 
 def test_the_export_route_answers_the_flat_shape_show_export_writes(boxes):
     roomy, _ = boxes
-    _kept(roomy.store, "big-plain", "2026-09-02T10:00:00")
+    kept_run(roomy.store, "big-plain", "2026-09-02T10:00:00")
     flat = bench_export(roomy.member, since="2026-09-02T00:00:00", full=False)
     assert flat["host"] == "roomy" and flat["commit"] == COMMIT
     (one,) = flat["runs"]
@@ -834,12 +694,12 @@ def test_a_local_member_goes_through_the_same_path(tmp_path):
     me.host.launch = scripted_launch()
     me.host.poll_s = 0.1
     try:
-        handles = dispatch({me: _job("m.gguf")}, log=lambda _l: None)
+        handles = dispatch({me: a_job("m.gguf")}, log=lambda _l: None)
         assert handles[0].state == "preparing"
         assert me.health()["measuring"] is True and me.health()["busy"] is True
         done = wait(handles, poll_s=0.1, timeout_s=20, log=lambda _l: None)
         assert done[0].state == "done"
-        _kept(me.host.home / "runs.ladybug", "m-plain", _later(30))
+        kept_run(me.host.home / "runs.ladybug", "m-plain", later(30))
         got = gather(handles, into=tmp_path / "home.ladybug", log=lambda _l: None)
         assert len(got[me.host.machine]) == 1
     finally:
@@ -847,7 +707,7 @@ def test_a_local_member_goes_through_the_same_path(tmp_path):
 
 
 def test_a_handle_with_no_job_has_nothing_to_gather(tmp_path):
-    refused = Handle(member=None, job=_job("m.gguf"), state="refused", why="room: no")
+    refused = Handle(member=None, job=a_job("m.gguf"), state="refused", why="room: no")
     assert gather([refused], into=tmp_path / "home.ladybug", log=lambda _l: None) == {}
 
 
@@ -882,179 +742,3 @@ def test_the_bench_home_moves_with_the_environment(tmp_path):
                            "from poolhouse.bench import keep; print(keep.home_dir())"],
                           capture_output=True, text=True, env=env, check=True).stdout.strip()
     assert Path(said) == tmp_path / "elsewhere"
-
-
-# -- ops.fleet_planned / fleet_measure: the python -m poolhouse.bench sweep --fleet side -----------
-#
-# `bench/ops.py` is the glue between `python -m poolhouse.bench sweep --fleet` and the fleet
-# functions above: it has to turn `--members` names (or none) into the real members `plan`
-# needs, and the placement `plan` returns into the ``{member: BenchRequest}`` mapping `dispatch`
-# needs. Which devices the node lists is `tests/test_fleet_roster.py`'s job; here
-# `poolhouse.fleet.roster.members` and `poolhouse.fleet.roster.client_for` are stood in for, so
-# what is real is exactly what was broken: `plan`, `jobs_from`, `dispatch`,
-# `wait` and `gather`, over the same two daemons as the rest of this module.
-
-def _discovery_stub(monkeypatch, clients):
-    """`poolhouse.fleet.roster.members` and `poolhouse.fleet.roster.client_for` answering with
-    ``clients`` (``{name: Member}``), so `ops._discovered` runs for real over them."""
-    from poolhouse.fleet import roster
-
-    monkeypatch.setattr(roster, "members", lambda **kw: [{"name": n} for n in clients])
-    monkeypatch.setattr(roster, "client_for", lambda row, **kw: clients[row["name"]])
-
-
-def test_fleet_planned_and_measure_spread_real_jobs_over_discovered_members(boxes, tmp_path,
-                                                                          monkeypatch):
-    """The bug: `fleet_planned` handed `sweeps.plan` the ``--members`` names as strings (or
-    None), and `fleet_measure` handed `sweeps.dispatch` a list where it takes
-    ``{member: BenchRequest}``. Both are real members and a real mapping here."""
-    import poolhouse.fleet.sweeps as sweeps_module
-    from poolhouse.bench import ops, runs
-
-    roomy, small = boxes
-    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
-    _discovery_stub(monkeypatch, {"roomy": roomy.member, "small": small.member})
-    real_wait = sweeps_module.wait
-    monkeypatch.setattr(sweeps_module, "wait",
-                        lambda handles: real_wait(handles, poll_s=0.1, timeout_s=20))
-
-    argv = ["sweep", "--fleet", "--plain-only", "--kept", "unused", "--serve", "big.gguf",
-            "--serve", "tiny.gguf"]
-    planned = ops.fleet_planned(argv, ["big.gguf", "tiny.gguf"])
-
-    by_member = {roomy.member: "roomy", small.member: "small"}
-    named = {by_member[member]: job for member, job in planned.jobs.items()}
-    assert set(named) == {"roomy", "small"}, "one real BenchRequest per real member, not a list"
-    assert named["roomy"].argv == ("sweep", "--plain-only", "--serve", "big.gguf"), \
-        "--kept never rides to a member: it keeps its own runs in its own store"
-    assert named["small"].argv == ("sweep", "--plain-only", "--serve", "tiny.gguf")
-    said = "\n".join(planned.lines)
-    assert "plan: 2 model(s) on commit ab12cd3 over roomy, small" in said
-    assert "  big.gguf -> roomy" in said and "  tiny.gguf -> small" in said
-
-    _kept(roomy.store, "big-plain", _later(30))
-    _kept(small.store, "tiny-plain", _later(30))
-    into = tmp_path / "home.ladybug"
-
-    ops.fleet_measure(planned.jobs, into=into)
-
-    assert sorted(r["label"] for r in runs(into)) == ["big-plain", "tiny-plain"]
-
-
-def test_fleet_planned_refuses_before_dispatch_when_the_assigned_member_is_on_another_commit(
-        boxes, monkeypatch):
-    from poolhouse.bench import ops
-    from poolhouse.bench.ops import Refused as OpsRefused
-
-    roomy, small = boxes
-    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: "ffffff (dirty)")
-    _discovery_stub(monkeypatch, {"roomy": roomy.member, "small": small.member})
-
-    with pytest.raises(OpsRefused) as caught:
-        ops.fleet_planned(["sweep", "--fleet", "--serve", "m.gguf"], ["m.gguf"])
-    assert f"roomy is on commit {COMMIT}, this checkout is on ffffff (dirty)" in caught.value.error
-    assert any(line.startswith("plan:") for line in caught.value.said)
-
-
-def test_fleet_planned_refuses_missing_code_identity_before_discovery(monkeypatch):
-    from poolhouse.bench import ops
-
-    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: "")
-    monkeypatch.setattr(ops, "_discovered",
-                        lambda _: pytest.fail("unidentified code reached discovery"))
-    with pytest.raises(ops.Refused, match="cannot identify the installed poolhouse code"):
-        ops.fleet_planned(["sweep", "--fleet", "--serve", "m.gguf"], ["m.gguf"])
-
-
-def test_fleet_planned_refuses_a_named_member_discovery_did_not_find(boxes, monkeypatch):
-    from poolhouse.bench import ops
-    from poolhouse.bench.ops import Refused as OpsRefused
-
-    roomy, small = boxes
-    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
-    _discovery_stub(monkeypatch, {"roomy": roomy.member, "small": small.member})
-
-    with pytest.raises(OpsRefused, match="lantern"):
-        ops.fleet_planned(["sweep", "--fleet", "--serve", "m.gguf"], ["m.gguf"],
-                          members=["lantern"])
-
-
-def test_fleet_planned_refuses_a_store_on_this_machine_and_passes_an_empty_one(boxes,
-                                                                                 monkeypatch):
-    from poolhouse.bench import ops
-    from poolhouse.bench.ops import Refused as OpsRefused
-
-    roomy, _ = boxes
-    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
-    _discovery_stub(monkeypatch, {"roomy": roomy.member})
-
-    with pytest.raises(OpsRefused, match=r"--store /here/graph\.ladybug is a graph store"):
-        ops.fleet_planned(["sweep", "--fleet", "--store", "/here/graph.ladybug",
-                           "--serve", "m.gguf"], ["m.gguf"])
-    planned = ops.fleet_planned(["sweep", "--fleet", "--store=", "--serve", "m.gguf"],
-                                ["m.gguf"])
-    assert planned.jobs[roomy.member].argv == ("sweep", "--store=", "--serve", "m.gguf")
-
-
-def test_fleet_planned_refuses_when_discovery_finds_nobody(monkeypatch):
-    from poolhouse.bench import ops
-    from poolhouse.bench.ops import Refused as OpsRefused
-
-    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
-    _discovery_stub(monkeypatch, {})
-
-    with pytest.raises(OpsRefused, match="no pool device answered"):
-        ops.fleet_planned(["sweep", "--fleet", "--serve", "m.gguf"], ["m.gguf"])
-
-
-def _one_machine(boxes, tmp_path, monkeypatch, *, models):
-    """A dispatcher whose own daemon is the only member and shares its bench home."""
-    import poolhouse.bench as bench
-    import poolhouse.fleet.sweeps as sweeps_module
-    from poolhouse.bench import ops
-
-    roomy, _ = boxes
-    monkeypatch.setattr(ops.measuring, "installed_commit", lambda: COMMIT)
-    _discovery_stub(monkeypatch, {"roomy": roomy.member})
-    monkeypatch.setattr(bench, "home_dir", lambda: roomy.home)
-    real_wait = sweeps_module.wait
-    monkeypatch.setattr(sweeps_module, "wait",
-                        lambda handles: real_wait(handles, poll_s=0.1, timeout_s=20))
-    kept = tmp_path / "home.ladybug"
-    line = ["sweep", "--fleet", "--plain-only", "--kept", str(kept),
-            "--no-prefetch"]
-    for m in models:
-        line += ["--serve", m]
-    return roomy, kept, line
-
-
-def test_sweep_fleet_places_a_job_on_the_dispatchers_own_daemon(boxes, tmp_path, monkeypatch,
-                                                               capsys):
-    from poolhouse.bench import run, runs
-
-    roomy, kept, line = _one_machine(boxes, tmp_path, monkeypatch, models=["big.gguf"])
-    _kept(roomy.store, "big-plain", _later(30))
-
-    code = run.main(line)
-
-    out = capsys.readouterr()
-    assert code == 0, out.out + out.err
-    assert "big.gguf -> roomy" in out.out and "unplaced" not in out.out
-    assert [r["label"] for r in runs(kept)] == ["big-plain"]
-
-
-def test_sweep_fleet_exits_non_zero_when_nothing_is_placed(boxes, tmp_path, monkeypatch,
-                                                         capsys):
-    from poolhouse.bench import run
-
-    roomy, _, line = _one_machine(boxes, tmp_path, monkeypatch, models=["huge.gguf"])
-    monkeypatch.setattr("poolhouse.fleet.sweeps.estimate", lambda *a, **k: 500 * G)
-    _kept(roomy.store, "old-plain", _later(30))
-
-    code = run.main(line)
-
-    out = capsys.readouterr()
-    assert code == 1
-    assert "huge.gguf -> unplaced" in out.out
-    assert "error: not measured: huge.gguf" in out.err
-    assert "old-plain" not in out.out, "no table of runs this command did not make"

@@ -31,7 +31,7 @@ class CudaServerInstallTests(unittest.TestCase):
     def test_detected_nvidia_card_selects_cuda_without_a_compiler(self):
         card = Mock(vendor="nvidia")
         with patch.object(self.llama.sys, "platform", "linux"), patch.object(
-                self.llama.platform, "machine", return_value="x86_64"), patch.object(
+                self.llama.host, "arch", return_value="x64"), patch.object(
                 self.llama, "machine_memory", return_value=Mock(gpus=[card])):
             self.assertEqual(self.llama._tokens(), (self.token,))
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from poolhouse import home
 from poolhouse.log import say
 
-__all__ = ["Finding", "checkout", "line", "show", "tilde"]
+__all__ = ["Finding", "line", "show", "tilde"]
 
 
 @dataclass
@@ -41,12 +41,6 @@ def line(fix: list[str], cwd: str = "") -> str:
     """The command a fix runs, written as a shell line for display."""
     text = shlex.join(fix)
     return f"cd {shlex.quote(cwd)} && {text}" if cwd else text
-
-
-def checkout() -> Path | None:
-    """The checkout this package is imported from, or None for an installed copy."""
-    here = Path(__file__).resolve().parents[2]
-    return here if (here / "pyproject.toml").is_file() else None
 
 
 def show(findings: list[Finding]) -> int:

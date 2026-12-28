@@ -24,6 +24,10 @@ from typing import TYPE_CHECKING, Any
 # has this set. Every Poolhouse process imports this package first, and passes the setting to what it starts.
 if sys.platform == "win32":
     os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+    # A console launcher is a zip that Python runs as a script, so it is first on sys.path, where `importlib.metadata` opens it and
+    # keeps it open: no update could then replace the launcher of a running process. Nothing is imported from it after its own code.
+    if sys.path and sys.path[0].lower().endswith(".exe") and not os.path.normcase(__file__).startswith(os.path.normcase(sys.path[0])):
+        sys.path_importer_cache.pop(sys.path.pop(0), None)
 
 from poolhouse.api import NAMESPACES as _NAMESPACES
 from poolhouse.errors import Conflict, Denied, Error, NotRunning

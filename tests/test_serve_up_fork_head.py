@@ -1,4 +1,4 @@
-"""`poolhouse-serve up` takes a fork build only for a model whose heads all borrow its embeddings, which
+"""`poolhouse serve up` takes a fork build only for a model whose heads all borrow its embeddings, which
 a fork build alone loads; a head the mainline build loads keeps the model on that build."""
 
 from __future__ import annotations

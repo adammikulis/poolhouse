@@ -1,4 +1,4 @@
-"""One release frees the graphics card: `poolhouse-serve down` and the app's Stop buttons end every lease on a model server of this
+"""One release frees the graphics card: `poolhouse serve down` and the app's Stop buttons end every lease on a model server of this
 machine and stop the server, whoever holds the lease and whether or not its holder still runs, and say what they freed.
 
 Every server is a real process the broker started from the canned binary; every holder is a real process of the test's own. The
@@ -36,7 +36,7 @@ pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
 
 
 def lease_for(manager, model, holder, label="the app", purpose="chat"):
-    """A lease taken straight from the broker by the process ``holder``: no `poolhouse-serve up` is behind it."""
+    """A lease taken straight from the broker by the process ``holder``: no `poolhouse serve up` is behind it."""
     return manager.broker.lease(Ask(purpose=purpose, models=(str(model),), pid=holder.pid, label=label), timeout=60)
 
 
@@ -213,7 +213,7 @@ def test_the_apps_stop_frees_a_server_held_through_the_apps_own_broker(tmp_path,
 
 
 def a_hold(holder, grant, model, *, asked_by):
-    """The record `poolhouse-serve up` leaves for a holder that is another process of its own: ready, on ``grant``'s server."""
+    """The record `poolhouse serve up` leaves for a holder that is another process of its own: ready, on ``grant``'s server."""
     hold = holding.Hold(id="beef0123", shape="s", model=str(model), context=4096, parallel=1, status="ready", pid=holder.pid,
                         started=procscan.started_at(holder.pid), port=grant.port, lease=grant.lease, why=asked_by)
     holding.hold_dir().mkdir(parents=True, exist_ok=True)

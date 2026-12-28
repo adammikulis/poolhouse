@@ -19,13 +19,15 @@ from pathlib import Path
 import pytest
 
 from poolhouse import gate, limits, procscan
+from poolhouse.command import Refused
 from poolhouse.http import Server
 from poolhouse.ownership import lease_file, recorded_servers
-from poolhouse.serve import admission, unmanaged
+from poolhouse.serve import admission, freeing, unmanaged
 from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Broker
-from poolhouse.serve.manager import ServerManager, stop_all_servers
+from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
+from poolhouse.serve.public import stop_all_servers
 from poolhouse.testing.canned import Canned, CannedServer
 from poolhouse.testing.fakes import FakeBackend
 
@@ -184,7 +186,7 @@ def lease_beside(tmp_path, served_port: int, *, model: str, roam: bool, state=No
     manager = ServerManager(FakeBackend(), state_file=state or tmp_path / "servers.json")
     told: list[str] = []
     manager.say = told.append
-    return manager, told, lambda: manager.lease(
+    return manager, told, lambda: manager.broker.take(
         ServerSpec(context=4096, model=model, port=served_port), roam=roam, preflight=False)
 
 
@@ -225,8 +227,8 @@ def test_auto_adopts_a_verified_server_and_it_is_queued_counted_and_never_stoppe
         assert entry["est_mb"] == LLAMA["rss"] // 1024 ** 2
         assert gate.device_of(f"http://127.0.0.1:{fake.port}/v1/chat/completions") == "gpu"
 
-        manager.release(info)
-        manager.stop_all()
+        manager.broker.drop(info)
+        manager.broker.stop_all()
         assert process.poll() is None, "releasing a lease on an adopted server stops nothing"
         assert fake.port in recorded_servers(state)
     finally:
@@ -241,17 +243,16 @@ def test_adopted_servers_survive_every_way_poolhouse_stops_servers(served, tmp_p
     monkeypatch.setattr(unmanaged, "listener", listener_of(pid=process.pid))
     manager = ServerManager(FakeBackend(), state_file=lease_file())
     try:
-        manager.lease(ServerSpec(context=4096, model="model.gguf", port=fake.port), roam=False, preflight=False)
-        from poolhouse.serve import ops
+        manager.broker.take(ServerSpec(context=4096, model="model.gguf", port=fake.port), roam=False, preflight=False)
         from poolhouse.serve.reclaim import _recorded
 
         stop_all_servers()
         assert process.poll() is None
-        with pytest.raises(ops.Refused, match="not started by poolhouse"):
-            ops.down(fake.port)
+        with pytest.raises(Refused, match="not started by poolhouse"):
+            freeing.down(fake.port)
         assert process.poll() is None
         assert fake.port not in _recorded(), "idle reclaim does not see it"
-        assert ops.orphans() == []
+        assert freeing.orphans() == []
     finally:
         process.kill()
         process.wait()
@@ -268,7 +269,7 @@ def test_an_adopted_server_that_dies_is_dropped_from_the_registry(served, tmp_pa
     deadline = time.monotonic() + 5
     while procscan.alive(process.pid) and time.monotonic() < deadline:
         time.sleep(0.05)
-    manager._save()
+    manager.save()
     assert fake.port not in recorded_servers(tmp_path / "servers.json")
 
 

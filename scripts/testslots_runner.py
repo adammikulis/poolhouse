@@ -15,6 +15,7 @@ from pathlib import Path
 
 import psutil
 import testkind
+import testmemory
 import testqueue
 import testscope
 import testslots
@@ -88,7 +89,9 @@ def run_pytest(command: list[str], want: int = 0, label: str = "pytest", env: di
     `sandbox-exec` themselves run under a kernel denial of writes to the real state root
     (scripts/testwritedeny.py), the rest beside them without it."""
     environment = environment_for(env)
-    if refusal := testscope.size_refusal(command[command.index("pytest") + 1:] if "pytest" in command else [], ROOT, environment):
+    words = command[command.index("pytest") + 1:] if "pytest" in command else []
+    words = [word.replace("{workers}", "1") for word in words]   # the count is granted later; pytest reads only a number
+    if refusal := testscope.size_refusal(words, ROOT, environment):
         raise testscope.Refused(refusal)
     plan = None if container or confining(environment) else testwritedeny.passes(command, environment, ROOT)
     environment.pop(testwritedeny.ENV, None)
@@ -180,7 +183,10 @@ LEFT_BEHIND_STATUS = 4
 
 def ended(process) -> int:
     """The status of the ended run ``process``, which is `LEFT_BEHIND_STATUS` when it ended well and left processes of its own group running: they
-    are named and ended with the group, and the run fails, because every process a test starts has an owner and ends with it."""
+    are named and ended with the group, and the run fails, because every process a test starts has an owner and ends with it.
+
+    A run a signal ended has the status a shell gives it, 128 and the signal: every status is then 0 or a positive failure, so none
+    ranks below a success where statuses are compared."""
     while process.poll() is None:
         time.sleep(.02)
     _gone, left = psutil.wait_procs(procscan.in_group(process.pid), timeout=procscan.SETTLE_S)   # an exiting helper gets to end
@@ -189,6 +195,8 @@ def ended(process) -> int:
         with contextlib.suppress(*procscan.UNREADABLE):
             names.append(procscan.process_line(each))
     status = process.wait()
+    if status < 0:
+        return 128 - status
     if names and status == 0:
         print(f"test: the run ended well and left {len(names)} process(es) running, which are stopped now: {'; '.join(names)}", flush=True)
         return LEFT_BEHIND_STATUS
@@ -232,6 +240,7 @@ def prepare_pytest(command, environment, admission, launch, prepared):
     confined = terminals = None
     maximum = int(environment.get("DEV_TEST_BUDGET", "0")) or testslots.base_budget()
     workers = min(prepared.want or testslots.pool_for(testslots.estimate_of(environment), maximum), maximum)
+    workers = testmemory.pool_cap(testslots.slots_dir(), workers)
     processes = 0 if workers == 1 and not prepared.want and launch is None and not confining(environment) else workers
     environment.update(DEV_TEST_SLOTS_DIR=str(testslots.slots_dir().resolve()), DEV_TEST_WORKERS=str(workers),
                        DEV_TEST_PYTEST_ENDPOINT=admission.endpoint, DEV_TEST_PYTEST_TOKEN=admission.token,

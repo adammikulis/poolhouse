@@ -17,8 +17,8 @@
 #   -System     -Headless, per machine: a Scheduled Task at startup, as the user who ran it
 #   -Uninstall  takes it off, and leaves the model cache alone
 #
-# Every step past the install is a poolhouse command, not PowerShell: poolhouse-serve build,
-# poolhouse-setup, poolhouse-models fetch, poolhouse-pool join, poolhouse-doctor.
+# Every step past the install is a poolhouse command, not PowerShell: poolhouse serve build,
+# poolhouse setup, poolhouse models pull, poolhouse pool join, poolhouse doctor.
 #
 # Unattended: POOLHOUSE_MODE, POOLHOUSE_NAME, POOLHOUSE_JOIN_HOST, POOLHOUSE_JOIN_CODE,
 # POOLHOUSE_JOIN_PORT, POOLHOUSE_JOIN_FINGERPRINT,
@@ -160,9 +160,6 @@ function Install-App {
         else { Copy-Item -Path (Join-Path $tmp "out\*") -Destination $dest -Recurse -Force }
         Show-PathHint $dest
         Open-Firewall
-        # The window gives its daemon a minute, and on Windows an earlier ml-stack goes only once WSL is ready: do both here.
-        $own = Join-Path $dest "poolhouse-headless.exe"
-        if (Test-Path $own) { Replace-MlStack $own "--start-at-login", "--next-login" }
         Write-Host ""
         Write-Host "Installed to $dest"
         Write-Host "Open poolhouse to name this device."
@@ -250,8 +247,6 @@ function Install-Headless {
         Write-Host "installing poolhouse[$extras] at $want"
         & $pip install --quiet --upgrade "poolhouse[$extras] @ git+$gitUrl@$want"
         if ($LASTEXITCODE -ne 0) { throw "pip could not install poolhouse" }
-        # The ref decides how it keeps itself current: a tag follows releases, main follows main.
-        if ($want -in @("main", "master")) { $script:track = $want }
     }
     Show-PathHint $script:bin
     Open-Firewall
@@ -289,14 +284,6 @@ function Install-Dev {
     Open-Firewall
 }
 
-# -- an earlier ml-stack -------------------------------------------------------
-# ml-stack is the earlier name of this program. Its daemon holds the same port and may start at
-# login, so an install of it is removed; models and the files somebody made stay.
-function Replace-MlStack($runs, [string[]]$more) {
-    & $runs -m poolhouse.fleet.autostart replace-ml-stack @more
-    if ($LASTEXITCODE -ne 0) { Write-Host "  ml-stack was not removed; starting poolhouse removes it" }
-}
-
 # -- per machine: at startup, as the user who installed it --------------------
 function Install-System {
     Step "per machine"
@@ -310,7 +297,6 @@ administrator and run:
     $who = "$env:USERDOMAIN\$env:USERNAME"
     $home_dir = $env:USERPROFILE
     Write-Host "the task will run at startup as $who ($home_dir)"
-    Replace-MlStack (Join-Path $script:bin "python.exe")
     # The models already on this disk. Running as the installing user means the service
     # opens that cache where it is -- nothing moved, linked or downloaded twice.
     $cacheArgs = if ($AdoptCache -or $env:POOLHOUSE_ADOPT_CACHE -eq "yes") { "--adopt" } else { "--same-user" }
@@ -325,18 +311,18 @@ administrator and run:
 function Build-Llama {
     Step "llama.cpp"
     if ($offZip) { Write-Host "offline: skipping the llama.cpp build"; return }
-    $serve = Join-Path $script:bin "poolhouse-serve.exe"
-    if (-not (Test-Path $serve)) { Write-Host "skipped: no poolhouse-serve"; return }
+    $front = Join-Path $script:bin "poolhouse.exe"
+    if (-not (Test-Path $front)) { Write-Host "skipped: no poolhouse"; return }
     # Most Windows installs have no compiler, so a release build is the default here.
     $from = if ($env:POOLHOUSE_BUILD -eq "source") { "source" } else { "release" }
-    & $serve build --from $from
-    if ($LASTEXITCODE -ne 0) { Write-Host "  the build did not finish; 'poolhouse-serve build' retries" }
+    & $front serve build --from $from
+    if ($LASTEXITCODE -ne 0) { Write-Host "  the build did not finish; 'poolhouse serve build' retries" }
 }
 
 function Show-Sizing {
     Step "what this machine can do"
-    $setup = Join-Path $script:bin "poolhouse-setup.exe"
-    if (Test-Path $setup) { & $setup } else { Write-Host "skipped" }
+    $front = Join-Path $script:bin "poolhouse.exe"
+    if (Test-Path $front) { & $front setup } else { Write-Host "skipped" }
 }
 
 function Fetch-Models {
@@ -351,19 +337,19 @@ function Fetch-Models {
     $pick = & $py -m poolhouse.fleet.autostart choose --room $room --want $want 2>$null
     if (-not $pick) { Write-Host "no measured model fits this machine; none fetched"; return }
     Write-Host "fetching $pick into the one cache on this machine"
-    # poolhouse-models fetch checks every download's sha256 and refuses a mismatch.
-    & (Join-Path $script:bin "poolhouse-models.exe") fetch @($pick -split "\s+")
+    # poolhouse models pull checks every download's sha256 and refuses a mismatch.
+    & (Join-Path $script:bin "poolhouse.exe") models pull @($pick -split "\s+")
 }
 
 function Join-Fleet {
     Step "joining a pool"
-    $fleet = Join-Path $script:bin "poolhouse-pool.exe"
-    if (-not (Test-Path $fleet)) { Write-Host "skipped: no poolhouse-pool"; return }
+    $front = Join-Path $script:bin "poolhouse.exe"
+    if (-not (Test-Path $front)) { Write-Host "skipped: no poolhouse"; return }
     if (-not $env:POOLHOUSE_JOIN_HOST) {
         Write-Host "not joining a pool: the node joins the pool of a device that offers it. On a member run"
-        Write-Host "  poolhouse-pool add-device"
+        Write-Host "  poolhouse pool add-device"
         Write-Host "then here, with that device's address (and the code it printed):"
-        Write-Host "  poolhouse-pool join --host HOST CODE"
+        Write-Host "  poolhouse pool join --host HOST CODE"
         Write-Host "or set POOLHOUSE_JOIN_HOST (and POOLHOUSE_JOIN_CODE) and run this again."
         return
     }
@@ -371,7 +357,7 @@ function Join-Fleet {
     if ($env:POOLHOUSE_JOIN_PORT)        { $argv += @("--port", $env:POOLHOUSE_JOIN_PORT) }
     if ($env:POOLHOUSE_JOIN_FINGERPRINT) { $argv += @("--fingerprint", $env:POOLHOUSE_JOIN_FINGERPRINT) }
     if ($env:POOLHOUSE_JOIN_CODE)        { $argv += $env:POOLHOUSE_JOIN_CODE }
-    & $fleet @argv
+    & $front pool @argv
 }
 
 function Show-WhatCameWithIt {
@@ -387,8 +373,8 @@ function Show-WhatCameWithIt {
 
 function Check-Over {
     Step "checking it over"
-    $doctor = Join-Path $script:bin "poolhouse-doctor.exe"
-    if (Test-Path $doctor) { & $doctor } else { Write-Host "skipped" }
+    $front = Join-Path $script:bin "poolhouse.exe"
+    if (Test-Path $front) { & $front doctor } else { Write-Host "skipped" }
 }
 
 function Last-Screen {
@@ -396,10 +382,7 @@ function Last-Screen {
     $py = Join-Path $script:bin "python.exe"
     if (-not (Test-Path $py)) { Write-Host "skipped"; return }
     $name = $(if ($env:POOLHOUSE_NAME) { $env:POOLHOUSE_NAME } else { $env:COMPUTERNAME })
-    # PowerShell 5 drops an empty argument, which would leave --track without its value.
-    $track = @()
-    if ($script:track) { $track = @("--track", $script:track) }
-    & $py -m poolhouse.fleet.autostart done --name $name @track
+    & $py -m poolhouse.fleet.autostart done --name $name
 }
 
 function Remove-Poolhouse {
@@ -438,7 +421,6 @@ switch ($mode) {
 }
 
 if ($mode -ne "app") {
-    if ($mode -ne "system") { Replace-MlStack (Join-Path $script:bin "python.exe") "--start-at-login" }
     Build-Llama
     Fetch-Models
     Join-Fleet

@@ -125,7 +125,7 @@ def detach(argv: Sequence[str]) -> Path:
     # a second `--detach` queues behind the measuring lock rather than being refused here: each is a job of its own
     run = jobs.run_module("bench", ["poolhouse.bench", *rest], log=log, lines=[f"commit: {commit}"] if commit else [])
     # `history` reads the log's header back once `measuring.json` has moved on
-    remember(rest, pid=run.pid, log=run.log, started=run.started, commit=commit)
+    remember(rest, pid=run.pid, log=run.log, started=run.started[:19], commit=commit)   # local time, as the bench writes its own
     return Path(run.log)
 
 

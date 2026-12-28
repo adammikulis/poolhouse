@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import write_gguf
 from test_hub_discover import META, model
 
 from poolhouse import hub
@@ -17,6 +16,7 @@ from poolhouse.decide.sources import CONFIG, FORMAT
 from poolhouse.decide.types import DecideError
 from poolhouse.hub import kinds
 from poolhouse.serve import models_cli
+from tests.kit.gguf import write_gguf
 
 _real_discover = hub.discover
 

@@ -16,6 +16,7 @@ from . import (
     credential_routes,
     experimental_routes,
     project_client,
+    releases,
 )
 from .agent_job_routes import AgentJobRoutes
 from .board_routes import BoardRoutes
@@ -40,6 +41,7 @@ from .setup_routes import SetupRoutes
 from .studio_native_picks import NativePickRoutes
 from .studio_routes import StudioRoutes
 from .themes import default_appearance, registry, resolve
+from .updates import current_version
 from .workspace_routes import WorkspaceRoutes
 
 ASSETS = Path(__file__).parent / "web"
@@ -275,7 +277,6 @@ class SettingsRoutes:
         ui = self.ui
         if self.method == "GET":
             from . import autostart as auto
-            from .updates import current_version
             self.send(200, {
                 "settings": ui.settings.public() if ui.settings else {},
                 "theme_registry": registry(),
@@ -518,14 +519,13 @@ class UpdateRoutes:
         return super().route()
 
     def _latest(self) -> bool:
-        from .updates import UpdateError, asset_for, check, current_version
         now = current_version()
         try:
-            release = check()
-        except UpdateError as exc:
+            release = releases.check()
+        except releases.UpdateError as exc:
             self.send(200, {"version": now, "checked": False, "error": str(exc)})
             return True
-        asset = asset_for(release)
+        asset = releases.asset_for(release)
         self.send(200, {
             "version": now,
             "latest": release.version,

@@ -243,7 +243,8 @@ def working_directories(skip: frozenset[int] = frozenset()) -> list[str | None]:
     """The working directory of every live process of this user but those of ``skip``; ``None`` for one whose directory
     could not be read."""
     found: list[str | None] = []
-    for proc, info in procscan.readable(["cwd", "uids", "status"]):
+    # Where processes have no user id (Windows) psutil knows no "uids" attribute at all, and asking for it raises.
+    for proc, info in procscan.readable(["cwd", "status", *(["uids"] if hasattr(os, "getuid") else [])]):
         if proc.pid in skip:
             continue
         uids = info.get("uids")

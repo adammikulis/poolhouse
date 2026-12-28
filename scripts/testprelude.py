@@ -1,4 +1,4 @@
-"""What scripts/test works out before admission: the duration estimate, the class, and what to tell the caller."""
+"""What poolhouse test works out before admission: the duration estimate, the class, and what to tell the caller."""
 from __future__ import annotations
 
 import argparse

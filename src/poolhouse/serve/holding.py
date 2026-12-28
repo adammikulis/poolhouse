@@ -1,4 +1,4 @@
-"""``poolhouse-serve up`` is a lease: asking the broker for a server and holding it.
+"""``poolhouse serve up`` is a lease: asking the broker for a server and holding it.
 
 `up` writes a request, starts a detached holder process, and waits for the holder to say what
 the broker did. The holder asks the broker for a lease with the shape that was asked for; the
@@ -193,7 +193,7 @@ def check_fits(spec: ServerSpec, *, budget: int | None = None, total: int | None
              f"{human_bytes(wanted)} and this machine lets a model use {human_bytes(budget)}"]
     if best:
         lines.append(f"  the longest context that fits is {best:,} tokens: "
-                     f"poolhouse-serve up {ask or name} --context {best}")
+                     f"poolhouse serve up {ask or name} --context {best}")
     else:
         lines.append("  the weights alone do not fit")
     installed = hub.total_memory() if total is None else total
@@ -278,8 +278,8 @@ def up(spec: ServerSpec, *, manager: Any, terms: Terms = Terms(),  # noqa: B008 
                 told = place
                 say(place)
             if not wait:
-                say(f"queued; it will start when memory frees: poolhouse-serve status "
-                    f"(lease {hold.id}); poolhouse-serve down {hold.id} gives it up")
+                say(f"queued; it will start when memory frees: poolhouse serve status "
+                    f"(lease {hold.id}); poolhouse serve down {hold.id} gives it up")
                 return now
             deadline = max(deadline, time.monotonic() + patience_s)
         if time.monotonic() > deadline:
@@ -354,7 +354,7 @@ def _hold(hold_id: str, *, manager: Any,
     _write(hold)
     spec = dict(request["spec"])
     ask = Ask(purpose=f"serve:{hold.shape}", models=(str(spec.pop("model")),), pid=hold.pid,
-              label=f"poolhouse-serve up {Path(hold.model).name}",
+              label=f"poolhouse serve up {Path(hold.model).name}",
               weight=int(request.get("weight") or 0),
               spec={k: v for k, v in spec.items() if k != "port"},
               port=int(request.get("port") or 0), options=request.get("options") or {},

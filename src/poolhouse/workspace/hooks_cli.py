@@ -1,4 +1,4 @@
-"""The `hook-snippet` and `install-hooks` commands of `poolhouse-workspace`."""
+"""The `install-hooks` command of `poolhouse-workspace`."""
 
 from __future__ import annotations
 
@@ -7,18 +7,10 @@ import argparse
 from poolhouse import agent_hooks, authority, home
 from poolhouse.command import flag
 from poolhouse.log import say, warn
-from poolhouse.workspace import onboard
 
-SNIPPET = [flag("tool", choices=agent_hooks.AGENTS)]
 INSTALL = [flag("--project", required=True, help="the project folder whose own local settings get the hooks"),
            flag("--only", action="append", default=[], choices=agent_hooks.AGENTS,
                 help="write one agent's hooks only")]
-
-
-def snippet(args: argparse.Namespace) -> int:
-    """Print the setting a tool needs so it runs `nudge`; writes nothing."""
-    say(onboard.hook_snippet(args.tool, args.agent or "NAME"), end="")
-    return 0
 
 
 def install(args: argparse.Namespace) -> int:

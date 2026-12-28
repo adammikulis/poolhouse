@@ -20,8 +20,8 @@ DEV = "dev"
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
 IGNORED = ("__pycache__/\nbuild/\napp/target/\napp/android/**/build/\napp/android/.gradle/\ntests/_generated_*/\n*.key\n")
-CHECK = "import os, sys\nwith open(os.environ['CHECK_LOG'], 'a') as log:\n    log.write(' '.join(sys.argv) + '\\n')\n" \
-        "raise SystemExit(int(os.environ.get('CHECK_STATUS', '0')))\n"
+CHECK = "import os, sys\n\n\ndef main(argv=None):\n    with open(os.environ['CHECK_LOG'], 'a') as log:\n        log.write(' '.join(sys.argv) + '\\n')\n" \
+        "    raise SystemExit(int(os.environ.get('CHECK_STATUS', '0')))\n\n\nif __name__ == '__main__':\n    main()\n"
 """A canned stand-in for the project's test commands: it records its arguments and ends as the test asks."""
 LATER = 3600.0
 OLD = 2 * 86400.0
@@ -50,10 +50,10 @@ class Project:
         git(base, "init", "-q", "--bare", "-b", DEV, str(self.origin))
         git(self.root, "init", "-q", "-b", DEV)
         (self.root / ".gitignore").write_text(IGNORED)
-        for name in ("scripts/test", "scripts/hooks/affected_push.py"):
+        for name in ("scripts/testrun.py", "scripts/hooks/affected_push.py"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_text(CHECK)
-        git(self.root, "add", ".gitignore", "scripts/test", "scripts/hooks/affected_push.py")
+        git(self.root, "add", ".gitignore", "scripts/testrun.py", "scripts/hooks/affected_push.py")
         commit(self.root, "base")
         git(self.root, "remote", "add", "origin", str(self.origin))
         git(self.root, "push", "-q", "origin", DEV)

@@ -1,4 +1,4 @@
-"""The native app test executable for a plain pytest run: ``scripts/test`` builds it ahead and names it in ``DEV_TEST_APP_TESTS``; without
+"""The native app test executable for a plain pytest run: ``poolhouse test`` builds it ahead and names it in ``DEV_TEST_APP_TESTS``; without
 that, the first test that needs it builds it, once (``testapp.ensure`` keeps it by source key), so nothing has to be set beforehand."""
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def app_tests_path(root: Path = ROOT) -> Path:
 
 def macos_only(test):
     """For a test that drives the window or the capability enforcement of the app: skipped before ``app_tests_binary`` builds anything.
-    A test that only runs the app's own unit tests (the native picker) takes no mark and runs on every platform ``scripts/test`` builds the app on."""
+    A test that only runs the app's own unit tests (the native picker) takes no mark and runs on every platform ``poolhouse test`` builds the app on."""
     return pytest.mark.skipif(sys.platform != "darwin", reason="native desktop tests run on macOS")(test)
 
 

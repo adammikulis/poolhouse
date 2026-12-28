@@ -58,7 +58,7 @@ class Spent:
     # What the slot held: the largest prompt-plus-answer any one call put in the cache
     # (timings.cache_n + prompt_n + predicted_n), and the last. With a rolling window,
     # a summary and recall, the conversation's length says nothing about this; the peak
-    # is what bounds how many users fit -- `poolhouse-serve fit --per-user <peak>`.
+    # is what bounds how many users fit -- `poolhouse serve fit --per-user <peak>`.
     context_peak: int | None = 0
     context_last: int | None = 0
     # Estimated tokens by what filled the prompt: system, tools, summary, recalled, window,

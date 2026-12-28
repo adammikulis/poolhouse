@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler
@@ -18,8 +19,10 @@ from types import SimpleNamespace
 import pytest
 from test_runtime_deploy import builder, commit, plan_for, world  # noqa: F401
 
-from poolhouse import runtime, runtime_deploy, runtime_host
+from poolhouse import runtime, runtime_cli, runtime_deploy, runtime_host, runtime_launchers
+from poolhouse.fleet import daemon_control, daemon_service, handover
 from poolhouse.http import Server
+from tests.kit import launchers
 
 pytestmark = pytest.mark.slow
 pytest_plugins = ["node_kit"]
@@ -229,3 +232,167 @@ def test_daemon_health_proves_its_actual_interpreter_prefix_without_exposing_pat
     health = daemon.DaemonRuntime.report(state)
     assert health['runtime_prefix_digest'] == hashlib.sha256(str(Path(sys.prefix).resolve()).encode()).hexdigest()
     assert str(Path(sys.prefix)) not in json.dumps(health)
+
+
+class Unit:
+    """The service manager's unit of an installed host: starting it makes the stand-in host answer."""
+
+    label = "com.poolhouse.traind"
+
+    def __init__(self, commit_id: str) -> None:
+        self.timing, self.started, self.commit, self.ended = daemon_service.Timing(), 0, commit_id, False
+
+    def stopped_on_purpose(self) -> bool:
+        return self.ended
+
+    def allow_battery(self) -> bool:
+        return False
+
+    def start(self) -> bool:
+        self.started += 1
+        return True
+
+    def health(self, _port):
+        return {"commit": self.commit, "launcher_control": "b" * 32} if self.started else None
+
+    def seams(self) -> runtime_host.Seams:
+        return runtime_host.Seams(spawn=Spawner(), health=self.health, held=lambda _port: False, unit=lambda _port, _root: self)
+
+
+def test_an_installed_host_that_stopped_is_started_again_and_a_running_one_is_left(selected_runtime, tmp_path):
+    unit = Unit(selected_runtime.commit)
+    said = runtime_host.keep_running(8770, tmp_path, seams=unit.seams())
+    assert unit.started == 1 and "asked com.poolhouse.traind to start it" in said
+    assert runtime_host.keep_running(8770, tmp_path, seams=unit.seams()) == "" and unit.started == 1
+
+
+def test_a_host_a_person_ended_is_left_stopped(selected_runtime, tmp_path):
+    unit = Unit(selected_runtime.commit)
+    unit.ended = True
+    said = runtime_host.keep_running(8770, tmp_path, seams=unit.seams())
+    assert unit.started == 0 and "left stopped" in said
+
+
+def test_a_host_is_not_started_while_a_restart_holds_the_handover_claim(selected_runtime, tmp_path):
+    unit = Unit(selected_runtime.commit)
+    with handover.claim(tmp_path, 8770):
+        assert runtime_host.keep_running(8770, tmp_path, seams=unit.seams()) == ""
+    assert unit.started == 0
+
+
+@pytest.mark.parametrize(("result", "ended"), [("267014", True), ("1", False), ("267009", False)])
+def test_windows_tells_a_unit_a_person_ended_from_one_that_failed(result, ended):
+    row = ",".join(f'"{word}"' for word in ("HOST", "task", "N/A", "Ready", "Interactive only", "today", result))
+    backend = SimpleNamespace(platform="win32", unit_state=lambda label: [label], runner=lambda _argv: (0, row))
+    assert daemon_service.Service(backend, "com.poolhouse.traind").stopped_on_purpose() is ended
+
+
+def test_restart_host_starts_the_installed_host_that_is_not_running(selected_runtime, tmp_path):
+    unit = Unit(selected_runtime.commit)
+    out = runtime_host.restart(8770, tmp_path, seams=unit.seams())
+    assert (out.action, out.commit, unit.started) == ("restarted", selected_runtime.commit, 1)
+
+
+def test_every_ensure_sees_that_the_installed_host_runs(monkeypatch, capsys):
+    monkeypatch.setattr(runtime_cli, "_updated", lambda _args: 0)
+    monkeypatch.setattr(runtime_cli, "_repair_checkout_environments", lambda _args: None)
+    monkeypatch.setattr(runtime_host, "keep_running", lambda _port, _root: "host         was not running")
+    assert runtime_cli._ensure(SimpleNamespace(hook_refresh=False, automatic_from="")) == 0
+    assert "was not running" in capsys.readouterr().out
+
+
+class Stopped:
+    """PLUMBING ONLY: the control plane of a host, which answers until it is stopped and again once its unit or a spawn starts it."""
+
+    def __init__(self, host=None, *, unit_starts=True):
+        self.host, self.unit_starts, self.asked, self.spawned = host, unit_starts, [], []
+        self.unit, self.back = Unit("a" * 40), False
+
+    def health(self, _port):
+        if self.host is not None and self.host.poll() is None:
+            return {"commit": "old", "launcher_control": "a" * 32}
+        if self.back or (self.unit_starts and self.unit.started):
+            return {"commit": "a" * 40, "launcher_control": "b" * 32}
+        return None
+
+    def spawn(self, module, argv, **_kwargs):
+        self.spawned.append(module)
+        self.back = True
+
+    def stop(self, *_args, **_kwargs):
+        self.asked.append("stop")
+        launchers.stop(self.host)
+        return {}
+
+    def seams(self, **more):
+        return runtime_host.Seams(spawn=self.spawn, health=self.health, held=lambda _port: False,
+                                  unit=lambda _port, _root: self.unit, stop=self.stop,
+                                  guard=lambda argv: self.asked.append("guard"), **more)
+
+
+def swapped(tmp_path, target):
+    new = tmp_path / "new.tmp"
+    new.write_bytes(b"MZ new")
+    runtime.protect(new)
+    runtime_launchers.replace_files({target: new})
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to rename a file a process holds open")
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_host_that_holds_its_launcher_is_stopped_for_the_swap_and_started_again(tmp_path, monkeypatch, refused):
+    """A host of an earlier build reads metadata with its launcher on sys.path and holds the file: the real lock, with stand-ins
+    (PLUMBING ONLY) for the host's control plane and its unit."""
+    runtime.protect(tmp_path)
+    monkeypatch.setattr(daemon_control, "owns", lambda _root, _port, _running: True)
+    with launchers.running(tmp_path, "poolhouse-traind") as (target, host):
+        runtime.protect(target)
+        stopped = Stopped(host)
+        seams = stopped.seams()
+        if refused:
+            def stop(*_args, **_kwargs):
+                raise daemon_control.ControlError("not this launcher's daemon")
+            seams = seams._replace(stop=stop)
+            with pytest.raises(PermissionError), runtime_host.released(8770, tmp_path, tmp_path, "a" * 40, seams=seams):
+                swapped(tmp_path, target)
+            assert host.poll() is None and stopped.unit.started == 0
+        else:
+            with runtime_host.released(8770, tmp_path, tmp_path, "a" * 40, seams=seams):
+                swapped(tmp_path, target)
+            assert target.read_bytes() == b"MZ new" and stopped.unit.started == 1
+            assert stopped.asked == ["guard", "stop"], "what brings the host back if this process is killed is there before the stop"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to rename a file a process holds open")
+@pytest.mark.parametrize("also_the_host", [False, True])
+def test_a_host_is_not_stopped_when_another_launcher_is_held(tmp_path, monkeypatch, also_the_host):
+    runtime.protect(tmp_path)
+    monkeypatch.setattr(daemon_control, "owns", lambda _root, _port, _running: True)
+    held = ["poolhouse-mcp.exe", *([runtime_host.HOST_LAUNCHER] if also_the_host else [])]
+    monkeypatch.setattr(runtime_launchers, "held", lambda _directory: sorted(held))
+    stopped = Stopped()
+    stopped.back = True
+    with runtime_host.released(8770, tmp_path, tmp_path, "a" * 40, seams=stopped.seams()):
+        pass
+    assert stopped.asked == [] and stopped.unit.started == 0
+
+
+def test_a_host_whose_swap_was_killed_is_started_once_the_old_one_has_left(tmp_path):
+    stopped = Stopped()
+    leaving = [{"launcher_control": "a" * 32}] * 2
+    seams = stopped.seams()._replace(health=lambda port: leaving.pop() if leaving else stopped.health(port))
+    assert runtime_host.revive(8770, tmp_path, tmp_path / "bin", "a" * 32, seams=seams)
+    assert not leaving and stopped.unit.started == 1 and stopped.spawned == []
+
+
+def test_a_unit_that_does_not_bring_the_host_up_leaves_it_to_a_direct_start(tmp_path):
+    stopped = Stopped(unit_starts=False)
+    stopped.unit.start = lambda: False
+    assert runtime_host.revive(8770, tmp_path, tmp_path / "bin", "a" * 32, seams=stopped.seams())
+    assert stopped.spawned == ["poolhouse.cli.daemon"]
+
+
+def test_the_guard_leaves_a_host_a_person_ended_or_disabled_stopped(tmp_path):
+    stopped = Stopped()
+    stopped.unit.ended = True
+    assert not runtime_host.revive(8770, tmp_path, tmp_path / "bin", "a" * 32, seams=stopped.seams())
+    assert stopped.unit.started == 0 and stopped.spawned == []

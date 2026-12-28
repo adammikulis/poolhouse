@@ -110,7 +110,7 @@ class TestThePage:
         assert status == 200 and kind.startswith("text/html")
 
     def test_a_machine_running_no_daemon_gets_the_fit_view_alone(self, page):
-        """`poolhouse-serve fit --ui` puts up the page with no pool behind it, so it is
+        """`poolhouse serve fit --ui` puts up the page with no pool behind it, so it is
         assembled without the screens that would ask one questions."""
         _, got, _ = page.call("/ui/fit")
         assert "<fit-view>" in got["raw"]

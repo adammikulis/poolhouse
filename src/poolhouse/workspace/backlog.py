@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from poolhouse import procscan, worktreerules
+from poolhouse import procscan, runtime_git, worktreerules
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.files import read_json, write_json
@@ -30,12 +30,7 @@ Ledger = dict[str, Any]
 
 def repository(project: str | Path) -> str:
     """Return the GitHub owner/repository named by the checkout's origin, if any."""
-    try:
-        result = subprocess.run(["git", "remote", "get-url", "origin"], cwd=project,
-                                capture_output=True, text=True, timeout=5, check=True)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    value = result.stdout.strip()
+    value = runtime_git.git(project, "remote", "get-url", "origin", check=False, timeout=5, env=runtime_git.environment(account=True))
     match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?", value)
     return match.group(1) if match and REPO.fullmatch(match.group(1)) \
         and '..' not in match.group(1) else ""
