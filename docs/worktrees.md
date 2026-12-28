@@ -12,10 +12,11 @@ Code: `src/poolhouse/trees.py`, `gitstate.py`, `branches.py`, `leftovers.py`, `t
 | work | anything else: a commit development lacks, a changed or untracked file, an ignored file that is not rebuildable, an edit the index hides, a merge or rebase in progress, a tree git cannot read |
 
 Clean means `git status --porcelain --ignored` (submodule edits included, whatever `submodule.*.ignore` says) shows
-nothing except the ignored files a build or a test run recreates: `dist/`, `build/`, `packaging/build/`,
-`.build-venv/`, `.build-work/`, `node_modules/`, `__pycache__/*.pyc`, `.pytest_cache/`, `.mypy_cache/`,
-`.ruff_cache/`, `.testmondata*`, `.coverage*`, `app/target/`, the Android `build/` and `.gradle/` folders, the generated
-folders of `app/src-tauri/` and `tests/_generated_*/` (`REBUILDABLE` in `gitstate.py`). **Those ignored files are
+nothing except the ignored files a build or a test run recreates: `node_modules/` beside a tracked `package.json`,
+`target/` beside a tracked `Cargo.toml`, `build/`, `.gradle/` and `.kotlin/` beside a tracked Gradle file
+(`BUILD_OUTPUT` in `gitstate.py`), and, from the root of the checkout, `dist/`, `build/`, `packaging/build/`,
+`.build-venv/`, `.build-work/`, `__pycache__/*.pyc`, `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`, `.testmondata*`,
+`.coverage*`, the generated folders of `app/src-tauri/` and `tests/_generated_*/` (`REBUILDABLE` there). **Those ignored files are
 deleted by `close-work`, and with the tree by `close` and `sweep`**; nothing keeps them. Any other ignored file, such as a key or a
 private note, and any nested repository make the tree work.
 
