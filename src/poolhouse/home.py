@@ -15,7 +15,7 @@ from importlib import import_module
 from pathlib import Path
 
 from poolhouse import lazy
-from poolhouse.files import promote
+from poolhouse.files import promote, promote_new
 
 __all__ = ["CACHE_ENV", "OVERRIDES", "ROOT_ENV", "cache", "device_id", "expand", "home", "machine_id", "moved", "runner_store", "state",
            "user_home"]
@@ -118,11 +118,11 @@ def machine_id() -> str:
     draft = path.with_name(f".machine-id.{os.getpid()}.{secrets.token_hex(4)}")
     draft.write_text(secrets.token_hex(8), encoding="utf-8")
     try:
-        os.link(draft, path)  # fails when another process minted first; theirs is kept
+        promote_new(draft, path)  # fails when another process minted first; theirs is kept
     except FileExistsError:
         pass
     finally:
-        draft.unlink()
+        draft.unlink(missing_ok=True)
     return path.read_text(encoding="utf-8").strip()
 
 

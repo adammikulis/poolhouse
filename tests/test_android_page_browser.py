@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import json
 import mimetypes
 import sys
 from pathlib import Path
@@ -24,9 +25,15 @@ MODULE, WIDTH, HEIGHT = 12, 1280, 960
 #: answers with the link when the frame it was given holds dark pixels, and the test reads the frame itself.
 PLUGIN = """
 window.__calls = [];
+const nodeOn = () => sessionStorage.getItem("node") !== "off";
+const reach = window.fetch.bind(window);
+window.fetch = (input, init) => nodeOn() || !new URL(input?.url ?? input, location.href).pathname.startsWith("/ui/")
+  ? reach(input, init) : Promise.reject(new TypeError("canned: this phone's node is off"));
 window.__TAURI__ = {core: {Channel: class {}, invoke: async (command, args) => {
   const name = command.split("|")[1];
   window.__calls.push([name, args]);
+  if (name === "node_state") return {on: nodeOn()};
+  if (name === "set_node") { sessionStorage.setItem("node", args.on ? "on" : "off"); return {on: args.on}; }
   if (name === "state") return location.search === "?stay"
     ? {linked: false, offer: {address: "10.0.2.2:54321", code: "ABCDEFGHJK"}} : {linked: false};
   if (name === "link" && args.address === "nowhere") throw {message: "canned: the computer could not be reached"};
@@ -55,12 +62,22 @@ CAMERA = """([link, module, width, height]) => {
 }"""
 
 
+#: CANNED: the daemon on the phone, which a desktop browser has not. It answers what the shell needs to draw itself, refuses the rest.
+DAEMON = {"ui/setup": {"needs_setup": False, "needs_sign_in": False, "in_pool": False, "group": ""},
+          "ui/session": {"signed_in": True},
+          "ui/settings": {"name": "This phone", "settings": {}, "resolved_theme": {"base": "dark"}}}
+
+
 def serve(folder: Path):
     def handle(route) -> None:
         name = urlsplit(route.request.url).path.lstrip("/") or "index.html"
         file = folder / name
         if file.is_file():
             route.fulfill(body=file.read_bytes(), content_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
+        elif name.startswith("ui/"):
+            known = DAEMON.get(name)
+            route.fulfill(status=200 if known else 503, content_type="application/json",
+                          body=json.dumps(known or {"ok": False, "error": "canned: not answered in this test"}))
         else:
             route.fulfill(status=404, body="not found")
     return handle
@@ -119,7 +136,7 @@ def test_a_refusal_of_the_plugin_is_shown_in_its_words(tmp_path, browser_owner):
         page.goto("http://tauri.localhost/#pool")
         page.get_by_role("textbox", name="Address or link", exact=True).fill("nowhere")
         page.get_by_role("button", name="Link", exact=True).click()
-        said = page.locator(".phone-part [role=status]")
+        said = page.get_by_role("region", name="Link a computer", exact=True).get_by_role("status")
         said.filter(has_text="canned").wait_for(timeout=10_000)
         assert said.inner_text() == "canned: the computer could not be reached"
         assert not errors
@@ -149,6 +166,22 @@ def test_scanning_on_the_phone_reads_the_frame_with_the_plugin_and_links(tmp_pat
         assert [args for name, args in calls if name == "link"] == [{"offer": LINK}]
         assert page.evaluate("window.__stream.getTracks().every((t) => t.readyState === 'ended')"), "the camera was left on"
         assert not errors
+
+
+def test_this_phones_node_turns_off_from_pool_and_on_again_with_nothing_answering(tmp_path, browser_owner):
+    with phone(tmp_path, browser_owner) as (page, errors):
+        page.goto("http://tauri.localhost/#pool")
+        switch = page.get_by_role("region", name="This phone as a node", exact=True)
+        switch.get_by_role("button", name="Turn off", exact=True).click()
+        switch.get_by_text("Off. Nothing of Poolhouse runs", exact=False).wait_for()
+        # The computer's screens have nobody to answer them; what only this phone does is still there.
+        page.get_by_role("heading", name="Models on this phone", exact=True).wait_for()
+        page.get_by_role("heading", name="Link a computer", exact=True).wait_for()
+        switch.get_by_role("button", name="Turn on", exact=True).click()
+        switch.get_by_role("button", name="Turn off", exact=True).wait_for()
+        page.get_by_role("heading", name="Your pools", exact=True).wait_for()
+        assert page.evaluate("sessionStorage.getItem('node')") == "on"
+        assert not [error for error in errors if "node is off" not in error]  # the screens' own start fails while it is off
 
 
 def test_a_code_the_camera_holds_still_is_looked_for_at_another_size_each_try(tmp_path, browser_owner):

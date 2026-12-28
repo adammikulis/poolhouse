@@ -26,3 +26,4 @@ tests/_generated_*/
 .claude/settings.local.json
 .claude/worktrees/
 .full-tier-last.json
+.phone-proof/

@@ -9,6 +9,8 @@ What the phone's own page may ask: the link, and the model on the phone.
 - `allow-confirm`
 - `allow-unlink`
 - `allow-read-code`
+- `allow-node-state`
+- `allow-set-node`
 - `allow-models`
 - `allow-download`
 - `allow-stop-download`
@@ -211,6 +213,32 @@ Denies the models command without any pre-configured scope.
 <tr>
 <td>
 
+`poolhouse-phone:allow-node-state`
+
+</td>
+<td>
+
+Enables the node_state command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:deny-node-state`
+
+</td>
+<td>
+
+Denies the node_state command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `poolhouse-phone:allow-read-code`
 
 </td>
@@ -256,6 +284,32 @@ Enables the request command without any pre-configured scope.
 <td>
 
 Denies the request command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:allow-set-node`
+
+</td>
+<td>
+
+Enables the set_node command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`poolhouse-phone:deny-set-node`
+
+</td>
+<td>
+
+Denies the set_node command without any pre-configured scope.
 
 </td>
 </tr>
