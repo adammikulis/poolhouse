@@ -1,5 +1,6 @@
 """Fleet traffic off this machine is encrypted to the certificate the node authorizes."""
 
+import asyncio
 import contextlib
 import os
 import select
@@ -13,10 +14,11 @@ from types import SimpleNamespace
 import pytest
 
 from poolhouse import http, macauth
+from poolhouse.client import sdk
 from poolhouse.fleet import service_pool, tls
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import ALL_INTERFACES, load_or_create_token
-from poolhouse.fleet.framing import LimitedServer
+from poolhouse.fleet.framing import Limited, LimitedServer
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.onboard.lan import primary_ip
 from poolhouse.fleet.remote import Member, MemberError
@@ -256,9 +258,10 @@ def test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled(tmp_path
 
 
 @contextlib.contextmanager
-def wire_server(ident, *, answer=b"", injected=b""):
+def wire_server(ident, *, answer=b"", injected=b"", half_close=False):
     """A TLS server that keeps every byte the client put on the wire (``wire``) and what it read of it over TLS (``heard``).
-    ``injected`` is written to the plain socket after the handshake, outside TLS; ``answer`` over TLS after a whole request."""
+    ``injected`` is written to the plain socket after the handshake, outside TLS; ``answer`` over TLS after a whole request.
+    With ``half_close`` the server shuts its sending side after the handshake and goes on reading."""
     seen = SimpleNamespace(wire=bytearray(), heard=bytearray())
     listener = socket.create_server(("127.0.0.1", 0))
     listener.settimeout(5)
@@ -280,12 +283,15 @@ def wire_server(ident, *, answer=b"", injected=b""):
                             channel.do_handshake()
                             secured = True
                             connection.sendall(outgoing.read() + injected)
+                            if half_close:
+                                connection.shutdown(socket.SHUT_WR)
                         while piece := channel.read(65536):
                             seen.heard += piece
                     if answer and not answered and b"\r\n\r\n" in seen.heard:
                         channel.write(answer)
                         answered = True
-                    connection.sendall(outgoing.read())
+                    if pending := outgoing.read():   # even an empty send fails once this side is shut
+                        connection.sendall(pending)
 
     thread = threading.Thread(target=run)
     thread.start()
@@ -380,19 +386,24 @@ def test_a_pinned_context_gives_no_memory_bio(tmp_path):
         context.wrap_bio(ssl.MemoryBIO(), ssl.MemoryBIO())
 
 
-def test_a_cancel_as_a_pinned_handshake_ends_is_an_ordinary_failed_request(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("ends", "said"), [
+    (lambda control, sock: control.set(), None),
+    (lambda control, sock: sock.close(), "during the handshake"),
+], ids=["cancelled", "closed"])
+def test_a_pinned_connection_ended_as_its_handshake_ends_is_an_ordinary_failed_request(tmp_path, monkeypatch, ends, said):
     ident = tls.identity(tmp_path / "tls", "box")
     control, real = http.Cancellation(), ssl.SSLSocket.do_handshake
 
-    def then_cancelled(sock, block=False):
+    def then_ended(sock, block=False):
         real(sock, block)
-        control.set()
+        ends(control, sock)
 
     with wire_server(ident) as server:
-        monkeypatch.setattr(ssl.SSLSocket, "do_handshake", then_cancelled)
+        monkeypatch.setattr(ssl.SSLSocket, "do_handshake", then_ended)
         url = f"https://127.0.0.1:{server.address[1]}/held"
-        with http.cancel_scope(control), pytest.raises(http.ServerUnreachable, match="during the handshake"):
+        with http.cancel_scope(control), pytest.raises(http.ServerUnreachable, match=said):
             http.open_stream(url, options=http.Options(tls_context=exact_context(ident)))
+    assert server.heard == b""
 
 
 def test_cancelling_a_request_sends_nothing_in_the_clear(tmp_path, monkeypatch):
@@ -408,6 +419,69 @@ def test_cancelling_a_request_sends_nothing_in_the_clear(tmp_path, monkeypatch):
         response.close()
     assert outcome == [None]
     assert b"SECRET" not in server.wire and b"SECRET" in server.heard
+
+
+def test_a_cancel_after_the_server_shut_its_side_leaves_the_tls_on(tmp_path, monkeypatch):
+    """macOS then refuses to shut both directions at once, and ``close`` drops the TLS object under a running send."""
+    ident = tls.identity(tmp_path / "tls", "box")
+    control, real, sent = http.Cancellation(), socket.socket._real_close, []
+
+    def closing(sock):   # where a send on another thread is once ``close`` has dropped the TLS object
+        if isinstance(sock, ssl.SSLSocket) and not sent:
+            sent.append(sock)
+            with contextlib.suppress(OSError):
+                sock.sendall(b"SECRET")
+        real(sock)
+
+    with wire_server(ident, half_close=True) as server, socket.create_connection(server.address) as raw, \
+            tls.certificate_context(ident.beacon).wrap_socket(raw) as secured:
+        assert secured.recv(1) == b"", "the server has shut its side and still reads"
+        monkeypatch.setattr(socket.socket, "_real_close", closing)
+        control.bind(secured)
+        control.set()
+        left = secured.cipher(), secured.fileno()
+        with pytest.raises(OSError):
+            secured.sendall(b"SECRET")
+    assert b"SECRET" not in server.wire
+    assert left[0] and left[1] == -1, "the TLS object stays and the handle is given back"
+
+
+@contextlib.contextmanager
+def tls_pair(ident):
+    """Both ends of one handshaken TLS connection over loopback."""
+    with socket.create_server(("127.0.0.1", 0)) as listener, \
+            socket.create_connection(listener.getsockname()[:2], timeout=5) as plain:
+        accepted = listener.accept()[0]
+        accepted.settimeout(5)
+        with tls.server_context(ident).wrap_socket(accepted, server_side=True, do_handshake_on_connect=False) as server:
+            shake = threading.Thread(target=server.do_handshake)
+            shake.start()
+            with tls.certificate_context(ident.beacon).wrap_socket(plain) as client:
+                shake.join(timeout=5)
+                yield server, client
+
+
+def test_the_header_deadline_hangs_up_without_sending_in_the_clear(tmp_path, monkeypatch):
+    with tls_pair(tls.identity(tmp_path / "tls", "box")) as (server, client):
+        outcome = while_shutting_down(monkeypatch, lambda sock: sock.sendall(b"SECRET"))
+        Limited._hang_up(SimpleNamespace(connection=server))
+        wire = bytearray()
+        while block := socket.socket.recv(client, 65536):   # as it came, not through TLS
+            wire += block
+    assert outcome == [None]
+    assert b"SECRET" not in wire
+
+
+def test_an_sdk_body_closed_under_a_read_gives_that_read_no_raw_bytes(tmp_path, monkeypatch):
+    with tls_pair(tls.identity(tmp_path / "tls", "box")) as (server, client):
+        server.sendall(b"SECRET")
+        assert select.select([client], [], [], 5)[0]
+        read = []
+        outcome = while_shutting_down(monkeypatch, lambda sock: read.append(sock.recv(6)))
+        response = SimpleNamespace(fp=SimpleNamespace(raw=SimpleNamespace(_sock=client)), close=lambda: None)
+        asyncio.run(sdk._Body(response).aclose())
+    assert outcome == [None]
+    assert read == [b"SECRET"]
 
 
 # -- talking to it ----------------------------------------------------------------------

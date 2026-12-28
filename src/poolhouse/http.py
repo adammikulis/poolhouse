@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
@@ -26,6 +26,7 @@ from types import MappingProxyType
 from typing import Any
 
 from poolhouse import errors, lazy, macauth, sealing, serverkeys
+from poolhouse.hangup import hang_up
 from poolhouse.httpguard import Limits, Refused, resolve, split
 from poolhouse.log import warn
 from poolhouse.scopedflag import bound
@@ -605,24 +606,15 @@ class Cancellation:
         with self.lock:
             self.sockets.append(sock)
             if self.is_set():
-                self._close(sock)
+                hang_up(sock, release=True)
                 raise OSError('HTTP request cancelled')
 
     def set(self) -> None:
         with self.lock:
             self.event.set()
             for sock in self.sockets:
-                self._close(sock)
+                hang_up(sock, release=True)
             self.sockets.clear()
-
-    @staticmethod
-    def _close(sock: socket.socket) -> None:
-        with suppress(OSError):
-            # the plain socket's own: SSLSocket.shutdown drops the TLS object first, and a send running on another
-            # thread would then go out in the clear
-            socket.socket.shutdown(sock, socket.SHUT_RDWR)
-        with suppress(OSError):
-            sock.close()
 
     def connect(self, address: tuple[str, int], timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,
                 source_address: Any = None) -> socket.socket:

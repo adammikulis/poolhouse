@@ -24,6 +24,7 @@ from pathlib import Path
 from poolhouse import unix_socket
 from poolhouse.files import open_step
 from poolhouse.graph.guard import MAX_BODY
+from poolhouse.hangup import hang_up
 from poolhouse.json_objects import unique_object
 
 from . import producer_bootstrap, tls
@@ -426,9 +427,7 @@ class ControlServer:
                     listener.shutdown(socket.SHUT_RDWR)
                 listener.close()
             for channel in tuple(self._connections):
-                with contextlib.suppress(OSError):
-                    channel.shutdown(socket.SHUT_RDWR)
-                channel.close()
+                hang_up(channel, release=True)   # its worker may be sending on it
             threads = [*self._acceptors, *self._workers]
         deadline = time.monotonic() + SOCKET_S
         for thread in threads:
