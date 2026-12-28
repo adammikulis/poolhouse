@@ -461,6 +461,17 @@ def test_rebuildable_caches_allow_a_normal_landed_close(main, monkeypatch):
     assert not git(main, "branch", "--list", "cached") and not path.exists()
 
 
+def test_a_landed_tree_closes_with_the_modules_of_a_subproject_installed(main):
+    (main / "app").mkdir()
+    commit(main, "app/package.json")
+    (main / ".git" / "info" / "exclude").write_text("node_modules/\n")
+    path = tree(main, "frontend")
+    (path / "app" / "node_modules" / "pkg").mkdir(parents=True)
+    (path / "app" / "node_modules" / "pkg" / "index.js").write_text("x")
+    assert trees.close(main, path, ("landed", ""))["mode"] == "landed"
+    assert not path.exists()
+
+
 SCRIPT = ("import runpy, sys\n"
           "namespace = runpy.run_path(sys.argv[1], run_name='worktrees_under_test')\n"
           "script = namespace['main'].__globals__\n"
