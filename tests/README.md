@@ -71,7 +71,7 @@ through another script or a `tests/` helper that does, plus the tests that enume
 A script that `tests/conftest.py` imports, or a `-p` plugin of `poolhouse test` or what the plugin
 imports (`testslots.py` and its modules, `testdurations.py`, `testphases.py`), runs in every test
 session and counts as a path no rule can place. A changed **`budgets.json`** selects the
-budget tests and the tests of the scripts that read it. A **generated file**
+budget tests, the tests that name it and the tests of the scripts that open it. A **generated file**
 (`docs/redteam/coverage.json`, `docs/commands.md`) selects the tests that name it or run its
 generator; the gate (`poolhouse test gate`) re-checks the file itself.
 
