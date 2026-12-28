@@ -179,10 +179,11 @@ def finished(root: Path | str) -> dict[str, tuple[float, str]]:
 
 
 def remove_build_output(path: Path) -> int:
-    """Delete the ignored files of the tree ``path`` that a build or a test run recreates (``gitstate.REBUILDABLE``) and the
+    """Delete the ignored files of the tree ``path`` that a build or a test run recreates (``gitstate.build_output``) and the
     folders that leaves empty; how many files went."""
     listed = git(path, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", strip=False).split("\0")
-    names = [name for name in listed if name and gitstate.rebuildable(name)]
+    patterns = gitstate.build_output(path)
+    names = [name for name in listed if name and gitstate.rebuildable(name, patterns)]
     for name in names:
         (path / name).unlink(missing_ok=True)
     folders = {folder for name in names for folder in Path(name).parents if folder.parts}
