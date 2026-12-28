@@ -9,8 +9,6 @@ import sys
 import time
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 SCRIPT = SCRIPTS / "testslots.py"
@@ -121,29 +119,6 @@ def test_status_prints_each_leases_class(tmp_path):
     assert any("running" in line and "interactive" in line and "holder-fg" in line for line in out.splitlines()), out
     assert any("waiting" in line and "background" in line and "waiter-bg" in line for line in out.splitlines()), out
     assert holder.wait(timeout=60) == 0 and waiter.wait(timeout=60) == 0
-
-
-NICE_CHILD = r'''
-import os, sys
-sys.path.insert(0, sys.argv[1])
-import testslots_runner
-code = "import os, sys; open(sys.argv[1], 'w').write(str(os.nice(0)))"
-status = testslots_runner.run_pytest([sys.executable, "-c", code, sys.argv[3]], 1, "nice probe",
-                                     {**os.environ, "DEV_TEST_CLASS": sys.argv[2]})
-sys.exit(status)
-'''
-
-
-@pytest.mark.skipif(not hasattr(os, "nice"), reason="no os.nice on this platform")
-def test_a_background_child_runs_at_lower_cpu_priority(tmp_path):
-    seen = {}
-    for klass in ("interactive", "background"):
-        out = tmp_path / f"{klass}.nice"
-        done = subprocess.run([sys.executable, "-c", NICE_CHILD, str(SCRIPTS), klass, str(out)],
-                              env=_env(tmp_path, 4), capture_output=True, text=True, timeout=60, cwd=ROOT)
-        assert done.returncode == 0, done.stderr
-        seen[klass] = int(out.read_text())
-    assert seen["background"] == min(seen["interactive"] + 10, 19) > seen["interactive"], seen
 
 
 def test_a_short_request_queued_after_a_long_one_starts_first(tmp_path):

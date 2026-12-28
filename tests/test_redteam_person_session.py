@@ -38,7 +38,8 @@ def window(tmp_path, monkeypatch, workspace_node, serving_factory):
     checkout.mkdir()
     git.run(["init"], cwd=checkout)
     git.run(["remote", "add", "origin", "https://code.example.invalid/team/person.git"], cwd=checkout)
-    registry = ProjectRegistry(tmp_path / "registry", "fixture-device", (checkout,))
+    registry = ProjectRegistry(tmp_path / "registry", "fixture-device")
+    registry.discover((checkout,))
     server = serving_factory(tmp_path / 'ui', secure=False)
     server.ui.settings.setup_done = True
     server.ui.projects = registry
