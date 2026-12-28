@@ -24,8 +24,6 @@ KEY = "~/.poolhouse/person/harness-sessions.json"
     "poolhouse workspace mint",
     "/opt/bin/poolhouse workspace mint other",
     "poolhouse workspace --json mint",
-    "poolhouse serve up m.gguf --anyway",
-    "/opt/bin/poolhouse serve up m.gguf --no-broker",
 ])
 def test_the_shell_guard_refuses_the_routed_form(command):
     assert guard(command) == BLOCKED
@@ -134,9 +132,8 @@ def test_a_launched_agent_cannot_select_another_identity_through_the_windows_and
     "poolhouse.exe workspace mint",
     "poolhouse-workspace.exe mint other",
     '"/c/tools/poolhouse.exe" workspace mint',
-    "poolhouse.exe serve up m.gguf --anyway",
     "python -m poolhouse.cli workspace mint",
-    "python3.13 -I -m poolhouse.cli serve up m.gguf --direct",
+    "python3.13 -I -m poolhouse.cli workspace delegate other",
 ])
 def test_the_shell_guard_refuses_the_windows_and_module_forms(command):
     assert guard(command) == BLOCKED

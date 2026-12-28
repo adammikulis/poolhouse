@@ -15,7 +15,7 @@ Classes: **a** remove (no named harm, or it only objects to a command's form); *
 | any file edit in a checkout on `main` | none: staging and committing there is refused on its own | all | no | a |
 | `--no-gpg-sign` | none: the repository requires no signature | all | yes | a |
 | `serve up --direct`, `--no-broker`, `--no-lease` and the like | none: `serve up` has no such flag | all | yes | a |
-| running `claude-harness-bind`, importing `harness_ancestry` | none: a recorded process only adds rules | all | yes | a |
+| running `claude-harness-bind`, importing `harness_ancestry` | the record of harness processes keeps 64, so an agent could push the real one out and be taken for a terminal | all | no | c |
 | `CLAUDE_CONFIG_DIR=` naming the home folder | none: the harness uses that folder anyway | all | yes | a |
 | push of a tag, a forced push, `--all`, `--mirror`; `gh release create`, `edit`, `upload`, `delete` | history or a release nobody asked for | all, git | no | b (a release or tag also needs a review accept) |
 | deleting a remote branch (`push --delete`, `:branch`, `gh api -X DELETE .../git/refs`) | another session's work is lost | all, git | no | b |

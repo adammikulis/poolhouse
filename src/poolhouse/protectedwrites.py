@@ -36,11 +36,16 @@ STORE = "in the person folder or another store of keys, tokens and sign-in secre
 _spec = importlib.util.spec_from_file_location("_poolhouse_shellprefix", Path(__file__).with_name("shellprefix.py"))
 shellprefix = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(shellprefix)
+_spec = importlib.util.spec_from_file_location("_poolhouse_protectedgh", Path(__file__).with_name("protectedgh.py"))
+protectedgh = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(protectedgh)
 
 NATIVE_SESSION = frozenset({"POOLHOUSE_SESSION_ID", "POOLHOUSE_SESSION_HARNESS", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"})
 """The variables by which a harness names the main session a shell belongs to. `scripts/hooks/shell_identity.py` takes them out of a
 subagent's shell, so a subagent that drops its own marker has no identity; a command that sets one would put the lead's back."""
 
+KEYWORDS = frozenset({"if", "then", "else", "elif", "while", "until", "do", "!", "{", "}"})
+"""Words of the shell that stand in front of a command without being one."""
 WRAPPERS = frozenset({"sudo", "doas", "command", "exec", "nohup", "time", "nice", "ionice", "env", "setsid", "caffeinate",
                       "stdbuf", "unbuffer", "builtin", "timeout", "xargs"})
 SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish"})
@@ -77,22 +82,6 @@ WRITES_TO_A_FILE = re.compile(r"^(&?>>?|>\||&>>?)$")
 READS_A_FILE = re.compile(r"^(\d*<>?)$")
 REDIRECTS = re.compile(r"[<>]&?|<<-?|<<<|>&")
 SPLIT = frozenset({";", "&&", "||", "|", "&", "|&", ";;", "(", ")"})
-MUTATING = frozenset({"PUT", "POST", "PATCH", "DELETE"})
-API_VALUES = frozenset({"-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field", "--input", "-q", "--jq",
-                        "-t", "--template", "--hostname", "--cache", "-p", "--preview"})
-API_BODY = ("-f", "-F", "--field", "--raw-field", "--input")
-ADMIN = re.compile(r"rulesets?|protection|secrets|variables|environments|collaborators|hooks|keys|invitations|merges"
-                   r"|git/refs|releases|actions|dispatches|workflows|teams|memberships|transfer|rename|branches|rules|pulls/[^/]+/merge")
-GRAPHQL = re.compile(r"BranchProtectionRule|Ruleset|mergePullRequest|enablePullRequestAutoMerge|updateRepository"
-                     r"|deleteRepository|updateRef|createRef|deleteRef|Secret", re.I)
-GH_BLOCKED: dict[str, frozenset[str] | None] = {
-    "secret": None, "variable": None, "ruleset": None, "extension": None,
-    "repo": frozenset({"edit", "delete", "rename", "archive", "transfer"}),
-    "workflow": frozenset({"enable", "disable"}), "release": frozenset({"create", "delete", "edit", "upload"}),
-    "auth": frozenset({"login", "logout", "refresh", "setup-git", "token", "switch"}),
-    "alias": frozenset({"set", "import"}), "config": frozenset({"set"})}
-CHECK_WORKFLOWS = frozenset({"ci.yml", "redteam.yml", "audit.yml", "pool-check.yml", "release-dry-run.yml"})
-"""The workflows an agent may start by name: they only check. Any other can publish."""
 READERS = re.compile(r"read|get|list|search|view|find|stat|head|tail|cat|show|describe|query|fetch")
 DEPTH = 3
 MOST_PATH = 4096
@@ -107,8 +96,8 @@ COMMAND_KEY = re.compile(r"(command|commands|cmd|cmds|script|scripts|argv|comman
 """Keys of a tool input, with every character but a letter taken out and lower case, that hold a path or a command."""
 TOO_COMPLEX = "is too long or too nested for the rules to read in bounded work: split it into smaller steps"
 REFUSED = ("refused to an agent: the guards, the hook settings, git's hooks and config, the authority registry and the stored "
-           "jobs with a schedule decide what runs, so an agent never writes them (a job is made and cancelled with `poolhouse schedule`); "
-           "leave them as they are and say in the report what should change")
+           "jobs with a schedule decide what runs. Change their source in a branch and open a pull request; "
+           "`python scripts/install-hooks.py` installs the repository's git hooks, and `poolhouse schedule` makes and cancels a job")
 NOT_READ = ("refused to an agent: the person folder and the state folder's other stores hold keys, session tokens and sign-in secrets; "
             "read a file of the project instead")
 
@@ -281,8 +270,13 @@ def native(path: str, windows: bool = os.name == "nt") -> str:
 class Shell:
     """What the command line being read knows: the working folder, the variables set so far and what it may do."""
 
-    def __init__(self, here: Path, environ: Mapping[str, str], released: Callable[[str], str], owns: Callable[[str], bool] | None) -> None:
+    def __init__(self, here: Path, environ: Mapping[str, str], released: Callable[[str, tuple[str, str] | None], str],
+                 owns: Callable[[str], bool] | None) -> None:
         self.here, self.environ, self.released, self.owns, self.variables = here, environ, released, owns, dict[str, str]()
+        self.assigned: dict[str, str] = {}
+        """The assignments in front of the command being read."""
+        self.before = ""
+        """The first command read that could change what a merge after it reads (`protectedgh.changes_a_merge`)."""
 
     def repository(self, moved: str = "") -> bool:
         """Whether the repository's rules apply to a command run in the working folder (or in ``moved`` from it)."""
@@ -516,7 +510,9 @@ def _first_words(words: list[str]) -> tuple[list[str], dict[str, str], list[str]
         word = rest[0]
         name = word.rsplit("/", 1)[-1]
         found = shellprefix.assignments(rest[:1])[0]
-        if found:
+        if word in KEYWORDS:
+            rest, before = rest[1:], ""
+        elif found:
             assigned.update(found)
             rest, before = rest[1:], name
         elif name in shellprefix.OPTIONS:
@@ -531,50 +527,6 @@ def _first_words(words: list[str]) -> tuple[list[str], dict[str, str], list[str]
         else:
             break
     return rest, assigned, passed, folder
-
-
-def _gh(args: list[str], shell: Shell) -> str:
-    verbs = [a for i, a in enumerate(args) if not a.startswith("-") and args[i - 1:i] not in (["-R"], ["--repo"])]
-    head, rest = (verbs[0] if verbs else ""), verbs[1:2]
-    skips = any(a.startswith("--admin") for a in args) and "`--admin` merges past the required checks, which no agent does"
-    if head == "pr" and rest == ["merge"] and (why := skips or shell.released(str(shell.here))):
-        return ("`gh pr merge` is refused to an agent: into the development branch run `gh pr merge N --merge "
-                "--match-head-commit SHA` (a leading `cd PATH &&` and redirects are fine); any other merge needs a `poolhouse-workspace "
-                f"land-review` accept and a clean checkout; {why}.")
-    if head == "workflow" and rest == ["run"] and not (verbs[2:] and verbs[2] in CHECK_WORKFLOWS):
-        return ("`gh workflow run` of anything but a workflow that checks is refused to an agent, since another can publish; name one "
-                f"before any flag ({', '.join(sorted(CHECK_WORKFLOWS))}).")
-    blocked = GH_BLOCKED.get(head, frozenset({"-"}))
-    if blocked is None or (rest and rest[0] in blocked):
-        return (f"`gh {head}` changes how the repository is protected or who may act on it: refused to an agent; "
-                "leave the settings as they are and say in the report what should change.")
-    return _gh_api(args) if head == "api" else ""
-
-
-def _endpoint(args: list[str]) -> str:
-    skip = False
-    for a in args[1:]:
-        if skip:
-            skip = False
-        elif a in API_VALUES:
-            skip = True
-        elif not a.startswith("-"):
-            return a
-    return ""
-
-
-def _gh_api(args: list[str]) -> str:
-    method = next((args[i + 1].upper() for i, a in enumerate(args[:-1]) if a in ("-X", "--method")), "")
-    body = any(a in API_BODY or a.startswith(("--field=", "--raw-field=")) for a in args)
-    endpoint = _endpoint(args)
-    if endpoint == "graphql":
-        return ("a GraphQL change to protection is refused to an agent; leave the settings as they are and say in the report "
-                "what should change.") if GRAPHQL.search(" ".join(args)) else ""
-    writes = method in MUTATING or (body and not method)
-    if writes and (ADMIN.search(endpoint) or re.fullmatch(r"repos/[^/]+/[^/]+/?", endpoint)):
-        return ("`gh api` writing to protection, secrets, releases, settings or a merge is refused to an agent; leave them as they are "
-                "and say in the report what should change.")
-    return ""
 
 
 def _git_sub(args: list[str]) -> tuple[str, list[str], str]:
@@ -693,16 +645,21 @@ class Reader:
             return ""
         declared = dict(shellprefix.exported(rest))
         shell.variables.update(declared)
+        shell.assigned = assigned
         if shell.repository() and any(GIT_ENV.match(name) for name in {**assigned, **declared}):
             return "GIT_CONFIG_* changes where hooks run: refused to an agent, since the hooks are the last checks."
-        if folder is None:
-            return self._started(rest, "xargs" in passed, bodies, depth)
         here = shell.here
-        shell.move(folder)
+        if folder is not None:
+            shell.move(folder)
         try:
-            return self._started(rest, "xargs" in passed, bodies, depth)
+            why = self._started(rest, "xargs" in passed, bodies, depth)
         finally:
-            shell.here = here
+            if folder is not None:
+                shell.here = here
+        verb = rest[0].rsplit("/", 1)[-1]
+        if not shell.before and protectedgh.changes_a_merge(verb, rest[1:], _git_sub(rest[1:])[0]):
+            shell.before = " ".join(rest[:3])[:60]
+        return why
 
     def _started(self, rest: list[str], appended: bool, bodies: list[str], depth: int) -> str:
         """Why the command ``rest``, in the folder it runs in, may not run; ``appended``: `xargs` adds words to it."""
@@ -755,7 +712,7 @@ class Reader:
         if verb == "eval" and depth < DEPTH:
             return self.command(" ".join(args), depth + 1)
         if verb == "gh":
-            return _gh(args, shell) if shell.repository() else ""
+            return protectedgh.refusal(args, shell) if shell.repository() else ""
         if verb == "git":
             return (_git_config(args) if shell.repository(_git_sub(args)[2]) else "") or _git_paths(args, shell)
         if verb in FETCHERS or verb in ("http", "https", "xh"):
@@ -767,7 +724,7 @@ class Reader:
         return why or (f"code run from a shell reaches {named}: {REFUSED}; use the file tools for anything else." if named else "")
 
 
-def refusal(command: str, cwd: str, released: Callable[[str], str], environ: Mapping[str, str] | None = None,
+def refusal(command: str, cwd: str, released: Callable[[str, tuple[str, str] | None], str], environ: Mapping[str, str] | None = None,
             owns: Callable[[str], bool] | None = None) -> str:
     """Why the shell ``command``, run from ``cwd``, may not run; an empty string when it may. A command past the bounds of
     `MOST_COMMAND`, `MOST_EXPANSIONS` and `DEPTH` is refused, not read in part. ``owns`` limits the repository's rules."""

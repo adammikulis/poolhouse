@@ -56,16 +56,12 @@ POOLHOUSE = (r"[\"']?((\S*[/\\])?python[\d.]*(?i:\.exe)?[\"']?\s+(-[A-Za-z]+\s+)
              r"|(\S*[/\\])?poolhouse(?i:\.exe)?[\"']?)")
 """The program, however a command names it: its script, the Windows executable, or the module under Python."""
 MINT = RUN + POOLHOUSE + r"(-|\s+)workspace(?i:\.exe)?[\"']?\s+(-\S+\s+)*(mint|delegate)\b"
-HOME_ITSELF = (r"(~|\$\{?(HOME|USERPROFILE)\}?|" + re.escape(Path.home().as_posix())
-               + r"|(/[a-zA-Z]|[a-zA-Z]:)?[\\/](Users|home)[\\/][^\\/\s\"';&|]+)")
-# A harness settings folder that is the home folder or the account's own `.claude`; a folder of a task's own is free to name.
-REAL_CONFIG = r"\bCLAUDE_CONFIG_DIR=[\"']?" + HOME_ITSELF + r"([\\/]+\.claude([\\/][^\s\"';&|]*)?)?[\\/]*(?=$|[\s\"';&|)])"
-PERSON_STORE = (r"\.poolhouse/person\b|person/harness-sessions|" + REAL_CONFIG + "|"
+PERSON_STORE = (r"\.poolhouse/person\b|person/harness-sessions|"
                 r"(import|from)\s+poolhouse\.workspace(\.|\s+import\s+[^;\n]*\b)harness_ancestry|"
                 r"-m\s+poolhouse\.workspace\.harness_ancestry|"
                 + RUN + r"(\S*python\S*\s+|(ba)?sh\s+)?(\S*/)?claude-harness-bind")
 SKIP_HOOKS = (PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*(commit|push|merge|am|cherry-pick|rebase)\b[^;&|\n]*"
-              r"(--no-verify\b|--no-gpg-sign\b)"
+              r"--no-verify\b"
               r"|" + PUSHER + r"git\s+(-[Cc]\s+\S+\s+|--\S+\s+)*commit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(\s|$)"
               r"|(^|[;&|]\s*|\benv\s+)SKIP_BUDGETS=")
 # Every `git stash` subcommand but the read-only `list` and `show`: the stash stack is one for all worktrees.
@@ -86,9 +82,6 @@ REFUSE = [
      "`poolhouse serve down MODEL` to end it."),
     (r"\bPOOLHOUSE_BROKER_LOCAL=",
      "POOLHOUSE_BROKER_LOCAL is for the tests: ask the machine's broker with `poolhouse serve up MODEL`."),
-    (RUN + POOLHOUSE + r"(-|\s+)serve(?i:\.exe)?[\"']?\s+up\b[^;&|\n]*\s(--direct|--no-broker|--no-lease|--anyway|"
-     r"--unmanaged|--no-queue)\b",
-     "No flag skips the broker: drop it and run `poolhouse serve up MODEL --context N` (--no-wait returns while queued)."),
     (r"\bpkill\b[^|;]*llama|\bkillall\b[^|;]*llama",
      "Do not pkill llama-server: run `poolhouse serve down --port N`, which releases the lease too."),
     (PUSH_FLAGS,
@@ -102,8 +95,8 @@ REFUSE = [
     (MINT,
      "Start a new agent with `poolhouse-workspace invite`: `mint` and `delegate` are refused to an agent."),
     (PERSON_STORE,
-     "Use a file or folder of the project or the task: the person folder and the account's own harness settings are refused to "
-     "an agent."),
+     "Use a file or folder of the project or the task: the person folder holds sign-in secrets and the record of which processes "
+     "are harnesses, so it is refused to an agent. `scripts/hooks/harness-ancestry` answers whether this shell is under one."),
     (SKIP_HOOKS,
      "Run it without --no-verify, -n or SKIP_BUDGETS and fix what the hooks report: skipping them is refused to an agent."),
     (r"(^|[;&|]\s*|\benv\s+)SKIP_NAME_CHECK=1",
@@ -304,12 +297,12 @@ def name_caller(event: dict) -> str:
     return "\n".join(filter(None, (told, UNNAMED + own + UNNAMED_END)))
 
 
-def merges_reviewed(event: dict, rules) -> bool:
-    """Whether the command of ``event`` is exactly the merge a review prints (`worktreerules.reviewed_merge`). It names and runs
-    as no workspace session, so nothing about who a subagent is refuses it."""
+def only_merges(event: dict, rules) -> bool:
+    """Whether the command of ``event`` is one `gh pr merge` alone (`worktreerules.plain_merge`). It names and runs as no workspace
+    session, so nothing about who a subagent is refuses it."""
     given = event.get("tool_input")
     command = given.get("command") if isinstance(given, dict) else None
-    return bool(rules and isinstance(command, str) and rules.reviewed_merge(command))
+    return bool(rules and isinstance(command, str) and rules.plain_merge(command))
 
 
 def judge(event: dict, switched: bool, rules) -> str:
@@ -332,7 +325,7 @@ def judge(event: dict, switched: bool, rules) -> str:
             tail = "No switch opens this rule" if pattern in HARD else "POOLHOUSE_GUARD=off switches it off"
             return f"blocked: {instead} (claude-bash-guard. {tail}.)"
     # Last, so that a record that cannot be read leaves every rule above applied.
-    if (rules and not merges_reviewed(event, rules)
+    if (rules and not only_merges(event, rules)
             and (why := subagent_naming_another(event, raw.removeprefix(own_prefix(event)), rules))):
         return f"blocked: {why} (claude-bash-guard. No switch opens this rule.)"
     return ""

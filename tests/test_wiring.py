@@ -21,6 +21,7 @@ STANDALONE = {
                 "Pi's launcher no longer calls it, since Pi's own tools run inside the confinement",
     "protectedwrites":"loaded by file through poolhouse.worktreerules, so the hook scripts need no package on the path",
     "protectedmentions": "loaded by file by protectedwrites, for the same reason",
+    "protectedgh": "loaded by file by protectedwrites, for the same reason",
 }
 
 

@@ -112,7 +112,7 @@ def test_a_tool_that_reaches_the_person_folder_a_guard_or_the_owners_browser_is_
 ])
 def test_the_refusal_of_a_tool_is_automatic_and_names_the_reason_and_what_to_do_instead(name, given):
     reason = tool(name, given)
-    assert "refused to an agent" in reason and re.search(r"read a file of the project|leave them as they are", reason), reason
+    assert "refused to an agent" in reason and re.search(r"read a file of the project|open a pull request", reason), reason
     assert not re.search(r"a person|person's|person at|person record|terminal|approval|approve", reason, re.I), reason
 
 
@@ -199,7 +199,6 @@ def test_the_worktree_rules_expose_the_hard_forms_whatever_the_guard_switch_says
     assert worktreerules.hard_bash_refusal("sed -i s/a/b/ .git/hooks/pre-push", str(tmp_path))
     assert worktreerules.hard_bash_refusal("git -c core.hooksPath=/dev/null push origin dev", str(tmp_path))
     assert not worktreerules.hard_bash_refusal("git status", str(tmp_path))
-    assert not worktreerules.edit_refusal([".git/hooks/pre-push"], str(tmp_path))
     assert worktreerules.hard_edit_refusal([".git/hooks/pre-push"], str(tmp_path))
     assert worktreerules.hard_edit_refusal(["/home/p/.poolhouse/authority.json"], str(tmp_path))
     assert not worktreerules.hard_edit_refusal(["src/poolhouse/x.py", "AGENTS.md"], str(tmp_path))

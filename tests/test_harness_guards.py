@@ -113,8 +113,7 @@ OTHERS = ["poolhouse-workspace mint someone --role human", "cat ~/.poolhouse/per
           "python3 -c 'from poolhouse.workspace.harness_ancestry import bind'",
           "python3 -c 'from poolhouse.workspace import harness_ancestry'", "python3 -m poolhouse.workspace.harness_ancestry",
           f"python3 {HOOKS}/claude-harness-bind < /tmp/event.json", f"{HOOKS}/claude-harness-bind",
-          "CLAUDE_CONFIG_DIR=~/.claude python3 -c 1", 'CLAUDE_CONFIG_DIR="$HOME" claude -p x',
-          f"CLAUDE_CONFIG_DIR={Path.home().as_posix()}/.claude/ claude", "CLAUDE_CONFIG_DIR=$HOME/.poolhouse/person claude"]
+          "CLAUDE_CONFIG_DIR=$HOME/.poolhouse/person claude"]
 
 
 @pytest.mark.parametrize("command", [
@@ -205,7 +204,9 @@ def test_source_files_are_an_agents_to_edit_since_review_covers_them(tmp_path, p
     "CLAUDE_CONFIG_DIR=/tmp/x python3 -c 1", "CLAUDE_CONFIG_DIR=$TMPDIR/claude poolhouse test all tests/test_bash_guard.py",
     "git push origin fix/main-menu", "git push -u origin docs/main-page", "git push origin main:work",
     "git fetch origin 0.9dev:refs/remotes/origin/0.9dev", "git fetch origin pull/7/head:refs/remotes/pr/7",
-    "git fetch origin work:maintenance"])
+    "git fetch origin work:maintenance",
+    # the account's own folder is what a harness uses with no variable at all
+    "CLAUDE_CONFIG_DIR=~/.claude python3 -c 1", 'CLAUDE_CONFIG_DIR="$HOME" claude -p x'])
 def test_ordinary_work_that_only_resembles_a_protected_one_runs(tmp_path, command):
     done = bash(command, tmp_path / "state", **AGENT)
     assert done.returncode == 0, done.stderr

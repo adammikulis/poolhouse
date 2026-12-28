@@ -636,7 +636,7 @@ Create worktrees beside the primary checkout, never inside it (including `.workt
    `scripts/lead-review <PR> <SHA> --verdict accept|reject --note TEXT` (section 1, "Review scope"). A later commit is
    reviewed again.
 4. **Merge.** Once the review passed and the required checks pass, the reviewer runs the command `scripts/lead-review`
-   printed, `gh pr merge <PR> --merge --match-head-commit <SHA>`, as the whole command. GitHub CI is
+   printed, `gh pr merge <PR> --merge --match-head-commit <SHA>`. GitHub CI is
    otherwise a signal: the `affected` job and the workflows of a pull request into `main` hold nothing here.
 5. **Close.** The author runs `scripts/close-work` (the close-work skill); the merge's tidy removes finished trees and
    landed branches. A red `gates` run on the merged commit is fixed in the same turn.

@@ -40,7 +40,7 @@ NO_ACCEPT = "abc1234: needs review: no independent accept that still stands"
 
 def why(command: str, tree: Path, released: str = NO_ACCEPT, environ: dict | None = None) -> str:
     """Why the command is refused when the release check answers ``released`` (empty: it may merge), else an empty string."""
-    return protectedwrites.refusal(command, str(tree), lambda cwd: released, environ or {"HOME": str(home_of(tree))})
+    return protectedwrites.refusal(command, str(tree), lambda cwd, merge: released, environ or {"HOME": str(home_of(tree))})
 
 
 WRITES_A_GUARD = [
@@ -315,10 +315,10 @@ def test_merging_a_pull_request_is_refused_with_the_reason_of_the_release_check_
 def test_the_release_check_is_asked_only_about_a_merge_and_from_the_folder_the_command_runs_in(tree):
     asked = []
     for command in ("git status", "gh pr view 3", "gh pr create --title x", "git push origin dev", "git merge --ff-only work"):
-        assert not protectedwrites.refusal(command, str(tree), lambda cwd: asked.append(cwd) or "", {"HOME": str(home_of(tree))})
+        assert not protectedwrites.refusal(command, str(tree), lambda cwd, merge: asked.append(cwd) or "", {"HOME": str(home_of(tree))})
     assert asked == []
     (tree / "src").mkdir(exist_ok=True)
-    assert not protectedwrites.refusal("cd src && gh pr merge 3", str(tree), lambda cwd: asked.append(cwd) or "",
+    assert not protectedwrites.refusal("cd src && gh pr merge 3", str(tree), lambda cwd, merge: asked.append(cwd) or "",
                                        {"HOME": str(home_of(tree))})
     assert asked == [str(tree / "src")]
 
@@ -334,10 +334,10 @@ def test_the_guard_script_refuses_the_bypasses_the_review_found(tree):
 
 def test_the_edit_rules_refuse_what_the_file_tools_may_not_write(tree):
     for path in (".git/hooks/pre-push", ".git/config"):
-        assert worktreerules.edit_refusal([path], str(tree)), path
-    assert not worktreerules.edit_refusal(["src/poolhouse/x.py", "AGENTS.md", ".claude/agents/branch-worker.md",
-                                           "src/poolhouse/workspace/harness_ancestry.py", "src/poolhouse/credentials/__init__.py",
-                                           ".claude/commands/x.md", "scripts/hooks/pre-push"], str(tree))
+        assert worktreerules.hard_edit_refusal([path], str(tree)), path
+    assert not worktreerules.hard_edit_refusal(["src/poolhouse/x.py", "AGENTS.md", ".claude/agents/branch-worker.md",
+                                                "src/poolhouse/workspace/harness_ancestry.py", "src/poolhouse/credentials/__init__.py",
+                                                ".claude/commands/x.md", "scripts/hooks/pre-push"], str(tree))
 
 
 READS_THE_RECORD = [
