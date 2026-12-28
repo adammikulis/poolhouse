@@ -39,6 +39,7 @@ from poolhouse.fleet import (
     commands,
     deciding,
     roster,
+    sdk_chat,
     service_pool,
     tls,
 )
@@ -161,8 +162,7 @@ def test_a_member_runs_a_job_on_its_own_files_and_chats_through_the_other_device
 
     row = roster.describe("b", used.member.base_url, used.member.beacon.machine, used.member.health())
     target = chat.targets([{**row, **chat_routes._reach(row, tmp_path)}])[0]
-    reply = b"".join(chat.stream(target, {"model": target.model, "stream": True,
-                                          "messages": [{"role": "user", "content": "hi"}]}, timeout=30))
+    reply = b"".join(sdk_chat.stream(target, {"model": target.model, "messages": [{"role": "user", "content": "hi"}]}))
     assert chat.reply_parts(reply)[0] == marked("hello")
 
 

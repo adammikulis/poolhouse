@@ -42,9 +42,8 @@ def test_upstream_error_is_an_sse_error(monkeypatch):
     monkeypatch.setattr(chat_stream, "turn", lambda *a, **k: nullcontext())
     def fail(*args, **kwargs):
         raise ChatError("upstream failed")
-    monkeypatch.setattr(chat_stream, "stream", fail)
     handler = SimpleNamespace(wfile=io.BytesIO())
-    raw, status = Transfer(Target("model", "http://test/error"), {}, "chat").relay(handler)
+    raw, status = Transfer(Target("model", "http://test/error"), {}, "chat", source=fail).relay(handler)
     assert status == "failed"
     assert b'"state": "rebuilding"' in raw
     assert b'"error": {"message": "upstream failed"}' in raw
@@ -59,11 +58,10 @@ def test_disconnect_cancels_worker_and_frees_model_slot(monkeypatch):
         control.cancelled.wait(3)
         stopped.set()
         yield b"data: [DONE]\n\n"
-    monkeypatch.setattr(chat_stream, "stream", waiting)
     class Broken:
         def write(self, block):
             raise BrokenPipeError
-    transfer = Transfer(Target("model", "http://test/cancel"), {}, "chat")
+    transfer = Transfer(Target("model", "http://test/cancel"), {}, "chat", source=waiting)
     _, status = transfer.relay(SimpleNamespace(wfile=Broken()))
     assert status == "cancelled"
     assert not transfer.worker.is_alive()
@@ -109,9 +107,8 @@ def hanging_chat(*, headers):
 
 
 @pytest.mark.parametrize("headers", [False, True])
-@pytest.mark.parametrize("sdk", [False, True])
 @pytest.mark.redteam
-def test_cancel_joins_real_upstream_before_releasing_turn(monkeypatch, headers, sdk):
+def test_cancel_joins_real_upstream_before_releasing_turn(monkeypatch, headers):
     from poolhouse.fleet import chat_stream, sdk_chat
 
     source_closed, released = threading.Event(), threading.Event()
@@ -122,13 +119,11 @@ def test_cancel_joins_real_upstream_before_releasing_turn(monkeypatch, headers, 
         finally:
             assert source_closed.is_set()
             released.set()
-    source = sdk_chat.stream if sdk else chat_stream.stream
     def tracked(*args, **kwargs):
         try:
-            yield from source(*args, **kwargs)
+            yield from sdk_chat.stream(*args, **kwargs)
         finally:
-            if sdk:
-                assert not any(t.name.startswith("asyncio_") for t in threading.enumerate())
+            assert not any(t.name.startswith("asyncio_") for t in threading.enumerate())
             source_closed.set()
     monkeypatch.setattr(chat_stream, "turn", owned_turn)
     with hanging_chat(headers=headers) as (url, received, closed, requests):
@@ -139,7 +134,7 @@ def test_cancel_joins_real_upstream_before_releasing_turn(monkeypatch, headers, 
         try:
             assert received.wait(2)
             if headers:
-                # Wait until the first body has traversed the real raw/SDK transport.
+                # Wait until the first body has traversed the real SDK transport.
                 while b"first" not in transfer.events.get(timeout=2):
                     pass
             transfer.cancel()
