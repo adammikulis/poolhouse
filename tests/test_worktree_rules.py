@@ -301,8 +301,20 @@ def test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell(repo, tmp_pat
     worktreerules.checkouts(here / name)
     worktreerules.commit_refusal(str(here / name), {"CLAUDECODE": "1"})
     assert worktreerules.bash_refusal(f"cd '{here / name}' && git add a.py", str(here)) == ""
-    assert worktreerules.edit_refusal([str(primary / name / "f.py")], str(here)) == ""
+    assert worktreerules.hard_edit_refusal([str(primary / name / "f.py")], str(here)) == ""
     assert not (here / "pwned").exists() and not Path("pwned").exists()
+
+
+@pytest.mark.parametrize(("origin", "same"), [
+    ("https://github.com/o/r.git", True), ("git@github.com:o/r.git", True), ("ssh://git@github.com:22/O/R", True),
+    ("github.com/o/r", False), ("https://example.invalid/github.com/o/r", False), ("https://github.com.example.invalid/o/r", False),
+    ("git@example.invalid:github.com/o/r", False),
+])
+def test_only_an_address_on_github_makes_origin_the_repository_a_command_names(repo, origin, same):
+    primary = repo[0]
+    subprocess.run(["git", "-C", str(primary), "remote", "add", "origin", origin], check=True, capture_output=True)
+    assert worktreerules.here_is(str(primary), "o/r") is same
+    assert worktreerules.here_is(str(primary), "github.com/o/r") is same
 
 
 @pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"])
@@ -327,10 +339,11 @@ def test_read_only_stash_commands_are_allowed_in_the_primary_checkout(repo):
     assert worktreerules.bash_refusal("git stash pop", str(primary))
 
 
-def test_main_branch_edits_and_commits_are_refused(repo):
+def test_main_branch_staging_and_commits_are_refused_and_an_edit_is_not(repo):
     primary, work, _ = repo
     git(primary, "checkout", "-q", "-b", "main")
-    assert worktreerules.edit_refusal([str(primary / "a.py")], str(primary))
+    assert worktreerules.hard_edit_refusal([str(primary / "a.py")], str(primary)) == ""
+    assert edit(primary / "a.py", primary) == ALLOWED, "an edit changes nothing published; its commit is what is refused"
     assert worktreerules.bash_refusal("git add a.py", str(primary))
     assert worktreerules.bash_refusal("git commit -m x", str(primary))
     assert commit(primary, CLAUDECODE="1").returncode == 1
@@ -347,10 +360,9 @@ def test_primary_development_write_does_not_reserve_workspace_ownership(repo, mo
     assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
 
 
-def test_linked_main_checkout_edits_and_staging_are_refused(repo):
+def test_linked_main_checkout_staging_and_commits_are_refused(repo):
     primary, work, _ = repo
     git(work, "checkout", "-q", "-b", "main")
-    assert worktreerules.edit_refusal([str(work / "a.py")], str(primary))
     assert worktreerules.bash_refusal(f"git -C {work} add a.py", str(primary))
     assert worktreerules.bash_refusal("git commit -m x", str(work))
     assert commit(work, CLAUDECODE="1").returncode == 1
@@ -421,6 +433,20 @@ def test_the_primary_still_refuses_any_other_restore_or_checkout(repo, command):
 def test_a_worktree_listing_git_cannot_give_is_refused_with_gits_own_error(tmp_path, monkeypatch):
     monkeypatch.setattr(worktreerules, "checkouts", lambda _: (tmp_path, tmp_path))
     assert "not a git repository" in worktreerules.worktree_refusal(tmp_path / "task", tmp_path)
+
+
+@pytest.mark.parametrize("target", ["{primary}/.claude/worktrees/task", ".claude/worktrees/task", "../beside"])
+def test_a_worktree_may_be_made_under_claude_worktrees_or_beside_the_checkout(repo, target):
+    primary, _, _ = repo
+    assert worktreerules.bash_refusal(f"git worktree add -b task {target.format(primary=primary)} dev", str(primary)) == ""
+
+
+@pytest.mark.parametrize("target", ["{primary}/task", "{primary}/.claude/task", "{primary}/.claude/worktrees/a/b",
+                                    "{primary}/src/.claude/worktrees/task"])
+def test_a_worktree_elsewhere_inside_a_checkout_is_refused_and_says_where_one_goes(repo, target):
+    primary, _, _ = repo
+    said = worktreerules.bash_refusal(f"git worktree add -b task {target.format(primary=primary)} dev", str(primary))
+    assert "beside it" in said and ".claude/worktrees/NAME" in said, said
 
 
 def test_a_restore_in_the_guarded_hook_is_allowed_for_a_published_file(repo):

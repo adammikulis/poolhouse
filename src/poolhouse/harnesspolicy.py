@@ -87,7 +87,7 @@ def _primary_refusal(name: str, args: dict[str, Any] | None, cwd: str) -> str:
     for value in args.values():
         if isinstance(value, str) and "*** Begin Patch" in value:
             paths += worktreerules.patch_paths(value)
-    return worktreerules.edit_refusal(paths, cwd, owns)
+    return "" if worktreerules.switched_off() else worktreerules.hard_edit_refusal(paths, cwd, owns)
 
 
 def primary_decision(name: str, args: dict[str, Any] | None, cwd: str) -> Decision | None:

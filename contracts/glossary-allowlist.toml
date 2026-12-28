@@ -412,3 +412,8 @@ reason = "history pinned to the commit it was measured at: the evidence files na
 path = ["scripts/hooks/claude-tool-guard", "scripts/hooks/review_verdicts.py", "scripts/hooks/stop_jobs.py"]
 names = ["task", "agent-task", "poolhouse-agent", "test-job", "job-state"]
 reason = "CI checks a pull request with the base commit's hooks laid over its tree (anti-tamper), and until this rename lands those three base hook files still say the retired words; the pull request's own copies are reworded. Remove this entry in the first change after the rename lands on the base branch"
+
+[[allow]]
+path = ["tests/test_owner_word.py"]
+words = ["peer"]
+reason = "Claude Code's own value of a transcript row's origin for another session's message, which the test feeds the guard as written"

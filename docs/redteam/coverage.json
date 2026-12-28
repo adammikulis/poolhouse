@@ -1,7 +1,7 @@
 {
- "surfaces": 902,
+ "surfaces": 904,
  "by_status": {
-  "covered": 595,
+  "covered": 597,
   "partial": 162,
   "uncovered": 51,
   "n/a": 94,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 96,
+   "covered": 98,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -11984,6 +11984,18 @@
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
   },
   {
+   "id": "spawn:ownerword.py:_repository",
+   "kind": "spawn",
+   "source": "ownerword.py:_repository",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_owner_word.py::test_a_hostile_folder_is_one_argv_item_when_git_is_asked_which_repository_it_is"
+   ],
+   "note": "git is run with argv only; the folder comes from a tool call and is the one argument of -C"
+  },
+  {
    "id": "spawn:pi_tools.py:_inspect",
    "kind": "spawn",
    "source": "pi_tools.py:_inspect",
@@ -12868,9 +12880,9 @@
    "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
-   "id": "spawn:worktreerules.py:_release_check",
+   "id": "spawn:worktreerules.py:checkouts",
    "kind": "spawn",
-   "source": "worktreerules.py:_release_check",
+   "source": "worktreerules.py:checkouts",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
@@ -12880,9 +12892,21 @@
    "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
   },
   {
-   "id": "spawn:worktreerules.py:checkouts",
+   "id": "spawn:worktreerules.py:here_is",
    "kind": "spawn",
-   "source": "worktreerules.py:checkouts",
+   "source": "worktreerules.py:here_is",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and_never_reaches_a_shell"
+   ],
+   "note": "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
+  },
+  {
+   "id": "spawn:worktreerules.py:in_package",
+   "kind": "spawn",
+   "source": "worktreerules.py:in_package",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",

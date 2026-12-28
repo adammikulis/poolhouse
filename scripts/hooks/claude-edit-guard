@@ -84,10 +84,8 @@ def docstring_lines(node) -> int:
     return len(text.splitlines()) if text else 0
 
 
-def refuse(message: str, hard: bool = False) -> int:
-    tail = ("no switch opens this rule" if hard else
-            "If this is genuinely the right code, say so in the report, or set POOLHOUSE_GUARD=off")
-    print(f"blocked: {message}\n\n(poolhouse scripts/hooks/claude-edit-guard. {tail}.)", file=sys.stderr)
+def refuse(message: str) -> int:
+    print(f"blocked: {message}\n\n(poolhouse scripts/hooks/claude-edit-guard. no switch opens this rule.)", file=sys.stderr)
     return BLOCKED
 
 
@@ -252,19 +250,17 @@ def main() -> int:
         return ALLOWED
     given = event.get("tool_input") or {}
     if in_secret_store(str(given.get("file_path") or given.get("notebook_path") or "")):
-        return refuse("the person folder and the other stores of keys, tokens and sign-in secrets are not an agent's to write", hard=True)
+        return refuse("the person folder and the other stores of keys, tokens and sign-in secrets are not an agent's to write; "
+                      "write a file of the project instead")
     target = str(given.get("file_path") or given.get("notebook_path") or "")
     rules = rules_loader.load()
-    if rules is not None and (why := rules.hard_edit_refusal([target], event.get("cwd") or "")):
-        return refuse(why, hard=True)
-    if switched:
-        return ALLOWED
-    if rules is not None:
-        why = rules.edit_refusal([given.get("file_path") or given.get("notebook_path") or ""],
-                                 event.get("cwd") or "")
-        if why:
-            return refuse(why)
-    if tool == "NotebookEdit":
+    if rules is not None and rules.owner_word().is_transcript(target, event, rules):
+        return refuse("only the harness writes a session transcript, since the owner's word is read from it: read it, or write a "
+                      "copy elsewhere")
+    if rules is not None and (why := rules.hard_edit_refusal([target], event.get("cwd") or "")) \
+            and (why := rules.owner_word().decide(event, rules, why)):
+        return refuse(why)
+    if switched or tool == "NotebookEdit":
         return ALLOWED
     findings: list[str] = []
     try:

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import shlex
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 from harness_support import HOOKS, ROOT, ZERO, bind, commit, environment, git, repository, tip
@@ -113,8 +113,7 @@ OTHERS = ["poolhouse-workspace mint someone --role human", "cat ~/.poolhouse/per
           "python3 -c 'from poolhouse.workspace.harness_ancestry import bind'",
           "python3 -c 'from poolhouse.workspace import harness_ancestry'", "python3 -m poolhouse.workspace.harness_ancestry",
           f"python3 {HOOKS}/claude-harness-bind < /tmp/event.json", f"{HOOKS}/claude-harness-bind",
-          "CLAUDE_CONFIG_DIR=~/.claude python3 -c 1", 'CLAUDE_CONFIG_DIR="$HOME" claude -p x',
-          f"CLAUDE_CONFIG_DIR={Path.home().as_posix()}/.claude/ claude", "CLAUDE_CONFIG_DIR=$HOME/.poolhouse/person claude"]
+          "CLAUDE_CONFIG_DIR=$HOME/.poolhouse/person claude"]
 
 
 @pytest.mark.parametrize("command", [
@@ -205,7 +204,9 @@ def test_source_files_are_an_agents_to_edit_since_review_covers_them(tmp_path, p
     "CLAUDE_CONFIG_DIR=/tmp/x python3 -c 1", "CLAUDE_CONFIG_DIR=$TMPDIR/claude poolhouse test all tests/test_bash_guard.py",
     "git push origin fix/main-menu", "git push -u origin docs/main-page", "git push origin main:work",
     "git fetch origin 0.9dev:refs/remotes/origin/0.9dev", "git fetch origin pull/7/head:refs/remotes/pr/7",
-    "git fetch origin work:maintenance"])
+    "git fetch origin work:maintenance",
+    # the account's own folder is what a harness uses with no variable at all
+    "CLAUDE_CONFIG_DIR=~/.claude python3 -c 1", 'CLAUDE_CONFIG_DIR="$HOME" claude -p x'])
 def test_ordinary_work_that_only_resembles_a_protected_one_runs(tmp_path, command):
     done = bash(command, tmp_path / "state", **AGENT)
     assert done.returncode == 0, done.stderr
@@ -244,8 +245,11 @@ def importers(module):
     return sorted(found)
 
 
-def test_no_library_module_imports_the_code_that_records_the_harness():
-    assert importers("harness_ancestry") == []
+def test_no_library_module_records_a_harness_and_one_reads_the_record():
+    """`owneraudit` reads which process runs a session (the owner's word); recording one stays with the session hook."""
+    assert importers("harness_ancestry") == ["owneraudit.py"]
+    source = (ROOT / "src" / "poolhouse" / "owneraudit.py").read_text(encoding="utf-8")
+    assert re.findall(r"harness_ancestry\.(\w+)", source) == ["process_of"]
 
 
 def test_the_scripts_that_reach_the_harness_record_are_the_hooks_only():

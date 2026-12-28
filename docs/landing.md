@@ -46,16 +46,20 @@ request (the repository is public) and sets the `lead-review` commit status on t
 gh pr merge <PR> --merge --match-head-commit <SHA>
 ```
 
-The guard (`poolhouse.worktreerules.release_refusal`) allows an agent that command, alone on its line but for a leading
-`cd PATH &&` and output redirects, when the pull request targets the development branch. It asks `gh` for that branch and nothing else, with the standard library, so
-it works under whatever Python runs the hook. The review and the checks are GitHub's to require: the development branch's
-rule asks for a pull request and the `gates`, `gate-node` (once `scripts/dev-branch-rule --apply` has added it, an owner step), `privacy`, `licenses` and `lead-review` checks (`scripts/dev-branch-rule`
-applies it, to the branch it names), and `--match-head-commit` makes GitHub refuse a head that moved. No agent skips a
-required check: `gh pr merge --admin` and a write to the merge API are refused. Any other
-`gh pr merge`, a pull request into another branch and one `gh` cannot read keep the rule for `main`: a standing
-`land-review` accept of the checkout's commit by a session other than its authors, and a clean checkout; where `gh` could not read the pull
-request, the refusal gives its error. The command names no `--delete-branch` (`gh` fails on a branch a worktree holds): the tidy it starts removes
-the finished tree and both branches.
+The guard (`poolhouse.worktreerules.release_refusal`) judges every `gh pr merge` in an agent's shell by the branch the pull request
+goes into, however the command is spelled: with `--repo`, a number, a URL, a branch or none, chained, or inside `if` and `bash -c`.
+It asks `gh` for that branch and nothing else, with the standard library, so it works under whatever Python runs the hook. Into the
+development branch the merge runs, and the review and the checks are GitHub's to require: the development branch's rule asks for a
+pull request and the `gates`, `gate-node` (once `scripts/dev-branch-rule --apply` has added it, an owner step), `privacy`,
+`licenses` and `lead-review` checks (`scripts/dev-branch-rule` applies it, to the branch it names), and a head that moved after the
+review has no `lead-review` status, so GitHub refuses it; `--match-head-commit` makes it refuse sooner. No agent skips a required
+check: `gh pr merge --admin` and a write to the merge API are refused. A pull request into another branch or of another repository,
+one `gh` cannot read and one the command does not name literally (`$n`, `$(...)`) keep the rule for `main`: a standing `land-review`
+accept of the checkout's commit by a session other than its authors, and a clean checkout; where `gh` could not read the pull
+request, the refusal gives its error. A command that runs ahead of the merge on the same line and could change what `gh` reads (a
+script, `gh pr edit --base`, `gh repo set-default`, `git remote`) and `GH_HOST`, `GH_CONFIG_DIR`, `GIT_DIR` or `GIT_WORK_TREE` in
+the line are refused: run the merge in a call of its own. Leave `--delete-branch` off (`gh` fails on a branch a worktree holds): the
+tidy the merge starts removes the finished tree and both branches.
 
 **What the status is not.** Every agent uses the owner's GitHub sign-in, so GitHub cannot take a formal approval and
 nothing there stops an agent from setting a status by hand, which the process forbids; the authors are the names the

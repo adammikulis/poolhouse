@@ -21,6 +21,9 @@ STANDALONE = {
                 "Pi's launcher no longer calls it, since Pi's own tools run inside the confinement",
     "protectedwrites":"loaded by file through poolhouse.worktreerules, so the hook scripts need no package on the path",
     "protectedmentions": "loaded by file by protectedwrites, for the same reason",
+    "protectedgh": "loaded by file by protectedwrites, for the same reason",
+    "ownerword": "loaded by file through worktreerules.owner_word, so the guards need no package on the path",
+    "owneraudit": "run by ownerword in a child Python, and imported by the pre-push hook",
 }
 
 

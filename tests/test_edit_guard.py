@@ -226,16 +226,18 @@ def checkout(where: Path, branch: str) -> Path:
     return where
 
 
+def test_a_file_of_a_checkout_on_main_is_written_since_its_commit_is_what_is_refused(tmp_path):
+    held = checkout(tmp_path / "held", "main")
+    code, said = run({"file_path": str(held / "src" / "poolhouse" / "one.py"), "content": "x = 2\n"}, cache=tmp_path / "cache")
+    assert code == ALLOWED, said
+
+
 @pytest.mark.redteam
-def test_a_link_from_a_development_checkout_into_main_does_not_take_a_write(tmp_path):
+def test_a_link_into_a_git_folder_does_not_take_a_write(tmp_path):
     held, working = checkout(tmp_path / "held", "main"), checkout(tmp_path / "working", "dev")
-    (working / "src" / "poolhouse" / "link.py").symlink_to(held / "src" / "poolhouse" / "one.py")
-    (working / "src" / "poolhouse" / "folder").symlink_to(held / "src" / "poolhouse")
-    for name in ("link.py", "folder/two.py"):
-        code, said = run({"file_path": str(working / "src" / "poolhouse" / name), "content": "x = 2\n"}, cache=tmp_path / "cache")
-        assert code == BLOCKED and "is on main" in said, (name, said)
-    assert run({"file_path": str(working / "src" / "poolhouse" / "one.py"), "content": "x = 2\n"},
-               cache=tmp_path / "cache")[0] == ALLOWED
+    (working / "src" / "poolhouse" / "link").symlink_to(held / ".git" / "config")
+    code, said = run({"file_path": str(working / "src" / "poolhouse" / "link"), "content": "x\n"}, cache=tmp_path / "cache")
+    assert code == BLOCKED and "decides what runs" in said and "pull request" in said, (code, said)
 
 
 def test_only_the_writing_tools_are_guarded(tree, tmp_path):
