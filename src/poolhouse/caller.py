@@ -20,7 +20,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from poolhouse import home
+from poolhouse import accountroots
 from poolhouse.sandbox.confinement import confined
 
 __all__ = ["AGENT_MARKERS", "AgentRefused", "audit_rows", "is_terminal", "marked", "record", "refuse_agent", "who"]
@@ -70,7 +70,7 @@ def is_terminal(stream) -> bool:
 
 
 def _log(entry: Mapping[str, Any]) -> None:
-    path = home.guarded("authority-audit.jsonl")
+    path = accountroots.guarded("authority-audit.jsonl")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({"at": time.time(), **entry}) + "\n")
@@ -83,13 +83,13 @@ def record(event: str, **fields: Any) -> None:
 
 def audit_rows() -> list[dict[str, Any]]:
     """Every recorded event, oldest first."""
-    path = home.guarded("authority-audit.jsonl")
+    path = accountroots.guarded("authority-audit.jsonl")
     return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line] if path.exists() else []
 
 
 def recent(event: str, most: int, *, tail: int = 1 << 20) -> list[dict[str, Any]]:
     """The newest ``most`` records of ``event`` in the last ``tail`` bytes of the audit log, oldest first."""
-    path = home.guarded("authority-audit.jsonl")
+    path = accountroots.guarded("authority-audit.jsonl")
     try:
         with path.open("rb") as handle:
             handle.seek(max(0, path.stat().st_size - tail))

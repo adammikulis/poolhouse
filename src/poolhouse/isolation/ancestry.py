@@ -7,7 +7,7 @@ above it (`lineage`, `sessions`). An agent the node places in a session this way
 one alike. A caller none of them runs in is a terminal, or a process that left its tree (the node cannot attest what is not in the tree: a
 process that double-forks away from its agent is read as a terminal, which is the limit of any process check and is stated in the design).
 The environment is read only to narrow: a marked caller the node places in no session is neither. The node's state is the account's own
-(`home.guarded`), so a caller cannot answer for itself with a node of its own.
+(`accountroots.guarded`), so a caller cannot answer for itself with a node of its own.
 
 An unattended agent (an agent job, a board's local agent) launches, widens and registers nothing on its setup, nor does what it starts.
 """
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import caller, home, node_health, session_identity
+from poolhouse import accountroots, caller, home, node_health, session_identity
 from poolhouse.board.place import PLACER
 from poolhouse.isolation.refusals import sentence
 
@@ -94,9 +94,9 @@ def _may_be_one(one: Path, other: Path) -> bool:
 
 def _apart(runner: psutil.Process) -> bool:
     """Whether this process is a test run on a state of its own, which is not the setup ``runner`` limits: neither the state root ``runner``
-    runs on nor the account's. A test run is the one place a root is redirected (`home.under_test`), so an agent runs the tests it was given,
+    runs on nor the account's. A test run is the one place a root is redirected (`accountroots.under_test`), so an agent runs the tests it was given,
     those that start agents among them, on state made for them. A runner whose environment cannot be read is taken to run on this state."""
-    if not home.under_test():
+    if not accountroots.under_test():
         return False
     try:
         theirs = runner.environ()
@@ -105,7 +105,7 @@ def _apart(runner: psutil.Process) -> bool:
     named = theirs.get(home.ROOT_ENV)
     root = home.expand(named) if named else Path(theirs.get("HOME") or home.user_home()) / home.DEFAULT_NAME
     mine = home.home().resolve()   # resolved first: a ``..`` after a folder not made yet would otherwise hide where the path leads
-    return not any(_may_be_one(mine, limited) for limited in (root.resolve(), home.account_roots()[0]))
+    return not any(_may_be_one(mine, limited) for limited in (root.resolve(), accountroots.account_roots()[0]))
 
 
 def unattended() -> bool:
@@ -140,7 +140,7 @@ def refusal(action: str, key: str) -> caller.AgentRefused:
     return caller.AgentRefused(sentence(key))
 
 
-@home.real_roots
+@accountroots.real_roots
 def require_attended(action: str) -> None:
     """Refuse ``action`` at once, audited, to a process shown below the runner of an unattended agent (`unattended`), in a sandbox or without
     one."""
@@ -148,10 +148,10 @@ def require_attended(action: str) -> None:
         raise refusal(action, "unattended_caller")
 
 
-@home.real_roots
+@accountroots.real_roots
 def node_state() -> Path:
-    """The state of the node this account runs: the account's own, never one the environment names (`home.guarded`)."""
-    return home.guarded("node")
+    """The state of the node this account runs: the account's own, never one the environment names (`accountroots.guarded`)."""
+    return accountroots.guarded("node")
 
 
 def _session(raw: object) -> Session:
@@ -161,7 +161,7 @@ def _session(raw: object) -> Session:
     return Session(raw["board"], raw["name"], raw["parent"], raw["harness"], raw["person"])
 
 
-@home.real_roots
+@accountroots.real_roots
 def attest(state: Path | None = None) -> Ancestry:
     """The sessions the caller runs in, as the node of ``state`` (default: the account's) reads them from the caller's own process.
 
