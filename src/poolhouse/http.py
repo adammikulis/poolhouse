@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
@@ -26,6 +26,7 @@ from types import MappingProxyType
 from typing import Any
 
 from poolhouse import errors, lazy, macauth, sealing, serverkeys
+from poolhouse.hangup import hang_up
 from poolhouse.httpguard import Limits, Refused, resolve, split
 from poolhouse.log import warn
 from poolhouse.scopedflag import bound
@@ -591,7 +592,8 @@ def _resolve(control: Cancellation, address: tuple[str, int], timeout: float | N
 
 
 class Cancellation:
-    """Cancellable sockets for the maintained urllib requests above: close request sockets when their consumer cancels."""
+    """Cancellable sockets for the maintained urllib requests above: shut request sockets down when their consumer cancels.
+    The thread that makes the request still closes them."""
 
     def __init__(self) -> None:
         self.event = threading.Event()
@@ -605,22 +607,15 @@ class Cancellation:
         with self.lock:
             self.sockets.append(sock)
             if self.is_set():
-                self._close(sock)
+                hang_up(sock)
                 raise OSError('HTTP request cancelled')
 
     def set(self) -> None:
         with self.lock:
             self.event.set()
             for sock in self.sockets:
-                self._close(sock)
+                hang_up(sock)
             self.sockets.clear()
-
-    @staticmethod
-    def _close(sock: socket.socket) -> None:
-        with suppress(OSError):
-            sock.shutdown(socket.SHUT_RDWR)
-        with suppress(OSError):
-            sock.close()
 
     def connect(self, address: tuple[str, int], timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,
                 source_address: Any = None) -> socket.socket:
@@ -629,8 +624,8 @@ class Cancellation:
             if self.is_set():
                 raise OSError('HTTP request cancelled')
             sock = socket.socket(family, kind, protocol)
-            self.bind(sock)
             try:
+                self.bind(sock)
                 if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
                     sock.settimeout(timeout)
                 if source_address:

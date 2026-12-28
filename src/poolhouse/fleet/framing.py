@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from poolhouse.hangup import hang_up
 from poolhouse.http import MOST_BODY, Server
 
 __all__ = ["HEADER_S", "MOST_BODY", "MOST_CONNECTIONS", "MOST_UPLOAD", "Limited",
@@ -191,8 +192,7 @@ class Limited:
         return bool(got)
 
     def _hang_up(self) -> None:
-        with contextlib.suppress(OSError):
-            self.connection.shutdown(socket.SHUT_RDWR)  # type: ignore[attr-defined]
+        hang_up(self.connection)  # type: ignore[attr-defined]
 
 
 class LimitedServer(Server):
