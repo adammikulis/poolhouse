@@ -14,7 +14,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from poolhouse import safelaunch
+from poolhouse import accountroots, safelaunch
 from poolhouse.lock import Busy, held_by, only_one
 from poolhouse.platform import end_child, start_grouped
 
@@ -22,6 +22,10 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 # Seconds a build waits for another cutover to leave the boundary, and the most any caller may ask for.
 BOUNDARY_WAIT_S = 5.0
 BOUNDARY_WAIT_MAX_S = 10.0
+UNANSWERED = 124
+"""The status of a git that did not answer in its time, or was not started because an earlier one in its folder never did."""
+PROTECTED_FOLDERS = ("Desktop", "Documents", "Downloads", "Library/CloudStorage", "Library/Mobile Documents")
+"""The folders of an account's home that macOS asks about before a program may read them, iCloud Drive among them."""
 LOCAL_S = 60.0
 """The limit on a git call that talks to no remote."""
 REAP_S = 5.0
@@ -128,21 +132,30 @@ def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None 
     folder = str(checkout or "")
     try:
         if (left := _LEFT.get(folder)) is not None and left.poll() is None:
-            code, said = 124, f"git {_verb(words)} was not started, an earlier git here never answered{_withheld(folder, _verb(words))}"
+            code, said = UNANSWERED, f"git {_verb(words)} was not started, an earlier git here never answered{_withheld(folder, _verb(words))}"
         else:
             return _completed(argv, folder=folder, env=environment() if env is None else dict(env), timeout=timeout, input=input, **how)
     except subprocess.TimeoutExpired:
-        code, said = 124, f"git {_verb(words)} did not answer in {timeout:g} seconds{_withheld(folder, _verb(words))}"
+        code, said = UNANSWERED, f"git {_verb(words)} did not answer in {timeout:g} seconds{_withheld(folder, _verb(words))}"
     except OSError as why:
         code, said = 127, f"git could not be started: {why}"
     return subprocess.CompletedProcess(argv, code, empty, said.encode() if decode is None else said)
 
 
+def protected_by_macos(folder: str | Path) -> bool:
+    """Whether macOS asks before a program may read ``folder``: one of `PROTECTED_FOLDERS`, or on another volume. The path is taken as
+    written, since resolving it reads the folder, which may never answer."""
+    if sys.platform != "darwin" or not folder:
+        return False
+    path, home = Path(folder), accountroots.account_home()
+    return path.is_relative_to("/Volumes") or any(path.is_relative_to(home / name) for name in PROTECTED_FOLDERS)
+
+
 def _withheld(folder: str, verb: str) -> str:
-    """What a call that talks to no remote most likely waited on, for a person: on a Mac, a folder the system never let git into."""
-    if sys.platform != "darwin" or verb in NETWORK:
+    """What a call that talks to no remote most likely waited on, for a person, when macOS protects the folder."""
+    if verb in NETWORK or not protected_by_macos(folder):
         return ""
-    return (f". macOS is most likely not letting Poolhouse read {folder or 'this folder'}: restart the Mac, or allow Poolhouse "
+    return (f". macOS is most likely not letting Poolhouse read {folder}: restart the Mac, or allow Poolhouse "
             "in System Settings > Privacy & Security")
 
 

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import ipaddress
 import json
 import os
 import re
 import subprocess
-import sys
 import threading
 import time
 import urllib.parse
@@ -109,7 +109,9 @@ def git_identity(root: Path) -> str:
         elif ":" in origin:
             origin = origin.split("@")[-1].replace(":", "/", 1)
         origin = origin.removesuffix(".git").rstrip("/")
-    except git.GitFailed:
+    except git.GitFailed as why:
+        if why.status == runtime_git.UNANSWERED:
+            raise   # no answer is not "no origin": naming the project by its first commit would name another one
         origin = git.run(["rev-list", "--max-parents=0", "HEAD"], cwd=root).stdout.strip()
     if not origin:
         raise source.ProjectError("Project has no Git identity")
@@ -119,13 +121,19 @@ def git_identity(root: Path) -> str:
 LIST_WAIT_S = 2.0
 """How long a listing waits for the project folders, all of them together."""
 UNCHECKED = "not checked yet"
-UNREADABLE = "cannot be read: " + ("macOS is not letting Poolhouse into this folder" if sys.platform == "darwin"
-                                   else "Poolhouse is not allowed into this folder")
-WITHHELD = ("Operation not permitted", "Permission denied", "did not answer")
-"""What git says of a folder the system will not let it read, or that it never came back from."""
+WITHHELD_BY_MACOS = "cannot be read: macOS is not letting Poolhouse into this folder"
+NOT_ALLOWED = "cannot be read: Poolhouse is not allowed into this folder"
+SILENT = "cannot be read: git did not answer in this folder"
+REFUSALS = (os.strerror(errno.EPERM), os.strerror(errno.EACCES))
+"""What git passes on of the system's own refusal to let it into a folder."""
 MOVED = "This project folder moved or changed. Choose it again in Projects."
 TERMINAL_ONLY = ("The app cannot join a submodule, a separate git directory or a worktree of a bare repository: "
                  "start work from a terminal agent in this folder.")
+
+
+def _unreadable(root: Path, otherwise: str) -> str:
+    """Why a folder that could not be read is not offered: one macOS protects is one it is withholding."""
+    return WITHHELD_BY_MACOS if runtime_git.protected_by_macos(root) else otherwise
 
 
 def _git_line(path: Path) -> str:
@@ -219,6 +227,7 @@ class ProjectRegistry:
         """Held for the tables below and never for a folder's answer: a listing does not wait on a change that reads a folder."""
         self._checks: dict[str, Asked[Path | str | None]] = {}
         self._candidates: dict[str, Path] = {}
+        self._registered: set[str] = set()
         self._projects: dict[str, Project] = {}
         stored = read_json(self.path, {})
         self._coding = stored.get("coding_selection", {"id": None, "revision": 0})
@@ -237,7 +246,8 @@ class ProjectRegistry:
             except (OSError, git.GitFailed, source.ProjectError):
                 continue
             with self._rows:
-                self._candidates[identifier] = path
+                if identifier not in self._registered:   # the folder that was registered stays the one
+                    self._candidates[identifier] = path
                 self._projects.setdefault(identifier, Project(id=identifier, name=path.name, root=str(path), source_machine=self.machine))
 
     def register(self, root: Path, expected_project: str) -> dict:
@@ -260,6 +270,7 @@ class ProjectRegistry:
             with self._rows:
                 self._projects[identifier] = project
                 self._candidates[identifier] = top
+                self._registered.add(identifier)
             self._save()
         return self._board(project, self._check(identifier).ask(), LIST_WAIT_S)
 
@@ -458,14 +469,19 @@ class ProjectRegistry:
         try:
             root.stat()   # not `is_dir`, which calls a folder it may not read no folder
             return root.resolve() if identity(root) == identifier else ""
-        except (OSError, git.GitFailed, source.ProjectError) as why:
-            withheld = isinstance(why, PermissionError) or any(words in str(why) for words in WITHHELD)
-            return UNREADABLE if withheld else ""
+        except git.GitFailed as why:
+            if why.status == runtime_git.UNANSWERED:
+                return _unreadable(root, SILENT)
+            return _unreadable(root, NOT_ALLOWED) if any(words in str(why) for words in REFUSALS) else ""
+        except PermissionError:
+            return _unreadable(root, NOT_ALLOWED)
+        except (OSError, source.ProjectError):
+            return ""
 
     def _board(self, project: Project, check: Asked[Path | str | None], wait_s: float) -> dict:
         found = check.get(wait_s)
         if check.waiting_s() > runtime_git.LOCAL_S:
-            found = UNREADABLE
+            found = _unreadable(Path(project.root), SILENT)
         elif found is None:
             found = UNCHECKED
         available = isinstance(found, Path)

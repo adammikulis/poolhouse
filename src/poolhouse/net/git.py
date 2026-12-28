@@ -19,7 +19,7 @@ from poolhouse.net.hold import staging_dir
 
 __all__ = ["GitFailed", "clone", "commit_empty", "environment", "guarded", "head", "run"]
 
-WRITES_A_TREE = frozenset({"checkout", "worktree"})
+WRITES_A_TREE = frozenset({"apply", "checkout", "reset", "worktree"})
 """Local verbs whose time grows with the size of the repository."""
 TIMEOUT_S = 1800.0
 """The limit on a transfer (`runtime_git.NETWORK`) and on `WRITES_A_TREE`; every other call has `runtime_git.LOCAL_S`."""
@@ -27,7 +27,12 @@ SSH = re.compile(r"(?:ssh://)?[A-Za-z0-9_.-]+@([A-Za-z0-9][A-Za-z0-9.-]*)[:/]")
 
 
 class GitFailed(RuntimeError):
-    """git ran and failed, or is not installed."""
+    """git ran and failed, or is not installed. ``status`` is its exit status (`runtime_git.UNANSWERED` when it never answered), None
+    when no git ran."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 def environment(protocols: str, hooks: Path) -> dict[str, str]:
@@ -112,7 +117,7 @@ def _execute(args, cwd, env):
     limit = TIMEOUT_S if args and args[0] in runtime_git.NETWORK | WRITES_A_TREE else runtime_git.LOCAL_S
     done = runtime_git.run(cwd, *args, env=env, timeout=limit, hooks=True, image=_git())   # hooks: ``env`` names the empty hooks folder
     if done.returncode != 0:
-        raise GitFailed(f"git {' '.join(args)} failed: {(done.stderr or '').strip()}")
+        raise GitFailed(f"git {' '.join(args)} failed: {(done.stderr or '').strip()}", done.returncode)
     return done
 
 
