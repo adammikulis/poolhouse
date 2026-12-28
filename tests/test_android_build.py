@@ -191,15 +191,43 @@ def test_a_computer_with_an_sdk_of_its_own_gets_the_build_s_sdk_beside_it_never_
 
 def test_the_pins_cover_every_system_the_build_runs_on_and_name_one_sha_256_each():
     for name, package in tools.PACKAGES.items():
-        assert set(package.archives) == ({"any"} if name == "platform" else {"windows", "linux", "macos"}), name
+        covered = {"platform": {"any"}, "system-image": {"any"}, "emulator": {"windows-x64", "linux-x64", "macos-x64", "macos-aarch64"}}
+        assert set(package.archives) == covered.get(name, {"windows", "linux", "macos"}), name
+    assert set(tools.IMAGES) == {"aarch64", "x64"}
     assert set(tools.JDKS) == {("windows", "x64"), ("linux", "x64"), ("linux", "aarch64"), ("macos", "x64"), ("macos", "aarch64")}
-    every = [*build.tools.JDKS.values(), build.GRADLE, *(a for package in tools.PACKAGES.values() for a in package.archives.values())]
+    every = [*build.tools.JDKS.values(), build.GRADLE, *(image for _, image, _ in tools.IMAGES.values()),
+             *(a for name, package in tools.PACKAGES.items() if name != "system-image" for a in package.archives.values())]
     assert all(len(a.sha256) == 64 and a.url.startswith("https://") for a in every)
     assert len({a.sha256 for a in every}) == len(every)
     assert set(tools.TAURI_CLIS) >= {("windows", "x64"), ("linux", "x64"), ("linux", "aarch64"), ("macos", "x64"), ("macos", "aarch64")}
     clis = list(tools.TAURI_CLIS.values())
     assert all(len(a.sha256) == 64 and a.url.startswith("https://github.com/tauri-apps/tauri/releases/download/") for a in clis)
     assert len({a.sha256 for a in clis}) == len(clis)
+
+
+def test_a_package_under_another_licence_is_fetched_only_where_a_person_accepted_that_licence(tmp_path, monkeypatch):
+    pin_packages(monkeypatch, tmp_path)
+    monkeypatch.setitem(tools.PACKAGES, "platform-tools", tools.PACKAGES["platform-tools"]._replace(licence="canned-licence"))
+    mine = tmp_path / "mine"
+    with pytest.raises(build.Missing, match="canned-licence"):
+        tools.provide_sdk(tmp_path / "own", tools.BUILD, lambda: pytest.fail("asked to download before the licence"), [mine])
+    assert not (tmp_path / "own").exists()
+    (mine / "licenses").mkdir(parents=True)
+    (mine / "licenses" / "canned-licence").write_text("accepted by a person", encoding="utf-8")
+    before = sorted(mine.rglob("*"))
+    assert tools.provide_sdk(tmp_path / "own", tools.BUILD, NEVER, [mine]) == tmp_path / "own"
+    assert sorted(mine.rglob("*")) == before and not (tmp_path / "own" / "licenses").exists(), "no licence is written for a person"
+
+
+def test_an_emulator_is_pinned_for_each_computer_by_system_and_processor(monkeypatch):
+    for system, machine in (("macos", "aarch64"), ("windows", "x64")):
+        monkeypatch.setattr(tools, "system", lambda system=system: system)
+        monkeypatch.setattr(tools, "machine", lambda machine=machine: machine)
+        assert tools.archive_for("emulator") == tools.PACKAGES["emulator"].archives[f"{system}-{machine}"]
+    monkeypatch.setattr(tools, "system", lambda: "linux")
+    monkeypatch.setattr(tools, "machine", lambda: "aarch64")
+    with pytest.raises(build.Missing, match="pinned for linux on aarch64"):
+        tools.archive_for("emulator")
 
 
 def test_the_tauri_command_line_is_fetched_once_and_only_its_program_is_kept(tmp_path, monkeypatch):

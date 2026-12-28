@@ -1,4 +1,4 @@
-"""The programs the Android build and its phone check need: found on this computer, else fetched the first time they are needed.
+"""The programs the Android build, its phone check and the check's emulator need: found on this computer, else fetched the first time they are needed.
 
 Each is a release pinned here by the SHA-256 of its download, taken from the publisher's own address; a download that does not
 match is removed and used for nothing. They go into a folder of the build's own (`build.py`'s `--home`), never into a state
@@ -6,7 +6,9 @@ folder of Poolhouse and never into an SDK or JDK of the person's: what is found 
 put beside it. The Android SDK packages are Google's, under the terms at `SDK_TERMS`; the build says so when it fetches them.
 
 The SDK is laid out as `sdkmanager` lays it out (each package in the folder the SDK expects, with its `source.properties`), from
-the packages' own archives, so no licence file is written for the person and no package is installed through Gradle.
+the packages' own archives, so no licence file is written for the person and no package is installed through Gradle. A package under
+another licence than `SDK_LICENCE` (the arm64 system image) is fetched only where a person has already accepted that licence, which
+some SDK of this computer records in `licenses/`; else the build says which licence it is.
 """
 from __future__ import annotations
 
@@ -29,6 +31,8 @@ from typing import NamedTuple
 COMPILE_SDK = 37
 BUILD_TOOLS = "36.0.0"
 SDK_TERMS = "https://developer.android.com/studio/terms"
+SDK_LICENCE = "android-sdk-license"
+"""The licence Google's listing names for the packages a build needs, the emulator and the x86_64 system image."""
 JDK_MIN = 25
 """The oldest JDK the checks run on: the on-device model library (LiteRT-LM) is compiled for Java 25 (class file 69), and the llm module's unit
 tests load it on the JVM that runs them. The app itself is built for Java 17 and runs on Android's own runtime."""
@@ -61,13 +65,14 @@ Refused = Callable[[], str]
 
 PLATFORM = "ns11:platformDetailsType"
 GENERIC = "ns5:genericDetailsType"
+SYSTEM_IMAGE = "ns12:sysImgDetailsType"
 
 
 class Package(NamedTuple):
     places: tuple[str, ...]
     """Where the SDK keeps it (any of these will do; the first is where it is put)."""
     archives: dict[str, Archive]
-    """Its archive for each system (`any` for all)."""
+    """Its archive for each system (`any` for all), or for each system and processor (`macos-aarch64`)."""
     path: str
     """The name `sdkmanager` knows it by."""
     kind: str
@@ -75,6 +80,7 @@ class Package(NamedTuple):
     extra: str
     revision: tuple[int, ...]
     display: str
+    licence: str = SDK_LICENCE
 
 
 PACKAGES: dict[str, Package] = {
@@ -96,11 +102,40 @@ PACKAGES: dict[str, Package] = {
 }
 PACKAGES["ndk"] = Package((f"ndk/{NDK}",),
                           {"windows": Archive(GOOGLE + "android-ndk-r29-windows.zip", "4f83a1a87ea0d33ae2b43812ce27b768be949bc78acf90b955134d19e3068f1c"),
-                           "linux": Archive(GOOGLE + "android-ndk-r29-linux.zip", "9519205fcd776de1b4fa77cb6704da6a9c9b780affbebf2c6348a13f2324bffb"),
+                           "linux": Archive(GOOGLE + "android-ndk-r29-linux.zip", "4abbbcdc842f3d4879206e9695d52709603e52dd68d3c1fff04b3b5e7a308ecf"),
                            "macos": Archive(GOOGLE + "android-ndk-r29-darwin.zip", "4c3d649818e575c22c5c4e652fc1f76469889e22fc5a5cd690a76df6652806e7")},
                           f"ndk;{NDK}", GENERIC, "", tuple(int(n) for n in NDK.split(".")), f"NDK (Side by side) {NDK}")
 BUILD = ("platform", "build-tools", "platform-tools", "ndk")
 """The packages a build needs (the NDK compiles the app's Rust for the phone); the phone check needs `build-tools` and `platform-tools`."""
+
+EMULATOR_RELEASE = GOOGLE + "emulator-"
+PACKAGES["emulator"] = Package(("emulator",), {
+    "macos-aarch64": Archive(EMULATOR_RELEASE + "darwin_aarch64-16970787.zip", "9824ef77c4319fe123e6446d9a8b88e49c51eea458ef85986f7fc309499ee3ac"),
+    "macos-x64": Archive(EMULATOR_RELEASE + "darwin_x64-16970787.zip", "fd9bcc7b35946e86f85d6b989db71d05830e0b97692c89a29da426225cc97395"),
+    "windows-x64": Archive(EMULATOR_RELEASE + "windows_x64-16970787.zip", "d069eab462ea1da4a18e21b0887c4f95ea240ffba26a1760db056a6f1b0c0338"),
+    "linux-x64": Archive(EMULATOR_RELEASE + "linux_x64-16970787.zip", "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26")},
+    "emulator", GENERIC, "", (37, 3, 10), "Android Emulator")
+
+IMAGE_API = f"{COMPILE_SDK}.0"
+IMAGES = {"aarch64": ("arm64-v8a", Archive(GOOGLE + "sys-img/google_apis/arm64-v8a-37.0_r08.zip", "a805271ba138841e1b960c0ffca3c54d4fd1165262db7a3c390063c08fbe61fc"), "android-sdk-arm-dbt-license"),
+          "x64": ("x86_64", Archive(GOOGLE + "sys-img/google_apis/x86_64-37.0_r08.zip", "75ed072b88f9bb7edde0e3d22427deddbdad8be168b058a79269b55de40f6f25"), SDK_LICENCE)}
+"""The system image the emulator boots, by the computer's processor: its ABI, archive and licence. The x86_64 one runs the app's arm64
+library through the image's own translation."""
+
+
+def system_image(processor: str) -> Package:
+    """The system image package for a computer whose processor is `processor` (`aarch64` or `x64`)."""
+    abi, archive, licence = IMAGES[processor]
+    record = (f"<api-level>{IMAGE_API}</api-level><extension-level>22</extension-level><base-extension>true</base-extension>"
+              "<tag><id>google_apis</id><display>Google APIs</display></tag><vendor><id>google</id><display>Google Inc.</display></vendor>"
+              f"<abi>{abi}</abi>")
+    return Package((f"system-images/android-{IMAGE_API}/google_apis/{abi}",), {"any": archive},
+                   f"system-images;android-{IMAGE_API};google_apis;{abi}", SYSTEM_IMAGE, record, (8,),
+                   f"Google APIs {abi} System Image", licence)
+
+
+EMULATOR = ("platform", "build-tools", "platform-tools", "emulator", "system-image")
+"""What the phone check's emulator needs: the emulator, an image to boot and the SDK tools it is driven with."""
 
 TAURI_RELEASE = "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-"
 TAURI_CLIS = {("windows", "x64"): Archive(TAURI_RELEASE + "x86_64-pc-windows-msvc.zip", "b4ecddd30c3150e0c9ca829a2b65d8c56e03adfb94bb9bb2437cafb2c0b32f3c"),
@@ -125,6 +160,9 @@ def system() -> str:
 
 def machine() -> str:
     return "aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+
+
+PACKAGES["system-image"] = system_image(machine())
 
 
 def digest(path: Path) -> str:
@@ -216,7 +254,8 @@ def write_record(folder: Path, package: Package) -> None:
     """The `package.xml` that tells Android's tools what a folder of the SDK is, as `sdkmanager` writes it, minus a licence reference:
     nobody accepts a licence here. The folder holds the package only once this exists."""
     space = ('xmlns:ns2="http://schemas.android.com/repository/android/common/02" xmlns:ns5="http://schemas.android.com/repository/android/generic/02" '
-             'xmlns:ns11="http://schemas.android.com/sdk/android/repo/repository2/03" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"')
+             'xmlns:ns11="http://schemas.android.com/sdk/android/repo/repository2/03" xmlns:ns12="http://schemas.android.com/sdk/android/repo/sys-img2/03" '
+             'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"')
     major, minor, micro = (*package.revision, None, None)[:3]
     revision = "".join(f"<{tag}>{n}</{tag}>" for tag, n in (("major", major), ("minor", minor), ("micro", micro)) if n is not None)
     (folder / "package.xml").write_text(
@@ -235,14 +274,29 @@ def find_sdk(candidates: list[Path], names: tuple[str, ...] = BUILD) -> Path:
     raise Missing(f"No Android SDK at {where} holds {', '.join(names)}.")
 
 
-def provide_sdk(root: Path, names: tuple[str, ...], refused: Refused) -> Path:
-    """The SDK in `root`, with each package of `names` it lacks fetched and laid out where the SDK keeps it."""
+def archive_for(name: str) -> Archive:
+    """The archive of `PACKAGES[name]` for this computer."""
+    package = PACKAGES[name]
+    found = package.archives.get(f"{system()}-{machine()}") or package.archives.get(system()) or package.archives.get("any")
+    if found is None:
+        raise Missing(f"No {package.display} is pinned for {system()} on {machine()}.")
+    return found
+
+
+def provide_sdk(root: Path, names: tuple[str, ...], refused: Refused, accepted_in: list[Path] | None = None) -> Path:
+    """The SDK in `root`, with each package of `names` it lacks fetched and laid out where the SDK keeps it. A licence other than
+    `SDK_LICENCE` must be recorded as accepted by `root` or one of `accepted_in`."""
     todo = lacking(root, names)
+    for licence in sorted({PACKAGES[name].licence for name in todo} - {SDK_LICENCE}):
+        if not any((sdk / "licenses" / licence).is_file() for sdk in [root, *(accepted_in or [])]):
+            needing = ", ".join(PACKAGES[name].display for name in todo if PACKAGES[name].licence == licence)
+            raise Missing(f"{needing} is under the licence `{licence}`, which nobody on this computer has accepted. Accept it once in "
+                          f"Android Studio's SDK Manager or with `sdkmanager --licenses` ({SDK_TERMS}), then run this again.")
     if todo:
         print(f"build: the Android SDK packages {', '.join(todo)} are Google's, under {SDK_TERMS}", file=sys.stderr, flush=True)
     for name in todo:
         package = PACKAGES[name]
-        install(fetch(package.archives.get(system()) or package.archives["any"], root / ".downloads", refused), root / package.places[0])
+        install(fetch(archive_for(name), root / ".downloads", refused), root / package.places[0])
         write_record(root / package.places[0], package)
     return root
 

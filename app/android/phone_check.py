@@ -1,24 +1,35 @@
-"""Checks the installed Poolhouse app on a connected phone, and touches nothing else on that phone.
+"""Checks the Poolhouse app on Poolhouse's own Android emulator, or on a real phone named with --serial, and nothing else on either.
 
-    python3 app/android/phone_check.py --serial SERIAL --apk app.apk --out FOLDER [step ...]
+    python app/android/phone_check.py --out FOLDER [step ...]                                  on the emulator: the standard check
+    python app/android/phone_check.py --serial SERIAL --apk app.apk --out FOLDER [step ...]    on a real phone: the last check
 
-Steps: ``install``, ``home``, ``models``, ``download``, ``chat``, ``reinstall``, ``crashes``. With none named: install, home, models,
-crashes. ``download`` and ``chat`` need the model on the phone; ``reinstall`` removes the app and installs it again to see that the
-model stayed.
+Steps: ``install``, ``home``, ``models``, ``scan``, ``link``, ``download``, ``chat``, ``crashes``. With none named: on the emulator
+install, home, models, scan, link, crashes; on a phone install, home, models, crashes. ``scan`` and ``link`` are the emulator's alone:
+each links to a sample computer on this computer that answers canned data, ``scan`` by the app reading that computer's QR code with
+the camera (which is shown the code), ``link`` by the same link opened from outside. ``download`` and ``chat`` need the model on the
+phone. What the emulator cannot show is the table in app/android/README.md, which this
+check reads: a step listed there is reported as not checkable, never as passed, and the table is printed at the end.
 
-The phone holds a person's private data, so :class:`Phone` has no way to do more than this:
+Without --serial the check fetches what it lacks (pinned, into the build's folder), starts an emulator of its own (`emulator.py`), runs
+there and stops it, also when a step fails. It takes no phone or emulator that is already there; a phone is used only when --serial
+names it.
 
-- install, remove, open and read the log of the Poolhouse app's own debug build;
+A real phone holds a person's private data, so :class:`Phone` has no way to do more than this:
+
+- install, open and read the log of the Poolhouse app's own debug build;
 - read the screen's text, tap, type and press back only while that app is the focused window;
 - take a screenshot only while it is focused and nothing of the system (lock screen, notification, shade) is drawn over it, checked
   before and after, with the status bar cut off.
 
-It never wakes or unlocks the phone and changes no setting: where a person has to unlock, allow or tap, it says so once and waits.
+It never wakes or unlocks a phone and changes no setting: where a person has to unlock, allow or tap, it says so once and waits. Only
+:class:`OwnEmulator`, the one this check started, is woken and has Android's questions answered.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import functools
 import os
 import re
 import shlex
@@ -26,15 +37,24 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.parse
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
 
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 PACKAGE = "app.poolhouse.phone"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
-#: The share of the screen's height cut from the top of a screenshot: the status bar shows other apps' notification icons.
+#: The APK `build.py` writes, installed when --apk names none.
+BUILT_APK = ROOT / "app" / "src-tauri" / "gen" / "android" / "app" / "build" / "outputs" / "apk" / "universal" / "debug" / "app-universal-debug.apk"
+#: The one place what the emulator cannot show is written.
+README = HERE / "README.md"
+LIMITS = ("<!-- emulator-cannot -->", "<!-- /emulator-cannot -->")
+#: The share of the screen's height cut from the top of a real phone's screenshot: its status bar shows other apps' notification
+#: icons. The cut takes some of the app's own top row with it, so the check's own emulator, with nothing private on it, is not cut.
 STATUS_BAR = 0.06
 #: Seconds the app may be out of front, as while a screen opens, before the person is asked to bring it back.
 GRACE = 15
@@ -43,8 +63,18 @@ ANSWER = "391"
 MODEL = "Gemma 4 E2B"
 #: How every model's title begins: a model's own button lies between its title and the next one.
 MODELS = "Gemma 4 "
-STEPS = ("install", "home", "models", "download", "chat", "reinstall", "crashes")
-DEFAULT_STEPS = ("install", "home", "models", "crashes")
+#: Android's own window that asks for a permission, and its buttons that allow, in the order they are preferred.
+PERMISSIONS = "com.google.android.permissioncontroller"
+ALLOWS = ("While using the app", "Allow")
+#: The app's bottom bar, top to bottom of each place, and words each shows on a phone with no computer linked.
+TABS = (("Chat", ""), ("Jobs", ""), ("Pool", "Link a computer"), ("Studio", ""), ("Settings", ""))
+STEPS = ("install", "home", "models", "scan", "link", "download", "chat", "crashes")
+PHONE_STEPS = ("install", "home", "models", "crashes")
+EMULATOR_STEPS = ("install", "home", "models", "scan", "link", "crashes")
+#: CPU permits held while the emulator runs: as many as it is given processors.
+PERMITS = 4
+#: Seconds a screen is waited for on the check's own emulator: nobody there has to unlock or tap anything.
+OWN_PATIENCE = 180
 
 
 class Failed(Exception):
@@ -67,6 +97,35 @@ class Node:
     @property
     def words(self) -> str:
         return self.text or self.description
+
+
+@dataclass(frozen=True)
+class Sample:
+    """The sample computer's offer: its `poolhouse://link` address, and a picture of the same link as a QR code."""
+
+    link: str
+    picture: Path
+
+
+@dataclass(frozen=True)
+class Limit:
+    """One row of the README's table of what the emulator cannot show."""
+
+    name: str
+    steps: tuple[str, ...]
+    why: str
+    real: str
+
+
+def limits(readme: Path = README) -> list[Limit]:
+    text = readme.read_text(encoding="utf-8")
+    start, end = LIMITS
+    if start not in text or end not in text:
+        raise Failed(f"{readme} has no table between {start} and {end}.")
+    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in text.split(start, 1)[1].split(end, 1)[0].splitlines() if line.strip().startswith("|")]
+    return [Limit(name, tuple(step for step in re.findall(r"[a-z]+", steps) if step in STEPS), why, real)
+            for name, steps, why, real in rows[2:]]
 
 
 def focused_package(window: str) -> str:
@@ -92,8 +151,8 @@ def png(width: int, height: int, rgba: bytes) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
 
 
-def without_status_bar(raw: bytes) -> bytes:
-    """``screencap``'s raw picture as a PNG with its top rows left out."""
+def screen_png(raw: bytes, top_cut: float) -> bytes:
+    """``screencap``'s raw picture as a PNG with ``top_cut`` of its height left off the top."""
     if len(raw) < 16:
         raise Failed("The phone gave no picture.")
     width, height = struct.unpack_from("<II", raw)
@@ -102,11 +161,13 @@ def without_status_bar(raw: bytes) -> bytes:
     pixels = raw[len(raw) - size:]
     if width <= 0 or height <= 0 or len(raw) - size not in (12, 16):
         raise Failed("The phone's picture is not in the expected form.")
-    cut = int(height * STATUS_BAR)
+    cut = int(height * top_cut)
     return png(width, height - cut, pixels[cut * width * 4:])
 
 
 class Phone:
+    top_cut = STATUS_BAR
+
     def __init__(self, serial: str, adb: Path, run: Callable[..., subprocess.CompletedProcess] = subprocess.run):
         if not serial:
             raise Failed("Name the phone with --serial.")
@@ -129,9 +190,6 @@ class Phone:
     def install(self, apk: Path) -> None:
         self._adb("install", "-r", str(apk), timeout=600)
 
-    def uninstall(self) -> None:
-        self._adb("uninstall", PACKAGE)
-
     def launch(self) -> None:
         self._shell(f"am start -n {ACTIVITY}")
 
@@ -146,10 +204,8 @@ class Phone:
         window = self._window()
         return focused_package(window) == PACKAGE and not covered(window)
 
-    def nodes(self) -> list[Node] | None:
-        """The app's own text on the screen: None when it is not in front, empty when it is but cannot be read just now."""
-        if not self.in_front():
-            return None
+    def _dump(self, package: str) -> list[Node]:
+        """The text `package` shows, from the screen's own description of itself."""
         said = self._adb("exec-out", "uiautomator", "dump", "/dev/tty").decode(errors="replace")
         start, end = said.find("<?xml"), said.rfind("</hierarchy>")
         if start < 0 or end < 0:
@@ -159,11 +215,16 @@ class Phone:
         if "<!" in text:  # a screen dump has no document type or entity; one that does is not read
             return []
         for element in ElementTree.fromstring(text).iter("node"):  # noqa: S314 - no entity can be in it, checked above
-            if element.get("package") != PACKAGE:
+            if element.get("package") != package:
                 continue
             left, top, right, bottom = map(int, re.findall(r"-?\d+", element.get("bounds", "[0,0][0,0]")))
-            found.append(Node(element.get("text", ""), element.get("content-desc", ""), left, top, right, bottom))
+            # An empty field of the app's page gives its label only as `hint`.
+            found.append(Node(element.get("text", ""), element.get("content-desc", "") or element.get("hint", ""), left, top, right, bottom))
         return found
+
+    def nodes(self) -> list[Node] | None:
+        """The app's own text on the screen: None when it is not in front, empty when it is but cannot be read just now."""
+        return self._dump(PACKAGE) if self.in_front() else None
 
     def tap(self, node: Node) -> bool:
         if not self.uncovered():
@@ -191,7 +252,7 @@ class Phone:
         if not self.uncovered():
             return False
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(without_status_bar(raw))
+        path.write_bytes(screen_png(raw, self.top_cut))
         return True
 
     def pid(self) -> str:
@@ -202,6 +263,41 @@ class Phone:
         if not pid.isdigit():
             raise Failed("No process of the app to read the log of.")
         return self._adb("logcat", "-d", f"--pid={pid}").decode(errors="replace")
+
+
+class OwnEmulator(Phone):
+    """The emulator this check started: nobody's phone, so it may be woken, its questions answered and any of it photographed."""
+
+    top_cut = 0.0
+
+    def question(self) -> list[Node]:
+        """What Android's permission window shows, empty when it is not asking."""
+        return self._dump(PERMISSIONS) if focused_package(self._window()) == PERMISSIONS else []
+
+    def allow(self) -> bool:
+        asked = self.question()
+        for words in ALLOWS:
+            if button := next((node for node in asked if node.words == words), None):
+                x, y = button.centre
+                self._shell(f"input tap {x} {y}")
+                return True
+        return False
+
+    def recover(self) -> None:
+        """Brings the app back in front: awake, unlocked, Android's question allowed, the app opened."""
+        if not self.allow():
+            self._shell("input keyevent KEYCODE_WAKEUP")
+            self._shell("wm dismiss-keyguard")
+            self.launch()
+
+    def snapshot(self, path: Path) -> None:
+        """The whole screen as it is, the app or not: there is nothing private on this one."""
+        raw = self._adb("exec-out", "screencap")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(screen_png(raw, self.top_cut))
+
+    def open_link(self, link: str) -> None:
+        self._shell(f"am start -a android.intent.action.VIEW -d {shlex.quote(link)} {PACKAGE}")
 
 
 def pick(nodes: list[Node], words: str) -> Node | None:
@@ -217,9 +313,15 @@ def printed(line: str) -> None:
 
 class Check:
     def __init__(self, phone: Phone, apk: Path, out: Path, patience: float = 900, pause: Callable[[float], None] = time.sleep,  # noqa: PLR0913
-                 clock: Callable[[], float] = time.monotonic, say: Callable[[str], None] | None = None):  # the clock and the voice are injected
+                 clock: Callable[[], float] = time.monotonic, say: Callable[[str], None] | None = None,  # the clock and the voice are injected
+                 blocked: dict[str, str] | None = None, sample: Sample | None = None):
         self.phone, self.apk, self.out, self.patience = phone, apk, out, patience
         self.pause, self.clock, self.say = pause, clock, say or printed
+        self.own = phone if isinstance(phone, OwnEmulator) else None
+        self.blocked, self.sample = blocked or {}, sample
+        self.passed: list[str] = []
+        self.failed: list[str] = []
+        self.unchecked: list[str] = []
         self.pids: set[str] = set()
         self.away: float | None = None
         self.told = False
@@ -231,7 +333,8 @@ class Check:
             file.write(line + "\n")
 
     def wait(self, what: str, found: Callable[[list[Node]], Node | bool | None], patience: float | None = None) -> Node | bool:
-        """Reads the app's screen until ``found`` answers; says once when the person has to bring the app back."""
+        """Reads the app's screen until ``found`` answers. While the app is away, a person is told once to bring it back; our own
+        emulator brings it back itself."""
         deadline = self.clock() + (self.patience if patience is None else patience)
         while True:
             pid = self.phone.pid()
@@ -241,8 +344,12 @@ class Check:
             if nodes is None:
                 self.away = self.clock() if self.away is None else self.away
                 if not self.told and self.clock() - self.away >= GRACE:
-                    self.report("WAITING: unlock the phone and open Poolhouse (answer anything it asks).")
-                    self.told = True
+                    if self.own:
+                        self.own.recover()
+                        self.away = None
+                    else:
+                        self.report("WAITING: unlock the phone and open Poolhouse (answer anything it asks).")
+                        self.told = True
             else:
                 self.away, self.told = None, False
                 answer = found(nodes)
@@ -268,17 +375,30 @@ class Check:
         else:
             self.report(f"picture skipped ({name}): the app was not alone on the screen")
 
-    def home(self) -> None:
-        """Back to the first screen, by the back key only."""
-        for _ in range(6):
-            nodes = self.wait("the app", lambda found: found or None)
-            tab = pick(nodes, "Chats")
-            if tab and any(n.words == "Inbox" for n in nodes):
-                self.phone.tap(tab)
-                return
-            self.phone.back()
+    def asked(self, what: str, name: str, patience: float = 10) -> bool:
+        """Android's question about `what`, when it asks: on our emulator it is photographed and allowed; a person is told to."""
+        if not self.own:
+            self.report(f"ON THE PHONE: if Android asks about {what}, allow it.")
+            return False
+        deadline = self.clock() + patience
+        while not (question := self.own.question()):
+            if self.clock() >= deadline:
+                return False
             self.pause(1)
-        raise Failed("The first screen was not reached.")
+        self.own.snapshot(self.out / f"{name}.png")
+        self.report(f"Android asked about {what}: \"{next((n.words for n in question if n.words), '')}\" ({name}.png)")
+        if not self.own.allow():
+            raise Failed(f"Android asked about {what} with no button this check knows.")
+        return True
+
+    def start(self) -> None:
+        self.phone.launch()
+        self.wait("the app", lambda nodes: nodes or None)
+
+    def tab(self, name: str) -> None:
+        """A place of the app, by its button in the bottom bar."""
+        self.press(name)
+        self.pause(1)
 
     # The steps.
 
@@ -293,30 +413,76 @@ class Check:
         if others:
             raise Failed(f"The phone has more than the one app: {others}")
 
-    def start(self) -> None:
-        self.phone.launch()
-        self.wait("the app", lambda nodes: nodes or None)
-
     def check_home(self) -> None:
+        """The five places of the app, each opened from the bottom bar and photographed."""
         self.start()
-        self.home()
-        self.see("Chats")
-        nodes = self.wait("the first screen", lambda found: found or None)
-        if any("Scan the code" in n.words for n in nodes):
-            raise Failed("The app opened on the linking screen.")
-        self.picture("01-chats")
-        for number, tab in enumerate(("Pool", "Work", "Inbox"), start=2):
-            self.press(tab)
-            self.pause(1)
-            self.picture(f"{number:02d}-{tab.lower()}")
-        self.home()
+        for number, (name, shows) in enumerate(TABS, start=1):
+            self.tab(name)
+            if shows:
+                self.see(shows)
+            self.picture(f"{number:02d}-{name.lower()}")
+        self.tab(TABS[0][0])
 
     def models(self) -> None:
         self.start()
-        self.home()
-        self.press("Phone models")
+        self.tab("Pool")
+        self.press("Models")
+        self.see("Models on this phone")
         self.see(MODEL)
-        self.picture("05-models")
+        self.picture("06-models")
+
+    def sampled(self) -> Sample:
+        if not self.own or not self.sample:
+            raise Failed("This links to a sample computer beside the emulator; on a phone, link it to your computer by hand.")
+        return self.sample
+
+    def words(self) -> None:
+        """Waits for the words to compare, answering Android's question about the local network on the way."""
+        deadline = self.clock() + 90
+        while True:
+            if self.own.question():
+                self.asked("reaching devices on the network", "09-network-question")
+                self.press("Link")  # the first try stopped at the question; the address is still in its field
+            shown = self.phone.nodes() or []
+            if pick(shown, "Check the words"):
+                return
+            if self.clock() >= deadline:
+                said = next((n.words for n in shown if "may not" in n.words or "Error" in n.words), "")
+                raise Failed(f"The words to compare were not shown. {said}".strip())
+            self.pause(2)
+
+    def agree(self, name: str) -> None:
+        """The words agreed, the computer linked, then removed again."""
+        self.picture(f"{name}-words")
+        self.press("They match")
+        self.see("Linked computer", patience=90)
+        self.picture(f"{name}-linked")
+        self.press("Unlink")
+        self.see("Link a computer", patience=90)
+        self.report("linked to the sample computer (canned data) over its pinned certificate, then unlinked")
+
+    def scan(self) -> None:
+        """Linking by the join code: the app reads the sample computer's QR code with the camera, which is shown it."""
+        self.sampled()
+        self.start()
+        self.tab("Pool")
+        self.press("Devices")
+        self.press("Scan the code")
+        self.asked("the camera", "07-camera-question")
+        self.words()
+        self.report("the app read the join code from its camera")
+        self.agree("10-scan")
+
+    def link(self) -> None:
+        """Linking by a `poolhouse://link` address opened from outside the app, as a tapped one does."""
+        sample = self.sampled()
+        self.start()
+        self.own.open_link(sample.link)
+        # An opened link reloads the page on Pool. Wait for the address it fills in: the page from before may show the same card.
+        self.see(urllib.parse.parse_qs(urllib.parse.urlsplit(sample.link).query)["at"][0])
+        self.press("Link")
+        self.words()
+        self.agree("11-link")
 
     def button_under(self, title: str, labels: tuple[str, ...]) -> Callable[[list[Node]], Node | None]:
         def found(nodes: list[Node]) -> Node | None:
@@ -328,39 +494,28 @@ class Check:
             return below[0] if below else None
         return found
 
-    def reuse(self) -> bool:
-        """Taps the app's offer of the models an earlier install left, if it makes one; the system's own question is the person's."""
-        nodes = self.wait("the models", lambda found: found if pick(found, MODEL) else None)
-        if not any(n.words == "Use them" for n in nodes):
-            return False
-        self.press("Use them")
-        self.report('ON THE PHONE: tap "Use this folder", then "Allow".')
-        return True
+    def ready(self, nodes: list[Node]) -> Node | None:
+        """The model's title once it is in use, else its Use button."""
+        return next((n for n in nodes if n.words.startswith(MODEL) and "in use" in n.words), None) or self.button_under(MODEL, ("Use",))(nodes)
 
     def download(self) -> None:
         self.models()
-        if self.reuse():
-            self.wait("the copied model", self.button_under(MODEL, ("Use", "In use")), patience=1800)
-        button = self.wait("the model's button", self.button_under(MODEL, ("Download ", "Continue download", "Use", "In use")))
+        button = self.wait("the model's button",
+                           lambda nodes: self.ready(nodes) or self.button_under(MODEL, ("Download ", "Continue download"))(nodes))
         if button.words.startswith(("Download ", "Continue download")):
             if not self.phone.tap(button):
                 raise Failed("The download button could not be tapped.")
-            self.pause(3)
-            nodes = self.wait("the download", lambda found: found or None)
-            if any("network is metered" in n.words for n in nodes):
-                self.press("Cancel")
-                raise Failed("The network is metered: nothing was downloaded. Connect the phone to Wi-Fi.")
-            self.wait("the finished download", self.button_under(MODEL, ("Use", "In use")), patience=3600)
-        button = self.wait("the downloaded model", self.button_under(MODEL, ("Use", "In use")))
+            self.asked("notifications", "12-notification-question", patience=5)
+            button = self.wait("the finished download", self.ready, patience=3600)
         if button.words == "Use":
             self.phone.tap(button)
-        self.picture("06-downloaded")
+        self.picture("12-downloaded")
 
     def chat(self) -> None:
         self.start()
-        self.home()
-        self.press("Model on this phone")
-        self.press("Ask the model on this phone")
+        self.tab("Chat")
+        self.see(f"Chat with {MODEL}")
+        self.press("Message")
         if not self.phone.type_text(QUESTION):
             raise Failed("The question could not be typed.")
         self.press("Send")
@@ -368,18 +523,7 @@ class Check:
         # The line counting the context's tokens can hold any number, so it is not an answer.
         self.wait("the model's answer", lambda nodes: any(ANSWER in n.words and "tokens" not in n.words for n in nodes), patience=600)
         self.report(f"the model on the phone answered {ANSWER} within {self.clock() - started:.0f} s")
-        self.picture("07-chat")
-
-    def reinstall(self) -> None:
-        self.phone.uninstall()
-        self.phone.install(self.apk)
-        self.report("removed the app (its link and settings with it) and installed it again")
-        self.models()
-        if not self.reuse():
-            raise Failed("The app offers no model left from before: it would have to be downloaded again.")
-        self.wait("the model still on the phone", self.button_under(MODEL, ("Use", "In use")), patience=1800)
-        self.report(f"{MODEL} was still on the phone: nothing downloaded")
-        self.picture("08-after-reinstall")
+        self.picture("13-chat")
 
     def crashes(self) -> None:
         pid = self.phone.pid()
@@ -394,19 +538,40 @@ class Check:
                 raise Failed(f"The app crashed (see log-{pid}.txt).")
         self.report(f"no crash in the app's log ({len(self.pids)} process(es))")
 
+    def left_behind(self, step: str) -> None:
+        """The screen as a failed step left it: only on our own emulator, where nothing is private."""
+        if self.own:
+            with contextlib.suppress(Failed, subprocess.TimeoutExpired):
+                self.own.snapshot(self.out / f"{step}-failed.png")
+                self.report(f"picture: {step}-failed.png")
+
     def run(self, steps: list[str]) -> bool:
-        ok = True
         for step in steps:
+            if why := self.blocked.get(step):
+                self.report(f"NOT CHECKABLE HERE {step}: {why}")
+                self.unchecked.append(step)
+                continue
             action = self.check_home if step == "home" else getattr(self, step)
             try:
                 action()
                 self.report(f"PASS {step}")
+                self.passed.append(step)
             except Failed as failure:
                 self.report(f"FAIL {step}: {failure}")
-                ok = False
+                self.failed.append(step)
+                self.left_behind(step)
                 if step == "install":
                     break
-        return ok
+        return not self.failed
+
+
+def emulator_report(check: Check, rows: list[Limit]) -> None:
+    """The end of an emulator run: what was checked, what was not, and the whole list of what only a real phone shows."""
+    check.report(f"emulator: passed {', '.join(check.passed) or 'nothing'}; failed {', '.join(check.failed) or 'nothing'}; "
+                 f"not checkable here {', '.join(check.unchecked) or 'none of the steps asked'}")
+    check.report("Only a real phone shows these (app/android/README.md):")
+    for row in rows:
+        check.report(f"  {row.name}: {row.why} On a phone: {row.real}")
 
 
 def apk_package(apk: Path, sdk: Path, run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> str:
@@ -417,13 +582,24 @@ def apk_package(apk: Path, sdk: Path, run: Callable[..., subprocess.CompletedPro
     return done.stdout.decode().strip()
 
 
+def ours(apk: Path, sdk: Path) -> Path:
+    found = apk_package(apk, sdk)
+    if found != PACKAGE:
+        raise Failed(f"{apk} is {found or 'not a readable APK'}, not {PACKAGE}: nothing was installed.")
+    return apk
+
+
+def android() -> None:
+    """Makes the build's modules and Poolhouse's importable: this file is run as a script."""
+    sys.path[:0] = [str(HERE), str(ROOT / "scripts"), str(ROOT / "src")]
+
+
 def find_sdk(asked: Path | None) -> Path:
     """The SDK `asked` names, else one of this computer's that holds `aapt2` and `adb`, else the build's own: its `platform-tools`
     and `build-tools` are fetched into the build's folder the first time (`android_tools.py`)."""
     if asked:
         return asked
-    here = Path(__file__).resolve().parent
-    sys.path[:0] = [str(here), str(here.parents[1] / "src")]
+    android()
     import android_tools as tools
     import build
 
@@ -439,25 +615,102 @@ def find_sdk(asked: Path | None) -> Path:
             raise Failed(str(missing)) from missing
 
 
+@contextlib.contextmanager
+def sample_computer(classpath: Path, java: Path, out: Path, start: Callable[..., subprocess.Popen],
+                    end: Callable[[int], object]) -> Iterator[Sample]:
+    """The sample computer of the app's own checks (core, `SampleDay.kt`) on this computer's loopback, which an emulator reaches at
+    10.0.2.2, while the block runs."""
+    out.mkdir(parents=True, exist_ok=True)
+    log, picture = out / "sample-computer.log", out / "join-code.png"
+    with log.open("wb") as output:
+        process = start([str(java / "bin" / "java"), "-cp", classpath.read_text(encoding="utf-8").strip(), "app.poolhouse.core.SampleDayKt",
+                         "0", str(picture)], stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.monotonic() + 120
+        while "sample computer ready" not in (said := log.read_text(encoding="utf-8", errors="replace")):
+            if process.poll() is not None or time.monotonic() >= deadline:
+                raise Failed(f"The sample computer did not start: {said.strip()[-300:]}")
+            time.sleep(1)
+        offer = re.search(r"^link for 10\.0\.2\.2: (poolhouse://link\S+)$", said, re.M)
+        if not offer or not picture.is_file():
+            raise Failed("The sample computer offered no link, or no picture of it.")
+        yield Sample(offer.group(1), picture)
+    finally:
+        end(process.pid)
+
+
+def sample_for(home: Path, out: Path) -> Callable[[], contextlib.AbstractContextManager[Sample]]:
+    """Builds the sample computer's classpath (before any CPU permit is held: the build takes its own) and says how to start it."""
+    import build
+
+    from poolhouse import provision
+    from poolhouse.platform import start_process
+    from poolhouse.serve.process import kill_process_tree
+
+    if build.main(["sample", "--home", str(home)]) != 0:
+        raise Failed("The sample computer could not be built.")
+    java = build.provided(lambda: build.find_java(dict(os.environ)),
+                          lambda: build.tools.provide_java(home / "jdk", provision.download_refusal), f"a JDK {build.JDK_MIN}")
+    classpath = HERE / "core" / "build" / "sample-classpath.txt"
+    return functools.partial(sample_computer, classpath, java, out, start_process, kill_process_tree)
+
+
+def on_phone(args: argparse.Namespace, steps: list[str]) -> bool:
+    sdk = find_sdk(args.sdk)
+    apk = ours(args.apk, sdk)
+    adb = sdk / "platform-tools" / ("adb.exe" if sys.platform == "win32" else "adb")
+    return Check(Phone(args.serial, adb), apk, args.out).run(steps)
+
+
+def on_emulator(args: argparse.Namespace, steps: list[str]) -> bool:
+    android()
+    import build
+    import emulator
+    import testslots
+
+    from poolhouse import provision
+
+    rows = limits()
+    blocked = {step: row.name for row in rows for step in row.steps}
+    env = dict(os.environ)
+    try:
+        home = build.folder_for(args.home, env)
+        sdk = emulator.provide(home, env, provision.download_refusal)
+        apk = ours(args.apk, sdk)
+        linking = {"scan", "link"} & set(steps)
+        computer = sample_for(home, args.out) if linking else contextlib.nullcontext
+        with testslots.lease(PERMITS, 1, label="Android emulator check"), computer() as sample:
+            camera = sample.picture if sample else None
+            with emulator.owned(home, sdk, keep_data=args.keep_data, camera=camera) as device:
+                phone = OwnEmulator(device.serial, device.adb, functools.partial(subprocess.run, env=device.env))
+                check = Check(phone, apk, args.out, patience=OWN_PATIENCE, blocked=blocked, sample=sample)
+                check.report(f"on the check's own emulator, {device.serial}")
+                ok = check.run(steps)
+                emulator_report(check, rows)
+                return ok
+    except (build.Missing, emulator.Broke) as failure:
+        raise Failed(str(failure)) from failure
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("steps", nargs="*", help=f"of {', '.join(STEPS)}")
-    parser.add_argument("--serial", required=True, help="the phone, as `adb devices` names it")
-    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--serial", help="a real phone, as `adb devices` names it; with none, the check's own emulator is started")
+    parser.add_argument("--apk", type=Path, default=BUILT_APK, help="the APK to check (default: the one build.py wrote)")
     parser.add_argument("--out", type=Path, required=True, help="where the report, pictures and the app's log go")
-    parser.add_argument("--sdk", type=Path, help="an Android SDK with build-tools and platform-tools (default: this computer's, else the build's own)")
+    parser.add_argument("--sdk", type=Path, help="with --serial: an Android SDK with build-tools and platform-tools "
+                                                 "(default: this computer's, else the build's own)")
+    parser.add_argument("--home", type=Path, help="the build's folder, as build.py's --home")
+    parser.add_argument("--keep-data", action="store_true", help="the emulator starts with what the last run left (a downloaded model)")
     args = parser.parse_args(argv)
     unknown = [step for step in args.steps if step not in STEPS]
     if unknown:
         parser.error(f"no step {', '.join(unknown)}; the steps are {', '.join(STEPS)}")
+    steps = args.steps or list(PHONE_STEPS if args.serial else EMULATOR_STEPS)
     try:
-        sdk = find_sdk(args.sdk)
-        found = apk_package(args.apk, sdk)
-        if found != PACKAGE:
-            raise Failed(f"{args.apk} is {found or 'not a readable APK'}, not {PACKAGE}: nothing was installed.")
-        adb = sdk / "platform-tools" / ("adb.exe" if sys.platform == "win32" else "adb")
-        check = Check(Phone(args.serial, adb), args.apk, args.out)
-        return 0 if check.run(args.steps or list(DEFAULT_STEPS)) else 1
+        if not args.apk.is_file():
+            raise Failed(f"No APK at {args.apk}. Build it with `python app/android/build.py`.")
+        return 0 if (on_phone if args.serial else on_emulator)(args, steps) else 1
     except Failed as failure:
         print(f"FAIL: {failure}", file=sys.stderr)
         return 1

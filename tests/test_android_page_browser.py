@@ -102,6 +102,17 @@ def test_the_phones_models_are_on_screen_when_models_opens_from_a_scrolled_page(
         assert not errors
 
 
+def test_a_link_opened_from_outside_shows_the_phones_own_part(tmp_path, browser_owner):
+    with phone(tmp_path, browser_owner) as (page, errors):
+        page.goto("http://tauri.localhost/?stay")  # what the plugin loads for a poolhouse:// link
+        heading = page.get_by_role("heading", name="Link a computer", exact=True)
+        heading.wait_for()
+        page.get_by_role("heading", name="Your pools", exact=True).wait_for()
+        page.wait_for_timeout(1000)  # the browser scrolls to the view the address names once it is shown
+        assert heading.bounding_box()["y"] >= 0, "the page scrolled past the phone's own part"
+        assert not errors
+
+
 def test_a_refusal_of_the_plugin_is_shown_in_its_words(tmp_path, browser_owner):
     with phone(tmp_path, browser_owner) as (page, errors):
         page.goto("http://tauri.localhost/#pool")
