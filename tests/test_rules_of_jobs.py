@@ -181,11 +181,15 @@ def test_tidy_keeps_its_signature_docstring_log_lines_writes_and_the_check_after
 
 
 def test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder(monkeypatch):
-    """While another holder has OpenCode's fetch lock, the fetch of `pinned_tool.ensure` waits, then takes what that holder fetched."""
-    monkeypatch.setattr(provision, "download_refusal", lambda: "")   # the lock is reached only when a fetch may be made; no program is listed
-    waiting, fetched, got = threading.Event(), [], []
+    """While another holder has OpenCode's fetch lock, the fetch of `pinned_tool.ensure` waits, then takes what that holder fetched
+    and downloads nothing itself."""
+    monkeypatch.setattr(provision, "download_refusal", lambda: "")   # the lock is reached only when a fetch may be made
+    waiting, fetched, got, downloads = threading.Event(), [], [], []
     monkeypatch.setattr(pinned_tool, "warn", lambda message: waiting.set() if "waiting for fetch.lock" in message else None)
-    tool = dataclasses.replace(opencode_install.tool(), kept=lambda: fetched[-1] if fetched else "", programs=lambda: [])
+    monkeypatch.setattr(pinned_tool, "keep", lambda url, *args, **kwargs: downloads.append(url))
+    real = opencode_install.tool()
+    wanted = pinned_tool.Program("the release", "asset", "opencode", real.lock.parent / "opencode", "0" * 64)
+    tool = dataclasses.replace(real, kept=lambda: fetched[-1] if fetched else "", programs=lambda: [wanted])
     asking = threading.Thread(target=lambda: got.append(pinned_tool.ensure(tool)), daemon=True)
     with only_one(tool.lock):
         asking.start()
@@ -193,7 +197,7 @@ def test_the_opencode_fetch_still_waits_on_its_lock_for_a_live_holder(monkeypatc
         assert asking.is_alive() and not got
         fetched.append("the holder's copy")
     asking.join(30)
-    assert got == ["the holder's copy"]
+    assert got == ["the holder's copy"] and not downloads, "what the holder fetched was downloaded again"
 
 
 def test_a_cached_token_count_alone_is_the_bench_reply_figure_and_zero_is_none():
