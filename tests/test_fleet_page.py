@@ -21,6 +21,7 @@ pytest_plugins = ("testfarm_kit", "extras")  # the `node_binary` fixture the fou
 
 from computers_kit import computers  # noqa: E402
 from launch_support import hand_typed, sign_in  # noqa: E402
+from rail import reach  # noqa: E402
 from test_fleet_ui_founded import (  # noqa: E402, F401  (founded_node and governed are fixtures)
     founded_node,
     gated,
@@ -539,6 +540,8 @@ class TestTheSettingsView:
                            ("Pool", "#pool-cards")):
             if tab == "Models":
                 open_models(page)
+            elif tab == "Pool":
+                reach(page, "pool")  # the Pool button returns to the page last open in Pool, here Models
             else:
                 page.click(RAIL[tab])
             page.wait_for_selector(ready)

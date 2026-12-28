@@ -1,9 +1,17 @@
 package app.poolhouse.core
 
 import app.poolhouse.core.link.encodeKey
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import java.awt.Color
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
 
 /*
- * A sample computer to look at the app with: `java -cp <test runtime classpath> app.poolhouse.core.SampleDayKt [port]`.
+ * A sample computer to look at the app with: `java -cp <test runtime classpath> app.poolhouse.core.SampleDayKt [port [picture]]`.
+ * With `picture` it also writes the link an emulator takes as a QR code in that PNG file, for the emulator's camera to see.
  *
  * Everything it answers is canned and says so: the app shows a "CANNED SAMPLE DATA" strip for it (`canned` in /hello), and the
  * names below say "sample". It listens on loopback only; an emulator reaches it at 10.0.2.2, a phone through `adb reverse`.
@@ -14,10 +22,31 @@ fun main(args: Array<String>) {
     sampleDay(computer)
     val expires = System.currentTimeMillis() / 1000 + 86_400
     for (host in listOf("10.0.2.2", "127.0.0.1")) {
-        println("link for $host: poolhouse://link?v=1&pin=${computer.pin}&code=${computer.code}&at=$host%3A${computer.port}&name=Sample%20computer&expires=$expires")
+        val link = "poolhouse://link?v=1&pin=${computer.pin}&code=${computer.code}&at=$host%3A${computer.port}&name=Sample%20computer&expires=$expires"
+        println("link for $host: $link")
+        if (host == "10.0.2.2") args.getOrNull(1)?.let { drawQr(link, File(it)) }
     }
     println("sample computer ready on 127.0.0.1:${computer.port}")
     Thread.currentThread().join()
+}
+
+/** The QR code of `text` in a 1280 x 960 camera picture, black on white. An emulator's upright phone sees only the left 720 columns
+ *  of it, so the symbol sits left of the middle, inside that window and inside a centred one. */
+private fun drawQr(text: String, file: File) {
+    val symbol = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0))
+    val module = 400 / symbol.width
+    val picture = BufferedImage(1280, 960, BufferedImage.TYPE_BYTE_GRAY)
+    val pen = picture.createGraphics()
+    pen.color = Color.WHITE
+    pen.fillRect(0, 0, picture.width, picture.height)
+    pen.color = Color.BLACK
+    val left = 500 - symbol.width * module / 2
+    val top = (picture.height - symbol.height * module) / 2
+    for (y in 0 until symbol.height) {
+        for (x in 0 until symbol.width) if (symbol[x, y]) pen.fillRect(left + x * module, top + y * module, module, module)
+    }
+    pen.dispose()
+    ImageIO.write(picture, "png", file)
 }
 
 fun sampleDay(computer: SampleComputer) {
