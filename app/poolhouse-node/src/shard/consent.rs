@@ -16,7 +16,7 @@ use crate::node::Node;
 use crate::row::is_line;
 
 pub const FILE: &str = "shards.json";
-/// The file inside a checkout the executor is started from; a `repo` that lacks it is refused.
+/// The file inside the package folder the executor is started from; a `source` that lacks it is refused.
 pub const EXECUTOR: &str = "poolhouse/fleet/shard_exec.py";
 
 /// Whether this device takes test shards and sends them.

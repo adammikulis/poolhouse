@@ -35,9 +35,9 @@ def boxes() -> bool:
 class Box:
     """One run's fence: its folders are under ``root``, which also holds the tree and the junit file the run writes, and nothing else of ours."""
 
-    def __init__(self, module: ModuleType, root: Path) -> None:
+    def __init__(self, module: ModuleType, root: Path, reads: tuple[str, ...] = ()) -> None:
         self.module = module
-        self.fence = module.Fence(root, slots=root / "slots")  # its own broker folder: the account's is not one a received run writes
+        self.fence = module.Fence(root, slots=root / "slots", reads=reads)  # its own broker folder: the account's is not one a received run writes
         self.temp = self.fence.temp
         """The run's temporary folder, which is outside ``root`` on a Mac: what the run writes there counts against its caps too."""
         self.token = f"{os.getpid()}-{secrets.token_hex(4)}"
@@ -68,12 +68,12 @@ def needs_fence() -> bool:
     return sys.platform == "darwin"
 
 
-def open_box(root: Path) -> Box | None:
+def open_box(root: Path, reads: tuple[str, ...] = ()) -> Box | None:
     """Return the platform fence; None on a platform that has no fence; raise `Unboxed` where it has one it cannot apply now, so that a received
     run never starts unfenced on a platform that fences."""
     module = _fence()
     if module is not None:
-        return Box(module, root)
+        return Box(module, root, reads)
     if needs_fence():
         raise Unboxed("this Mac runs a received test only inside the fence of test runs, and the fence cannot be applied here: "
                       f"{SANDBOX_EXEC} and the fence module {FENCE} are both needed")

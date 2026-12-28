@@ -38,8 +38,8 @@ from poolhouse.scopedflag import ScopedFlag
 if TYPE_CHECKING:
     from packaging.requirements import Requirement
 
-__all__ = ["SWITCH", "Unavailable", "download_refusal", "ensure", "module", "nothing_installed", "refusal", "requirements",
-           "target"]
+__all__ = ["SWITCH", "Unavailable", "download_refusal", "ensure", "install", "module", "nothing_installed", "refusal",
+           "requirements", "target"]
 
 SWITCH = "POOLHOUSE_INSTALL_AT_NEED"
 """``off`` stops every first-use install and download; nothing turns one on that is not otherwise allowed."""
@@ -310,6 +310,13 @@ def _put(extra: str, python: Path, needed: list, run: Installer) -> None:
         said = "\n".join(f"{done.stdout or ''}\n{done.stderr or ''}".strip().splitlines()[-12:])
         raise Unavailable(f"the {extra!r} libraries could not be installed (the installer exited "
                           f"{done.returncode}):\n{said}")
+
+
+def install(what: str, python: Path, releases: list) -> None:
+    """Install the locked ``releases`` into the environment of ``python``, one Poolhouse made for them. Raises `Unavailable`."""
+    if refused := _held_back():
+        raise Unavailable(f"the {what!r} libraries are not ready here, and {refused}")
+    _put(what, python, releases, _install)
 
 
 def ensure(extra: str, *modules: str, python: Path | None = None,

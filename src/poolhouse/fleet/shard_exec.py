@@ -1,4 +1,4 @@
-"""The process the node starts for one accepted shard, from this device's own checkout.
+"""The process the node starts for one accepted shard, from this device's own installed package.
 
 The node passes one folder. In it: ``spec.json`` (the job: tier, test files, time limit) and
 ``tree.tgz`` (the sender's tree, whose digest the node already checked). This process checks both

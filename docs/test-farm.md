@@ -40,9 +40,12 @@ node refuses (a certificate the pool record does not hold as active). A device t
 (`shard_caps`) and nothing else: `shard_put`, `shard_start`, `shard_status` and `shard_cancel` are refused with `denied`, and the
 refusal is an audit entry on the pool board (at most one a minute for each device).
 
-The node's supervisor names the Python and the package folder that run a shard (`--shard-python`, `--shard-source`): the code is
-the installation's own, and the Python is the recorded checkout's `.venv` where it has a 3.13 one, else the installation's, into which
-the test libraries are installed the first time (the Python must be 3.13), and from nothing else: `shard_consent` takes no interpreter or checkout, because a node runs a received tree on them and a session must not choose what it is run with.
+The node's supervisor names the Python and the package folder that run a shard (`--shard-python`, `--shard-source`), both the
+installation's own, and from nothing else: `shard_consent` takes no interpreter or folder, because a node runs a received tree on them and a
+session must not choose what it is run with.
+The tests run in an environment Poolhouse keeps under its state (`shard-runner/`, one for each content of the hashed lock): this package's
+base libraries and the `test-runner` extra (pytest, xdist, timeout), installed by the first shard, inside that shard's time limit and ended
+with it. A test that imports more than that fails on such a device. A device that cannot install it says why in `shard_caps` and is sent nothing.
 No other device sets them, and no session of this device does.
 
 ### Running a member's tests

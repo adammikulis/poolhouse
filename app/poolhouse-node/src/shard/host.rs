@@ -238,7 +238,7 @@ impl Shards {
         } else {
             let places = &node.shard_places;
             // The same question `shard_start` asks, so that what this device advertises is what it then starts.
-            match places.usable().and_then(|()| runtime::python_version(&places.python)).and_then(|v| runtime::fence_ready(&places.python, &places.source).map(|()| v)) {
+            match places.usable().and_then(|()| runtime::python_version(&places.python)).and_then(|v| runtime::runner_ready(&places.python, &places.source).map(|()| v)) {
                 Ok(v) => python = json!(v),
                 Err(e) => reason = e.to_string(),
             }
@@ -302,7 +302,7 @@ impl Shards {
         places.usable()?;
         let spec = spec::parse(req)?;
         let version = runtime::python_version(&places.python)?;
-        runtime::fence_ready(&places.python, &places.source)?;
+        runtime::runner_ready(&places.python, &places.source)?;
         let by = label(req);
         let dir = {
             let mut jobs = lock(&self.jobs)?;

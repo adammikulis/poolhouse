@@ -14,8 +14,10 @@ import json
 import os
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import time
+import venv
 from pathlib import Path
 
 import pytest
@@ -28,6 +30,7 @@ from poolhouse.fleet import (
     shard_exec,
     shard_result,
     shard_run,
+    shard_runner,
     shard_spec,
     shard_split,
     shard_tree,
@@ -425,6 +428,20 @@ def test_a_second_name_for_a_file_of_this_device_is_not_read(tmp_path):
         pytest.skip("this volume makes no hard link")
     assert shard_result.read_regular(tmp_path / "hard.xml", 1 << 20) is None, "a file with two names is another file's too"
     assert shard_result.read_regular(secret, 1 << 20) is None
+
+
+@pytest.fixture(autouse=True)
+def runner_is_there():
+    """The environment received tests run in, already built in this test's state. Plumbing: nothing is downloaded, it is a virtual
+    environment that reads this one's libraries."""
+    built = shard_runner.folder()
+    if shard_runner.ready():
+        return
+    venv.create(built, with_pip=False, symlinks=sys.platform != "win32")
+    packages = built / ("Lib" if sys.platform == "win32" else f"lib/python{sys.version_info[0]}.{sys.version_info[1]}") / "site-packages"
+    here = sysconfig.get_path("purelib")
+    (packages / "here.pth").write_text(f"import site; site.addsitedir({here!r})\n")
+    (built / shard_runner.READY).write_text("ready\n")
 
 
 def test_unfenced_run_uses_private_home_and_drops_agent_sockets(tmp_path, monkeypatch):

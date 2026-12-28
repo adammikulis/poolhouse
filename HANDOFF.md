@@ -33,7 +33,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | Release step, after the flows | Next | Where |
 |---|---|---|
 | Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: land #318, run them on the development branch and fix what is red | `.github/workflows` |
-| Windows app window | Reproduced: the Windows launcher runs the daemon in WSL with `--root` under `/mnt/c`; the first start writes the launch secret and every later one raises `LaunchError` (on a Windows-mounted filesystem). Also: the app gives `/health` 500 ms where a running daemon takes 0.1 to 1.4 s, and a first run's WSL install likely outlasts the app's 60 s wait (not reproduced). Fix all three after #489; keep the check on the secret and put the secret where it passes | `app/src-tauri/src/daemon.rs`, `src/poolhouse/fleet/launch_secret.py`, `src/poolhouse/fleet/wsl.py` |
+| Windows app window | The app's daemon runs in WSL with `--root` on `/mnt/c`, so every start after the first refuses the launch secret; its 500 ms `/health` and 60 s start waits are short too. Fix after #489, keeping the secret check | `app/src-tauri/src/daemon.rs`, `src/poolhouse/fleet/launch_secret.py`, `fleet/wsl.py` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | `scripts/github-protection --check` reports 12 findings. `scripts/github-protection-apply --apply` needs the owner's approval: the release environment first, the rest once the agent identity and signing key exist | `docs/github-protection.md` |
 | Promote to `main` | Owner approval | `docs/release.md` |
@@ -55,6 +55,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | 11 | `poolhouse test --confine` refuses every run | The broker adds runner plugins that the confined selector check does not admit ("unadmitted pytest plugin or worker option"). With that fixed, run `test_kernel_selector_admission.py` and `test_test_kernel_isolation.py`, which expect "fixture admission" where the fixture plan now refuses | `scripts/testrun.py`, `scripts/testcommand.py`, `scripts/testkit/kernel_isolation.py` |
 | 12 | `strata-proof` adopts a running Strata server and sizes prompts by the server's count | It starts a second ~40 GiB server beside a running one and assumes 4 characters a token (this tokenizer gives ~2.8), so its 245,000 step exceeds 262,144: reuse the server, take lengths from it, with tests | `src/poolhouse/serve/strata/proof.py` |
 | 13 | The first lease on a fresh Windows runtime races its library install | Failed once with "the libraries could not be installed" although they had; a retry started. Wait for the install, with a test | `src/poolhouse/serve/strata` |
+| 14 | Mac to Windows dial failed once, unnamed | It works now; `os error 65` is unexplained and the node names no missing macOS Local Network grant | `src/poolhouse/node_permission.py` |
 
 ## 2. Security of pool membership (paused)
 

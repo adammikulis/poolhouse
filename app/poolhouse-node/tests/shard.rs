@@ -21,7 +21,7 @@ use tempfile::TempDir;
 
 const STUB: &str = r#"#!/bin/sh
 if [ "$1" = "-c" ]; then echo "${STUB_VERSION:-3.13}"; exit 0; fi
-if [ "$1" = "-E" ] && [ "$2" = "-c" ] && [ -z "$5" ]; then echo asked >> "$(dirname "$0")/fence-asked"; [ -e "$(dirname "$0")/no-fence" ] && exit 3; exit 0; fi
+if [ "$1" = "-E" ] && [ "$2" = "-c" ] && [ -z "$5" ]; then echo asked >> "$(dirname "$0")/fence-asked"; [ -e "$(dirname "$0")/no-fence" ] && { echo "the fence cannot be applied here"; exit 3; }; exit 0; fi
 dir="$5"
 tier=$(sed -n 's/.*"tier":"\([a-z]*\)".*/\1/p' "$dir/spec.json")
 case "$tier" in
