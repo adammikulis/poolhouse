@@ -231,7 +231,7 @@ def _plain(name: str) -> str:
 def known_architectures(binary: str | Path) -> set[str]:
     """The architectures a build reads: the names its own ``BUILD.json`` recorded from the source
     it was built from, else those in the managed source checkout's llama-arch.cpp and what
-    `strings` finds in libllama.
+    `strings` finds in libllama. A record that is out of date and cannot be read again now gives none, so no opinion.
 
     Measured 2026-09-01: the strings guess keeps only alphanumeric words beginning with a
     family prefix, so `gpt-oss` was never in it and a preflight refused a model the same
@@ -243,6 +243,8 @@ def known_architectures(binary: str | Path) -> set[str]:
         from poolhouse.serve.build_platform import arches_from_source, recorded_arches
 
         recorded = recorded_arches(Path(binary).resolve().parent)
+        if recorded is None:
+            return set()
         if recorded:
             return recorded
         found |= arches_from_source(Path(source_dir()))

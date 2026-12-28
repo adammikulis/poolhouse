@@ -131,9 +131,9 @@ def _known_arches(dest: Path, current: Path | None) -> set[str] | None:
     architecture, so the strings are read against these names when there are any.
     """
     names = arches_from_source(src_dir()) if src_dir().is_dir() else set()
-    names |= recorded_arches(dest)
+    names |= recorded_arches(dest) or set()
     if current is not None:
-        names |= recorded_arches(current.resolve().parent)
+        names |= recorded_arches(current.resolve().parent) or set()
     return names or None
 
 

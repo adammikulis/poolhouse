@@ -458,7 +458,7 @@ def _arches(target: str | Path, *, known: set[str] | None = None) -> set[str]:
     if known is not None:
         return found & known
     return {w for w in found if w.islower() and 4 <= len(w) <= 20
-            and w.replace("-", "").isalnum() and any(
+            and w.replace("-", "").replace("_", "").isalnum() and any(
         w.startswith(f) for f in ("qwen", "gemma", "llama", "phi", "mistral",
                                   "deepseek", "granite", "olmo", "cohere", "gpt", "glm",
                                   "nemotron", "falcon", "mamba", "rwkv", "exaone"))}

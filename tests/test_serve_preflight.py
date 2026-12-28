@@ -11,14 +11,18 @@ socket, the same way the rest of this suite prefers a real server to a mocked tr
 
 from __future__ import annotations
 
+import json
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 from conftest import LLAMA_SERVER_HELP, fake_binary
 
 import poolhouse.serve.preflight as preflight
+from poolhouse import net, setup as stack_setup
 from poolhouse.serve import backend as backend_module
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
+from poolhouse.serve.build_platform import arches_in
 from poolhouse.serve.preflight import Preflight, PreflightFailed, read_gguf_header
 from poolhouse.serve.tensors import shard_names
 from poolhouse.testing.canned import canned_binary
@@ -804,3 +808,57 @@ class TestAHeaderThatLies:
         (tmp_path / "w.safetensors").write_bytes((2**50).to_bytes(8, "little") + b"{}")
         with pytest.raises(ValueError, match="not a safetensors file"):
             resident_bytes(tmp_path)
+
+
+ARCH_TABLE = """static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
+    { LLM_ARCH_LLAMA,          "llama"          },
+    { LLM_ARCH_MUSE_GLIMMER,   "muse-glimmer"   },
+    { LLM_ARCH_ERNIE4_5_MOE,   "ernie4_5-moe"   },
+    { LLM_ARCH_UNKNOWN,        "(unknown)"      },
+};
+"""
+
+
+class TestRecordedArchitectures:
+    def _old_build(self, tmp_path):
+        """A managed build recorded before hyphenated names were read, and the model it was wrongly refused."""
+        build = tmp_path / "build"
+        build.mkdir()
+        (build / "BUILD.json").write_text(json.dumps({"commit": "517de4be6", "sha256": "abc", "arches": ["llama"]}))
+        gguf = write_gguf(tmp_path / "m.gguf", {"general.architecture": "muse-glimmer"})
+        return build, gguf
+
+    def _source_answers(self, monkeypatch, status, body):
+        asked = []
+
+        def get(url, ask):
+            asked.append(url)
+            return SimpleNamespace(status=status, body=body.encode())
+
+        monkeypatch.setattr(net, "default", lambda: SimpleNamespace(get=get))
+        return asked
+
+    def test_every_name_in_the_source_table_is_read(self):
+        assert arches_in(ARCH_TABLE) == {"llama", "muse-glimmer", "ernie4_5-moe"}
+
+    def test_an_old_record_is_read_again_from_its_own_commit(self, tmp_path, monkeypatch):
+        build, gguf = self._old_build(tmp_path)
+        asked = self._source_answers(monkeypatch, 200, ARCH_TABLE)
+        check = preflight._architecture_check(gguf, build / "llama-server")
+        assert check.ok and check.detail == "muse-glimmer"
+        assert asked == ["https://raw.githubusercontent.com/ggml-org/llama.cpp/517de4be6/src/llama-arch.cpp"]
+        record = json.loads((build / "BUILD.json").read_text())
+        assert record == {"commit": "517de4be6", "sha256": "abc",
+                          "architectures": ["ernie4_5-moe", "llama", "muse-glimmer"]}
+        assert preflight._architecture_check(gguf, build / "llama-server").ok and len(asked) == 1
+
+    def test_an_old_record_that_cannot_be_read_again_refuses_nothing(self, tmp_path, monkeypatch):
+        build, gguf = self._old_build(tmp_path)
+        self._source_answers(monkeypatch, 503, "")
+        assert preflight._architecture_check(gguf, build / "llama-server").ok
+        assert json.loads((build / "BUILD.json").read_text())["arches"] == ["llama"]
+
+    def test_a_name_with_an_underscore_is_read_from_a_binary_with_no_table(self, tmp_path):
+        server = tmp_path / "llama-server"
+        server.write_bytes(b"\x00\x01nemotron_h\x00unrelated\x00")
+        assert stack_setup._arches(server) == {"nemotron_h"}

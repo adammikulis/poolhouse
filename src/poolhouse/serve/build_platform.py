@@ -4,7 +4,7 @@ install copied into place, and the architectures a checkout's own source reads."
 
 from __future__ import annotations
 
-import json
+import contextlib
 import os
 import platform
 import re
@@ -13,24 +13,38 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
-from poolhouse import provision, safelaunch
-from poolhouse.serve.binary import child_env, is_windows
+from poolhouse import files, net, provision, safelaunch
+from poolhouse.http import ServerError
+from poolhouse.serve.binary import MAINLINE, child_env, is_windows
 
-__all__ = ["arches_from_source", "arches_in", "can_build_from_source", "cmake_flags", "cmake_program", "copy_flat",
+__all__ = ["arches_at", "arches_from_source", "arches_in", "can_build_from_source", "cmake_flags", "cmake_program", "copy_flat",
            "now_iso", "nvidia_available", "recorded_arches", "server_name", "verify_libraries", "version_of", "vulkan_available"]
 
 # `LLM_ARCH_QWEN4EXP, "qwen4exp"` -- every architecture name llama.cpp's own source reads,
-# read straight out of the enum-to-string table rather than kept as a separate list.
-_ARCH_NAME = re.compile(r'LLM_ARCH_\w+,\s*"([a-z0-9_]+)"')
+# read straight out of the enum-to-string table rather than kept as a separate list. A name
+# is whatever stands between the quotes (`muse-glimmer`, `ernie4_5-moe`); UNKNOWN's is a placeholder.
+_ARCH_NAME = re.compile(r'LLM_ARCH_(?!UNKNOWN\b)\w+,\s*"([^"]+)"')
 
 
-def recorded_arches(build: Path) -> set[str]:
-    """The architectures ``build``'s own ``BUILD.json`` recorded; empty when it records none."""
-    try:
-        info = json.loads((build / "BUILD.json").read_text())
-    except (OSError, ValueError):
+def recorded_arches(build: Path) -> set[str] | None:
+    """The architectures ``build``'s own ``BUILD.json`` recorded; empty when it records none.
+
+    An ``arches`` list is short (it was read without the hyphenated names), so it is read again from the source at the build's
+    own commit and recorded as ``architectures``. ``None`` when that source cannot be read now: nothing is known either way."""
+    record = build / "BUILD.json"
+    info = files.read_json(record, {})
+    if not isinstance(info, dict):
         return set()
-    return set(info.get("arches") or []) if isinstance(info, dict) else set()
+    if "arches" not in info:
+        return set(info.get("architectures") or [])
+    found = arches_at(str(info.get("commit") or ""), repo=str(info.get("repo") or MAINLINE))
+    if not found:
+        return None
+    del info["arches"]
+    info["architectures"] = sorted(found)
+    with contextlib.suppress(OSError):   # an unwritable record is read again next time
+        files.write_json(record, info)
+    return found
 
 
 def server_name() -> str:
@@ -119,6 +133,16 @@ def version_of(binary: Path) -> str:
     text = ((done.stdout or "") + (done.stderr or "")).strip()
     lines = text.splitlines()
     return next((ln for ln in lines if ln.startswith("version")), lines[0] if lines else "")
+
+
+def arches_at(ref: str, *, repo: str = MAINLINE) -> set[str]:
+    """Every architecture name ``repo``'s source reads at ``ref``; empty when it cannot be read."""
+    url = f"https://raw.githubusercontent.com/{repo}/{ref}/src/llama-arch.cpp"
+    try:
+        reply = net.default().get(url, net.Ask(purpose="llama.cpp source", max_bytes=8 << 20))
+    except (ServerError, OSError, ValueError):
+        return set()
+    return arches_in(reply.body.decode("utf-8", errors="replace")) if reply.status < 400 else set()
 
 
 def arches_from_source(source: Path) -> set[str]:
