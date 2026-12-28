@@ -92,7 +92,7 @@ fn person(node: &mut Node, board: &str, actor: &str) -> bool {
 }
 
 /// Whether ``actor`` keeps ``t``: it made it, it is the parent of its worker (``workers`` are those a job is being given to), or it is the
-/// person's own session. These resume a job, say where it is checked out and record its landing; the worker and the reviewers do not.
+/// person's own session. These resume a job and say where it is checked out; the worker and the reviewers do neither.
 fn keeps(node: &mut Node, board: &str, actor: &str, t: &Job, workers: &[&str]) -> Result<bool> {
     if t.by == actor {
         return Ok(true);
@@ -125,13 +125,13 @@ fn stranger<T>() -> Result<T> {
     denied("only the job's worker, the worker's parent, its maker, its reviewers or the person change it")
 }
 
-/// Whether ``new`` is the checkout ``old`` marked active, which the job's worker records once it has made it.
-fn activates(old: &Value, new: &Value) -> bool {
-    old.as_object().is_some_and(|old| {
-        let mut marked = old.clone();
-        marked.insert("state".into(), json!("active"));
-        new.as_object() == Some(&marked)
-    })
+/// Whether ``new`` is the checkout ``old`` moved on: the same place, with only its `state` and the commit it landed as differing, which
+/// the worker records as it makes the checkout and whoever integrates the work records as it lands.
+fn moves_on(old: &Value, new: &Value) -> bool {
+    let place = |v: &Value| v.as_object().map(|m| {
+        m.iter().filter(|(k, _)| !matches!(k.as_str(), "state" | "landed_commit")).map(|(k, v)| (k.clone(), v.clone())).collect::<Map<_, _>>()
+    });
+    place(old).is_some() && place(old) == place(new)
 }
 
 /// Whether ``who`` may do the work of ``t`` now: assigned to it, or the child of its maker, or nobody is assigned.
@@ -484,8 +484,8 @@ fn host_step(node: &mut Node, board: &str, token: &str, method: &str, p: &Map<St
     match method {
         "job_scope" => {
             let scope = p.get("scope").cloned().unwrap_or(Value::Null);
-            if !(keeps(node, board, &actor, &t, &[])? || t.worker == actor && activates(&t.scope, &scope)) {
-                return denied("only the job's maker, the parent of its worker or the person set its checkout; its worker marks it active");
+            if !(moves_on(&t.scope, &scope) || keeps(node, board, &actor, &t, &[])?) {
+                return denied("only the job's maker, the parent of its worker or the person choose its checkout; others change its state alone");
             }
             body.insert("scope".into(), scope);
         }
@@ -495,9 +495,6 @@ fn host_step(node: &mut Node, board: &str, token: &str, method: &str, p: &Map<St
             }
         }
         _ => {
-            if !keeps(node, board, &actor, &t, &[])? {
-                return denied("only the job's maker, the parent of its worker or the person complete it");
-            }
             if t.state != ACCEPTED {
                 return invalid("only an accepted job is completed by its landing");
             }

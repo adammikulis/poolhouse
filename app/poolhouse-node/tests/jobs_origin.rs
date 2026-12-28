@@ -74,7 +74,7 @@ fn only_the_jobs_maker_the_workers_parent_or_the_person_resume_it() {
 }
 
 #[test]
-fn the_worker_marks_its_checkout_active_and_does_not_choose_it() {
+fn a_worker_and_a_reviewer_move_the_checkout_on_and_do_not_choose_where_it_is() {
     let dir = tempdir().unwrap();
     let mut n = node(dir.path());
     let t = team(&mut n);
@@ -84,34 +84,17 @@ fn the_worker_marks_its_checkout_active_and_does_not_choose_it() {
     ok(claim(&mut n, &t, &job, &a));
     for (token, scope) in [
         (&t.kid.1, json!({"project": "/elsewhere", "state": "active"})),
-        (&t.kid.1, json!({"project": "/prepared", "state": "cleaned"})),
-        (&t.other.1, json!({"project": "/prepared", "state": "active"})),
+        (&t.kid.1, json!({"project": "/prepared", "source_project": "/elsewhere", "state": "active"})),
+        (&t.kid.1, json!({"state": "active"})),
+        (&t.other.1, json!({"project": "/elsewhere", "state": "reserved"})),
     ] {
         let reply = req(&mut n, "job_scope", "demo", token, json!({"job": job, "scope": scope}));
         assert_eq!(code(&reply), "denied", "{reply}");
     }
     ok(req(&mut n, "job_scope", "demo", &t.kid.1, json!({"job": job, "scope": {"project": "/prepared", "state": "active"}})));
-    assert_eq!(get(&mut n, &t.lead.1, &job)["scope"], json!({"project": "/prepared", "state": "active"}));
-    ok(req(&mut n, "job_scope", "demo", &t.lead.1, json!({"job": job, "scope": {"project": "/prepared", "state": "cleaned"}})));
-}
-
-#[test]
-fn neither_the_worker_nor_a_reviewer_records_the_landing_of_a_job() {
-    let dir = tempdir().unwrap();
-    let mut n = node(dir.path());
-    let t = team(&mut n);
-    let job = id_of(make(&mut n, &t.lead.1, json!({"reviewers": [t.other.0]})));
-    let a = assign(&mut n, &t, &job);
-    ok(req(&mut n, "job_scope", "demo", &t.lead.1, json!({"job": job, "scope": {"state": "reserved"}})));
-    ok(claim(&mut n, &t, &job, &a));
-    finish(&mut n, &t, &job);
-    ok(judge(&mut n, &t.other.1, &job, accepted()));
-    for token in [&t.kid.1, &t.other.1] {
-        let reply = req(&mut n, "job_complete", "demo", token, json!({"job": job, "landed": "f".repeat(40)}));
-        assert_eq!(code(&reply), "denied", "{reply}");
-    }
-    ok(req(&mut n, "job_complete", "demo", &t.lead.1, json!({"job": job, "landed": "f".repeat(40)})));
-    assert_eq!(get(&mut n, &t.lead.1, &job)["state"], json!("completed"));
+    ok(req(&mut n, "job_scope", "demo", &t.other.1, json!({"job": job, "scope": {"project": "/prepared", "state": "cleaned", "landed_commit": "abc"}})));
+    assert_eq!(get(&mut n, &t.lead.1, &job)["scope"]["state"], json!("cleaned"));
+    ok(req(&mut n, "job_scope", "demo", &t.lead.1, json!({"job": job, "scope": {"project": "/elsewhere", "state": "reserved"}})));
 }
 
 #[test]

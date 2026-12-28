@@ -402,9 +402,9 @@ into tasks named `job-N` (the entry id from another device); a task is `queued`,
 entry with the caller's name and the time, and checks the rest before it writes. Every call takes a session of this board only.
 
 **Who changes a job.** Its maker, the parent of its worker and the person's session keep it: they resume it (`job_ready`), which
-recovers an expired lease and spends a retry, or resumes a blocked job, and they set its `scope` and record its landing
-(`job_complete`). Its worker marks the reserved scope `active` and changes nothing else of it. The worker, the assignees, the
-reviewers and the verifier also have a hand in it (`job_block`, `job_record`, `job_assign`); any other session is refused.
+recovers an expired lease and spends a retry, or resumes a blocked job, and they choose its `scope`: the checkout's paths,
+branch and baseline. The worker, the assignees, the reviewers and the verifier also have a hand in it (`job_block`, `job_record`,
+`job_assign`, `job_complete`, and in the scope its `state` and `landed_commit` alone); any other session is refused.
 
 **Allocation and claim.** `job_assign` names a worker and the model it runs; the worker need hold nothing yet. `job_claim` needs an
 `assign` entry of this device that names the caller and a `model_slot` lease of that model that the caller holds, which every

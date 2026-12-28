@@ -92,7 +92,7 @@ serves boxed jobs only.
 
 | # | Change | Net source lines |
 |---|---|---|
-| 1 | Node: counted `model_slot`, held only while a job runs; the review rules in the fold; `origin` and `boxed`; a job's keepers alone resume, rescope and complete it | +180 |
+| 1 | Node: counted `model_slot`, held only while a job runs; the review rules in the fold; `origin` and `boxed`; a job's keepers alone resume it and choose its checkout | +180 |
 | 2 | Every run takes the slot lease, queued in start order and ending with its process; delete the tickets | -80 |
 | 3 | The one run function in `job_worker`; board jobs run the passes, boxed by origin; `require_capable` moves to the boxed turn; `UNATTENDED` and `GUARD_CODE`; the backlog post names its assignee. It keeps `_proposal` for 4 | -100 |
 | 4 | One landing through `backlog_land`; delete `job_integration`, `integration_staging` and `_proposal` | -400 |
@@ -176,7 +176,7 @@ Advice, by a session other than the author's (agent-abe5b9), from reading the co
 - **1.** The fold holds every `review` entry to the reviewer and verdict rules, applies no `scope` of another device and lists no
   `assign` of one. `job_integration` moves no branch before a pull request is merged.
 - **2**, in the second form the finding allows. A run is unboxed only for a job the person or a main session posted as its own words,
-  run by a worker that poster started; `ready`, `scope` and `complete` are the keepers'. The command refuses `own` to an unattended
+  run by a worker that poster started; `ready` and the choice of a checkout are the keepers'. The command refuses `own` to an unattended
   process (`require_attended`). The node does not read whether its caller runs below an unattended runner, so a process that holds a
   main session's token and calls the node itself posts `own`, and an unattended agent queues jobs that run boxed.
 - **3.** `origin` is the node's and is `outside` unless claimed; the issue pump and the backlog runner post `outside`. Foreign text a
@@ -184,7 +184,9 @@ Advice, by a session other than the author's (agent-abe5b9), from reading the co
 - **7.** An allocation names a model, and the worker holds its slot only while it runs a job.
 - **8.** The slot count is read from the broker's record of the served server, and every spelling of a model shares it. The queue
   order and the lapse of an unpolled lease matter once every run queues on the lease, so they are part of pull request 2.
-- **12.** A worker resumes, rescopes and completes no job. `agent_jobs.steer` takes `require_attended` in pull request 3.
+- **12.** A worker resumes no job and chooses no checkout: `ready` and the scope's paths, branch and baseline are the keepers'. It
+  completes an accepted job, which `job_integration` needs of a worker that integrates its own work, so completion moves to the
+  lead's landing in pull request 4. `agent_jobs.steer` takes `require_attended` in pull request 3.
 
 Pull request 3 is the first to read `boxed`. 4, 5, 6, 9, 10 and 11 are conditions of pull requests 3 to 5.
 

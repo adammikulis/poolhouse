@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from jobboard_kit import board, slot_of
@@ -71,7 +72,7 @@ def plumbed(board, monkeypatch, tmp_path, slept):
     held = job_worker.localloop.Held(None, {'id': 'native-grant'}, lambda: None)
     monkeypatch.setattr(job_worker.la, 'stop_file', lambda *_: stop)
     monkeypatch.setattr(job_worker.localloop, 'lease_model', lambda *_: held)
-    monkeypatch.setattr(job_worker.time, 'sleep', lambda _: (slept(), stop.touch()))
+    monkeypatch.setattr(job_worker, 'time', SimpleNamespace(sleep=lambda _: (slept(), stop.touch())))
 
 
 def test_a_worker_holds_a_slot_only_while_it_runs_a_job(board, monkeypatch, tmp_path):
