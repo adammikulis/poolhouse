@@ -133,7 +133,7 @@ def test_a_launched_agent_cannot_select_another_identity_through_the_windows_and
     "poolhouse-workspace.exe mint other",
     '"/c/tools/poolhouse.exe" workspace mint',
     "python -m poolhouse.cli workspace mint",
-    "python3.13 -I -m poolhouse.cli workspace delegate other",
+    "python3.13 -I -m poolhouse.cli workspace mint other",
 ])
 def test_the_shell_guard_refuses_the_windows_and_module_forms(command):
     assert guard(command) == BLOCKED

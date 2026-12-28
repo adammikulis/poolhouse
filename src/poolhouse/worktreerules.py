@@ -263,7 +263,7 @@ def hard_edit_refusal(paths: Iterable[str], cwd: str, owns: Callable[[str], bool
         if rules.guarded(place, owns=owns) or rules.guarded(pathlook.real(place), owns=owns) or rules.secret(place):
             if rules.secret(place):
                 return f"{target} holds keys, tokens or sign-in secrets: refused to an agent; write a file of the project instead."
-            return (f"{target} decides what runs (git's hooks and config, the authority registry, a scheduled job): refused to an "
+            return (f"{target} decides what runs (git's hooks and config, the authority registry, a schedule): refused to an "
                     "agent; change the source in a branch and open a pull request, `python scripts/install-hooks.py` installs the "
                     "repository's hooks and `poolhouse schedule` makes a job.")
     return ""

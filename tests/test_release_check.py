@@ -435,3 +435,95 @@ def test_no_spelling_merges_into_another_branch_or_repository_without_an_accept(
     pulls(13, merge.head, "main", review="SUCCESS")
     refused = guard(merge, command.format(sha=merge.head))
     assert refused.returncode == 2 and "refused to an agent" in refused.stderr, refused.stderr
+
+
+def test_a_pull_request_that_cannot_be_read_falls_to_the_rule_of_the_other_branches_and_names_ghs_error(merge, pulls, tmp_path):
+    control(merge, pulls)
+    (tmp_path / "replies" / "pr_12.json").unlink()
+    refused = guard(merge, development_merge(merge.head))
+    assert refused.returncode == 2 and "needs review" in refused.stderr, refused.stderr
+    assert "Not Found (HTTP 404)" in refused.stderr, refused.stderr
+    review(merge, merge.head)
+    assert guard(merge, development_merge(merge.head)).returncode == 0
+
+
+# The guards under a Python without the project's dependencies, as a harness whose `python3` is a newly installed one runs them.
+
+
+@pytest.fixture(scope="module")
+def bare(tmp_path_factory):
+    """A real Python with none of the dependencies: a new virtual environment."""
+    prefix = tmp_path_factory.mktemp("bare") / "venv"
+    venv.create(prefix, with_pip=False)
+    python = str(prefix / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+    assert subprocess.run([python, "-I", "-c", "import psutil"], capture_output=True, check=False).returncode
+    return python
+
+
+def runtime_of(merge):
+    """Select a runtime that has the dependencies under the state root of the guards of ``merge``."""
+    installed_runtime(Path(merge.node.env(merge.lead)["POOLHOUSE_HOME"]))
+
+
+@pytest.mark.parametrize("agent", [{}, {"agent_id": "a1b2c3"}], ids=["session", "subagent"])
+def test_a_python_without_the_dependencies_merges_into_development_with_nothing_but_gh(merge, pulls, bare, agent):
+    pulls(12, merge.head, DEV)
+    allowed = guard(merge, development_merge(merge.head), python=bare, event=agent)
+    assert allowed.returncode == 0, allowed.stderr
+
+
+@pytest.mark.parametrize("command", ["git push origin main", "gh pr merge 12"])
+def test_a_python_without_the_dependencies_asks_the_release_check_under_the_installed_runtime(merge, bare, command):
+    runtime_of(merge)
+    refused = guard(merge, command, python=bare)
+    assert refused.returncode == 2 and "needs review" in refused.stderr, refused.stderr
+    review(merge, merge.head)
+    allowed = guard(merge, command, python=bare)
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def test_with_no_runtime_a_refused_merge_names_what_is_missing(merge, bare):
+    refused = guard(merge, "gh pr merge 12", python=bare)
+    assert refused.returncode == 2, refused.stderr
+    assert "psutil" in refused.stderr and "no installed Poolhouse runtime is selected" in refused.stderr, refused.stderr
+
+
+def test_the_push_hook_under_a_python_without_the_dependencies_asks_under_the_installed_runtime(merge, bare):
+    runtime_of(merge)
+    refused = hook(merge, merge.head, python=bare)
+    assert refused.returncode == 1 and "needs review" in refused.stderr, refused.stderr
+    review(merge, merge.head)
+    allowed = hook(merge, merge.head, python=bare)
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def test_the_push_hook_with_no_runtime_names_what_is_missing(merge, bare):
+    refused = hook(merge, merge.head, python=bare)
+    assert refused.returncode == 1 and "no installed Poolhouse runtime is selected" in refused.stderr, refused.stderr
+
+
+def test_the_push_hook_sees_the_harness_above_an_unmarked_push_from_a_python_without_the_dependencies(merge, bare, tmp_path):
+    state = tmp_path / "state"
+    installed_runtime(state)
+    assert bind(state).returncode == 0
+    root = merge.project.root
+    git(root, "config", "--local", "poolhouse.hooks.repository", str((root / ".git").resolve()))
+    env = environment(state, PYTHON=bare, POOLHOUSE_HOOK_STATE=str(tmp_path / "hookstate"))
+    env.pop("PYTHONPATH", None)
+    refused = subprocess.run(["sh", str(HOOK), "origin", "https://example.invalid/x.git"],
+                             input=f"refs/tags/v9 {merge.head} refs/tags/v9 {ZERO}\n", cwd=root, text=True, capture_output=True,
+                             timeout=120, check=False, env=env)
+    assert refused.returncode == 1 and "only branches are pushed" in refused.stderr, refused.stderr
+
+
+def test_a_subagents_merge_is_not_refused_when_who_issued_it_cannot_be_recorded(merge, pulls, tmp_path):
+    pulls(12, merge.head, DEV, review="SUCCESS")
+    blocked = tmp_path / "a-file-where-the-hook-state-belongs"
+    blocked.write_text("not a folder\n")
+    state = {"POOLHOUSE_HOOK_STATE": str(blocked)}
+    allowed = guard(merge, development_merge(merge.head), event={"agent_id": "a1b2c3"}, **state)
+    assert allowed.returncode == 0 and "it runs" in allowed.stderr, allowed.stderr
+    refused = guard(merge, "git commit -m x", event={"agent_id": "a1b2c3"}, **state)
+    assert refused.returncode == 2 and blocked.name in refused.stderr, refused.stderr
+    ordinary = guard(merge, "git status", event={"agent_id": "a1b2c3"}, **state)
+    assert ordinary.returncode == 0 and "it runs" in ordinary.stderr, ordinary.stderr

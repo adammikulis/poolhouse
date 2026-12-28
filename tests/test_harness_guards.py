@@ -7,7 +7,6 @@ import json
 import shlex
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 from harness_support import HOOKS, ROOT, ZERO, bind, commit, environment, git, repository, tip

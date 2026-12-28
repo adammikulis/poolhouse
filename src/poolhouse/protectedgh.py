@@ -68,7 +68,7 @@ def merge_target(args: list[str]) -> tuple[str, str]:
             continue
         name, equals, value = word.partition("=")
         if not word.startswith("--"):
-            # in a cluster of short options the first that takes a value takes the rest of the word, or the next word
+            # of short options written together, the first that takes a value takes the rest of the word, or the next word
             at = next((n for n, letter in enumerate(word[1:], 1) if f"-{letter}" in MERGE_VALUES), 0)
             if not at:
                 continue
