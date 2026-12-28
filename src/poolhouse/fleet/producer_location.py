@@ -9,7 +9,7 @@ import threading
 from contextlib import suppress
 from pathlib import Path
 
-from poolhouse import home, lock, platform, real_machine
+from poolhouse import accountroots, lock, platform, real_machine
 from poolhouse.files import stat_signature
 
 from .producer_bootstrap import read_existing
@@ -44,7 +44,7 @@ class Location:
         self.root = Path(root)
         if not self.root.is_absolute() or '..' in self.root.parts:
             raise ValueError('An absolute installed directory is required')
-        if self.root.is_relative_to(home.account_roots()[0]):
+        if self.root.is_relative_to(accountroots.account_roots()[0]):
             real_machine.require('Producer discovery metadata')
         self._guard = threading.RLock()
         self._closed, self._context = False, None

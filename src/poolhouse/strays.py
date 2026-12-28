@@ -27,6 +27,7 @@ from pathlib import Path
 import psutil
 
 from poolhouse import (
+    accountroots,
     caller,
     harness_files,
     home,
@@ -337,7 +338,7 @@ def _state_root(argv: tuple[str, ...], facts: process_facts.Facts) -> Path | Non
 def _devices_own(state: Path) -> bool:
     """Whether ``state`` is, or lies in, the device's own: the looking process's, the account's or the node's default."""
     where = Path(os.path.realpath(state))
-    return any(where.is_relative_to(os.path.realpath(each)) for each in (home.home(), home.account_roots()[0], node_health.default_state()))
+    return any(where.is_relative_to(os.path.realpath(each)) for each in (home.home(), accountroots.account_roots()[0], node_health.default_state()))
 
 
 def _at_work(look: _Look, pid: int, *, expected: Callable[[str], bool] | None = None) -> str:
@@ -639,7 +640,7 @@ def reap(*, procs: list[Row] | None = None, now: float | None = None) -> list[St
 
 def host_refusal() -> str:
     """Why this process may not stop leftovers on a schedule, "" when it may: only the host of the device's own state does."""
-    if home.under_test() or any(name in os.environ for name in leftovers.VARIABLES):
+    if accountroots.under_test() or any(name in os.environ for name in leftovers.VARIABLES):
         return "this is a test run"
     if is_temporary(home.home()):
         return f"its state {home.home()} is temporary, a test's or an experiment's"

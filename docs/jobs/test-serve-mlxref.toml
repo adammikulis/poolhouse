@@ -27,7 +27,7 @@ asserts nothing: rewrite it.
 After you. Your lead (not you) reads your branch, grades it and lands it by pull request; you push nothing and open no pull request. The row of
 HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add that deletion to your commit.
 """
-read = ["src/poolhouse/serve/mlxref.py", "src/poolhouse/home.py:55-70"]
+read = ["src/poolhouse/serve/mlxref.py", "src/poolhouse/home.py:50-56"]
 write = ["tests/test_serve_mlxref.py"]
 creates = ["tests/test_serve_mlxref.py"]
 check = "poolhouse test all tests/test_serve_mlxref.py tests/test_rules_of_jobs_more.py::test_mlx_reference_tests_name_the_function_and_its_prefix tests/test_rules_of_jobs_more.py::test_mlx_reference_tests_fail_when_the_module_is_changed"
