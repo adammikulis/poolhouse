@@ -20,6 +20,7 @@ import gatescope
 import queue_doctor
 import testapp
 import testcommand
+import testcores
 import testextras
 import testhistory
 import testkind
@@ -454,7 +455,9 @@ def job_command(args: argparse.Namespace, rest: list[str], argv: list[str]) -> i
         if args.tier == "subscribe":
             return subscribe(args)
         if args.tier == "status" and not rest:
-            print(testqueue.longest(testslots.status()["runs"], time.time()))
+            found = testslots.status()
+            print(testqueue.longest(found["runs"], time.time()))
+            print(testcores.report(found))
             for job in jobs.ids():
                 print(show(job, jobs.state(job), jobs.spec(job)) + followers_note(jobs, job))
             return 0

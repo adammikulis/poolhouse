@@ -145,5 +145,5 @@ def describe(run: dict, view: Forecast) -> str:
         where = (f"position {view.position}, {view.ahead_count} queued / {view.ahead_estimate_s:.0f}s ahead, "
                  f"starts about {stamp(view.start_at)}")
     else:
-        where = f"started {stamp(view.start_at)} on {run['granted']} worker(s)"
+        where = f"started {stamp(view.start_at)} on {run['granted']} worker(s), {run.get('cores', 0.0):.1f} cores"
     return f"  run {view.state:<8} {policy.run_class(run):<11} pid {run['pid']:<7} {size}; {where}; {run['label']}"
