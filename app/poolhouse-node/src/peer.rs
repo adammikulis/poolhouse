@@ -226,8 +226,11 @@ fn answer(net: &Net, node: &mut Node, der: &[u8], ip: IpAddr, req: &Value, place
         ("acts", _) => crate::gov::wire::serve(node, req),
         ("boards", _) => Ok(json!({"boards": node.boards_shared_with(&fp)})),
         ("vector", _) => vector(node, &fp, &bfp, req),
-        ("pull", _) => pull(node, &fp, &bfp, req),
-        ("push", _) => push(node, &fp, &bfp, req),
+        ("pull" | "push", _) => {
+            let done = if op == "pull" { pull(node, &fp, &bfp, req) } else { push(node, &fp, &bfp, req) }?;
+            node.facts.peer(&fp).boards.insert(text(req, "board")?.to_string(), crate::poolops::wall_ms());
+            Ok(done)
+        }
         (op, _) if crate::shard::OPS.contains(&op) => {
             if matches!(op, "shard_put" | "shard_start") {
                 node.work_gate()?;
