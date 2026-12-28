@@ -7,12 +7,11 @@ import json
 import queue
 import sys
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from poolhouse.gate import turn
 from poolhouse.http import Cancellation, cancel_scope
-
-from .chat import stream
 
 _LOCK = threading.Lock()
 _TARGETS: dict[str, threading.Lock] = {}
@@ -40,7 +39,7 @@ def release(store: Any, cid: str) -> None:
 class Transfer:
     """One cancellable upstream chat request."""
 
-    def __init__(self, target: Any, payload: dict, cid: str, *, source: Any = None) -> None:
+    def __init__(self, target: Any, payload: dict, cid: str, *, source: Callable[..., Any]) -> None:
         self.target, self.payload, self.cid = target, payload, cid
         self.source = source
         self.cancellation = Cancellation()
@@ -49,10 +48,6 @@ class Transfer:
         self.failure: BaseException | None = None
         self.events: queue.Queue = queue.Queue(maxsize=64)
         self.worker = threading.Thread(target=self.run, daemon=True)
-
-    def bind(self, response: Any) -> None:
-        if self.cancelled.is_set():
-            response.close()
 
     def cancel(self) -> None:
         self.cancellation.set()
@@ -86,7 +81,7 @@ class Transfer:
                 self.state("rebuilding", "Rebuilding model context from the conversation transcript")
                 self.state("loading", "Waiting for the model to begin generating")
                 with cancel_scope(self.cancellation), contextlib.closing(
-                        (self.source or stream)(self.target, self.payload, control=self)) as upstream:
+                        self.source(self.target, self.payload, control=self)) as upstream:
                     for block in upstream:
                         self.emit(block)
                         if self.cancelled.is_set():

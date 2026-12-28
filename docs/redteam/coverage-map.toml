@@ -12,7 +12,14 @@
 
 [ratchet]
 uncovered = 51
-partial = 163
+partial = 162
+
+[[group]]
+match = ["handler:fleet/tls.py:_ExactSocket"]
+status = "covered"
+count = 1
+tests = ["tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled"]
+note = "A server showing another certificate gets no request byte, whether or not the request can be cancelled, and nothing is sent before the certificate is checked."
 
 [[group]]
 match = ["egress:guest/gateway.py:Gateway._ask"]

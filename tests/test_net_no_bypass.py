@@ -49,7 +49,6 @@ ALLOWED: dict[str, str] = {
                             "through poolhouse.http's guarded opener with a destination check that refuses every other address and "
                             "any redirect; urllib.request is imported only to build that request",
     "fleet/remote.py": "calls a fleet member",
-    "fleet/chat.py": "chat with a fleet member",
     "fleet/launch.py": "the local daemon's health",
     "fleet/autostart_apply.py": "waits on the health URL the autostart plan recorded: the daemon on 127.0.0.1",
     "fleet/daemon_control.py": "asks the running daemon on its own loopback port to be replaced; "
