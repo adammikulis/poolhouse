@@ -11,7 +11,7 @@ from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real daemon read
 )
 
 from poolhouse.client.sdk import FleetTransport, local_client
-from poolhouse.fleet.chat import Target, reply_text
+from poolhouse.fleet.chat import Target, reply_parts
 from poolhouse.fleet.sdk_chat import stream
 from poolhouse.testing.canned import (
     CANNED_MARKER,
@@ -64,8 +64,8 @@ def test_sdk_stream_alias_and_consumer_cancellation_closes_response(monkeypatch)
         target = Target("display", f"http://127.0.0.1:{fake.port}/v1/chat/completions",
                         alias="server-alias")
         pieces = stream(target, {"model": target.alias, "max_output_tokens":32000, "messages": [{"role": "user", "content": "hi"}]})
-        assert reply_text(next(pieces)) == f"{CANNED_MARKER} ", "the marker is the first piece"
-        assert reply_text(next(pieces)) == "first"
+        assert reply_parts(next(pieces))[0] == f"{CANNED_MARKER} ", "the marker is the first piece"
+        assert reply_parts(next(pieces))[0] == "first"
         pieces.close()
         assert opened and opened[0].closed
         request = json.loads(fake.requests[-1][2])
@@ -136,7 +136,7 @@ def test_disconnect_cancels_while_upstream_is_waiting_for_next_token():
                     {"model": "qwen", "messages": [{"role": "user", "content": "hi"}]},
                     connection=handler)
     try:
-        assert reply_text(next(pieces)) == f"{CANNED_MARKER} "
+        assert reply_parts(next(pieces))[0] == f"{CANNED_MARKER} "
         browser.close()
         began = time.monotonic()
         assert list(pieces) == []
@@ -149,8 +149,6 @@ def test_disconnect_cancels_while_upstream_is_waiting_for_next_token():
 
 
 def test_sdk_preserves_reasoning_alongside_the_answer():
-    from poolhouse.fleet.chat import reply_parts
-
     fake = CannedServer(Canned())
     fake.frames = lambda body: [canned_stream_reply([{"reasoning_content": "Consider the evidence."},
                                                      {"content": "The answer."}])[1]]
