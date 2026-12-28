@@ -47,6 +47,7 @@ from poolhouse.serve.manager import ServerManager, serve
 from poolhouse.serve.preflight import Check, Preflight, Report
 from poolhouse.testing.answers import answers_in
 from poolhouse.testing.rerank_fake import rerank_results
+from poolhouse.testing.scripted import ScriptedModel, entries, reply_from, tool_turns
 
 __all__ = [
     "DRAFTING",
@@ -73,56 +74,6 @@ __all__ = [
 
 
 # ---------------------------------------------------------------- what a script entry is
-
-def reply_from(entry: Any, messages: list[dict[str, Any]],
-               tools: list[dict[str, Any]] | None) -> Reply:
-    """One script entry as the `Reply` a server would have sent.
-
-    A `Reply` is itself; a ``str`` is the answer; a ``dict`` is the answer as JSON (what an
-    extraction returns); a ``(name, args)`` tuple is one tool call; a callable is asked with
-    ``(messages, tools)`` and whatever it returns is read the same way.
-    """
-    if callable(entry) and not isinstance(entry, type):
-        return reply_from(entry(messages, tools), messages, tools)
-    if isinstance(entry, Reply):
-        return entry
-    if entry is None:
-        return Reply(content="")
-    if isinstance(entry, str):
-        return Reply(content=entry)
-    if isinstance(entry, dict):
-        return Reply(content=json.dumps(entry))
-    if _is_call(entry):
-        name, args = entry
-        return Reply(content="", tool_calls=[{"id": "c1", "function": {
-            "name": name, "arguments": json.dumps(args)}}])
-    raise TypeError(f"a script entry is a Reply, str, dict, (name, args) or callable, "
-                    f"not {type(entry).__name__}")
-
-
-def _is_call(entry: Any) -> bool:
-    """A ``(name, args)`` pair: one tool call."""
-    return (isinstance(entry, tuple) and len(entry) == 2
-            and isinstance(entry[0], str) and isinstance(entry[1], dict))
-
-
-def _entries(replies: Any) -> list[Any]:
-    """``replies`` as the list it spends: one entry stays one entry, a callable is none."""
-    if callable(replies) and not isinstance(replies, type):
-        return []
-    if isinstance(replies, (str, dict, Reply)) or replies is None or _is_call(replies):
-        return [replies]
-    return list(replies)
-
-
-def _offered(tools: list[dict[str, Any]] | None) -> set[str]:
-    return {str((t.get("function") or {}).get("name")) for t in (tools or [])}
-
-
-def _tool_turns(seen: list[list[dict[str, Any]]]) -> str:
-    return " ".join(str(m.get("content") or "") for turn in seen for m in turn
-                    if m.get("role") == "tool")
-
 
 # ---------------------------------------------------------------- the client
 
@@ -158,7 +109,7 @@ class FakeClient:
         self.pinned_family = families.resolve(family)
         self.seen: list[list[dict[str, Any]]] = []
         self.calls: list[dict[str, Any]] = []
-        self.pending: list[Any] = _entries(self.replies)
+        self.pending: list[Any] = entries(self.replies)
         self._last: Any = None
         type(self).built.append(self)
 
@@ -234,7 +185,7 @@ class FakeClient:
 
     def told(self) -> str:
         """What the tools answered, as the model saw it."""
-        return _tool_turns(self.seen)
+        return tool_turns(self.seen)
 
     def _next(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None) -> Reply:
         if callable(self.replies):
@@ -242,48 +193,6 @@ class FakeClient:
         if self.pending:
             self._last = self.pending.pop(0)
         return reply_from(self._last, messages, tools)
-
-
-# ---------------------------------------------------------------- the graph tests' model
-
-class ScriptedModel:
-    """Answers with the tool calls it was told to, then with words.
-
-    The tool loop hands a model only the tools it may call this turn, and a model can only
-    call what it was offered: the next scripted call is issued when its tool is on offer and
-    otherwise the model answers ``answer`` in words without spending it. ``seen`` is the
-    messages of every turn; ``told()`` is what the tools answered.
-
-    Not a `Client`: nothing here builds one, the tool loop takes whatever has a ``chat`` --
-    but that ``chat`` has `Client.chat`'s signature.
-    """
-
-    ANSWER = "Ada and Bea both work on compilers."
-
-    def __init__(self, script: list[tuple[str, dict[str, Any]]] | None = None, *,
-                 answer: str = ANSWER) -> None:
-        self.script = list(script or [])
-        self.answer = answer
-        self.seen: list[list[dict[str, Any]]] = []
-
-    def chat(
-        self,
-        messages: list[dict[str, Any]],
-        *,
-        tools: list[dict[str, Any]] | None = None,
-        tool_choice: str = "auto",
-        timeout: float | None = None,
-        on_delta: Callable[[str, str], None] | None = None,
-        **extra: Any,
-    ) -> Reply:
-        self.seen.append(list(messages))
-        if self.script and self.script[0][0] in _offered(tools):
-            return reply_from(self.script.pop(0), messages, tools)
-        return Reply(content=self.answer)
-
-    def told(self) -> str:
-        """What the tools answered, as the model saw it."""
-        return _tool_turns(self.seen)
 
 
 # ---------------------------------------------------------------- serving

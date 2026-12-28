@@ -6,7 +6,7 @@
 # NAMES_FIXTURES, PYTHON. With no database configured, only ~/.config/pii-deny.txt is refused; with no
 # names at all the hook prints that the check is inactive.
 #
-# Install:  scripts/install-hooks.sh
+# Install:  python scripts/install-hooks.py
 # Override: SKIP_NAME_CHECK=1 git commit ...   only after reading what it flagged.
 MSG="$1"
 self=$0
@@ -18,10 +18,11 @@ while [ -L "$self" ]; do
     esac
 done
 here=$(cd "$(dirname "$self")" && pwd)
-# The checks import the package, so they run under a Python that has its dependencies (hook_python.py) when there is one.
+# The checks import the package and read names with presidio, so they run under a Python that has both (find_python.py) when there is one:
+# the installed runtime has the first only.
 if [ -z "${PYTHON-}" ]; then
-    PYTHON=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import hook_python
-sys.stdout.write(str(hook_python.capable() or ""))' "$here" </dev/null) && [ -n "$PYTHON" ] || PYTHON=python3
+    PYTHON=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import find_python
+sys.stdout.write(str(find_python.capable(("presidio_analyzer",)) or ""))' "$here" </dev/null) && [ -n "$PYTHON" ] || PYTHON=python3
     export PYTHON
 fi
 PY="$PYTHON"
@@ -88,7 +89,7 @@ if bad:
     sys.exit(1)
 PY
 
-# a guard, authority or red-team test may not lose strength without a Reviewed-by-second: or Owner-order: line. Reported here and
+# a guard, authority or red-team test or a test helper may not lose strength without a Reviewed-by-second: or Owner-order: line. Reported here and
 # never stopping a commit: the pull request's gates job runs the same check and decides it before the work merges
 "$PY" "$here/weakened-assertions" --staged --message "$MSG" ||
     echo "commit-msg: weakened-assertions reported, not refused: the commit goes ahead and the pull request's gates job decides it" >&2

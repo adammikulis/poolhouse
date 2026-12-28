@@ -1,4 +1,4 @@
-"""`scripts/test quick` picks test files from the import graph, and runs everything when it cannot.
+"""`poolhouse test quick` picks test files from the import graph, and runs everything when it cannot.
 
 Each case builds a small repository on disk, so what is selected comes from real files and
 real `git diff` output.
@@ -74,6 +74,12 @@ def test_a_test_that_imports_by_a_computed_name_or_reads_the_script_table_follow
     assert {"tests/test_dynamic.py", "tests/test_table.py"} <= got
     assert "tests/test_literal.py" not in got
     assert "tests/test_dynamic.py" not in chosen(toy, "docs/notes.md")
+
+
+def test_a_script_table_read_that_is_only_text_inside_a_string_is_no_run_time_import(toy) -> None:
+    (toy / "tests/test_writes_a_toy.py").write_text("TOY = \"names = data['project']['scripts']\"\n", encoding="utf-8")
+    got = chosen(toy, "src/poolhouse/delta.py")
+    assert "tests/test_table.py" in got and "tests/test_writes_a_toy.py" not in got
 
 
 def test_a_module_named_only_in_a_string_selects_the_test_that_names_it(toy) -> None:

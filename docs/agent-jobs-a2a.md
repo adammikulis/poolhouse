@@ -10,20 +10,22 @@ the authentication and pool membership that [agent-policy.md](agent-policy.md), 
 
 ## States
 
-An agent's state is in `agent_job_store.set_status`; `agent_job_record.state_of` reads it and reports a
-runner that is gone with no result as `failed`. `agent_job_record.LIVE` and `ENDED` list the states.
+An agent's state is its job's latest run: the run's phase while it goes and its outcome and reason once it
+has ended. `agent_job_record.state_of` reads it and reports a runner that is gone with no result as `failed`.
+`agent_job_record.LIVE` lists the phases, `jobs.OUTCOMES` the outcomes and `agent_job_record.REASONS` what
+heads the reason of a failure that is not an error.
 
 | Agent job state | Meaning | A2A `TaskState` |
 |---|---|---|
 | `starting` | registered, the process is starting | `TASK_STATE_SUBMITTED` |
 | `loading`, first time | waiting for the model | `TASK_STATE_SUBMITTED` |
 | `loading`, after `working` | waiting for the model to continue an interrupted pass | `TASK_STATE_WORKING`, the detail as the status message |
-| `working` | a pass runs (`phase` work, review or fix) | `TASK_STATE_WORKING` |
+| `working` | a pass runs (`pass` work, review or fix) | `TASK_STATE_WORKING` |
 | `asking` | `lead_ask` waits for the lead, for a bounded time | `TASK_STATE_INPUT_REQUIRED` |
 | `done` | ended, and every change it made was applied | `TASK_STATE_COMPLETED` |
-| `partial` | ended, and some changes or writes were kept back | `TASK_STATE_FAILED`, `poolhouse/state` `partial` |
-| `unapplied` | ended, tried to change files and nothing was applied | `TASK_STATE_FAILED`, `poolhouse/state` `unapplied` |
-| `rejected` | the self-check did not accept the work | `TASK_STATE_FAILED`, `poolhouse/state` `rejected` |
+| `failed`, reason `partial:` | ended, and some changes or writes were kept back | `TASK_STATE_FAILED`, `poolhouse/state` `partial` |
+| `failed`, reason `unapplied:` | ended, tried to change files and nothing was applied | `TASK_STATE_FAILED`, `poolhouse/state` `unapplied` |
+| `failed`, reason `rejected:` | the self-check did not accept the work | `TASK_STATE_FAILED`, `poolhouse/state` `rejected` |
 | `failed` | the run ended in an error | `TASK_STATE_FAILED` |
 | `stopped` | the lead stopped it | `TASK_STATE_CANCELED` |
 
@@ -45,11 +47,11 @@ runner that is gone with no result as `failed`. `agent_job_record.LIVE` and `END
 | `id` | the agent's name | unique per computer |
 | `context_id` | none | optional. Agent jobs have no grouping of related tasks; leave it unset |
 | `status.state` | `state_of(name)` | table above |
-| `status.timestamp` | `status.json` `since` | when the state began |
+| `status.timestamp` | `status.json` `since`; for an ended run its run's `ended` | when the state began |
 | `status.message` | `status.json` `detail`; for an ended run `result.json` `error` and `detail` | an A2A `Message` needs a `message_id`; derive it from the name, state and `since` |
 | `artifacts` | `result.json` | next table; empty while the run is live |
 | `history` | `agent.json` `task`, then the record's `text` events and the lead's board messages | tool calls, results and usage are not A2A messages |
-| `metadata` | `agent.json` and `status.json` | model file name, tier, `edit`, `phase`, `round`, `turns`, tokens, last test run, under keys that begin `poolhouse/` |
+| `metadata` | `agent.json` and `status.json` | model file name, tier, `edit`, `pass`, `round`, `turns`, tokens, last test run, under keys that begin `poolhouse/` |
 
 `agent_job_record.view(name)` already joins the record, status and result and cleans every text; an
 adapter starts from it and `result.json`.
@@ -77,7 +79,7 @@ An artifact must hold at least one part, so one with nothing to say is left out.
 | `SendMessage` with no task | `poolhouse job start --task` | `start` needs a lead session, a project and a tier, which a message has no field for |
 | `SendMessage` to a live task | a board message to the agent | it reaches the model with its next tool result |
 | `GetTask` | `status`, `result` | |
-| `ListTasks` | `agent_job_store.names`, `agent_job_record.runs` | no paging cursor or state filter |
+| `ListTasks` | `agent_job_record.names`, `agent_job_record.runs` | no paging cursor or state filter |
 | `CancelTask` | `stop` | A2A answers `TaskNotCancelableError` for an ended task; `stop` succeeds, so an adapter checks the state first |
 | `SubscribeToTask` | `agent_job_record.read(name, after)` | the record is append-only and ordered, with a byte cursor; a subscription sends the current task first |
 | `TaskStatusUpdateEvent` | the record's `state` events | |
@@ -87,7 +89,7 @@ An artifact must hold at least one part, so one with nothing to say is left out.
 
 ## What keeps an adapter small
 
-These hold in the stored data and an adapter relies on them: state names in two fixed lists, one `since`
-time per state, one result file per ended run, and an ordered record. The adapter supplies message ids,
+These hold in the stored data and an adapter relies on them: state names in two fixed lists, one time per
+state, one result file per ended run, and an ordered record. The adapter supplies message ids,
 the artifact grouping and the `poolhouse/` metadata keys. Nothing in an agent's stored data needs to
 change for it.

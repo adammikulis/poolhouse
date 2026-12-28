@@ -95,7 +95,7 @@ def scene(tmp_path, monkeypatch, workspace_node):
     yield made
     for job in made.table.ids():
         if made.state(job) in ("queued", "running"):
-            made.table.cancel(job, "someone")
+            made.table.stop(job, "someone")
 
 
 def test_a_turn_end_preserves_queued_and_running_testkind_jobs(scene):
@@ -103,7 +103,7 @@ def test_a_turn_end_preserves_queued_and_running_testkind_jobs(scene):
     in_tree = scene.job("someone-else", scene.worktree)
     other = scene.job("another-agent", scene.primary)
     done = scene.job(scene.name, scene.primary)
-    scene.table.cancel(done, scene.name)
+    scene.table.stop(done, scene.name)
     time.sleep(0.5)
     result = scene.stop(scene.worktree)
     assert result.returncode == 0, result.stderr

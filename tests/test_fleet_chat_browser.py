@@ -5,7 +5,6 @@ import json
 
 import pytest
 from person_kit import install_tasks_extension
-from test_fleet_ui import Serving
 from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real node in a founded pool)
     founded_node,
     governed,
@@ -13,6 +12,7 @@ from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real node in a f
 
 from poolhouse.fleet.conversations import Conversations
 from poolhouse.testing.canned import CANNED_HEADER, CANNED_HEADER_VALUE, canned_stream_reply, marked
+from tests.kit.daemon import Serving
 
 pytest_plugins = ("testfarm_kit",)  # the `node_binary` fixture
 pytestmark = pytest.mark.slow

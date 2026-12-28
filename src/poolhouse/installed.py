@@ -56,7 +56,7 @@ STANDARD: tuple[Capability, ...] = (
                "huggingface_hub"),
     Capability("web", "reading the web",
                "searches the web and reads a page into text", "ddgs"),
-    Capability("plot", "plots", "draws the panels poolhouse-serve fit --plot writes",
+    Capability("plot", "plots", "draws the panels poolhouse serve fit --plot writes",
                "matplotlib"),
     Capability("graph", "graph maths", "builds a graph out of what it has read", "numpy"),
     Capability("memory", "the OS keystore", "keeps keys in the macOS Keychain or Secret Service",

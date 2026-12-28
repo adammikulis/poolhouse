@@ -66,7 +66,7 @@ def locate(part: Part, *, download: bool = False) -> Path:
     if not path.is_file():
         if not download:
             raise BackendUnavailable(
-                f"{part.path} is not downloaded; run `poolhouse-decide jevbench --fetch`")
+                f"{part.path} is not downloaded; run `poolhouse decide jevbench --fetch`")
         want = net.Want(sha256=part.sha256, size=part.size, require_digest=True,
                         max_bytes=part.size + 4096, purpose=PURPOSE)
         try:

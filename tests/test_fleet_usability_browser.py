@@ -1,7 +1,8 @@
 """Training and Settings controls exercised through a real browser."""
 
 import pytest
-from test_fleet_ui import Serving
+
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

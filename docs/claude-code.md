@@ -18,7 +18,7 @@ Bash's is, and a subagent's command in a tool other than Bash and Monitor is ref
 the Bash and edit guards off; the hard rules and the tool guard stay.
 
 - The Bash guard refuses the command-line forms of the rules in AGENTS.md: `git add -A`, `.` and `-u`, `git commit -a`, `llama-server`
-  by hand, `poolhouse-serve up` flags that skip the lease, a push to `main` without the person's approval (docs/agent-policy.md,
+  by hand, `poolhouse serve up` flags that skip the lease, a push to `main` without the person's approval (docs/agent-policy.md,
   section 1, "The owner's `main`"; `POOLHOUSE_PUSH_MAIN=yes` opens nothing), and a force push, a remote ref deletion, `--all` or `--tags`
   pushes, past any `NAME=value` written in front of the command.
 - The edit guard reports, beside the edit as it is made, what docs/agent-policy.md, section 5, "The gates" lists, and lets the
@@ -28,7 +28,7 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   the model wrote, so in the auto permission mode it can deny a call a hook changed and ask for the changed text to be sent
   instead ("PreToolUse `updatedInput` in auto mode" in its hook reference).
 - A subagent's Bash and Monitor commands run as the subagent. The Bash hook records who issued each call, and one line that the
-  `SessionStart` hook appends to `CLAUDE_ENV_FILE` runs `scripts/hooks/shell_identity.py` in the shell before the command: it sets
+  `SessionStart` hook writes into `CLAUDE_ENV_FILE` runs `scripts/hooks/shell_identity.py` in the shell before the command: it sets
   the subagent's board name and native id there and removes the names by which the harness names the session that started it
   (`CLAUDE_CODE_SESSION_ID`, `POOLHOUSE_SESSION_ID`, `POOLHOUSE_SESSION_HARNESS`, `CODEX_THREAD_ID`), so a program that drops the
   subagent's own marker has no identity instead of the lead's. A shell whose caller cannot be told (two callers issued the same
@@ -37,6 +37,14 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   afresh. A record holds a digest of the command, not its text. A call refused after the hook ran leaves a record no shell
   takes: where such a record would leave a caller in doubt, the result Claude Code wrote in the caller's transcript shows the
   call is over (an error at once, any other result after a minute) and the record is dropped. Shells take records one at a time.
+- Each session start replaces that line and the session's exports, in every environment file of the session that holds them,
+  so each holds one block. The line picks its interpreter
+  when the shell runs from whole paths settled when it was written (the writer, the interpreter it was made from, else
+  `/usr/bin/python3`; never the PATH), so an upgrade that removes the writer leaves every shell named. Only a run that
+  succeeded and printed answers, and the program prints before it can take a record; where none answers, the shell names
+  nobody and says so. A file an earlier version left
+  with several blocks is rewritten by the session's next start; Claude Code reads it then, or, after a compaction, once a
+  command of the session ends in another directory.
 - A command of a subagent that sets one of those names to a value, another session's name or a token is refused (an empty value,
   and the name inside an argument such as a `grep` pattern, are not an assignment).
 - **A session whose shells hold no such line** (it began before the line was added, or the harness offered no environment file)
@@ -74,10 +82,13 @@ the Bash and edit guards off; the hard rules and the tool guard stay.
   verdict itself with `poolhouse-workspace job-review` in a Bash call; any other is told to hand the review to the session.
 - The guards and the line each shell runs load under the Python macOS ships (`/usr/bin/python3`). The hooks that register sessions
   and speak to the board need the package's dependencies, which the `python3` the harness's PATH finds may lack (a newly installed
-  Python on Windows has none): `scripts/hooks/hook_python.py` runs such a hook again under the installed runtime's interpreter (the
-  one `poolhouse.runtime.available()` verifies, asked of the runtime's own interpreter, since a selection is kept per Python
-  version) and, with no runtime installed, says in one line what is missing, records it for `claude-hook-failures` and ends with
-  status 0; it installs nothing. The session start hook appends the line before it imports the package,
+  Python on Windows has none): `scripts/hooks/find_python.py` runs such a hook again under the first interpreter that has them: the project's own (the checkout's
+  `.venv` or `venv`, that of the main checkout for a linked worktree, then the pyenv version `.python-version` names), then the
+  installed runtime's (the one `poolhouse.runtime.available()` verifies, asked of the runtime's own interpreter, since a selection is
+  kept per Python version). The scripts under `scripts/` that import the package ask the same finder first (`find_python.rerun`), so
+  a `python3` without the dependencies runs `poolhouse test` and `scripts/lead-review` as any other does; a script with no
+  interpreter to move to fails with its own message. A hook with none says in one line what is missing, records it for
+  `claude-hook-failures` and ends with status 0; it installs nothing. The session start hook appends the line before it imports the package,
   so helpers are named even where the rest of that hook fails.
 - A shell that finds the line's program gone, or has no Claude Code session id, prints that it runs as the session. On Windows,
   an environment file holding this line gives PowerShell commands none of the file's variables; Bash commands receive them.

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import jobs
+from poolhouse import jobs, procscan
 from poolhouse.platform import process_group_kwargs
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(300)"]
@@ -35,7 +35,7 @@ def until(check, what: str, seconds: float = 20.0) -> None:
 
 
 def _gone(pid: int) -> bool:
-    return jobs.ended(pid)
+    return not procscan.alive(pid, reap=True)
 
 
 def test_stopping_a_run_ends_every_process_in_its_group_and_none_beside_it(tmp_path):
@@ -126,7 +126,7 @@ def test_a_run_naming_a_number_another_process_has_now_ends_stopped_and_signals_
     leader, child = _unrelated_group(tmp_path)
     try:
         job = jobs.save(jobs.Job(kind="command", argv=("true",), home=tmp_path))
-        run = jobs.begin(job, pid=leader.pid, process_group=leader.pid)
+        run = jobs.record_process(jobs.begin(job), leader.pid)
         assert run.process_started > 0
         _stale(tmp_path / job.id / "runs" / "1.json", "process_started")
         run = jobs.latest(job)

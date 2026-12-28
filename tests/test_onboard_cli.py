@@ -1,4 +1,4 @@
-"""`poolhouse-pool bootstrap | share | fetch | signing` as separate processes on loopback with throwaway state."""
+"""`poolhouse pool bootstrap | share | fetch | signing` as separate processes on loopback with throwaway state."""
 
 import json
 import os

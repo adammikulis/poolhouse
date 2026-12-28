@@ -25,6 +25,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "scripts" / "hooks"))
+import find_python  # noqa: E402
+
+find_python.rerun()
 
 import review_scope  # noqa: E402  (beside this script)
 

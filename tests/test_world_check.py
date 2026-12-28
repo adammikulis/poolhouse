@@ -9,12 +9,12 @@ needs a hit it can predict.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from poolhouse.files import write_json
+from poolhouse.testing.stand_ins import FakeDetector
 from poolhouse.world import check
 from poolhouse.world.cli import main, read_messages
 from poolhouse.world.emit import mbox, slack_export, teams
@@ -196,25 +196,6 @@ def test_the_truth_may_be_a_graph_file_or_a_world_directory(tmp_path):
 
 # -- privacy -------------------------------------------------------------------------------------
 
-@dataclass
-class _Hit:
-    entity_type: str
-    score: float
-    start: int
-    end: int
-
-
-class _FakeDetector:
-    """Reads one name as a person and nothing else."""
-
-    def __init__(self, person: str) -> None:
-        self.person = person
-
-    def analyze(self, text: str, language: str) -> list[_Hit]:
-        at = text.find(self.person)
-        return [_Hit("PERSON", 0.9, at, at + len(self.person))] if at >= 0 else []
-
-
 def test_a_made_worlds_names_pass_the_detector(tmp_path, empty_lists, monkeypatch):
     monkeypatch.delenv("NAMES_GRAPH", raising=False)
     monkeypatch.delenv("NAMES_SCRAPE", raising=False)
@@ -229,7 +210,7 @@ def test_a_truth_doctored_with_a_name_the_detector_knows_fails_privacy(tmp_path,
                                                                          monkeypatch):
     monkeypatch.delenv("NAMES_GRAPH", raising=False)
     monkeypatch.delenv("NAMES_SCRAPE", raising=False)
-    monkeypatch.setattr(check, "recogniser", lambda: _FakeDetector("Grace Hopper"))
+    monkeypatch.setattr(check, "recogniser", lambda: FakeDetector("Grace Hopper"))
     _, talk = _world(tmp_path)
     graph = json.loads((talk / "graph.json").read_text(encoding="utf-8"))
     next(n for n in graph["nodes"] if n.get("kind") == "person")["label"] = "Grace Hopper"
@@ -242,7 +223,7 @@ def test_a_truth_doctored_with_a_name_the_detector_knows_fails_privacy(tmp_path,
 def test_a_name_on_the_fixtures_list_is_allowed(tmp_path, empty_lists, monkeypatch):
     monkeypatch.delenv("NAMES_GRAPH", raising=False)
     monkeypatch.delenv("NAMES_SCRAPE", raising=False)
-    monkeypatch.setattr(check, "recogniser", lambda: _FakeDetector("Grace Hopper"))
+    monkeypatch.setattr(check, "recogniser", lambda: FakeDetector("Grace Hopper"))
     _, talk = _world(tmp_path)
     graph = json.loads((talk / "graph.json").read_text(encoding="utf-8"))
     next(n for n in graph["nodes"] if n.get("kind") == "person")["label"] = "Grace Hopper"

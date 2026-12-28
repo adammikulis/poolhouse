@@ -10,7 +10,6 @@ import uuid
 import pytest
 from browser_expect import expect
 from studio_commands import studio_command, workflow_picker
-from test_fleet_ui import Serving
 from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real daemon reads this test's own node)
     alone,
     unfounded_node,
@@ -18,6 +17,7 @@ from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real daemon read
 from web_assets import SimulatedDaemon, canned
 
 from poolhouse.fleet import studio_service, tls
+from tests.kit.daemon import Serving
 
 pytest_plugins = ('testfarm_kit',)  # the `node_binary` fixture
 pytestmark = pytest.mark.slow

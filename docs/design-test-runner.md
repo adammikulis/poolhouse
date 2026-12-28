@@ -9,7 +9,7 @@ reference, trust zones, the core, transports, presets, security attack list, mig
 
 | Built | Where |
 |---|---|
-| Poolhouse's own tier runner, jobs, history and phase line | `scripts/test`, `testkind.py`, `testqueue.py`, `testclass.py`, `testprelude.py`, `testphases.py`, `testorder.py`, `testhistory.py`, `testdurations.py`, `testtime.py` |
+| Poolhouse's own tier runner, jobs, history and phase line | `poolhouse test`, `testkind.py`, `testqueue.py`, `testclass.py`, `testprelude.py`, `testphases.py`, `testorder.py`, `testhistory.py`, `testdurations.py`, `testtime.py` |
 | Machine-wide admission: CPU permits, shortest estimate first, backfill, aging, per-test permits | `scripts/testslots.py`, `testslots_policy.py`, `testslots_rpc.py`, `testslots_runner.py`, `testslots_pytest.py`, `testqueue.py` |
 | Result reuse: per-file key, chain-hashed store, single flight, canary | `scripts/testreuse_{key,store,run,plugin,facts,imports,narrow}.py`, `docs/test-reuse.md` |
 | Gate steps reused while their inputs are unchanged | `scripts/gaterun.py`, `scripts/gatescope.py` |
@@ -21,7 +21,7 @@ reference, trust zones, the core, transports, presets, security attack list, mig
 Not built: the generic planner and divider with presets (pytest, cargo, npm, a directory of executables), `poolhouse test run`,
 `plan`, `affected`, `own`, `allow`, `target` and `settings`, the one wire for shards (the node carrier and the older pool carrier
 `fleet/shard_*.py` both still exist), the executor's confinement of handed code, fail-first as code (it is a rule in
-`docs/agent-policy.md` and the agents' definitions, checked by no hook), and `scripts/test` as a few lines over the public command.
+`docs/agent-policy.md` and the agents' definitions, checked by no hook), and `poolhouse test` as a few lines over the public command.
 `docs/design-test-selection.md` holds the selection and evidence rules for Poolhouse's own tests; `docs/test-execution.md`,
 `docs/test-farm.md` and `docs/test-reuse.md` describe the built parts.
 

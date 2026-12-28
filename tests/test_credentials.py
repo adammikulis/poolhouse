@@ -1,5 +1,6 @@
 """One resolver for tokens and keys: its order, what it refuses to trust, and what it never says."""
 
+import errno
 import io
 import json
 import logging
@@ -529,3 +530,21 @@ def test_the_token_comes_from_the_credentials_file_when_the_environment_has_none
 
     _stored(isolated, f'HF_TOKEN = "{SECRET}"\n')
     assert hub_environment()["HF_TOKEN"] == SECRET
+
+
+def test_a_file_a_sandbox_keeps_from_this_process_holds_nothing_for_it(isolated, monkeypatch):
+    """A sandbox answers a denied read with EPERM; a file whose own mode refuses the read is still said."""
+    _stored(isolated, 'WIDGET_KEY = "from-file"\n')
+
+    def refused(code):
+        def read(path, **_options):
+            raise PermissionError(code, os.strerror(code), str(path))
+
+        monkeypatch.setattr(credentials, "read_text", read)
+
+    refused(errno.EPERM)
+    assert credentials.get("WIDGET_KEY") is None
+    assert "WIDGET_KEY" not in [row["name"] for row in credentials.describe()]
+    refused(errno.EACCES)
+    with pytest.raises(PermissionError):
+        credentials.get("WIDGET_KEY")

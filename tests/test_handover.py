@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import socket
 import subprocess
 import sys
 import threading
@@ -22,6 +21,8 @@ import pytest
 from poolhouse import jobs, spawned
 from poolhouse.fleet import daemon_control, handover
 from poolhouse.fleet.launch import already_running
+from poolhouse.platform import exit_said
+from tests.kit.ports import free_port
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(600)]
 
@@ -34,11 +35,10 @@ class World:
     """A scratch state root and port, with the daemons started in them."""
 
     def __init__(self, base: Path) -> None:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            self.port = probe.getsockname()[1]
+        self.port = free_port()
         self.base, self.root = base, base / "root"
-        self.env = {**os.environ, "POOLHOUSE_HOME": str(base / "home"), "HOME": str(base / "home"), "PYTHONPATH": str(REPO / "src"),
+        self.env = {**os.environ, "POOLHOUSE_HOME": str(base / "home"), "HOME": str(base / "home"), "USERPROFILE": str(base / "home"),
+                    "PYTHONPATH": str(REPO / "src"),
                     "PYTHONUNBUFFERED": "1", "POOLHOUSE_RUNTIME_ENSURE": "off"}
         self.logs = 0
 
@@ -101,6 +101,20 @@ def test_a_restart_whose_successor_cannot_start_leaves_the_previous_daemon_answe
     assert after["launcher_control"] != before["launcher_control"], "the previous daemon was started again, it is not the one that was told to stop"
     assert "the previous daemon answers again" in _text(log)
     assert code == 1, "a restart that did not happen says so in its status"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="elsewhere the launcher starts the daemon itself, as the tests around this one do")
+def test_a_restart_on_windows_replaces_a_daemon_run_natively_not_the_wsl_one(world):
+    with (world.base / "daemon.log").open("ab") as out:
+        first = subprocess.Popen([sys.executable, "-m", "poolhouse.cli.daemon", "--port", str(world.port), "--root", str(world.root)],
+                                 env=world.env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    before = world.up(first)
+
+    restart, log = world.launch("--restart")
+
+    assert restart.wait(timeout=UP_S) == 0, "the restart did not end with the new daemon answering:\n" + _text(log)[-1500:]
+    after = world.answering()
+    assert after is not None and after["launcher_control"] != before["launcher_control"], _text(log)[-1500:]
 
 
 def test_a_daemon_records_how_it_was_started_so_a_failed_replacement_can_start_it_again(world):
@@ -175,4 +189,24 @@ def test_a_process_that_was_killed_is_reported_as_killed_not_as_ended(tmp_path, 
     while child.poll() is None and time.monotonic() < deadline:
         time.sleep(0.05)
     code = child.poll()
-    assert code is not None and spawned.exit_words(code) == "was killed by SIGKILL"
+    assert code is not None and exit_said(code) == "killed by SIGKILL"
+
+
+def test_a_host_is_brought_up_when_the_process_that_stopped_it_for_a_swap_is_killed(world):
+    """The real guard process: it waits for the claim of the swap, and starts a real daemon once the swap's process is gone."""
+    code = ("import sys, time; from pathlib import Path; from poolhouse import runtime_host; from poolhouse.fleet import handover\n"
+            "root, port, bin_ = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3]\n"
+            "with handover.claim(root, port):\n"
+            "    runtime_host._guard([str(port), str(root), bin_, 'a' * 32]); print('claimed', flush=True); time.sleep(600)\n")
+    swap = subprocess.Popen([sys.executable, "-c", code, str(world.root), str(world.port), str(world.base / "bin")],
+                            env=world.env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert swap.stdout.readline().strip() == "claimed"
+        assert world.answering() is None, "nothing is started while the swap still holds the claim"
+    finally:
+        swap.kill()
+        swap.wait(timeout=30)
+    deadline = time.monotonic() + UP_S
+    while world.answering() is None and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert world.answering() is not None

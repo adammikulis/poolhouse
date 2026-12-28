@@ -3,7 +3,6 @@
 import pytest
 from browser_expect import expect
 from rail import reach
-from test_fleet_ui import Serving
 
 from poolhouse import agent_dependency
 from poolhouse.fleet import runtime_repair
@@ -12,6 +11,7 @@ from poolhouse.fleet.serving import Serving as ModelsServing
 from poolhouse.fleet.setup_queue import Jobs
 from poolhouse.scrape.browser import Window, browser
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer
+from tests.kit.daemon import Serving
 
 
 @pytest.mark.slow

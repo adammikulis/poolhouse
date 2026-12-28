@@ -5,7 +5,6 @@ import pytest
 from coding_kit import fixture_worker
 from launch_support import sign_in
 from node_kit import node_binary, workspace_node  # noqa: F401
-from test_fleet_ui import Serving
 
 from poolhouse.fleet.conversation_settings import DEFAULTS
 from poolhouse.fleet.conversations import Conversations
@@ -13,6 +12,7 @@ from poolhouse.fleet.projects import ProjectRegistry, identity
 from poolhouse.net import git
 from poolhouse.workspace import coding_turns
 from tests.isolation_kit import without_a_sandbox
+from tests.kit.daemon import Serving
 from tests.sandbox_kit import AbsentBackend
 
 pytestmark = pytest.mark.slow

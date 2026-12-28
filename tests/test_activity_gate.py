@@ -14,11 +14,12 @@ from pathlib import Path
 import psutil
 import pytest
 
+from poolhouse import runtime_git
 from poolhouse.activity import gate
 from tests.activity_support import entries, person, ring
 
 __all__ = ["person", "ring"]
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "test"
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "testrun.py"
 
 
 def git(root: Path, *args: str) -> None:
@@ -120,7 +121,7 @@ def test_the_tree_hash_starts_from_the_checkouts_index_so_unchanged_files_are_no
             seen.append(Path(index).stat().st_size if Path(index).exists() else 0)
         return original(command, *args, **kwargs)
 
-    monkeypatch.setattr(gate.subprocess, "run", run)
+    monkeypatch.setattr(runtime_git.subprocess, "run", run)
     gate.tree_hash(repo)
     assert seen and seen[0] > 0
 

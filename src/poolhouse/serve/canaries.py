@@ -19,7 +19,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import gate
+from poolhouse import gate, procscan
 from poolhouse.client import Client
 from poolhouse.http import ServerError
 from poolhouse.ownership import recorded_servers
@@ -28,7 +28,6 @@ from poolhouse.sentinel.events import Event, Severity
 from poolhouse.sentinel.findings import Finding
 from poolhouse.sentinel.watch import canary_cadence, opt_out
 from poolhouse.serve.ports import DEFAULT_HOST
-from poolhouse.serve.process import pid_exists
 from poolhouse.serve.reclaim import busy_now
 
 __all__ = ["MAX_TOKENS", "Canaries", "Target", "asker", "check", "lease_file_targets", "schedule"]
@@ -131,7 +130,7 @@ def lease_file_targets(state_file: Path) -> Callable[[], list[Target]]:
         out = []
         for port, entry in recorded_servers(state_file).items():
             pid, model = entry.get("pid"), str(entry.get("model") or "")
-            if model and isinstance(pid, int) and pid_exists(pid) and not entry.get("unmanaged"):
+            if model and isinstance(pid, int) and procscan.alive(pid) and not entry.get("unmanaged"):
                 url = f"http://{DEFAULT_HOST}:{port}"
                 out.append(Target(model, lambda url=url: contextlib.nullcontext(url)))
         return out

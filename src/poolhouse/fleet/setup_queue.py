@@ -11,8 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
+from poolhouse import procscan
 from poolhouse.lock import Busy, only_one
-from poolhouse.serve.process import pid_exists, started_at
 
 from . import llama
 from .session import parse_cookie
@@ -127,7 +127,7 @@ class Jobs:
     def _recover(self):
         with self._mutex, self._locked():
             for row in self._records.all():
-                if row["state"] in ACTIVE and (not pid_exists(row["pid"]) or started_at(row["pid"]) != row["born"]):
+                if row["state"] in ACTIVE and (not procscan.alive(row["pid"]) or procscan.started_at(row["pid"]) != row["born"]):
                     row.update(state="failed", broke=row["kind"] == PREPARATION,
                                error="Preparation broke off; check its current state before continuing." if row["kind"] == PREPARATION else "Installation broke off; retry to continue.",
                                note="Preparation broke off" if row["kind"] == PREPARATION else "Installation broke off")
@@ -218,7 +218,7 @@ class Jobs:
             for row in finished[:max(0, len(rows) - LIMIT + 1)]:
                 self._undo.setdefault(row["id"], self._records.snapshot(row["id"]))
                 self._records.remove(row["id"])
-            row = {"id": uuid.uuid4().hex, "kind": kind, "request": request, "provenance": provenance or {}, "state": "queued" if operation else "waiting", "note": "Waiting to install", "error": "", "result": {}, "created": time.time(), "pid": os.getpid(), "born": started_at(os.getpid())}
+            row = {"id": uuid.uuid4().hex, "kind": kind, "request": request, "provenance": provenance or {}, "state": "queued" if operation else "waiting", "note": "Waiting to install", "error": "", "result": {}, "created": time.time(), "pid": os.getpid(), "born": procscan.started_at(os.getpid())}
             if kind == PREPARATION:
                 row.update(stage="", progress={"done": 0, "total": 0}, cancel_requested=False)
             self._save(row)

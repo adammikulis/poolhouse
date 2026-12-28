@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+from poolhouse import procscan
 from poolhouse.sentinel import Mode, Sentinel, State
 from poolhouse.sentinel.adapters import (
     GuardLogHandler,
@@ -16,7 +17,7 @@ from poolhouse.sentinel.adapters import (
     note_refusal,
     serve_hooks,
 )
-from poolhouse.serve.process import kill_process_tree, pid_exists
+from poolhouse.serve.process import kill_process_tree
 
 
 @pytest.fixture
@@ -88,11 +89,11 @@ def test_quarantining_a_server_or_its_model_stops_that_process_and_no_other(node
     serve_hooks(node, lambda: dict(records), stop)
     try:
         node.store.quarantine(("server", "port:9999"), "not ours", None)
-        assert stopped == [] and pid_exists(mine.pid)
+        assert stopped == [] and procscan.alive(mine.pid)
         node.store.quarantine(("model", str(model)), "hash mismatch", None)
         assert stopped == [8101]
         mine.wait(timeout=10)
-        assert pid_exists(bystander.pid)
+        assert procscan.alive(bystander.pid)
         records[8102] = {"pid": bystander.pid, "model": "/elsewhere/other.gguf"}
         node.store.quarantine(("server", "port:8102"), "binary changed", None)
         bystander.wait(timeout=10)

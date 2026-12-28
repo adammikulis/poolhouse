@@ -10,24 +10,17 @@ reproduce any of them.
 from __future__ import annotations
 
 import contextlib
-import errno
-import inspect
 import json
-import math
 import os
 import shutil
 import site
-import socket
-import struct
 import sys
 import threading
-import time
 import types
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-import psutil
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
@@ -76,6 +69,28 @@ def _no_desktop_notifications() -> None:
     os.environ["PATH"] = f"{shims}{os.pathsep}{os.environ.get('PATH', '')}"
 
 
+def _commands_run_this_checkout() -> None:
+    """A command a test starts by name (a hook runs ``poolhouse-workspace`` from PATH) runs this checkout, in the test's own environment.
+    The launcher installed on a device sets ``POOLHOUSE_HOME`` to the account's state, so a test that reached it added its temporary
+    projects to the device's real node. On Windows a script is not found by a bare name, so nothing is put there."""
+    if os.name == "nt":
+        return
+    import shlex
+    import tempfile
+    import tomllib
+
+    commands = Path(tempfile.mkdtemp(prefix="poolhouse-commands-"))
+    src = shlex.quote(str(REPO / "src"))
+    for name, target in tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"].items():
+        module, function = target.split(":")
+        code = f"import sys; from {module} import {function}; sys.argv[0] = {name!r}; sys.exit({function}())"
+        shim = commands / name
+        shim.write_text(f'#!/bin/sh\nPYTHONPATH={src}${{PYTHONPATH:+:$PYTHONPATH}} exec {shlex.quote(sys.executable)} -c {shlex.quote(code)} "$@"\n')
+        shim.chmod(0o755)
+    os.environ["PATH"] = f"{commands}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
+_commands_run_this_checkout()
 _no_desktop_notifications()
 os.environ["POOLHOUSE_AUTHORITY_FLOOR"] = "person"
 """Every gate reads as a person's in the suite and its children; a test of delegation clears it."""
@@ -96,14 +111,18 @@ import fenced_probes  # noqa: E402
 import testbox  # noqa: E402
 import testsecrets  # noqa: E402
 import testslots  # noqa: E402
-import walkbound  # noqa: E402
 from daemon_guard import daemons_stop_with_the_test  # noqa: E402,F401  (an autouse fixture)
 from environ_guard import (  # noqa: E402,F401  (autouse fixtures)
     environment_is_restored,
     nodes_stop_with_this_process,
 )
+from home_guard import (  # noqa: E402,F401  (an autouse fixture)
+    account_services_untouched,
+    move_home,
+)
 from machine_guard import installed_ports, signals_refused  # noqa: E402,F401  (an autouse fixture)
 from network_guard import nothing_beyond_loopback  # noqa: E402,F401  (an autouse fixture)
+from schtasks_guard import scheduled_tasks_unchanged  # noqa: E402,F401  (an autouse fixture)
 from signal_guard import signal_handlers_are_restored  # noqa: E402,F401  (an autouse fixture)
 from system_guard import no_system_probes  # noqa: E402,F401  (an autouse fixture)
 from testoptions import pytest_addoption  # noqa: E402,F401  (the suite's tier options)
@@ -115,6 +134,37 @@ from poolhouse.testing.fakes import (  # noqa: E402
     LLAMA_SERVER_HELP as LLAMA_SERVER_HELP,
     fake_binary as fake_binary,
 )
+from tests.kit.attribution import (  # noqa: E402
+    file_mtimes,
+    lease_entries,
+    ours,
+    points_at,
+    real_state_changes,
+    settings_bytes,
+    truncated_logs,
+)
+from tests.kit.bench import (  # noqa: E402,F401  (fixtures)
+    bench_files,
+    reached,
+    served,
+    slots,
+    store,
+)
+from tests.kit.context import (  # noqa: E402,F401  (fixtures)
+    bench_context_named,
+    fit_files,
+    named_context,
+)
+from tests.kit.keystore_guards import (  # noqa: E402,F401  (autouse fixtures)
+    _fake_keyring,
+    _keystore_has_a_person,
+    _no_real_keychain,
+)
+from tests.kit.net_guards import (  # noqa: E402,F401  (autouse fixtures)
+    _no_public_network,
+    _no_real_ports,
+)
+from tests.kit.page import open_page, vendored  # noqa: E402,F401  (fixtures)
 
 loopback_window.install()   # in a coding box the suite binds no port itself: the launcher binds one of the box's window and hands it over
 
@@ -300,15 +350,15 @@ def _no_broker_left(_no_machine_state, request):
     """Fails a test that leaves a broker running under its temporary state root, and stops it."""
     started = request.getfixturevalue('daemons_stop_with_the_test')
     yield
+    from poolhouse import procscan
     from poolhouse.home import state
-    from poolhouse.serve.process import pid_exists
 
     record = state("broker.json")
     try:
         pid = json.loads(record.read_text(encoding="utf-8")).get("pid")
     except (OSError, ValueError, AttributeError):
         return
-    if isinstance(pid, int) and pid != os.getpid() and pid_exists(pid):
+    if isinstance(pid, int) and pid != os.getpid() and procscan.alive(pid):
         for child in started:
             if child.kind == 'broker' and child.pid == pid:
                 with contextlib.suppress(ChildProcessError):
@@ -387,165 +437,50 @@ def threaded_server(handler_class, *, port: int = 0):
         httpd.server_close()
 
 
-# -- a model file, without a model ------------------------------------------------------
-
-def write_gguf(path: Path, metadata: dict, *, tensor_count: int = 0) -> Path:
-    """A real, minimal GGUF v3 file: magic, version, counts, one key/value pair per
-    metadata item -- ints as uint32, floats as float32, strings as strings, a list as an
-    array of its first element's kind -- and no tensors, because nothing under test reads
-    them.
-
-    It refuses a type it cannot write rather than coercing one: a copy that silently
-    stringified everything let a test assert on a field the real reader would never
-    have parsed.
-    """
-
-    def one(value: object) -> tuple[int, bytes]:
-        if isinstance(value, bool):
-            return 7, struct.pack("<?", value)
-        if isinstance(value, int):
-            return 4, struct.pack("<I", value)
-        if isinstance(value, float):
-            return 6, struct.pack("<f", value)
-        if isinstance(value, str):
-            encoded = value.encode()
-            return 8, struct.pack("<Q", len(encoded)) + encoded
-        if isinstance(value, (list, tuple)) and value:
-            kinds = {one(v)[0] for v in value}
-            if len(kinds) != 1:
-                raise TypeError(f"an array holds one kind, not {sorted(kinds)}")
-            body = b"".join(one(v)[1] for v in value)
-            return 9, struct.pack("<I", kinds.pop()) + struct.pack("<Q", len(value)) + body
-        raise TypeError(f"unsupported metadata type: {type(value)}")
-
-    def kv(name: str, value: object) -> bytes:
-        kind, body = one(value)
-        return struct.pack("<Q", len(name.encode())) + name.encode() + struct.pack("<I", kind) + body
-
-    body = (b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", tensor_count)
-            + struct.pack("<Q", len(metadata)))
-    for name, value in metadata.items():
-        body += kv(name, value)
-    path.write_bytes(body)
-    return path
-
-
-# -- psutil, as far as anything here reads it -------------------------------------------
-
-def fake_process(argv: list[str], rss: int, *, pid: int = 0, state: str = "running"):
-    """One row of ``psutil.process_iter(attrs=...)``: its argv, its resident set, its state."""
-    info = {"name": Path(argv[0]).name, "cmdline": argv,
-            "memory_info": types.SimpleNamespace(rss=rss)}
-    if pid:
-        info["pid"] = pid
-    return types.SimpleNamespace(info=info, pid=pid, status=lambda: state,
-                                 as_dict=lambda attrs=None, ad_value=None: {k: info.get(k, ad_value) for k in attrs or info})
-
-
-def fake_memory(*, total: int, available: int, wired: int):
-    """What ``psutil.virtual_memory()`` answers, with the fields the readers here use."""
-    return types.SimpleNamespace(total=total, available=available, wired=wired)
-
-
-# -- a bench run, without measuring one --------------------------------------------------
-
-def a_row(question: str, *, expected: list[str], shown: list[str], label: str = "tried", **measurement):
-    """One measured question: what was wanted, what the answer showed, what it cost."""
-    from poolhouse.bench import Row
-
-    return Row(label=label, question=question, expected=expected, shown=shown,
-               calls=measurement.get("calls", 3), answer_chars=measurement.get("chars", 200), error=measurement.get("error", ""))
-
-
-def scored_rows(label: str, *, questions: int, hits: int, seconds: float, **content) -> list:
-    """Create measured rows with a specified number of matching answers."""
-    expected = content.get("expected", "person:iris")
-    miss = content.get("miss", [])
-    question = content.get("question", "q{n}?")
-    tokens = content.get("tokens", (0, 0))
-    draft = content.get("draft", (0, 0))
-    out = []
-    for n in range(questions):
-        row = a_row(question.format(n=n), expected=[expected],
-                    shown=[expected] if n < hits else list(miss or []), label=label)
-        row.seconds = seconds / questions
-        row.processed_tokens, row.completion_tokens = tokens
-        row.draft_tokens, row.draft_taken = draft
-        out.append(row)
-    return out
-
-
-# -- a context named, for tests of what a flag does and not of what fits ------------------
+# -- a real daemon, and the canned servers that stand in for llama-server ----------------
 
 @pytest.fixture
-def named_context(monkeypatch):
-    """Serve every spec that names no context at 4096, in the places that would fit one.
+def serving_factory(tmp_path):
+    """``make(path=None, **options)``: a `Serving` daemon under ``path`` (this test's own folder by default), closed when the test ends."""
+    from tests.kit.daemon import Serving
 
-    For tests whose model is a stand-in file with no header: they are about a flag, a lease or
-    a profile, not about the context, which `tests/test_serve_largest_fit.py` covers on real
-    headers. Nothing outside the test module that asks for this fixture changes."""
-    from dataclasses import replace
+    made: list[Serving] = []
 
-    from poolhouse.serve import lifecycle_cli, manager, public
+    def make(path=None, **options) -> Serving:
+        made.append(Serving(path or tmp_path, **options))
+        return made[-1]
 
-    def named(spec, machine=None):
-        return (spec if spec.context else replace(spec, context=4096)), ""
-
-    for module in (lifecycle_cli, manager, public):
-        monkeypatch.setattr(module, "fitted", named)
+    yield make
+    for each in reversed(made):
+        each.close()
 
 
 @pytest.fixture
-def bench_context_named(monkeypatch):
-    """A bench run with no ``--context`` serves 32768 a slot, for stand-in model files with no header.
+def serving(serving_factory):
+    """One daemon with a TLS listener and a simulated remote one, as `tests/kit/daemon.py` builds it."""
+    return serving_factory()
 
-    The benchmark's default is the fit (`bench/fitcontext.py`, covered on real headers by
-    `tests/test_bench_context_levels.py`); a test of sweeps, labels or the serving seam does not
-    want to build a header to get past it."""
-    from poolhouse.bench import fitcontext
-
-    real = fitcontext.total_for
-
-    def named(args, model, *, kv, default=0, headed=False):
-        given = getattr(args, "context", 0)
-        if getattr(given, "fit", False):
-            return real(args, model, kv=kv, default=default, headed=headed)
-        return int(given or 0) or default or 32768 * max(1, int(getattr(args, "parallel", 1) or 1)), ""
-
-    monkeypatch.setattr(fitcontext, "total_for", named)
-
-
-# -- the fit records, pointed away from the ones this repository ships -------------------
 
 @pytest.fixture
-def fit_files(tmp_path, monkeypatch):
-    """Point both halves of the fit source of truth at ``tmp_path``, and fill them.
+def canned_servers():
+    """``start(model, *, recorded=None, **held)``: a canned llama-server on a real socket serving ``model`` (not a model; every reply says so), closed
+    when the test ends. ``recorded`` is a lease file to record it in as this machine's own; ``held`` is what `Canned` holds (context, slots, draft...)."""
+    from poolhouse.testing.canned import Canned, CannedServer
+    from poolhouse.testing.registry import record_server
 
-    ``package_file`` is a function for exactly this reason; the machine's own half moves
-    with ``$POOLHOUSE_FIT_FILE``. Without both, a test would read the measurements this
-    repository ships and a ``--measure`` test would write into it. Call it with the records
-    the shipped half should hold, ``mine=`` for the machine's own half, and ``room=`` to fix
-    what ``hub.room`` answers so no test depends on the machine it runs on.
-    """
-    from poolhouse.serve import fit as fit_mod
+    started: list[CannedServer] = []
 
-    def point(records=(), *, mine=(), room: int | None = None):
-        shipped = tmp_path / "ssot" / "fit.json"
-        shipped.parent.mkdir(parents=True, exist_ok=True)
-        shipped.write_text(json.dumps([f.as_dict() for f in records], indent=2),
-                           encoding="utf-8")
-        local = tmp_path / "local" / "fit.json"
-        if mine:
-            local.parent.mkdir(parents=True, exist_ok=True)
-            local.write_text(json.dumps([f.as_dict() for f in mine]), encoding="utf-8")
-        monkeypatch.setattr(fit_mod, "package_file", lambda: shipped)
-        monkeypatch.setattr(fit_mod, "writable_file", lambda: shipped)
-        monkeypatch.setenv("POOLHOUSE_FIT_FILE", str(local))
-        if room is not None:
-            monkeypatch.setattr("poolhouse.hub.room", lambda: room)
-        return types.SimpleNamespace(shipped=shipped, mine=local)
+    def start(model: str, *, recorded: Path | None = None, **held) -> CannedServer:
+        held.setdefault("served_path", f"/models/{model}")
+        held.setdefault("context", 4096)
+        started.append(CannedServer(Canned(**held)))
+        if recorded is not None:
+            record_server(recorded, started[-1].port, model=model, cache_type_k="q8_0", cache_type_v="q8_0")
+        return started[-1]
 
-    return point
+    yield start
+    for each in started:
+        each.close()
 
 
 @pytest.fixture(autouse=True)
@@ -562,51 +497,7 @@ def _no_real_cache_or_ports(monkeypatch, tmp_path):
 
 
 from real_machine_guard import _keyring_never_resolves_a_real_backend  # noqa: E402, F401
-from testagentenv_pytest import _no_agent_markers  # noqa: E402, F401  (without `scripts/test` too)
-
-REAL_KEYSTORES = (("macOS", "Keyring"), ("SecretService", "Keyring"), ("Windows", "WinVaultKeyring"),
-                  ("kwallet", "DBusKeyring"), ("libsecret", "Keyring"))
-"""The `keyring` backends that talk to the machine's own keystore: (module, class)."""
-
-
-def refuse_the_real_keystore(*_args, **_kwargs):
-    raise RuntimeError("a test reached the real OS keystore: install a fake keyring backend "
-                       "(tests/memory_keys.py or tests/onboard_support.py) before it runs")
-
-
-def real_keystore_classes() -> list[type]:
-    """The real keystore backends that can be imported here."""
-    import importlib
-
-    found: list[type] = []
-    for module, name in REAL_KEYSTORES:
-        with contextlib.suppress(Exception):
-            found.append(getattr(importlib.import_module(f"keyring.backends.{module}"), name))
-    return found
-
-
-@pytest.fixture(autouse=True)
-def _no_real_keychain(monkeypatch):
-    """No test may read, write or delete an item in the person's own keystore. The real backends
-    refuse, so a test that forgot its fake fails loudly instead of prompting for (or storing)
-    hundreds of Keychain items. Fakes installed through keyring's own interface are untouched."""
-    for backend in real_keystore_classes():
-        for method in ("get_password", "set_password", "delete_password"):
-            monkeypatch.setattr(backend, method, refuse_the_real_keystore)
-
-
-@pytest.fixture(autouse=True)
-def _fake_keyring(monkeypatch):
-    """The keyring is a dictionary unless a test installs its own: code that keeps an encrypted
-    store (the request inbox, the activity log) never needs the person's keystore."""
-    import keyring
-
-    from tests.memory_keys import MemoryRing
-
-    before = keyring.get_keyring()
-    keyring.set_keyring(MemoryRing())
-    yield
-    keyring.set_keyring(before)
+from testagentenv_pytest import _no_agent_markers  # noqa: E402, F401  (bare pytest too)
 
 
 @pytest.fixture(autouse=True)
@@ -618,14 +509,6 @@ def _activity_log_is_quiet(request, monkeypatch):
     from poolhouse.activity import writer
 
     monkeypatch.setattr(writer, "_put", lambda *_a, **_k: None)
-
-
-@pytest.fixture(autouse=True)
-def _keystore_has_a_person(monkeypatch):
-    """The keystore treats a test as a session with a person present, whatever the host has."""
-    from poolhouse import keystore
-
-    monkeypatch.setattr(keystore, "interactive", lambda: True)
 
 
 @pytest.fixture(autouse=True)
@@ -722,11 +605,7 @@ def _pages_open_with_a_launch_ticket(monkeypatch):
     monkeypatch.setattr(Page, "goto", goto)
 
 
-# -- the fixtures above are trusted; these fail the run if that trust is misplaced ------
-
-_GUARDED_PORTS = range(8080, 8100)
-"""Where a stray model server would collide with one already serving."""
-
+# -- the fixtures above are trusted; these, and `tests/kit/net_guards.py`, fail the run if that trust is misplaced
 
 def _testmon_ignores_scripts_without_a_suffix() -> None:
     """Keep pytest-testmon from recording scripts such as ``scripts/budgets``.
@@ -748,7 +627,7 @@ def _testmon_ignores_scripts_without_a_suffix() -> None:
 
 
 def pytest_configure(config):
-    testbox.hand_over(config, REPO)   # in a coding box a bare pytest becomes the fenced `scripts/test` run (scripts/testbox.py)
+    testbox.hand_over(config, REPO)   # in a coding box a bare pytest becomes the fenced `poolhouse test` run (scripts/testbox.py)
     testsecrets.withhold_credentials()
     testsecrets.hide_environment(config.option)
     _testmon_ignores_scripts_without_a_suffix()
@@ -762,360 +641,6 @@ def pytest_configure(config):
     workers = pytest_workers(config)
     if workers is not None:
         print(f"conftest: {workers} test worker(s) of {os.cpu_count()} cores")
-
-
-def _call_site() -> str:
-    """The nearest frame outside this file and the socket module, as ``file:line``."""
-    for frame in inspect.stack()[1:]:
-        if frame.filename == __file__ or frame.filename.endswith(f"{os.sep}socket.py"):
-            continue
-        return f"{frame.filename}:{frame.lineno}"
-    return "<unknown call site>"
-
-
-@pytest.fixture(autouse=True)
-def _no_real_ports(request):
-    """No test binds a privileged or 8080-8099 port, or connects on loopback to 8080-8099 or to a port the machine's model servers and installed
-    Poolhouse services listen on: the call is refused, and the test fails.
-
-    2026-09-03: a test started a fake server on the default port through the real
-    backend and killed the real Flash-Next that had been reading textbooks for
-    twelve hours. 2026-11-27: connections that were only listed here reached the
-    real server on 8080. Port 0 (ephemeral) stays allowed -- ``threaded_server``
-    and the ``server`` fixture above both bind it. A test with a genuine reason to
-    touch a real port opts out with ``@pytest.mark.real_port``.
-    """
-    if request.node.get_closest_marker("real_port"):
-        yield []
-        return
-
-    installed_ports()   # read before the test can replace what lists the processes
-    violations: list[str] = []
-    real_bind = socket.socket.bind
-    real_connect = socket.socket.connect
-    real_connect_ex = socket.socket.connect_ex
-
-    def refuse(what: str) -> None:
-        violations.append(f"{what} at {_call_site()}")
-        raise PermissionError(errno.EACCES, f"a test may not {what}")
-
-    def guarded_bind(self, address):
-        if isinstance(address, tuple) and len(address) >= 2:
-            port = address[1]
-            if port and (port < 1024 or port in _GUARDED_PORTS):
-                refuse(f"bind to port {port}")
-        return real_bind(self, address)
-
-    def reach(real):
-        def go(self, address):
-            if isinstance(address, tuple) and len(address) >= 2:
-                host, port = address[0], address[1]
-                if host in ("127.0.0.1", "localhost", "::1", "") and (port in _GUARDED_PORTS or port in installed_ports()):
-                    refuse(f"connect to {host}:{port}")
-            return real(self, address)
-        return go
-
-    socket.socket.bind = guarded_bind
-    socket.socket.connect, socket.socket.connect_ex = reach(real_connect), reach(real_connect_ex)
-    try:
-        yield violations
-    finally:
-        socket.socket.bind = real_bind
-        socket.socket.connect, socket.socket.connect_ex = real_connect, real_connect_ex
-
-    if violations:
-        pytest.fail("a real port was touched:\n" + "\n".join(violations), pytrace=False)
-
-
-@pytest.fixture(autouse=True)
-def _no_public_network(request):
-    """No test resolves, connects to or sends to a host beyond this machine and its LAN.
-
-    A UDP socket may ``connect`` anywhere: that only picks the local address and sends nothing.
-
-    A test marked ``live_api`` or ``live_net`` is skipped unless its switch is set, so what
-    reaches this fixture with one of them is already allowed.
-    """
-    if request.node.get_closest_marker("live_api") or request.node.get_closest_marker("live_net"):
-        yield
-        return
-
-    violations: list[str] = []
-    real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
-    real_sendto, real_resolve = socket.socket.sendto, socket.getaddrinfo
-
-    def refuse(what: str, host: object) -> None:
-        violations.append(f"{what} {host} at {_call_site()}")
-        raise OSError(f"a test reached {host}: set {live.LIVE_NET}=1 and mark it live_net")
-
-    def connect(self, address):
-        if self.type != socket.SOCK_DGRAM and isinstance(address, tuple) and live.outside(address[0]):
-            refuse("connect to", address[0])
-        return real_connect(self, address)
-
-    def connect_ex(self, address):
-        if self.type != socket.SOCK_DGRAM and isinstance(address, tuple) and live.outside(address[0]):
-            refuse("connect to", address[0])
-        return real_connect_ex(self, address)
-
-    def sendto(self, data, *rest):
-        address = rest[-1]
-        if isinstance(address, tuple) and live.outside(address[0]):
-            refuse("send to", address[0])
-        return real_sendto(self, data, *rest)
-
-    def resolve(host, *args, **kwargs):
-        if live.outside(host):
-            refuse("resolve", host)
-        return real_resolve(host, *args, **kwargs)
-
-    socket.socket.connect, socket.socket.connect_ex = connect, connect_ex
-    socket.socket.sendto, socket.getaddrinfo = sendto, resolve
-    try:
-        yield
-    finally:
-        socket.socket.connect, socket.socket.connect_ex = real_connect, real_connect_ex
-        socket.socket.sendto, socket.getaddrinfo = real_sendto, real_resolve
-
-    if violations:
-        pytest.fail("a real remote host was reached:\n" + "\n".join(violations), pytrace=False)
-
-
-def truncated_logs(before: dict[str, tuple[int, int]],
-                   after: dict[str, tuple[int, int]]) -> list[str]:
-    """The log files the same server wrote and something then shortened.
-
-    Each value is ``(inode, size)``. A restart gives the name a new inode and a fresh
-    file, which is a server this machine started, not a test; the same inode getting
-    smaller is a truncation, which only a test does.
-    """
-    out = []
-    for name, (was_ino, was_size) in before.items():
-        now = after.get(name)
-        if now is not None and now[0] == was_ino and now[1] < was_size:
-            out.append(name)
-    return sorted(out)
-
-
-def settings_bytes(paths) -> dict[str, bytes | None]:
-    """What each of ``paths`` holds right now, None for one that cannot be read.
-
-    The settings files `home.moved` carries from the cache root to the state root: a test
-    that escaped isolation would move a real one rather than only writing to it.
-    """
-    out: dict[str, bytes | None] = {}
-    for one in paths:
-        try:
-            out[str(one)] = one.read_bytes()
-        except OSError:
-            out[str(one)] = None
-    return out
-
-
-def lease_entries(lease_file, older_lease) -> dict | None:
-    """The lease file's entries by port, or None when there is no file.
-
-    A file that is not the manager's JSON reads as {"?": bytes} so any rewrite of it
-    still shows.
-    """
-    where = lease_file if lease_file.exists() else older_lease
-    if not where.exists():
-        return None
-    try:
-        held = json.loads(where.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"?": where.read_bytes() if where.exists() else b""}
-    return held if isinstance(held, dict) else {"?": held}
-
-
-def ours(entry) -> bool:
-    """Whether a lease entry was written by this test session -- its owner is this
-    process, an ancestor or a descendant.
-
-    A live ingest or a person's serve on this machine rewrites the real state file while
-    the suite runs; that is theirs.
-    """
-    owner = entry.get("owner_pid") if isinstance(entry, dict) else None
-    if not isinstance(owner, int):
-        return True
-    try:
-        import psutil
-
-        me = psutil.Process(os.getpid())
-        tree = {me.pid, *(p.pid for p in me.parents()), *(p.pid for p in me.children(True))}
-        # an owner that has gone and was never in this tree was somebody else's server
-        # ending while the suite ran -- not ours
-        return owner in tree
-    except Exception:  # noqa: BLE001 - no psutil: judge by the pid alone
-        return owner == os.getpid()
-
-
-def points_at(link) -> str:
-    """What ``link`` resolves to, or "" when there is nothing there."""
-    try:
-        return str(link.resolve(strict=True))
-    except OSError:
-        return ""
-
-
-#: Top-level names in the real state root that something outside the suite rewrites (a running
-#: broker's holders, record and lock, the edit guard's cache, the lease file and logs, which
-#: `_real_cache_and_state_untouched` reads) or that hold built environments, not state.
-LIVE_WRITERS = frozenset({"broker-leases.json", "broker.json", "broker.lock", "servers.json",
-                          "servers.lock", "logs", "guard", "runtimes", "traind/env", "spec-venv", "llama.cpp"})
-
-#: Paths below the state root that OTHER agents and test runs on the machine append to while this
-#: run is going (every `scripts/test` run ends by logging to `activity/`), so a write there says nothing about this run. A glob per path, and only logs
-#: and the hub: the keystore, key files, manifests, canaries, honey, requests, credentials and the
-#: sentinel's records stay guarded, because a test that reached for those would be an escape.
-LIVE_PATHS = ("harness/*", "workspace-connections.json", "workspace-remote/*/worktree-lifecycle.db*", "activity/*/activity.log*", "activity/*/activity.log.lock",
-              "sentinel/events.log*", "sentinel/anchor.log")
-
-
-def _live(rel: str) -> bool:
-    import fnmatch
-
-    return rel.endswith(".key") is False and any(fnmatch.fnmatch(rel, g) for g in LIVE_PATHS)
-
-
-def _external_keystore_lock(root: Path, rel: Path) -> bool:
-    if rel.as_posix() not in ("keystore/state.lock", "keystore/flight.lock"):
-        return False
-    try:
-        owner = int((root / rel).read_text(encoding="ascii")[:32].strip())
-    except (OSError, ValueError, UnicodeError):
-        return False
-    return owner > 0 and not ours({"owner_pid": owner})
-
-
-def _external_keystore_rate(root: Path, rel: Path) -> bool:
-    if rel.as_posix() != "keystore/rate.json":
-        return False
-    try:
-        record = json.loads((root / rel).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    if not isinstance(record, dict) or type(record.get("writer_pid")) is not int:
-        return False
-    return record["writer_pid"] > 0 and not ours({"owner_pid": record["writer_pid"]})
-
-
-def _external_harness_key(root: Path, rel: Path) -> bool:
-    import re
-
-    import psutil
-
-    match = re.fullmatch(r"workspace/local-agents/([a-z0-9][a-z0-9._-]{0,47})-chats/harness/"
-                         r"[0-9a-f]{12}/[0-9a-f]{24}/sessions/([1-9][0-9]{0,9})\.[0-9a-f]{64}\.key",
-                         rel.as_posix())
-    if match is None or ours({"owner_pid": int(match[2])}):
-        return False
-    try:
-        process = psutil.Process(int(match[2]))
-        saved = json.loads((root / 'workspace' / 'local-agents' / f'{match[1]}.json').read_text())
-        if not isinstance(saved, dict) or type(saved.get('pid')) is not int:
-            return False
-        parent = next((parent for parent in process.parents() if parent.pid == saved.get('pid')), None)
-        return parent is not None and parent.create_time() == saved.get('process_started')
-    except (OSError, ValueError, psutil.Error):
-        return False
-
-
-def _external_scanner_snapshot(root: Path, rel: Path) -> int:
-    try:
-        beat = json.loads((root / rel).read_text())['payload']
-        pid, started = beat['pid'], beat['started']
-        if type(pid) is not int or pid <= 0 or ours({'owner_pid': pid}) or beat['running'] is not True:
-            return 0
-        process = psutil.Process(pid)
-        born = process.create_time()
-        values = (born, started, beat['beat'], beat['interval_s'])
-        if any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0 for value in values):
-            return 0
-        if beat['interval_s'] > 86400 or not process.is_running() or born > started or started > beat['beat']:
-            return 0
-        if beat.get('process_started', born) != born or not 0 <= time.time() - beat['beat'] <= 3 * beat['interval_s'] + 5:
-            return 0
-        return pid
-    except (OSError, ValueError, KeyError, TypeError, psutil.Error):
-        return 0
-
-
-def _external_scanner_write(root: Path, rel: Path) -> bool:
-    if rel.as_posix() not in ('sentinel/scanner.json', 'sentinel/scanner.json.prev', 'sentinel/state.lock'):
-        return False
-    if rel.name != 'state.lock':
-        return bool(_external_scanner_snapshot(root, rel))
-    try:
-        words = (root / rel).read_text(encoding='ascii').split()
-        pid = int(words[1]) if len(words) >= 2 and words[0] == 'pid' else int(words[0])
-        return pid in {_external_scanner_snapshot(root, Path('sentinel/scanner.json')),
-                       _external_scanner_snapshot(root, Path('sentinel/scanner.json.prev'))} and pid > 0
-    except (OSError, ValueError, IndexError, UnicodeError):
-        return False
-
-
-
-def _activity_writer_user(process, user: int) -> bool:
-    """Match an activity writer to the directory's operating-system account."""
-    if hasattr(process, "uids"):
-        return process.uids().real == user
-    return (sys.platform == "win32" and user == 0
-            and process.username() == psutil.Process().username())
-
-
-def _external_activity_drop_write(root: Path, rel: Path) -> bool:
-    if len(rel.parts) != 3 or rel.parts[0] != 'activity' or rel.name != 'drops.json':
-        return False
-    user = rel.parts[1].removeprefix('u-')
-    if not rel.parts[1].startswith('u-') or not user.isascii() or not user.isdigit():
-        return False
-    try:
-        record = json.loads((root / rel).read_text())
-        pid, born, written = record['writer_pid'], record['writer_started'], record['writer_at']
-        if type(pid) is not int or pid <= 0 or ours({'owner_pid': pid}):
-            return False
-        if type(born) not in (int, float) or type(written) not in (int, float):
-            return False
-        process = psutil.Process(pid)
-        return (process.is_running() and process.create_time() == born
-                and _activity_writer_user(process, int(user)) and born <= written
-                and 0 <= time.time() - written <= 60)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, psutil.Error):
-        return False
-
-def _external_board_write(root: Path, rel: Path) -> bool:
-    """Whether ``rel`` is under a directory a live process outside this session serves."""
-    from tests.foreign_writers import served_by_foreign
-
-    return served_by_foreign(root, rel, ours)
-
-
-def _external_state_write(root: Path, rel: Path) -> bool:
-    return (_external_keystore_lock(root, rel) or _external_board_write(root, rel)
-            or _external_keystore_rate(root, rel)
-            or _external_harness_key(root, rel) or _external_scanner_write(root, rel)
-            or _external_activity_drop_write(root, rel))
-
-
-def real_state_changes(root: Path, before: dict[str, int], after: dict[str, int]) -> list[str]:
-    from tests.foreign_writers import held_by_foreign
-
-    names = [n for n in changed_files(before, after) if not _external_state_write(root, Path(n))]
-    foreign = held_by_foreign(root, [Path(n) for n in names]) if names else set()
-    return [n for n in names if Path(n) not in foreign]
-
-
-def file_mtimes(root: Path, skip: frozenset[str] = LIVE_WRITERS, *, attribute_external: bool = True) -> dict[str, int]:
-    """Every file under ``root`` by relative path with its mtime in ns, leaving out the
-    top-level names in ``skip`` and atomic-write temporaries; empty when ``root`` is absent."""
-    live = skip is LIVE_WRITERS
-    return walkbound.mtimes(root, skip, lambda rel: live and ((attribute_external and _external_state_write(root, rel)) or _live(rel.as_posix())))
-
-
-def changed_files(before: dict[str, int], after: dict[str, int]) -> list[str]:
-    """The paths written, created or removed between two `file_mtimes` snapshots."""
-    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -1166,10 +691,11 @@ def _real_home(tmp_path_factory):
         if (account / ".lbdb" / "extension").is_dir():
             (away / ".lbdb").mkdir()
             link_or_copy(account / ".lbdb" / "extension", away / ".lbdb" / "extension")
-        mp.setenv("HOME", str(away))
+        move_home(mp, away)
         mp.setenv("POOLHOUSE_HOME", str(away / ".poolhouse"))
         mp.setenv("POOLHOUSE_CACHE", str(away / ".cache" / "poolhouse"))
         mp.setenv("DEV_TEST_REUSE_DIR", str(away / ".cache" / "test-reuse"))
+        mp.setenv("DEV_TEST_MEMORY_AVAILABLE_MB", "65536")   # the tests that lease permits in their own folders do not wait on this machine's memory
         if os.environ.get(live.LAN_TESTS) != "1":
             mp.setenv("POOLHOUSE_NODE_LAN", "off")  # belt only: `poolhouse.lan` already keeps a node off the network under a moved home or pytest
         yield real
@@ -1262,7 +788,7 @@ def leased(backend, spec, **starting):
     """Start a server the only way the library allows: through a manager, on a temporary
     state file, so the record exists before the process does. A spec on the default port
     is given a free one -- a test never means port 8080. ``starting`` is what
-    `ServerManager.lease` forwards to the backend (timeout, check_flags, preflight,
+    `Broker.take` forwards to the launcher (timeout, check_flags, preflight,
     warmup_request)."""
     import tempfile
     from dataclasses import replace
@@ -1274,7 +800,7 @@ def leased(backend, spec, **starting):
     if spec.port == 8080:
         spec = replace(spec, port=free_port())
     state = Path(tempfile.mkdtemp()) / "servers.json"
-    return ServerManager(backend=backend, state_file=state).lease(spec, roam=False, **starting)
+    return ServerManager(backend=backend, state_file=state).broker.take(spec, roam=False, **starting)
 
 
 @pytest.fixture(scope="module")
@@ -1283,6 +809,20 @@ def playwright():
     pw = pytest.importorskip("playwright.sync_api", reason="poolhouse[scrape]")
     with pw.sync_playwright() as play:
         yield play
+
+
+@pytest.fixture(scope="module")
+def browser(playwright):
+    """Headless Chromium for this test module, with software GL so a page that draws on a canvas does the same everywhere; a test is skipped where it
+    will not start."""
+    sync = pytest.importorskip("playwright.sync_api", reason="poolhouse[scrape]")
+    try:
+        # headless is the default, said out loud: a test must never take the screen
+        launched = playwright.chromium.launch(headless=True, args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+    except sync.Error as exc:
+        pytest.skip(f"chromium did not launch: {exc}")
+    yield launched
+    launched.close()
 
 
 @pytest.fixture(scope="session")

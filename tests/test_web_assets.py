@@ -4,13 +4,13 @@ import pytest
 from browser_expect import expect
 from launch_support import signed
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import SPECS, studio_browser  # noqa: F401 (fixture)
 from web_assets import SimulatedDaemon, shell_answers
 
 from poolhouse.fleet import tls
 from poolhouse.studio.catalog import node_catalog
 from poolhouse.testing.canned import CANNED_HEADER, CANNED_HEADER_VALUE
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

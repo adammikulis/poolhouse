@@ -81,7 +81,7 @@ def report(args) -> int:
                 say("reads every architecture master's own source does")
     else:
         say(f"no source checkout at {source} to compare architectures against "
-            "-- poolhouse-serve build --from source clones one")
+            "-- poolhouse serve build --from source clones one")
     return 0
 
 
@@ -122,11 +122,11 @@ def cmd_list() -> int:
     if link.is_symlink() or link.exists():
         say(_line("current", link))
     else:
-        say("current        not built yet -- poolhouse-serve build")
+        say("current        not built yet -- poolhouse serve build")
 
     named = _named_builds()
     for name, link in named:
         say(_line(name, link))
     if not named:
-        say("no named builds -- poolhouse-serve build --repo OWNER/REPO --ref REF --name NAME")
+        say("no named builds -- poolhouse serve build --repo OWNER/REPO --ref REF --name NAME")
     return 0

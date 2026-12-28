@@ -7,7 +7,7 @@ canned server, which says nothing about a model. These run the same loop on the 
 completes, the tools the model chose ran with what it gave them, and a rail that stood in the way held whatever the
 model decided. A missing model, binary or idle compute fails the test and names the fix (tests/real_model.py).
 
-Run with ``scripts/test all tests/test_agent_real_model.py --real-model``.
+Run with ``poolhouse test all tests/test_agent_real_model.py --real-model``.
 """
 
 from __future__ import annotations

@@ -258,8 +258,30 @@ def test_globs_match_but_a_pattern_that_matches_everything_is_not_an_always_rule
     assert "must name something" in saved.Rules(path).broken
 
 
+def test_a_rule_that_cannot_be_applied_lifts_no_refusal_and_an_old_never_rule_still_refuses():
+    path = saved.Rules().path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 2, "rules": [
+        {"tool": "serve_down", "match": {"port": "8080"}, "verdict": "never"},
+        {"tool": "models_fetch", "match": {"reference": "hf:o/r/f.gguf"}, "verdict": "never"},
+        {"tool": "no_such_tool", "match": {}, "verdict": "never"},
+        {"tool": "serve_up", "match": {"model": "a.gguf"}, "verdict": "always"}]}))
+    private(path)
+    before = path.read_bytes()
+    rules = saved.Rules()
+    assert "no_such_tool" in rules.broken
+    refused = rules.covers("serve_down", {"port": 8080}, "plan-and-go", False)
+    assert refused.verdict == "never"
+    assert rules.covers("models_pull", {"reference": "hf:o/r/f.gguf"}, "plan-and-go", False).verdict == "never"
+    assert rules.covers("serve_up", {"model": "a.gguf"}, "approve-first", False) is None, "a damaged file allows nothing"
+    rules.fire(refused)
+    with pytest.raises(ValueError, match="cannot be applied"):
+        rules.remove(1)
+    assert path.read_bytes() == before, "nothing rewrites a file that was not read whole"
+
+
 @pytest.mark.parametrize("name,args", [
-    ("models_fetch", {"reference": "hf:o/r/f.gguf"}),
+    ("models_pull", {"reference": "hf:o/r/f.gguf"}),
     ("bench_compare", {"args": ["--export", "/etc/x.json"]}),
     ("serve_up", {"model": "*"})])
 def test_no_always_rule_can_cover_downloads_outside_paths_or_wildcards(name, args):
@@ -273,7 +295,7 @@ def test_no_always_rule_can_cover_downloads_outside_paths_or_wildcards(name, arg
 def test_the_prompt_says_why_an_always_rule_was_not_saved():
     rules = saved.Rules()
     assert "no always rule covers a download" in saved.run_command(
-        rules, ["always", "models_fetch", "reference=hf:o/r/f.gguf"])
+        rules, ["always", "models_pull", "reference=hf:o/r/f.gguf"])
     assert "wildcard" in saved.run_command(rules, ["always", "serve_up", "model=*"])
     assert "is not ARGUMENT=VALUE" in saved.run_command(rules, ["always", "serve_up", "quince"])
     assert "is not a tool a rule may cover" in saved.run_command(

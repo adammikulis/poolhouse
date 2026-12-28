@@ -1,4 +1,4 @@
-"""``poolhouse-models remove``: one build's files leave a Hugging Face cache laid out in the test's own folder. Shared bytes and
+"""``poolhouse models remove``: one build's files leave a Hugging Face cache laid out in the test's own folder. Shared bytes and
 anything outside the cache stay, and a build a running process names is refused. The files are small stand-in bytes, not models.
 """
 

@@ -13,7 +13,6 @@ import pytest
 pytestmark = pytest.mark.slow
 
 from test_fleet_page import (  # noqa: E402, F401
-    browser,
     daemon,
     joined,
     no_release_lookup,

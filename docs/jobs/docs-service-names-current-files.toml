@@ -63,6 +63,6 @@ HANDOFF.md stays: it is the standing queue. Landing deletes this job file; add t
 read = ["docs/service.md:12-22", "docs/service.md:128-145", "docs/service.md:348-356", "src/poolhouse/workspace/work_dimensions.py:1-12"]
 write = ["docs/service.md", "tests/test_service_note_current.py"]
 creates = ["tests/test_service_note_current.py"]
-check = "scripts/test all tests/test_service_note_current.py tests/test_documents_name_current_files.py tests/test_rules_of_jobs_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows tests/test_rules_of_jobs_more.py::test_the_service_note_test_is_the_one_the_task_gives"
+check = "poolhouse test all tests/test_service_note_current.py tests/test_documents_name_current_files.py tests/test_rules_of_jobs_more.py::test_the_service_note_keeps_its_credit_and_reputation_rows tests/test_rules_of_jobs_more.py::test_the_service_note_test_is_the_one_the_task_gives"
 step = 1
 memory = false

@@ -175,7 +175,7 @@ def test_the_pass_survives_a_broken_jobs_folder(monkeypatch, tmp_path):
 
 
 def test_doctor_startup_never_scans_host_processes(tmp_path, monkeypatch):
-    from poolhouse.serve import process as processes
+    from poolhouse import procscan
 
     class StaleNode:
         pid = 81234
@@ -192,7 +192,7 @@ def test_doctor_startup_never_scans_host_processes(tmp_path, monkeypatch):
     row = {"pid": StaleNode.pid, "cmdline": ["/tmp/pytest-of-someone/run/poolhouse-node", "run", "--state", "/tmp/state"],
            "create_time": 1.0}
     monkeypatch.setattr(queue_doctor, "jobs_of", lambda root: testkind.Jobs("project", tmp_path / "store"))
-    monkeypatch.setattr(processes, "readable", lambda *args, **kwargs: [(StaleNode(), row)])
+    monkeypatch.setattr(procscan, "readable", lambda *args, **kwargs: [(StaleNode(), row)])
     assert queue_doctor.check(tmp_path) == []
 
 
@@ -206,3 +206,24 @@ def test_runner_reappearing_during_sweep_is_not_signalled(tmp_path, monkeypatch)
     monkeypatch.setattr(testkind, "end_group", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("signalled unowned process")), raising=False)
     assert queue_doctor.sweep(jobs) == []
     assert jobs.read(name)["state"] == "running"
+
+
+def test_a_dead_runner_ends_its_job_even_when_the_job_has_no_owner_and_a_stopping_job_ends_stopped(tmp_path):
+    jobs = testkind.Jobs("project", tmp_path)
+    ownerless, stopping = sleeper(), sleeper()
+    first = job(jobs, "j1", created=time.time() - 30, log_age=1, process=ownerless)
+    second = job(jobs, "j2", created=time.time() - 30, log_age=1, process=stopping)
+    jobs.update(first, owner={})
+    jobs.update(second, stopping={"at": time.time(), "was": "running"})
+    for process in (ownerless, stopping):
+        process.kill()
+        process.wait(timeout=10)
+    assert sorted(queue_doctor.sweep(jobs)) == [first, second]
+    assert jobs.read(first)["state"] == "failed" and jobs.read(second)["state"] == "stopped"
+
+
+def test_a_job_with_no_runner_process_yet_is_ended_once_it_has_waited_for_one(tmp_path):
+    jobs = testkind.Jobs("project", tmp_path)
+    name = job(jobs, "j1", created=time.time() - testkind.STARTS_S - 30, log_age=1, process=None)
+    assert queue_doctor.sweep(jobs) == [name]
+    assert jobs.read(name)["state"] == "failed"

@@ -2,7 +2,7 @@
 
 `poolhouse.agent` uses the OpenAI Agents Python SDK to run a model against tools and stream
 application events. Install `poolhouse[agents]`; standard installations include this extra.
-`poolhouse-chat` and Fleet chat also use the SDK. Claude and Codex remain coding harness options.
+`poolhouse chat` and Fleet chat also use the SDK. Claude and Codex remain coding harness options.
 
 Local runs use an explicit managed model endpoint. The SDK does not select a hosted model or
 export traces to OpenAI. Existing conversation stores keep history; there is no second SDK
@@ -85,7 +85,7 @@ the guard's rails, a decision model's tool-call check (`poolhouse.decide.guard`)
 
 ## Slot caches
 
-`poolhouse-serve slots save|restore` and `poolhouse.serve.save_slot` / `restore_slot` write a
+`poolhouse serve slots save|restore` and `poolhouse.serve.save_slot` / `restore_slot` write a
 running server's slot caches to its `--slot-save-path`, each with a `.guard.json` naming the
 model, per-slot context, slot count and llama-server build; a restore against a server that
 differs, or of a dump with no guard file, is refused.

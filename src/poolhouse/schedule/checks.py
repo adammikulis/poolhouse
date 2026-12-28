@@ -1,7 +1,7 @@
 """The daily checks of Poolhouse's core flows, which the device runs itself as jobs with a schedule (HANDOFF.md, section 0).
 
-The definitions are data in the repository: ``daily/*.job`` are job files of `check NAME` lines, and `CHECKS` says what each name
-is, which job holds it and whether it needs the device to itself. The daemon installs each file as a job that repeats every day
+The definitions are data in the repository: ``daily/*.toml`` are job files of kind `sequence` whose steps are `check NAME`, and `CHECKS`
+says what each name is, which job holds it and whether it needs the device to itself. The daemon installs each file as a job that repeats every day
 (`poolhouse.schedule.keeper.install`), so a device keeps checking after a restart or an update with no session open and nobody asked. A check answers one of
 `ok`, `failed` or `skipped` with the reason (a step's own states); a check that cannot be made says why and fails nothing.
 `report` is what each check last came to, which the app lists.
@@ -22,7 +22,7 @@ from typing import Any
 import psutil
 
 from poolhouse import daily_checks, home, procscan, runtime_store
-from poolhouse.fleet import launch
+from poolhouse.fleet import autostart, autostart_prepare, launch
 from poolhouse.hub import discover
 from poolhouse.platform import start_process
 from poolhouse.schedule import device, execute, local_compute, stale_processes
@@ -52,15 +52,13 @@ WINDOW_S = 23 * 3600.0
 """A daily job may start until this long after its time, so a computer busy or asleep at the time still checks the same day."""
 BY = {"who": daily_checks.WHO, "sessions": []}
 AGENT_ENV = {"POOLHOUSE_AGENT": "1"}
-"""What the card check runs `poolhouse-serve down` with: the job is not a person, so its `down` leaves a live holder that is not its
+"""What the card check runs `poolhouse serve down` with: the job is not a person, so its `down` leaves a live holder that is not its
 own (`poolhouse.serve.freeing`) and says who holds the card, as an agent's does (docs/serving.md)."""
 SENTINEL = "poolhouse-daily-check-sentinel"
 """What the processes a test run must leave alone carry in their words, so the check (and a test) finds them."""
 HOST_WAIT_S = 90.0
 """How long a host that has not yet followed an update is given to: it follows when nothing is running."""
 LOG_BYTES = 4 * 1024 * 1024
-START_LINE = re.compile(r"^  device \{", re.MULTILINE)
-"""The line the daemon prints once it has started: what follows it in the log is since start."""
 TRACEBACK = re.compile(r"^Traceback \(most recent call last\):\n(?:[ \t].*\n)*(\S.*)$", re.MULTILINE)
 CHILD = (
     "import subprocess, sys, time\n"
@@ -102,7 +100,7 @@ def _command(run: Any, words: Sequence[str], cwd: Path, within: float = 0.0, env
 # -- free the graphics card ---------------------------------------------------------------------------------------------------
 
 def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: Any = None, reservation_pid: int | None = None) -> Result:
-    """`poolhouse-serve down`, then the broker is asked what holds the device: nothing may, but this job's own reservation, which the
+    """`poolhouse serve down`, then the broker is asked what holds the device: nothing may, but this job's own reservation, which the
     process of the job (this one, or ``reservation_pid``) holds."""
     wire = wire or broker_wire
     code = (down or (lambda: _command(run, [sys.executable, "-P", "-B", "-m", "poolhouse.serve.cli", "down"], home.home(), 300.0,
@@ -111,7 +109,7 @@ def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: A
         status = wire.status()
     except (BrokerError, OSError, RuntimeError, ValueError) as why:
         if str(why).startswith("no broker is running"):
-            return ("failed", f"poolhouse-serve down exit {code}") if code else ("ok", "no broker runs, so nothing holds the card")
+            return ("failed", f"poolhouse serve down exit {code}") if code else ("ok", "no broker runs, so nothing holds the card")
         return "failed", f"the model broker could not be asked: {why}"
     held = [f"port {one.get('port')} serves {one.get('model')}"
             + "".join(f", held by pid {who.get('pid')} ({who.get('label') or 'no label'})" for who in one.get("holders") or [])
@@ -124,10 +122,10 @@ def free_card(*, down: Callable[[], int] | None = None, wire: Any = None, run: A
     waiting = [f"{one.get('purpose') or 'a request'} (pid {one.get('pid') or '?'}, {one.get('requester') or 'unknown'})"
                for one in status.get("queue") or []]
     if held:
-        return "failed", (f"poolhouse-serve down exit {code}; " if code else "poolhouse-serve down ") + f"left the card held: {'; '.join(held)}"
+        return "failed", (f"poolhouse serve down exit {code}; " if code else "poolhouse serve down ") + f"left the card held: {'; '.join(held)}"
     if code and not (code == 1 and waiting):   # 1 is `down` leaving a live waiter that is not its own, which is named below
-        return "failed", f"poolhouse-serve down exit {code}, and nothing is listed as holding the card"
-    said = "poolhouse-serve down left nothing holding the card"
+        return "failed", f"poolhouse serve down exit {code}, and nothing is listed as holding the card"
+    said = "poolhouse serve down left nothing holding the card"
     if waiting:   # asked behind this job's reservation: it holds nothing, and an agent's `down` does not signal it
         said += f"; it left a request waiting behind this reservation, not signalled: {'; '.join(waiting)}"
     return "ok", said
@@ -141,7 +139,7 @@ def host_runtime(*, selected: str | None = None, health: Callable[[], Mapping[st
     chosen = (runtime_store.selection().get("commit") if selected is None else selected) or ""
     if not chosen:
         return "skipped", "no installed runtime is selected: this host runs from a source checkout"
-    ask = health or (lambda: launch.already_running(launch.HTTP_PORT))
+    ask = health or (lambda: launch.host_on(launch.HTTP_PORT)[0])
     deadline = time.monotonic() + wait_s
     while True:
         said = ask()
@@ -159,24 +157,46 @@ def host_runtime(*, selected: str | None = None, health: Callable[[], Mapping[st
 
 # -- the app answers on its port and its log has no traceback since it started ------------------------------------------------
 
+def _daemon_logs() -> tuple[Path, ...]:
+    """The files a host of this device can be writing: one for each of the two installers of its login unit."""
+    return autostart_prepare.role_log("pool-daemon"), autostart.daemon_log(home.home())
+
+
+def _since_start(where: Path, host: str) -> str | None:
+    """What ``where`` holds after the line the host ``host`` (its `launcher_control`) printed once it had started, or None when
+    the last `LOG_BYTES` of it hold no such line."""
+    with where.open("rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        handle.seek(max(0, handle.tell() - LOG_BYTES))
+        text = handle.read().decode("utf-8", "replace")
+    starts = list(re.finditer(rf'^  device \{{.*"launcher_control": "{re.escape(host)}".*$', text, re.MULTILINE))
+    return text[starts[-1].end():] if starts else None
+
+
 def app_answers(*, health: Callable[[], Mapping[str, Any] | None] | None = None, log: Path | None = None) -> Result:
-    """The app answers on its port, and the daemon's log holds no traceback after the line it printed when it started."""
-    if (health or (lambda: launch.already_running(launch.HTTP_PORT)))() is None:
+    """The app answers on its port, and the log of the host that answers holds no traceback after that host's start line. The line
+    names the host, so what an earlier or another one left in a log is not held against it."""
+    said = (health or (lambda: launch.host_on(launch.HTTP_PORT)[0]))()
+    if said is None:
         return "failed", f"nothing answers on port {launch.HTTP_PORT}"
-    where = log or home.home() / "traind.log"
-    try:
-        with where.open("rb") as handle:
-            handle.seek(0, os.SEEK_END)
-            handle.seek(max(0, handle.tell() - LOG_BYTES))
-            text = handle.read().decode("utf-8", "replace")
-    except OSError:
-        return "skipped", f"it answers; there is no daemon log at {where} to read (the host was not started by autostart)"
-    starts = list(START_LINE.finditer(text))
-    if not starts:
-        return "skipped", f"it answers; the start line is not in the last {LOG_BYTES >> 20} MiB of {where}"
-    if found := TRACEBACK.search(text, starts[-1].end()):
-        return "failed", f"it answers, and its log holds a traceback after the start: {found[1][:200]}"
-    return "ok", "it answers and its log holds no traceback since it started"
+    logs = (log,) if log else _daemon_logs()
+    read = []
+    for where in logs:
+        try:
+            since = _since_start(where, str(said.get("launcher_control") or ""))
+        except OSError:
+            continue
+        read.append(where)
+        if since is None:
+            continue
+        if found := TRACEBACK.search(since):
+            return "failed", f"it answers, and its log holds a traceback after the start: {found[1][:200]}"
+        return "ok", "it answers and its log holds no traceback since it started"
+    if not read:
+        return "skipped", (f"it answers; there is no daemon log at {' or '.join(map(str, logs))} to read "
+                           "(the host was not started by autostart)")
+    return "skipped", (f"it answers; the start line of the host that answers is not in the last {LOG_BYTES >> 20} MiB of "
+                       f"{' or '.join(map(str, read))}")
 
 
 # -- an ordinary test run signals no process outside itself -------------------------------------------------------------------
@@ -204,7 +224,7 @@ def kill_helper(*, tests: Callable[[], int] | None = None, run: Any = None,
     stopped_before = _stopped()
     kept: list[tuple[subprocess.Popen, float]] = []
     try:
-        for word in ("pytest", "scripts/test", "poolhouse"):
+        for word in ("pytest", "poolhouse test", "poolhouse"):
             child = start_process([sys.executable, "-P", "-B", "-c", "import time; time.sleep(3600)", SENTINEL, word],
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             kept.append((child, psutil.Process(child.pid).create_time()))
@@ -245,7 +265,7 @@ def agent_round_trip(run: Any, step: dict[str, Any], *, models: Callable[[], lis
     model = min(installed, key=lambda one: one.size_bytes)
     asked = {"models": [str(model.path)], "task": TASK, "project": str(run.folder / "work"), "edit": False, "kind": "check",
              "name": "daily-check", "no_review": True, "hours": TASK_HOURS}
-    return execute._one_agent_job(run, asked, str(model.path), f"daily-check-{run.job['id'][-4:]}-{step['n']}")
+    return execute._one_agent_job(run, asked, str(model.path), f"daily-check-{run.job.id[-4:]}-{step['n']}")
 
 
 # -- the definitions and what the device does with them ----------------------------------------------------------------------

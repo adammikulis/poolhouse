@@ -8,7 +8,6 @@ import json
 
 import pytest
 from computers_kit import BOARD, computers
-from test_fleet_ui import Serving
 from testfarm_kit import until
 
 import poolhouse as ph
@@ -18,6 +17,7 @@ from poolhouse.board import approval
 from poolhouse.board.client import Client
 from poolhouse.fleet.service_pool import Pool
 from poolhouse.fleet.ui import UI
+from tests.kit.daemon import Serving
 
 pytest_plugins = ["node_kit"]  # the `node_binary` fixture
 pytestmark = pytest.mark.slow
@@ -60,6 +60,21 @@ def test_the_page_founds_a_pool(alone, tmp_path):
     assert answer["already"] is False and "now in the pool home" in answer["say"]
     assert answer["pool"]["governance"] == "governed" and answer["pool"]["name"] == "home"
     assert alone.status()["governance"]["name"] == "home"
+
+
+@pytest.mark.parametrize("markers", [("CLAUDECODE",), ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID")])
+def test_the_page_founds_the_persons_pool_in_a_daemon_an_agent_started(alone, tmp_path, monkeypatch, markers):
+    for name in markers:
+        monkeypatch.setenv(name, "11111111-2222-3333-4444-555555555555")  # what a daemon inherits from the process that started it
+    serving = Serving(tmp_path)
+    try:
+        _, _, headers = serving.ticket_session()
+        cookie = headers["Set-Cookie"].split(";")[0]
+        status, answer, _ = serving.call("/ui/pool/found", method="POST", body={"name": "home", "policy": "secure"}, cookie=cookie)
+    finally:
+        serving.close()
+    assert status == 200 and answer["pool"]["name"] == "home", answer
+    assert len(Client(alone.state).call("person_keys")["keys"]) == 1, "the pool is under a key this computer made for the person"
 
 
 def test_the_command_founds_a_pool(alone, capsys):

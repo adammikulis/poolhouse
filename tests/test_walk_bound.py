@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 import walkbound
-from conftest import file_mtimes
+
+from tests.kit.attribution import file_mtimes
 
 
 def populate(root, layout):

@@ -23,9 +23,9 @@ while [ -L "$self" ]; do
 done
 here=$(cd "$(dirname "$self")" && pwd)
 if [ -z "${CLAUDECODE-}${POOLHOUSE_AGENT-}${POOLHOUSE_WORKSPACE_AGENT-}${CODEX_THREAD_ID-}${CODEX_SESSION_ID-}" ]; then
-    # The ancestry check imports the package, so it runs under a Python that has its dependencies (hook_python.py) when there is one.
-    capable=$("${PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv[1]); import hook_python
-sys.stdout.write(str(hook_python.capable() or ""))' "$here" </dev/null) || capable=
+    # The ancestry check imports the package, so it runs under a Python that has its dependencies (find_python.py) when there is one.
+    capable=$("${PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv[1]); import find_python
+sys.stdout.write(str(find_python.capable() or ""))' "$here" </dev/null) || capable=
     "${capable:-${PYTHON:-python3}}" "$here/harness-ancestry" </dev/null || exit 0
 fi
 primary=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")

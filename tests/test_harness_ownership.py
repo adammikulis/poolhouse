@@ -202,7 +202,7 @@ def test_explicit_port_worktree_and_install_mutations_reserve_native_resources(k
     python = kit.project / 'venv' / 'bin' / 'python'
     which = harness_claims.shutil.which
     monkeypatch.setattr(harness_claims.shutil, 'which', lambda name: str(python) if name == 'python' else which(name))
-    command = f'git -C {kit.project} add result.txt; python -m pip install wheel; poolhouse-serve down --port 51548'
+    command = f'git -C {kit.project} add result.txt; python -m pip install wheel; poolhouse serve down --port 51548'
     required = harness_claims.resources('Bash', {'command': command}, str(kit.project))
     assert ('worktree', str(kit.project)) in required
     assert ('install', str(python.parent.parent)) in required

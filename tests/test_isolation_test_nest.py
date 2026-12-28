@@ -24,8 +24,7 @@ OUTER_ALLOWS = ("inside a fenced run the program is the outer fence's, which let
                 "read and written, so the refusals this checks (of a home and of the machine beyond the run) cannot be observed; the "
                 "unfenced macOS jobs run this")
 
-INSIDE = '''#!/usr/bin/env python3
-# PLUMBING: a project's test runner, which says what a profile applied inside the fence lets a command do
+INSIDE = f"#!{sys.executable}\n" + '''# PLUMBING: a project's test runner, which says what a profile applied inside the fence lets a command do
 import json, os, subprocess, sys
 program, out = os.environ["POOLHOUSE_NESTED_SANDBOX"], {}
 for name, profile, code in json.loads(open("cases.json").read()):

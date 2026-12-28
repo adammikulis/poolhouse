@@ -11,7 +11,6 @@ from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real daemon read
 
 from poolhouse.testing.canned import CANNED_MARKER, marked
 
-browser = fleet_page.browser
 daemon = fleet_page.daemon
 joined = fleet_page.joined
 no_release_lookup = fleet_page.no_release_lookup

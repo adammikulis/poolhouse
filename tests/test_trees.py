@@ -565,6 +565,12 @@ def test_a_submodule_edit_hidden_by_the_ignore_setting_makes_the_tree_work(main,
     assert (path / "sub" / "x").read_text() == "unsaved edit"
 
 
+def test_working_directories_are_listed_where_processes_have_no_user_id(monkeypatch):
+    """`scripts/close-work` ended on Windows in `ValueError: invalid attr name 'uids'`."""
+    monkeypatch.delattr(os, "getuid", raising=False)
+    assert working_directories()
+
+
 def test_sweep_leaves_a_tree_a_live_process_is_working_in(main):
     busy, idle = tree(main, "busy"), tree(main, "idle")
     (busy / "deep").mkdir()

@@ -1,6 +1,6 @@
-"""``poolhouse-pool plan``: which model each member serves, and how many slots, for N users.
+"""``poolhouse serve plan --users``: which model each member serves, and how many slots, for N users.
 
-Profiles, memory records and members are invented; the command is driven through `pool_cli.main`
+Profiles, memory records and members are invented; the command is driven through `serve.cli.main`
 against a daemon on loopback and the node's answer about the pool, and ``--apply`` against the
 real daemon handler over a llama-server that is a script. Every name is invented.
 """
@@ -8,13 +8,12 @@ real daemon handler over a llama-server that is a script. Every name is invented
 from __future__ import annotations
 
 import json
-import socket
 import threading
 from pathlib import Path
 
 import pytest
 
-from poolhouse import node_health, pool_cli
+from poolhouse import node_health
 from poolhouse.fleet import compute_cli, service_pool, tls
 from poolhouse.fleet.api import Daemon, make_handler
 from poolhouse.fleet.daemon import load_or_create_token
@@ -25,9 +24,11 @@ from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.roster import describe
 from poolhouse.fleet.serving import Hosting, NoRoom, ServeSettings, Serving
 from poolhouse.http import Options, Server
+from poolhouse.serve import cli as serve_cli
 from poolhouse.serve.fit import Fit
 from poolhouse.serve.profile import Profile
 from poolhouse.testing.canned import CANNED_MODEL_ID, canned_binary
+from tests.kit.ports import free_port
 from tests.model_pins import pinned
 
 pytest_plugins = ["node_kit"]
@@ -201,12 +202,6 @@ class TestPreference:
 
 
 # -- the command --------------------------------------------------------------------
-def _free_tcp() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 @pytest.fixture
 def pool_answers(tmp_path, monkeypatch):
     """PLUMBING ONLY: a canned node reply (this device alone, its compute services none) for the plan table and the daemon it asks on loopback; no node runs here."""
@@ -237,7 +232,7 @@ def measured(monkeypatch):
 
 
 def _plan(d, *words: str) -> int:
-    return pool_cli.main(["plan", "--root", str(d.root), "--port", str(d.port), "--timeout", "1", *words])
+    return serve_cli.main(["plan", "--root", str(d.root), "--port", str(d.port), "--timeout", "1", *words])
 
 
 class TestCommand:
@@ -282,9 +277,9 @@ class TestCommand:
 
     def test_with_no_node_answering_it_says_how_to_join(self, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(node_health, "default_state", lambda: tmp_path / "no-node")  # a state directory no node runs in: the real refusal
-        assert pool_cli.main(["plan", "--root", str(tmp_path), "--users", "1", "--context", "16384"]) == 1
+        assert serve_cli.main(["plan", "--root", str(tmp_path), "--users", "1", "--context", "16384"]) == 1
         said = capsys.readouterr().err
-        assert "the node must answer" in said and "poolhouse-pool join --host" in said
+        assert "the node must answer" in said and "poolhouse pool join --host" in said
 
 
 # -- POST /serve, and --apply -------------------------------------------------------------
@@ -317,7 +312,7 @@ class ServingDaemon:
         self.hosting = Hosting(root, self.serving, manager=manager,
                                fits=fits or (lambda: list(FITS)))
         self.models = Models([root / "models"], root / "store")
-        self.port = _free_tcp()
+        self.port = free_port()
         self.httpd = Server(
             ("127.0.0.1", self.port),
             make_handler(Daemon(self.runner, root / "files", self.token, name,

@@ -1,6 +1,6 @@
 """What a transcript, a spoken line or a set of speech regions costs a caller: one call.
 
-Everything that drives speech from outside this package -- ``poolhouse-speech``, the MCP
+Everything that drives speech from outside this package -- ``poolhouse speech``, the MCP
 tools, the fleet daemon's ``/speech/*`` routes -- calls these, so a provider is chosen and
 cached in one place.
 """

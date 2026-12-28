@@ -27,11 +27,12 @@ from test_serve_refused_key import (  # noqa: F401  (fixtures)
     started,
 )
 
-from poolhouse import serverkeys
+from poolhouse import procscan, serverkeys
 from poolhouse.files import read_json
 from poolhouse.serve import LlamaServerBackend, ServerManager, exit_guard, refused_keys
 from poolhouse.serve.broker import Ask, Broker, BrokerError
-from poolhouse.serve.process import kill_process_tree, pid_exists
+from poolhouse.serve.broker_launch import Launcher
+from poolhouse.serve.process import kill_process_tree
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -98,7 +99,7 @@ def test_an_orphaned_server_a_live_process_holds_survives_the_sweep(tmp_path, ma
     up = served(processes, manager.state_file, weights(tmp_path, "qwen.gguf", 1), owner_pid=gone.pid)
     held(manager.state_file, up, {"lease-carried-over": [session.pid, "an agent job"]})
     said: list[str] = []
-    manager._sweep_orphans(0, said.append)
+    Launcher(manager)._sweep_orphans(0, said.append)
     assert up.process.poll() is None and any("left running" in line and "lease-carried-over" in line for line in said), said
 
 
@@ -142,9 +143,9 @@ def test_a_server_in_use_is_not_evicted_and_nothing_is_loaded_beside_it_until_it
     with socket.create_connection(("127.0.0.1", full.port), timeout=5):   # a request somebody without a lease has on it
         with pytest.raises(BrokerError, match="a request is in progress"):
             full.broker.lease(wanted, timeout=3)
-        assert pid_exists(full.pid) and [(one.port, one.pid) for one in full.broker.servers.values()] == [(full.port, full.pid)]
+        assert procscan.alive(full.pid) and [(one.port, one.pid) for one in full.broker.servers.values()] == [(full.port, full.pid)]
     second = full.broker.lease(wanted, timeout=30)
-    assert not pid_exists(full.pid) and [one.port for one in full.broker.servers.values()] == [second.port]
+    assert not procscan.alive(full.pid) and [one.port for one in full.broker.servers.values()] == [second.port]
 
 
 def test_a_server_another_install_keyed_is_listed_and_never_asked(tmp_path, manager, processes, monkeypatch):  # noqa: F811

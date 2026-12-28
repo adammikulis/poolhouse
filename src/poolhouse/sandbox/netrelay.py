@@ -18,7 +18,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse.lock import pid_alive
+from poolhouse import procscan
 from poolhouse.sandbox import netforward
 
 __all__ = ["Relay", "sweep"]
@@ -50,7 +50,7 @@ def sweep() -> None:
             info = entry.lstat()
         except OSError:
             continue
-        if found and entry.is_dir() and not entry.is_symlink() and info.st_uid == os.getuid() and not pid_alive(int(found[1]), int(found[2]), tolerance=1.0):
+        if found and entry.is_dir() and not entry.is_symlink() and info.st_uid == os.getuid() and not procscan.alive(int(found[1]), int(found[2]), tolerance=1.0):
             shutil.rmtree(entry, ignore_errors=True)
 
 

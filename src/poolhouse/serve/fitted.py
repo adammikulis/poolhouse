@@ -1,6 +1,6 @@
 """A server spec that names no context gets the largest one this machine holds safely.
 
-`ServerSpec.context` of 0 means "fit": every entry that leases a server (`poolhouse-serve up`,
+`ServerSpec.context` of 0 means "fit": every entry that leases a server (`poolhouse serve up`,
 `serve()`, `public.up`, the broker's `lease`) answers it here, before anything reads the
 number, so no caller carries a context of its own. A context given is never touched.
 """
@@ -56,7 +56,7 @@ def fitted(spec: ServerSpec, machine: MachineMemory | None = None) -> tuple[Serv
     path = Path(str(spec.model))
     if not path.is_file():
         raise ValueError(f"no context to fit for {path.name}: it is not a GGUF file on this machine, so its window "
-                         "is not known until it is fetched (`poolhouse-models pull`); pass a context")
+                         "is not known until it is fetched (`poolhouse models pull`); pass a context")
     head = str(spec.draft or "")
     fit = largest_fit if projector.counted(spec) else largest_text_fit
     got = fit(path, machine, slots=slots, kv=kv, draft=head if Path(head).is_file() else "")

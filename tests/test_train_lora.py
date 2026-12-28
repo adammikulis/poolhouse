@@ -17,7 +17,6 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import write_gguf
 from test_train_tools import PROMPTS, TOOLS, make_tiny_base
 
 from poolhouse.train import lora as lora_mod
@@ -25,6 +24,7 @@ from poolhouse.train.lora import CEILING_MIN, Lora, OverCeiling, fingerprint
 from poolhouse.train.recipes import validate
 from poolhouse.train.run import main, plan_for, run
 from poolhouse.train.tools import synthesise, write_dataset
+from tests.kit.gguf import write_gguf
 
 # One invented base, named the way the recipe's e4b size names it, for the plans that must
 # never load anything.
@@ -378,7 +378,7 @@ class TestEndToEnd:
         assert {f["file"] for f in after["files"]} == {"train.jsonl", "holdout.jsonl"}
 
     def test_the_exported_file_passes_the_serve_paths_own_preflight(self, tmp_path):
-        """The smoke: the file that was just written is one `poolhouse-serve up` would
+        """The smoke: the file that was just written is one `poolhouse serve up` would
         agree to load -- asked with the preflight's own seams, so no server starts and no
         tensor is read."""
         gguf = write_gguf(tmp_path / "caller-tools-Q8_0.gguf", GEMMA_META)

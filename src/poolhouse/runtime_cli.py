@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import time
@@ -24,6 +25,7 @@ from poolhouse import (
     build_update,
     caller,
     jobs,
+    node_health,
     node_launch,
     node_pool,
     runtime,
@@ -53,7 +55,7 @@ from poolhouse.fleet import runtime_wheel
 from poolhouse.fleet.launch import HTTP_PORT
 from poolhouse.fleet.runtime_paths import default_root
 from poolhouse.home import expand
-from poolhouse.lock import held_by
+from poolhouse.lock import Busy, held_by, only_one
 from poolhouse.log import say, warn
 from poolhouse.serve import broker_wire
 
@@ -116,7 +118,8 @@ def plan_from(args: argparse.Namespace, *, deploying: bool = True) -> runtime_de
         raise runtime_deploy.DeployError("invalid automatic runtime selection snapshot")
     return runtime_deploy.Plan(primary, commit, _launchers(args.launchers), runtime_trust.floor(primary), args.timeout, args.agent,
                                allow_unmerged=exception, automatic_from=tuple(baseline) if baseline is not None else None,
-                               boundary_wait_s=getattr(args, "boundary_wait", 0.0))
+                               boundary_wait_s=getattr(args, "boundary_wait", 0.0),
+                               release=functools.partial(runtime_host.released, HTTP_PORT, default_root()))
 
 
 def _start_background(argv: list[str]) -> None:
@@ -175,12 +178,26 @@ def _node_on_selection() -> None:
         say(f"node {moved['action']}: {moved['detail']}")
 
 
+def _repair_launchers() -> None:
+    """Put back a command a killed or failed swap left missing (`runtime_launchers.repair`), also when this ensure builds nothing;
+    a deploy that holds the lock is swapping now and is left to it."""
+    folder = runtime_launchers.directory()
+    if not folder.is_dir():
+        return
+    with contextlib.suppress(Busy), only_one(runtime_deploy.prepare_root() / "deploy.lock", wait=False, note="repairing launchers"):
+        for name in runtime_launchers.repair(folder):
+            say(f"put back the launcher {name}")
+
+
 def _ensure(args: argparse.Namespace) -> int:
     if getattr(args, "hook_refresh", False) and session_identity.is_live_child(
             cwd=_checkout(args.checkout), asserted_name=args.agent):
         return 0
     follow_up = bool(args.automatic_from)   # the build a background ensure started: that command answers for its caller
+    _repair_launchers()
     code = _updated(args)   # a refusal raises, so nothing below runs after one
+    if said := runtime_host.keep_running(HTTP_PORT, default_root()):
+        say(said)
     if not follow_up:   # last, so a command run from the copy this replaces has already imported what it needs
         _repair_checkout_environments(args)
     return code
@@ -222,6 +239,8 @@ def _updated(args: argparse.Namespace) -> int:
     if not args.background and not args.no_update and not args.allow_unmerged and not getattr(args, "automatic_from", ""):
         _caught_up(args)
     plan = _planned(args)
+    if (plan is None or args.background) and (said := _broker_handover()):
+        say(f"poolhouse runtime: {said}")   # every ensure asks: a broker busy the last time may be free now
     if plan is None:
         return 0
     if args.background:
@@ -312,7 +331,7 @@ def _own_session(cwd: Path | None) -> None:
     (`board.session.revive`) before its authority is read, so a pin never asks a person for a session the harness still runs. A session
     that cannot be (a subagent, one retired for cause) is left to `authority.require`, which says so."""
     try:
-        board_session.connect(cwd=cwd, client=Client(node_launch.default_state(), autostart=False)).whoami()
+        board_session.connect(cwd=cwd, client=Client(node_health.default_state(), autostart=False)).whoami()
     except (NodeError, OSError, ValueError):
         return
 
@@ -352,6 +371,8 @@ def _run(args: argparse.Namespace, plan: runtime_deploy.Plan) -> runtime_deploy.
         outcome = _with_broker(outcome)
         outcome = _with_retired(outcome)
         outcome = _with_host(outcome)
+    else:
+        outcome = _with_broker(outcome)
     _audited(args, "ensure", plan.commit, outcome.action, outcome.detail)
     runtime_board.announce(outcome, previous, runtime_board.acting(plan.checkout, plan.agent), verb="ensure")
     say(f"{outcome.action} {outcome.commit[:7]} {outcome.detail}".strip())
@@ -372,17 +393,21 @@ def _with_host(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
     return runtime_deploy.Outcome(outcome.action, outcome.commit, "; ".join(part for part in (outcome.detail, runtime_host.status(HTTP_PORT, default_root()).strip()) if part))
 
 
-def _with_broker(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
-    """Have the machine's broker, which still runs the code it started with, hand over to one on the new runtime. Its servers and
-    their holders are taken in by the next one, which the next call starts; a broker with work it cannot hand over goes by itself
-    when that work ends."""
+def _broker_handover() -> str:
+    """Have the machine's broker, which still runs the code it started with, hand over to one on the selected runtime, and say
+    what came of it; empty when none runs older code. Its servers and their holders are taken in by the next one, which the next
+    call starts."""
     try:
-        said = {"gone": "broker replaced: the next call starts one on this runtime",
+        return {"gone": "broker replaced: the next call starts one on this runtime",
                 "busy": "broker runs older code and has work it cannot hand over yet; it is replaced when that work ends"
                 }.get(broker_wire.replace_stale(), "")
     except (OSError, ValueError, broker_wire.BrokerError) as exc:
-        said = f"broker not asked to hand over: {exc}"
-    return runtime_deploy.Outcome(outcome.action, outcome.commit, "; ".join(part for part in (outcome.detail, said) if part))
+        return f"broker not asked to hand over: {exc}"
+
+
+def _with_broker(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:
+    """``outcome`` with what `_broker_handover` said."""
+    return runtime_deploy.Outcome(outcome.action, outcome.commit, "; ".join(part for part in (outcome.detail, _broker_handover()) if part))
 
 
 def _with_retired(outcome: runtime_deploy.Outcome) -> runtime_deploy.Outcome:

@@ -8,11 +8,11 @@ import pytest
 from browser_expect import expect
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
 from studio_commands import studio_command, workflow_picker
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import studio_browser  # noqa: F401
 from test_studio_record_nodes import graph
 
 from poolhouse.fleet import tls
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

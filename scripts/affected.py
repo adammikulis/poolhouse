@@ -3,7 +3,7 @@
 A module's tests are the test files whose imports lead to it, directly or through other
 modules, and the test files that name it in a string (``import_module``, ``-m`` arguments,
 ``monkeypatch.setattr("poolhouse.x.y", ...)``). A path nothing here can place is reported as
-unmapped and the caller runs everything.
+unmapped; the caller names it and leaves the whole suite to the release run.
 """
 
 from __future__ import annotations
@@ -26,6 +26,12 @@ INERT = {"CHANGELOG.md", "HANDOFF.md", "README.md", "LICENSE", "NOTICE", "CLAUDE
          "AGENTS.md", "release-please-config.json", "version.txt", ".gitignore"}
 EVERYTHING = {"pyproject.toml", "budgets.json", "tests/conftest.py", "tests/known-fixtures.txt"}
 DEPTH = 1
+LIMIT = 150
+"""Past this many test files only those that cover the change run (`bounded`), however many those are."""
+REAL_DEVICE = frozenset({"tests/test_fleet_ui.py", "tests/test_fleet_uninstall.py"})
+"""Tests that delete the scheduled task of the device they run on."""
+HOOK_TESTS = ("tests/test_hookcheck.py", "tests/test_bash_guard.py", "tests/test_harness_guards.py", "tests/test_subagent_register.py")
+"""The tests that run the hooks: a change a hook reaches is theirs, though they name no such path."""
 GUARDS = ("test_layers.py", "test_wiring.py", "test_conftest_guard.py", "test_isolation_guard.py",
           "test_one_python.py", "test_suite.py")
 
@@ -40,14 +46,20 @@ class Selection:
     unmapped: list[str] = field(default_factory=list)
     ignored: list[str] = field(default_factory=list)
     reasons: dict[str, str] = field(default_factory=dict)
+    changed: list[str] = field(default_factory=list)
+    checks: set[str] = field(default_factory=set)
+    """Test files a rule picked because they read a changed path themselves; `bounded` keeps them."""
 
     def unmap(self, rel: str, because: str) -> None:
-        """Record a path no rule can place, so the caller runs everything, and say why."""
+        """Record a path no rule can place, and say why."""
         self.unmapped.append(rel)
         self.reasons[rel] = because
 
-    def add(self, test: str, because: str, firm: bool = True) -> None:
-        """Select ``test``; ``firm=False`` says the only reason is a bare word in a string or a directory listing."""
+    def add(self, test: str, because: str, firm: bool = True, check: bool = False) -> None:
+        """Select ``test``; ``firm=False`` says the only reason is a bare word in a string or a directory listing, and ``check``
+        that it reads the changed path itself (`checks`)."""
+        if check:
+            self.checks.add(test)
         self.files.add(test)
         self.why.setdefault(test, []).append(because)
         if firm:
@@ -311,17 +323,22 @@ def test_files(root: Path) -> list[str]:
     return sorted(p.relative_to(root).as_posix() for p in (root / "tests").glob("test_*.py"))
 
 
+def runs_a_chosen_module(node: ast.AST) -> bool:
+    """Whether this node reads the console-script table or imports a module whose name is computed."""
+    if isinstance(node, ast.Subscript):
+        return bool(SCRIPT_TABLE.search(ast.unparse(node)))
+    return (isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("import_module", "__import__"))
+            and bool(node.args) and not isinstance(node.args[0], ast.Constant))
+
+
 def dynamic_tests(root: Path, tests: list[str]) -> list[str]:
-    """Test files that import a module chosen at run time or read the console-script table."""
+    """Test files that import a module chosen at run time or read the console-script table, in code and not in a string's text."""
     out = []
     for rel in tests:
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
         if not (SCRIPT_TABLE.search(text) or "import_module" in text or "__import__" in text):
             continue                              # only these can import a module chosen at run time
-        if SCRIPT_TABLE.search(text) or any(
-                isinstance(n, ast.Call) and ast.unparse(n.func).endswith(("import_module", "__import__"))
-                and n.args and not isinstance(n.args[0], ast.Constant)
-                for n in ast.walk(ast.parse(text))):
+        if any(map(runs_a_chosen_module, ast.walk(ast.parse(text)))):
             out.append(rel)
     return out
 
@@ -330,7 +347,7 @@ def add_dynamic(out: Selection, root: Path, changed: list[str], tests: list[str]
     """The tests that import a module chosen at run time, for a change under the package."""
     if any(Path(c).parts[:2] == ("src", "poolhouse") for c in changed):
         for rel in dynamic_tests(root, tests):
-            out.add(rel, "imports a module chosen at run time")
+            out.add(rel, "imports a module chosen at run time", check=True)
 
 
 def mentioning(root: Path, rel: str, tests: list[str]) -> list[str]:
@@ -402,10 +419,10 @@ def add_tree_wide(out: Selection, root: Path, changed: list[str], deleted: froze
     """The tests that read the whole tree: the glossary scan for what it reads, the guards once anything runs."""
     read = glossary_reads(root, changed, deleted) if GLOSSARY_TEST in tests else []
     if read:
-        out.add(GLOSSARY_TEST, f"{read[0]} is read by the glossary scan")
+        out.add(GLOSSARY_TEST, f"{read[0]} is read by the glossary scan", check=True)
     scanned = [c for c in changed if c.startswith(ENV_READS)]
     if scanned and ENV_TEST in tests:
-        out.add(ENV_TEST, f"{scanned[0]} is scanned for POOLHOUSE_ variables")
+        out.add(ENV_TEST, f"{scanned[0]} is scanned for POOLHOUSE_ variables", check=True)
     if out.files and not all(c.endswith(".md") or c in rules.GENERATED for c in changed):    # prose and generated pages: no layer or import
         for guard in GUARDS:
             if f"tests/{guard}" in tests:
@@ -432,7 +449,7 @@ def add_candidate_build(out: Selection, changed: list[str], reverse: dict[str, s
             continue
         module = module_of(rel)
         if module is None or CANDIDATE_BUILDER in reach({module}, reverse, CLOSURE_DEPTH):
-            out.add(CANDIDATE_BUILDER_TEST, f"{rel} is imported or read by the candidate builder from inside the wheel")
+            out.add(CANDIDATE_BUILDER_TEST, f"{rel} is imported or read by the candidate builder from inside the wheel", check=True)
             return
 
 
@@ -458,17 +475,17 @@ def add_command_docs(out: Selection, root: Path, changed: list[str], deleted: fr
         return
     because = f"{parsers[0]} defines command-line arguments that {COMMAND_DOCS} documents"
     for test in mentioning(root, COMMAND_DOCS, tests):
-        out.add(test, because)
+        out.add(test, because, check=True)
 
 
 def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset(),
            depth: int = DEPTH, base: str = "HEAD") -> Selection:
-    """The test files within ``depth`` imports of ``changed``; ``unmapped`` non-empty means run all.
+    """The test files within ``depth`` imports of ``changed``; ``unmapped`` names the paths no rule places.
 
     Each source's parse is kept between calls in the repository's directory of ``root`` (:func:`memo_path`), named by the
     source's text, so a call parses only what moved; a ``root`` outside a repository keeps nothing.
     """
-    out = Selection()
+    out = Selection(changed=list(changed))
     known = index(root)
     tests = test_files(root)
     reverse, raws = reverse_graph(root, known, memo_path(root))
@@ -480,13 +497,10 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
         if rel in deleted and (module or script):
             out.unmap(rel, "a deleted module: anything may have used it")
             for test in sorted(users_of_deleted(root, rel, raws, reverse, tests)):
-                out.add(test, f"{rel} was deleted and the test imports or names it")
+                out.add(test, f"{rel} was deleted and the test imports or names it", check=True)
         elif rel == "budgets.json":
-            if rules.budgets_lowered(root, base):
-                for test, why in rules.budget_tests(rules.corpus(root)).items():
-                    out.add(test, f"{rel} only fell: {why}")
-            else:
-                out.unmap(rel, "a budget rose or the file changed in shape: every gate's baseline moved")
+            for test, why in rules.budget_tests(rules.corpus(root)).items():
+                out.add(test, f"{rel}: {why}", check=True)
         elif rel in EVERYTHING:
             out.unmap(rel, "shared by every test")
         elif name in INERT or ((rel.endswith(".md") or rel.startswith(".github/")) and not mentioning(root, rel, tests)):
@@ -494,7 +508,7 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
         elif rel in rules.GENERATED:
             checks = rules.generated_tests(rules.corpus(root), rel)
             for test, why in checks.items():
-                out.add(test, f"{rel} is generated: {why}")
+                out.add(test, f"{rel} is generated: {why}", check=True)
             if not checks:
                 out.ignored.append(rel)           # only the gate (--check) reads it
         elif script:
@@ -526,6 +540,62 @@ def select(root: Path, changed: list[str], deleted: frozenset[str] = frozenset()
     add_command_docs(out, root, changed, deleted, tests)
     add_tree_wide(out, root, changed, deleted, tests)
     return out
+
+
+def runnable(root: Path, picked: Selection) -> list[str]:
+    """The test files ``quick`` runs: those the change reaches firmly, and the tree-wide guards where a path maps to nothing."""
+    files = set(picked.files) - picked.loose
+    if picked.unmapped:
+        files.update(f"tests/{g}" for g in GUARDS if (root / "tests" / g).is_file())
+    return bounded(root, picked, files)[0]
+
+
+def covering(root: Path, picked: Selection) -> set[str]:
+    """The tests that cover a changed path itself: a changed test, one that imports or names the path, a hook guard where a hook
+    reaches it, one named after it, and the tree-wide guards."""
+    tests = test_files(root)
+    known = index(root)
+    reverse, _raws = reverse_graph(root, known, memo_path(root))
+    scripts = None
+    out = {f"tests/{name}" for name in GUARDS}
+    for rel in picked.changed:
+        out.update([rel] if rel in tests else [])
+        module = module_of(rel)
+        if module:
+            out.update(f"tests/{name[6:]}.py" for name in reverse.get(module, ()) if name.startswith("tests."))
+        said = mentioning(root, rel, tests)
+        if Path(rel).stem in ("__init__", "__main__"):    # every package has one: only the whole path names this one
+            said = [name for name in said if rel in (root / name).read_text(encoding="utf-8", errors="replace")]
+        out.update(said)
+        if rel.startswith("scripts/"):
+            scripts = scripts or rules.ReferenceIndex(rules.corpus(root))
+            users = [name for name, _reason in scripts.referrers(rel)]
+            out.update(name for name in users if name in tests)
+            if rel.startswith("scripts/hooks/") or any(name.startswith("scripts/hooks/") for name in users):
+                out.update(HOOK_TESTS)
+        stem = Path(rel).stem.removeprefix("test_")
+        if stem not in ("__init__", "__main__"):
+            out.update(name for name in tests if re.fullmatch(rf"test_{re.escape(stem)}(_.*)?\.py", Path(name).name))
+    return out
+
+
+def bounded(root: Path, picked: Selection, files: set[str]) -> tuple[list[str], str]:
+    """What runs of the selected ``files``, and a note naming what is left out ("" when nothing is).
+
+    A test of `REAL_DEVICE` changes the device it runs on, so only CI picks it. Past `LIMIT` files only those that cover the change
+    itself run (`covering`, and those a rule picked to check it), every one of them: what is left out reaches the change only
+    through something else, and no covering test is dropped for where its name sorts."""
+    notes = []
+    if not os.environ.get("CI") and (real := sorted(files & REAL_DEVICE)):
+        files = files - REAL_DEVICE
+        notes.append(f"left out, since they change the real device they run on and only CI picks them: {' '.join(real)}")
+    kept = sorted(files)
+    if len(files) > LIMIT:
+        kept = sorted(files & (covering(root, picked) | picked.checks))
+        notes.append(f"the change reaches {len(files)} test files, over {LIMIT}: the {len(kept)} that cover it run, and the rest, which "
+                     f"only a release runs, are left out: {' '.join(sorted(files - set(kept)))}. "
+                     "Name any the change needs: poolhouse test all tests/<file>.py")
+    return kept, ". ".join(notes)
 
 
 def lines(root: Path, *args: str) -> list[str]:

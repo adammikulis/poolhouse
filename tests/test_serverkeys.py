@@ -9,13 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import home, secretpaths, serverkeys
+from poolhouse import home, procscan, secretpaths, serverkeys
 from poolhouse.http import build_request
 from poolhouse.ownership import cmdline_digest, lease_file
 from poolhouse.serve import backend as be
 from poolhouse.serve.grant import broker_grant
 from poolhouse.serve.policy import LocalPolicy
-from poolhouse.serve.process import started_at
 from poolhouse.testing.registry import record_server
 
 
@@ -153,7 +152,7 @@ def test_claude_and_codex_run_with_the_servers_key(tmp_path, monkeypatch):
 
     held = socket.create_server(("127.0.0.1", 0))   # the server's listener, in this process, and its lease record
     port = held.getsockname()[1]
-    record_server(lease_file(), port, model="m.gguf", pid=os.getpid(), started=started_at(os.getpid()), cmdline=cmdline_digest(os.getpid()))
+    record_server(lease_file(), port, model="m.gguf", pid=os.getpid(), started=procscan.started_at(os.getpid()), cmdline=cmdline_digest(os.getpid()))
     key = serverkeys.issue(port)
     serverkeys.bind(port, os.getpid())
     assert claude.environment(f"http://127.0.0.1:{port}", "m", base={})["ANTHROPIC_AUTH_TOKEN"] == key

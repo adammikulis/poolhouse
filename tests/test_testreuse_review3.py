@@ -96,7 +96,7 @@ def test_a_tree_that_differs_from_the_one_at_the_hit_check_stores_nothing(projec
 
 
 def test_the_runner_hands_the_session_a_live_tree_function():
-    text = (Path(__file__).resolve().parents[1] / "scripts" / "test").read_text()
+    text = (Path(__file__).resolve().parents[1] / "scripts" / "testrun.py").read_text()
     assert "lambda: tree_hash(ROOT)" in text
 
 
@@ -260,7 +260,7 @@ def test_the_runner_takes_its_identity_from_the_environment_only():
 
     import testkind
 
-    text = (Path(__file__).resolve().parents[1] / "scripts" / "test").read_text()
+    text = (Path(__file__).resolve().parents[1] / "scripts" / "testrun.py").read_text()
     assert not inspect.signature(testboard.acting).parameters
     assert '"--agent"' not in text and '"--label"' not in text and not hasattr(testboard, "LABEL_ENV")
     assert testkind.Jobs.passthrough({"agent": "x", "label": "y", "task": "t"}) == ["--task", "t"]

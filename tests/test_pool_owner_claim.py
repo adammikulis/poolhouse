@@ -40,7 +40,7 @@ def test_claim_requires_person_session(monkeypatch):
 
 
 def test_owner_claim_route_requires_a_signed_in_window(tmp_path, monkeypatch):
-    from test_fleet_ui import Serving
+    from tests.kit.daemon import Serving
     serving = Serving(tmp_path)
     try:
         monkeypatch.setattr(serving.ui.pool_actions, "claim_owner", Mock(return_value={"claimed": True}))

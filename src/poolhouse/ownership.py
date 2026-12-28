@@ -8,8 +8,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import home
-from poolhouse.lock import pid_alive
+from poolhouse import home, procscan
 
 __all__ = ["START_TOLERANCE_S", "cmdline_digest", "lease_file", "listens_on", "recorded_servers", "same_process"]
 
@@ -43,7 +42,7 @@ def recorded_servers(state_file: Path | None = None) -> dict[int, dict]:
 
 def cmdline_digest(pid: int | None) -> str | None:
     """A digest of ``pid``'s command line, or None when it is not running or will not say."""
-    if not pid or not pid_alive(pid):
+    if not pid or not procscan.alive(pid):
         return None
     try:
         argv = psutil.Process(pid).cmdline()
@@ -65,7 +64,7 @@ def same_process(entry: dict, *, strict: bool = False) -> bool:
     recorded, digest = entry.get("started"), entry.get("cmdline")
     if strict and not (isinstance(recorded, (int, float)) and isinstance(digest, str)):
         return False
-    if not pid_alive(pid, recorded if isinstance(recorded, (int, float)) else None, START_TOLERANCE_S):
+    if not procscan.alive(pid, recorded if isinstance(recorded, (int, float)) else None, tolerance=START_TOLERANCE_S):
         return False
     return not isinstance(digest, str) or cmdline_digest(pid) == digest
 

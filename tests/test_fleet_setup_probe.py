@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import gate, home
+from poolhouse import gate, home, procscan
 from poolhouse.client import Client
 from poolhouse.files import write_json
 from poolhouse.fleet import setup_probe, setup_queue
@@ -21,7 +21,6 @@ from poolhouse.serve import broker_wire
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import started_at
 from poolhouse.testing.canned import (
     CANNED_BODY_HEADER,
     CANNED_HEADER,
@@ -43,13 +42,13 @@ def native_probe(tmp_path, monkeypatch, serve_leases, probe_executable):
     model = tmp_path / 'model.gguf'
     model.write_bytes(b'GGUF' + struct.pack('<IQQ', 3, 0, 0))
     manager = ServerManager(LlamaServerBackend(binary=binary), state_file=home.state('servers.json'))
-    info = manager.lease(ServerSpec(model=model, port=free_port(), context=2048), roam=False, check_flags=False,
+    info = manager.broker.take(ServerSpec(model=model, port=free_port(), context=2048), roam=False, check_flags=False,
                          preflight=False, warmup_request=False)
     server, thread = None, None
     try:
         server = broker_wire._Server(manager.broker)
         path = broker_wire.record_path()
-        write_json(path, {'pid': os.getpid(), 'pid_started': started_at(os.getpid()),
+        write_json(path, {'pid': os.getpid(), 'pid_started': procscan.started_at(os.getpid()),
                          'port': server.server_address[1], 'token': server.token, 'runtime': server.runtime})
         private_file(path)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -66,7 +65,7 @@ def native_probe(tmp_path, monkeypatch, serve_leases, probe_executable):
         if thread is not None:
             thread.join(timeout=3)
             assert not thread.is_alive()
-        manager.release(info, grace_s=.1)
+        manager.broker.drop(info, grace_s=.1)
         assert info.process.poll() is not None
 
 

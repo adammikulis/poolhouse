@@ -40,7 +40,7 @@ TOKEN = re.compile(r"test_[A-Za-z0-9_]+")
 
 
 def pinned_tests(root: Path) -> frozenset[str]:
-    """Every name beginning ``test_`` the workflows, the scripts (the gates and `scripts/test` among them) and `tests/conftest.py` of the tree at ``root``
+    """Every name beginning ``test_`` the workflows, the scripts (the gates and `poolhouse test` among them) and `tests/conftest.py` of the tree at ``root``
     mention. A mention that ends in an underscore is a prefix. A test file whose stem is one of these (or starts with a prefix) is one something
     relies on, so a change to it needs a full review."""
     found: set[str] = set()

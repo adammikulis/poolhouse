@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import pytest
 from rail import reach
-from test_fleet_ui import Serving
 from test_fleet_ui_founded import (  # noqa: F401  (fixtures: a real daemon reads this test's own node)
     alone,
     unfounded_node,
 )
 from test_studio_canvas_browser import studio_daemon
+
+from tests.kit.daemon import Serving
 
 pytest_plugins = ('testfarm_kit',)  # the `node_binary` fixture
 pytestmark = pytest.mark.slow
@@ -35,9 +36,9 @@ def test_dataset_upload_preview_and_specialist_help(alone, tmp_path, monkeypatch
         assert page.get_by_label('Dataset path (relative to files root)').input_value() == 'datasets/demo.jsonl'
         reach(page, 'tools')
         page.get_by_role('tab', name='Command library', exact=True).click()
-        page.get_by_label('Installed command').select_option('poolhouse-doctor')
+        page.get_by_label('Installed command').select_option('doctor')
         page.get_by_role('button', name='Review', exact=True).click()
-        pw.expect(page.locator('tools-view #runner pre')).to_contain_text('poolhouse-doctor --help')
+        pw.expect(page.locator('tools-view #runner pre')).to_contain_text('poolhouse doctor --help')
         args = page.evaluate("document.querySelector('training-view').spec()")
         from poolhouse.train.run import _parser
         parsed = _parser().parse_args(args['args'][1:])

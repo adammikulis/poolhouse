@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_job_lead, node_launch
+from poolhouse import agent_job_lead, node_health
 from poolhouse.board import credentials, person, person_key, place, session
 from poolhouse.board.client import Client, Conflict, NodeError
 from poolhouse.board.session import Entry, Native, Session
@@ -89,7 +89,7 @@ def guarded(run: Callable[[argparse.Namespace], int | None]) -> Callable[[argpar
 def connect(args: argparse.Namespace, *, notification: bool = False) -> Session | None:
     """The caller's session on the board its directory belongs to. A person at a terminal who keeps a key allows what the
     node refuses for want of a grant."""
-    state = node_launch.default_state()
+    state = node_health.default_state()
     if notification:
         node = Client(state, autostart=False, timeout=2.0)
         board = notification_context.existing_board(node, Path.cwd())
@@ -136,7 +136,7 @@ def screened(what: str, *texts: str) -> None:
     if len(joined.encode()) > lim.body_bytes:
         raise Refused(f"{what} is {len(joined.encode())} bytes; the limit is {lim.body_bytes}")
     why = refusals(joined, limits.denylist_path(limits.root()))
-    if str(node_launch.default_state() / "client") in joined:
+    if str(node_health.default_state() / "client") in joined:
         why = [*why, "it names the token directory"]
     if why:
         raise Refused(f"{what} was not written: {'; '.join(why)}. Remove it and send again.")

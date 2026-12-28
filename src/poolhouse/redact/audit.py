@@ -1,11 +1,11 @@
 """Every tracked file of a repository read for a person's details, reported and never blocked.
 
-    poolhouse-audit                     the repository around the working directory
-    poolhouse-audit --root ../other     another checkout
-    poolhouse-audit --staged            the pre-commit hook's check, without a commit
-    poolhouse-audit --all               the noisy kinds too: places, dates, URLs, addresses
-    poolhouse-audit --floor 0.4         report a hit the recogniser is less sure of
-    poolhouse-audit --json              one object per finding on stdout
+    poolhouse audit                     the repository around the working directory
+    poolhouse audit --root ../other     another checkout
+    poolhouse audit --staged            the pre-commit hook's check, without a commit
+    poolhouse audit --all               the noisy kinds too: places, dates, URLs, addresses
+    poolhouse audit --floor 0.4         report a hit the recogniser is less sure of
+    poolhouse audit --json              one object per finding on stdout
 
 The reader is the hook's: names from ``NAMES_GRAPH`` and ``NAMES_SCRAPE``, the allow-lists
 ``NAMES_FIXTURES`` (``--fixtures`` overrides it), ``tests/known-fixtures.txt`` and
@@ -25,6 +25,7 @@ from typing import Any, TextIO
 
 from poolhouse import home
 from poolhouse.redact import hook
+from poolhouse.redact.added import read
 from poolhouse.redact.hook import (
     DEFAULT_FIXTURES,
     FLOOR,
@@ -54,7 +55,7 @@ class Finding:
 
 def tracked(root: str, rules: hook.Shapes) -> list[str]:
     """Every file git tracks under ``root`` that the hook would read."""
-    listed = hook._git(root, "ls-files", "-z").split("\0")
+    listed = read(root, "ls-files", "-z").stdout.split("\0")
     skip = tuple(rules.skip_suffixes) + SKIP_SUFFIXES
     return [f for f in listed if f and not f.endswith(skip)]
 
@@ -88,7 +89,7 @@ def audit(root: str, *, env: Mapping[str, str] | None = None, kinds: frozenset[s
 
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="poolhouse-audit",
+        prog="poolhouse audit",
         description="Every tracked file of a repository read for a person's details, "
                     "reported and never blocked. Exit status 1 when there is anything to "
                     "look at.")
@@ -119,7 +120,7 @@ def main(argv: list[str] | None = None, *, env: Mapping[str, str] | None = None,
     env = os.environ if env is None else env
     out = sys.stdout if stdout is None else stdout
     opts = _parser().parse_args(argv)
-    root = os.path.abspath(opts.root or hook._git(None, "rev-parse", "--show-toplevel").strip())
+    root = os.path.abspath(opts.root or read(None, "rev-parse", "--show-toplevel").stdout.strip())
     if opts.staged:
         staged_env = dict(env)
         if opts.fixtures:

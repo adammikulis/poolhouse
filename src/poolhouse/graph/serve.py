@@ -53,7 +53,7 @@ same routes; refusing one is the subclass's policy, checked before these are cal
 
 ``Handler`` is that subclass, once: ``GET /`` is a rendered page with ``window.GRAPH_LIVE``
 set ahead of it, ``GET /export/<path>`` a file under an export root, and the ask routes
-above. ``poolhouse-graph serve --site FILE`` binds one on loopback.
+above. ``poolhouse graph serve --site FILE`` binds one on loopback.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ CONVERSATION = "poolhouse.graph.conversation"
 
 
 PORT = 8794
-"""Where ``poolhouse-graph serve`` listens unless told otherwise."""
+"""Where ``poolhouse graph serve`` listens unless told otherwise."""
 
 # what an export is sent as, by suffix; anything else is bytes
 EXPORT_TYPES = {".json": "application/json", ".html": "text/html; charset=utf-8"}
@@ -739,7 +739,7 @@ def exported(root: Path | None, rest: str) -> Path | None:
 
 
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="poolhouse-graph",
+    top = argparse.ArgumentParser(prog="poolhouse graph",
                                   description="A rendered graph page, served with a model behind it.")
     subs = top.add_subparsers(dest="command", required=True)
     serve = subs.add_parser("serve", help="serve a rendered page on loopback",
@@ -752,7 +752,7 @@ def parser() -> argparse.ArgumentParser:
     serve.add_argument("--export", type=Path, help="a directory served under /export/")
     serve.add_argument("--port", type=int, default=PORT, help=f"listen here (default {PORT})")
     serve.add_argument("--model", default="",
-                       help="the model that answers, as poolhouse-serve up names it "
+                       help="the model that answers, as poolhouse serve up names it "
                             "(a path or hf:owner/repo/file); leased on the first question")
     serve.add_argument("--draft", default="auto", metavar="HEAD",
                        help="the draft head that guesses tokens ahead for the model to check in one pass: 'auto' takes the smallest one on this machine, 'none' serves without one, or name a head shipped with the model (default: %(default)s)")

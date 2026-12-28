@@ -5,19 +5,14 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from test_fleet_ui import Serving
 
 from poolhouse.fleet import gym_recording_routes, gym_routes, workspace_routes
 
 
 @pytest.fixture
-def daemon(tmp_path, monkeypatch):
+def daemon(tmp_path, monkeypatch, serving_factory):
     monkeypatch.setenv("POOLHOUSE_GYM_FILES_ROOT", str(tmp_path / "untrusted-root"))
-    server = Serving(tmp_path)
-    try:
-        yield server
-    finally:
-        server.close()
+    return serving_factory()
 
 
 def raw_request(server, path, body):
@@ -83,8 +78,8 @@ def test_manual_world_uses_daemon_root_and_rejects_symlink(daemon, monkeypatch, 
 
 @pytest.mark.parametrize('extra', [{'metadata': []}, {'preview': 'yes'}, {'name': []}, {'args': ['--help', 1]}])
 def test_job_structure_is_validated_before_submission(daemon, monkeypatch, extra):
-    monkeypatch.setattr(workspace_routes, 'commands', lambda: [{'name': 'poolhouse-doctor'}])
-    assert daemon.call('/ui/workspace/jobs', method='POST', body={'command': 'poolhouse-doctor', **extra})[0] == 400
+    monkeypatch.setattr(workspace_routes, 'commands', lambda: [{'name': 'doctor'}])
+    assert daemon.call('/ui/workspace/jobs', method='POST', body={'command': 'doctor', **extra})[0] == 400
     assert daemon.runner.snapshot() == []
 
 
@@ -116,9 +111,9 @@ def test_native_manager_rejects_unknown_commands_without_dispatch(daemon, monkey
 
 
 def test_workspace_argv_is_literal_and_never_shell_parsed(daemon, monkeypatch):
-    monkeypatch.setattr(workspace_routes, 'commands', lambda: [{'name': 'poolhouse-doctor'}])
+    monkeypatch.setattr(workspace_routes, 'commands', lambda: [{'name': 'doctor'}])
     value = '; touch outside $(whoami)'
     code, result, _ = daemon.call('/ui/workspace/jobs', method='POST',
-        body={'command': 'poolhouse-doctor', 'args': [value], 'preview': True})
-    assert code == 200 and result['argv'] == ['poolhouse-doctor', value]
+        body={'command': 'doctor', 'args': [value], 'preview': True})
+    assert code == 200 and result['argv'] == ['poolhouse', 'doctor', value]
     assert daemon.runner.snapshot() == []

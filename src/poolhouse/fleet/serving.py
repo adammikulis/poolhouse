@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from poolhouse import lock
+from poolhouse import home, lock
 from poolhouse.client.counters import read_speculative
 from poolhouse.client.health import is_healthy, reported_models, serving_params
 from poolhouse.client.settings import Transport
@@ -50,11 +50,14 @@ __all__ = [
     "Served",
     "Serving",
     "Started",
+    "announce",
+    "beacon",
     "context_settings",
     "discover_serving",
     "fitted_settings",
     "start_model",
     "stop_model",
+    "withdraw",
 ]
 
 # Each health path waits this long, and the beacon rebuilds the list every 10s.
@@ -169,6 +172,38 @@ class Serving:
         write_json(self.path, [s.public() for s in rows])
 
 
+def beacon(root: str | Path | None = None) -> Serving | None:
+    """The beacon under ``root`` (``traind`` in the state root when None), or None when that
+    directory does not exist."""
+    where = home.expand(root) if root else home.state("traind")
+    return Serving(where / "serving.json") if where.is_dir() else None
+
+
+def announce(root: str | Path | None, spec: ServerSpec) -> str:
+    """Tell the fleet this machine is serving it. Returns a line to print, or ''."""
+    try:
+        known = beacon(root)
+        if known is None:
+            return ""
+        known.register(spec.port, models=[str(spec.model)], slots=spec.parallel)
+        return f"announced to the fleet on port {spec.port}"
+    except Exception as exc:  # noqa: BLE001 - a server that works unannounced still works
+        return f"could not announce it to the fleet: {exc}"
+
+
+def withdraw(root: str | Path | None, port: int) -> str:
+    """Take ``port`` out of the fleet's beacon; returns a line to print, or ''."""
+    # A registration outlives the server it describes, and every member then pays a timeout
+    # to find that out.
+    try:
+        known = beacon(root)
+        if known is not None:
+            known.unregister(port)
+    except Exception as exc:  # noqa: BLE001 - a stale entry costs a member one timeout
+        return f"  could not withdraw it from the fleet: {exc}"
+    return ""
+
+
 @dataclass(frozen=True, slots=True)
 class Started:
     """A model server this process leased, and its entry in the registry."""
@@ -258,7 +293,7 @@ def start_model(root: Path | str, model_path: Path | str, *, settings: ServeSett
             manager = ServerManager()
         spec = ServerSpec(model=model_path, port=port, context=context * parallel, parallel=parallel,
                           engine=settings.engine)
-        lease = manager.lease(spec, escalate=False, reason=f"fleet serving of {Path(model_path).name}")
+        lease = manager.broker.take(spec, escalate=False, reason=f"fleet serving of {Path(model_path).name}")
     else:
         # llama.cpp path: ensure_server, draft head, projector, KV cache types, estimate/verdict.
         projector = (model_components.linked(original_path, "vision")
@@ -285,7 +320,7 @@ def start_model(root: Path | str, model_path: Path | str, *, settings: ServeSett
                           spec_draft_type_k=DEFAULT_KV if draft else "",
                           spec_draft_type_v=DEFAULT_KV if draft else "",
                           spec_type=kind, spec_draft_ngl=99 if draft else None)
-        lease = manager.lease(spec, escalate=bool(settings.escalate), reason=f"fleet serving of {Path(model_path).name}")
+        lease = manager.broker.take(spec, escalate=bool(settings.escalate), reason=f"fleet serving of {Path(model_path).name}")
 
     retained = False
     try:
@@ -299,7 +334,7 @@ def start_model(root: Path | str, model_path: Path | str, *, settings: ServeSett
         return started
     finally:
         if not retained:
-            manager.release(lease)
+            manager.broker.drop(lease)
 
 
 def _own_manager(root: Path | str) -> ServerManager:
@@ -381,7 +416,7 @@ class Hosting:
                 held.append((started.lease, started.manager))
             while len(held) > 1:
                 lease, lease_manager = held[0]
-                lease_manager.release(lease)
+                lease_manager.broker.drop(lease)
                 del held[0]
             observed = self.serving.live(force=True) if self.serving is not None else []
             return next((row for row in observed if row.port == started.port), None) or started.served or Served(
@@ -393,7 +428,7 @@ class Hosting:
             held = self.leases.get(port, [])
             while held:
                 lease, lease_manager = held[0]
-                lease_manager.release(lease)
+                lease_manager.broker.drop(lease)
                 del held[0]
             if not held:
                 self.leases.pop(port, None)
@@ -428,7 +463,7 @@ class Hosting:
 
     def _take(self, spec: ServerSpec) -> None:
         manager = ServerManager() if spec.engine else self.manager or _own_manager(self.root)
-        lease = manager.lease(spec, roam=False, adopt_only=True, reason="served by the app before it was replaced")
+        lease = manager.broker.take(spec, roam=False, adopt_only=True, reason="served by the app before it was replaced")
         if not spec.engine:   # as in `start`: a later llama.cpp start must not reuse an engine's manager
             self.manager = manager
         self.leases.setdefault(lease.port, []).append((lease, manager))
@@ -442,14 +477,14 @@ class Hosting:
         with self._lock:
             for held in self.leases.values():
                 for lease, manager in held:
-                    manager.release(lease)
+                    manager.broker.drop(lease)
             self.leases.clear()
 
 
 def stop_model(started: Started, serving: Serving | None = None) -> None:
     """Release the lease. Takes the port out of the registry when given one."""
     if started.manager is not None:
-        started.manager.release(started.lease)
+        started.manager.broker.drop(started.lease)
     if serving is not None:
         serving.unregister(started.port)
 

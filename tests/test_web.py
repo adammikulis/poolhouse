@@ -29,6 +29,7 @@ from poolhouse.web import (
     searxng_engine,
     tools,
 )
+from tests.kit.ports import free_port
 from tests.web_site import Site, loopback_pipeline
 
 PAGE = ("<html><head><title>Quenlow Robotics - About</title></head><body><nav>Home</nav>"
@@ -177,11 +178,8 @@ def test_searxng_builds_the_json_search_url_and_parses_the_reply(monkeypatch):
 
 
 def test_a_searxng_that_is_down_is_search_unavailable_not_a_traceback(monkeypatch):
-    import socket
 
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     monkeypatch.setenv("SEARXNG_URL", f"http://127.0.0.1:{port}")
     with net.use(loopback_pipeline()), pytest.raises(SearchUnavailable, match=r"(?i)refused"):
         searxng_engine("kilns", 3)

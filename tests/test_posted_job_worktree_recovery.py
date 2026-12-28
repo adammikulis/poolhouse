@@ -6,7 +6,7 @@ import pytest
 from jobboard_kit import board as _board_fixture
 from node_kit import node_binary, workspace_node  # noqa: F401
 
-from poolhouse import worktreerules
+from poolhouse import procscan, worktreerules
 from poolhouse.errors import Denied
 from poolhouse.workspace import (
     integration_git as repo,
@@ -32,7 +32,7 @@ def worker_takes(kit, allocation=None):
 def inactive(board, monkeypatch):
     worker_takes(board)
     board.work.block(board.task['id'], 'Native turn cancelled')
-    monkeypatch.setattr(recovery, 'pid_exists', lambda pid: False)
+    monkeypatch.setattr(procscan, 'alive', lambda pid: False)
     return board
 
 
@@ -66,11 +66,11 @@ def test_recovery_refuses_live_or_unique_work(inactive, monkeypatch, kind):
     kit = inactive
     target = Path(kit.allocation['project'])
     if kind == 'worker':
-        monkeypatch.setattr(recovery, 'pid_exists', lambda value: value == 555)
-        monkeypatch.setattr(recovery, 'started_at', lambda value: 42)
+        monkeypatch.setattr(procscan, 'alive', lambda value: value == 555)
+        monkeypatch.setattr(procscan, 'started_at', lambda value: 42)
     elif kind == 'scheduler':
         pid = kit.allocation['scheduler_pid']
-        monkeypatch.setattr(recovery, 'pid_exists', lambda value: value == pid)
+        monkeypatch.setattr(procscan, 'alive', lambda value: value == pid)
     elif kind == 'working':
         kit.board.resume(kit.task['id'], 'Back to the queue')
         worker_takes(kit, job_scheduler.assign_next(kit.parent, kit.base, kit.worker_id, task=kit.task['id']))

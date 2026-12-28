@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from poolhouse import procscan
+
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -66,7 +68,7 @@ def test_multiprocessing_owner_reaps_its_root_and_descendants_are_stopped(tmp_pa
 
     import psutil
 
-    from poolhouse.serve.process import kill_process_tree, pid_exists
+    from poolhouse.serve.process import kill_process_tree
 
     receipt = tmp_path / 'child.pid'
     owner = multiprocessing.get_context('spawn').Process(target=_owned_family, args=(receipt,))
@@ -91,7 +93,7 @@ def test_multiprocessing_owner_reaps_its_root_and_descendants_are_stopped(tmp_pa
         owner.join(timeout=3)
         assert owner.exitcode is not None and not owner.is_alive()
         assert set(acted) == {owner.pid, child_pid} and waited == [child_pid]
-        assert not pid_exists(child_pid)
+        assert not procscan.alive(child_pid)
     finally:
         if owner.is_alive():
             owner.kill()
@@ -136,8 +138,6 @@ class _Process:
 def _unreadable_among_readable(monkeypatch):
     import psutil
 
-    from poolhouse.serve import process
-
     rows = [_Process(5, error=PermissionError("sysctl KERN_PROCARGS2")), _Process(6, error=SystemError("proc_cmdline set an exception")),
             _Process(7, error=psutil.NoSuchProcess(7)),
             _Process(8, {"pid": 8, "create_time": 12.5, "cmdline": ["python", "-m", "poolhouse.x"], "exe": "/opt/x/bin/python", "cwd": "/opt/x/run"}),
@@ -148,24 +148,19 @@ def _unreadable_among_readable(monkeypatch):
             raise PermissionError("sysctl KERN_PROCARGS2")
         yield from rows
 
-    monkeypatch.setattr(process.psutil, "process_iter", process_iter)
-    return process
+    monkeypatch.setattr(psutil, "process_iter", process_iter)
 
 
-def test_a_process_that_cannot_be_read_is_left_out_of_the_command_lines(monkeypatch):
-    process = _unreadable_among_readable(monkeypatch)
-    assert process.command_lines() == [(8, 12.5, ("python", "-m", "poolhouse.x"))]
-
-
-def test_a_process_that_cannot_be_read_is_not_among_those_running_within_a_folder(monkeypatch):
-    process = _unreadable_among_readable(monkeypatch)
-    assert process.running_within(Path("/opt/x")) == [8] and process.running_within(Path("/opt/y")) == []
+def test_a_process_that_cannot_be_read_is_not_among_those_inside_a_folder(monkeypatch):
+    _unreadable_among_readable(monkeypatch)
+    assert procscan.inside(Path("/opt/x")) == [8] and procscan.inside(Path("/opt/y")) == []
+    assert procscan.inside(Path("/opt/x"), ("exe",)) == [8] and procscan.inside(Path("/opt/x"), ("cmdline", "program")) == []
+    assert procscan.inside(Path("/opt/x/run"), ("exe", "program")) == [] and procscan.inside(Path("/opt/x/run"), ("cwd",)) == [8]
+    assert procscan.inside(Path("/opt/x"), apart={8}) == []
 
 
 def test_unknown_process_attributes_remain_visible_to_conservative_idle_checks(monkeypatch):
     import psutil
-
-    from poolhouse.serve import process
 
     class Unreadable:
         def __init__(self, error):
@@ -176,7 +171,7 @@ def test_unknown_process_attributes_remain_visible_to_conservative_idle_checks(m
     for error in (psutil.AccessDenied(123), SystemError('unavailable'), OSError('unavailable')):
         current = Unreadable(error)
         monkeypatch.setattr(psutil, 'process_iter', lambda current=current: [current])
-        assert process.readable(attrs) == []
-        assert process.readable(attrs, uncertain=True) == [(current, dict.fromkeys(attrs))]
+        assert procscan.readable(attrs) == []
+        assert procscan.readable(attrs, uncertain=True) == [(current, dict.fromkeys(attrs))]
     monkeypatch.setattr(psutil, 'process_iter', lambda: [Unreadable(psutil.NoSuchProcess(123))])
-    assert process.readable(attrs, uncertain=True) == []
+    assert procscan.readable(attrs, uncertain=True) == []

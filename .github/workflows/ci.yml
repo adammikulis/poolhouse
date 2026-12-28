@@ -13,7 +13,7 @@ on:
         type: string
         required: false
         default: ""
-  # 04:30 UTC: the macOS job, which nothing else starts.
+  # 04:30 UTC, on the default branch: the real-model and language-kinds jobs, and privacy and licenses. The whole suite runs only for a release (base or ref `main`) or by hand.
   schedule:
     - cron: "30 4 * * *"
 
@@ -31,17 +31,17 @@ jobs:
   # the agent and poolhouse-mcp tests start real MCP servers with it.
   #
   # Eight shards of the test files, balanced by tests/ci-durations.json (scripts/ci_shards.py). The
-  # next Python runs on the nightly schedule only; a red there is reported and does not fail the run,
+  # next Python runs only on a run started by hand; a red there is reported and does not fail the run,
   # so a break on the next Python shows early.
   shards:
     name: shard ${{ matrix.shard }} on Python ${{ matrix.python }}
-    # The full suite: a pull request into main, the nightly schedule, a dispatch and a push to main. A pull request into a
+    # The full suite: a pull request into main, a dispatch and a push to main, never a schedule. A pull request into a
     # development branch runs the quick checks and `affected` (docs/landing.md).
-    if: github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON(github.event_name == 'schedule' && '["3.13", "3.14"]' || '["3.13"]') }}
+        python: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["3.13", "3.14"]' || '["3.13"]') }}
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.python == '3.14' }}
@@ -88,7 +88,7 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
-          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install "$(grep -oE '^claude-agent-sdk==[0-9.]+' src/poolhouse/requirements.lock)"
           # the store, the Hub client and the page reader: 150 tests build a real store,
           # and a title read without trafilatura is a different title
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
@@ -104,7 +104,7 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         run: python packaging/build.py
 
-      # The node fixture starts the binary this step builds; a pytest run that is not started by scripts/test names it.
+      # The node fixture starts the binary this step builds; a pytest run that is not started by poolhouse test names it.
       - name: build the node the tests start
         if: steps.ready.outputs.ok == 'true'
         run: |
@@ -153,7 +153,7 @@ jobs:
   test:
     name: test (ubuntu-latest, 3.13, --slow)
     needs: shards
-    if: always() && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: always() && github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -162,12 +162,12 @@ jobs:
           echo "shards: ${{ needs.shards.result }}"
           [ "${{ needs.shards.result }}" = "success" ]
 
-  # Nightly and on demand. The whole suite is about 28,000 tests, more than one 3-core runner ends in any limit (one job of it reached
-  # 27 to 52 percent in 90 minutes, every night, and was cancelled), so it is shards of the test files, as for Linux
+  # For a release and on demand. The whole suite is about 28,000 tests, more than one 3-core runner ends in any limit (one job of it reached
+  # 27 to 52 percent in 90 minutes and was cancelled), so it is shards of the test files, as for Linux
   # (`scripts/ci_shards.py`): a shard is about 10 minutes of setup and a run of its test files that ends in 25. A shard that outlasts that
   # is ended with a message naming it; a test that outlasts 120 seconds fails alone.
   macos:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     name: macos shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
@@ -192,7 +192,7 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
-          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install "$(grep -oE '^claude-agent-sdk==[0-9.]+' src/poolhouse/requirements.lock)"
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
           python -m playwright install chromium
@@ -265,11 +265,11 @@ jobs:
           pids=$(pgrep -d, -if 'python|llama') && ps -o pid,ppid,rss,etime,command -p "$pids" || true
           vm_stat
 
-  # An agent can run every test it is assigned: the whole suite, nightly, as an agent's launcher runs it (a copy of the commit inside the
+  # An agent can run every test it is assigned: the whole suite, for a release, as an agent's launcher runs it (a copy of the commit inside the
   # fence, scripts/agent_job_suite.py), in the same shards as the `macos` job, since one runner ends the whole suite in no limit. The crates and the
   # node's build are made first, since a fenced run reaches no other computer. A run that outlasts its deadline is ended and the end of its output printed.
   agent-job-suite:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     name: agent-job-suite shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
@@ -291,7 +291,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
-          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install "$(grep -oE '^claude-agent-sdk==[0-9.]+' src/poolhouse/requirements.lock)"
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update]"
           python -m spacy download en_core_web_sm
           python -m playwright install chromium
@@ -427,7 +427,7 @@ jobs:
           retention-days: 14
 
   windows-process:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name != 'schedule' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -450,7 +450,7 @@ jobs:
   # scripts on its own PATH, no network and no model, mirroring what
   # tests/test_packaging_install_runs.py does for install.sh on Linux and macOS.
   windows:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name != 'schedule' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -559,6 +559,7 @@ jobs:
           if (Test-Path $venv) { throw "the venv survived -Uninstall: $venv" }
 
   gates:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -592,19 +593,19 @@ jobs:
           python -m pip install pytest pytest-timeout pytest-xdist numpy psutil keyring cryptography
           python -m pip install -r scripts/gates/pinned.txt
 
-      # The same check scripts/test runs first: a missing package fails here with its install line.
+      # The same check poolhouse test runs first: a missing package fails here with its install line.
       - name: preflight
         run: python scripts/preflight gate
 
       # The gate's script steps run here; its structure tests run in gate-node (tests/test_ci_runs_the_gate.py fails when a step of
-      # `gate_steps` in scripts/test is missing from the two jobs).
+      # `gate_steps` in poolhouse test is missing from the two jobs).
       - name: red-team coverage map is complete and docs/redteam/coverage.json is current
         run: python scripts/redteam_coverage.py --check
 
       - name: docs/commands.md is current
         run: python scripts/reference --check
 
-      # What this job has always run. The structure test files of `scripts/test gate` run in gate-node: on this runner they take four
+      # What this job has always run. The structure test files of `poolhouse test gate` run in gate-node: on this runner they take four
       # minutes, and the job has ten (the budgets step alone takes about three and a half: the glossary scan reads every tracked file against the vocabulary).
       - name: gate tests
         run: python -m pytest -q tests/test_budgets.py tests/test_wiring.py tests/test_layers.py
@@ -647,10 +648,11 @@ jobs:
           # the Author-agent names of the description: a reviewer's attestation must name none of them
           PR_BODY: ${{ github.event.pull_request.body }}
 
-  # The structure tests of `scripts/test gate`, with the tests marked `gate`, which the `gates` job has no minutes to spare for: they take four on
+  # The structure tests of `poolhouse test gate`, with the tests marked `gate`, which the `gates` job has no minutes to spare for: they take four on
   # this runner, and one file starts the node, whose Rust build comes first. tests/test_ci_runs_the_gate.py holds that this job names every file
   # of the local gate and that `gates` names none that starts the node.
   gate-node:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -722,7 +724,7 @@ jobs:
           python -m pip install --upgrade pip build
           python -m pip install pytest pytest-timeout pytest-xdist pyyaml numpy psutil pillow networkx gguf safetensors pymupdf
           # the Claude Agent SDK, which tests/test_agent_jobs.py reads a run through
-          python -m pip install claude-agent-sdk==0.2.152
+          python -m pip install "$(grep -oE '^claude-agent-sdk==[0-9.]+' src/poolhouse/requirements.lock)"
           python -m pip install -e ".[test,store,hub,web,plot,privacy,guardrails,mcp,memory,fleet-onboard,pdf,fleet-update,redteam]"
           python -m spacy download en_core_web_sm
           python -m playwright install chromium

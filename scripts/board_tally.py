@@ -12,8 +12,16 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Iterable
+from pathlib import Path
 
-from poolhouse.board import session
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python
+
+find_python.rerun()
+
+import srcpath  # noqa: E402, F401
+
+from poolhouse.board import session  # noqa: E402
 
 DAY_MS = 86_400_000
 KINDS = ("message", "lease", "audit", "identity", "landing", "note")

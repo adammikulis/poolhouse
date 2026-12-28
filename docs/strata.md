@@ -4,12 +4,12 @@
 runs on Apple silicon (Metal) and on 64-bit Windows with an NVIDIA card. llama.cpp stays the default on every device.
 
 ```
-poolhouse-serve up PATH/TO/first-file.gguf --engine strata
-poolhouse-serve strata-proof PATH/TO/first-file.gguf
+poolhouse serve up PATH/TO/first-file.gguf --engine strata
+poolhouse serve strata-proof PATH/TO/first-file.gguf
 ```
 
 The path is the first file of a set `src/poolhouse/serve/strata/pins.json` names, with every file of the set beside it, or its
-`hf:` reference. A fetch follows the Hub rule for who may pull from which publisher (`poolhouse-models pull`). `--context`
+`hf:` reference. A fetch follows the Hub rule for who may pull from which publisher (`poolhouse models pull`). `--context`
 takes up to 262,144 tokens; without it the largest context this device holds is chosen. `--draft mtp` or `--draft dflash2`
 names the drafter, `--spec-n-max` and `--spec-p-min` its window, and `--engine-option=FLAG=VALUE` one of a fixed list of engine
 options.
@@ -55,14 +55,14 @@ Memory admission and the context fit use Strata's own rules. One compute job run
 `poolhouse-claude`, `poolhouse-codex`, `poolhouse-opencode` and `poolhouse-pi` take `--engine strata`. A coding session or a
 agent job started without it takes a Strata server already up for its model, as it takes a llama-server; with none up it serves
 with llama.cpp. A model's chat template is not replaced for this engine, which takes a late system message itself. A busy
-server's slots are not grown. `poolhouse-serve status` names the engine and its drafter, and an agent job's record names the engine.
+server's slots are not grown. `poolhouse serve status` names the engine and its drafter, and an agent job's record names the engine.
 
 ## Drafting
 
 A Strata server drafts unless the lease says `--no-mtp`. Without `--draft` the drafter is Strata's default for the model set and
 device: MTP for IQ3_S on a Mac; DFlash2 for the other sets on a Mac and whichever suits the card on Windows, when DFlash2's files
 are on the device or may be fetched. Its publisher is not one Poolhouse knows: where the allow file does not name it, a server
-start does not fetch it, MTP drafts, and `poolhouse-serve status` says so and why. `poolhouse-models pull
+start does not fetch it, MTP drafts, and `poolhouse serve status` says so and why. `poolhouse models pull
 hf:incoai/Qwen3.8-Flash-Next-DFlash2/model.safetensors` by a person, or a line for it in the allow file, makes it available.
 
 DFlash2 starts at Strata's own window and confidence for the device; `--spec-n-max N` and `--engine-option=--draft-conf=C`
@@ -81,7 +81,7 @@ refused.
 
 ## Live proof
 
-`poolhouse-serve strata-proof MODEL` serves the model through the broker and records, from the server's own replies: reading and
+`poolhouse serve strata-proof MODEL` serves the model through the broker and records, from the server's own replies: reading and
 writing speed; a code word found at three depths of prompts up to 245,000 tokens; a tool call and the answer after its result; how
 much of a conversation is reused on the next turn and after another conversation; the thinking switch; refusal of pictures named
 by file or address; and the drafter. The record is written under `~/.poolhouse/strata/proof/`. A measurement is quoted with that

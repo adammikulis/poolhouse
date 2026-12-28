@@ -32,8 +32,7 @@ from poolhouse.installed import STANDARD, extras
 
 REPO = Path(__file__).resolve().parent.parent
 SH = REPO / "packaging" / "install.sh"
-SCRIPTS = ("poolhouse", "poolhouse-serve", "poolhouse-models", "poolhouse-setup",
-           "poolhouse-doctor", "poolhouse-pool", "poolhouse-traind")
+SCRIPTS = ("poolhouse", "poolhouse-traind", "poolhouse-mcp", "poolhouse-workspace")
 
 pytestmark = pytest.mark.slow
 
@@ -144,25 +143,6 @@ def test_the_headless_installer_leaves_a_machine_that_works(tmp_path):
         assert "starts it and opens http://127.0.0.1:8770/ui/" in done.stdout, done.stdout
     else:
         assert page in done.stdout, done.stdout
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="install.ps1 is the Windows installer")
-def test_the_headless_installer_takes_ml_stack_away(tmp_path):
-    state = tmp_path / "home" / ".ml-stack"
-    program = state / "venv" / "bin" / "ml-stack-serve"
-    link = tmp_path / "home" / ".local" / "bin" / "ml-stack-serve"
-    for path in (program, state / "machine-id", state / "traind" / "files" / "mine.jsonl"):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("x")
-    link.parent.mkdir(parents=True)
-    link.symlink_to(program)
-
-    done = run_installer(tmp_path, "--headless")
-
-    assert done.returncode == 0, done.stdout
-    assert not (state / "venv").exists() and not (state / "machine-id").exists(), done.stdout
-    assert not link.is_symlink(), done.stdout
-    assert (state / "traind" / "files" / "mine.jsonl").read_text() == "x"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="install.ps1 is the Windows installer")
@@ -301,7 +281,7 @@ def test_the_windows_installer_adds_each_firewall_rule_with_its_own_command():
     assert [line.split("localport=")[1] for line in ran] == ["8770", "7447", "7448"]
 
 
-# The installer's closing step for an install that follows releases, with a python that shows what it is handed.
+# The installer's closing step for a developer install, with a python that shows what it is handed.
 ENDS_THE_INSTALL = r"""
 $ErrorActionPreference = "Stop"
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:POOLHOUSE_PS1, [ref]$null, [ref]$null)
@@ -312,13 +292,13 @@ function Step($what) { }
 function Join-Path($folder, $name) { "Show-Arguments" }
 function Test-Path($path) { $true }
 function Show-Arguments { "args: " + ($args -join "|") }
-$script:track = ""
+$script:track = "0.3dev"
 Last-Screen
 """
 
 
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="pwsh is not on this machine")
-def test_the_windows_installer_ends_an_install_that_follows_releases_without_an_empty_track():
+def test_the_windows_installer_ends_a_developer_install_without_a_branch_to_track():
     done = subprocess.run(["pwsh", "-NoProfile", "-Command", ENDS_THE_INSTALL], capture_output=True, text=True, timeout=120,
                           env={**os.environ, "POOLHOUSE_PS1": str(REPO / "packaging" / "install.ps1"), "COMPUTERNAME": "here",
                                "POOLHOUSE_NAME": ""})

@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent_job_kit import agent_names, started
+from agent_job_kit import agent_names, came_of, started
 from confined_kit import repository
 
 from poolhouse import (
@@ -31,7 +31,6 @@ from poolhouse import (
     agent_job_record,
     agent_job_resume,
     agent_job_run,
-    agent_job_store as store,
     agent_job_stream,
     harnessid,
     harnessing,
@@ -44,7 +43,7 @@ from poolhouse import (
 )
 from poolhouse.isolation import prompt_watch
 from poolhouse.ownership import cmdline_digest, lease_file
-from poolhouse.serve.process import kill_process_tree, started_at
+from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing import canned
 from poolhouse.testing.registry import record_server
 
@@ -125,7 +124,7 @@ def delegated(lead_node, release, served, monkeypatch, request):
         [name] = agent_names(node, lead)
         node.session(lead).post(name, "status", "PLUMBING word from the lead")
         status = agent_job_run.run(name)
-        return SimpleNamespace(name=name, status=status, row=store.result(name), log=store.log_file(name).read_text(errors="replace"), heard=heard)
+        return SimpleNamespace(name=name, status=status, row=came_of(name), log=agent_job_record.log_file(name).read_text(errors="replace"), heard=heard)
 
     yield SimpleNamespace(project=project, run=run)
     signal.signal(signal.SIGTERM, before)
@@ -207,14 +206,14 @@ def test_an_agent_job_broken_off_on_the_pinned_release_takes_its_conversation_up
     monkeypatch.setattr(served, "frames", broken)
     monkeypatch.setattr(agent_job_resume, "waited", mended)
     ran = delegated.run([("glob", {"pattern": "**/*"})], *words, resumes=1)
-    phases = store.graded(ran.name)["run"]["phases"]
-    assert [(each["attempt"], bool(each["interrupted"])) for each in phases] == [(0, True), (1, False)], (phases, ran.log[-4000:])
+    phases = agent_job_record.graded(ran.name)["run"]["phases"]
+    assert [(each["attempt"], bool(each["broke"])) for each in phases] == [(0, True), (1, False)], (phases, ran.log[-4000:])
     assert ran.status == 0 and ran.row["state"] == "done" and SAID in ran.row["text"], (ran.row, ran.log[-4000:])
     last = offered(served)[0][-1]["messages"]
     assert [each["role"] for each in last].count("tool") == 1 + len(words), "the first attempt's tool call and its result are in the conversation taken up"
     if words:
         assert (delegated.project / "made.py").read_text() == "x = 1\n", "the continued conversation wrote the file by its relative path"
-    assert any("interrupted from outside the task" in str(each["content"]) for each in last), last[-3:]
+    assert any("cut off from outside the task" in str(each["content"]) for each in last), last[-3:]
     assert rewritten(offered(served)[0]) == [], "the next pass asks with the prompt the first one did, so the server reads only what is new"
 
 
@@ -257,8 +256,8 @@ def test_an_agent_job_broken_off_twice_on_the_pinned_release_keeps_one_conversat
     monkeypatch.setattr(served, "frames", broken)
     monkeypatch.setattr(agent_job_resume, "waited", mended)
     ran = delegated.run([("glob", {"pattern": "**/*"})], "--edit", resumes=2)
-    phases = store.graded(ran.name)["run"]["phases"]
-    assert [(each["attempt"], bool(each["interrupted"])) for each in phases] == [(0, True), (1, True), (2, False)], (phases, ran.log[-4000:])
+    phases = agent_job_record.graded(ran.name)["run"]["phases"]
+    assert [(each["attempt"], bool(each["broke"])) for each in phases] == [(0, True), (1, True), (2, False)], (phases, ran.log[-4000:])
     assert ran.status == 0 and ran.row["state"] == "done", (ran.row, ran.log[-4000:])
     assert "Location not found" not in ran.log, ran.log[-4000:]
     assert [each["role"] for each in offered(served)[0][-1]["messages"]].count("tool") == 2, "both earlier calls are in the one conversation"
@@ -425,7 +424,7 @@ def at_home(release, served, tmp_path, monkeypatch):
     served.api_key = serverkeys.issue(served.port)
     serverkeys.write_key_file(served.port, served.api_key)   # as the start of a leased server does
     serverkeys.bind(served.port, os.getpid())
-    record_server(lease_file(), served.port, model="m.gguf", pid=os.getpid(), started=started_at(os.getpid()), cmdline=cmdline_digest(os.getpid()))
+    record_server(lease_file(), served.port, model="m.gguf", pid=os.getpid(), started=procscan.started_at(os.getpid()), cmdline=cmdline_digest(os.getpid()))
     monkeypatch.setattr(opencode, "alias_of", lambda *_: canned.CANNED_MODEL_ID)
     monkeypatch.setattr(opencode.harnessing, "window_of", lambda _: 32768)
     project = repository(tmp_path / "project").resolve()

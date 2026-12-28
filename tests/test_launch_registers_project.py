@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import authority, node_launch, sentinel
+from poolhouse import authority, node_health, sentinel
 from poolhouse.caller import AgentRefused
 from poolhouse.isolation import (
     Arguments,
@@ -55,7 +55,7 @@ def terminal(tmp_path, monkeypatch, workspace_node):
 def lead(terminal, workspace_node, monkeypatch):
     """The live main agent session of the node, marked and named, in whose process tree this test runs."""
     actor = workspace_node.member("lead")
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", actor.name)
     monkeypatch.setenv("CLAUDECODE", "1")
     return actor

@@ -209,3 +209,34 @@ def test_a_tool_at_another_version_leaves_its_metric_uncounted(monkeypatch) -> N
     assert "9.9.9" in reason and _pins.pins()["ruff"] in reason
     monkeypatch.setattr(_pins, "version", lambda name: _pins.pins()["ruff"])
     assert _pins.skip("ruff") == ""
+
+
+def test_the_hook_counts_both_trees_under_the_new_rules_when_their_format_changed(tmp_path):
+    """A commit that changes the format of the vocabulary rules leaves the old ones unreadable to
+    today's checker; both trees are then counted under the new rules instead of the hook failing."""
+    import subprocess
+
+    def run(*a):
+        return subprocess.run(["git", *a], cwd=tmp_path, capture_output=True, text=True, check=True)
+
+    hook = REPO / "scripts" / "hooks" / "budgets"
+    run("init", "-q")
+    run("config", "user.email", "nobody@example.invalid")
+    run("config", "user.name", "A Tester")
+    _policy_fixture(tmp_path)
+    rules = tmp_path / "contracts" / "glossary-rules.toml"
+    current = rules.read_text()
+    rules.write_text("retired_format = []\n" + current)
+    src = tmp_path / "src" / "poolhouse"
+    src.mkdir(parents=True)
+    (src / "kept.py").write_text("def k():\n    return 1\n")
+    (tmp_path / "budgets.json").write_text('{"print-calls": 0}\n')
+    (tmp_path / "pyproject.toml").write_text((REPO / "pyproject.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    run("add", "-A")
+    run("commit", "-qm", "old format", "--no-verify")
+
+    rules.write_text(current)
+    (src / "kept.py").write_text("def k():\n    return 2\n")
+    run("add", "contracts/glossary-rules.toml", "src/poolhouse/kept.py")
+    done = subprocess.run([sys.executable, str(hook)], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

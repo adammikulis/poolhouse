@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 
 from poolhouse.fleet import dataset_catalogue, studio_epoch, tls
 from poolhouse.studio import dataset_samples as samples
+from tests.kit.daemon import Serving
 
 ROOT = '/ui/workspace/datasets/'
 

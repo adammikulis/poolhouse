@@ -62,6 +62,8 @@ pub struct Writers {
     pub trusted: BTreeSet<String>,
     /// How to name the writer of each foreign origin: its device name, or its label.
     pub shown: BTreeMap<String, String>,
+    /// The key that signs each log held, this device's own included: one device may keep more than one.
+    pub devices: BTreeMap<String, String>,
 }
 
 /// Which foreign origins of ``board`` hold trusted devices, decided now from the pool record and the
@@ -78,10 +80,12 @@ pub fn writers(node: &mut Node, board: &str) -> Result<Writers> {
         .collect();
     let board = &mut node.host(board)?.board;
     let own = board.origin().to_string();
-    let mut out = Writers { trusted: BTreeSet::new(), shown: BTreeMap::new() };
+    let mut out = Writers { trusted: BTreeSet::new(), shown: BTreeMap::new(), devices: BTreeMap::from([(own.clone(), board.fingerprint())]) };
     for origin in board.origins().into_iter().filter(|o| *o != own) {
         let label = board.label(&origin)?;
-        let found = board.writer_fingerprint(&origin).and_then(|k| by_key.get(&k));
+        let key = board.writer_fingerprint(&origin);
+        let found = key.as_ref().and_then(|k| by_key.get(k));
+        out.devices.extend(key.map(|k| (origin.clone(), k)));
         out.shown.insert(origin.clone(), found.map_or(label.clone(), |(name, _, _)| format!("{name} ({label})")));
         if found.is_some_and(|(_, _, live)| *live) {
             out.trusted.insert(origin);

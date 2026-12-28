@@ -190,7 +190,7 @@ class Profile:
         One slot alone gets the model's trained context when this machine's room holds
         it, the longest that does when it does not, else the record's own cache. ``slots``
         above one each get one measured slot's own. ``model`` overrides the reference
-        served. ``resolve`` answers 'auto' and a bare head name the way `poolhouse-serve
+        served. ``resolve`` answers 'auto' and a bare head name the way `poolhouse serve
         up` does; off, the strings are handed on as given.
         """
         from poolhouse.serve.serving import Serving
@@ -395,7 +395,7 @@ def profile_for(model: str, *, workload: str = ASK, records: Sequence[Profile] |
 def resolved(model: str, draft: str, mmproj: str, *, build: str = "") -> tuple[str, str]:
     """A head and a projector as llama-server can be handed them.
 
-    'auto' is answered the way `poolhouse-serve up` answers it. A bare file name -- which is
+    'auto' is answered the way `poolhouse serve up` answers it. A bare file name -- which is
     what a bench run records and so what a record keeps -- is looked for in the Hub cache,
     the same way `up` resolves a bare model name. Anything already a path or an ``hf:``
     reference is left exactly as it is. A head not on this machine that the model's own
@@ -571,7 +571,7 @@ def _alone_context(profile: Profile, served: str) -> tuple[int, str]:
 
 
 def _flags(profile: Profile) -> str:
-    """The serving line: what `poolhouse-serve up` would be told, in its own flags. One
+    """The serving line: what `poolhouse serve up` would be told, in its own flags. One
     slot holding the whole measured cache; `--parallel` is left to the caller.
 
     The draft depth is here as well as on the request line: it is the server's default,
@@ -648,7 +648,7 @@ def said(profile: Profile) -> str:
     """One record as a person reads it: what it is for, serve with, per request, ask with,
     measured.
 
-    A few lines and no table. A person asking `poolhouse-serve profile MODEL` is about to
+    A few lines and no table. A person asking `poolhouse serve profile MODEL` is about to
     serve it, and what they need is the workload, the flags, the asking, and enough of the
     provenance to know whether to believe them.
     """

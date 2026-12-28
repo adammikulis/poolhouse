@@ -1,6 +1,6 @@
 """``poolhouse-walk``: which screens it walks, what it prints, and a real walk of a daemon.
 
-The browser tests drive headless Chromium against `test_fleet_ui.Serving` -- the daemon on
+The browser tests drive headless Chromium against `tests.kit.daemon.Serving` -- the daemon on
 a real socket with the real routes behind it -- through `poolhouse.walk.ops`, which is the
 same path the command takes.
 """
@@ -18,6 +18,7 @@ from poolhouse.testing.canned import CANNED_MARKER, CANNED_MODEL_ID, marked
 from poolhouse.walk import ops
 from poolhouse.walk.cli import report
 from poolhouse.walk.ops import FLEET, GRAPH, Stop, Walk
+from tests.kit.ports import free_port
 
 pytest_plugins = ["extras"]
 
@@ -82,20 +83,6 @@ pw = optional("playwright.sync_api")
 PLAYWRIGHT = pytest.mark.needs("playwright.sync_api", reason="poolhouse[scrape]")
 
 
-@pytest.fixture
-def daemon(tmp_path, monkeypatch):
-    """A daemon on a real socket that has not been set up, and a cache to walk it from."""
-    from test_fleet_ui import Serving
-
-    monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
-    served = Serving(tmp_path)
-    try:
-        yield served
-    finally:
-        served.httpd.shutdown()
-        served.httpd.server_close()
-
-
 def walked(served, tmp_path, play, screens=FLEET, **over):
     """Walk that daemon, skipping when no Chromium will launch."""
     what = Walk(page="fleet", base=f"http://127.0.0.1:{served.port}",
@@ -110,8 +97,8 @@ def walked(served, tmp_path, play, screens=FLEET, **over):
 @PLAYWRIGHT
 class TestWalkingTheDaemon:
     def test_the_wizard_is_walked_as_far_as_it_goes_without_changing_the_machine(
-            self, daemon, tmp_path, playwright):
-        stops = walked(daemon, tmp_path, playwright)
+            self, serving, tmp_path, playwright):
+        stops = walked(serving, tmp_path, playwright)
         by_name = {stop.screen: stop for stop in stops}
 
         assert [s.screen for s in stops if s.shot] == ["device"]
@@ -120,14 +107,14 @@ class TestWalkingTheDaemon:
         assert "preferences" in by_name["model"].skipped
         assert "first-run" in by_name["pool"].skipped
 
-    def test_every_screen_it_walked_left_a_picture(self, daemon, tmp_path, playwright):
-        stops = walked(daemon, tmp_path, playwright)
+    def test_every_screen_it_walked_left_a_picture(self, serving, tmp_path, playwright):
+        stops = walked(serving, tmp_path, playwright)
         for stop in stops:
             if stop.shot:
                 assert stop.shot.exists() and stop.shot.stat().st_size > 0
 
-    def test_naming_two_screens_walks_only_those(self, daemon, tmp_path, playwright):
-        stops = walked(daemon, tmp_path, playwright,
+    def test_naming_two_screens_walks_only_those(self, serving, tmp_path, playwright):
+        stops = walked(serving, tmp_path, playwright,
                        screens=ops.screens_of("fleet", ["model", "device"]), setup=True)
         assert [stop.screen for stop in stops] == ["device", "model"]
         assert "Make this device ready" in stops[1].text
@@ -135,12 +122,9 @@ class TestWalkingTheDaemon:
     def test_a_port_with_nothing_on_it_is_refused_rather_than_walked(self, tmp_path,
                                                                      monkeypatch,
                                                                      playwright):
-        import socket
 
         monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            dead = sock.getsockname()[1]
+        dead = free_port()
         with pytest.raises(ops.WalkFailed, match="did not answer"):
             ops.fleet(Walk(page="fleet", base=f"http://127.0.0.1:{dead}",
                            out=tmp_path / "shots", screens=FLEET, timeout_s=5.0),
@@ -213,10 +197,9 @@ def test_saying_something_in_the_fleet_chat_waits_for_the_whole_reply(slow_model
                                                                       playwright, studio_node):  # noqa: F811
     import time
 
-    from test_fleet_ui import Serving
-
     from poolhouse.fleet.conversations import Conversations
     from poolhouse.fleet.serving import Serving as Models
+    from tests.kit.daemon import Serving
 
     monkeypatch.setenv("POOLHOUSE_CACHE", str(tmp_path / "cache"))
     served = Serving(tmp_path, name="laptop")

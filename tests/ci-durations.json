@@ -510,7 +510,7 @@
   "tests/test_hook_installer.py": 3.3,
   "tests/test_hook_internal_errors.py": 0.1,
   "tests/test_hook_large_events.py": 17.3,
-  "tests/test_hook_python.py": 3.1,
+  "tests/test_find_python.py": 3.1,
   "tests/test_hookcheck.py": 23.8,
   "tests/test_hooks_installed.py": 0.1,
   "tests/test_hooks_rename_aware.py": 25.5,

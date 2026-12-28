@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import io
 import re
-import subprocess
 import tarfile
 import zlib
 from pathlib import Path, PurePosixPath
+
+from poolhouse import runtime_git
 
 MOST_PACKED = 24 << 20
 MOST_UNPACKED = 256 << 20
@@ -24,9 +25,10 @@ class TreeError(ValueError):
 
 def tracked_paths(root: Path) -> list[str]:
     """Tracked and untracked-but-not-ignored files under ``root`` that exist now, sorted."""
-    out = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=root,
-                         capture_output=True, check=True).stdout
-    names = sorted({name.decode() for name in out.split(b"\0") if name})
+    listed = runtime_git.run(root, "ls-files", "-co", "--exclude-standard", "-z", env=runtime_git.environment(account=True), decode=None)
+    if listed.returncode:
+        raise TreeError(f"git could not list {root}: {listed.stderr.decode(errors='replace').strip()[:300]}")
+    names = sorted({name.decode() for name in listed.stdout.split(b"\0") if name})
     return [name for name in names if (root / name).is_file() and not (root / name).is_symlink()
             and SHIPPED.match(name) and not name.startswith(".")]
 

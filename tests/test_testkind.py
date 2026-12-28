@@ -29,18 +29,19 @@ sys.path.insert(0, {str(SCRIPTS)!r})
 sys.path.insert(0, {str(SCRIPTS.parent / "src")!r})
 import testkind
 
-home, job = Path(os.environ["POOLHOUSE_JOBS_HOME"]), sys.argv[2]
-jobs = testkind.Jobs(json.loads((home / job / "test.json").read_text())["scope"], home)
-spec = jobs.spec(job)
-if not jobs.mark_running(job, os.getpid()):
-    sys.exit(4)
-signal.signal(signal.SIGTERM, lambda *_: testkind.CANCEL_REQUESTED.set())
-control = jobs.watch_control(job)
-print("working", flush=True)
-stopped = testkind.CANCEL_REQUESTED.wait(float(spec["argv"][1]))
-control.close()
-jobs.finish(job, {{"state": "stopped" if stopped else "done", "exit": 130 if stopped else int(spec["argv"][2]),
-    "finished": time.time(), "summary": {{"ran": 1, "reused": 2}}}})
+def main(argv):
+    home, job = Path(os.environ["POOLHOUSE_JOBS_HOME"]), sys.argv[2]
+    jobs = testkind.Jobs(json.loads((home / job / "test.json").read_text())["scope"], home)
+    spec = jobs.spec(job)
+    if not jobs.mark_running(job, os.getpid()):
+        sys.exit(4)
+    signal.signal(signal.SIGTERM, lambda *_: testkind.CANCEL_REQUESTED.set())
+    control = jobs.watch_control(job)
+    print("working", flush=True)
+    stopped = testkind.CANCEL_REQUESTED.wait(float(spec["argv"][1]))
+    control.close()
+    jobs.finish(job, {{"state": "stopped" if stopped else "done", "exit": 130 if stopped else int(spec["argv"][2]),
+        "finished": time.time(), "summary": {{"ran": 1, "reused": 2}}}})
 '''
 
 ALICE = {"id": "alice"}
@@ -50,15 +51,16 @@ BOB = {"id": "bob"}
 @pytest.fixture
 def table(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_JOBS_HOME", str(tmp_path / "store"))
-    script = tmp_path / "runner.py"
+    (tmp_path / "scripts").mkdir()
+    script = tmp_path / "scripts" / "testrun.py"
     script.write_text(RUNNER)
     (tmp_path / "tests").mkdir()
     return testkind.Jobs("project", tmp_path / "store"), script, tmp_path
 
 
 def start(table, argv, owner=ALICE):
-    jobs, script, root = table
-    return jobs.submit(argv, owner, root, script, {})
+    jobs, _script, root = table
+    return jobs.submit(argv, owner, root, {})
 
 
 def test_submit_returns_at_once_and_the_job_survives_to_completion(table):
@@ -79,10 +81,10 @@ def test_cancel_stops_a_running_job_for_anyone_and_logs_who(table):
     while jobs.state(job).get("state") != "running" and time.monotonic() < deadline:
         time.sleep(0.1)
     time.sleep(0.5)
-    assert jobs.cancel(job, "bob").endswith("stopped")
+    assert jobs.stop(job, "bob").endswith("stopped")
     assert jobs.wait(job, 20)["state"] == "stopped"
     assert f"test: stopped by bob running in {Path.cwd()}" in (jobs.path(job) / "log").read_text()
-    assert "already stopped" in jobs.cancel(job, "")
+    assert "already stopped" in jobs.stop(job, "")
 
 
 @pytest.mark.parametrize("owner", [{}, {"id": ""}, {"id": []}, None, "alice"])
@@ -100,7 +102,7 @@ def test_only_one_whole_tier_job_runs_at_a_time(table):
         start(table, ["all", "1", "0"], BOB)
     explicit = start(table, ["tests/x.py", "0.1", "0"], BOB)
     assert testkind.is_full(["full"], root) and not testkind.is_full(["all", "tests"], root)
-    jobs.cancel(first, "alice")
+    jobs.stop(first, "alice")
     assert jobs.wait(explicit, 20)["state"] == "done"
     assert jobs.wait(first, 20)["state"] == "stopped"
     assert start(table, ["full", "0.1", "0"], BOB)
@@ -139,7 +141,7 @@ def test_old_finished_jobs_are_pruned_and_live_ones_kept(table):
     live = start(table, ["tests/x.py", "20", "0"], BOB)
     jobs.prune()
     assert old not in jobs.ids() and live in jobs.ids()
-    jobs.cancel(live, "bob")
+    jobs.stop(live, "bob")
 
 
 def test_a_job_another_run_pruned_meanwhile_does_not_stop_this_prune(table, monkeypatch):
@@ -192,31 +194,31 @@ def test_invalid_live_job_classification_fails_closed(table, changes):
 
 @pytest.mark.parametrize("side", [[], {}, {"owner": ALICE, "root": "/"}, {"scope": ["project"]}])
 def test_a_job_whose_farm_record_names_no_project_is_nobodys_blocks_no_whole_tier_and_cannot_be_reached(table, side):
-    jobs, script, root = table
+    jobs, _script, root = table
     plant(jobs, "fixture-job", side, argv=["full"])
     other = testkind.Jobs("another-project", jobs.folder)
     for farm in (jobs, other):
         assert farm.ids() == [] and farm.live_full() == [] and farm.read("fixture-job") == {} and farm.spec("fixture-job") == {}
         with pytest.raises(testkind.Refused, match="no job fixture-job"):
-            farm.cancel("fixture-job", "alice")
-    first = other.submit(["full", "0.1", "0"], BOB, root, script, {})
+            farm.stop("fixture-job", "alice")
+    first = other.submit(["full", "0.1", "0"], BOB, root, {})
     assert other.wait(first, 20)["state"] == "done"
     assert jobs.folder.joinpath("fixture-job", testkind.SIDECAR).read_text() == json.dumps(side)
 
 
 @pytest.mark.parametrize("side", [{"scope": "project", "owner": []}, {"scope": "project", "owner": {"id": []}}])
 def test_submit_with_malformed_live_spec_refuses_before_creation(table, side):
-    jobs, script, root = table
+    jobs, _script, root = table
     plant(jobs, "fixture-job", side)
     before = jobs.ids()
     with pytest.raises(testkind.Busy, match=r"fixture-job \(unknown\) already runs a whole tier"):
-        jobs.submit(["full"], BOB, root, script, {})
+        jobs.submit(["full"], BOB, root, {})
     assert jobs.ids() == before
 
 
 def test_a_test_job_is_a_job_of_the_one_store_with_its_owner_beside_it_and_its_secret_in_a_file_of_its_own(table):
     jobs, _, root = table
-    job = jobs.submit(["tests/x.py", "0.1", "0"], ALICE, root, table[1], {"task": "t-1"})
+    job = jobs.submit(["tests/x.py", "0.1", "0"], ALICE, root, {"task": "t-1"})
     assert jobs.wait(job, 30)["state"] == "done"
     item = store.load(job, home=jobs.folder)
     assert (item.kind, item.argv, item.requester) == ("test", ("tests/x.py", "0.1", "0"), "alice")
@@ -238,10 +240,10 @@ def snapshot(folder):
 
 
 def test_a_project_cannot_read_stop_join_or_write_into_the_job_of_another_project(table):
-    jobs, script, root = table
+    jobs, _script, root = table
     other = testkind.Jobs("another-project", jobs.folder)
     key = {"argv": ["tests/x.py", "60", "0"], "tree": "tree-a"}
-    job, _ = jobs.start(["tests/x.py", "60", "0"], ALICE, root, script, {"key": key})
+    job, _ = jobs.start(["tests/x.py", "60", "0"], ALICE, root, {"key": key})
     try:
         deadline = time.monotonic() + 20
         while jobs.state(job).get("state") != "running" and time.monotonic() < deadline:
@@ -249,7 +251,7 @@ def test_a_project_cannot_read_stop_join_or_write_into_the_job_of_another_projec
         before = snapshot(jobs.path(job))
         assert other.ids() == [] and other.read(job) == {} and other.state(job) == {} and other.spec(job) == {}
         assert other.followers(job) == [] and other.matching(key) == "" and other.candidates(key["argv"]) == []
-        for attempt in (lambda: other.cancel(job, "bob"), lambda: other.cancel(job, "bob", leaving=os.getpid()),
+        for attempt in (lambda: other.stop(job, "bob"), lambda: other.stop(job, "bob", leaving=os.getpid()),
                         lambda: other.update(job, owner=BOB), lambda: other.note(job, estimate_s=1.0),
                         lambda: other.mark_running(job, os.getpid()), lambda: other.result(job, root)):
             with pytest.raises(testkind.Refused, match=f"no job {job}"):
@@ -257,14 +259,14 @@ def test_a_project_cannot_read_stop_join_or_write_into_the_job_of_another_projec
         other.finish(job, {"state": "failed", "exit": 9})
         other.record_tree(job, "tree-b")
         assert other.copy_log(job, 0) == 0
-        joined, again = other.start(["tests/x.py", "60", "0"], BOB, root, script, {"key": key})
+        joined, again = other.start(["tests/x.py", "60", "0"], BOB, root, {"key": key})
         assert again is False and joined != job and other.ids() == [joined]
         assert jobs.state(job)["state"] == "running" and jobs.ids() == [job]
         assert snapshot(jobs.path(job)).keys() == before.keys() and jobs.details(job)["key"] == key and jobs.followers(job) == []
         assert {k: v for k, v in snapshot(jobs.path(job)).items() if k.endswith("test.json")} == {k: v for k, v in before.items() if k.endswith("test.json")}
-        other.cancel(joined, "bob")
+        other.stop(joined, "bob")
     finally:
-        jobs.cancel(job, "alice")
+        jobs.stop(job, "alice")
 
 
 def test_a_job_of_another_kind_is_refused_and_nothing_is_written_into_it(table):
@@ -273,7 +275,7 @@ def test_a_job_of_another_kind_is_refused_and_nothing_is_written_into_it(table):
     run = store.begin(bench, pid=0)
     before = snapshot(jobs.path(bench.id))
     assert jobs.ids() == [] and jobs.read(bench.id) == {} and jobs.spec(bench.id) == {} and jobs.item(bench.id) is None
-    for attempt in (lambda: jobs.cancel(bench.id, "alice"), lambda: jobs.update(bench.id, owner=ALICE),
+    for attempt in (lambda: jobs.stop(bench.id, "alice"), lambda: jobs.update(bench.id, owner=ALICE),
                     lambda: jobs.note(bench.id, exit=0), lambda: jobs.mark_running(bench.id, os.getpid()), lambda: jobs.result(bench.id, root)):
         with pytest.raises(testkind.Refused, match="no job bench-job-1"):
             attempt()
@@ -284,17 +286,17 @@ def test_a_job_of_another_kind_is_refused_and_nothing_is_written_into_it(table):
 
 
 def test_projects_share_the_store_and_each_keeps_its_own_jobs_and_its_own_whole_tier(table):
-    jobs, script, root = table
+    jobs, _script, root = table
     other = testkind.Jobs("another-project", jobs.folder)
-    first = jobs.submit(["full", "30", "0"], ALICE, root, script, {})
+    first = jobs.submit(["full", "30", "0"], ALICE, root, {})
     try:
-        second = other.submit(["full", "0.1", "0"], BOB, root, script, {})
+        second = other.submit(["full", "0.1", "0"], BOB, root, {})
         assert jobs.ids() == [first] and other.ids() == [second]
         assert other.wait(second, 20)["state"] == "done"
         with pytest.raises(testkind.Busy):
-            jobs.submit(["all", "1", "0"], BOB, root, script, {})
+            jobs.submit(["all", "1", "0"], BOB, root, {})
     finally:
-        jobs.cancel(first, "alice")
+        jobs.stop(first, "alice")
 
 
 @pytest.fixture
@@ -314,7 +316,7 @@ def test_a_followed_job_that_prints_nothing_says_it_is_still_going(table, beatin
 
 
 def test_a_wait_that_prints_no_log_says_the_job_is_still_going_too(table, beating, capsys):
-    """`scripts/test wait JOB` is what an agent polls with: its shell ends a command that prints nothing."""
+    """`poolhouse test wait JOB` is what an agent polls with: its shell ends a command that prints nothing."""
     jobs, _script, _root = table
     job = start(table, ["x", "3", "0"])
     status = jobs.wait(job, 60, beats=True)

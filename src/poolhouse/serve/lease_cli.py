@@ -1,4 +1,4 @@
-"""``poolhouse-serve leases|history``: who holds each model server and why, and the leases that ended."""
+"""``poolhouse serve leases|history``: who holds each model server and why, and the leases that ended."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from typing import Any
 from poolhouse.command import flag
 from poolhouse.log import say
 from poolhouse.ownership import lease_file
-from poolhouse.serve import holding, lease_history, ops, provenance
+from poolhouse.serve import holding, lease_history, provenance
 from poolhouse.serve.broker import BrokerError
+from poolhouse.serve.manager import manager_for
 from poolhouse.units import parse_duration
 
 __all__ = ["OPTIONS_HISTORY", "OPTIONS_LEASES", "cmd_history", "cmd_leases", "other_holders"]
@@ -52,7 +53,7 @@ def since_epoch(text: str, *, now: float | None = None) -> float:
 def snapshot() -> dict[str, Any]:
     """The servers, holders and queue of the broker this machine uses; raises `BrokerError`
     or ``OSError`` when none is running."""
-    return dict(ops.manager_for().broker.snapshot())
+    return dict(manager_for().broker.snapshot())
 
 
 def other_holders(servers: list[Mapping[str, Any]], port: int, *, besides: str = "") -> list[Mapping[str, Any]]:
@@ -61,7 +62,7 @@ def other_holders(servers: list[Mapping[str, Any]], port: int, *, besides: str =
 
 
 def cmd_leases(args: argparse.Namespace) -> int:
-    """``poolhouse-serve leases`` -- every server the broker holds, and for each holder why, who and from where."""
+    """``poolhouse serve leases`` -- every server the broker holds, and for each holder why, who and from where."""
     try:
         held_now = snapshot()
     except (BrokerError, OSError) as exc:
@@ -92,7 +93,7 @@ def cmd_leases(args: argparse.Namespace) -> int:
 
 
 def cmd_history(args: argparse.Namespace) -> int:
-    """``poolhouse-serve history`` -- the leases that have ended: model, why, who, branch, started, ended."""
+    """``poolhouse serve history`` -- the leases that have ended: model, why, who, branch, started, ended."""
     try:
         floor = since_epoch(args.since)
     except ValueError as exc:

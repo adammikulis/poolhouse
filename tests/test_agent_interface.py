@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import poolhouse
-from poolhouse import agent_job_record, agent_job_store, agent_jobs, home
+from poolhouse import agent_job_record, agent_jobs, home, job_cli
 from poolhouse.cli.registry import registry
 from poolhouse.isolation import ancestry
 
@@ -72,8 +72,8 @@ def test_another_spelling_of_a_state_a_runner_limits_is_no_other_state(tmp_path,
 def test_one_agent_command_exposes_foreground_and_background_tasks():
     commands = registry(Path(__file__).resolve().parents[1] / "pyproject.toml")
     assert "delegate" not in commands
-    assert commands["job"].target == "poolhouse.agent_jobs:main" and "agent" not in commands and "jobs" not in commands
-    parser = agent_jobs.COMMANDS.parser()
+    assert commands["job"].target == "poolhouse.job_cli:main" and "agent" not in commands and "jobs" not in commands
+    parser = job_cli.COMMANDS.parser()
     foreground = parser.parse_args(["ask", "describe the project", "--model", "Qwen3.8-Flash-Next"])
     background = parser.parse_args(["start", "--task", "describe the project"])
     assert foreground.prompt == background.task == "describe the project"
@@ -83,28 +83,28 @@ def test_one_agent_command_exposes_foreground_and_background_tasks():
 
 def test_posted_job_view_separates_the_leased_model_from_its_harness(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    agent_job_store.save(agent_job_store.AgentJob(
+    agent_job_record.save(agent_job_record.AgentJob(
         "agent-abcdef", "lead", "board", "inspect files", str(tmp_path), "requested-alias",
         native=["requested-alias", "opencode", "native-id"]))
-    agent_job_store.keep("agent-abcdef", run={"served": {"alias": "Qwen3.8-Flash-Next", "file": "Qwen3.8.gguf"}})
+    agent_job_record.keep("agent-abcdef", run={"served": {"alias": "Qwen3.8-Flash-Next", "file": "Qwen3.8.gguf"}})
     seen = agent_job_record.view("agent-abcdef")
     assert seen["model"] == "Qwen3.8-Flash-Next"
     assert seen["harness"] == "opencode"
     assert seen["requested_model"] == "requested-alias"
-    record = agent_job_store.load("agent-abcdef")
+    record = agent_job_record.load("agent-abcdef")
     assert record is not None
     assert "Qwen3.8-Flash-Next  harness:opencode" in agent_jobs._row(record)
 
 
 def test_posted_job_view_does_not_invent_a_harness_when_none_is_recorded(tmp_path, monkeypatch):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
-    agent_job_store.save(agent_job_store.AgentJob(
+    agent_job_record.save(agent_job_record.AgentJob(
         "agent-abcdef", "lead", "board", "inspect files", str(tmp_path), "Qwen3.8.gguf"))
     seen = agent_job_record.view("agent-abcdef")
     assert seen["model"] == seen["harness"] == ""
     assert seen["requested_model"] == "Qwen3.8.gguf"
-    record = agent_job_store.load("agent-abcdef")
+    record = agent_job_record.load("agent-abcdef")
     assert record is not None
     assert "requested:Qwen3.8.gguf  harness:unknown" in agent_jobs._row(record)
-    agent_job_store.keep("agent-abcdef", run={"harness": "opencode"})
+    agent_job_record.keep("agent-abcdef", run={"harness": "opencode"})
     assert agent_job_record.view("agent-abcdef")["harness"] == "opencode"

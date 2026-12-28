@@ -17,12 +17,11 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import sandbox
+from poolhouse import procscan, sandbox
 from poolhouse.client import wait_for_health
 from poolhouse.sandbox import policies
 from poolhouse.serve import free_port
 from poolhouse.serve.confined import confine
-from poolhouse.serve.process import pid_exists
 
 pytest_plugins = ["tests.sandbox_kit", "real_model"]
 
@@ -44,7 +43,7 @@ def metal_box(real, request):
 def test_a_confined_server_answers_with_the_model_on_the_gpu(real, request):
     metal_box(real, request)
     with real.serving("chat", sandboxed=True, context=512, n_gpu_layers=99) as served:
-        assert served.info.pid and pid_exists(served.info.pid)
+        assert served.info.pid and procscan.alive(served.info.pid)
         answer = served.client().chat([{"role": "user", "content": "Say hi."}], max_tokens=16)
         assert answer.content.strip()
 

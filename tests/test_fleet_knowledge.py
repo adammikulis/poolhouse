@@ -4,24 +4,20 @@ from urllib.parse import urlencode
 
 import pytest
 from rail import reach
-from test_fleet_ui import Serving
 
 from poolhouse.graph.store import GraphStore
 
 
 @pytest.fixture
-def daemon(tmp_path):
-    server = Serving(tmp_path)
+def daemon(tmp_path, serving_factory):
+    server = serving_factory()
     with GraphStore(server.files / 'knowledge.db') as graph:
         graph.upsert_node({'id': 'model:alpha', 'kind': 'model', 'label': 'Alpha model',
                            'attrs': {'precision': '4bit'}, 'evidence': ['source:one']})
         graph.upsert_node({'id': 'task:beta', 'kind': 'task', 'label': 'Beta training'})
         graph.upsert_edge({'source': 'model:alpha', 'target': 'task:beta',
                            'rel': 'trained_for', 'weight': 3})
-    try:
-        yield server
-    finally:
-        server.close()
+    return server
 
 
 def test_inspector_search_details_and_relations(daemon):

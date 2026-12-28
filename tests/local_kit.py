@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import person, session as sessions
 from poolhouse.workspace import limits, localagent as la
 
@@ -20,7 +20,7 @@ def build(node, monkeypatch) -> SimpleNamespace:
     """The node's board with the person's session, a lead (`job_authority` granted), a stranger and the saved-agent folder:
     ``kit.worker(name, **fields)`` registers and saves a local agent started by the person, and ``kit.project(path)`` makes
     ``path`` a git repository registered as a project of the board, which a local agent's project has to be."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: node.state)
     base = limits.root()
     kit = SimpleNamespace(node=node, base=base, person=person.on(node.client, node.board))
     kit.lead = node.member("lead")

@@ -92,7 +92,7 @@ def test_the_gates_job_installs_the_pytest_plugin_pyproject_asks_for() -> None:
 def small_checkout(tmp_path: Path, conftest: str, python: str = ">=3.12") -> Path:
     (tmp_path / "scripts" / "gates").mkdir(parents=True)
     (tmp_path / "tests").mkdir()
-    (tmp_path / "scripts" / "test").write_text("import sys\n")
+    (tmp_path / "scripts" / "testrun.py").write_text("import sys\n")
     (tmp_path / "scripts" / "gates" / "pinned.txt").write_text("# none\n")
     (tmp_path / "tests" / "conftest.py").write_text(conftest)
     (tmp_path / "pyproject.toml").write_text(
@@ -127,8 +127,8 @@ def test_a_requirement_older_than_asked_names_the_version_that_is_there(tmp_path
 
 
 def test_scripts_test_stops_with_the_fix_before_importing_what_is_missing() -> None:
-    hide_numpy = ("import sys, runpy; sys.modules['numpy'] = None; sys.argv = ['scripts/test', 'fast']; "
-                  "runpy.run_path('scripts/test', run_name='__main__')")
+    hide_numpy = ("import sys; sys.modules['numpy'] = None; from poolhouse import test_cli; test_cli._ready = lambda *_: True; "
+                  "raise SystemExit(test_cli.run(['fast']))")
     done = subprocess.run([sys.executable, "-c", hide_numpy], cwd=REPO, capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 1
     assert "numpy" in done.stderr and "pip install" in done.stderr and "Traceback" not in done.stderr
@@ -156,3 +156,9 @@ def test_a_branch_cut_from_an_old_tip_is_told_how_far_behind_it_is(tmp_path: Pat
 @pytest.mark.parametrize("purpose", envcheck.PURPOSES)
 def test_every_purpose_is_known_to_gaps(purpose: str) -> None:
     assert isinstance(envcheck.gaps(purpose, REPO), list)
+
+
+def test_the_tests_package_is_this_checkout_and_not_something_to_install() -> None:
+    """`tests/conftest.py` imports `tests.kit`; a preflight that calls `tests` third-party refuses every interpreter without a package of that name."""
+    found, _ = envcheck.walk(envcheck.ENTRY_FILES["dev"], REPO)
+    assert "tests" not in found, found.get("tests")

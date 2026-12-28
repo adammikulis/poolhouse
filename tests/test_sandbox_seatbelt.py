@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -18,6 +17,7 @@ import pytest
 
 from poolhouse import sandbox
 from poolhouse.sandbox import Limits, Net, SandboxViolation, run
+from tests.kit.ports import free_port
 from tests.sandbox_kit import CONNECT, policy
 
 pytest_plugins = ["tests.sandbox_kit"]
@@ -280,9 +280,7 @@ tried("a listen with no bind", lambda: socket.socket().listen(1))
 
 
 def test_no_network_a_policy_can_name_lets_a_process_bind_or_listen_on_an_address(tmp_path, seatbelt, listener):
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        mine = probe.getsockname()[1]
+    mine = free_port()
     for net in (Net.deny(), Net.loopback(), Net.only(listener.port, mine), Net.only(listener.port, accept=(mine,))):
         out = run([sys.executable, "-c", BINDS.format(port=mine)], policy(python=True, net=net)).stdout
         assert "OPEN" not in out and out.count("shut ") == 9, (net, out)

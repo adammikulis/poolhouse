@@ -2,7 +2,6 @@
 
 import http.client
 import json
-import os
 import threading
 import time
 from pathlib import Path
@@ -10,10 +9,11 @@ from pathlib import Path
 import pytest
 from agent_job_kit import began
 from launch_support import signed
-from test_fleet_ui import Serving
 
-from poolhouse import agent_job_record, agent_job_store as store, node_launch
+from poolhouse import agent_job_record, node_health
 from poolhouse.board import person
+from poolhouse.fleet import extension_routes
+from tests.kit.daemon import Serving
 
 pytest_plugins = ["node_kit"]
 pytestmark = pytest.mark.redteam
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.redteam
 @pytest.fixture
 def board(tmp_path, monkeypatch, workspace_node):
     """A signed-in daemon, the node it reaches, the worker ``builder`` and the worker's typed session."""
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     workspace_node.worker = workspace_node.member("builder")
     server = signed(Serving(tmp_path))
     try:
@@ -114,9 +114,9 @@ def test_malformed_or_impersonating_post_does_not_deliver(board, doc):
 def test_only_the_signed_in_page_steers_a_running_agent_as_the_owner(board, attack):
     server, node, _worker = board
     child = node.member('claude-0b0b0b', harness='poolhouse', parent=node.worker)
-    store.save(store.AgentJob(child.name, node.worker.name, node.board, 'PLUMBING task', '/tmp/work', 'Plumbing-Q4.gguf'))
+    agent_job_record.save(agent_job_record.AgentJob(child.name, node.worker.name, node.board, 'PLUMBING task', '/tmp/work', 'Plumbing-Q4.gguf'))
     began(child.name)
-    store.set_status(child.name, 'working', 'alias')
+    agent_job_record.set_phase(child.name, 'working', 'alias')
 
     def steers():
         return [each for each in agent_job_record.every(child.name) if each['kind'] == 'steer']
@@ -173,6 +173,20 @@ def test_board_extension_is_registered_in_installed_distribution_metadata(board)
     assert entries[0].value == 'poolhouse.workspace.fleet_routes:route'
     assert callable(entries[0].load())
     assert server.call('/ui/board/boards')[0] == 200
+
+
+def test_a_source_checkout_serves_the_extensions_it_declares_over_stale_installed_metadata(tmp_path, monkeypatch):
+    """An editable install keeps the extensions of the day it was made, and the source that runs declares what it has now;
+    another distribution's extension stays."""
+    for name, entry in (("poolhouse", "gone = poolhouse.workspace.gone_routes:route"), ("quince", "quince = quince.routes:route")):
+        info = tmp_path / f"{name}-0.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 0.0\n")
+        (info / "entry_points.txt").write_text(f"[{extension_routes.GROUP}]\n{entry}\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    names = {entry.name for entry in extension_routes.entry_points(group=extension_routes.GROUP)}
+    assert {"jobs", "board", "quince"} <= names and "gone" not in names, names
+    assert extension_routes.load("jobs").__module__ == "poolhouse.workspace.job_routes"
 
 
 def test_a_response_header_with_a_line_break_is_refused():

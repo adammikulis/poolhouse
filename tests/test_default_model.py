@@ -11,10 +11,10 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from conftest import write_gguf
 
 from poolhouse import agent_jobs, harnessing, hub, modelid
 from poolhouse.hub.probe import GIB, MachineMemory
+from tests.kit.gguf import write_gguf
 
 STANDARD = modelid.STANDARD_FILE
 

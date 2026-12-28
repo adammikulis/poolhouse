@@ -356,7 +356,7 @@ Facts found by running the harnesses under the existing profile on this Mac (5.6
   launcher reads its index after the run, so the box cannot write, remove, rename, link or redirect it. `git status` and
   `git diff` work; a commit fails.
 - **The session's own programs** (macOS): an editing session executes what lies in its writable stage and agent home, so a project's
-  `scripts/test`, a script it wrote and a program it built run. It already ran them through a shell or an interpreter in the same box, so
+  `poolhouse test`, a script it wrote and a program it built run. It already ran them through a shell or an interpreter in the same box, so
   no file, network or process becomes reachable; a `read-only` or plan stage is executed from neither.
 - **User and group lookups** (macOS): the profile allows one lookup service (`com.apple.system.opendirectoryd.libinfo`), so `getpwuid`
   and `getgrnam` answer as they do for any program of this account: names, ids and home folders, no password and no other directory
@@ -1244,7 +1244,7 @@ the machine: the backend binary and its version, the namespace probe, the Landlo
 type and, for a spec, the project's size and the toolchain it needs. It is cached for a boot, an operating-system build and a
 backend binary identity, and recomputed when any changes. It does not run the proof; the proof is the launch.
 
-Surfaces: `poolhouse security sandbox status` and `poolhouse-doctor` print one line per guarantee; `/ui/coding/catalogue` returns
+Surfaces: `poolhouse security sandbox status` and `poolhouse doctor` print one line per guarantee; `/ui/coding/catalogue` returns
 `can_start`, `enforcement_error` (the first unenforceable guarantee's sentence) and the whole report for a details view; every
 site that refused before calls `capability()` for an early plain refusal, and the launch is what enforces.
 
@@ -1500,8 +1500,8 @@ each answers. Each is run on the parent commit and seen to fail before the chang
 
 | Where | What | Status |
 |---|---|---|
-| This Mac (macOS 26.6) | the whole macOS suite through `scripts/test` (the Seatbelt pass); the capability, proof, bridge, session and workspace suites; the real-model end-to-end for Claude Code and Codex with a Qwen3.8 model through the lease, in a scratch project | available now |
-| The WSL device (`scripts/test all FILES --on DEVICE`) | the whole Linux suite, the bubblewrap probes, P-wsl, P-drvfs, P-cgroup, P-seccomp, the Linux real-model run | needs the WSL device in the pool (no other device is active at the time of writing); the owner turns on `remote-tests` for it (`docs/test-farm.md`) |
+| This Mac (macOS 26.6) | the whole macOS suite through `poolhouse test` (the Seatbelt pass); the capability, proof, bridge, session and workspace suites; the real-model end-to-end for Claude Code and Codex with a Qwen3.8 model through the lease, in a scratch project | available now |
+| The WSL device (`poolhouse test all FILES --on DEVICE`) | the whole Linux suite, the bubblewrap probes, P-wsl, P-drvfs, P-cgroup, P-seccomp, the Linux real-model run | needs the WSL device in the pool (no other device is active at the time of writing); the owner turns on `remote-tests` for it (`docs/test-farm.md`) |
 | GitHub Linux | the Linux suite, with a step that clears `kernel.apparmor_restrict_unprivileged_userns` on the runner (`ci.yml`); a red run, never a skip, when bubblewrap cannot make a namespace | needs the workflow edit of L7 |
 | GitHub Linux, second job | the AppArmor scope test of 5.3 with the restriction left on and the shipped profile installed: `bwrap` makes its namespaces and `unshare --user true` from a shell does not | needs the workflow edit of L7 |
 | GitHub, nightly | `scripts/refresh_language_kinds.py` fails when the committed `contracts/language-kinds.json` differs from the registry; `tests/test_publication_oracle.py` on the tools the runner has | needs the workflow edit of L4 |
@@ -1719,7 +1719,7 @@ tool-proxy model, kept until the native path is proven; 18.10); `SandboxedBash` 
 
 ### 15.3 The failing tests
 
-Measured on development at `bf17c71cd` with `scripts/test all FILES --no-reuse -n 1` on seven files: 1,589 passed, 30 failed.
+Measured on development at `bf17c71cd` with `poolhouse test all FILES --no-reuse -n 1` on seven files: 1,589 passed, 30 failed.
 
 | File | Failed | Cause | Slice |
 |---|---|---|---|

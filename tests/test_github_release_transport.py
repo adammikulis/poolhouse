@@ -4,11 +4,12 @@ import base64
 import io
 import subprocess
 import sys
+import time
 import types
 
 import pytest
 
-from poolhouse import httpguard
+from poolhouse import httpguard, procscan
 from poolhouse.http import Server
 from poolhouse.net import github_release as net
 from poolhouse.workspace import github_release as holder
@@ -65,12 +66,10 @@ def test_child_credentials_are_absent_from_arguments_parent_and_errors(tmp_path,
 
     def start(argv, **kwargs):
         captured.append((argv, kwargs))
-        return Process(1)
+        return Run(1)
 
-    monkeypatch.setattr(net.os, 'waitid', lambda *a: None)
-    monkeypatch.setattr(net.platform, 'start_process', start)
-    monkeypatch.setattr(net, '_exchange', lambda process: process.returncode)
-    monkeypatch.setattr(net.platform, 'terminate_process_group', lambda *a, **k: None)
+    monkeypatch.setattr(net.owned_process, 'start', start)
+    monkeypatch.setattr(net, '_exchange', lambda run: run.returncode)
     plan = net.GitPush('demo/project', '0.3dev', 'a' * 40, 'fixture-secret')
     assert 'fixture-secret' not in repr(plan)
     with pytest.raises(net.Failed, match='development push failed') as error:
@@ -96,7 +95,7 @@ def test_child_credentials_are_absent_from_arguments_parent_and_errors(tmp_path,
 @pytest.mark.parametrize('repo,branch', [('demo/project', 'main'), ('demo/project', 'master'),
                                         ('demo/project', 'x:refs/tags/unsafe'), ('https://host.invalid/a', '0.3dev')])
 def test_push_rejects_alternate_targets_before_spawn(tmp_path, monkeypatch, repo, branch):
-    monkeypatch.setattr(net.platform, 'start_process', lambda *a, **k: pytest.fail('unexpected spawn'))
+    monkeypatch.setattr(net.owned_process, 'start', lambda *a, **k: pytest.fail('unexpected spawn'))
     with pytest.raises(net.Failed):
         net.push(net.GitPush(repo, branch, 'a' * 40, 'fixture-secret'), tmp_path, {})
 
@@ -123,92 +122,85 @@ def test_network_errors_never_echo_bearer(monkeypatch):
     assert 'fixture-secret' not in str(error.value)
 
 
-class Process:
-    def __init__(self, code=0):
+class Run:
+    """Stands in for `owned_process.Run` where only what `push` does with the run is under test: it keeps no process."""
+
+    def __init__(self, code=0, *, cancel=None):
         self.returncode = code
         self.pid = 12345
-        self.stdout = io.BytesIO()
-        self.stderr = io.BytesIO()
-        self.waits = []
-
-    def communicate(self, timeout):
-        assert timeout == 180
-        return b"", b""
+        self.process = types.SimpleNamespace(stdout=io.BytesIO(), stderr=io.BytesIO())
+        self.cancelled = 0
+        self._cancel = cancel
 
     def poll(self):
         return self.returncode
 
-    def wait(self, timeout):
-        self.waits.append(timeout)
-        self.returncode = 0
-        return 0
+    def cancel(self):
+        self.cancelled += 1
+        if self._cancel is not None:
+            self._cancel()
 
 
-@pytest.fixture
-def portable_cleanup(monkeypatch):
-    monkeypatch.setattr(net, 'sys', types.SimpleNamespace(platform='linux', exception=sys.exception))
+def _start_real(monkeypatch, program='import time; time.sleep(60)'):
+    """Have `push` start a real child in an owned group of its own where it would start git; the run that was started."""
+    started = []
+    original = net.owned_process.start
+
+    def start(argv, **kwargs):
+        run = original([sys.executable, '-c', program], **kwargs)
+        started.append(run)
+        return run
+
+    monkeypatch.setattr(net.owned_process, 'start', start)
+    return started
 
 
 @pytest.mark.parametrize('failure', [subprocess.TimeoutExpired('git', 180), KeyboardInterrupt()])
-def test_timeout_and_cancel_reap_exact_child_and_close_pipes(tmp_path, monkeypatch, failure, portable_cleanup):
-    process = Process(None)
-    monkeypatch.setattr(net.os, 'waitid', lambda *a: None)
-    calls = []
+def test_timeout_and_cancel_end_the_owned_group_collect_the_child_and_close_pipes(tmp_path, monkeypatch, failure):
+    started = _start_real(monkeypatch)
 
-    def communicate(timeout):
+    def exchange(run):
         raise failure
 
-    monkeypatch.setattr(net, '_exchange', lambda child: communicate(180))
-    monkeypatch.setattr(net.platform, 'start_process', lambda *a, **k: process)
-    monkeypatch.setattr(net.platform, 'terminate_process_group', lambda child, **k: calls.append(child))
+    monkeypatch.setattr(net, '_exchange', exchange)
     with pytest.raises((net.Failed, KeyboardInterrupt)):
         net.push(net.GitPush('demo/project', '0.3dev', 'a' * 40, 'fixture-secret'), tmp_path,
                  holder.environment(tmp_path))
-    assert calls == [process, process] and process.waits == [5]
-    assert process.stdout.closed and process.stderr.closed
+    [run] = started
+    assert run.process.returncode is not None, 'the leader is collected'
+    assert not procscan.in_group(run.pid), 'nothing of its group is left'
+    assert run.process.stdout.closed and run.process.stderr.closed
 
 
-def test_vanished_child_group_still_waits_and_closes(monkeypatch, portable_cleanup):
-    process = Process(None)
-    monkeypatch.setattr(net.os, 'waitid', lambda *a: None)
-
-    def vanished(child, **kwargs):
-        assert child is process
-        raise ProcessLookupError
-
-    monkeypatch.setattr(net.platform, 'terminate_process_group', vanished)
-    net._reap(process)
-    assert process.waits == [5]
-    assert process.stdout.closed and process.stderr.closed
+def test_a_child_that_has_ended_is_still_collected_and_its_pipes_closed():
+    run = net.owned_process.start([sys.executable, '-c', 'pass'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    deadline = time.monotonic() + 20
+    while run.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    net._reap(run)
+    assert run.process.returncode == 0
+    assert run.process.stdout.closed and run.process.stderr.closed
 
 
 def test_start_failure_has_constant_error(tmp_path, monkeypatch):
     def fail(*a, **k):
         raise OSError('fixture-secret')
 
-    monkeypatch.setattr(net.platform, 'start_process', fail)
+    monkeypatch.setattr(net.owned_process, 'start', fail)
     with pytest.raises(net.Failed, match='transport failed') as error:
         net.push(net.GitPush('demo/project', '0.3dev', 'a' * 40, 'fixture-secret'), tmp_path, {})
     assert 'fixture-secret' not in str(error.value)
 
 
-def test_failed_reap_is_explicit_and_closes_pipes(tmp_path, monkeypatch, portable_cleanup):
-    process = Process(None)
-    monkeypatch.setattr(net.os, 'waitid', lambda *a: None)
-    calls = []
-
-    def wait(timeout):
-        raise subprocess.TimeoutExpired('git', timeout)
-
-    process.wait = wait
+def test_failed_reap_is_explicit_and_closes_pipes(tmp_path, monkeypatch):
+    run = Run(None, cancel=lambda: (_ for _ in ()).throw(PermissionError('denied')))
+    monkeypatch.setattr(net.owned_process, 'start', lambda *a, **k: run)
     monkeypatch.setattr(net, '_exchange', lambda child: (_ for _ in ()).throw(KeyboardInterrupt()))
-    monkeypatch.setattr(net.platform, 'start_process', lambda *a, **k: process)
-    monkeypatch.setattr(net.platform, 'terminate_process_group', lambda child, **k: calls.append((child, k)))
     with pytest.raises(KeyboardInterrupt) as error:
         net.push(net.GitPush('demo/project', '0.3dev', 'a' * 40, 'fixture-secret'), tmp_path, {})
-    assert calls == [(process, {}), (process, {'force': True})]
     assert 'the owned Git transport cleanup is unconfirmed' in error.value.__notes__
-    assert process.stdout.closed and process.stderr.closed
+    assert run.cancelled == 1
+    assert run.process.stdout.closed and run.process.stderr.closed
 
 
 def _git_fixture(tmp_path):
@@ -282,7 +274,7 @@ def test_actual_git_smart_https_uses_child_token_and_verified_ca(tmp_path, monke
     server.socket = context.wrap_socket(server.socket, server_side=True)
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
-    original = net.platform.start_process
+    original = net.owned_process.start
 
     def fixed_fixture_transport(argv, **kwargs):
         assert argv[-2] == 'https://github.com/demo/project.git'
@@ -299,7 +291,7 @@ def test_actual_git_smart_https_uses_child_token_and_verified_ca(tmp_path, monke
         address = f'https://127.0.0.1:{server.server_port}/repository.git'
         return original([*argv[:-2], address, argv[-1]], **kwargs)
 
-    monkeypatch.setattr(net.platform, 'start_process', fixed_fixture_transport)
+    monkeypatch.setattr(net.owned_process, 'start', fixed_fixture_transport)
     try:
         net.push(net.GitPush('demo/project', '0.3dev', commit, 'fixture-secret'), source, clean)
         assert seen and all(value == expected for value in seen)
@@ -312,9 +304,21 @@ def test_actual_git_smart_https_uses_child_token_and_verified_ca(tmp_path, monke
     assert not thread.is_alive()
 
 
-def test_exited_leader_retains_group_custody_until_lingering_helper_is_killed(tmp_path, monkeypatch):
+def _gone(helper, seconds=10):
+    """Whether the process ``helper`` ends (a kill is delivered, and the process leaves, a moment after it is sent)."""
+    import psutil
+
+    try:
+        helper.wait(timeout=seconds)
+    except psutil.TimeoutExpired:
+        return False
+    except psutil.NoSuchProcess:
+        pass
+    return not helper.is_running() or helper.status() == psutil.STATUS_ZOMBIE
+
+
+def test_exited_leader_retains_group_custody_until_lingering_helper_is_killed(tmp_path):
     import os
-    import sys
 
     import psutil
 
@@ -322,122 +326,49 @@ def test_exited_leader_retains_group_custody_until_lingering_helper_is_killed(tm
     program = ('import subprocess,sys; from pathlib import Path; '
                'child=subprocess.Popen([sys.executable,"-c","import time; time.sleep(60)"]); '
                'Path(sys.argv[1]).write_text(str(child.pid))')
-    process = net.platform.start_process([sys.executable, '-c', program, str(record)],
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    original = net.platform.terminate_process_group
-    signals = []
-
-    def terminate(child, **kwargs):
-        assert child is process
-        ended = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-        assert ended is not None and ended.si_status == 0
-        signals.append(kwargs)
-        return original(child, **kwargs)
-
-    monkeypatch.setattr(net.platform, 'terminate_process_group', terminate)
+    run = net.owned_process.start([sys.executable, '-c', program, str(record)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     cleaned = False
     try:
         with pytest.raises(subprocess.TimeoutExpired):
-            net._exchange(process, timeout=0.5)
+            net._exchange(run, timeout=0.5)
         helper = psutil.Process(int(record.read_text()))
         assert helper.is_running()
-        net._reap(process)
+        net._reap(run)
         cleaned = True
-        assert process.returncode == 0
-        assert signals == ([{}] if sys.platform == 'darwin' else [{}, {'force': True}])
-        assert not helper.is_running() or helper.status() == psutil.STATUS_ZOMBIE
+        assert run.process.returncode == 0
+        assert _gone(helper), 'the lingering helper of the group is killed'
         with pytest.raises(ChildProcessError):
-            os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            os.waitid(os.P_PID, run.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
     finally:
         if not cleaned:
-            net._reap(process)
+            net._reap(run)
 
 
-def test_output_cap_terminates_owned_child_without_reaping_early():
-    import sys
-
-    process = net.platform.start_process([sys.executable, '-c', 'import os,time; os.write(1,b"x"*(2<<20)); time.sleep(60)'],
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def test_output_cap_ends_the_owned_child_without_collecting_it_early():
+    run = net.owned_process.start([sys.executable, '-c', 'import os,time; os.write(1,b"x"*(2<<20)); time.sleep(60)'],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         with pytest.raises(net.Failed, match='output exceeded'):
-            net._exchange(process, timeout=5)
+            net._exchange(run, timeout=5)
+        assert run.process.returncode is None
     finally:
-        net._reap(process)
-    assert process.returncode is not None
+        net._reap(run)
+    assert run.process.returncode is not None
 
 
-def test_term_resistant_helper_is_killed_before_owned_leader_is_reaped(monkeypatch):
-    import os
-
+def test_term_resistant_helper_is_killed_before_owned_leader_is_reaped():
     helper = 'import os,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); os.write(1,b"ready"); time.sleep(60)'
     program = 'import subprocess,sys; subprocess.Popen([sys.executable,"-c",sys.argv[1]])'
-    process = net.platform.start_process([sys.executable, '-c', program, helper],
-                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    original = net.platform.terminate_process_group
-    signals = []
-
-    def terminate(child, **kwargs):
-        assert child is process
-        assert os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-        signals.append(kwargs)
-        return original(child, **kwargs)
-
-    monkeypatch.setattr(net.platform, 'terminate_process_group', terminate)
+    run = net.owned_process.start([sys.executable, '-c', program, helper], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        assert process.stdout.read(5) == b'ready'
+        assert run.process.stdout.read(5) == b'ready'
         with pytest.raises(subprocess.TimeoutExpired):
-            net._exchange(process, timeout=0.5)
+            net._exchange(run, timeout=0.5)
+        assert procscan.in_group(run.pid), 'the helper outlives its leader'
     finally:
-        net._reap(process)
-    assert signals == [{}, {'force': True}]
-    assert process.returncode == 0
-
-
-@pytest.mark.skipif(sys.platform != 'darwin', reason='Darwin inventory failure path')
-def test_unavailable_inventory_preserves_original_failure_and_cleanup_note(tmp_path, monkeypatch):
-    from poolhouse import darwin_group
-
-    process = Process(None)
-    monkeypatch.setattr(net.os, 'waitid', lambda *args: types.SimpleNamespace(si_pid=process.pid))
-    monkeypatch.setattr(darwin_group, '_library', lambda: (_ for _ in ()).throw(OSError('unavailable')))
-    monkeypatch.setattr(net, '_exchange', lambda child: (_ for _ in ()).throw(KeyboardInterrupt()))
-    monkeypatch.setattr(net.platform, 'start_process', lambda *a, **k: process)
-    signals = []
-    monkeypatch.setattr(net.platform, 'terminate_process_group', lambda child, **k: signals.append((child, k)))
-    with pytest.raises(KeyboardInterrupt) as error:
-        net.push(net.GitPush('demo/project', '0.3dev', 'a' * 40, 'fixture-secret'), tmp_path, {})
-    assert 'the owned Git transport cleanup is unconfirmed' in error.value.__notes__
-    assert not process.waits
-    assert signals == [(process, {}), (process, {'force': True})]
-    assert process.stdout.closed and process.stderr.closed
-
-
-def test_darwin_lost_custody_never_signals_or_reaps(monkeypatch):
-    process = Process(None)
-    monkeypatch.setattr(net, 'quiescent', lambda child: (_ for _ in ()).throw(ChildProcessError()))
-    monkeypatch.setattr(net.os, 'waitid', lambda *args: (_ for _ in ()).throw(ChildProcessError()))
-    monkeypatch.setattr(net.platform, 'terminate_process_group', lambda *a, **k: pytest.fail('lost custody signal'))
-    with pytest.raises(ChildProcessError):
-        net._darwin_reap(process)
-    assert not process.waits
-
-
-def test_darwin_permission_failure_survives_final_positive_proof(monkeypatch):
-    process = Process(None)
-    states = iter([False, False, True])
-    monkeypatch.setattr(net, 'quiescent', lambda child: next(states))
-    monkeypatch.setattr(net.os, 'waitid', lambda *args: None)
-    signals = []
-
-    def denied(child, **kwargs):
-        signals.append((child, kwargs))
-        raise PermissionError('denied')
-
-    monkeypatch.setattr(net.platform, 'terminate_process_group', denied)
-    with pytest.raises(PermissionError):
-        net._darwin_reap(process)
-    assert signals == [(process, {}), (process, {'force': True})]
-    assert process.waits == [5]
+        net._reap(run)
+    assert not procscan.in_group(run.pid)
+    assert run.process.returncode == 0
 
 
 @pytest.mark.parametrize('bearer', ['', ' fixture-token '])

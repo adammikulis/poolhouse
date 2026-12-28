@@ -11,15 +11,7 @@ import pytest
 from poolhouse import jobs
 from poolhouse.fleet.job_records import process_started
 from poolhouse.fleet.jobs import DaemonError, JobRunner, Live
-
-
-def wait_for(check, timeout=10):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if check():
-            return
-        time.sleep(0.02)
-    pytest.fail('Fleet job did not reach the expected durable state')
+from tests.kit.waiting import wait_until
 
 
 def command(marker, release=None):
@@ -39,7 +31,7 @@ def test_queued_jobs_and_terminal_history_restore_without_replaying(tmp_path):
     runner.shutdown()
     restored = JobRunner(tmp_path / 'runner')
     try:
-        wait_for(lambda: restored.jobs[job.id].state == 'done')
+        wait_until(lambda: restored.jobs[job.id].state == 'done')
         assert len(marker.read_text().splitlines()) == 1
     finally:
         restored.shutdown()
@@ -56,7 +48,7 @@ def test_live_child_survives_restart_and_holds_capacity_without_duplicate_execut
     argv, env = command(marker, release)
     runner = JobRunner(tmp_path / 'runner')
     job = runner.submit('running', argv, str(tmp_path), env)
-    wait_for(lambda: job.state == 'running' and marker.exists())
+    wait_until(lambda: job.state == 'running' and marker.exists())
     queued = runner.submit('later', *command(tmp_path / 'later')[:1], cwd=str(tmp_path), env=command(tmp_path / 'later')[1])
     pid = job.pid
     assert runner.checkpoint_restart() == {'queued': 1, 'running': 1}
@@ -68,12 +60,12 @@ def test_live_child_survives_restart_and_holds_capacity_without_duplicate_execut
         assert process_started(pid) == job.process_started
         assert len(marker.read_text().splitlines()) == 1
         release.touch()
-        wait_for(lambda: restored.jobs[queued.id].state == 'done')
+        wait_until(lambda: restored.jobs[queued.id].state == 'done')
         assert len(marker.read_text().splitlines()) == 1
     finally:
         release.touch()
         restored.shutdown()
-        wait_for(lambda: job.state in ('done', 'failed'))
+        wait_until(lambda: job.state in ('done', 'failed'))
 
 
 def test_queued_cancellation_is_durable(tmp_path):
@@ -165,10 +157,10 @@ os._exit(0)
     try:
         assert restored.jobs[announced['id']].state == 'running'
         assert restored.jobs[announced['id']].pid == announced['pid']
-        wait_for(marker.exists)
+        wait_until(marker.exists)
         assert len(marker.read_text().splitlines()) == 1
         release.touch()
-        wait_for(lambda: restored.snapshot()[0]['state'] == 'done')
+        wait_until(lambda: restored.snapshot()[0]['state'] == 'done')
         assert restored.jobs[announced['id']].returncode == 0
         assert len(marker.read_text().splitlines()) == 1
     finally:
@@ -181,7 +173,7 @@ def test_closed_runner_completion_cannot_overwrite_new_owner_terminal_state(tmp_
     argv, env = command(marker, release)
     original = JobRunner(tmp_path / 'runner')
     job = original.submit('running', argv, str(tmp_path), env)
-    wait_for(lambda: job.state == 'running' and marker.exists())
+    wait_until(lambda: job.state == 'running' and marker.exists())
     original.checkpoint_restart()
     original.shutdown()
     restored = JobRunner(tmp_path / 'runner')
@@ -191,7 +183,7 @@ def test_closed_runner_completion_cannot_overwrite_new_owner_terminal_state(tmp_
         active.finished_at = time.time()
         restored.record(active)
         release.touch()
-        wait_for(lambda: job.state == 'done')
+        wait_until(lambda: job.state == 'done')
         saved = jobs.latest(jobs.load(job.id, home=restored.job_dir(job.id).parent))
         assert saved.outcome == 'stopped' and restored.snapshot()[0]['state'] == 'stopped'
     finally:
@@ -254,11 +246,11 @@ def test_running_checkpoint_failure_keeps_child_capacity_and_freezes_queue(tmp_p
     runner.gate = None
     runner._wake.set()
     try:
-        wait_for(lambda: bool(failed) and marker.exists())
+        wait_until(lambda: bool(failed) and marker.exists())
         assert runner.status()['busy'] and runner._stop.is_set()
         assert job.id in runner._running and not later.exists()
         release.touch()
-        wait_for(lambda: job.state == 'done')
+        wait_until(lambda: job.state == 'done')
         assert not later.exists()
     finally:
         release.touch()

@@ -17,7 +17,6 @@ pytestmark = pytest.mark.slow
 
 import test_fleet_page as fleet_page  # noqa: E402
 
-browser = fleet_page.browser
 daemon = fleet_page.daemon
 joined = fleet_page.joined
 no_release_lookup = fleet_page.no_release_lookup

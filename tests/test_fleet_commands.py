@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import socket
 import sys
 import threading
 
@@ -17,6 +16,7 @@ from poolhouse.fleet.rates import Rates
 from poolhouse.fleet.remote import Member, MemberError
 from poolhouse.fleet.work import Unit, run
 from poolhouse.http import Server
+from tests.kit.ports import free_port
 
 
 class Box:
@@ -27,9 +27,7 @@ class Box:
         (root / "files").mkdir(parents=True)
         token = load_or_create_token(root)
         self.runner = JobRunner(root)
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
+        port = free_port()
         self.httpd = Server(("127.0.0.1", port), make_handler(
             Daemon(self.runner, root / "files", token, name=name)))
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()

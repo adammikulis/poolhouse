@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import signal
 import time
 import traceback
 from collections.abc import Callable
@@ -18,14 +17,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from poolhouse import errors, jobs
+from poolhouse import errors, jobs, procscan
 from poolhouse.files import read_json, versioned, write_json
+from poolhouse.platform import UNKNOWN_EXIT, exit_said
 
 __all__ = ["Child", "Failing", "StartFailed", "Watch", "child_of", "explain", "failure_in", "wait"]
 
 FAILURE_VERSION = 1
-UNKNOWN_EXIT = 1 << 30
-"""What `Child.poll` says for a process that is gone when the way it ended was not seen."""
 TRACEBACK_CHARS = 2000
 
 
@@ -58,13 +56,12 @@ class _Pid:
         return self.code
 
     def _collected(self) -> int | None:
-        try:
-            collected, status = os.waitpid(self.pid, os.WNOHANG)
-        except (OSError, ValueError):
-            return UNKNOWN_EXIT if jobs.ended(self.pid) else None
-        if collected:
-            return os.waitstatus_to_exitcode(status)
-        return UNKNOWN_EXIT if jobs.ended(self.pid) else None
+        if os.name == "posix":
+            with contextlib.suppress(OSError, ValueError):    # not a child of this process
+                collected, status = os.waitpid(self.pid, os.WNOHANG)
+                if collected:
+                    return os.waitstatus_to_exitcode(status)
+        return None if procscan.alive(self.pid) else UNKNOWN_EXIT
 
 
 def child_of(ran: jobs.Detached | int) -> Child:
@@ -72,18 +69,6 @@ def child_of(ran: jobs.Detached | int) -> Child:
     if isinstance(ran, int):
         return _Pid(ran)
     return ran.process if ran.process is not None else _Pid(ran.pid)
-
-
-def exit_words(code: int) -> str:
-    """How a process ended, in words: ``exited with status 3`` or ``was killed by SIGKILL``."""
-    if code == UNKNOWN_EXIT:
-        return "ended (how it ended was not seen)"
-    if code < 0:
-        try:
-            return f"was killed by {signal.Signals(-code).name}"
-        except ValueError:
-            return f"was killed by signal {-code}"
-    return f"exited with status {code}"
 
 
 def _tail(log: Path | None, lines: int = 4) -> str:
@@ -99,7 +84,7 @@ def _tail(log: Path | None, lines: int = 4) -> str:
 
 def explain(code: int, *, what: str, log: Path | None = None) -> str:
     """Why ``what`` is not coming up when its process ended with ``code``."""
-    said = f"{what} stopped while starting: it {exit_words(code)}"
+    said = f"{what} stopped while starting: it ended ({exit_said(code)})"
     tail = _tail(log)
     return said + (f". Its log {log} ends: {tail}" if tail else (f"; see {log}" if log else ""))
 

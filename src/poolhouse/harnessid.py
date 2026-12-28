@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import place, session as sessions
 from poolhouse.board.client import Client, Denied, NodeError
 from poolhouse.board.names import valid_name
@@ -88,7 +88,7 @@ def invite(name: str, project_dir: Path, parent: str, say: Callable[[str], None]
         say(f"error: {name!r} is not a usable agent id (a-z, 0-9, . _ -; up to {LONGEST})")
         raise ValueError("the coding agent needs a usable workspace identity")
     try:
-        client = Client(node_launch.default_state())
+        client = Client(node_health.default_state())
         board = place.at_path(client, Path(project_dir))
         lead = launcher(client, board, parent)
         native = sessions.Native(claim[0], claim[1] or "harness", f"{name}-{uuid.uuid4().hex[:8]}")

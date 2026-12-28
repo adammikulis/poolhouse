@@ -8,7 +8,7 @@ rest is enforced rather than remembered. Every person, company and place is inve
 
 ## Running them
 
-One command per tier, `scripts/test <tier>`; `-n N` sets a worker ceiling (default 0: an automatic pool up to what the broker grants; `-n 1` is sequential) and any other
+One command per tier, `poolhouse test <tier>`; `-n N` sets a worker ceiling (default 0: an automatic pool up to what the broker grants; `-n 1` is sequential) and any other
 argument goes to pytest. Each run queues for them in the machine-wide budget
 (`scripts/testslots.py`; `python scripts/testslots.py status`) and uses what it is granted, so
 run the tiers, not a bare `pytest -n N`. `DEV_TEST_BUDGET` sets the budget (default logical CPU count minus one). Agents must not disable the queue with `DEV_TEST_SLOTS=off`.
@@ -26,19 +26,19 @@ checks and background suites, including the Linux run on the WSL device.
 | `all` | everything, `--slow` included | CI, or explicit affected selectors (an agent: 1 to 30 files) |
 
 ```sh
-scripts/test quick --explain      # which file selects which test file; runs nothing
-scripts/test fast -n 2            # while a bench has the GPU
-scripts/test all tests/<affected-file>.py -n 1   # brokered sequential reproduction
-scripts/test full --durations=0 --durations-min=1.8    # a person's terminal: timing of the whole suite
+poolhouse test quick --explain      # which file selects which test file; runs nothing
+poolhouse test fast -n 2            # while a bench has the GPU
+poolhouse test all tests/<affected-file>.py -n 1   # brokered sequential reproduction
+poolhouse test full --durations=0 --durations-min=1.8    # a person's terminal: timing of the whole suite
 ```
 
 A run that names test files prints `ran` or `reused from <run id>` for each file and counts both;
 `--no-reuse` executes every file, and tier, `gate` and `quick` runs always execute. A tier is a
-background job: `scripts/test submit all tests/<file>.py` prints a job id for `status`, `wait`,
+background job: `poolhouse test submit all tests/<file>.py` prints a job id for `status`, `wait`,
 `result`, `cancel` and `subscribe`. Keys, what is never reused and the limits are in
 [docs/test-reuse.md](../docs/test-reuse.md).
 
-Every run records how long each passing test takes (`scripts/testdurations.py`). `scripts/test`
+Every run records how long each passing test takes (`scripts/testdurations.py`). `poolhouse test`
 estimates the run from that history before admission, prints the estimate, and classes it `background`
 at 180 s or more (`DEV_TEST_BACKGROUND_S`), `interactive` below. The broker grants the shortest
 estimated work first and runs long runs at lower CPU priority (`docs/test-execution.md`, *Scheduling*).
@@ -53,35 +53,27 @@ benchmarks; do not reserve a fixed worker pool or bypass shared admission.
 The main agent owns `quick`, including cold-map recording and fallbacks that can start full
 runs. Workers use explicit affected selectors for their own changes.
 
-It diffs the working tree against the merge-base with `0.2dev` (`--base` to change it), then
-takes the union of two selections:
+It diffs the working tree against the merge-base with the development branch (`--base` to change
+it) and runs the test files **the import graph** (`scripts/affected.py`) reaches: every test file
+that imports a changed module directly, counting imports inside functions and a module named in a
+string (`-m poolhouse.x`, `import_module`). `--explain` prints each file and what selects it, and
+runs nothing.
 
-- **pytest-testmon** records, per test, the functions it executed, in `.testmondata` (ignored
-  by git, one per checkout). The first `quick` in a checkout runs the whole full tier to
-  record it; after that testmon reruns the tests that executed a changed function, and the
-  ones that failed last time.
-- **The import graph** (`scripts/affected.py`): every test file that imports a changed
-  module directly, counting imports inside functions and a module named in a string
-  (`-m poolhouse.x`, `import_module`). It exists for what testmon cannot see, such as code that
-  only a child process runs. `--explain` prints each file and what selects it, and runs nothing.
-
-It runs the full tier, and says why, when the change touches `pyproject.toml`,
-`tests/conftest.py`, a `budgets.json` change that raises a number or changes its shape, a file
-that is not source, a test or prose and that no test names, a deleted module, or when
-pytest-testmon is not installed (`pip install -e '.[test]'`). `--explain` prints the reason for
-each path that would force it.
+It never widens to the whole suite, which runs only for a release, on GitHub. A changed path that
+no rule can place (`pyproject.toml`, `tests/conftest.py`, a file no test names, a deleted module) is
+printed with why, and the tree-wide guards run with whatever else was selected.
 
 Three cases are narrower (`scripts/affected_rules.py`; `tests/test_affected_scripts.py` pins them
 and replays recent commits). A changed **script** (`scripts/<name>.py`, an extensionless one such
-as `scripts/test`, or one in `scripts/hooks/`) selects every test file that imports it, names
+as `poolhouse test`, or one in `scripts/hooks/`) selects every test file that imports it, names
 `scripts/<name>` in a string or command line, builds its path from the bare name, or reaches it
 through another script or a `tests/` helper that does, plus the tests that enumerate `scripts/`.
-A script that `tests/conftest.py` imports, or a `-p` plugin of `scripts/test` or what the plugin
+A script that `tests/conftest.py` imports, or a `-p` plugin of `poolhouse test` or what the plugin
 imports (`testslots.py` and its modules, `testdurations.py`, `testphases.py`), runs in every test
-session and still means the full tier. A **`budgets.json`** whose integers only fell selects the
-budget tests and the tests of the scripts that read it. A **generated file**
+session and counts as a path no rule can place. A changed **`budgets.json`** selects the
+budget tests, the tests that name it and the tests of the scripts that open it. A **generated file**
 (`docs/redteam/coverage.json`, `docs/commands.md`) selects the tests that name it or run its
-generator; the gate (`scripts/test gate`) re-checks the file itself.
+generator; the gate (`poolhouse test gate`) re-checks the file itself.
 
 `quick` adds the cheap tree-wide checks (`test_layers`, `test_wiring`, the conftest and isolation
 guards) to every selection and leaves out the slow ones (`test_budgets`, `test_gates_*`,
@@ -93,7 +85,7 @@ test would have caught (run it in a throwaway worktree).
 ### `heavy`
 
 `tests/heavy-modules.txt` lists the modules that cost the most; `conftest.py` marks them
-`heavy`. `scripts/test heavy` rewrites the list from the recorded test durations.
+`heavy`. `poolhouse test heavy` rewrites the list from the recorded test durations.
 Labels schedule, they never block: `heavy` and `slow` order and place a run, and never stop a file's result from being cached or reused.
 
 ## What is slow, and why
@@ -105,7 +97,7 @@ clock from about 145 s to about 109 s on four workers.
 
 | where | what it costs |
 | --- | --- |
-| `test_graph_page.py` (whole module) | launches headless Chromium and drives a real page |
+| `test_graph_page.py`, `test_graph_page_views.py` (whole modules) | launches headless Chromium and drives a real page |
 | `test_fleet_discovery.py` (whole module) | real UDP on a real interface and a real daemon subprocess |
 | `test_fleet_join.py`, `test_fleet_daemon.py`, `test_fleet_serving.py` | health and beacon deadlines waited out for real |
 | `test_no_real_names.py` (the two wrapper tests) | runs the commit hook through `sh`; the in-process `check()` tests are fast and stay in |
@@ -195,8 +187,8 @@ smallest file that can do the job:
 | `other` | Qwen3Guard-Gen-0.6B Q4_K_M, a second model to tell two apart | 0.5 GB |
 
 **Nothing here skips.** A missing model, a missing llama-server, another model already on the compute, or a machine
-without the GPU a test needs fails that test and says so: `REAL MODEL MISSING: ... fetch it once: poolhouse-models
-fetch hf:<owner>/<repo>/<file>`, `LLAMA-SERVER MISSING ... poolhouse-serve llama-cpp update`, `COMPUTE BUSY`,
+without the GPU a test needs fails that test and says so: `REAL MODEL MISSING: ... fetch it once: poolhouse models
+fetch hf:<owner>/<repo>/<file>`, `LLAMA-SERVER MISSING ... poolhouse serve llama-cpp update`, `COMPUTE BUSY`,
 `NO GPU`. A file of the wrong size (a partial download) fails the same way. The files are looked for in the
 Hugging Face cache (`HF_HUB_CACHE`, `HF_HOME`, else `~/.cache/huggingface/hub`) and only read.
 `POOLHOUSE_TEST_GGUF` names another file for `chat`; `POOLHOUSE_TEST_LLAMA_SERVER` names another binary. The
@@ -205,8 +197,8 @@ real home is read for these and never written (the suite's own check still fails
 Real-model tests are left out unless `--real-model` is given, as slow ones are left out without `--slow`:
 
 ```sh
-scripts/test all tests/test_serve_real_llama.py --real-model     # this machine, with the models fetched
-scripts/test all tests/test_real_model_uses.py --real-model      # each use, driven with its real model
+poolhouse test all tests/test_serve_real_llama.py --real-model     # this machine, with the models fetched
+poolhouse test all tests/test_real_model_uses.py --real-model      # each use, driven with its real model
 ```
 
 A named file whose every test is marked `real_model` is refused before admission when `--real-model` is missing,
@@ -260,7 +252,7 @@ and checks the cached run reports the regression.
 
 ## The shared fakes, in `conftest.py`
 
-Import them like the tests already do: `from conftest import write_gguf`.
+Import them like the tests already do: `from tests.kit.gguf import write_gguf`.
 
 | name | what it is |
 | --- | --- |
@@ -269,10 +261,20 @@ Import them like the tests already do: `from conftest import write_gguf`.
 | `threaded_server` | a context manager for a handler *class* on a free port — the eight lines fourteen modules had each written |
 | `write_gguf` | a real, minimal GGUF v3 header in `tmp_path`; refuses a metadata type it cannot write rather than stringifying it |
 | `LLAMA_SERVER_HELP`, `fake_binary` | llama-server's `--help`, and an executable that answers it |
-| `fake_process`, `fake_memory` | one row of `psutil.process_iter`, and what `virtual_memory()` answers |
+| `fake_process`, `fake_memory` | one row of `psutil.process_iter` (its resident set may be a series), and what `virtual_memory()` answers (`poolhouse.testing.stand_ins.fake_psutil` is the module around a series of them) |
+| `serving`, `serving_factory` (fixtures) | a real daemon (`tests/kit/daemon.py`, `Serving`) closed with its test; the factory takes a path and `Serving`'s options |
+| `canned_servers` (fixture) | `start(model, recorded=lease_file, **held)`: a canned llama-server on a real socket, closed with its test |
+| `browser` (fixture) | headless Chromium for the module, skipped where it will not start |
 | `a_row`, `scored_rows` | one measured bench question, and *n* of them with *h* hits over *s* seconds — so a run's F1 is `hits / questions` exactly |
 | `fit_files` (fixture) | points both halves of the fit source of truth (`package_file` and `$POOLHOUSE_FIT_FILE`) at `tmp_path`, fills them, and optionally fixes `hub.room` |
 | `on_a_fresh_loop` | awaits a coroutine on an event loop in a thread of its own, so `asyncio.run` cannot trip over a loop a neighbouring test left running |
+
+## The kit, in `tests/kit/`
+
+One copy of what tests used to write again: `ports.free_port` (TCP, or `socket.SOCK_DGRAM`), `waiting.wait_until(predicate, timeout, interval, what=)`
+(the first truthy answer, or an AssertionError naming `what`), `daemon.Serving` and `attribution` (which writes under the real state folders were
+a test's). A test imports them (`from tests.kit.ports import free_port`) and defines none of its own; a model that answers a script is
+`poolhouse.testing.ScriptedModel`.
 
 ## The rules
 
@@ -288,7 +290,7 @@ Import them like the tests already do: `from conftest import write_gguf`.
 
 ## The node binary
 
-Tests that start a node use the binary `scripts/test` builds once before the run, before the
+Tests that start a node use the binary `poolhouse test` builds once before the run, before the
 checkout is stamped (`scripts/testnode.py`), when a named test file or a module it imports names `node_kit`; a selection of
 plain Python files builds nothing and never asks cargo for a version. It is kept in `test-node/<key>/` under the Rust build
 folder (`~/.cache/test-cargo`, or `DEV_TEST_CARGO_DIR`), where the key hashes the cargo workspace under `app/` and the compiler, so
@@ -296,7 +298,7 @@ every checkout reuses a binary another built and a changed source gets a new one
 nothing has asked for in three days is removed. The build is staged at a fixed path under that
 folder with a cargo target folder of its own, so no run writes under a checkout's `app/target`.
 The `node_binary` fixture only finds the binary (`DEV_TEST_NODE_BINARY`) and fails, naming
-`scripts/test`, when a run the runner did not start has none. A pytest run started by hand
+`poolhouse test`, when a run the runner did not start has none. A pytest run started by hand
 exports it first: `export DEV_TEST_NODE_BINARY=$(python scripts/testnode.py build)`.
 
 ## Writes under the real state root

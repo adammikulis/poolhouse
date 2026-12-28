@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any
 
 from poolhouse import (
+    agent_job_record,
     agent_job_review,
-    agent_job_store as store,
     agent_job_testrun,
     claude,
     client,
@@ -50,7 +50,7 @@ CIRCLING = "went in circles"
 REPEATS = 8
 """The times one call, told the same, comes back in a stretch in which nothing new was asked or told, after which a run goes in circles."""
 TIMED = re.compile(
-    r"^test: .*$"                                                                        # what scripts/test says of its own run
+    r"^test: .*$"                                                                        # what poolhouse test says of its own run
     r"|\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?"                                  # a date and a time
     r"|\b\d{1,2}:\d\d:\d\d(?:\.\d+)?"                                                       # a clock
     r"|(?<![\w.])\d+(?:\.\d+)?\s?(?:ns|us|\u00b5s|ms|s|secs?|seconds?|minutes?)(?!\w)"          # a duration
@@ -270,7 +270,7 @@ def _given_up(ran: agent_job_review.Ran, why: str) -> agent_job_review.Ran:
     return agent_job_review.Ran(dataclasses.replace(ran.answer, is_error=True, why=said), ran.calls)
 
 
-def carried_on(rec: store.AgentJob, ask: agent_job_review.Pass, ran: agent_job_review.Ran,
+def carried_on(rec: agent_job_record.AgentJob, ask: agent_job_review.Pass, ran: agent_job_review.Ran,
                attempt: Callable[[agent_job_review.Pass], agent_job_review.Ran], wait: Callable[[], str]) -> agent_job_review.Ran:
     """What the pass ``ask``, whose first run came to ``ran``, comes to: continued while it is broken off from outside (`_continued`), and then,
     where it went nowhere or a review gave no verdict, its own session asked once for what it came to. A conversation that a review was to take up
@@ -294,7 +294,7 @@ def carried_on(rec: store.AgentJob, ask: agent_job_review.Pass, ran: agent_job_r
     return agent_job_review.Ran(answer, calls, last.broke)
 
 
-def _continued(rec: store.AgentJob, ask: agent_job_review.Pass, ran: agent_job_review.Ran,
+def _continued(rec: agent_job_record.AgentJob, ask: agent_job_review.Pass, ran: agent_job_review.Ran,
                attempt: Callable[[agent_job_review.Pass], agent_job_review.Ran],
                wait: Callable[[], str]) -> tuple[agent_job_review.Ran, int]:
     """While the pass ``ask``, whose run came to ``ran``, is broken off from outside, ``wait`` for the model and run ``attempt`` on its
@@ -308,7 +308,7 @@ def _continued(rec: store.AgentJob, ask: agent_job_review.Pass, ran: agent_job_r
     for number in itertools.count(1):
         if rec.resumes is not None and number > rec.resumes:
             return _given_up(agent_job_review.Ran(ran.answer, calls, ran.broke), f"all {rec.resumes} attempt(s) are used"), last
-        store.set_status(rec.name, "loading", f"broke: {ran.broke}; attempt {number} to continue")
+        agent_job_record.set_phase(rec.name, "loading", f"broke: {ran.broke}; attempt {number} to continue")
         if why := wait():
             return _given_up(ran, why), last
         message = (CONTINUE.format(why=ran.broke) if session else

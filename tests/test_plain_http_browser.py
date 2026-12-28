@@ -11,11 +11,11 @@ from pathlib import Path
 
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 
 from poolhouse.fleet.conversations import Conversations
 from poolhouse.fleet.serving import Serving as Models
 from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer, marked
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

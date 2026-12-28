@@ -16,12 +16,13 @@ from pathlib import Path
 from typing import Any
 
 __all__ = [
+    "UNKNOWN_EXIT",
+    "arch",
     "detached_kwargs",
     "end_child",
     "exit_said",
     "is_apple_silicon",
     "is_windows",
-    "launch",
     "name_process",
     "on_quit",
     "private_dir",
@@ -30,6 +31,8 @@ __all__ = [
     "quit_signals",
     "quitting",
     "reap_in_background",
+    "shared_libraries",
+    "start_grouped",
     "start_process",
     "stop_gently",
     "stop_pid",
@@ -41,11 +44,27 @@ CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x000
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CTRL_BREAK_EVENT = getattr(signal, "CTRL_BREAK_EVENT", 1)
 PR_SET_NAME = 15
+UNKNOWN_EXIT = 1 << 30
+"""What a child's exit code is taken to be for a process that is gone when the way it ended was not seen (`exit_said`)."""
+
+
+def sysctl_number(name: str) -> int:
+    """The integer the macOS or BSD kernel gives for ``name``, asked in this process; `OSError` when it cannot be read."""
+    value, size = ctypes.c_int64(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int64))
+    if ctypes.CDLL(None, use_errno=True).sysctlbyname(name.encode(), ctypes.byref(value), ctypes.byref(size), None, 0) != 0:
+        raise OSError(ctypes.get_errno(), f"the system value {name} cannot be read")
+    return value.value
 
 
 def is_windows() -> bool:
     """Read when asked, never cached, so a test can say otherwise."""
     return _platform.system() == "Windows"
+
+
+def arch() -> str:
+    """This processor as release assets name it: ``arm64``, ``x64``, or '' for any other. Read when asked."""
+    machine = _platform.machine().lower()
+    return "arm64" if machine in ("arm64", "aarch64") else "x64" if machine in ("x86_64", "amd64") else ""
 
 
 def is_apple_silicon() -> bool:
@@ -66,12 +85,16 @@ def name_process(name: str) -> bool:
         return False
 
 
+def shared_libraries(executable: str | Sequence[str], inspect: Callable[[list[str]], tuple[int, str]]) -> list[str]:
+    """Return non-system absolute install names reported by the platform loader inspector."""
+    selected = [executable] if isinstance(executable, str) else list(executable)
+    query = ["otool", "-L", *selected] if _platform.system() == "Darwin" else ["ldd", *selected]
+    _code, out = inspect(query)
+    found = re.findall(r"(?:=>\s+|^\s+)(/\S+)", out, re.M)
+    return [path for path in found if not path.startswith(("/usr/lib", "/System", "/lib"))]
+
+
 # -- starting and stopping a child -----------------------------------------------------
-def launch(argv: Sequence[str], *, stdin: int | None = None) -> subprocess.Popen[bytes]:
-    """Start an owned child process with the requested input handle."""
-    return subprocess.Popen(argv, stdin=stdin)
-
-
 def start_process(argv, **kwargs):
     """Start a child in its own platform process group."""
     return subprocess.Popen(argv, **process_group_kwargs(), **kwargs)
@@ -168,9 +191,11 @@ def stop_pid(pid: int) -> str:
 
 def exit_said(returncode: int | None) -> str:
     """What a child's ``returncode`` means in words: ``exited with status 3``, ``killed by
-    SIGKILL`` (POSIX reports a signal death as ``-N``), or ``still running``."""
+    SIGKILL`` (POSIX reports a signal death as ``-N``), ``still running``, or `UNKNOWN_EXIT`'s ``how it ended was not seen``."""
     if returncode is None:
         return "still running"
+    if returncode == UNKNOWN_EXIT:
+        return "how it ended was not seen"
     if returncode < 0:
         try:
             return f"killed by {signal.Signals(-returncode).name}"

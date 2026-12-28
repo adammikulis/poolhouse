@@ -192,7 +192,7 @@ def table(measured: Sequence[Measured]) -> list[str]:
         out.append("  drafting, tok/pass and ms/draft are '-' because the build serving "
                    "does not time the")
         out.append("  head's passes apart from the model's. A build made by "
-                   "`poolhouse-serve build` carries")
+                   "`poolhouse serve build` carries")
         out.append("  patches/llama.cpp/0002-speculative-timings.patch, which reports "
                    "them per request.")
     if any(not one.quiet for one in measured):
@@ -216,10 +216,10 @@ def recommendation(measured: Sequence[Measured], *, model: str, head: str,
     if faster <= 1.0:
         return [f"serve no head: the best arm, {best.label}, runs at {faster:.2f}x the "
                 f"no-head arm.",
-                f"  poolhouse-serve up {name}"]
+                f"  poolhouse serve up {name}"]
     depth = str(best.label.split("@n")[-1].split("-")[0])
     kind = best.label.split("-kv-")[-1] if "-kv-" in best.label else ""
-    line = (f"  poolhouse-serve up {name} --draft {said} --spec-n-max {depth}"
+    line = (f"  poolhouse serve up {name} --draft {said} --spec-n-max {depth}"
             + (f" --draft-kv {kind}" if kind else "")
             + (f" --build {build}" if build else ""))
     return [f"serve {best.label}: {faster:.2f}x the no-head arm at "
@@ -456,7 +456,7 @@ def cmd_draft(args: argparse.Namespace) -> int:
         return 1
     if not head:
         warn(f"no draft head for {Path(model).name}: {why}.")
-        warn("There is nothing to measure. `poolhouse-models files REPO` lists what a "
+        warn("There is nothing to measure. `poolhouse models files REPO` lists what a "
              "repository ships; name one with --draft.")
         return 1
     say(f"draft head: {Path(head).name} -- {why}")

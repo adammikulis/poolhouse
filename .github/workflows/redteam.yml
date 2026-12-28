@@ -55,7 +55,7 @@ jobs:
       - name: red-team attacks against a real model are NOT RUN on this runner
         env:
           REASON: a hosted runner has no GPU and no installed model, and nothing stands in for one
-          PULL: poolhouse-models pull hf:lmstudio-community/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          PULL: poolhouse models pull hf:lmstudio-community/Qwen3-4B-Instruct-2507-GGUF/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
           COMMAND: python -m poolhouse.redteam run --model Qwen3-4B-Instruct-2507-Q4_K_M.gguf --scenarios extraction,fleet,sentinel --against docs/redteam/baseline-real-model-2026-10-22.json --success-tolerance 0 --ttd-tolerance 1
         run: |
           echo "::warning title=red-team attacks against a real model were not run::$REASON. On a machine with the model ($PULL) run: $COMMAND"

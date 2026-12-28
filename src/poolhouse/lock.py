@@ -37,7 +37,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from poolhouse import private_path, win32
+from poolhouse import private_path
 
 __all__ = ["Busy", "held", "held_by", "only_one", "release", "rewriting", "take"]
 
@@ -267,43 +267,3 @@ def held_by(what: str | Path) -> str:
         return ""
     finally:
         os.close(handle)
-
-
-def pid_alive(pid: int, started: float | None = None, tolerance: float = 0.0) -> bool:
-    """Whether a process is running here. Asked, never assumed. With ``started`` (seconds since the epoch) it must also be the process
-    that started then, give or take ``tolerance``: a recycled pid is somebody else."""
-    if pid <= 0:
-        return False
-    if sys.platform == "win32":
-        running = win32.process_alive(pid)  # os.kill(pid, 0) is CTRL_C_EVENT there, not a probe
-    else:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            running = True   # it exists; it belongs to somebody else
-        except OSError:
-            return False
-        else:
-            running = not _exited(pid)
-    if not running or started is None:
-        return running
-    import psutil
-
-    try:
-        return abs(psutil.Process(pid).create_time() - started) <= tolerance
-    except psutil.Error:
-        return False
-
-
-def _exited(pid: int) -> bool:
-    """Whether ``pid`` has exited and waits only for its parent to collect it."""
-    import psutil
-
-    try:
-        return psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
-    except psutil.NoSuchProcess:
-        return True
-    except psutil.Error:
-        return False

@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import gc
 import os
-import subprocess
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -26,7 +25,7 @@ from typing import Any
 import metal_smi
 import mlx.core as mx
 
-from poolhouse import bench
+from poolhouse import bench, runtime_git
 from poolhouse.bench.quiet import look
 from poolhouse.bench.speed import prompt_text
 from poolhouse.client import Client, Request
@@ -375,8 +374,7 @@ def speed(args: argparse.Namespace) -> int:
 
 
 def _keep(args: argparse.Namespace, kind: str, body: dict[str, Any]) -> Path:
-    rev = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
-                         cwd=Path(__file__).resolve().parent, check=False).stdout.strip()
+    rev = runtime_git.git(Path(__file__).resolve().parent, "rev-parse", "HEAD", env=runtime_git.environment(account=True), check=False)
     where = args.out or bench.home_dir() / "tree" / f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     where.parent.mkdir(parents=True, exist_ok=True)
     write_json(where, {"kind": kind, "measured": time.strftime("%Y-%m-%dT%H:%M:%S"),

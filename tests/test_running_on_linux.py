@@ -12,11 +12,14 @@ import ast
 import os
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 from types import CodeType, FunctionType
 
 import yaml
+
+from poolhouse import pinned
 
 REPO = Path(__file__).resolve().parents[1]
 RUNNER = REPO / "scripts" / "test-on-linux"
@@ -87,12 +90,13 @@ def test_every_shard_runs_the_slow_tests_on_ubuntu():
 
 
 def test_no_push_waits_on_macos():
-    """A macOS run outlasts the gap between two pushes, so one on the push path is
-    cancelled by the next push and never reports."""
+    """A macOS run outlasts the gap between two pushes, so one that a later push cancels never reports. macOS runs for a release (a pull
+    request into `main` and a push to `main`) and by hand, never on the schedule, and a run of a push to `main` is left to finish."""
     assert ci()["runs-on"] == "ubuntu-latest"
     when = workflows()["jobs"]["macos"]["if"]
-    assert "github.event_name == 'schedule'" in when
-    assert "github.event_name == 'workflow_dispatch'" in when
+    assert when == ("github.event_name != 'schedule' && (github.base_ref == 'main' || github.ref == 'refs/heads/main' || "
+                    "github.event_name == 'workflow_dispatch')")
+    assert "refs/heads/main" not in workflows()["concurrency"]["cancel-in-progress"]
     assert "inputs.ref" not in when, "a caller's ref never reaches a run that can be dispatched"
 
 
@@ -150,3 +154,17 @@ def test_offline_skips_the_checks_that_reach_the_internet():
     for area, claim in network_checks:
         offline_check(area, claim, network=True)(external_check)
     assert scope["RESULTS"] == [(area, claim, None, "needs the internet") for area, claim in network_checks]
+
+
+def test_ci_installs_the_claude_agent_sdk_the_lock_holds():
+    """CI reads the version out of the lock, so a lock upgrade moves every job with it and none keeps an old pin."""
+    held = next(e.version for e in pinned.entries() if e.name == "claude-agent-sdk")
+    lines = [line.strip() for job in workflows()["jobs"].values() for step in job.get("steps", [])
+             for line in str(step.get("run", "")).splitlines()
+             if "pip install" in line and "claude-agent-sdk" in line]
+    assert len(lines) == 4, lines
+    for line in lines:
+        asked = re.search(r'"\$\((.*)\)"', line)
+        assert asked, f"CI writes its own version instead of reading the lock: {line}"
+        ran = subprocess.run(["bash", "-c", asked.group(1)], cwd=REPO, capture_output=True, text=True, check=True)
+        assert ran.stdout.strip() == f"claude-agent-sdk=={held}", line

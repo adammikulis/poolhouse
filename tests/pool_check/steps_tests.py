@@ -8,7 +8,7 @@ from pool_check.world import World, eventually
 
 
 def send(sender: Device, target: Device, *files: str):
-    """`scripts/test --on` as the sender's person would run it (its own tiny tree), against ``target``'s fingerprint."""
+    """`poolhouse test --on` as the sender's person would run it (its own tiny tree), against ``target``'s fingerprint."""
     repo = str(sender.root_of_checkout())
     return sender.run(sender.script("send_tests.py", "--repo", repo, "--on", target.fingerprint, "--expect", target.system_name, *files), env=sender.session_env(), timeout=300, check=False)
 

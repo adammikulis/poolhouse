@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from conftest import changed_files, file_mtimes
+
+from tests.kit.attribution import changed_files, file_mtimes
 
 
 def touch(root, rel):

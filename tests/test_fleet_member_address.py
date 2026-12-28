@@ -2,10 +2,10 @@
 
 import pytest
 from test_fleet_initial_setup import initial
-from test_fleet_ui import Serving, no_release_lookup
 
 from poolhouse.fleet.ui import UI
 from poolhouse.scrape.browser import Window, browser
+from tests.kit.daemon import Serving, no_release_lookup
 
 __all__ = ["no_release_lookup"]
 

@@ -1,13 +1,13 @@
-"""``poolhouse-store``: what a store holds, read two ways, and whether they agree.
+"""``poolhouse store``: what a store holds, read two ways, and whether they agree.
 
-    poolhouse-store check PATH          # every doc, node and edge by key and by scan
-    poolhouse-store check PATH --fix    # and rewrite the docs a scan reads empty
-    poolhouse-store docs PATH           # the documents, with their sizes
-    poolhouse-store doc PATH KEY        # one document, as JSON; --drop takes it out
-    poolhouse-store tidy PATH --apply   # the hygiene pass over a whole store
-    poolhouse-store tidy PATH --base-url URL --rejudge   # every held verdict asked again
-    poolhouse-store tidy --gold --base-url URL --fail-under 0.8   # score the judge
-    poolhouse-store embed PATH --smooth 2   # every vector spread over its neighbourhood
+    poolhouse store check PATH          # every doc, node and edge by key and by scan
+    poolhouse store check PATH --fix    # and rewrite the docs a scan reads empty
+    poolhouse store docs PATH           # the documents, with their sizes
+    poolhouse store doc PATH KEY        # one document, as JSON; --drop takes it out
+    poolhouse store tidy PATH --apply   # the hygiene pass over a whole store
+    poolhouse store tidy PATH --base-url URL --rejudge   # every held verdict asked again
+    poolhouse store tidy --gold --base-url URL --fail-under 0.8   # score the judge
+    poolhouse store embed PATH --smooth 2   # every vector spread over its neighbourhood
 
 ``tidy`` is offered when the build holds ``poolhouse.graph.tidy`` and ``embed`` when it holds
 ``poolhouse.graph.smoothing`` (``poolhouse.optional``).
@@ -181,7 +181,7 @@ def _tidy(args: argparse.Namespace, path: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="poolhouse-store",
+        prog="poolhouse store",
         description="What a graph store holds, read by key and by scan, and whether they agree.")
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser(

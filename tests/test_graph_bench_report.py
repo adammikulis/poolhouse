@@ -16,7 +16,6 @@ from __future__ import annotations
 import pathlib
 
 import pytest
-from conftest import scored_rows
 
 from poolhouse import bench
 from poolhouse.bench.gathered import (
@@ -30,6 +29,7 @@ from poolhouse.bench.gathered import (
 )
 from poolhouse.bench.report import report
 from poolhouse.serve.fit import Fit
+from tests.kit.bench import scored_rows
 
 GIB = 1024 ** 3
 
@@ -230,7 +230,7 @@ def test_another_room_is_answered_beside_this_machine(store, fits):
 
 def test_nothing_measured_for_memory_says_how_to_measure_it(store):
     body = report(bench.runs(store))
-    assert "poolhouse-serve fit MODEL --measure" in body
+    assert "poolhouse serve fit MODEL --measure" in body
 
 
 # -- the serving line --------------------------------------------------------------------

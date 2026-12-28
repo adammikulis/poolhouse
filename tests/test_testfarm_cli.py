@@ -1,19 +1,28 @@
 """poolhouse test init, check and list as a person runs them."""
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
-import sys
+from pathlib import Path
 
 from testfarm_project import SHELL_CONFIG, project, shell_project
 
+from poolhouse import testentry
 from poolhouse.testfarm import cli
 from poolhouse.testfarm.core import project as project_core
 from poolhouse.testfarm.model import parse
 
+ROOT = Path(__file__).resolve().parents[1]
+COMMANDS = {"init": cli.init, "check": cli.check, "list": cli.listing}
 
-def run(*args, capsys):
-    status = cli.COMMAND.run(list(args))
+
+def run(word, *args, capsys):
+    """The handler `poolhouse test WORD [--root DIR] [SELECTOR...] [--json]` calls, with the arguments that command line parses to."""
+    given = list(args)
+    root = given.pop(given.index("--root") + 1) if "--root" in given else "."
+    given = [a for a in given if a != "--root"]
+    status = COMMANDS[word](argparse.Namespace(root=root, json="--json" in given, select=[a for a in given if a != "--json"]))
     captured = capsys.readouterr()
     return status, captured.out, captured.err
 
@@ -47,12 +56,12 @@ def test_list_prints_units_narrowed_by_selectors_and_as_json(tmp_path, capsys):
     assert status == 4 and "matches no unit" in err
 
 
-def test_the_command_runs_as_a_module_and_its_help_names_the_three_commands(tmp_path):
+def test_the_command_runs_a_project_with_no_runner_and_its_help_names_the_commands(tmp_path):
     root = shell_project(tmp_path)
-    help_text = subprocess.run([sys.executable, "-m", "poolhouse.testfarm.cli", "--help"], capture_output=True, text=True, timeout=120)
-    assert help_text.returncode == 0 and all(word in help_text.stdout for word in ("init", "check", "list"))
-    done = subprocess.run([sys.executable, "-m", "poolhouse.testfarm.cli", "check", "--root", str(root)], capture_output=True, text=True,
-                          timeout=120)
+    env = testentry.environment(ROOT)
+    help_text = subprocess.run(testentry.command("--help"), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    assert help_text.returncode == 0 and all(word in help_text.stdout for word in ("init", "check", "list", "devices", "stop"))
+    done = subprocess.run(testentry.command("check", "--root", str(root)), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0 and "units: 2 from 2 ids" in done.stdout, done.stderr
 
 

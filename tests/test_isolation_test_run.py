@@ -680,3 +680,21 @@ def test_a_run_cannot_move_or_replace_the_folders_it_writes(tmp_path, monkeypatc
         runs.stop()
     assert said == {"inside": "0", "temp": "1", "slots": "1", "root": "1"}, said
     assert (tmp_path / "slots").is_dir() and not list((tmp_path / "slots").glob("run-moved"))
+
+
+def test_poolhouse_test_runs_the_stages_own_runner_in_the_fence_and_only_where_the_stage_carries_one(tmp_path):
+    stage = project(tmp_path, "echo unused\n")
+    bare = test_run.Runs(str(stage))
+    try:
+        with pytest.raises(ValueError, match=r"only where the project carries scripts/testrun\.py"):
+            bare(["poolhouse", "test", "all"])
+    finally:
+        bare.stop()
+    (stage / "scripts" / "testrun.py").write_text("import os\n\n\ndef main(argv):\n    print(*argv, os.environ.get('POOLHOUSE_TEST_RUN', '')[:0] or 'fenced')\n")
+    runs = test_run.Runs(str(stage))
+    try:
+        assert runs.forwards
+        assert runs(["poolhouse", "test", "all", "x"])["output"].strip() == "all x fenced"
+    finally:
+        runs.stop()
+

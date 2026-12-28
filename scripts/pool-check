@@ -19,6 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "scripts" / "hooks"))
+import find_python  # noqa: E402
+
+find_python.rerun()
 
 if __name__ == "__main__":
     from poolhouse import home

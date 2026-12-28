@@ -4,10 +4,12 @@ import importlib
 import importlib.util
 import runpy
 import sys
+from functools import partial
 from importlib.metadata import distribution
 from pathlib import Path
 
 from poolhouse import agent_dependency
+from poolhouse.command import TOOLS
 
 from . import launch
 
@@ -33,10 +35,17 @@ def _owned(module):
     return path + ".py" in files or path + "/__main__.py" in files
 
 
+def _named(module, name):
+    return getattr(importlib.import_module(module), name)
+
+
 def _target(module):
-    targets = {point.value: point for point in distribution("poolhouse").entry_points
+    """The one command function ``module`` declares: a console script's, else a routed tool's."""
+    targets = {point.value: point.load for point in distribution("poolhouse").entry_points
                if point.group == "console_scripts" and point.module == module}
-    return next(iter(targets.values())).load() if len(targets) == 1 else None
+    targets = targets or {value: partial(_named, module, value.partition(":")[2])
+                          for value in TOOLS.values() if value.partition(":")[0] == module}
+    return next(iter(targets.values()))() if len(targets) == 1 else None
 
 
 def _runnable(module):

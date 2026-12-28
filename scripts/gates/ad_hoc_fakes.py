@@ -26,7 +26,7 @@ def scan(path: Path, where: str) -> list[Finding]:
     if tree is None:
         return out
     for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name.startswith("Fake"):
+        if isinstance(node, ast.ClassDef) and node.name.lstrip("_").startswith("Fake"):
             out.append(Finding(where, node.lineno, f"class {node.name}"))
         elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
               and node.name.startswith("fake_")):

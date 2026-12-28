@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 from browser_expect import expect
-from conftest import write_gguf
 from test_chat_inline_model_browser import inline_models  # noqa: F401
 from test_studio_canvas_browser import studio_browser  # noqa: F401
 
 from poolhouse.fleet.serving import Served
+from tests.kit.gguf import write_gguf
 
 pytestmark = pytest.mark.slow
 

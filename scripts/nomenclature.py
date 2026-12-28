@@ -107,7 +107,7 @@ def policy(root: Path) -> tuple[dict, dict]:
         except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
             raise ValueError("Missing or malformed vocabulary policy") from exc
     rules, allow = data
-    names = {"stems", "kind_stems", "overrides", "literal", "phrase", "family", "revoke_near", "renames", "gate",
+    names = {"stems", "kind_stems", "overrides", "literal", "phrase", "family", "near", "renames", "gate",
              "retired"}
     if rules.keys() - names or not {"family", "stems", "gate"} <= rules.keys():
         raise ValueError("Unknown or incomplete vocabulary rules")
@@ -122,7 +122,10 @@ def policy(root: Path) -> tuple[dict, dict]:
         raise ValueError("Invalid vocabulary families")
     if not rules["stems"] or not isinstance(kinds, dict) or not all(_table(v) for v in kinds.values()):
         raise ValueError("Invalid vocabulary stems")
-    if not _strings(rules.get("revoke_near", [])):
+    near = rules.get("near", {})
+    if not isinstance(near, dict) or not all(isinstance(v, dict) and {"words", "beside"} <= set(v) <= {"words", "beside", "line"}
+                                             and _strings(v["words"]) and _strings(v["beside"])
+                                             and _boolean(v.get("line", False)) for v in near.values()):
         raise ValueError("Invalid vocabulary neighboring words")
     _entries(rules, "literal", {"old": _text, "new": _text, "paths": _strings}, {"old", "new"})
     _entries(rules, "phrase", {"pattern": _text, "new": _text, "kinds": _strings,
@@ -188,7 +191,10 @@ class Vocabulary:
         self.phrases = [(re.compile(r["pattern"], re.I if r.get("ignore_case", True) else 0), r["new"],
                          tuple(r.get("kinds", ())), r["family"]) for r in rules.get("phrase", [])]
         self.families: dict[str, str] = {w: f for f, ws in rules.get("family", {}).items() for w in ws}
-        self.revoke_near: set[str] = set(rules.get("revoke_near", []))
+        self.near: dict[str, frozenset[str]] = {word: frozenset(rule["beside"]) for rule in rules.get("near", {}).values()
+                                                for word in rule["words"]}
+        self.on_line: frozenset[str] = frozenset(word for rule in rules.get("near", {}).values() if rule.get("line", False)
+                                                 for word in rule["words"])
         self.exclude = [(e["path"], e["reason"]) for e in allow.get("exclude", [])]
         self.allow = [(pattern, tuple(a["words"]), a["reason"]) for a in allow.get("allow", [])
                       for pattern in ([a["path"]] if isinstance(a["path"], str) else a["path"])]
@@ -234,27 +240,29 @@ class Vocabulary:
         """The family a part belongs to ('' when it is not a banned word)."""
         return self.families.get(part.lower(), "")
 
-    def banned_parts(self, parts: list[str]) -> list[str]:
-        """The family of each part, '' for a part that is allowed: a revoke part counts only beside a
-        device, member, machine or pool, where it means taking one out; a key is still revoked."""
+    def banned_parts(self, parts: list[str], around: frozenset[str] = frozenset()) -> list[str]:
+        """The family of each part, '' for a part that is allowed: a word the rules name under ``near`` counts only
+        beside one of its words, within three parts of the identifier or among the words ``around`` it on its line."""
         out = []
         for i, part in enumerate(parts):
             fam = self.family(part)
-            if fam == "revoke":
-                near = [p.lower() for p in parts[max(0, i - 3):i + 4] if p != "_"]
-                fam = fam if self.revoke_near & set(near) else ""
+            beside = self.near.get(part.lower())
+            if fam and beside is not None:
+                close = {p.lower() for p in parts[max(0, i - 3):i + 4] if p != "_"}
+                close |= around if part.lower() in self.on_line else frozenset()
+                fam = fam if beside & close else ""
             out.append(fam)
         return out
 
-    def new_word(self, word: str, keep: set[str], kind: str = "") -> str:
+    def new_word(self, word: str, keep: set[str], kind: str = "", around: frozenset[str] = frozenset()) -> str:
         """``word`` in the vocabulary; the same word when nothing in it is banned or allowed to stay."""
         if word in self.keep_tokens:
             return word
-        if word in self.overrides and self.family_of_word(word) not in keep:
+        if word in self.overrides and self.family_of_word(word, around) not in keep:
             return self.overrides[word]
         parts = self.parts(word)
         out = []
-        for part, fam in zip(parts, self.banned_parts(parts), strict=True):
+        for part, fam in zip(parts, self.banned_parts(parts, around), strict=True):
             if fam and fam not in keep and part.lower() in self.stems:
                 out.append(carry_case(part, self.kind_stems.get(kind, {}).get(part.lower(), self.stems[part.lower()])))
             else:
@@ -262,9 +270,13 @@ class Vocabulary:
         return PROJECT_BOARD.sub(lambda m: m.group(1).capitalize() if m.group(0)[0].isupper() else m.group(1),
                                  "".join(out)) if "board" in "".join(out).lower() else "".join(out)
 
-    def family_of_word(self, word: str) -> str:
-        """The first banned family a word holds, or ''."""
-        return next((f for f in self.banned_parts(self.parts(word)) if f), "")
+    def needs_context(self, word: str) -> bool:
+        """Whether a word holds a part that counts only beside another word, so its line must be read around it."""
+        return any(part.lower() in self.on_line for part in self.parts(word))
+
+    def family_of_word(self, word: str, around: frozenset[str] = frozenset()) -> str:
+        """The first banned family a word holds, or '' (``around``: the words near it on its line)."""
+        return next((f for f in self.banned_parts(self.parts(word), around) if f), "")
 
     def rewrite(self, text: str, path: str) -> tuple[str, collections.Counter]:
         """``text`` rewritten for the file at ``path``, and how many times each family changed it."""
@@ -285,9 +297,10 @@ class Vocabulary:
 
         def word(match: re.Match) -> str:
             old = match.group(0)
-            new = self.new_word(old, keep, kind if plain_word(text, match) else "")
+            around = near_words(text, match.start(), match.end()) if self.needs_context(old) else frozenset()
+            new = self.new_word(old, keep, kind if plain_word(text, match) else "", around)
             if new != old:
-                hits[self.family_of_word(old)] += 1
+                hits[self.family_of_word(old, around)] += 1
             return new
 
         return WORD.sub(word, text), hits
@@ -312,13 +325,24 @@ class Vocabulary:
         """
         keep, found = self.allowed(path), []
         for n, line in enumerate(text.split("\n"), 1):
-            for word in WORD.findall(line):
-                family = self.family_of_word(word)
+            for match in WORD.finditer(line):
+                word = match.group(0)
+                around = near_words(line, match.start(), match.end()) if self.needs_context(word) else frozenset()
+                family = self.family_of_word(word, around)
                 if family and family not in keep and word not in self.keep_tokens:
                     found.append((n, word, family))
             found += [(n, m.group(0), fam) for pattern, fam, _ in self.gates if fam not in keep
                       for m in pattern.finditer(line)]
         return found + self.retired_hits(text, path, landed=True)
+
+
+def near_words(text: str, start: int, end: int) -> frozenset[str]:
+    """The parts of the three words on each side of ``text[start:end]`` on its line, lower-cased, the word itself included."""
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    before = WORD.findall(text[line_start:start])[-3:]
+    after = WORD.findall(text[end:line_end if line_end >= 0 else len(text)])[:3]
+    return frozenset(part.lower() for word in (*before, text[start:end], *after) for part in PART.findall(word))
 
 
 def plain_word(text: str, match: re.Match) -> bool:

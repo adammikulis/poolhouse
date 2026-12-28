@@ -461,7 +461,7 @@ def _memory(doc: Doc, fits: Sequence[Any],
 
     doc.head(2, "Memory")
     if not fits and not any(rows for _, rows in elsewhere):
-        doc.para("Nothing measured. `poolhouse-serve fit MODEL --measure` serves it once "
+        doc.para("Nothing measured. `poolhouse serve fit MODEL --measure` serves it once "
                  "and records what it allocated.")
         return
     if fits:

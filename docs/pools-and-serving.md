@@ -594,7 +594,7 @@ heard of the removal still syncs with it, and it used to take the entries the re
 
 ### 1.17 The agent's founding path, as built (2026-10-11), and what remains
 
-`ph.pool.found(name, policy)` and `poolhouse-workspace pool found [NAME] [--policy open|secure]` (`src/poolhouse/board/founding.py`) are the Python
+`ph.pool.found(name, policy)` and `poolhouse pool found [NAME] [--policy open|secure]` (`src/poolhouse/board/founding.py`) are the Python
 client of `pool_draft_found`, `pool_found`, `pool_draft` and `pool_submit`. A draft is open to the live session of a vouched pool member, and only the
 device's own session gets a card or a key the node makes for this computer: an agent's draft carries `card: null` and a `{"computer": true}` key is refused to it.
 The agent drafts the charter on the node, the person's key signs
@@ -605,7 +605,7 @@ system's prompt on the real home), and that key signs the grant. A device alread
 X" and changes nothing. Every refusal is a `Refusal` (an `ph.Denied`): one sentence of at most 160 characters, what is needed, where the person
 taps and what the agent does next. The node writes the `pool_created` event to the pool board's audit.
 
-**An agent founds a pool of its own session.** `ph.pool.found` in an agent's process and `poolhouse-workspace pool found` call `pool_create` with the agent's own
+**An agent founds a pool of its own session.** `ph.pool.found` or `poolhouse pool found` in an agent's process call `pool_create` with the agent's own
 token; the node makes this device the pool's admission signer (charter `device_founder`), asks nobody, and makes no key for a person. The agent then opens join
 windows with `add_device` (the node checks that the caller is a live main session registered from the process tree it runs in, never a subagent or task worker, and writes `admission_window` to the audit), and the devices that join are admitted by
 the signer. The agent signs no governance act: until the local person claims ownership (`ph.pool.claim_owner`, with a key held in the OS keystore for this pool)
@@ -714,7 +714,7 @@ same budget: in the normal case there is no other, so security adds no step the 
 | 3 | The computer's app shows "Link your phone" with a code; scans it with the phone and confirms both screens show the same three words (`link-phone` twice) | Enrols the person's strong key | "The words don't match, so I stopped. Start again." |
 | 4 | Says "Make a pool called home" (`say`) | `pool_create`; an approval reaches the phone | "I need your OK to make the pool; check your phone." |
 | 5 | Taps once on the phone: "Create pool 'home' (secure) on this computer. Bring in your boards: proj, notes. Your agents can add devices and use its models for 30 days. [Approve]" (`tap`; the same approval carries the default bundle, listed in plain words, and the list of boards to bind) | Signs the charter, the delegate and the grants; binds the boards the person left checked; the pool exists | "That approval ran out; tell me again." |
-| 6 | Says "Serve a small model for my pool" (`say`) | The broker takes the lease (`poolhouse-serve up`), then `serve_offer` to `home` under the bundle | "There isn't room for that model; I'll pick a smaller one." |
+| 6 | Says "Serve a small model for my pool" (`say`) | The broker takes the lease (`poolhouse serve up`), then `serve_offer` to `home` under the bundle | "There isn't room for that model; I'll pick a smaller one." |
 
 Budget: install 2, os-prompt 3, link-phone 2, say 2, tap 1 = 10 human steps, 0 terminal steps. Why each security step is there: the
 phone app (the strong key lives on the phone), the camera prompt (to read the code; typing six digits instead costs a step too),
@@ -912,7 +912,7 @@ board, never to a shared board.
 | `sync_now {pool}`, `shard_call {pool, device, ...}`, `capacity {pool}` | as today | per pool; ambiguity is a plain question |
 
 Command line for agents (`--json` everywhere): `poolhouse pool list | status | create | join | add-device | remove | leave |
-reissue | admins`, `poolhouse board share | unshare | sharing`, `poolhouse-serve offer | withdraw | offers | offered |
+reissue | admins`, `poolhouse board share | unshare | sharing`, `poolhouse serve offer | withdraw | offers | offered |
 usage | stop`.
 
 ### 4.4 Devices on different networks: the tailnet
@@ -1157,7 +1157,7 @@ a fourth device in neither is refused) and `board-shared-non-member`.
 
 ### 7.1 What exists, and the gap
 
-The broker (`poolhouse-serve`, `docs/serving.md`) is per device: `up` is a lease, one server per port, the lease is held by a
+The broker (`poolhouse serve`, `docs/serving.md`) is per device: `up` is a lease, one server per port, the lease is held by a
 detached process. It listens on loopback only, a request to another device's model goes through the old daemon's `/infer` proxy,
 and nothing says which pool may call which model. The node has the `model_slot` and `gpu` resources and per-device lease
 authority (`docs/node.md`, "Leases"), and the Python broker does not take its leases from the node yet (`docs/node.md`, "What is

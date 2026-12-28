@@ -93,7 +93,7 @@ def test_the_command_the_workflow_prints_reproduces_the_committed_real_model_bas
     assert {"chat", "loop", "compaction", "isolation"}.isdisjoint(given["--scenarios"].split(","))
     assert "stub" not in meta["command"].lower() and "--success-tolerance" in command and "--ttd-tolerance" in command
     pull = not_run_notice()["env"]["PULL"]
-    assert pull.startswith("poolhouse-models pull hf:") and pull.endswith(meta["model"])
+    assert pull.startswith("poolhouse models pull hf:") and pull.endswith(meta["model"])
 
 
 def test_the_redteam_workflow_is_scheduled_and_pins_what_it_uses():

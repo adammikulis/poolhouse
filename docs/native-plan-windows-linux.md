@@ -294,7 +294,7 @@ word replacement of internal protocol states. Capture inspected screenshots at e
 
 ## Verification and completion
 
-Use named scripts/test selectors chosen by affected.py, maintained broker admission, independent security review,
+Use named poolhouse test selectors chosen by affected.py, maintained broker admission, independent security review,
 parent regressions and mutation probes. Extend selection to Rust, generated contracts, clients, installers and native
 packaging. Never raise budgets/timeouts, weaken checks, rerun unexplained failures, or substitute model behavior.
 Measure queue/build/fixture/execution/teardown separately. Reuse only when the runner validates it; execute gates and

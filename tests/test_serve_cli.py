@@ -1,7 +1,7 @@
-"""``poolhouse-serve``: what it prints, what it exits with, and what it refuses to do.
+"""``poolhouse serve``: what it prints, what it exits with, and what it refuses to do.
 
 The adoption paths run against `CannedServer` on a real socket, so the refusals here
-are the library's own, reached the way a person's `poolhouse-serve status` reaches a live
+are the library's own, reached the way a person's `poolhouse serve status` reaches a live
 one. No model is loaded anywhere in this file.
 """
 
@@ -10,63 +10,51 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import subprocess
-import sys
-import time
 from dataclasses import replace
 
 import pytest
-from conftest import (
-    LLAMA_SERVER_HELP,
-    fake_binary,
-    fake_memory,
-    fake_process,
-    write_gguf,
-)
+from conftest import LLAMA_SERVER_HELP, fake_binary
 
 from poolhouse import hub
 from poolhouse.client import is_healthy
 from poolhouse.client.counters import Speculative
-from poolhouse.serve import cli, holding, lifecycle_cli, ops
+from poolhouse.fleet.serving import beacon
+from poolhouse.serve import (
+    broker_leasing,
+    cli,
+    lifecycle_cli,
+    manager as manager_module,
+    status_cli,
+)
 from poolhouse.serve.backend import ServerSpec
-from poolhouse.serve.ports import free_port
 from poolhouse.testing import FakePreflight
-from poolhouse.testing.canned import Canned, CannedServer
-from poolhouse.testing.registry import record_server
+from tests.kit.broker_asks import asked_of_broker, no_manager
+from tests.kit.gguf import write_gguf
+from tests.kit.ports import free_port
+from tests.kit.procs import ended, executable, fake_memory, fake_process, sleeping
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases", "named_context")
 
 MODEL = "tinyfixture-4B-Q4_K_M.gguf"
+LLAMA_META = {"general.architecture": "llama", "llama.block_count": 32,
+              "llama.attention.head_count_kv": 8, "llama.attention.key_length": 128}
 
 
 @pytest.fixture
 def state(tmp_path, monkeypatch):
     """Point the CLI at a lease file of its own."""
-    path = tmp_path / "servers.json"
-    monkeypatch.setattr(ops, "lease_file", lambda: path)
-    return path
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
+    return tmp_path / "servers.json"
 
 
 @pytest.fixture
-def serving(state):
-    """llama-servers on real sockets, recorded in the lease file as this machine's own
-    unless ``recorded=False``, closed at the end of the test."""
-    started: list[CannedServer] = []
+def serving(canned_servers, state):
+    """A canned llama-server, recorded in the lease file as this machine's own unless ``recorded=False``."""
+    def start(*, recorded: bool = True, **held):
+        return canned_servers(MODEL, recorded=state if recorded else None, **held)
 
-    def start(*, recorded: bool = True, **held) -> CannedServer:
-        held.setdefault("served_path", f"/models/{MODEL}")
-        held.setdefault("context", 4096)
-        fake = CannedServer(Canned(**held))
-        started.append(fake)
-        if recorded:
-            record_server(state, fake.port, model=MODEL, cache_type_k="q8_0",
-                          cache_type_v="q8_0")
-        return fake
-
-    yield start
-    for fake in started:
-        fake.close()
+    return start
 
 
 def record(state, port: int, *, pid: int, owner_pid: int) -> None:
@@ -74,20 +62,6 @@ def record(state, port: int, *, pid: int, owner_pid: int) -> None:
         "port": port, "pid": pid, "owner_pid": owner_pid, "backend": "llama.cpp",
         "model": MODEL, "base_url": f"http://127.0.0.1:{port}",
     }}))
-
-
-def asking(monkeypatch, seen, *, leave=False):
-    """`up` as far as asking the broker: what it asks is kept in ``seen``, and (``leave``)
-    the command is left there instead of holding anything."""
-    def up(spec, *, manager, **kw):
-        seen["spec"] = spec
-        if leave:
-            raise SystemExit(0)
-        return holding.Hold(id="lease", shape="s", model=str(spec.model), context=spec.context,
-                            parallel=spec.parallel, status="ready", port=spec.port or 1,
-                            base_url=f"http://127.0.0.1:{spec.port or 1}", adopted=True)
-
-    monkeypatch.setattr(holding, "up", up)
 
 
 class TestStatus:
@@ -176,7 +150,7 @@ class TestStatus:
         record(state, instance.port, pid=4242, owner_pid=4242)
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
-        assert "started by 'poolhouse-serve up'" in capsys.readouterr().out
+        assert "started by 'poolhouse serve up'" in capsys.readouterr().out
 
     def test_the_process_holding_the_lease_is_named(self, serving, state, capsys):
         instance = serving()
@@ -203,11 +177,10 @@ class TestStatus:
 class TestUp:
 
     def test_the_flags_default_to_the_modules_own_shape(self, state, monkeypatch, capsys):
-        seen: dict[str, object] = {}
-        asking(monkeypatch, seen)
+        seen = asked_of_broker(monkeypatch)
         assert cli.main(["up", MODEL]) == 0
 
-        spec = seen["spec"]
+        spec = seen[-1]
         default = ServerSpec(model="")
         assert spec.port == 0, "the caller does not pick the port; the broker does"
         assert default.context == 0, "no context of its own: the fit answers it where the server is leased"
@@ -233,22 +206,14 @@ class TestDown:
         assert is_healthy(instance.base_url)
 
     def test_it_stops_a_server_this_machine_started(self, state, capsys):
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         port = free_port()
-        record(state, port, pid=proc.pid, owner_pid=proc.pid)
-        try:
+        with sleeping() as proc:
+            record(state, port, pid=proc.pid, owner_pid=proc.pid)
             assert cli.main(["down", "--port", str(port)]) == 0
             assert f"stopped http://127.0.0.1:{port}" in capsys.readouterr().out
 
-            deadline = time.monotonic() + 10
-            while proc.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.05)
-            assert proc.poll() is not None, "the recorded process is still running"
+            assert ended(proc), "the recorded process is still running"
             assert json.loads(state.read_text()) == {}
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait()
 
     def test_a_stale_record_is_cleared_without_pretending_it_stopped_something(
             self, state, capsys):
@@ -265,34 +230,22 @@ class TestDown:
         assert "nothing is serving" in capsys.readouterr().out
 
 
-def sleeper():
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-
-
-def ended(proc, within: float = 10.0) -> bool:
-    deadline = time.monotonic() + within
-    while proc.poll() is None and time.monotonic() < deadline:
-        time.sleep(0.05)
-    return proc.poll() is not None
-
-
 class TestDownOrphans:
     """`down --orphans` stops every recorded server whose leasing process has gone, and
     nothing else: not one another live process holds, not one `up` detached under its
     own pid."""
 
     def test_it_stops_the_orphans_and_leaves_the_rest(self, state, capsys):
-        orphan, held, own = sleeper(), sleeper(), sleeper()
-        ports = free_port(), free_port(), free_port()
-        state.write_text(json.dumps({
-            str(ports[0]): {"port": ports[0], "pid": orphan.pid, "owner_pid": 999_999_998,
-                            "backend": "llama.cpp", "model": MODEL},
-            str(ports[1]): {"port": ports[1], "pid": held.pid, "owner_pid": os.getppid(),
-                            "backend": "llama.cpp", "model": MODEL},
-            str(ports[2]): {"port": ports[2], "pid": own.pid, "owner_pid": own.pid,
-                            "backend": "llama.cpp", "model": MODEL},
-        }))
-        try:
+        with sleeping() as orphan, sleeping() as held, sleeping() as own:
+            ports = free_port(), free_port(), free_port()
+            state.write_text(json.dumps({
+                str(ports[0]): {"port": ports[0], "pid": orphan.pid, "owner_pid": 999_999_998,
+                                "backend": "llama.cpp", "model": MODEL},
+                str(ports[1]): {"port": ports[1], "pid": held.pid, "owner_pid": os.getppid(),
+                                "backend": "llama.cpp", "model": MODEL},
+                str(ports[2]): {"port": ports[2], "pid": own.pid, "owner_pid": own.pid,
+                                "backend": "llama.cpp", "model": MODEL},
+            }))
             assert cli.main(["down", "--orphans"]) == 0
             out = capsys.readouterr().out
             assert f"stopped http://127.0.0.1:{ports[0]} (pid {orphan.pid})" in out
@@ -302,11 +255,6 @@ class TestDownOrphans:
             assert held.poll() is None and own.poll() is None, "only the orphan is stopped"
             left = json.loads(state.read_text())
             assert set(left) == {str(ports[1]), str(ports[2])}
-        finally:
-            for proc in (orphan, held, own):
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait()
 
     def test_a_record_whose_server_is_also_gone_is_not_an_orphan(self, state, capsys):
         port = free_port()
@@ -322,7 +270,7 @@ class TestDownOrphans:
 class TestTellingTheFleet:
     """A server nobody announced is a server no other machine can use.
 
-    `poolhouse-serve up` leased and recorded the port in its own state file and stopped there, so a
+    `poolhouse serve up` leased and recorded the port in its own state file and stopped there, so a
     member asking who is serving a model saw nothing and loaded its own copy — while a working
     serving sat idle on this machine.
     """
@@ -335,7 +283,7 @@ class TestTellingTheFleet:
     def test_putting_a_model_up_announces_it(self, serving, state, tmp_path, monkeypatch):
         root = tmp_path / "traind"
         root.mkdir()
-        asking(monkeypatch, {})
+        asked_of_broker(monkeypatch)
         instance = serving(slots=2)
         assert cli.main(["up", MODEL, "--port", str(instance.port), "--parallel", "2",
                          "--root", str(root)]) == 0
@@ -349,7 +297,7 @@ class TestTellingTheFleet:
 
         root = home.state("traind")
         root.mkdir(parents=True)
-        asking(monkeypatch, {})
+        asked_of_broker(monkeypatch)
         instance = serving()
         assert cli.main(["up", MODEL, "--port", str(instance.port)]) == 0
         assert [s.port for s in self.beacon(root).all()] == [instance.port]
@@ -359,60 +307,22 @@ class TestTellingTheFleet:
         """A registration outlives its server, and the beacon then points at a dead port."""
         root = tmp_path / "traind"
         root.mkdir()
-        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         port = free_port()
-        record(state, port, pid=proc.pid, owner_pid=proc.pid)
-        self.beacon(root).register(port, models=[MODEL], slots=1)
-        try:
+        with sleeping() as proc:
+            record(state, port, pid=proc.pid, owner_pid=proc.pid)
+            self.beacon(root).register(port, models=[MODEL], slots=1)
             assert [s.port for s in self.beacon(root).all()] == [port]
             assert cli.main(["down", "--port", str(port), "--root", str(root)]) == 0
-        finally:
-            proc.kill()
-            proc.wait(timeout=5)
         assert self.beacon(root).all() == [], "the beacon still points at a dead port"
 
     def test_a_machine_with_no_fleet_is_not_given_one(self, serving, state, tmp_path, monkeypatch):
         """Announcing is for machines in a fleet; the rest get no stray files."""
         root = tmp_path / "never-set-up"
-        asking(monkeypatch, {})
+        asked_of_broker(monkeypatch)
         instance = serving()
         assert cli.main(["up", MODEL, "--port", str(instance.port), "--root", str(root)]) == 0
         assert not root.exists()
-        assert ops.beacon(str(root)) is None
-
-
-def test_a_draft_is_passed_through_and_auto_asks_the_one_chooser(monkeypatch, tmp_path, capsys):
-    """`--draft auto` is `hub.choose_head`'s decision for the binary that will serve, and
-    the decision is said out loud; anything else is taken as written."""
-    import huggingface_hub
-
-    import poolhouse.hub as hub
-    from poolhouse.serve.ops import drafted
-
-    hub._DRAFT_NOTES.clear()
-    shelves = {"maker/thing-GGUF": [("weights.gguf", 4_000_000_000),
-                                    ("mtp-model.gguf", 40_000_000)]}
-    monkeypatch.setattr(hub, "files", lambda repo, **kw: shelves.get(repo, []))
-
-    def no_readme(*a, **k):
-        raise OSError("no readme")
-
-    monkeypatch.setattr(huggingface_hub, "hf_hub_download", no_readme)
-    binary = tmp_path / "llama-server"
-    binary.write_text("#!/bin/sh\nexit 0\n")
-    binary.chmod(0o755)
-
-    assert drafted("hf:maker/thing-GGUF/weights.gguf", "auto", binary=binary) == \
-        "hf:maker/thing-GGUF/mtp-model.gguf"
-    assert "shipped beside the weights" in capsys.readouterr().err
-
-    # anything else is taken as written, and asked for nothing
-    assert drafted("hf:maker/thing-GGUF/weights.gguf", "/models/small.gguf") == "/models/small.gguf"
-    assert drafted("hf:maker/thing-GGUF/weights.gguf", "") == ""
-
-    # a local file from nowhere the Hub knows, with nothing beside it, has no head
-    assert drafted(str(tmp_path / "big.gguf"), "auto", binary=binary) == ""
-    assert "no head shipped" in capsys.readouterr().err
+        assert beacon(str(root)) is None
 
 
 def test_up_withholds_a_fork_only_head_from_mainline_and_says_why(monkeypatch, tmp_path, capsys,
@@ -421,7 +331,7 @@ def test_up_withholds_a_fork_only_head_from_mainline_and_says_why(monkeypatch, t
     and prints the chooser's reason with the README's own sentence under it. Mutation: pass
     `borrows=True` in `cmd_up` -- the head is served and the load fails at the far end."""
     import poolhouse.hub as hub
-    from poolhouse.serve import cli, ops
+    from poolhouse.serve import cli
     from poolhouse.testing.fakehub import FakeHub
 
     hub._DRAFT_NOTES.clear()
@@ -435,11 +345,8 @@ def test_up_withholds_a_fork_only_head_from_mainline_and_says_why(monkeypatch, t
     preflight = FakePreflight()
     monkeypatch.setattr("poolhouse.serve.preflight.Preflight", preflight)
     monkeypatch.setattr("poolhouse.hub.room", lambda: 0)
-    monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
-    binary = tmp_path / "current" / "llama-server"
-    binary.parent.mkdir()
-    binary.write_text("#!/bin/sh\necho usage: llama-server\n")
-    binary.chmod(0o755)
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
+    binary = executable(tmp_path / "current" / "llama-server", "#!/bin/sh\necho usage: llama-server\n")
 
     code = cli.main(["up", "hf:maker/flash-GGUF/flash-Q4.gguf", "--preflight-only",
                      "--binary", str(binary), "--draft", "auto", "--port", str(free_port())])
@@ -450,70 +357,6 @@ def test_up_withholds_a_fork_only_head_from_mainline_and_says_why(monkeypatch, t
     assert "withheld: this head borrows its target's embeddings" in err
     assert "These do not work on mainline" in err
     assert "--build NAME" in err
-
-
-def test_auto_finds_the_draft_head_lying_beside_a_local_model(tmp_path):
-    """A cached repository puts the mtp- head in the model's own directory, so a local path
-    resolves by looking rather than by asking the Hub about a file already on the disk."""
-    from poolhouse.serve.ops import drafted
-
-    where = tmp_path / "snapshots" / "abc123"
-    where.mkdir(parents=True)
-    (where / "thing-it-qat-UD-Q4_K_XL.gguf").write_bytes(b"weights")
-    (where / "mmproj-BF16.gguf").write_bytes(b"vision, not a draft")
-
-    model = where / "thing-it-qat-UD-Q4_K_XL.gguf"
-    assert drafted(str(model), "auto") == ""          # nothing shipped one
-
-    (where / "mtp-thing-it.gguf").write_bytes(b"draft head")
-    assert drafted(str(model), "auto") == str(where / "mtp-thing-it.gguf")
-
-    # and the projector is never mistaken for one
-    assert "mmproj" not in drafted(str(model), "auto")
-
-
-def test_a_head_is_found_across_revisions_of_the_same_repository(tmp_path):
-    """A Hub cache keeps one folder per revision. Weights fetched in August and a draft head
-    fetched today land in different ones, so "beside the weights" finds nothing -- which is
-    what happened: `--draft auto` reported no head for a model that ships three, and would
-    have run a whole experiment unaccelerated without saying so."""
-    from poolhouse.serve.ops import drafted
-
-    snaps = tmp_path / "models--maker--thing-GGUF" / "snapshots"
-    old = snaps / "aaaaaaaa" / "UD-IQ4_XS"
-    new = snaps / "bbbbbbbb" / "MTP"
-    old.mkdir(parents=True)
-    new.mkdir(parents=True)
-    model = old / "thing-UD-IQ4_XS-00001-of-00003.gguf"
-    model.write_bytes(b"weights")
-    (new / "mtp-thing-Q8_0.gguf").write_bytes(b"head")
-
-    assert not sorted(model.parent.glob("mtp-*.gguf")), "nothing beside the weights"
-    assert drafted(str(model), "auto").endswith("mtp-thing-Q8_0.gguf")
-
-    # the near cases still win over the far one
-    (model.parent / "mtp-thing-right-here.gguf").write_bytes(b"head")
-    assert drafted(str(model), "auto").endswith("mtp-thing-right-here.gguf")
-
-
-def test_a_head_named_for_its_method_is_found_and_says_which_kind(tmp_path):
-    """`mtp-` and `eagle3-` are both draft heads; a rule knowing only one reported no draft
-    for gpt-oss, which ships two EAGLE3 heads and no mtp- file."""
-    from poolhouse.hub import spec_for
-    from poolhouse.serve.ops import drafted
-
-    where = tmp_path / "m"
-    where.mkdir()
-    model = where / "oss-MXFP4.gguf"
-    model.write_bytes(b"weights")
-    (where / "eagle3-oss-Q8_0.gguf").write_bytes(b"head")
-
-    found = drafted(str(model), "auto")
-    assert found.endswith("eagle3-oss-Q8_0.gguf")
-    assert spec_for(found) == "draft-eagle3"
-
-    assert drafted(str(model), "") == "", "not asked for, not looked for"
-    assert drafted(str(model), "/explicit/path.gguf") == "/explicit/path.gguf"
 
 
 def test_build_subcommand_is_wired_to_cmd_build(monkeypatch):
@@ -547,10 +390,9 @@ def test_up_refuses_a_flag_the_build_lacks_before_loading(tmp_path, monkeypatch,
     from poolhouse.serve import backend
     from poolhouse.serve.backend import flags_of
 
-    monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+    monkeypatch.setattr(manager_module, "lease_file", lambda: tmp_path / "servers.json")
     monkeypatch.setattr(backend, "_HELP", {})
-    binary = tmp_path / "llama-server"
-    binary.write_text("#!/bin/sh\nif [ \"$1\" = --help ]; then cat <<'HELP'\n"
+    binary = executable(tmp_path / "llama-server", "#!/bin/sh\nif [ \"$1\" = --help ]; then cat <<'HELP'\n"
                       "-m,    --model FNAME                    model path\n"
                       "-c,    --ctx-size N                     size of the prompt context\n"
                       "-ngl,  --gpu-layers, --n-gpu-layers N   layers in VRAM\n"
@@ -563,7 +405,6 @@ def test_up_refuses_a_flag_the_build_lacks_before_loading(tmp_path, monkeypatch,
                       "--spec-draft-n-max N                    tokens to draft (default: 3)\n"
                       "--draft, --draft-max N                  the argument has been removed\n"
                       "HELP\nfi\nexit 0\n")
-    binary.chmod(0o755)
     gguf = tmp_path / MODEL
     gguf.write_bytes(b"GGUF" + b"\x00" * 64)
     flags_of(binary)    # the help is read here, once; after this nothing may run
@@ -591,18 +432,15 @@ class TestPreflightOnly:
     def test_a_passing_preflight_exits_zero_and_never_leases(self, tmp_path, monkeypatch, capsys):
         import poolhouse.setup as setup_module
 
-        monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         monkeypatch.setattr(setup_module, "_arches", lambda binary: {"llama"})
 
-        def lease(self, spec, *, timeout=None, roam=True, **kw):
+        def lease(self, spec, **kw):
             raise AssertionError("--preflight-only must never lease a server")
 
-        monkeypatch.setattr(ops.ServerManager, "lease", lease)
+        monkeypatch.setattr(broker_leasing.Leasing, "take", lease)
 
-        gguf = write_gguf(tmp_path / MODEL, {
-            "general.architecture": "llama", "llama.block_count": 32,
-            "llama.attention.head_count_kv": 8, "llama.attention.key_length": 128,
-        })
+        gguf = write_gguf(tmp_path / MODEL, LLAMA_META)
         binary = fake_binary(tmp_path, help_text=LLAMA_SERVER_HELP)
         code = cli.main(["up", str(gguf), "--binary", str(binary), "--preflight-only",
                          "--port", str(free_port())])
@@ -615,13 +453,10 @@ class TestPreflightOnly:
         monkeypatch.setattr("poolhouse.serve.preflight.source_dir", lambda: tmp_path / "no-src")
         import poolhouse.setup as setup_module
 
-        monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         monkeypatch.setattr(setup_module, "_arches", lambda binary: {"gemma4"})  # not llama
 
-        gguf = write_gguf(tmp_path / MODEL, {
-            "general.architecture": "llama", "llama.block_count": 32,
-            "llama.attention.head_count_kv": 8, "llama.attention.key_length": 128,
-        })
+        gguf = write_gguf(tmp_path / MODEL, LLAMA_META)
         binary = fake_binary(tmp_path, help_text=LLAMA_SERVER_HELP)
         code = cli.main(["up", str(gguf), "--binary", str(binary), "--preflight-only",
                          "--port", str(free_port())])
@@ -634,56 +469,26 @@ class TestResolveModel:
     """A bare model name -- no `/`, no `hf:` -- used to be read as a relative path and fail
     preflight saying 'shards missing' for a model already in the Hub cache."""
 
-    def test_a_path_or_hf_reference_is_not_a_file_this_machine_holds(self):
-        import poolhouse.hub as hub_module
-
-        assert hub_module.located("hf:maker/thing-GGUF/thing.gguf") is None
-        assert hub_module.located("some/dir/thing.gguf") is None
-
-    def test_a_bare_name_found_in_the_hub_cache_resolves_to_its_real_path(
-            self, tmp_path, monkeypatch):
-        import poolhouse.hub as hub_module
-
-        cache = tmp_path / "hub"
-        snapshot = cache / "models--maker--thing-GGUF" / "snapshots" / "abc123"
-        snapshot.mkdir(parents=True)
-        gguf = snapshot / MODEL
-        gguf.write_bytes(b"x")
-        monkeypatch.setattr(hub_module, "default_roots", lambda root: [cache])
-
-        assert str(hub_module.located(MODEL)) == str(gguf.resolve())
-
-    def test_a_bare_name_found_nowhere_is_none(self, tmp_path, monkeypatch):
-        import poolhouse.hub as hub_module
-
-        monkeypatch.setattr(hub_module, "default_roots", lambda root: [tmp_path / "empty"])
-        assert hub_module.located(MODEL) is None
-
     def test_up_preflight_only_resolves_a_bare_name_and_reports_it(
             self, tmp_path, monkeypatch, capsys):
         import poolhouse.hub as hub_module
         import poolhouse.setup as setup_module
 
-        monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         cache = tmp_path / "hub"
         snapshot = cache / "models--maker--thing-GGUF" / "snapshots" / "abc123"
         snapshot.mkdir(parents=True)
-        gguf = write_gguf(snapshot / MODEL, {
-            "general.architecture": "llama", "llama.block_count": 32,
-            "llama.attention.head_count_kv": 8, "llama.attention.key_length": 128,
-        })
+        gguf = write_gguf(snapshot / MODEL, LLAMA_META)
         monkeypatch.setattr(hub_module, "hub_cache", lambda: cache)
         monkeypatch.setattr(setup_module, "_arches", lambda binary: {"llama"})
 
-        binary = tmp_path / "llama-server"
-        binary.write_text("#!/bin/sh\nif [ \"$1\" = --help ]; then cat <<'HELP'\n"
-                          + LLAMA_SERVER_HELP + "HELP\nfi\nexit 0\n")
-        binary.chmod(0o755)
+        binary = executable(tmp_path / "llama-server", "#!/bin/sh\nif [ \"$1\" = --help ]; then cat <<'HELP'\n"
+                            + LLAMA_SERVER_HELP + "HELP\nfi\nexit 0\n")
 
-        def lease(self, spec, *, timeout=None, roam=True, **kw):
+        def lease(self, spec, **kw):
             raise AssertionError("--preflight-only must never lease a server")
 
-        monkeypatch.setattr(ops.ServerManager, "lease", lease)
+        monkeypatch.setattr(broker_leasing.Leasing, "take", lease)
 
         code = cli.main(["up", MODEL, "--binary", str(binary), "--preflight-only",
                          "--port", str(free_port())])
@@ -706,7 +511,7 @@ class TestBuildFlag:
         """
         from poolhouse.serve import backend as backend_module
 
-        monkeypatch.setattr(ops, "lease_file", lambda: tmp_path / "servers.json")
+        monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
         calls: list[dict] = []
 
         class Spy(backend_module.LlamaServerBackend):
@@ -714,12 +519,13 @@ class TestBuildFlag:
                 calls.append(dict(kw))
                 super().__init__(**kw)
 
-        monkeypatch.setattr(backend_module, "LlamaServerBackend", Spy)
+        for module in (backend_module, manager_module):
+            monkeypatch.setattr(module, "LlamaServerBackend", Spy)
 
-        def lease(self, spec, *, timeout=None, roam=True, **kw):
+        def lease(self, spec, **kw):
             raise AssertionError("this fixture only records how the backend was built")
 
-        monkeypatch.setattr(ops.ServerManager, "lease", lease)
+        monkeypatch.setattr(broker_leasing.Leasing, "take", lease)
 
         gguf = tmp_path / MODEL
         gguf.write_bytes(b"GGUF" + b"\x00" * 64)
@@ -743,18 +549,20 @@ class TestBuildFlag:
         assert calls[0].get("build") == "unsloth"
 
 
-class TestModelsFetch:
-    def test_fetch_downloads_and_prints_each_reference(self, monkeypatch, capsys):
+class TestModelsPull:
+    def test_pull_downloads_and_prints_every_shard_of_each_reference(self, monkeypatch, capsys):
         import struct
 
-        import poolhouse.hub as hub
+        from poolhouse.serve import models_cli
         from poolhouse.testing.fakehub import fake_hub
 
         body = b"GGUF" + struct.pack("<IQQ", 3, 0, 0) + b"\0" * 40
-        with fake_hub({"maker/thing-GGUF": {"thing-Q4_K_M.gguf": body}}) as server:
+        shards = {f"thing-Q8_0-0000{n}-of-00002.gguf": body for n in (1, 2)}
+        with fake_hub({"maker/thing-GGUF": {"thing-Q4_K_M.gguf": body, **shards}}) as server:
             server.point(monkeypatch)
-            assert hub.main(["fetch", "hf:maker/thing-GGUF/thing-Q4_K_M.gguf"]) == 0
-        assert "thing-Q4_K_M.gguf" in capsys.readouterr().out
+            assert models_cli.run(["pull", "hf:maker/thing-GGUF/thing-Q4_K_M.gguf", "hf:maker/thing-GGUF/thing-Q8_0-00001-of-00002.gguf"]) == 0
+        said = capsys.readouterr().out
+        assert "thing-Q4_K_M.gguf" in said and all(name in said for name in shards) and "in all" in said
 
 
 def test_preflight_only_resolves_a_draft_named_by_file(monkeypatch, tmp_path, capsys):
@@ -771,36 +579,11 @@ def test_preflight_only_resolves_a_draft_named_by_file(monkeypatch, tmp_path, ca
     preflight = FakePreflight()
     monkeypatch.setattr("poolhouse.serve.preflight.Preflight", preflight)
     monkeypatch.setattr("poolhouse.hub.room", lambda: 0)
-    binary = tmp_path / "llama-server"
-    binary.write_text("#!/bin/sh\necho usage: llama-server\n")
-    binary.chmod(0o755)
+    binary = executable(tmp_path / "llama-server", "#!/bin/sh\necho usage: llama-server\n")
     code = cli.main(["up", str(model), "--preflight-only", "--binary", str(binary),
                      "--draft", "hf:owner/repo-GGUF/MTP/mtp-head-Q8_0.gguf"])
     assert code == 0, capsys.readouterr()
     assert preflight.seen[0].draft == str(head)
-
-
-def test_a_sharded_model_in_the_hub_cache_resolves_to_its_name_not_its_blob(tmp_path, monkeypatch):
-    """A Hub cache entry is a symlink into blobs/; llama.cpp finds the other shards by the
-    name, and handed the blob path said 'invalid split file name' (gpt-oss-120b, 2026-09-02).
-    The link is returned, and its size still reads through to the blob."""
-    from pathlib import Path
-
-    import poolhouse.hub as hub_module
-
-    cache = tmp_path / "hub"
-    blobs = cache / "models--maker--big-GGUF" / "blobs"
-    snapshot = cache / "models--maker--big-GGUF" / "snapshots" / "abc123"
-    blobs.mkdir(parents=True)
-    snapshot.mkdir(parents=True)
-    for n, blob in ((1, "aa" * 32), (2, "bb" * 32)):
-        (blobs / blob).write_bytes(b"x" * (100 * n))
-        (snapshot / f"big-Q4_K_M-0000{n}-of-00002.gguf").symlink_to(blobs / blob)
-    monkeypatch.setattr(hub_module, "default_roots", lambda root: [cache])
-
-    found = str(hub_module.located("big-Q4_K_M-00001-of-00002.gguf"))
-    assert found == str(snapshot / "big-Q4_K_M-00001-of-00002.gguf")
-    assert Path(found).is_symlink() and Path(found).stat().st_size == 100
 
 
 class TestStatusDrafting:
@@ -812,7 +595,7 @@ class TestStatusDrafting:
                            draft="/heads/mtp-tinyfixture-Q8_0.gguf",
                            spec_type="draft-mtp", draft_max=4)
         record(state, instance.port, pid=4242, owner_pid=os.getpid())
-        monkeypatch.setattr(ops, "every_server", lambda: [instance.record(pid=4242)])
+        monkeypatch.setattr(status_cli, "every_server", lambda: [instance.record(pid=4242)])
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
 
@@ -825,7 +608,7 @@ class TestStatusDrafting:
                                                             capsys):
         instance = serving(counted=Speculative())
         record(state, instance.port, pid=4242, owner_pid=os.getpid())
-        monkeypatch.setattr(ops, "every_server", lambda: [instance.record(pid=4242)])
+        monkeypatch.setattr(status_cli, "every_server", lambda: [instance.record(pid=4242)])
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
 
@@ -838,7 +621,7 @@ class TestStatusDrafting:
         instance = serving(metrics=False, draft="/heads/mtp-tinyfixture-Q8_0.gguf",
                            spec_type="draft-mtp")
         record(state, instance.port, pid=4242, owner_pid=os.getpid())
-        monkeypatch.setattr(ops, "every_server", lambda: [instance.record(pid=4242)])
+        monkeypatch.setattr(status_cli, "every_server", lambda: [instance.record(pid=4242)])
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
 
@@ -851,7 +634,7 @@ class TestStatusDrafting:
         instance = serving(counted=Speculative(),
                            draft="/heads/mtp-tinyfixture-Q8_0.gguf")
         record(state, instance.port, pid=4242, owner_pid=os.getpid())
-        monkeypatch.setattr(ops, "every_server", lambda: [instance.record(pid=4242)])
+        monkeypatch.setattr(status_cli, "every_server", lambda: [instance.record(pid=4242)])
 
         assert cli.main(["status", "--port", str(instance.port)]) == 0
 
@@ -883,7 +666,7 @@ def test_status_every_lists_each_llama_server_and_says_which_nobody_leased(monke
              fake_process(["/usr/bin/python3", "-m", "something"], 5, pid=13),
              fake_process(["llama-server"], 0, pid=14, state=psutil.STATUS_ZOMBIE)]
     monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: fakes)
-    monkeypatch.setattr(ops, "recorded_servers",
+    monkeypatch.setattr(status_cli, "recorded_servers",
                         lambda path: {8082: {"pid": 12}, 8083: {"pid": 15}, 8084: {"pid": 16}})
     assert cli.main(["status", "--every"]) == 0
     out = capsys.readouterr().out
@@ -907,11 +690,11 @@ def test_status_reports_a_foreign_server_and_leaves_it_alone(state, serving, mon
     """A server answering health checks that this machine never recorded is named foreign,
     with its pid -- never judged for adopting or starting over it (the backend now never
     kills one it did not start; `ports.reclaim_port`)."""
-    from poolhouse.serve import cli, ops
+    from poolhouse.serve import cli
 
     instance = serving(served_path="/models/foreign-model.gguf", recorded=False)
     instance.refuse["/props"] = 404
-    monkeypatch.setattr(ops, "server_pids_on_port", lambda port: [9911] if port == instance.port
+    monkeypatch.setattr(status_cli, "server_pids_on_port", lambda port: [9911] if port == instance.port
                         else [])
 
     assert cli.main(["status", "--port", str(instance.port)]) == 0
@@ -928,14 +711,14 @@ def test_status_reports_a_foreign_server_and_leaves_it_alone(state, serving, mon
 
 
 def test_status_every_json_carries_the_foreign_list(monkeypatch, capsys):
-    from poolhouse.serve import cli, ops
+    from poolhouse.serve import cli
 
     fakes = [fake_process(["/opt/homebrew/bin/llama-server", "--port", "8081", "-m",
                            "/models/embeddinggemma-300M-Q8_0.gguf"], 1 * 2**30, pid=11),
              fake_process(["/x/current/llama-server", "-m", "/models/thing-UD-Q4_K_XL.gguf",
                            "--port", "8082"], 60 * 2**30, pid=12)]
     monkeypatch.setattr("psutil.process_iter", lambda attrs=None: fakes)
-    monkeypatch.setattr(ops, "recorded_servers", lambda path: {8082: {"pid": 12}})
+    monkeypatch.setattr(status_cli, "recorded_servers", lambda path: {8082: {"pid": 12}})
     assert cli.main(["status", "--every", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["foreign"] == [{"port": 8081, "pid": 11}]
@@ -944,6 +727,8 @@ def test_status_every_json_carries_the_foreign_list(monkeypatch, capsys):
 def test_machine_memory_splits_the_servers_from_everything_else(monkeypatch):
     import psutil
 
+    from poolhouse.serve.process import machine_memory
+
     G = 2**30
     monkeypatch.setattr(psutil, "virtual_memory",
                         lambda: fake_memory(total=128 * G, available=17 * G, wired=67 * G))
@@ -951,7 +736,7 @@ def test_machine_memory_splits_the_servers_from_everything_else(monkeypatch):
         fake_process(["/x/llama-server", "--port", "8099"], 73 * G),
         fake_process(["/Applications/Browser.app/Contents/MacOS/Browser"], 2 * G),
         fake_process(["/usr/bin/editor"], 1 * G)])
-    got = ops.machine_memory()
+    got = machine_memory()
     assert got["total"] == 128 * G and got["used"] == 111 * G and got["wired"] == 67 * G
     assert got["servers"] == 73 * G and got["others"] == 3 * G
     assert got["largest"] == ["Browser 2.0G", "editor 1.0G"]
@@ -962,50 +747,33 @@ def test_up_kv_stores_the_cache_as_asked(tmp_path, monkeypatch):
     own default."""
     import poolhouse.hub as hub_module
 
-    seen = {}
-
-    class Manager:
-        def __init__(self, *a, **k):
-            self.backend = types.SimpleNamespace(binary=None)
-
-    import types
-
-    monkeypatch.setattr(ops, "ServerManager", Manager)
-    asking(monkeypatch, seen, leave=True)
+    no_manager(monkeypatch)
+    seen = asked_of_broker(monkeypatch, leave=True)
     monkeypatch.setattr(hub_module, "hub_cache", lambda: tmp_path)
     model = tmp_path / "tiny.gguf"
     model.write_bytes(b"x")
     with contextlib.suppress(SystemExit):
         cli.main(["up", str(model), "--kv", "q8_0", "--port", "1"])
-    assert seen["spec"].cache_type_k == "q8_0" and seen["spec"].cache_type_v == "q8_0"
+    assert seen[-1].cache_type_k == "q8_0" and seen[-1].cache_type_v == "q8_0"
     with contextlib.suppress(SystemExit):
         cli.main(["up", str(model), "--port", "1"])
-    assert seen["spec"].cache_type_k == "q8_0" and seen["spec"].cache_type_v == "q8_0"
+    assert seen[-1].cache_type_k == "q8_0" and seen[-1].cache_type_v == "q8_0"
     with contextlib.suppress(SystemExit):
         cli.main(["up", str(model), "--kv", "f16", "--port", "1"])
-    assert seen["spec"].cache_type_k == "f16" and seen["spec"].cache_type_v == "f16"
-    assert seen["spec"].embedding is False
+    assert seen[-1].cache_type_k == "f16" and seen[-1].cache_type_v == "f16"
+    assert seen[-1].embedding is False
     with contextlib.suppress(SystemExit):
         cli.main(["up", str(model), "--port", "1", "--embedding"])
-    assert seen["spec"].embedding is True
+    assert seen[-1].embedding is True
 
 
 def test_up_draft_kv_reaches_the_spec_as_the_heads_own_cache(tmp_path, monkeypatch):
     """`--draft-kv` sets the head's cache and leaves `--kv`'s alone; without it the head's
     cache is q8_0."""
-    import contextlib
-    import types
-
     import poolhouse.hub as hub_module
 
-    seen = {}
-
-    class Manager:
-        def __init__(self, *a, **k):
-            self.backend = types.SimpleNamespace(binary=None)
-
-    monkeypatch.setattr(ops, "ServerManager", Manager)
-    asking(monkeypatch, seen, leave=True)
+    no_manager(monkeypatch)
+    seen = asked_of_broker(monkeypatch, leave=True)
     monkeypatch.setattr(hub_module, "hub_cache", lambda: tmp_path)
     model = tmp_path / "tiny.gguf"
     model.write_bytes(b"x")
@@ -1016,18 +784,18 @@ def test_up_draft_kv_reaches_the_spec_as_the_heads_own_cache(tmp_path, monkeypat
         with contextlib.suppress(SystemExit):
             cli.main(["up", str(model), "--draft", str(head), "--kv", "q8_0",
                       "--draft-kv", asked, "--port", "1"])
-        spec = seen["spec"]
+        spec = seen[-1]
         assert (spec.spec_draft_type_k, spec.spec_draft_type_v) == want
         assert spec.cache_type_k == "q8_0", "the target's cache is a different setting"
 
     with contextlib.suppress(SystemExit):
         cli.main(["up", str(model), "--draft", str(head), "--port", "1"])
-    assert seen["spec"].spec_draft_type_k == "q8_0", "the head's cache defaults to q8_0"
-    assert seen["spec"].spec_draft_type_v == "q8_0"
+    assert seen[-1].spec_draft_type_k == "q8_0", "the head's cache defaults to q8_0"
+    assert seen[-1].spec_draft_type_v == "q8_0"
 
     with contextlib.suppress(SystemExit):
         cli.main(["up", str(model), "--draft", str(head), "--draft-kv", "f16", "--port", "1"])
-    assert (seen["spec"].spec_draft_type_k, seen["spec"].spec_draft_type_v) == ("f16", "f16")
+    assert (seen[-1].spec_draft_type_k, seen[-1].spec_draft_type_v) == ("f16", "f16")
 
 
 class TestTheMeasuredShapeIsTheDefault:

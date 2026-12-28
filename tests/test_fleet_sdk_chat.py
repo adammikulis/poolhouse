@@ -88,10 +88,10 @@ def sdk_playwright():
 @pytest.mark.slow
 def test_browser_sends_sdk_chat_and_reloads_saved_answer(alone, tmp_path, sdk_playwright):  # noqa: F811
     from playwright.sync_api import expect
-    from test_fleet_ui import Serving
 
     from poolhouse.fleet.conversations import Conversations
     from poolhouse.fleet.serving import Serving as ModelsServing
+    from tests.kit.daemon import Serving
 
     fake = CannedServer(Canned(served_path="qwen-sdk.gguf", pieces=("A live ", "SDK answer"), gap=2.0))
     served = Serving(tmp_path)
@@ -165,7 +165,8 @@ def test_sdk_preserves_reasoning_alongside_the_answer():
 @pytest.mark.slow
 def test_output_tokens_selected_while_the_chat_page_loads_are_kept(tmp_path, sdk_playwright):
     from playwright.sync_api import expect
-    from test_fleet_ui import Serving
+
+    from tests.kit.daemon import Serving
 
     served = Serving(tmp_path)
     served.ui.settings.setup_done = True

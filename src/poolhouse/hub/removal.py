@@ -1,4 +1,4 @@
-"""Removing a model's files from the Hugging Face cache: ``poolhouse-models remove hf:owner/repo/file.gguf``.
+"""Removing a model's files from the Hugging Face cache: ``poolhouse models remove hf:owner/repo/file.gguf``.
 
 One reference names one build: the file, or every shard of a sharded one, in every revision the cache holds of that repository;
 a wildcard or a revision in it is refused. Paths are compared by where they really are. A file's bytes go only when no other

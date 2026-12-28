@@ -1,7 +1,6 @@
-"""``poolhouse-serve`` -- see what is serving, put a model up, take one down.
+"""``poolhouse serve`` -- see what is serving, put a model up, take one down.
 
-Every subcommand parses its arguments and prints; the work is in `poolhouse.serve.ops`, and
-each command group's own parsing lives beside it: `status_cli`, `lifecycle_cli` (up, down,
+Each command group's parsing, printing and work live together: `status_cli`, `lifecycle_cli` (up, down,
 escalate, build), `slots_cli`, `profile_cli`, `fit_cli`, `machine_cli` (memory, limits, reclaim),
 `broker_cli` (broker, queue), `lease_cli` (leases, history), `strata.proof` (strata-proof).
 """
@@ -28,7 +27,7 @@ from poolhouse.serve.strata import proof as strata_proof
 __all__ = ["COMMANDS", "main"]
 
 COMMANDS = Group(
-    "poolhouse-serve",
+    "poolhouse serve",
     "See which model is being served on this machine, put one up, take it down.")
 main = COMMANDS.run
 
@@ -44,7 +43,7 @@ COMMANDS.add(
 
 COMMANDS.add(
     "hold", lifecycle_cli.cmd_hold,
-    help="the process `up` starts to hold its lease; not run by hand",
+    help="the process `up` starts to hold its lease; not run by hand", hidden=True,
     options=[flag("id", help="the lease id `up` wrote")])
 
 COMMANDS.add(
@@ -61,7 +60,7 @@ COMMANDS.add(
 COMMANDS.add(
     "plan", plan_cli.cmd_plan,
     help="where a model's tensors go on a machine -- card, RAM, disk -- from its GGUF "
-         "headers alone",
+         "headers alone; --users N places models across the pool's devices",
     options=plan_cli.OPTIONS)
 
 COMMANDS.add(
@@ -125,7 +124,7 @@ COMMANDS.add(
 
 COMMANDS.add(
     "broker-owned", decision_launch.serve_owned,
-    help="the broker started through its owning daemon's private launch pipe")
+    help="the broker started through its owning daemon's private launch pipe", hidden=True)
 
 COMMANDS.add(
     "queue", broker_cli.cmd_queue,

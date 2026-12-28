@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from poolhouse import protectedstate
 
 BOARD = "127.0.0.1:8770"
 
@@ -26,19 +31,14 @@ SCRUBBED_ENV = (
     "GIT_SSH_COMMAND", "GIT_ASKPASS", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "BASH_ENV", "ENV",
 )
 
-STATE_DENY_READ = (
-    "node/client", "node/person", "node/hook-credentials", "hooks", "workspace/local-agents", "keystore", "server-keys.json", "server-keys.d", "engine-runs", "pool.key.old", "pool.json",
-    "credentials.endpoint", "credentials.toml.bak", "onboard",
-)
-"""`node/client` holds a token file and a `.parent` file for each session and its read cursors; `node/person` is the person key's custody."""
+STATE_DENY_READ = (*(name for name in protectedstate.SECRETS if name not in protectedstate.HOOK_READ), *protectedstate.HOOK_CLOSED,
+                   *protectedstate.SANDBOX_ONLY)
 STATE_ALLOW_READ: tuple[str, ...] = ()
 STATE_ALLOW_WRITE = (
     "workspace", "logs", "activity", "holds", "hook-diagnostics",
     "broker.lock", "broker-leases.json", "servers.json", "servers.lock", "servers.admission.lock",
 )
-STATE_DENY_WRITE = (
-    "node/client", "node/person", "node/hook-credentials", "workspace/local-agents", "keystore", "runtimes", "hooks", "gate", "guard", "machine-id",
-)
+STATE_DENY_WRITE = (*STATE_DENY_READ, *protectedstate.HOOK_READ, "authority.json", "runtimes", "gate", "guard", "machine-id")
 HOME_DENY_READ = (".ssh", ".aws", ".gnupg", ".config/gh", ".netrc", ".git-credentials", ".docker/config.json",
                   ".npmrc", ".pypirc")
 HOME_DENY_WRITE = (
@@ -52,7 +52,7 @@ DARWIN_DENY_WRITE = ("Library/LaunchAgents",)
 LINUX_DENY_READ = (".config/google-chrome", ".config/chromium", ".mozilla")
 LINUX_DENY_WRITE = (".config/systemd", ".config/autostart", ".local/share/systemd")
 TEST_FOLDERS = {"DEV_TEST_REUSE_DIR": ".cache/test-reuse-sandbox", "DEV_TEST_CARGO_DIR": ".cache/test-cargo-sandbox"}
-"""The folders a sandboxed `scripts/test` stores passes and builds Rust in, keyed by the variable that names each; `claude_settings`
+"""The folders a sandboxed `poolhouse test` stores passes and builds Rust in, keyed by the variable that names each; `claude_settings`
 and `codex_toml` set them. `~/.cache/test-reuse`, `~/.cache/test-cargo` and `~/.cache/test-gate` are the owner's and are not on the
 write list."""
 CACHE_ALLOW_WRITE = (".cache/dev-test-slots", *TEST_FOLDERS.values(), ".cache/poolhouse", ".cache/huggingface",
@@ -119,7 +119,7 @@ def write_roots(layout: Layout) -> list[str]:
 
 
 def store_environment(layout: Layout) -> dict[str, str]:
-    """The variables that point `scripts/test` at the sandbox's own store and Rust build folder."""
+    """The variables that point `poolhouse test` at the sandbox's own store and Rust build folder."""
     return {name: str((layout.home / folder).resolve()) for name, folder in TEST_FOLDERS.items()}
 
 

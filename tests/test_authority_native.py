@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from poolhouse import authority, caller, node_launch
+from poolhouse import authority, caller, node_health, node_launch
 from poolhouse.board import client, session as sessions
 from poolhouse.caller import AgentRefused
 from poolhouse.session_identity import Unauthenticated
@@ -21,7 +21,7 @@ def native(workspace_node, monkeypatch):
     for name in (*caller.AGENT_MARKERS, authority.AGENT_ENV, authority.SUBAGENT_ENV):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("POOLHOUSE_BOARD", node.board)
-    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: node.state)
     actor = node.member("native-root", harness="codex")
     monkeypatch.setenv("CODEX_THREAD_ID", actor.session)
     return node, actor
@@ -105,7 +105,7 @@ def test_a_down_node_is_named_with_the_command_to_run_next(native):
     node, actor = native
     node.stop()
     said = _refusal(client=client.Client(node.state))
-    assert "node did not answer" in said and "poolhouse-workspace doctor" in said
+    assert "node did not answer" in said and "poolhouse doctor session" in said
     assert actor.token not in said
 
 
@@ -113,7 +113,7 @@ def test_an_unregistered_session_names_the_step_that_failed(native, monkeypatch)
     _node, actor = native
     monkeypatch.setenv("CODEX_THREAD_ID", "unknown-native")
     said = _refusal()
-    assert "looking up this session" in said and "poolhouse-workspace doctor" in said
+    assert "looking up this session" in said and "poolhouse doctor session" in said
     assert actor.token not in said and "unknown-native" not in said
 
 
@@ -147,7 +147,7 @@ def test_a_retired_session_says_it_is_retired(native):
     node, actor = native
     node.session(actor).retire()
     said = _refusal()
-    assert "retired" in said and "poolhouse-workspace doctor" in said
+    assert "retired" in said and "poolhouse doctor session" in said
 
 
 def test_admission_handle_cannot_mutate_the_node_or_expose_its_token(native):

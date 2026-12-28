@@ -28,8 +28,8 @@ from poolhouse.serve import binary as binaries, mlx_tree, mlxref, preflight as c
 from poolhouse.serve.backend import LlamaServerBackend, ServerSpec
 from poolhouse.serve.binary import BinaryNotFound
 from poolhouse.serve.manager import ServerManager
-from poolhouse.serve.ops import alongside
 from poolhouse.serve.profile import ASK
+from poolhouse.serve.resolving import alongside
 from poolhouse.serve.serving import DEFAULT_CACHE
 from poolhouse.serve.weights import weight_of
 

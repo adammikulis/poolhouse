@@ -151,7 +151,7 @@ graph tensor modules leave with `train` (D1), and `graph` tests (1,107 seconds) 
 
 ## 5 Slices, safest first
 
-Each slice is one branch, one commit series, landable alone with `scripts/test all <its files>` and the one gate batch
+Each slice is one branch, one commit series, landable alone with `poolhouse test all <its files>` and the one gate batch
 (`scripts/budgets`, `scripts/redteam_coverage.py --check`, `tests/test_layers.py`, `tests/test_wiring.py`). Under isolation
 "leaves the build" means: added to the layer, the wheel exclude list and the experimental test list. `git rm` is the
 deletion form, used only after D7.
@@ -159,7 +159,7 @@ deletion form, used only after D7.
 **Slice 1: dead code and the dangling pointer.**
 `git rm src/poolhouse/workspace/project_history.py`. Edit `HANDOFF.md` ("Not in the first release" drops the path
 `docs/strands-box.md` and says the code is absent); `docs/notes/release-backlog-2026-10-15.md` is a dated note and keeps its words. Changes: no
-test, no budget. Check: `scripts/test all tests/test_wiring.py tests/test_layers.py tests/test_documents_name_current_files.py`.
+test, no budget. Check: `poolhouse test all tests/test_wiring.py tests/test_layers.py tests/test_documents_name_current_files.py`.
 
 **Slice 2: tools that never ship (redteam, walk, surface).** No cut edges; nothing imports them.
 Leaves the build: `src/poolhouse/redteam/` (24), `src/poolhouse/walk/` (3), `src/poolhouse/surface/` (4).

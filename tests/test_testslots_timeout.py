@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 from defusedxml import ElementTree
 
+from tests.kit.waiting import wait_until
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "testslots.py"
 NODE = "test_queued.py::test_after_the_wait"
@@ -71,13 +73,6 @@ def _environment(tmp_path: Path, wait_s: float) -> dict[str, str]:
             "RAN": str(tmp_path / "ran")}
 
 
-def _until(condition, what: str, seconds: float = 60) -> None:
-    end = time.monotonic() + seconds
-    while not condition():
-        assert time.monotonic() < end, what
-        time.sleep(0.02)
-
-
 def _slots(tmp_path: Path):
     sys.path.insert(0, str(ROOT / "scripts"))
     import testslots
@@ -102,16 +97,16 @@ def queued_run(tmp_path: Path, body: str, *, wait_s: float, hold_s: float | None
     environment, junit = _environment(tmp_path, wait_s), tmp_path / "junit.xml"
     release = tmp_path / "release"
     first = _holder(tmp_path, environment, "first holder")
-    _until(lambda: ("first holder", 1) in _slots(tmp_path), "the first holder never got its permit")
+    wait_until(lambda: ("first holder", 1) in _slots(tmp_path), what="the first holder never got its permit", timeout=60)
     run = subprocess.Popen([sys.executable, str(SCRIPT), "pytest", "--want", "1", "--", sys.executable, "-m", "pytest", "-q",
                             "-n", "{workers}", "-p", "testslots_pytest", "-c", str(project / "pytest.ini"),
                             f"--junitxml={junit}", str(project / "test_queued.py")],
                            env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     second = None
     try:
-        _until(lambda: (tmp_path / "handshake" / "collecting").exists(), "the run never finished collecting")
+        wait_until(lambda: (tmp_path / "handshake" / "collecting").exists(), what="the run never finished collecting", timeout=60)
         second = _holder(tmp_path, environment, "second holder")
-        _until(lambda: ("second holder", 0) in _slots(tmp_path), "the second holder never queued")
+        wait_until(lambda: ("second holder", 0) in _slots(tmp_path), what="the second holder never queued", timeout=60)
         (tmp_path / "handshake" / "go").touch()
         def test_queued():
             if run.poll() is not None:
@@ -119,7 +114,7 @@ def queued_run(tmp_path: Path, body: str, *, wait_s: float, hold_s: float | None
                 pytest.fail(f"the run ended before its test queued: {output}")
             return (NODE, 0) in _slots(tmp_path)
 
-        _until(test_queued, "the test never queued for its permit")
+        wait_until(test_queued, what="the test never queued for its permit", timeout=60)
         if hold_s is not None:
             time.sleep(hold_s)
         output, _ = run.communicate(timeout=120) if hold_s is None else (None, None)

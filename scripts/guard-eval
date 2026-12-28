@@ -20,6 +20,14 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python  # noqa: E402
+
+find_python.rerun(("numpy", "pytest"))
+
+import srcpath  # noqa: E402, F401
 
 from poolhouse.guard.untrusted import injection_markers
 from poolhouse.testing.injection_corpus import ADAPTIVE, EVAL, FRESH, HARD, REDTEAM

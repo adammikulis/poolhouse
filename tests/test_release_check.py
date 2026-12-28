@@ -16,7 +16,7 @@ import pytest
 from git_world import DEV, ROOT, Project, git
 from github_support import pull, serve
 from harness_support import bind, environment
-from test_hook_python import installed_runtime
+from test_find_python import installed_runtime
 
 from poolhouse import authority, caller, worktreerules
 from poolhouse.board import place
@@ -26,6 +26,13 @@ from poolhouse.workspace import landing, release_check
 pytest_plugins = ["node_kit"]
 AGENT = {"CLAUDECODE": "1"}
 BASH = ROOT / "scripts" / "hooks" / "claude-bash-guard"
+
+
+@pytest.fixture(autouse=True)
+def no_project_python(monkeypatch):
+    """The finder looks for the project's own Python before the installed runtime's; these tests are of the runtime and of there being
+    none, so the project names no interpreter, whatever this machine has."""
+    monkeypatch.setenv("POOLHOUSE_PROJECT", "")
 
 
 @pytest.fixture

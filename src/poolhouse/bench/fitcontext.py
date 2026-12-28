@@ -1,6 +1,6 @@
 """``--context fit[:MAX]``: the largest context one user can hold, worked out per model.
 
-The answer comes from the model's fit record (`poolhouse-serve fit`) for the same file and
+The answer comes from the model's fit record (`poolhouse serve fit`) for the same file and
 cache type, else from its GGUF header the way `poolhouse.serve.estimate` counts a load. A
 tenth of it is left over and the result stops at the model's own context and at MAX. Nothing
 is served to find out.

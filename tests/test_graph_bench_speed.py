@@ -288,20 +288,19 @@ def test_the_speed_subcommand_serves_a_model_without_its_head_and_labels_it_so(t
     from contextlib import contextmanager
     from dataclasses import replace
 
-    from test_graph_bench import _preflight_ok
-
     import poolhouse.bench as bench
     import poolhouse.client
     import poolhouse.serve
     from poolhouse.serve import ServerInfo
     from poolhouse.serve.profile import record
+    from tests.kit.bench import preflight_ok
 
     measured = record("tiny.gguf", slot_context=4096, cache_type="q8_0",
                       draft="/models/mtp-tiny.gguf", spec_type="draft-mtp", spec_draft_max=4)
     monkeypatch.setattr("poolhouse.serve.profile.profile_for",
                         lambda m, **_: replace(measured, served=str(m)))
     seen = {"kwargs": [], "clients": []}
-    _preflight_ok(monkeypatch)
+    preflight_ok(monkeypatch)
 
     @contextmanager
     def fake_serve(model, **kw):

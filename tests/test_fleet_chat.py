@@ -9,14 +9,12 @@ first thing a refactor would quietly break.
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import time
 
 import pytest
 from launch_support import browser
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving as UIServing
 
 from poolhouse.fleet import chat_routes
 from poolhouse.fleet.api import Daemon, make_handler
@@ -26,6 +24,8 @@ from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.serving import Serving
 from poolhouse.http import Options, Server, open_stream
 from poolhouse.testing.canned import CANNED_MARKER, CANNED_MODEL_ID, Canned, CannedServer, marked
+from tests.kit.daemon import Serving as UIServing
+from tests.kit.ports import free_port
 from tests.net_site import gguf_bytes
 
 MODEL = CANNED_MODEL_ID
@@ -43,12 +43,6 @@ def tmp_path_of(ui):
 def loopback_is_the_internet(monkeypatch):
     """The download test fetches from a server on this machine, which has to be named."""
     monkeypatch.setenv("POOLHOUSE_FETCH_ALLOW_HOSTS", "127.0.0.1")
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 @pytest.fixture
@@ -71,7 +65,7 @@ def host(tmp_path, model_server):
     serving = Serving(root / "serving.json")
     serving.register(model_server, [MODEL])
     runner = JobRunner(root, files)
-    port = _free_port()
+    port = free_port()
     httpd = Server(
         ("127.0.0.1", port),
         make_handler(Daemon(runner, files, token, "host", serving=serving)))

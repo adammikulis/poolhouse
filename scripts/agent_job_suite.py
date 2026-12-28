@@ -3,7 +3,7 @@
 
     scripts/agent_job_suite.py [-n WORKERS] [--deadline MINUTES] [FILE...]
 
-A clone of this checkout's commit is the stage; `isolation.test_run.Runs` runs ``scripts/test all`` on a copy of it inside the fence, and a
+A clone of this checkout's commit is the stage; `isolation.test_run.Runs` runs ``poolhouse test all`` on a copy of it inside the fence, and a
 run longer than a shell command of a box may take is followed as an agent follows it. The whole output is printed, and the exit status is
 the run's. With no file it is the whole suite; the nightly macOS job names a shard's files; an agent names its files. macOS only: the fence is Seatbelt's.
 A run that has not ended by ``--deadline`` is ended, with the end of its output printed, and the exit status is ``TIMED_OUT``: a hang then fails
@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import testscope  # noqa: E402
 
 TIMED_OUT = 5
-"""The exit status of a run that did not end within its deadline (4 is a refusal, as for ``scripts/test``)."""
+"""The exit status of a run that did not end within its deadline (4 is a refusal, as for ``poolhouse test``)."""
 NAME = "agent-suite"
 """What each line this script prints starts with."""
 SHOWN = 4000
@@ -36,7 +36,7 @@ SHOWN = 4000
 
 
 def check(stage: Path, words: list[str], deadline: float | None = None) -> int:
-    """Run ``scripts/test all WORDS`` over ``stage`` as an agent's launcher does, print what it printed and return its exit status.
+    """Run ``poolhouse test all WORDS`` over ``stage`` as an agent's launcher does, print what it printed and return its exit status.
 
     A run still going after ``deadline`` minutes (a call waits up to nine) is ended and its output's end printed: the status is `TIMED_OUT`."""
     from poolhouse.isolation import test_run
@@ -44,14 +44,14 @@ def check(stage: Path, words: list[str], deadline: float | None = None) -> int:
     runs = test_run.Runs(str(stage))
     limit = None if deadline is None else time.monotonic() + deadline * 60
     try:
-        result = runs([test_run.ENTRY, "all", *words])
+        result = runs([*test_run.OWN, "all", *words])
         while not result["digest"]:   # still going: ask by the id the launcher gave, as an agent job does
             tail = Path(result["log"]).read_text(encoding="utf-8", errors="replace")[-SHOWN:]
             if limit is not None and time.monotonic() >= limit:
                 print(f"{NAME}: the run {runs.went[-1]} did not end within {deadline:g} minutes; it is ended. Its output ends:\n{tail}", flush=True)
                 return TIMED_OUT
             print(f"{NAME}: still running; asking for {runs.went[-1]}. Its output ends:\n{tail}", flush=True)
-            result = runs([test_run.ENTRY, "wait", runs.went[-1]])
+            result = runs([*test_run.OWN, "wait", runs.went[-1]])
         print(Path(result["log"]).read_text(encoding="utf-8", errors="replace"), flush=True)
         return int(result["exit"])
     finally:
@@ -60,11 +60,11 @@ def check(stage: Path, words: list[str], deadline: float | None = None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-n", "--workers", type=int, default=0, help="xdist worker ceiling, as for scripts/test")
+    parser.add_argument("-n", "--workers", type=int, default=0, help="xdist worker ceiling, as for poolhouse test")
     parser.add_argument("--deadline", type=float, default=None, help="minutes after which a run that has not ended is ended (exit status 5)")
     parser.add_argument("files", nargs="*", help="test files; none is the whole suite")
     args = parser.parse_args(argv)
-    if refusal := testscope.tier_refusal("all", args.files, ROOT):
+    if refusal := testscope.tier_refusal(["all", *args.files], ROOT):
         print(f"{NAME}: {refusal}", file=sys.stderr)
         return 4
     if sys.platform != "darwin":

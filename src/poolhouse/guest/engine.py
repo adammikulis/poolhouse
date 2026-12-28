@@ -44,7 +44,7 @@ class PrivateServers:
             raise ValueError("guest sharing covers llama.cpp only: name a GGUF model file this computer holds "
                              "(Strata, MLX, vLLM and SGLang models are not covered)")
         self.context, self.cache_mb, self.idle_s = int(context), int(cache_mb), float(idle_s)
-        self.manager = manager or ServerManager()
+        self.broker = (manager or ServerManager()).broker
         self._held: dict[str, list[Any]] = {}          # guest -> [server info, requests in flight, last used]
         self._lock = threading.RLock()
 
@@ -68,7 +68,7 @@ class PrivateServers:
                     raise DoesNotFit(f"a guest's copy of this model needs {need / 2**30:.1f} GiB and {room / 2**30:.1f} GiB is free; "
                                      "nothing was stopped to make room")
                 port = free_port()
-                info = self.manager.lease(self.spec(guest, port), timeout=LOAD_S, reason="a guest's private model server")
+                info = self.broker.take(self.spec(guest, port), timeout=LOAD_S, reason="a guest's private model server")
                 held = self._held[guest] = [info, 0, time.monotonic()]
             held[1] += 1
             return str(held[0].base_url), serverkeys.for_url(str(held[0].base_url))
@@ -84,7 +84,7 @@ class PrivateServers:
         with self._lock:
             held = self._held.pop(guest, None)
         if held is not None:
-            self.manager.release(held[0])
+            self.broker.drop(held[0])
 
     def sweep(self, allowed: Callable[[str], bool]) -> None:
         """Drop the server of a guest who may no longer use it, and of one who has been idle."""

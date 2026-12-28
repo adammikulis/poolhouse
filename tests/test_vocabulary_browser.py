@@ -21,7 +21,6 @@ from rail import reach  # noqa: E402
 from poolhouse.fleet.page_security import CONTENT_SECURITY_POLICY  # noqa: E402
 from poolhouse.fleet.vocabulary_strings import CATALOGUE  # noqa: E402
 
-browser = fleet_page.browser
 daemon = fleet_page.daemon
 joined = fleet_page.joined
 no_release_lookup = fleet_page.no_release_lookup

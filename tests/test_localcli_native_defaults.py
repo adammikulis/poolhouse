@@ -9,7 +9,7 @@ import uuid
 import pytest
 from harness_kit import checkouts
 
-from poolhouse import caller, node_launch
+from poolhouse import caller, node_health, node_launch
 from poolhouse.board import client, place, session
 from poolhouse.workspace import cli, localcli
 
@@ -32,7 +32,7 @@ def native(workspace_node, tmp_path, monkeypatch):
     actor = node.member(thread, harness='codex')
     monkeypatch.chdir(project)
     monkeypatch.setenv('CODEX_THREAD_ID', actor.session)
-    monkeypatch.setattr(node_launch, 'default_state', lambda: node.state)
+    monkeypatch.setattr(node_health, 'default_state', lambda: node.state)
     monkeypatch.setattr(node.client, 'autostart', False)
     monkeypatch.setattr(node_launch, 'ensure_node', lambda *_a, **_k: pytest.fail('started node'))
     return node, actor

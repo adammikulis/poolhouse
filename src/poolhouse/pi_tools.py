@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from poolhouse import coding_actions, coding_policy, executable_libraries, sandbox
+from poolhouse import coding_actions, coding_policy, platform, sandbox
 from poolhouse.coding_workspace_state import CONTROL_PREFIXES
 from poolhouse.sandbox import policies
 from poolhouse.sandbox.io import IO
@@ -66,7 +66,7 @@ def runtime(binary: str) -> dict:
     aliases = []
     executables = [path for path in (node, *libraries) if Path(path).is_file()
                    and not path.startswith(("/usr/lib", "/System", "/lib"))]
-    declared = set(executable_libraries.paths(executables, _inspect))
+    declared = set(platform.shared_libraries(executables, _inspect))
     for library in declared:
         path = Path("/")
         for part in Path(library).parts[1:]:

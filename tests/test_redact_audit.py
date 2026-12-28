@@ -1,4 +1,4 @@
-"""`poolhouse-audit`: every tracked file read for a person's details, reported, never blocked.
+"""`poolhouse audit`: every tracked file read for a person's details, reported, never blocked.
 
 The recogniser here is a fake that finds what it is told to, so nothing depends on presidio.
 Everything named is invented.
@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse.redact import audit, hook
+from poolhouse import runtime_git
+from poolhouse.redact import added, audit, hook
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "audit-pii"
 
@@ -81,9 +82,9 @@ def run(where: Path, tmp_path: Path, *argv: str, engine=None) -> tuple[int, str]
 
 
 def test_the_console_script_reads_its_flags_from_the_command_line(tmp_path, monkeypatch):
-    """The installed `poolhouse-audit` calls `main()` with no argument: its flags are the process's own."""
+    """The installed `poolhouse audit` calls `main()` with no argument: its flags are the process's own."""
     where = repo(tmp_path, **{"notes/pay.md": "the card was 0000 1111 2222 3333\n"})
-    monkeypatch.setattr(sys, "argv", ["poolhouse-audit", "--root", str(where), "--json"])
+    monkeypatch.setattr(sys, "argv", ["poolhouse audit", "--root", str(where), "--json"])
     said = io.StringIO()
     code = audit.main(env=wiring(tmp_path), stdout=said,
                       engine=FakeEngine(**{"0000 1111 2222 3333": ("CREDIT_CARD", 1.0)}))
@@ -233,3 +234,9 @@ def test_a_wrong_flag_is_refused_with_the_usage(capsys):
         audit.main(["--what"])
     assert left.value.code == 2
     assert "usage:" in capsys.readouterr().err
+
+
+def test_the_name_check_stops_where_git_cannot_be_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_git, "program", lambda: "")
+    with pytest.raises(RuntimeError, match="git is not installed"):
+        added.read(str(tmp_path), "diff", "--cached", "--name-only")

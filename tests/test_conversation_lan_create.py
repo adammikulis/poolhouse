@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 
 from poolhouse.fleet.conversations import Conversations
+from tests.kit.daemon import Serving
 from tests.remote_client_support import REMOTE_ADDRESS
 
 OPERATION = "a" * 32

@@ -14,7 +14,6 @@ import ctypes
 import hashlib
 import json
 import os
-import plistlib
 import re
 import shutil
 import subprocess
@@ -23,7 +22,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from poolhouse import app_bundle, macho, node_signing, real_machine, runtime
-from poolhouse.files import promote, read_json, sha256_file, write_json
+from poolhouse.files import promote, read_json, sha256_file
 from poolhouse.home import home
 from poolhouse.lock import only_one
 from poolhouse.log import say
@@ -31,7 +30,7 @@ from poolhouse.log import say
 BUNDLE_ID = "app.poolhouse.runtime"
 NAME = app_bundle.NAME
 EXECUTABLE = "Poolhouse"
-SOURCE_RECORD = "source.json"
+BUNDLE = app_bundle.Bundle(BUNDLE_ID, EXECUTABLE)
 TOOL_TIMEOUT = 20.0
 PROBE_TIMEOUT = 60.0
 IDENTITY = re.compile(r"[a-z0-9_-]+")
@@ -71,17 +70,7 @@ def bundle_path(identity: str | None = None) -> Path:
 
 def executable_path(identity: str | None = None) -> Path:
     """The executable every process of that runtime runs as."""
-    return bundle_path(identity) / "Contents" / "MacOS" / EXECUTABLE
-
-
-def info_plist(version: str, *, icon: bool = True) -> dict:
-    """The bundle's Info.plist: the keys every Poolhouse bundle has, under this bundle's own id and executable."""
-    return app_bundle.info_plist(BUNDLE_ID, EXECUTABLE, version, icon=icon)
-
-
-def requirement(certificate_sha1: str) -> str:
-    """The designated requirement: this bundle id signed by this certificate, and no hash of the executable's bytes."""
-    return f'designated => identifier "{BUNDLE_ID}" and certificate leaf = H"{certificate_sha1.lower()}"'
+    return BUNDLE.executable_in(bundle_path(identity))
 
 
 def stable_requirement(text: str) -> bool:
@@ -126,7 +115,7 @@ def bundle_problem(identity: str | None = None) -> str:
 
 def source_of(bundle: Path) -> dict:
     """What the executable was copied from: ``interpreter`` (its path then) and ``sha256``."""
-    row = read_json(bundle / "Contents" / "Resources" / SOURCE_RECORD, {})
+    row = read_json(bundle / "Contents" / "Resources" / app_bundle.SOURCE_RECORD, {})
     return row if isinstance(row, dict) else {}
 
 
@@ -203,12 +192,8 @@ def _assemble(staging: Path, files: list[tuple[Path, str]], sha: str) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         target.chmod(0o755)
+    BUNDLE.describe(staging, sha[:12], app_bundle.ICON_SVG, {"interpreter": str(files[0][0]), "sha256": sha})
     resources = staging / "Contents" / "Resources"
-    resources.mkdir()
-    icon = app_bundle.ICON_SVG if app_bundle.ICON_SVG.is_file() else None
-    has_icon = icon is not None and app_bundle.icns(icon, resources / f"{NAME}.icns")
-    (staging / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info_plist(sha[:12], icon=has_icon)))
-    write_json(resources / SOURCE_RECORD, {"interpreter": str(files[0][0]), "sha256": sha})
     # run bare (a launchd unit starts the executable with no virtual environment), Python finds its standard library from here
     (resources / "pyvenv.cfg").write_text(f"home = {files[0][0].parent}\ninclude-system-site-packages = false\n", encoding="utf-8")
     (staging / "Contents" / "MacOS" / "pyvenv.cfg").symlink_to("../Resources/pyvenv.cfg")  # a file loose in MacOS would have to be code
@@ -245,7 +230,7 @@ def _build(bundle: Path, files: list[tuple[Path, str]], sha: str, signer: Signer
     shutil.rmtree(staging.parent, ignore_errors=True)
     try:
         _assemble(staging, files, sha)
-        signer(staging, BUNDLE_ID, requirement)
+        signer(staging, BUNDLE_ID, BUNDLE.requirement)
         problem = signature_problem(staging)
         if problem:
             raise IdentityError(problem)

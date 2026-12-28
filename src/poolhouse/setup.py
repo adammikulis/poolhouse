@@ -19,8 +19,8 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
-from poolhouse import home, provision, runtime_identity
-from poolhouse.checks import Finding, checkout, show, tilde
+from poolhouse import home, paths, provision, runtime_identity
+from poolhouse.checks import Finding, show, tilde
 from poolhouse.fleet.onboard.lan import can_bind
 from poolhouse.installed import standard
 from poolhouse.log import say
@@ -46,7 +46,7 @@ BEHAVIOURS = (
         does="downloads, the first time it is asked for. An `hf:owner/repo/file.gguf` "
              "reference is fetched by llama.cpp on the spot -- tens of gigabytes, over the "
              "network, with no prompt",
-        setting="poolhouse-models files <repo>  first: it says what is already on this "
+        setting="poolhouse models files <repo>  first: it says what is already on this "
                 "machine, and what each build would cost",
         why="a mistyped name is a download, not an error"),
     Behaviour(
@@ -60,7 +60,7 @@ BEHAVIOURS = (
         name="a port that is taken",
         does="another is chosen. A lease refused because something else is on that port "
              "moves to a free one rather than failing",
-        setting="poolhouse-serve status --port N  to see what actually ended up where",
+        setting="poolhouse serve status --port N  to see what actually ended up where",
         why="it is why a server you started can be somewhere you did not expect"),
     Behaviour(
         name="every layer on the GPU",
@@ -126,9 +126,9 @@ def look() -> list[Finding]:
             out.append(Finding(
                 name=f"architecture {wanted}", good=wanted in arches,
                 said="supported" if wanted in arches else "not in this build",
-                fix=[] if wanted in arches else ["poolhouse-serve", "build"],
+                fix=[] if wanted in arches else ["poolhouse", "serve", "build"],
                 note="" if wanted in arches else
-                     "a release lags master by an architecture or two; poolhouse-serve "
+                     "a release lags master by an architecture or two; poolhouse serve "
                      "build gets one from llama.cpp's own master, or serve with --binary "
                      "/path/to/a/master/build -- without either the server exits saying "
                      "only 'unknown model architecture'"))
@@ -139,13 +139,13 @@ def look() -> list[Finding]:
             out.append(Finding(
                 name="flags this build lacks", good=False,
                 said=", ".join(flag for flag, _ in lacking),
-                fix=["poolhouse-serve", "build"],
+                fix=["poolhouse", "serve", "build"],
                 note="; ".join(f"no {flag}" + (f", it has {near}" if near else "")
                                for flag, near in lacking)
                      + ". llama.cpp renames flags between releases, and a flag the build "
                        "does not have exits at the end of the load saying only 'invalid "
-                       "argument'. poolhouse-serve up refuses before loading; "
-                       "poolhouse-serve build gets the current master, or serve with "
+                       "argument'. poolhouse serve up refuses before loading; "
+                       "poolhouse serve build gets the current master, or serve with "
                        "--binary /path/to/another/build"))
 
     try:
@@ -160,12 +160,12 @@ def look() -> list[Finding]:
         out.append(Finding(name="models on this machine", good=bool(mine),
                            said=f"{len(mine)} file(s)" + (f": {where}" if where else ""),
                            note=(f"HF_HOME={hf_home} names the Hub cache" if hf_home else "")
-                           if mine else "nothing found; poolhouse-models find <words>"))
+                           if mine else "nothing found; poolhouse models find <words>"))
         gguf = [name for name in mine if name.lower().endswith(".gguf")]
         out.append(Finding(
             name="a GGUF on disk", good=bool(gguf),
             said=f"{len(gguf)} file(s)" if gguf else "none",
-            fix=[] if gguf else ["poolhouse-models", "fetch", "hf:owner/repo/file.gguf"],
+            fix=[] if gguf else ["poolhouse", "models", "pull", "hf:owner/repo/file.gguf"],
             note="" if gguf else "llama-server serves GGUF only; a safetensors checkpoint "
                                  "on disk is not enough to load"))
     except OSError as exc:
@@ -216,7 +216,7 @@ def _speech_findings() -> list[Finding]:
             said=(", ".join(f"{one['name']}" + (f" ({one['model']})" if one["model"] else "")
                             for one in working) if working
                   else later if at_need else "nothing on this machine"),
-            note=(f"poolhouse-speech uses {table['auto']} unless told otherwise" + ("; " + details if missing else "")
+            note=(f"poolhouse speech uses {table['auto']} unless told otherwise" + ("; " + details if missing else "")
                   if working
                   else details + (f"; none can be installed here: {refused}" if later and refused else ""))))
     return out
@@ -224,7 +224,7 @@ def _speech_findings() -> list[Finding]:
 
 def _fleet_findings(*, port: int | None = None) -> list[Finding]:
     """Whether this machine is in a pool its node answers for, its daemon answers, the pool lists it
-    among the devices ``poolhouse-pool plan`` would place work on, and its port is free or held by
+    among the devices ``poolhouse serve plan --users`` would place work on, and its port is free or held by
     that same daemon.
 
     Stops naming fleet findings at the first thing that is wrong: a daemon cannot answer
@@ -242,10 +242,10 @@ def _fleet_findings(*, port: int | None = None) -> list[Finding]:
     except PermissionError as exc:
         rows = None
         out.append(Finding(name="fleet: joined", good=False, said=str(exc),
-                           fix=["poolhouse-pool", "status"],
-                           note="the pool is the Rust node's: join one with 'poolhouse-pool join --host HOST CODE' "
-                                "(the code comes from 'poolhouse-pool add-device' on a member) or found one with "
-                                "'poolhouse-pool found NAME'"))
+                           fix=["poolhouse", "pool", "status"],
+                           note="the pool is the Rust node's: join one with 'poolhouse pool join --host HOST CODE' "
+                                "(the code comes from 'poolhouse pool add-device' on a member) or found one with "
+                                "'poolhouse pool found NAME'"))
     if rows is not None:
         out.append(Finding(name="fleet: joined", good=True, said="the node lists this pool's compute services"))
         if me is None:
@@ -261,7 +261,7 @@ def _fleet_findings(*, port: int | None = None) -> list[Finding]:
                 name="fleet: seen", good=seen,
                 said=f"listed with {len(rows)} device(s) that answer" if seen else
                      f"{len(rows)} device(s) answer, none itself",
-                fix=[] if seen else ["poolhouse-pool", "members"]))
+                fix=[] if seen else ["poolhouse", "pool", "members"]))
     out.append(_ports_finding(port, me))
     return out
 
@@ -293,7 +293,7 @@ def _store_finding(path: Path | None = None) -> Finding:
                        note="the graph store library is installed the first time a store is opened")
     except (RuntimeError, OSError) as exc:
         return Finding(name="store", good=False, said=f"{tilde(path)} did not open: {exc}",
-                       fix=["poolhouse-store", "check", str(path)])
+                       fix=["poolhouse", "store", "check", str(path)])
     return Finding(name="store", good=True, said=f"{tilde(path)} opens")
 
 
@@ -317,7 +317,7 @@ def _scripts() -> list[str]:
     with contextlib.suppress(PackageNotFoundError):
         names |= {one.name for one in distribution("poolhouse").entry_points
                   if one.group == "console_scripts"}
-    where = checkout()
+    where = paths.source_checkout()
     if where is not None:
         with contextlib.suppress(OSError, tomllib.TOMLDecodeError):
             table = tomllib.loads((where / "pyproject.toml").read_text(encoding="utf-8"))
@@ -354,7 +354,7 @@ def _firewall_rule_present(name: str) -> bool:
 
 def _firewall_finding() -> Finding:
     """Windows only: the daemon is unreachable until the firewall lets TCP 8770 in. The fix is
-    one line for an administrator's prompt -- the one `poolhouse-setup` cannot run for
+    one line for an administrator's prompt -- the one `poolhouse setup` cannot run for
     you from an ordinary one."""
     from poolhouse.fleet import windows_firewall
 
@@ -387,7 +387,7 @@ def _lacking_flags(binary: str) -> list[tuple[str, str]]:
 
 def _build_label(binary: str) -> str:
     """Which build this is, and how old -- from ``BUILD.json`` for a build
-    ``poolhouse-serve build`` installed, from ``--version`` otherwise."""
+    ``poolhouse serve build`` installed, from ``--version`` otherwise."""
     manifest = Path(binary).resolve().parent / "BUILD.json"
     if manifest.is_file():
         try:
@@ -478,33 +478,16 @@ def explain() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """``poolhouse-setup`` -- what this machine can do, and its checkouts with
-    ``--checkouts``. Exit 1 when any finding is not good."""
+    """``poolhouse setup`` -- what this machine can do. Exit 1 when any finding is not good."""
     ap = argparse.ArgumentParser(
-        prog="poolhouse-setup",
+        prog="poolhouse setup",
         description="Check the handful of machine facts that serving depends on and "
-                    "nothing announces; --checkouts adds the repositories and working "
-                    "state poolhouse-doctor checks on their own.")
+                    "nothing announces; poolhouse doctor checks the repositories and working state.")
     ap.add_argument("--quiet", action="store_true",
                     help="skip the list of things that happen without being asked")
-    ap.add_argument("--checkouts", action="store_true",
-                    help="also check the repositories and the working state")
-    ap.add_argument("--repo", action="append", metavar="PATH",
-                    help="a checkout to look at with --checkouts; may repeat. Default: "
-                         "those $POOLHOUSE_CHECKOUTS lists, separated by "
-                         f"{os.pathsep!r}")
-    ap.add_argument("--bench-home", metavar="PATH",
-                    help="the bench's home to check with --checkouts (default: where "
-                         "python -m poolhouse.bench keeps its store)")
     args = ap.parse_args(argv)
     say("poolhouse: what this machine can do\n")
     findings = look()
-    if args.checkouts:
-        from poolhouse.doctor import look_checkouts, repositories
-
-        findings = findings + look_checkouts(
-            repositories(args.repo) if args.repo else None,
-            bench_home=Path(args.bench_home).expanduser() if args.bench_home else None)
     show(findings)
     if not args.quiet:
         explain()

@@ -1,4 +1,4 @@
-"""``poolhouse-serve up`` is a lease: asking the broker for a server and holding it.
+"""``poolhouse serve up`` is a lease: asking the broker for a server and holding it.
 
 `up` writes a request, starts a detached holder process, and waits for the holder to say what
 the broker did. The holder asks the broker for a lease with the shape that was asked for; the
@@ -26,7 +26,7 @@ from concurrent.futures import Future, wait
 from pathlib import Path
 from typing import Any
 
-from poolhouse import errors, home, hub, jobs, spawned
+from poolhouse import errors, home, hub, jobs, procscan, spawned
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import only_one
 from poolhouse.ownership import recorded_servers
@@ -37,7 +37,6 @@ from poolhouse.serve.broker import Ask, BrokerError
 from poolhouse.serve.broker_wire import spec_to_json
 from poolhouse.serve.matching import model_matches
 from poolhouse.serve.ports import port_is_free
-from poolhouse.serve.process import kill_pid, pid_exists, started_at
 from poolhouse.serve.reclaim import busy_now
 from poolhouse.tolerant import known_only
 from poolhouse.units import human_bytes
@@ -101,9 +100,9 @@ class Hold:
 
     def alive(self) -> bool:
         """Whether the process that holds this is the one that started it."""
-        if not self.pid or not pid_exists(self.pid):
+        if not self.pid or not procscan.alive(self.pid):
             return False
-        began = started_at(self.pid)
+        began = procscan.started_at(self.pid)
         return not self.started or (began is not None
                                     and abs(began - self.started) <= START_TOLERANCE_S)
 
@@ -194,7 +193,7 @@ def check_fits(spec: ServerSpec, *, budget: int | None = None, total: int | None
              f"{human_bytes(wanted)} and this machine lets a model use {human_bytes(budget)}"]
     if best:
         lines.append(f"  the longest context that fits is {best:,} tokens: "
-                     f"poolhouse-serve up {ask or name} --context {best}")
+                     f"poolhouse serve up {ask or name} --context {best}")
     else:
         lines.append("  the weights alone do not fit")
     installed = hub.total_memory() if total is None else total
@@ -279,8 +278,8 @@ def up(spec: ServerSpec, *, manager: Any, terms: Terms = Terms(),  # noqa: B008 
                 told = place
                 say(place)
             if not wait:
-                say(f"queued; it will start when memory frees: poolhouse-serve status "
-                    f"(lease {hold.id}); poolhouse-serve down {hold.id} gives it up")
+                say(f"queued; it will start when memory frees: poolhouse serve status "
+                    f"(lease {hold.id}); poolhouse serve down {hold.id} gives it up")
                 return now
             deadline = max(deadline, time.monotonic() + patience_s)
         if time.monotonic() > deadline:
@@ -350,12 +349,12 @@ def _hold(hold_id: str, *, manager: Any,
     _STOPS[hold_id] = stop
     busy = busy or busy_now
     hold.pid = os.getpid()
-    hold.started = started_at(hold.pid) or time.time()
+    hold.started = procscan.started_at(hold.pid) or time.time()
     hold.status = "queued"
     _write(hold)
     spec = dict(request["spec"])
     ask = Ask(purpose=f"serve:{hold.shape}", models=(str(spec.pop("model")),), pid=hold.pid,
-              label=f"poolhouse-serve up {Path(hold.model).name}",
+              label=f"poolhouse serve up {Path(hold.model).name}",
               weight=int(request.get("weight") or 0),
               spec={k: v for k, v in spec.items() if k != "port"},
               port=int(request.get("port") or 0), options=request.get("options") or {},
@@ -424,7 +423,7 @@ def _server_gone(manager: Any, port: int) -> bool:
     """Whether the server recorded on ``port`` has died, so there is nothing to hold."""
     entry = recorded_servers(manager.state_file).get(port)
     pid = entry.get("pid") if entry else None
-    return isinstance(pid, int) and not pid_exists(pid)
+    return isinstance(pid, int) and not procscan.alive(pid)
 
 
 def _refused(why: str) -> str:
@@ -456,7 +455,7 @@ def down(holds_: list[Hold], *, manager: Any, wait_s: float = 30.0) -> list[tupl
         elif one.pid and one.alive():   # signalled only while its number is still the holder's
             with contextlib.suppress(OSError):
                 if unstarted and not unstarted[1]:
-                    kill_pid(one.pid)   # a holder waiting in the queue catches a polite stop and goes on waiting; ending leaves it
+                    procscan.end([one.pid], grace_s=1.0)   # a holder waiting in the queue catches a polite stop and goes on waiting; ending leaves it
                 else:
                     stop_pid(one.pid)
         deadline = time.monotonic() + (0.0 if unstarted and unstarted[1] else wait_s)   # a load is not waited for

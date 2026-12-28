@@ -412,7 +412,7 @@
       if (!rows.length) {
         this.body.replaceChildren(el("p", { class: "empty" },
           "Nothing to draw. Tick a model above, or measure one: "
-          + "poolhouse-serve fit MODEL --measure"));
+          + "poolhouse serve fit MODEL --measure"));
         return;
       }
       const tipA = el("div", { class: "tip" }), tipB = el("div", { class: "tip" });

@@ -1,10 +1,12 @@
-"""Agents SDK execution over the maintained local client and intervention rails."""
+"""Agents SDK execution over the maintained local client and intervention rails, and the one `Model` the SDK is given (`Adapter`), which the
+chat's conversation (`agent.conversation`) is a configuration of."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from collections.abc import Awaitable, Callable, Collection, Sequence
+from typing import Any, NamedTuple
 from uuid import uuid4
 
 from agents import Agent as SdkAgent, FunctionTool, Model, RunConfig, Runner
@@ -50,8 +52,52 @@ def input_items(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-class Runtime(Model):
-    """Translate SDK model turns and tools through the application's rails."""
+class Turn(NamedTuple):
+    """One answer of a model: its ``text`` (None where the answer is no message), the tool calls it made, each ``(id, name, arguments as JSON)``,
+    and the tokens it wrote."""
+
+    text: str | None
+    calls: Sequence[tuple[str, str, str]] = ()
+    tokens: int = 0
+
+
+class Adapter(Model):
+    """The one Agents SDK model of the application: ``turn`` answers the SDK's input items with a `Turn` and ``invoke`` runs a tool call. A call
+    of a name outside ``names`` goes to the tool ``unknown``, so ``invoke`` answers it too."""
+
+    def __init__(self, turn: Callable[[Any], Awaitable[Turn]], invoke: Callable[[Any, str], Awaitable[str]], names: Collection[str],
+                 unknown: str) -> None:
+        self.turn, self.invoke, self.names, self.unknown = turn, invoke, names, unknown
+
+    def agent(self, name: str, schemas: list, **settings: Any) -> SdkAgent:
+        """The SDK agent whose model this is, with a tool for each of ``schemas`` and one for a name the model made up."""
+        offered = [*(schema['function'] for schema in schemas), {'name': self.unknown}]
+        tools = [FunctionTool(name=each['name'], description=each.get('description', ''),
+                              params_json_schema=each.get('parameters') or {'type': 'object'}, on_invoke_tool=self.invoke,
+                              strict_json_schema=False) for each in offered]
+        return SdkAgent(name=name, model=self, tools=tools, **settings)
+
+    async def get_response(self, *args: Any, **kwargs: Any) -> ModelResponse:
+        turn = await self.turn(args[1] if len(args) > 1 else kwargs['input'])
+        output: list[Any] = [ResponseFunctionToolCall(type='function_call', call_id=ident, name=name if name in self.names else self.unknown,
+                                                      arguments=arguments) for ident, name, arguments in turn.calls]
+        if not output and turn.text is not None:
+            output.append(ResponseOutputMessage(id=uuid4().hex, role='assistant', status='completed', type='message',
+                                                content=[ResponseOutputText(type='output_text', text=turn.text, annotations=[])]))
+        return ModelResponse(output=output, usage=Usage(requests=1, output_tokens=turn.tokens, total_tokens=turn.tokens), response_id=None)
+
+    async def stream_response(self, *args: Any, **kwargs: Any):
+        raise NotImplementedError('Text is streamed through the application, not through the SDK')
+        yield
+
+
+async def run(agent: SdkAgent, messages: list[dict[str, Any]], max_turns: int | None) -> Any:
+    """One SDK run of ``agent`` on the kept chat ``messages``, traced nowhere."""
+    return await Runner.run(agent, input_items(messages), max_turns=max_turns, run_config=RunConfig(tracing_disabled=True))
+
+
+class Runtime:
+    """Model turns and tools through the application's rails."""
 
     def __init__(self, owner: Any, messages: list, schemas: list, run: Any) -> None:
         self.owner, self.messages, self.schemas, self.run = owner, messages, schemas, run
@@ -59,7 +105,7 @@ class Runtime(Model):
         self.steps = self.calls = self.tokens = self.repairs = 0
         self.pending: dict[str, Any] = {}
         self.names: dict[str, str] = {}
-        self.agent: Any = None
+        self.last_text = ''
         self.consumed = 0
         self.results: dict[str, Any] = {}
         self.batch: list[Any] = []
@@ -98,11 +144,6 @@ class Runtime(Model):
         self.names[one.id] = one.name
         return text
 
-    def tool(self, name: str, schema: dict[str, Any]) -> FunctionTool:
-        return FunctionTool(name=name, description=schema.get('description', ''),
-                            params_json_schema=schema.get('parameters', {'type': 'object'}),
-                            on_invoke_tool=self.invoke, strict_json_schema=False)
-
     async def vet(self, pending: list) -> None:
         owner = self.owner
         for one in pending:
@@ -116,8 +157,7 @@ class Runtime(Model):
             if one.denied and owner.watch:
                 owner.watch.denied(one.name, one.args, getattr(gate.verdict, 'by', ''), one.denied)
 
-    async def get_response(self, *args: Any, **kwargs: Any) -> ModelResponse:
-        input = args[1] if len(args) > 1 else kwargs['input']
+    async def turn(self, input: Any) -> Turn:
         owner = self.owner
         incoming = Converter.items_to_messages(input[self.consumed:])
         if self.consumed:
@@ -126,7 +166,7 @@ class Runtime(Model):
         if owner.budget.max_repairs is not None and self.repairs > owner.budget.max_repairs:
             raise Stopped('repairs_exhausted')
         if owner.budget.max_tokens is not None and self.tokens >= owner.budget.max_tokens:
-            raise Stopped('max_tokens', getattr(self, 'last_text', ''))
+            raise Stopped('max_tokens', self.last_text)
         for message in self.messages:
             for call in message.get('tool_calls') or []:
                 if call['id'] in self.names:
@@ -146,10 +186,7 @@ class Runtime(Model):
         pending = owner._pending(reply, self.index)
         text = reply.content or ''
         text = owner.watch.said(text) if owner.watch else text
-        output: list[Any] = []
-        if text and not pending:
-            output.append(ResponseOutputMessage(id=uuid4().hex, role='assistant', status='completed',
-                type='message', content=[ResponseOutputText(type='output_text', text=text, annotations=[])]))
+        calls: list[tuple[str, str, str]] = []
         if pending:
             if owner.budget.max_tool_calls is not None and self.calls + len(pending) > owner.budget.max_tool_calls:
                 raise Stopped('max_tool_calls', text)
@@ -168,12 +205,9 @@ class Runtime(Model):
                 self.emit(Repair(one.id, one.name, one.errors) if one.errors else
                           Denied(one.id, one.name, one.denied) if one.denied else
                           ToolCall(one.id, one.name, one.args or {}))
-                output.append(ResponseFunctionToolCall(type='function_call', call_id=one.id,
-                              name=one.name if one.name in self.index else 'poolhouse_repair',
-                              arguments=json.dumps(one.args or {})))
+                calls.append((one.id, one.name, json.dumps(one.args or {})))
         self.last_text = text
-        return ModelResponse(output=output, usage=Usage(requests=1, output_tokens=count,
-                                                       total_tokens=count), response_id=None)
+        return Turn(text or None, calls, count)
 
     async def ask(self) -> Any:
         owner = self.owner
@@ -193,11 +227,6 @@ class Runtime(Model):
                     self.emit(event)
         return reply
 
-    async def stream_response(self, *args: Any, **kwargs: Any):
-        raise NotImplementedError('Local model deltas are emitted through the application event queue')
-        yield
-
-
 async def execute(owner: Any, task: Any):
     """Yield application events from an SDK run."""
     messages = [{'role': 'user', 'content': task}] if isinstance(task, str) else task
@@ -205,16 +234,13 @@ async def execute(owner: Any, task: Any):
     rail = start(owner._items(listed), offered=schemas, task=_task_of(messages))
     rail.context.messages = messages
     runtime = Runtime(owner, messages, schemas, rail)
-    runtime.agent = SdkAgent(name='local-agent', model=runtime,
-                            tools=[runtime.tool(s['function']['name'], s['function']) for s in schemas]
-                                  + [runtime.tool('poolhouse_repair', {})])
+    model = Adapter(runtime.turn, runtime.invoke, runtime.index, 'poolhouse_repair')
+    agent = model.agent('local-agent', schemas)
 
     async def drive():
         try:
             await runtime.decide('before_invocation')
-            result = await Runner.run(runtime.agent, input_items(messages),
-                                      max_turns=owner.budget.max_steps,
-                                      run_config=RunConfig(tracing_disabled=True))
+            result = await run(agent, messages, owner.budget.max_steps)
             messages.extend(Converter.items_to_messages(result.to_input_list()[runtime.consumed:]))
             text = str(result.final_output or '')
             return Done('answer', owner.watch.said(text) if owner.watch else text,

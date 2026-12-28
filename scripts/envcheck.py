@@ -1,7 +1,7 @@
 """What this checkout needs from the machine for a stated purpose, and the one command that closes the gap.
 
 Standard library only, because it runs before anything is installed. `scripts/preflight` prints
-it; `scripts/test` runs it first. A purpose is a name from PURPOSES; docs/environment.md is the
+it; `poolhouse test` runs it first. A purpose is a name from PURPOSES; docs/environment.md is the
 table of what each one needs and why.
 
 The Python packages a purpose needs are not a list kept here. They are the module-level imports
@@ -30,7 +30,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parent.parent
 PURPOSES = ("runtime", "dev", "gate", "commit", "build", "base")
 ENTRY_FILES = {
-    "dev": ("tests/conftest.py", "scripts/test"),
+    "dev": ("tests/conftest.py", "scripts/testrun.py"),
     "gate": ("scripts/budgets", "scripts/redteam_coverage.py", "scripts/reference"),
     "build": ("packaging/build.py",),
 }
@@ -60,9 +60,9 @@ def pyproject(root: Path = ROOT) -> dict:
 
 
 def local_module(root: Path, here: Path, dotted: str) -> Path | None:
-    """The file in this checkout that ``import dotted`` binds: under src/, or beside the importing file."""
+    """The file in this checkout that ``import dotted`` binds: under src/, beside the importing file, at the root, or in tests/, scripts/ or scripts/hooks/."""
     parts = dotted.split(".")
-    for base in (root / "src", here.parent, root / "scripts"):
+    for base in (root / "src", here.parent, root, root / "tests", root / "scripts", root / "scripts" / "hooks"):
         for candidate in (base.joinpath(*parts).with_suffix(".py"), base.joinpath(*parts, "__init__.py"), base.joinpath(*parts)):
             if candidate.is_file():
                 return candidate

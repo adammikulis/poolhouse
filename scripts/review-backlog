@@ -27,6 +27,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python  # noqa: E402
+
+find_python.rerun()
 
 from poolhouse import harnessing, home
 from poolhouse.devbranch import development_branch
@@ -245,7 +249,7 @@ def review(items: list[Item], args: argparse.Namespace, say: Callable[[str], Non
             say(f"{item.sha[:12]} {item.label}: too large, flag for a person")
         else:
             model = model or default_local_model(say)
-            if backend == "local" and (status := call(["poolhouse-serve", "status"])):
+            if backend == "local" and (status := call(["poolhouse", "serve", "status"])):
                 say(f"serve status: {(status.stdout.strip().splitlines() or [''])[0]}")
             reply = ask_model(item, backend, model)
             if reply is None:

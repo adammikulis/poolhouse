@@ -105,16 +105,16 @@ def test_each_shell_is_given_its_own_caller(python, tree) -> None:
     own = shell("git log -1", tree, python)
     assert own.returncode == 0 and "export POOLHOUSE_SUBAGENT=a39;" in own.stdout, (python, own.stdout, own.stderr[-600:])
     alone = shell("git status", tree, python)
-    assert alone.returncode == 0 and not alone.stdout.strip(), (python, alone.stdout, alone.stderr[-600:])
+    assert alone.returncode == 0 and alone.stdout.split() == [":;"], (python, alone.stdout, alone.stderr[-600:])
 
 
 GUARD_FILES = [*sorted(HOOKS.glob("claude-*")),
                *(HOOKS / name for name in ("rules_loader.py", "subagent_records.py", "guard_index.py", "hook_state.py",
                                            "shell_identity.py", "review_verdicts.py", "workspace_hook.py", "tree_watch.py",
                                            "child_watch.py", "stuck_verdict.py", "merge_history.py",
-                                           "hook_python.py")),
-               *(ROOT / "src" / "poolhouse" / name for name in ("worktreerules.py", "protectedwrites.py", "protectedmentions.py",
-                                                               "shellcalls.py")),
+                                           "find_python.py")),
+               *(ROOT / "src" / "poolhouse" / name for name in ("worktreerules.py", "protectedwrites.py", "protectedmentions.py", "protectedstate.py",
+                                                               "pathlook.py", "shellcalls.py", "shellprefix.py")),
                *(ROOT / "scripts" / "gates" / name for name in ("__init__.py", "_util.py", "_perfile.py", "duplicates.py",
                                                                 "deep_files.py", "deep_components.py"))]
 """The files a hook loads by path, before any version of Python is checked."""
@@ -178,7 +178,7 @@ def _joins_types(source: str) -> bool:
 
 
 READER_FILES = [*(HOOKS / name for name in ("claude-hook-failures", "claude-session-end", "hook_failures.py", "hook_state.py",
-                                            "workspace_hook.py", "hook_input.py", "hook_python.py")),
+                                            "workspace_hook.py", "hook_input.py", "find_python.py")),
                 *(ROOT / "src" / "poolhouse" / name for name in ("__init__.py", "api/__init__.py", "errors.py", "macauth.py",
                                                                  "redact/__init__.py", "redact/secrets.py",
                                                                  "workspace/hook_event.py"))]

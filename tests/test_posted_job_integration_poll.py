@@ -7,6 +7,7 @@ import pytest
 from jobboard_kit import accepted, board, proposed
 from node_kit import node_binary, workspace_node  # noqa: F401
 
+from poolhouse import procscan
 from poolhouse.errors import Denied
 from poolhouse.workspace import job_scheduler, localagent
 
@@ -91,7 +92,7 @@ def test_dead_integration_owner_becomes_visible_recovery_without_blind_retry(boa
                        {'task': board.task['id'], 'worker': board.worker_id, 'owner': board.lead.name,
                         'review_hash': review['review_hash'], 'state': 'started', 'started': 1000,
                         'owner_pid': 999999, 'owner_started': 42})
-    monkeypatch.setattr(job_scheduler, 'pid_exists', lambda pid: False)
+    monkeypatch.setattr(procscan, 'alive', lambda pid: False)
     monkeypatch.setattr(job_scheduler.job_integration, 'integrate', lambda *_: pytest.fail('unsafe retry'))
     result = job_scheduler.integrate_completed(board.parent, board.base, board.worker_id)
     assert result[0]['state'] == 'blocked'

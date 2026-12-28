@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import authority, node_launch
+from poolhouse import authority, node_health
 from poolhouse.isolation import Arguments, IsolationRefused, decide_launch, policy as policies
 from poolhouse.isolation.policy import ProjectPolicy
 from tests.isolation_kit import SOURCE, person_home, registered_project
@@ -64,7 +64,7 @@ def terminal(tmp_path, monkeypatch, workspace_node):
 def lead(terminal, workspace_node, monkeypatch):
     """The live main session of the node, registered from this test's own process tree, and this process marked and named as it."""
     actor = workspace_node.member("lead")
-    monkeypatch.setattr(node_launch, "default_state", lambda: workspace_node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: workspace_node.state)
     monkeypatch.setenv("POOLHOUSE_WORKSPACE_AGENT", actor.name)
     monkeypatch.setenv("CLAUDECODE", "1")
     return actor

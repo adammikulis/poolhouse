@@ -1,7 +1,7 @@
 """The paths an agent's shell may not write (the guards, the hook settings, git's hooks and config, the harness record's
-code, the authority registry) or touch at all (the person folder and the session tokens), and the shell forms that
+code, the authority registry) or touch at all (the state folder's secrets, `protectedstate.SECRETS`), and the shell forms that
 reach them. Every refusal is automatic and immediate: it says why and what to do instead, and nothing waits for anyone.
-The person folder, the session tokens and the authority registry are protected everywhere; a caller that passes ``owns``
+Those secrets and the authority registry are protected everywhere; a caller that passes ``owns``
 (whether a path lies in Poolhouse's own repository) limits every other rule to that repository.
 Standard library only: the hook scripts load it by file through `worktreerules`."""
 
@@ -25,11 +25,17 @@ GUARD_PATHS = (
     r"\.gitconfig", r"\.config/git/(config|hooks(/.*)?)", r"\.poolhouse/(authority\.json|authority-audit\.jsonl|schedule(/.*)?)")
 GUARDS = re.compile(r"(^|/)(" + "|".join(GUARD_PATHS) + ")$", re.I)
 REGISTRY = re.compile(r"(^|/)" + GUARD_PATHS[-1] + "$", re.I)
-SECRETS = re.compile(r"(^|/)\.poolhouse/(person|node/client|node/person)(/|$)", re.I)
 HELD = tuple(tuple(path.split("/")) for path in (".git/hooks/pre-push", ".git/config", ".config/git/config", ".gitconfig"))
+_spec = importlib.util.spec_from_file_location("_poolhouse_pathlook", Path(__file__).with_name("pathlook.py"))
+pathlook = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pathlook)
 _spec = importlib.util.spec_from_file_location("_poolhouse_protectedmentions", Path(__file__).with_name("protectedmentions.py"))
 mentions = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mentions)
+STORE = "in the person folder or another store of keys, tokens and sign-in secrets"
+_spec = importlib.util.spec_from_file_location("_poolhouse_shellprefix", Path(__file__).with_name("shellprefix.py"))
+shellprefix = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(shellprefix)
 
 NATIVE_SESSION = frozenset({"POOLHOUSE_SESSION_ID", "POOLHOUSE_SESSION_HARNESS", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"})
 """The variables by which a harness names the main session a shell belongs to. `scripts/hooks/shell_identity.py` takes them out of a
@@ -103,21 +109,20 @@ TOO_COMPLEX = "is too long or too nested for the rules to read in bounded work: 
 REFUSED = ("refused to an agent: the guards, the hook settings, git's hooks and config, the authority registry and the stored "
            "jobs with a schedule decide what runs, so an agent never writes them (a job is made and cancelled with `poolhouse schedule`); "
            "leave them as they are and say in the report what should change")
-NOT_READ = "refused to an agent: the person folder holds the owner's keys and the session tokens; read a file of the project instead"
+NOT_READ = ("refused to an agent: the person folder and the state folder's other stores hold keys, session tokens and sign-in secrets; "
+            "read a file of the project instead")
 
 
 def _roots(environ: Mapping[str, str]) -> list[str]:
-    """The case-folded active state root, as a list of at most one."""
-    named = environ.get("POOLHOUSE_HOME")
-    return [os.path.normpath(named).casefold()] if named else []
+    """The case-folded state folders, the named one and the account's default, each as written and as it resolves."""
+    account = environ.get("HOME") or environ.get("USERPROFILE")
+    places = (environ.get("POOLHOUSE_HOME"), f"{account}/.poolhouse" if account else "")
+    return list(dict.fromkeys(form.casefold() for place in places if place for form in (os.path.normpath(place), pathlook.real(place))))
 
 
 def secret(path: str, environ: Mapping[str, str] | None = None) -> bool:
-    """Whether ``path`` lies in the person folder or the session tokens."""
-    if SECRETS.search(path):
-        return True
-    places, low = ("/person", "/node/client", "/node/person"), path.casefold()
-    return any(low == root + p or low.startswith(root + p + "/") for root in _roots(environ or os.environ) for p in places)
+    """Whether ``path`` lies in one of the state folder's secrets."""
+    return mentions.in_secret(path, _roots(environ or os.environ))
 
 
 def _holds_a_guard(path: str) -> bool:
@@ -287,7 +292,7 @@ class Shell:
         """Change the working folder as `cd` does: a step up (`..`) is taken in the name by default and, with ``physical``
         (`cd -P`), in the folder a link leads to."""
         target = self.here / self.home(folder)
-        self.here = Path(os.path.realpath(target) if physical else os.path.normpath(target))
+        self.here = Path(pathlook.real(target) if physical else os.path.normpath(target))
 
     def home(self, word: str) -> str:
         """``word`` with a leading `~` and the variables set so far expanded."""
@@ -302,7 +307,7 @@ class Shell:
         for one in _braces(self.home(word)):
             # the kernel follows a link before it takes a `..`, so the place is found from the name as written, not the collapsed one
             joined = os.path.normpath(self.here / one)
-            real = os.path.realpath(self.here / one)
+            real = pathlook.real(self.here / one)
             out += [joined, real]
             if re.search(r"[*?\[]", one):
                 out += [*self.matches(joined), *self.matches(real)]
@@ -318,7 +323,7 @@ class Shell:
             found = []
         roots = [self.here, *self.here.parents]
         guards = [os.path.normpath(root / "/".join(held)) for root in roots for held in HELD]
-        return [*found, *map(os.path.realpath, found), *(g for g in guards if _fits(g, pattern))]
+        return [*found, *map(pathlook.real, found), *(g for g in guards if _fits(g, pattern))]
 
     def hits(self, words: list[str], test: Callable[[str], bool]) -> str:
         """The first of ``words`` that names a path for which ``test`` holds, else an empty string."""
@@ -333,8 +338,7 @@ class Shell:
         """The files a copy of ``sources`` to ``dest`` writes: ``dest`` itself, or a file of each name inside a folder."""
         out: list[str] = []
         for place in self.paths(dest):
-            inside = os.path.lexists(place) and Path(place).is_dir()  # `lexists` is False for a name too long, which `is_dir` raises on
-            out += [f"{place}/{Path(s).name}" for s in sources] if inside else [place]
+            out += [f"{place}/{Path(s).name}" for s in sources] if pathlook.is_dir(place) else [place]
         return out
 
     def lands_on(self, sources: list[str], dests: list[str]) -> str:
@@ -388,7 +392,7 @@ def _only_source(args: list[str]) -> bool:
     starts, tests = words[:first], words[first:]
     if len(tests) % 2 or not all(FIND_START.fullmatch(one) for one in starts):
         return False
-    tested = list(zip(tests[::2], tests[1::2], strict=True))
+    tested = [(tests[at], tests[at + 1]) for at in range(0, len(tests), 2)]   # an even count; zip(strict=) is newer than 3.9
     return any(test in FIND_NAMES for test, _ in tested) and all(
         (SOURCE_NAME if test in FIND_NAMES else FIND_PLAIN).fullmatch(value) and (test in FIND_NAMES or test in FIND_TESTS)
         for test, value in tested)
@@ -502,19 +506,31 @@ def _shell_code(args: list[str]) -> str:
     return ""
 
 
-def _first_words(words: list[str]) -> tuple[list[str], dict[str, str]]:
-    """``words`` without leading wrappers, their flags and assignments, and those assignments."""
+def _first_words(words: list[str]) -> tuple[list[str], dict[str, str], list[str], str | None]:
+    """``words`` without leading wrappers, their flags and assignments; those assignments; the wrappers passed; and the folder
+    `env` or `sudo` moves the command to, None when it is not moved (`shellprefix`)."""
     assigned: dict[str, str] = {}
-    i = 0
-    while i < len(words):
-        word, before = words[i], (words[i - 1].rsplit("/", 1)[-1] if i else "")
-        if re.match(r"[A-Za-z_]\w*=", word):
-            assigned[word.split("=", 1)[0]] = word.split("=", 1)[1]
-        elif not (word.rsplit("/", 1)[-1] in WRAPPERS or (before in WRAPPERS and (word.startswith("-")
-                                                                             or re.fullmatch(r"[\d.]+[smhd]?", word)))):
+    passed: list[str] = []
+    folder, before, rest = None, "", list(words)
+    while rest:
+        word = rest[0]
+        name = word.rsplit("/", 1)[-1]
+        found = shellprefix.assignments(rest[:1])[0]
+        if found:
+            assigned.update(found)
+            rest, before = rest[1:], name
+        elif name in shellprefix.OPTIONS:
+            started = shellprefix.unwrap(name, rest[1:])
+            assigned.update(started.variables)
+            folder = folder if started.folder is None else started.folder
+            passed.append(name)
+            rest, before = started.rest, ""
+        elif name in WRAPPERS or (before in WRAPPERS and (word.startswith("-") or re.fullmatch(r"[\d.]+[smhd]?", word))):
+            passed.append(name)
+            rest, before = rest[1:], name
+        else:
             break
-        i += 1
-    return words[i:], assigned
+    return rest, assigned, passed, folder
 
 
 def _gh(args: list[str], shell: Shell) -> str:
@@ -670,26 +686,39 @@ class Reader:
         if blocked := shell.hits(written, lambda p: guarded(p, shell.environ, shell.owns) or secret(p, shell.environ)):
             return f"a redirection would write {blocked}: {REFUSED}."
         if blocked := shell.hits(read, lambda p: secret(p, shell.environ)):
-            return f"a redirection would read {blocked}, in the person folder or a session token: {NOT_READ}."
-        rest, assigned = _first_words(words)
+            return f"a redirection would read {blocked}, {STORE}: {NOT_READ}."
+        rest, assigned, passed, folder = _first_words(words)
         if not rest:
             shell.variables.update(assigned)
             return ""
-        if shell.repository() and any(GIT_ENV.match(name) for name in assigned):
+        declared = dict(shellprefix.exported(rest))
+        shell.variables.update(declared)
+        if shell.repository() and any(GIT_ENV.match(name) for name in {**assigned, **declared}):
             return "GIT_CONFIG_* changes where hooks run: refused to an agent, since the hooks are the last checks."
+        if folder is None:
+            return self._started(rest, "xargs" in passed, bodies, depth)
+        here = shell.here
+        shell.move(folder)
+        try:
+            return self._started(rest, "xargs" in passed, bodies, depth)
+        finally:
+            shell.here = here
+
+    def _started(self, rest: list[str], appended: bool, bodies: list[str], depth: int) -> str:
+        """Why the command ``rest``, in the folder it runs in, may not run; ``appended``: `xargs` adds words to it."""
+        shell = self.shell
         shells = None if not self.clear else mentions.SHELL_CODE if depth < DEPTH else frozenset()
         opened = mentions.operands(rest, not self.sent, shells)
         if mentioned := shell.hits([a for a in opened if "=" not in a or "/" in a], lambda p: secret(p, shell.environ)):
-            return f"{mentioned} is in the person folder or is a session token: {NOT_READ}."
+            return f"{mentioned} is {STORE}: {NOT_READ}."
         # `xargs` adds words to the command it runs, which no closed form of that command has seen
-        appended = any(word.rsplit("/", 1)[-1] == "xargs" for word in words[:len(words) - len(rest)])
         if reached := self._reaches(rest[0].rsplit("/", 1)[-1], rest[1:], appended):
-            return (f"{reached} holds the person folder and the session tokens, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
+            return (f"{reached} holds the person folder or another secret store, and `{rest[0].rsplit('/', 1)[-1]}` would read what is "
                     f"under it: {NOT_READ}.")
         return self.verb(rest[0].rsplit("/", 1)[-1], rest, bodies, depth)
 
     def _reaches(self, verb: str, args: list[str], appended: bool = False) -> str:
-        """The folder a command reads under when that folder holds the person folder and the session tokens: the state folder, the
+        """The folder a command reads under when that folder holds a secret store: the state folder or one of its `HOLDERS`, the
         home folder or one above it. Only a command that reads what is under a folder is asked (see `_walks`); naming, measuring,
         making, removing or handing a state folder to a program reads none of it. The working folder counts when a search is
         given no folder."""
@@ -775,9 +804,8 @@ def _sets_a_session(words: list[str], own: str) -> str:
     """Why a command sets the variable that names the session which started the subagent ``own`` to a value: as an assignment
     in front of a command, after `env` or `export`, or on its own. An empty value only clears it, and a word of an argument that
     looks like an assignment is text."""
-    rest, assigned = _first_words(words)
-    if rest and rest[0].rsplit("/", 1)[-1] in ("export", "declare", "typeset", "readonly", "local"):
-        assigned = {**assigned, **dict(w.split("=", 1) for w in rest[1:] if re.match(r"[A-Za-z_]\w*=", w))}
+    rest, assigned = _first_words(words)[:2]
+    assigned = {**assigned, **dict(shellprefix.exported(rest))}
     named = next((name for name, value in assigned.items() if name in NATIVE_SESSION and value), "")
     if named:
         return f"you are {own}: {named} names the session that started you, and the harness names you in every command."
@@ -845,20 +873,20 @@ def _place(text: str, here: Path, environ: Mapping[str, str]) -> str:
 
 
 def _state_places(found: Mapping[str, str]) -> tuple[str, list[str]]:
-    """The case-folded home folder and the state folders (the active root, and the one under the home folder)."""
+    """The case-folded home folder and the state folders (`_roots`)."""
     home = os.path.normpath(found["HOME"]).casefold() if found.get("HOME") else ""
-    return home, [*_roots(found), *([f"{home}/.poolhouse"] if home else [])]
+    return home, _roots(found)
 
 
 def holds_state(path: str, environ: Mapping[str, str] | None = None) -> bool:
-    """Whether ``path`` is the state folder that holds the person folder, or the folder of the session tokens' node."""
+    """Whether ``path`` is the state folder, or a folder in it that holds a secret (`protectedmentions.HOLDERS`)."""
     folder = path.rstrip("/").casefold()
     _, roots = _state_places(environ or os.environ)
-    return any(root == folder or f"{root}/node" == folder for root in roots)
+    return any(folder == root or folder in [f"{root}/{held}" for held in mentions.HOLDERS] for root in roots)
 
 
 def above_state(path: str, environ: Mapping[str, str] | None = None) -> bool:
-    """Whether ``path`` is the home folder, a folder above it, or a state folder: a tree the person folder sits in."""
+    """Whether ``path`` is the home folder, a folder above it, or a state folder: a tree the secret stores sit in."""
     folder = path.rstrip("/").casefold()
     home, roots = _state_places(environ or os.environ)
     return any(own == folder or own.startswith(folder + "/") for own in [home, *roots] if own)
@@ -874,7 +902,7 @@ def _places(text: str, here: Path, environ: Mapping[str, str]) -> list[str]:
     raw = _raw(text, here, environ)
     if len(text) > MOST_PATH or "\n" in text or "\0" in text:
         return [os.path.normpath(raw)]
-    return [os.path.normpath(raw), os.path.realpath(raw)]
+    return [os.path.normpath(raw), pathlook.real(raw)]
 
 
 def _reaches_secrets(text: str, here: Path, environ: Mapping[str, str]) -> bool:
@@ -910,9 +938,9 @@ def _tool_refusal(name: str, given: Mapping[str, object], here: Path, found: Map
     for text in texts:
         for place in _places(text, here, found):
             if secret(place, found):
-                return f"{text} is in the person folder or is a session token: {NOT_READ}."
+                return f"{text} is {STORE}: {NOT_READ}."
             if writes and guarded(place, found):
                 return f"{text} is a guard, a hook setting, the authority registry or a stored job with a schedule: {REFUSED}."
         if name in ("Glob", "Grep") and _reaches_secrets(text, here, found):
-            return f"a search from {text} reaches the person folder: {NOT_READ}."
+            return f"a search from {text} reaches the person folder or another secret store: {NOT_READ}."
     return ""

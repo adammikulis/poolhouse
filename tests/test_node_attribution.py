@@ -13,9 +13,10 @@ from pathlib import Path
 import node_attribution
 import psutil
 import pytest
-from conftest import changed_files, file_mtimes
 from node_attribution import OFFSET_MS, NodeWatch, anchor
 from state_attribution import Watch
+
+from tests.kit.attribution import changed_files, file_mtimes
 
 OTHER = [(4242, "poolhouse-node run --state elsewhere")]
 NAMES, TOKENS, LEASES = "node/boards/demo/names.json", "node/tokens.json", "node/leases.json"

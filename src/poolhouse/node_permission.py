@@ -20,7 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from poolhouse import node_app, node_key, node_launch
+from poolhouse import node_app, node_health, node_key
 from poolhouse.command import Group, flag
 from poolhouse.log import say, warn
 
@@ -63,8 +63,8 @@ def default_gateway() -> str:
 
 def probe_command(bundle: Path, out: Path, seconds: int, members: list[str] | None = None) -> list[str]:
     """Launch the bundle through Launch Services (`open`), the way a person's double-click would, and wait for it to exit."""
-    return ["open", "-W", "-n", "-a", str(bundle), "--args", "probe", "--seconds", str(seconds), "--out", str(out),
-            *(word for member in members or [] for word in ("--member", member))]
+    return node_app.open_command(bundle, ["probe", "--seconds", str(seconds), "--out", str(out),
+                                          *(word for member in members or [] for word in ("--member", member))])
 
 
 def explanation(verdict_: str, result: dict | None) -> str:
@@ -106,7 +106,7 @@ WHERE = {"keystore": "the keystore", "passphrase": "a file under a passphrase (w
 
 def _key_command(args) -> int:
     """``poolhouse local-network key``: say where the device key is kept."""
-    state = Path(args.state) if args.state else node_launch.default_state()
+    state = Path(args.state) if args.state else node_health.default_state()
     say(f"the device key is kept in {WHERE.get(node_key.status(state)['custody'], 'an unknown place')}")
     return 0
 

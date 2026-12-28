@@ -64,7 +64,7 @@ def test_the_test_runner_extras_order_by_the_recorded_times_once_enabled(machine
 
 
 def test_the_runner_only_records_the_full_tier_time_through_the_extras():
-    text = (Path(__file__).resolve().parent.parent / "scripts" / "test").read_text()
+    text = (Path(__file__).resolve().parent.parent / "scripts" / "testrun.py").read_text()
     assert "if testextras.on() and tier in" in text and "testextras.learned_order(" in text
     assert "import testorder" not in text
 

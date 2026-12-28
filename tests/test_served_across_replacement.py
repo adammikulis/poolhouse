@@ -11,8 +11,8 @@ from dataclasses import replace
 
 import pytest
 from booted_daemon import booted_daemon
-from conftest import write_gguf
 
+from poolhouse import procscan
 from poolhouse.fleet.daemon import load_or_create_token
 from poolhouse.fleet.daemon_control import request_replacement
 from poolhouse.fleet.launch import already_running
@@ -21,8 +21,9 @@ from poolhouse.http import Options, request_json
 from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import LlamaServerBackend, ServerManager, exit_guard, free_port, inuse
 from poolhouse.serve.broker import Broker
-from poolhouse.serve.process import kill_process_tree, pid_exists
+from poolhouse.serve.process import kill_process_tree
 from poolhouse.testing.canned import canned_binary
+from tests.kit.gguf import write_gguf
 
 pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
@@ -75,23 +76,23 @@ def test_a_daemon_that_was_not_replaced_after_all_still_ends_its_model(tmp_path)
     hosting.hand_over()
     assert pid not in exit_guard.guarded()
     hosting.close()
-    assert until(lambda: not pid_exists(pid))
+    assert until(lambda: not procscan.alive(pid))
 
 
 def test_the_successor_takes_back_only_the_server_that_was_handed_over(tmp_path):
     """One that has gone is not made up for with another server of the same model, which is someone else's."""
     hosting, served, pid = hosted(tmp_path)
     hosting.hand_over()
-    other = hosting.manager.lease(replace(hosting.specs[served], port=free_port()), roam=False)
+    other = hosting.manager.broker.take(replace(hosting.specs[served], port=free_port()), roam=False)
     assert other.pid != pid
     kill_process_tree(pid)
-    assert until(lambda: not pid_exists(pid))
+    assert until(lambda: not procscan.alive(pid))
     successor = Hosting(hosting.root, hosting.serving, manager=hosting.manager)
     successor.take_back()
     try:
-        assert successor.leases == {} and pid_exists(other.pid)
+        assert successor.leases == {} and procscan.alive(other.pid)
     finally:
-        hosting.manager.release(other)
+        hosting.manager.broker.drop(other)
 
 
 def test_the_served_model_is_still_up_and_held_by_the_daemon_that_replaced_its_own(tmp_path, monkeypatch):
@@ -103,12 +104,12 @@ def test_the_served_model_is_still_up_and_held_by_the_daemon_that_replaced_its_o
         request_replacement(root, old.port, already_running(old.port), "next", restart="preserve")
         assert old.process.wait(timeout=60) == 0
     time.sleep(1.5)  # longer than the exit watchdog takes to see that its daemon has gone
-    assert pid_exists(pid), "the replaced daemon's exit left the served model up"
+    assert procscan.alive(pid), "the replaced daemon's exit left the served model up"
 
     with booted_daemon(root, port=old.port) as new:
         assert until(lambda: f"of pid {new.process.pid}" in holder(served)), "its successor holds the lease again"
         broker = Broker(ServerManager(state_file=lease_file()), idle_s=0, scan=lambda: [])
         broker.adopt()
-        assert broker.reap() == [] and pid_exists(pid), "a broker that waits no idle time does not stop a held server"
+        assert broker.reap() == [] and procscan.alive(pid), "a broker that waits no idle time does not stop a held server"
         assert [one.port for one in Serving(root / "serving.json").live(force=True)] == [served]
-    assert until(lambda: not pid_exists(pid)), "and the model still ends with the app that serves it"
+    assert until(lambda: not procscan.alive(pid)), "and the model still ends with the app that serves it"

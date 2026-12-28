@@ -6,7 +6,7 @@ import time
 import pytest
 from local_kit import team  # noqa: F401
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board.session import Session
 from poolhouse.errors import Denied
 from poolhouse.memory import vault
@@ -99,9 +99,10 @@ def test_concurrent_historical_record_import_is_idempotent(work):
 @pytest.mark.redteam
 def test_person_reputation_route_is_read_only_and_session_guarded(work, tmp_path, monkeypatch):
     from launch_support import signed
-    from test_fleet_ui import Serving
 
-    monkeypatch.setattr(node_launch, 'default_state', lambda: work.node.state)
+    from tests.kit.daemon import Serving
+
+    monkeypatch.setattr(node_health, 'default_state', lambda: work.node.state)
     monkeypatch.setattr(work_reputation, 'WorkLedger', lambda: work.ledger)
     server = signed(Serving(tmp_path))
     try:
@@ -124,14 +125,14 @@ def test_person_reputation_route_is_read_only_and_session_guarded(work, tmp_path
 @pytest.mark.slow
 def test_history_shows_verified_score_and_expandable_parent_evidence(work, tmp_path, monkeypatch, playwright):
     from playwright.sync_api import expect
-    from test_fleet_ui import Serving
 
     from poolhouse.activity import writer
     from poolhouse.activity.log import ActivityLog
     from poolhouse.activity.schema import build
     from poolhouse.workspace import localagent
+    from tests.kit.daemon import Serving
 
-    monkeypatch.setattr(node_launch, 'default_state', lambda: work.node.state)
+    monkeypatch.setattr(node_health, 'default_state', lambda: work.node.state)
     monkeypatch.setattr(work_reputation, 'WorkLedger', lambda: work.ledger)
     log = ActivityLog(tmp_path / 'activity', key=lambda: bytes(range(32)))
     localagent.save(work.base, localagent.Agent('local-qwen', 'qwen.gguf', identity=work.agent_id, board=work.node.board))

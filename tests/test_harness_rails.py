@@ -234,7 +234,7 @@ class TestAdmission:
 
         assert harnessing.admitted("/m/big.gguf", 262144, said.append, plan=lambda *a: Plan()) is False
         assert "120,000 MB" in said[0] and "98,000 MB" in said[0] and "does not change it" in said[0] and "smaller --ctx" in said[0]
-        assert "--apply" not in said[0] and "poolhouse-serve" not in said[0], "no command of Poolhouse raises it"
+        assert "--apply" not in said[0] and "poolhouse serve" not in said[0], "no command of Poolhouse raises it"
         assert harnessing.admitted("/m/big.gguf", 262144, said.append,
                                    plan=lambda *a: type("P", (), {"enough_now": True})()) is True
 

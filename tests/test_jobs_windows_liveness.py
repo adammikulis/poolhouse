@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from poolhouse import jobs, win32
+from poolhouse import procscan, win32
 
 
 @pytest.mark.skipif(os.name != "nt", reason="native Windows process wait state")
@@ -17,7 +17,7 @@ def test_exited_process_with_code_259_is_not_alive_while_its_handle_is_kept():
                           creationflags=subprocess.CREATE_NEW_PROCESS_GROUP) as child:
         assert child.wait(timeout=10) == 259
         assert not win32.process_alive(child.pid)
-        assert jobs.ended(child.pid)
+        assert not procscan.alive(child.pid, reap=True)
 
 
 def test_an_unavailable_wait_state_is_not_reported_as_a_dead_process(monkeypatch):
@@ -41,9 +41,10 @@ def test_windows_liveness_uses_the_native_probe_without_signaling(monkeypatch, a
         raise AssertionError("a Windows status query attempted POSIX reaping")
 
     seen = []
-    monkeypatch.setattr(jobs, "os", types.SimpleNamespace(name="nt", kill=no_signal, waitpid=no_wait))
+    monkeypatch.setattr(procscan, "os", types.SimpleNamespace(name="nt", kill=no_signal, waitpid=no_wait))
+    monkeypatch.setattr(procscan, "sys", types.SimpleNamespace(platform="win32"))
     monkeypatch.setattr(win32, "process_alive", lambda pid: seen.append(pid) or alive)
-    assert jobs.ended(4711) is not alive
+    assert procscan.alive(4711, reap=True) is alive
     assert seen == [4711]
 
 
@@ -57,12 +58,12 @@ def test_windows_status_leaves_the_job_and_an_unrelated_process_running(tmp_path
         job, unrelated = children
         with monkeypatch.context() as patch:
             patch.setattr(os, "kill", lambda *_args: pytest.fail("status attempted to send a signal"))
-            assert not jobs.ended(job.pid)
-            assert not jobs.ended(unrelated.pid)
+            assert procscan.alive(job.pid, reap=True)
+            assert procscan.alive(unrelated.pid, reap=True)
         assert job.poll() is None and unrelated.poll() is None
         job.terminate()
         job.wait(timeout=10)
-        assert jobs.ended(job.pid)
+        assert not procscan.alive(job.pid, reap=True)
         assert unrelated.poll() is None
     finally:
         for child in children:

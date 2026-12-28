@@ -1,11 +1,11 @@
-"""`scripts/test TIER [FILE...] --on DEVICE|all`: the same tiers, run on other devices of the pool.
+"""`poolhouse test TIER [FILE...] --on DEVICE|all`: the same tiers, run on other devices of the pool.
 
-    scripts/test all tests/test_x.py --on "Windows PC"     those files on one device
-    scripts/test quick --on all                            the files a change reaches, on every other device
-    scripts/test gate --on wsl-box                         the structural checks there
-    scripts/test full --on all --split                     divide the whole list between this machine and the devices
+    poolhouse test all tests/test_x.py --on "Windows PC"     those files on one device
+    poolhouse test quick --on all                            the files a change reaches, on every other device
+    poolhouse test gate --on wsl-box                         the structural checks there
+    poolhouse test full --on all --split                     divide the whole list between this machine and the devices
 
-The device that receives it (another device of the node's pool) runs `scripts/test` on exactly
+The device that receives it (another device of the node's pool) runs `poolhouse test` on exactly
 this tree, on its own Python 3.13, and sends the result back, with the output as it is written; the printed lines are a local run's, with the device and its platform named. A file that passed on a
 device with this content, platform and tier is not sent again (`--no-reuse` sends it): a pass on one device
 never satisfies another. Each result is posted to the board, keyed by device. Exit status is the worst of
@@ -27,6 +27,7 @@ from pathlib import Path
 import affected
 import testreuse_key as keys
 
+from poolhouse import testentry
 from poolhouse.activity import reuse
 from poolhouse.activity.gate import tree_hash
 from poolhouse.fleet import shard_split
@@ -77,21 +78,21 @@ def refuse(why: str) -> int:
     return 4
 
 
-def reached(root: Path, base: str) -> tuple[str, list[str]] | None:
-    """What ``quick`` runs elsewhere: the test files the change reaches (tier ``all``), the full tier when a
-    changed path maps to nothing, None when nothing differs."""
+def reached(root: Path, base: str) -> list[str] | None:
+    """The test files ``quick`` runs elsewhere (tier ``all``), the same list as here; None when there is nothing to run."""
     try:
         changed, deleted = affected.changed_since(root, base)
     except (RuntimeError, IndexError) as exc:
-        print(f"quick: cannot diff against {base} ({exc}); running the full tier there")
-        return "full", []
+        print(f"quick: cannot diff against {base} ({exc}); name the test files to run")
+        return None
     if not changed:
         return None
     picked = affected.select(root, changed, deleted, base=base)
-    if picked.unmapped:
-        print(f"quick: {picked.unmapped[0]} maps to no test; running the full tier there")
-        return "full", []
-    return "all", sorted(picked.files)
+    for path in picked.unmapped[:8]:
+        print(f"quick: {path}: {picked.reasons.get(path, 'nothing says which tests it affects')}; CI runs the full suite")
+    if note := affected.bounded(root, picked, set(picked.files) - picked.loose)[1]:
+        print(f"quick: {note}")
+    return affected.runnable(root, picked) or None
 
 
 def lookups(root: Path, tier: str, files: list[str], command_for: Callable[[str, str], list[str]]) -> dict[str, str]:
@@ -125,19 +126,14 @@ def send(run: Run, part: Part, root: Path, timeout: int) -> None:
 
 def local(root: Path, tier: str, files: list[str]) -> int:
     """This machine's share of a split run, through the same runner."""
-    return subprocess.run([sys.executable, str(root / "scripts" / "test"), tier, *files], cwd=root, check=False).returncode
-
-
-def history(root: Path) -> Path:
-    """Where this project's per-file duration history lives."""
-    return reuse.reuse_base() / testruns.scope(root) / "farm-durations.json"
+    return subprocess.run(testentry.command(tier, *files), cwd=root, env=testentry.environment(root), check=False).returncode
 
 
 def divide(root: Path, parts: list[Part], files: list[str]) -> list[str]:
     """Give each device (and this machine) a duration-balanced share of ``files``; this machine's share."""
     stay = {name for name in files if shard_split.local_only(root, name)}
     targets = [shard_split.Target("local", 1), *(shard_split.Target(p.name, p.caps["platform"]["cpus"], SETUP_S) for p in parts)]
-    plan = shard_split.split(files, targets, shard_split.load(history(root)), stay)
+    plan = shard_split.split(files, targets, shard_split.load(root), stay)
     for part in parts:
         part.files = plan.get(part.name, [])
     return plan.get("local", [])
@@ -205,9 +201,9 @@ def main(args: argparse.Namespace, rest: list[str], root: Path, command_for: Cal
     if tier == "quick":
         picked = reached(root, args.base)
         if picked is None:
-            print(f"quick: nothing differs from {args.base}; running nothing")
+            print("quick: no test file to run")
             return 0
-        tier, files = picked
+        tier, files = "all", picked
     parts = ready(shards, chosen)
     status = NOT_RUN if len(parts) < len(chosen) else 0
     if not parts:
@@ -231,6 +227,4 @@ def main(args: argparse.Namespace, rest: list[str], root: Path, command_for: Cal
     run.tree = tree_hash(root)
     for part in parts:
         status = max(status, finish(run, part, part in sending))
-        if part.result:
-            shard_split.record(history(root), part.result)
     return status

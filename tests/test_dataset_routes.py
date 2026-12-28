@@ -3,11 +3,11 @@ import threading
 
 import pytest
 from service_kit import node_binary, studio_node  # noqa: F401  (fixtures)
-from test_fleet_ui import Serving
 
 from poolhouse.fleet import dataset_routes
 from poolhouse.fleet.workspace_routes import WorkspaceRoutes
 from poolhouse.studio.store import digest
+from tests.kit.daemon import Serving
 
 
 @pytest.fixture

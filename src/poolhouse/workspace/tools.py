@@ -274,5 +274,5 @@ def workspace_job_credit(id: str) -> dict[str, Any]:
 
 
 def workspace_job_integrate(id: str) -> dict[str, Any]:
-    """Gate, land and clean an exact independently accepted native task using existing authority."""
+    """Gate an exact independently accepted native task and open its pull request; once that is merged, finish and clean it."""
     return job_integration.integrate(_session(), limits.root(), id)

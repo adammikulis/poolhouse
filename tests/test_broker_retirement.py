@@ -389,7 +389,8 @@ def test_wire_idle_retire_carries_servers_only_for_a_broker_older_than_the_selec
 
 def test_ensure_asks_the_broker_on_its_socket_to_hand_over_only_when_it_runs_older_code(broker, monkeypatch, tmp_path):
     """`broker_wire.replace_stale` over a real socket, token and ownership check: the broker is this process, so it never
-    exits and the answer is busy; what is checked is that it was asked, and that it handed its server's holders over."""
+    exits and the answer is busy; what is checked is that it was asked, and that it handed its server's holders over. This process
+    runs from the source checkout, which is never older, so its command line is read as that of another runtime's interpreter."""
     import json
     import threading
 
@@ -404,6 +405,9 @@ def test_ensure_asks_the_broker_on_its_socket_to_hand_over_only_when_it_runs_old
     monkeypatch.setattr(runtime, "directory", lambda: root)
     (root / "selected.json").write_text(json.dumps({"prefix": str(prefix)}), encoding="utf-8")
     verified = prefix / "verified.json"
+    other = [str(root / ("b" * 40) / "prefix" / "bin" / "python"), "-m", "poolhouse.serve.broker_wire"]
+    command = psutil.Process.cmdline
+    monkeypatch.setattr(psutil.Process, "cmdline", lambda self: other if self.pid == os.getpid() else command(self))
     monkeypatch.setattr(broker_wire, "HANDOVER_WAIT_S", 0.3)
     _carried(broker)
     server = broker_wire._Server(broker)
@@ -434,7 +438,7 @@ def test_a_broker_older_than_the_selected_runtime_hands_over_by_itself_when_noth
     server = broker_wire._Server(broker)
     said = []
     broker.say = said.append
-    monkeypatch.setattr(broker_wire.threading, "Thread", lambda **kwargs: SimpleNamespace(start=lambda: None))
+    server.shutdown = lambda: None   # it never serves, so a real shutdown would wait for ever
     try:
         broker_wire._upkeep(broker, threading.Event(), server, quiet_s=3600.0)
         assert broker._retiring and server.closing.is_set()
@@ -473,4 +477,43 @@ def test_wire_retirement_requires_connected_owner_and_never_closes_busy_broker(b
         with pytest.raises(RuntimeError, match="retiring"):
             server.answer({"token": server.token, "op": "start", "spec": {}}, connected=lambda: True)
     finally:
+        server.server_close()
+
+
+def test_a_broker_whose_upkeep_is_dead_is_freed_of_a_dead_runner_s_cores_and_asked_to_hand_over(broker, monkeypatch, tmp_path):
+    """No upkeep thread runs here, as in a broker that lost its own: nothing prunes a dead runner's grant unless a request does."""
+    import json
+    import subprocess
+    import sys
+    import threading
+
+    import psutil
+
+    from poolhouse import runtime
+    from poolhouse.files import write_json
+
+    root = tmp_path / "runtimes"
+    prefix = root / ("c" * 40) / "prefix"
+    prefix.mkdir(parents=True)
+    monkeypatch.setattr(runtime, "directory", lambda: root)
+    (root / "selected.json").write_text(json.dumps({"prefix": str(prefix)}), encoding="utf-8")
+    (prefix / "verified.json").write_text(json.dumps({"verified_at": time.time() + 600}), encoding="utf-8")
+    other = [str(root / ("b" * 40) / "prefix" / "bin" / "python"), "-m", "poolhouse.serve.broker_wire"]
+    command = psutil.Process.cmdline
+    monkeypatch.setattr(psutil.Process, "cmdline", lambda self: other if self.pid == os.getpid() else command(self))
+    monkeypatch.setattr(broker_wire, "HANDOVER_WAIT_S", 0.3)
+    _carried(broker)
+    runner = subprocess.Popen([sys.executable, "-c", "pass"])
+    broker.take_cores(runner.pid, broker.cpus)
+    runner.wait(timeout=30)
+    server = broker_wire._Server(broker)
+    write_json(broker_wire.record_path(), {"pid": os.getpid(), "port": server.server_address[1], "token": server.token,
+                                           "pid_started": psutil.Process().create_time(), "runtime": server.runtime})
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        broker_wire.replace_stale()
+        assert not broker.cores and broker._retiring and server.closing.is_set()
+    finally:
+        server.closing.set()
+        server.shutdown()
         server.server_close()

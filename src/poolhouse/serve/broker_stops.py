@@ -1,7 +1,9 @@
-"""How a `Broker` lets a server go: the file of who holds what, the proof asked before any stop, and the stop itself."""
+"""How a `Broker` lets a server go: the file of who holds what, the proof asked before any stop, and the stop itself. `Broker.stop`
+is the one way a server is stopped by port, whether this broker holds it or only the lease records name it."""
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -11,8 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 from poolhouse.files import read_json, write_json
 from poolhouse.lock import only_one
-from poolhouse.ownership import recorded_servers
-from poolhouse.serve import exit_guard, inuse
+from poolhouse.ownership import recorded_servers, same_process
+from poolhouse.serve import exit_guard, inuse, stopping
+from poolhouse.serve.backend import ServerInfo
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["SPARE_S", "BrokerStops"]
 
@@ -29,7 +34,8 @@ class BrokerStops:
         servers: dict[int, Any]
         held_file: Path
         manager: Any
-        managers: dict[str, Any]
+        launcher: Any
+        launchers: dict[str, Any]
         alive: Callable[[int | None], bool]
         say: Callable[[str], Any]
 
@@ -117,25 +123,27 @@ class BrokerStops:
         """Drop every copy this broker keeps of the record of ``port`` naming ``pid``, so that none is written back. Nothing
         is signalled."""
         with self._cond:
-            managers = [self.manager, *self.managers.values()]
-        for manager in managers:
-            manager.drop_record(port, pid)
+            launchers = [self.launcher, *self.launchers.values()]
+        for launcher in launchers:
+            launcher.manager.drop_record(port, pid)
 
-    def stop(self, port: int, *, force: bool = False) -> dict[str, Any]:
-        """Stop the server on ``port``. Left running while anyone holds it or a request is on it, unless ``force``, and while it
-        loads, when there is no process to end yet. ``unknown`` in the answer: no server of this broker is on the port."""
+    def stop(self, port: int, why: str = "", *, force: bool = False) -> dict[str, Any]:
+        """Stop the server on ``port`` because ``why``. Left running while anyone holds it or a request is on it, unless ``force``,
+        and while it loads, when there is no process to end yet. A server this broker does not hold is stopped from its lease
+        record; ``unknown`` in the answer: neither names a process to stop on the port."""
         with self._cond:
             held = self.servers.get(port)
-            if held is None:
-                return {"stopped": False, "unknown": True, "why": f"nothing the broker knows is on port {port}"}
+        if held is None:
+            return self._stop_recorded(port, why, force=force)
+        with self._cond:
             if not held.ours:
                 return {"stopped": False, "why": f"port {port} was not started through poolhouse"}
             if held.loading:
                 return {"stopped": False, "why": f"port {port} is still loading; stop it once it is up"}
             if held.holders and not force:
                 return {"stopped": False, "why": self._held_said(held)}
-        if not force and (why := self._in_use(held)):
-            return {"stopped": False, "why": f"port {port}: {why}"}
+        if not force and (used := self._in_use(held)):
+            return {"stopped": False, "why": f"port {port}: {used}"}
         with self._cond:
             if self.servers.get(port) is not held or ((held.holders or held.loading) and not force):
                 return {"stopped": False, "why": f"port {port} was taken while it was being stopped"}
@@ -146,5 +154,42 @@ class BrokerStops:
             self._write_held()
             self._cond.notify_all()
         self._flush_ended()
-        self._stop(held, f"asked to stop it, cutting off: {cut}" if cut else "asked to stop it and nothing uses it")
+        said = why or ("asked to stop it" if cut else "asked to stop it and nothing uses it")
+        self._stop(held, f"{said}, cutting off: {cut}" if cut else said)
         return {"stopped": True, "port": port, "model": held.model}
+
+    def _stop_recorded(self, port: int, why: str, *, force: bool) -> dict[str, Any]:
+        """`stop` for a server only the lease records name: the process is signalled only while it is still the one the record was
+        written for, never an unmanaged one, and its record goes once the process has ended."""
+        unknown = {"stopped": False, "unknown": True, "why": f"nothing the broker knows is on port {port}"}
+        entry = recorded_servers(self.manager.state_file).get(port)
+        if entry is None or entry.get("unmanaged") or not same_process(entry):
+            return unknown
+        if not force and (used := inuse.why_in_use(port, entry, self.manager.state_file, inuse.Asking(alive=self.alive))):
+            return {"stopped": False, "why": f"port {port}: {used}"}
+        pid = int(entry["pid"])
+        inuse.stopped(port, pid, why or "asked to stop it, and no broker holds it")
+        stopping.stop_server(self.manager.children, port, pid)
+        if stopping.runs_on(entry) is None:
+            self.manager.drop_record(port, pid)
+        return {"stopped": True, "port": port, "model": str(entry.get("model") or "")}
+
+    def _end_server(self, info: ServerInfo, *, grace_s: float = 5.0, why: str = "its owner let it go") -> None:
+        """Stop a server this process started. Adopted servers are left running. ``why`` empty: the caller has recorded the stop."""
+        if info.adopted:
+            logger.debug("not stopping %s: we adopted it", info.base_url)
+            return
+        records = self.manager
+        if why:
+            inuse.stopped(info.port, info.pid, why)
+        stopping.stop_server(records.children, info.port, records.proven(info.port, info.pid), proc=info.process, grace_s=grace_s)
+        records.forget(info.port)
+        if info.pid and not records.proven(info.port, info.pid):   # ended, or never that process
+            records.drop_record(info.port, info.pid)
+
+    def _stop_started(self, *, grace_s: float) -> list[int]:
+        """Stop every server this process started and still records, then end what is left of its children."""
+        stopped = [int(entry["pid"]) for entry in self.manager.started()
+                   if self.stop(int(entry.get("port") or 0), "the process that started it is closing", force=True)["stopped"]]
+        self.manager.drop_all(grace_s=grace_s)
+        return stopped

@@ -12,7 +12,7 @@ poolhouse schedule cancel ID
 ```
 
 `--at` takes `2026-11-28 23:07`, `23:07` (the next one), `+30m` or `now`, in local time. `--window` (default `1h`) is how long
-after `--at` the job may still start. `--dry-run` checks every line, prints what would run and schedules nothing. The app shows
+after `--at` the job may still start. `--dry-run` checks every step, prints what would run and schedules nothing. The app shows
 the same jobs under Work, Scheduled, with a button that cancels one, to a window signed in with a credential (the app, or
 `poolhouse open`), in a pool nobody founded too.
 
@@ -28,10 +28,10 @@ while a process holds the job.
 `--every 15m` or `--every 24h` (at least `1m`) makes the job due at `--at` and each such span after it, until it is cancelled.
 
 - A run may start until `--window` after its time; the window is the whole span unless given, and no longer than it.
-- Each run ends `done`, `failed` or `missed` and is kept in the job's `runs` (the last 20); the job is then `waiting` again. A
+- Each run ends `done` or `failed` and is kept in the job's `runs` (the last 20 are shown); the job is then `waiting` again. A
   failed run does not stop the next. `cancel` ends the job.
 - One run at a time. Times that pass during a long run, or while the computer sleeps or is off, are not made up one by one: the
-  sleep or the shutdown is one `missed` run, and the newest time still inside its window runs at once.
+  sleep or the shutdown is one `failed` run whose reason begins `missed:`, and the newest time still inside its window runs at once.
 - A run cut off by a restart is `failed` and is not run again; the next time runs.
 - Whoever scheduled it is told when the outcome changes (the first run that fails, the first that passes again) and when it is
   cancelled, not at every run.
@@ -44,32 +44,42 @@ while a process holds the job.
 
 ## The job file
 
-One command a line, read like a bench queue file (`poolhouse.joblines`): `#` comments, `set NAME=VALUE` and `${NAME}`
-(expanded when the job is scheduled), and `smoke:` whose failure skips the `then:` under it.
+A job file of kind `sequence`, in the one format of every job written down (`poolhouse.jobfile`): TOML with `kind`, `title` and
+`steps`, one command each, run one after another. `smoke:` before a step makes its failure skip the `then:` steps under it, and
+`#` starts a comment.
 
-| line | runs |
+```toml
+kind = "sequence"
+title = "Night"
+steps = [
+  "smoke: quants build-tool",
+  "then: quants fidelity --set qwen3.8-27b",
+]
+```
+
+| step | runs |
 |---|---|
-| `[bench] SUBCOMMAND ...` | `python -m poolhouse.bench`: `run`, `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, `quants`, `show`, `report`, `compare`. A bench queue file works unchanged |
+| `[bench] SUBCOMMAND ...` | `python -m poolhouse.bench`: `run`, `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, `quants`, `show`, `report`, `compare`, written as a line of a bench queue file |
 | `agent-job --model M --model N (--task TEXT \| --task-file F) [--project DIR] [--edit] [--kind K] [--hours N]` | the same task to an agent job on each model, one after the other, so the two never compute at once. Each is a `poolhouse job` run: `poolhouse job record NAME` shows it, and the step's result names both with their state, time, turns and tokens |
 | `check NAME` | one of the daily checks of the core flows, below. The repository's own job files use it; it names no program |
-| `remove-model hf:owner/repo/file.gguf` | `poolhouse-models remove`: every shard of that build, only after usable results (below). A build a running process names stays |
+| `remove-model hf:owner/repo/file.gguf` | `poolhouse models remove`: every shard of that build, only after usable results (below). A build a running process names stays |
 
-There is no shell line. A bench line may not name a program or module to run (`--binary`, `--tool`, `--tool-arg`, `--client`,
+There is no shell step. A bench step may not name a program or module to run (`--binary`, `--tool`, `--tool-arg`, `--client`,
 `--ask`) or leave the job (`--detach`).
 
 A model is removed only when every step before it passed and the steps before it came to something. A measuring step (`run`,
 `sweep`, `concurrent`, `drafts`, `retrieval`, `speed`, and `quants speed`, `fidelity` or `tasks`) must have kept at least one
 run, and each thing it kept must hold a row that was measured with the machine to itself and without an error; an exit of 0 is
 not enough. At least one step before the removal must be such a measurement or an agent job that finished: a report alone is
-not. A step that kept nothing usable says so, and the removal is `skipped` with why. A job whose only lines are removals runs
+not. A step that kept nothing usable says so, and the removal is `skipped` with why. A job whose only steps are removals runs
 them.
 
-[The 27B comparison](examples/qwen3.8-27b-quants.queue) is a file in use.
+[The 27B comparison](examples/qwen3.8-27b-quants.toml) is a file in use.
 
 ## The daily checks of the core flows
 
 HANDOFF.md, section 0, asks every core flow for a check that runs by itself each day. The definitions are data the repository ships:
-`src/poolhouse/schedule/daily/core.job`, `card.job` and `compute.job` (lines of `check NAME`, and nothing else is accepted there), and
+`src/poolhouse/schedule/daily/core.toml`, `card.toml` and `compute.toml` (steps of `check NAME`, and nothing else is accepted there), and
 `poolhouse.daily_checks.DEFINITIONS` (each check's name, flow and job). The daemon installs each file as a job that repeats every 24
 hours, from now, with a start window of 23 hours, as the device itself: nobody is asked and no session is needed. It looks at every
 start and every 30 seconds, so a job whose shipped file changed with an update comes back with the new checks. Nothing is installed
@@ -87,10 +97,10 @@ job files in a folder of its own, so after an update the keeper keeps the newest
 
 | check | flow | answers |
 |---|---|---|
-| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse-serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when the broker shows no server and no claim but this job's own reservation, and `down` exits 0, or exits 1 only because it left a request waiting behind the reservation (named in the answer, not signalled) |
+| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when the broker shows no server and no claim but this job's own reservation, and `down` exits 0, or exits 1 only because it left a request waiting behind the reservation (named in the answer, not signalled) |
 | `agent-round-trip` | a local agent job takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
 | `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds (a cancel ends the wait); skipped with no installed runtime or no host |
-| `app-answers` | the app answers and its log is clean | the port answers and `traind.log` holds no traceback after the daemon's last start line; skipped when there is no log |
+| `app-answers` | the app answers and its log is clean | the port answers and the daemon log holding that host's own start line (by `launcher_control`) has no traceback after it; skipped when no log holds the line |
 | `kill-helper` | the helper that ends a run's processes leaves the others alone | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own (not a test run) that starts a child and ends its tree with Poolhouse's own helper (`kill_process_tree`); every one must be alive and not stopped after, and no process that ran before may be stopped; it is skipped while a benchmark measures. **It does not prove that an ordinary test run signals nothing outside itself**: that stays a live proof (HANDOFF.md, section 0). A process the owner stops or ends by hand in those seconds reads as signalled and fails it |
 | `local-compute-used` | the owner's local compute works on the repository's code (docs/agent-policy.md, section 6) | read from the backlog runner's ledger (`poolhouse.backlog_ledger`: the latest run that ended with an outcome, the hold and the jobs), never its log. **ok** when a job ended in the last 24 hours or no job was ready (running, waiting for a lead, waiting on another job); **failed** when jobs are ready and no job ended in 24 hours (saying whether the runner runs), when the runner has been held more than 24 hours (a lead's `backlog hold`, `docs/jobs/hold.txt`, or no lead has released it: dated from when it was written or first seen), or when no job has been written for more than 24 hours ("no jobs written: stock the queue"); **skipped** when no project with a job queue is known here or the job model is not installed. A failure is also sent as a `task` message to each live lead of the project's board (the runner's own channel, `backlog_keep.Teller`) |
 | `no-stale-processes` | every process Poolhouse or a test starts has an owner and ends with it, and none runs from an older runtime (docs/agent-policy.md, section 4) | read from the process list (`poolhouse.strays`). **ok** when none is stray; **failed**, naming each pid, why and how to end it (`kill PID`, or `poolhouse runtime restart-host` / `ensure` for a service), when a node or supervisor on a state folder in the operating system's temporary area has outlived its owner (`--parent-pid`), its supervisor or its state folder, or has run there for an hour, or when a process runs from a runtime other than the selected one an hour after the selected one was verified (a day for one that is working, with a live parent or live children, so it ends with its work; a job's or a lease's own process, `schedule hold` or `serve hold`, ends with what it holds and never fails it); **skipped** where the computer lists no processes. It also names each leftover of "Leftover processes" below, and says what the device stopped by itself in the last day. `poolhouse runtime ensure` retires what is older when it selects a runtime (`poolhouse.runtime_retire`) and stops the leftovers that are safe to stop, never one for its age alone; an older runtime's node supervisor is replaced by every `ensure` |
@@ -98,8 +108,8 @@ job files in a folder of its own, so after an update the keeper keeps the newest
 A check answers `ok`, `failed` or `skipped` with why; a skipped check fails nothing, so a job of them ends `done`. A stored step of a
 kind, or a check, this Poolhouse does not have fails that step and nothing else. The Scheduled page lists each check's last answer
 (`pass`, `fail`, `skipped` or `pending`) with why and when, from `/ui/schedule` (`checks`); it matches a daily job by who made it and
-the checks it holds, not by its name. A run that was missed (the device was never free in its window) is each of its checks skipped,
-with the run's reason. A daily job tells nobody else when its outcome changes (it has no board to write to; the page is where a failing
+the checks it holds, not by its name. A run that never started (the device was never free in its window) is each of its checks
+skipped, with the run's reason. A daily job tells nobody else when its outcome changes (it has no board to write to; the page is where a failing
 check is read); a person's job with no board is still tried again for seven days. `poolhouse schedule list` shows the jobs
 `daily-core-checks` and `daily-card-checks`.
 
@@ -156,12 +166,12 @@ nobody and silent for hours, is stopped after a day.
 
 A job runs later, so what it runs and reads as settings is copied when it is scheduled:
 
-- The lines are expanded and checked, and kept in the job's record. The file may be edited or deleted afterwards.
+- The steps are checked and kept in the job's record. The file may be edited or deleted afterwards.
 - Bench steps run a copy of the source checkout's `src/poolhouse`, `docs`, `contracts` and `patches`, taken then (`--code DIR`,
   default the checkout the command runs from), with the interpreter that scheduled them (`--python`). The record names the
   commit and whether there were uncommitted changes, and every result the copy keeps is stamped with that commit. A release
   build ships no benchmark, so from one `--code` is required.
-- An input file a bench line names is copied into the job. One over 64 MiB (a model) is recorded by size and time, and the
+- An input file a bench step names is copied into the job. One over 64 MiB (a model) is recorded by size and time, and the
   step fails if it has changed.
 - An agent job's task is read then.
 - The environment: the search path, the model cache variables and where Poolhouse keeps its state, so a process started again
@@ -177,18 +187,21 @@ included**, for every run of a job that repeats.
 
 Each job has a process of its own, which ends by itself when the job's record is gone. A job whose steps are all checks that need
 no device to themselves (`daily-core-checks`, `daily-compute-checks`) reserves nothing and runs at its time, whatever uses the
-device. Any other job asks the model broker at its start time to reserve the device (`gpu-job`, shown by `poolhouse-serve status`). The broker grants it only while no server is held or loading, nothing else claims the GPU and the
+device. Any other job asks the model broker at its start time to reserve the device (`gpu-job`, shown by `poolhouse serve status`). The broker grants it only while no server is held or loading, nothing else claims the GPU and the
 node's GPU lease is free; load alone decides nothing. A job with bench steps measures the device alone: the broker is asked
-to stop each server nobody holds (it refuses one in use, and a server put up with `poolhouse-serve up` holds itself), and the
+to stop each server nobody holds (it refuses one in use, and a server put up with `poolhouse serve up` holds itself), and the
 job waits while any model stays resident. While the reservation is held, only the job's own steps may start or lease a model
 or claim the GPU; others wait and are told who holds it. Nothing in use is ever stopped. An agent job step and a model removal
 hold no reservation: an agent job leases its model like any other.
 
-`show` and the app say why a job is waiting. A job that has not started by its latest start ends `missed`, with why: the
-device was not free, or nothing checked it (the computer was asleep or off, or no process of the job was running).
+`show` and the app say why a job is waiting. A job that has not started by its latest start ends `failed` with a reason that
+begins `missed:` and says why: the device was not free, or nothing checked it (the computer was asleep or off, or no process
+of the job was running).
 
-States: `waiting`, `running`, then `done`, `failed`, `missed` or `cancelled`; a job that repeats goes from `running` back to
-`waiting` and ends only `cancelled`. Every step records `ok`, `failed` or `skipped` with why. Output is in the job's `log`.
+A schedule is a property of the job (`poolhouse.jobs`): each time it is due is one run of it, and each step of the file is a step
+of that run. States: `waiting`, `running`, then the outcome of its last run, `done`, `failed` or `stopped` (cancelled); a job
+that repeats goes from `running` back to `waiting` and ends only `stopped`. Every step records `ok`, `failed` or `skipped` with
+why. Output is in the job's `log`.
 
 ## What it survives
 

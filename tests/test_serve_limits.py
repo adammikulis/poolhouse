@@ -43,7 +43,7 @@ def test_the_memory_limit_caps_what_the_machine_allows_and_stands_alone():
 
 def test_a_lease_over_the_server_or_slot_limit_is_refused_with_what_to_do():
     said = caps.Limits(servers=2).refusal(running=2)
-    assert "2 server(s) at once" in said and "poolhouse-serve limits --servers" in said
+    assert "2 server(s) at once" in said and "poolhouse serve limits --servers" in said
     assert caps.Limits(servers=2).refusal(running=1) == ""
     said = caps.Limits(slots=1).refusal(slots=4)
     assert "asks for 4 slot(s)" in said and "--slots" in said
@@ -96,7 +96,7 @@ def test_a_lease_past_the_server_limit_never_starts_a_process(tmp_path, monkeypa
     state.write_text(json.dumps({
         "8100": {"port": 8100, "pid": 4242, "model": "one.gguf", "owner_pid": 4242},
     }))
-    monkeypatch.setattr("poolhouse.serve.manager.pid_exists", lambda pid: True)
+    monkeypatch.setattr("poolhouse.procscan.alive", lambda pid: True)
     started: list = []
 
     class Backend:
@@ -109,12 +109,12 @@ def test_a_lease_past_the_server_limit_never_starts_a_process(tmp_path, monkeypa
     caps.changed(servers=1)
     manager = ServerManager(backend=Backend(), state_file=state)
     with pytest.raises(ServerFailed, match="1 server\\(s\\) at once"):
-        manager.lease(ServerSpec(context=4096, model="two.gguf", port=8101), roam=False)
+        manager.broker.take(ServerSpec(context=4096, model="two.gguf", port=8101), roam=False)
     assert started == []
 
     caps.changed(servers=0, slots=1)
     with pytest.raises(ServerFailed, match="asks for 4 slot"):
-        manager.lease(ServerSpec(context=4096, model="two.gguf", port=8101, parallel=4), roam=False)
+        manager.broker.take(ServerSpec(context=4096, model="two.gguf", port=8101, parallel=4), roam=False)
     assert started == []
 
 

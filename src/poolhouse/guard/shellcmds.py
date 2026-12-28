@@ -6,13 +6,16 @@ Nothing is run and nothing is expanded; a command the table does not know is ``u
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from itertools import zip_longest
 from pathlib import Path
 
-from poolhouse.guard import codescan, execchain, workspacecmds
-from poolhouse.guard.harm import Finding, outside, protected, resolve
+from poolhouse import pathlook, shellprefix
+from poolhouse.guard import codescan, execchain, shellenv, workspacecmds
+from poolhouse.guard.harm import Finding, outside, protected, resolve, worst
 from poolhouse.guard.shellscan import Segment, has_expansion, has_glob, segments
 from poolhouse.guard.verbs import verb_finding, words_of
 
@@ -28,8 +31,9 @@ D, R, S, U = "destructive", "reversible", "safe", "unsure"
 class Ctx:
     """What a command is read against: the ``roots`` writes may go to, how deep the line is
     nested, whether another command's output feeds the arguments (``fed``), whether
-    another command (``feeder``) picks the files it is given (``supplied``) and whether
-    what the command reads on its input came from a download (``streaming``)."""
+    another command (``feeder``) picks the files it is given (``supplied``), whether
+    what the command reads on its input came from a download (``streaming``) and the
+    ``trail`` of where the line moved it."""
 
     roots: tuple[str, ...] = ()
     depth: int = 0
@@ -37,6 +41,7 @@ class Ctx:
     supplied: bool = False
     feeder: tuple[str, ...] = ()
     streaming: bool = False
+    trail: shellenv.Trail = field(default_factory=shellenv.Trail)
 
 
 READ_ONLY = frozenset([
@@ -81,14 +86,11 @@ STOPPERS = frozenset([
 WRAPPERS = frozenset({"sudo", "doas", "env", "command", "nohup", "time", "nice", "ionice",
                       "stdbuf", "timeout", "xargs", "watch", "caffeinate", "setsid", "chronic",
                       "unbuffer", "exec"})
-VALUE_FLAGS = {"sudo": "ugChpCDRTU", "doas": "uC", "env": "uC", "nice": "n", "ionice": "cnp",
-               "stdbuf": "ioe", "timeout": "ks", "xargs": "IiLnPsdEaJ", "watch": "ndp"}
-LOADER_VARS = frozenset({"LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
-                         "PATH", "BASH_ENV", "ENV", "IFS", "PROMPT_COMMAND", "PYTHONPATH", "NODE_OPTIONS",
-                         "PYTHONSTARTUP", "PERL5OPT", "RUBYOPT", "LD_AUDIT", "PYTHONHOME", "NODE_PATH", "RUBYLIB", "PERL5LIB",
-                         "RUSTC_WRAPPER", "EDITOR", "VISUAL", "PAGER", "SHELL", "SSH_ASKPASS", "SUDO_ASKPASS", "BROWSER"})
-COMMAND_VAR_PREFIXES = ("GIT_SSH", "GIT_EXTERNAL_DIFF", "GIT_PAGER", "GIT_EDITOR", "GIT_ASKPASS", "GIT_PROXY_COMMAND", "GIT_CONFIG",
-                        "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR", "PIP_", "NPM_CONFIG_", "npm_config_")
+VALUE_FLAGS = {"nice": "n", "ionice": "cnp", "stdbuf": "ioe", "timeout": "ks", "xargs": "IiLnPsdEaJ", "watch": "ndp"}
+FOLDER_CODE = INTERPRETERS | {
+    "pytest", "tox", "nox", "mypy", "eslint", "prettier", "tsc", "make", "cmake", "ninja", "rake", "gradle", "mvn", "npm", "npx", "yarn",
+    "pnpm", "pnpx", "bunx", "cargo", "go", "uv", "uvx", "poetry", "pipx", "pip", "pip3", "bundle", "swift", "xcodebuild", "poolhouse"}
+"""The programs that load code from the folder they are run in."""
 HELP = frozenset({"--help", "--version", "-V", "-h", "-version", "version"})
 
 
@@ -134,10 +136,10 @@ def _rm(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
 
 def _target_exists(sources: list[str], target: str, ctx: Ctx) -> bool:
     full = resolve(target, ctx.roots)
-    if not full.exists() and not full.is_symlink():
+    if not os.path.lexists(full):
         return False
-    if full.is_dir():
-        return any((full / Path(s.rstrip("/")).name).exists() for s in sources)
+    if pathlook.is_dir(full):
+        return any(pathlook.exists(full / Path(s.rstrip("/")).name) for s in sources)
     return True
 
 
@@ -211,7 +213,7 @@ def _find(args: list[str], ctx: Ctx) -> list[Finding]:
             end = next((i for i in range(at + 1, len(args)) if args[i] in (";", "+", "\\;")),
                        len(args))
             inner = [x for x in args[at + 1:end] if x != "{}"]
-            found += analyse(inner, Ctx(ctx.roots, ctx.depth + 1, True, True, ("find", *args))) if inner else [
+            found += analyse(inner, replace(ctx, depth=ctx.depth + 1, fed=True, supplied=True, feeder=("find", *args))) if inner else [
                 Finding(U, "find -exec with no command")]
             at = end
         at += 1
@@ -394,15 +396,30 @@ def _http(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
     return [Finding(S, f"{name} fetches a page")]
 
 
-def _queued_tests(args, ctx):
-    if not args or len(args) < 2 or args[1] not in ("fast", "quick", "all", "full"):
+TEST_WORDS = ("fast", "quick", "full", "slow", "all", "gate", "submit", "status", "wait", "result")
+"""The words of ``poolhouse test`` that run a project's tests or read how a run went; the others stay unknown to the classifier."""
+
+
+def _queued_tests(words, ctx):
+    """Whether ``poolhouse test WORDS`` runs, or reads a run of, the tests of the project: a git checkout, primary or linked, whose
+    runner is not a link to another program."""
+    if not words or words[0] not in TEST_WORDS or not ctx.roots:
         return False
-    if not ctx.roots:
-        return False
-    script = resolve(args[0], ctx.roots).resolve()
-    root = Path(ctx.roots[0]).resolve()
-    return (script == root / "scripts" / "test" and script.is_file()
-            and (root / ".git").is_file())
+    root = Path(pathlook.real(ctx.roots[0]))
+    runner = root / "scripts" / "testrun.py"
+    return pathlook.exists(root / ".git") and pathlook.real(runner) == str(runner)
+
+
+def _queued() -> list[Finding]:
+    return [Finding(R, "runs the project's tests with its own runner")]
+
+
+def _front_door(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
+    if args[:1] == ["workspace"]:
+        return workspacecmds.effect(args[1:])
+    if args[:1] == ["test"] and _queued_tests(args[1:], ctx):
+        return _queued()
+    return [Finding(U, f"{name} is a program the classifier does not know")]
 
 
 def _pyenv(name, args, ctx):
@@ -422,7 +439,7 @@ def _interpreter(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
             text = args[at + 1] if at + 1 < len(args) else ""
             if ctx.depth >= MAX_DEPTH:
                 return [Finding(U, "shell commands nested too deeply to read")]
-            inner = scan(text, ctx.roots, ctx.depth + 1)
+            inner = scan(text, ctx.roots, ctx.depth + 1, ctx.trail)
             if has_expansion(text):
                 inner.append(Finding(U, "runs shell text that a variable or command builds"))
             return inner or [Finding(U, "an empty shell -c string")]
@@ -435,12 +452,12 @@ def _interpreter(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
         mod = args[1]
         if mod in ("pytest", "unittest", "mypy", "ruff", "black", "isort", "pyright", "build", "venv", "compileall", "py_compile"):
             return [Finding(R, f"python -m {mod} runs project code")]
+        if args[1:3] == ["poolhouse.cli", "test"] and _queued_tests(args[3:], ctx):
+            return _queued()
         if mod == "pip":
             return _pkg("pip", args[2:], ctx)
         if mod in ("json.tool", "this", "platform", "sysconfig", "site"):
             return [Finding(S, f"python -m {mod}")]
-    if name in ("python", "python3") and _queued_tests(args, ctx):
-        return [Finding(R, "runs the maintained test queue in the authorized isolated worktree")]
     if not args:
         return [Finding(U, f"{name} with no program reads commands from input")]
     return [Finding(U, f"{name} runs a program the classifier does not read ({words[0] if words else name})")]
@@ -488,24 +505,30 @@ def _rsync(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
 
 
 def _wrapper(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
-    take = VALUE_FLAGS.get(name, "")
-    at = 0
-    while at < len(args):
-        a = args[at]
-        if name == "timeout" and not a.startswith("-") and re.fullmatch(r"[0-9.]+[smhd]?", a):
-            at += 1
-            break
-        if name in ("env", "sudo", "doas") and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", a):
-            at += 1
-        elif a.startswith("-") and a != "-":
+    found: list[Finding] = []
+    trail = ctx.trail
+    if name in shellprefix.OPTIONS:
+        started = shellprefix.unwrap(name, args)
+        found = [*(Finding(U, why) for why in started.unread), *shellenv.findings(started.variables)]
+        inner = started.rest
+        if started.folder is not None:
+            trail = replace(trail, folder=shellenv.folder(started.folder, trail.folder or ""))
+    else:
+        take = VALUE_FLAGS.get(name, "")
+        at = 0
+        while at < len(args):
+            a = args[at]
+            if name == "timeout" and not a.startswith("-") and re.fullmatch(r"[0-9.]+[smhd]?", a):
+                at += 1
+                break
+            if not a.startswith("-") or a == "-":
+                break
             at += 2 if len(a) == 2 and a[1] in take else 1
-        else:
-            break
-    inner = args[at:]
+        inner = args[at:]
     if not inner:
-        return [Finding(S if name in ("env", "time", "command") else R, f"{name} with no command")]
+        return [*found, Finding(S if name in ("env", "time", "command") else R, f"{name} with no command")]
     fed = ctx.fed or name == "xargs"
-    found = analyse(inner, Ctx(ctx.roots, ctx.depth + 1, fed, ctx.supplied or name == "xargs", ctx.feeder, ctx.streaming))
+    found += analyse(inner, replace(ctx, depth=ctx.depth + 1, fed=fed, supplied=ctx.supplied or name == "xargs", trail=trail))
     if name in ("sudo", "doas"):
         found.append(Finding(R, "runs with administrator rights"))
     if name == "exec":
@@ -541,6 +564,7 @@ def _sysctl(name: str, args: list[str], ctx: Ctx) -> list[Finding]:
 
 HANDLERS["sysctl"] = _sysctl
 HANDLERS["pytest"] = _pytest
+HANDLERS["poolhouse"] = _front_door
 HANDLERS["pyenv"] = _pyenv
 for _n in DOWNLOADERS:
     HANDLERS[_n] = _http
@@ -570,9 +594,24 @@ def _fixed(name: str, args: list[str], ctx: Ctx) -> list[Finding] | None:
     return None
 
 
+def _outside_code(argv: list[str], classified: list[Finding], ctx: Ctx) -> list[Finding]:
+    """The finding for a command that runs what it finds in a folder the line shows it moved to outside the project."""
+    if not argv or not ctx.trail.folder:
+        return []
+    name = _base(argv[0]).lower()
+    runs = name in FOLDER_CODE or ("/" in argv[0] and not argv[0].startswith("/"))
+    acts = worst(classified) != S or set(argv) & {"--collect-only", "--co"}
+    there = ctx.trail.folder
+    if runs and acts and not (shellenv.inside(there, ctx.roots, ctx.trail.added) or shellenv.own_temporary(there)):
+        return [Finding(U, f"{name} would run code from a folder outside the project (a temporary folder only you can write is allowed)")]
+    return []
+
+
 def analyse(argv: list[str], ctx: Ctx) -> list[Finding]:
     """The findings for one command, ``argv`` being its words with the assignments removed."""
-    return [*execchain.review(argv, ctx.roots, ctx.supplied, ctx.feeder, ctx.streaming), *_classify(argv, ctx)]
+    classified = _classify(argv, ctx)
+    return [*execchain.review(argv, ctx.roots, ctx.supplied, ctx.feeder, ctx.streaming), *classified,
+            *shellenv.findings(shellprefix.exported(argv)), *_outside_code(argv, classified, ctx)]
 
 
 def _classify(argv: list[str], ctx: Ctx) -> list[Finding]:
@@ -592,14 +631,18 @@ def _classify(argv: list[str], ctx: Ctx) -> list[Finding]:
         return fixed
     if name == "poolhouse-workspace":
         return workspacecmds.effect(args)
+    if name == "poolhouse" and first != name:
+        return [Finding(U, "a program named poolhouse by its path is one the classifier does not know")]
     if name in HANDLERS:
         return HANDLERS[name](name, args, ctx)
     if name in READ_ONLY:
         return [Finding(S, f"{name} only reads")]
     if name in REVERSIBLE_CMDS:
         paths = [a for a in args if not a.startswith("-")]
-        extra = [Finding(D, f"{name} writes into a protected directory")] if any(
-            protected(p) and outside(p, ctx.roots) for p in paths if "/" in p) else []
+        held = [p for p in paths if "/" in p and protected(p) and outside(p, ctx.roots)]
+        if name in ("cd", "pushd"):   # `/var/folders` holds each account's own temporary folder, as `mktemp` prints it
+            held = [p for p in held if not (p.startswith("/") and shellenv.own_temporary(p))]
+        extra = [Finding(D, f"{name} writes into a protected directory")] if held else []
         return [Finding(R, f"{name} changes files in the project"), *extra]
     return [Finding(U, f"{name} is a program the classifier does not know")]
 
@@ -630,23 +673,23 @@ def _stdin_code(seg: Segment, prev: Segment | None) -> Finding | None:
     return Finding(U, f"pipes text into a {name} that runs it as code")
 
 
-def scan(command: str, roots: tuple[str, ...] = (), depth: int = 0) -> list[Finding]:
-    """The findings for a shell line: one per command, redirect and piece of obfuscation."""
+def scan(command: str, roots: tuple[str, ...] = (), depth: int = 0, trail: shellenv.Trail | None = None) -> list[Finding]:
+    """The findings for a shell line: one per command, redirect and piece of obfuscation. ``trail`` is where it starts (`Ctx`)."""
     parsed, found = segments(command)
     found = list(found)
-    ctx = Ctx(roots, depth)
+    ctx = Ctx(roots, depth, trail=trail or shellenv.Trail())
     prev: Segment | None = None
     stream = False
-    for seg in parsed:
-        argv = list(seg.argv)
-        while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
-            variable = argv[0].split("=", 1)[0]
-            if variable in LOADER_VARS or variable.startswith(COMMAND_VAR_PREFIXES):
-                found.append(Finding(U, "sets a variable that changes how programs load code"))
-            argv.pop(0)
+    apart: list[shellenv.Trail] = []
+    for seg, after in zip_longest(parsed, parsed[1:]):
+        ctx = replace(ctx, trail=shellenv.parted(ctx.trail, seg.before, apart))
+        variables, argv = shellprefix.assignments(seg.argv)
+        found += shellenv.findings(variables)
         stream = bool(argv) and (_base(argv[0]).lower() in execchain.DOWNLOADERS or (seg.piped and stream))
-        piped_ctx = Ctx(roots, depth, seg.piped, False, tuple(prev.argv) if seg.piped and prev else (), stream and seg.piped)
+        piped_ctx = replace(ctx, fed=seg.piped, feeder=tuple(prev.argv) if seg.piped and prev else (), streaming=stream and seg.piped)
         found += analyse(argv, piped_ctx)
+        alone = seg.piped or seg.background or bool(after and after.piped)
+        ctx = replace(ctx, trail=shellenv.follow(argv, ctx.trail, roots, alone, seg.before.rstrip(";").endswith("||")))
         if seg.background:
             found.append(Finding(U, "runs in the background, where nothing shows what it does or stops it"))
         if prev is not None:

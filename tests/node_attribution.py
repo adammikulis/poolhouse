@@ -41,7 +41,7 @@ def _runner(argv: list[str]) -> bool:
     """Whether ``argv`` is pytest or the runner that starts it, by the program it runs and not by words in its command line."""
     named = Path(argv[0]).name if argv else ""
     return argv[1:3] == ["-m", "pytest"] or named in ("pytest", "py.test") or (
-        len(argv) > 1 and Path(argv[1]).as_posix().endswith("scripts/test"))
+        argv[1:5] == ["-P", "-m", "poolhouse.cli", "test"])
 
 
 def run_tree() -> set[int]:

@@ -11,6 +11,7 @@ import pytest
 from poolhouse import lan
 from poolhouse.fleet.daemon import ALL_INTERFACES, LOOPBACK, bind_address
 from poolhouse.fleet.onboard.lan import primary_ip
+from tests.kit.ports import free_port
 
 
 def test_the_default_is_this_machine_only():
@@ -27,12 +28,6 @@ def test_only_an_explicit_lan_listens_on_the_network(monkeypatch):
 def test_a_named_host_wins_over_everything():
     assert bind_address("127.0.0.1", lan=True) == "127.0.0.1"
     assert bind_address("192.0.2.7", lan=False) == "192.0.2.7"
-
-
-def _free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def _daemon(tmp_path, port, *flags):
@@ -62,7 +57,7 @@ def test_a_daemon_started_with_no_flags_cannot_be_reached_from_the_lan(tmp_path,
     lan_address = primary_ip()
     if lan_address.startswith("127."):
         pytest.skip("this machine has no address other than loopback")
-    port = _free_port()
+    port = free_port()
     proc = _daemon(tmp_path, port, *flags)
     try:
         assert _reachable("127.0.0.1", port), "the daemon did not come up"
@@ -133,7 +128,7 @@ def test_a_lan_daemon_serves_its_certificate_and_refuses_plain_http_from_the_lan
     lan_address = primary_ip()
     if lan_address.startswith("127."):
         pytest.skip("this machine has no address other than loopback")
-    port = _free_port()
+    port = free_port()
     proc = _daemon(tmp_path, port, "--lan")
     try:
         assert _reachable("127.0.0.1", port), "the daemon did not come up"

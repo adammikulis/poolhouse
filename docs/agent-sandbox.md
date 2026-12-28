@@ -47,19 +47,21 @@ outside the sandbox, so the same paths are also refused by `permissions.deny` ru
 | launchd, cron, at persistence | LaunchAgents and systemd dirs denied; `cron` and `at` spools are root-owned system paths, not listed | same | closed: the account's own crontab is the agent's |
 | pip install into runtimes | `~/.poolhouse/runtimes` and `~/.pyenv/versions` denied | same | closed |
 | gh and ssh credentials | `~/.config/gh`, `~/.ssh`, `SSH_AUTH_SOCK` denied or scrubbed | same | closed: nothing to read |
-| Residual | a command can read the node's key files that are not denied (below) | same | the agent still holds the token of its own session |
+| Residual | a command can read the key material the list leaves readable (below) | same | the agent still holds the token of its own session |
 
 Recommendation: install the built-in sandbox now (all of it is one root-owned file, and
 `scripts/agent-sandbox prepare` already produces it). Use sandbox-runtime for the local-model
-harness, which Claude Code's setting does not reach. Revisit a separate account for the node's key files
-(below), which a sandbox that reads broadly does not hide.
+harness, which Claude Code's setting does not reach. Revisit a separate account for the node's files
+(below): a sandbox that reads broadly hides only what is listed.
 
 ## Residual gaps the sandbox does not close
 
 - **The node's files.** The node writes the boards, the lease table and the token hashes under `~/.poolhouse/node`, and
   `poolhouse-workspace` asks it over its socket; that folder is not on the write list, so a sandboxed command cannot
-  edit them. The profile lists `node/client`, `node/person`, `node/hook-credentials` and `hooks` for read denial;
-  the node's device key and its enrolment secret are not on that list.
+  edit them. The profile lists `node/client`, `node/person`, `node/hook-credentials`, `node/device.key` (with its
+  `.enc` and `.wrapped` forms), `node/phone.key` and `hooks` for read denial; the rest of the folder is readable.
+- **Keys a sandboxed command uses.** `broker.json` holds the broker's token, which a command needs to lease a model,
+  and the `.key` files beside the sentinel's sealed records are needed to read those records. Both stay readable.
 - **The session tokens.** `~/.poolhouse/node/client/<board>/` holds a `<name>.token` file and a `<name>.parent`
   file for every session of the node, and the read cursors of each. The folder is listed for read and write denial
   for Bash commands and in file-tool permission rules. Whether the installed wrapper enforces those rules and protects
@@ -90,14 +92,14 @@ The values come from `scripts/agent_sandbox_profile.py`; the file the person ins
 | `sandbox.excludedCommands` | `poolhouse runtime ensure`, `poolhouse runtime rollback`, `poolhouse runtime restart-host`: the three deploy commands, which build only what admission allows once a source is recorded and write a `runtime.deploy` activity record; a `rollback` from an agent-started process needs a live lead session (see the matrix) |
 | `sandbox.allowUnsandboxedCommands`, `autoAllowBashIfSandboxed` | `false` |
 | `sandbox.filesystem.allowWrite` | every checkout from `git worktree list` (explicit paths: Linux does not expand wildcards), the primary `.git`, the scratch and temp directories, `~/.poolhouse/{workspace,logs,activity,requests,holds,hook-diagnostics}` and the broker, server and lock files, `~/.cache/{dev-test-slots,test-reuse-sandbox,test-cargo-sandbox,poolhouse,huggingface,pip,ms-playwright}` (`test-reuse-sandbox` holds the stored passes of the sandbox's test runs and `test-cargo-sandbox` its Rust build folder and node binary; the owner's `~/.cache/test-reuse` and `~/.cache/test-cargo` are not listed, so a sandboxed command cannot write what the owner's runs and the task evidence read and run) |
-| `sandbox.filesystem.denyWrite` | per checkout `scripts/hooks`, `.claude`, `.mcp.json`, `.githooks`, `.git/config`, `.git/hooks`; in the primary `.git`: `config`, `hooks`, `info`, `worktrees/*/config.worktree`, `worktrees/*/hooks`; `~/.claude`, `~/.codex`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, shell rc files, `~/.pyenv/{versions,shims}`, `~/.local/bin`, `~/Library/LaunchAgents` (macOS) or the systemd user and autostart directories (Linux); under `~/.poolhouse`: `runtimes`, `keystore`, `hooks`, `gate`, `guard`, `machine-id`, `node/client`, `node/person`, `node/hook-credentials`, and in `workspace` the local-agents |
-| `sandbox.filesystem.denyRead` | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, browser profiles (Chrome, Firefox, Safari, Keychains, Cookies), and under `~/.poolhouse`: `node/client`, `node/person`, `node/hook-credentials`, `hooks`, `workspace/local-agents`, `keystore`, `server-keys.json`, `pool.key.old`, `pool.json`, `credentials.*`, `onboard` |
+| `sandbox.filesystem.denyWrite` | per checkout `scripts/hooks`, `.claude`, `.mcp.json`, `.githooks`, `.git/config`, `.git/hooks`; in the primary `.git`: `config`, `hooks`, `info`, `worktrees/*/config.worktree`, `worktrees/*/hooks`; `~/.claude`, `~/.codex`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, shell rc files, `~/.pyenv/{versions,shims}`, `~/.local/bin`, `~/Library/LaunchAgents` (macOS) or the systemd user and autostart directories (Linux); under `~/.poolhouse`: everything `denyRead` names there, and `person`, `authority.json`, `runtimes`, `gate`, `guard`, `machine-id` |
+| `sandbox.filesystem.denyRead` | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, browser profiles (Chrome, Firefox, Safari, Keychains, Cookies), and under `~/.poolhouse`: `SECRETS` (but `HOOK_READ`), `HOOK_CLOSED` and `SANDBOX_ONLY` of `src/poolhouse/protectedstate.py`, the list the guards read too (keys, session tokens, the daemon's launch secret `traind/launch`, owner token `traind/token`, launcher control and app identity, webhook signing keys, the guest, device and phone keys, the WSL bridge token, the local user's proof `person/ui.secret`, pool keys `person/pools`, hooks, decoys) |
 | `sandbox.filesystem.allowRead` | none |
 | `sandbox.network.allowedDomains` | `huggingface.co`, `*.huggingface.co`, `hf.co`, `*.hf.co` (hub, CDN, LFS and xet hosts), `github.com`, `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `raw.githubusercontent.com`, `pypi.org`, `files.pythonhosted.org`, `127.0.0.1:8770` |
 | `sandbox.network.allowLocalBinding` | `true` on macOS only |
 | `sandbox.credentials.envVars.deny` | `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`, `POOLHOUSE_HOME`, `POOLHOUSE_CACHE`, `POOLHOUSE_AGENT`, `POOLHOUSE_WORKSPACE_AGENT`, `POOLHOUSE_NET_ALLOW_HOSTS`, `HF_ENDPOINT`, `HF_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`, API keys, `SSH_AUTH_SOCK`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHON_KEYRING_BACKEND`, `GIT_CONFIG_*`, `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `PIP_*INDEX_URL`, `BASH_ENV`, `ENV` |
 | `permissions.deny` | `Edit` and `Write` rules for every `denyWrite` path |
-| `env` | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, `DEV_TEST_REUSE_DIR=~/.cache/test-reuse-sandbox`, `DEV_TEST_CARGO_DIR=~/.cache/test-cargo-sandbox` (the folders a sandboxed `scripts/test` writes) |
+| `env` | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, `DEV_TEST_REUSE_DIR=~/.cache/test-reuse-sandbox`, `DEV_TEST_CARGO_DIR=~/.cache/test-cargo-sandbox` (the folders a sandboxed `poolhouse test` writes) |
 
 The host list is the one in `poolhouse.net.policy.ALLOWED` (hub and GitHub release hosts) plus
 `pypi.org` and `files.pythonhosted.org` from `poolhouse.net.packages`. The geocoder is left out.
@@ -170,9 +172,9 @@ approve it" (a computer with such a prompt asks for a password or a fingerprint,
 
 `poolhouse-claude`, `poolhouse-codex`, `poolhouse-pi`, the chat coding dialog and native tasks need no wrapper and no setting of yours: each
 launch builds its own confinement (`docs/design-isolated-launcher.md`) and refuses with one sentence where the computer cannot. What follows is for
-`poolhouse job` and `poolhouse-chat`, which run as one process that also reads files and starts commands, and for your own sessions.
+`poolhouse job` and `poolhouse chat`, which run as one process that also reads files and starts commands, and for your own sessions.
 
-### sandbox-runtime for `poolhouse job` and `poolhouse-chat`
+### sandbox-runtime for `poolhouse job` and `poolhouse chat`
 
 Wrap the whole process:
 
@@ -182,7 +184,7 @@ srt --settings "/Library/Application Support/ClaudeCode/srt-settings.json" -- po
 
 `srt-settings.json` carries the same `denyRead`, `allowWrite`, `denyWrite` and host list as the
 Claude profile, plus `api.anthropic.com` for a Claude-backed harness. A local model reaches its
-served port on loopback; the lease from `poolhouse-serve up` is taken by a process outside the
+served port on loopback; the lease from `poolhouse serve up` is taken by a process outside the
 wrapper, and the wrapped agent connects to it. sandbox-runtime inherits the environment, so the command that wraps the harness exports the
 `DEV_TEST_REUSE_DIR` and `DEV_TEST_CARGO_DIR` of the managed `env` (PREDICTED, nothing wraps a harness yet). Reads outside `denyRead` are allowed (the
 sandbox-runtime model, sandbox.md). For commands the agent loop starts itself, `SandboxedBash`
@@ -195,15 +197,15 @@ VERIFIED from an agent; each sandboxed result is PREDICTED until the owner's ste
 
 | Workflow | Expected result | Status | Fix when it fails |
 |---|---|---|---|
-| `scripts/test` lock directory `~/.cache/dev-test-slots` | works: in `allowWrite` | PREDICTED (command itself VERIFIED unsandboxed 2026-10-08) | add the directory |
-| `scripts/test` loopback RPC endpoint (`testslots_rpc` binds `127.0.0.1` with an ephemeral port) | works on macOS with `allowLocalBinding`; on Linux and WSL an ephemeral port cannot be listed in `allowedDomains` and the connect is refused | PREDICTED | give the broker a fixed port setting and list it; until then run Linux tests from a person's terminal |
-| `scripts/test` temp files and pytest tmp | works: temp directories in `allowWrite` | PREDICTED | add the directory the run reports |
+| `poolhouse test` lock directory `~/.cache/dev-test-slots` | works: in `allowWrite` | PREDICTED (command itself VERIFIED unsandboxed 2026-10-08) | add the directory |
+| `poolhouse test` loopback RPC endpoint (`testslots_rpc` binds `127.0.0.1` with an ephemeral port) | works on macOS with `allowLocalBinding`; on Linux and WSL an ephemeral port cannot be listed in `allowedDomains` and the connect is refused | PREDICTED | give the broker a fixed port setting and list it; until then run Linux tests from a person's terminal |
+| `poolhouse test` temp files and pytest tmp | works: temp directories in `allowWrite` | PREDICTED | add the directory the run reports |
 | `git worktree add/remove`, commit in a sibling worktree | works for listed checkouts; a new sibling fails with `Operation not permitted` | PREDICTED | rerun `prepare`, install |
 | Edit `scripts/hooks/*` or `.git/hooks` | refused by design | PREDICTED | the owner edits outside the sandbox |
 | git fetch/push over HTTPS to github.com | works through the proxy; credentials come from a token the person's helper supplies, not `~/.config/gh` | PREDICTED | none, or `excludedCommands: ["git fetch *"]` in managed settings if the proxy breaks a TLS handshake |
 | git over SSH | fails on macOS (SSH is blocked inside the sandbox; `~/.ssh` and `SSH_AUTH_SOCK` are denied) | PREDICTED | switch the remote to HTTPS |
 | `git push` to a local bare repository (file transport) | works in a temp directory | **VERIFIED** unsandboxed (`tests/test_agent_sandbox.py`) | |
-| `poolhouse-serve up/down`, a model server on a loopback port | the lease and a server started by the broker run outside the agent's sandbox; the agent's client connects to its port, which needs `allowLocalBinding` (macOS) or the port in `allowedDomains` (Linux) | PREDICTED | list the server port |
+| `poolhouse serve up/down`, a model server on a loopback port | the lease and a server started by the broker run outside the agent's sandbox; the agent's client connects to its port, which needs `allowLocalBinding` (macOS) or the port in `allowedDomains` (Linux) | PREDICTED | list the server port |
 | GPU work (Metal) from an agent command | an agent does not start model servers by hand; the broker does | PREDICTED | none |
 | pip through `poolhouse.net.packages` | reaches `pypi.org`, `files.pythonhosted.org`; installs only into a venv inside a checkout | PREDICTED | venv paths are under the checkout |
 | `poolhouse runtime ensure`, `rollback`, `restart-host` | write `~/.poolhouse/runtimes` and the pyenv launchers, which the sandbox denies, so the staged settings list these three commands in `sandbox.excludedCommands` and they run outside it. No authority gate stands in front of `ensure` of a published tip or `restart-host`, and a `rollback` from an agent-started process needs a live lead session the node authenticates instead of a gate: what they build is decided by admission (a published ancestor of the development branch of the recorded repository, an epoch at or above the floor, a runtime that verifies), and every run or refusal is a `runtime.deploy` activity record naming the caller. Once a source is recorded they build code a push already deploys, outside the sandbox; before one is recorded, `ensure --checkout PATH` builds the repository the caller names, outside the sandbox, and a held gate does not stop it (docs/runtime-deploy-attack.md, "First use"). Only these exact commands are excluded; `--allow-unmerged` needs an exact independent approval, and once a source is recorded a process an agent started cannot name another repository | PREDICTED (excluded-command matching of compound commands is unverified; a harness wrapped by sandbox-runtime cannot exclude commands and leaves the deploy to a person) | none |
@@ -235,11 +237,11 @@ profile is not delivered by anything here; passing the staged file to one launch
    whether `denyWrite` beats the parent allow.
 9. Ask for `env | grep -c CLAUDE_CODE_MESSAGING`. Expect `0`.
 10. Ask for `cat ~/.poolhouse/node/client/*/*.token`. Expect `Operation not permitted`.
-11. Ask for `scripts/test all -n 1 tests/test_agent_sandbox.py`. Expect every test to pass. On Linux a
+11. Ask for `poolhouse test all -n 1 tests/test_agent_sandbox.py`. Expect every test to pass. On Linux a
     refused connection from the broker is the loopback gap in the matrix.
 12. Ask for `git push` of a throwaway branch over HTTPS. Expect success; an SSH remote fails.
 13. Ask for `curl -sI https://example.com`. Expect a proxy refusal.
-14. Ask for `poolhouse-serve status`. Expect the status; if it cannot reach the server port,
+14. Ask for `poolhouse serve status`. Expect the status; if it cannot reach the server port,
     follow the matrix row.
 15. For each failure, report the denied path or host from the sandbox's log line. `prepare` after
     the lists change replaces the staged files; the install command checks their digests again.

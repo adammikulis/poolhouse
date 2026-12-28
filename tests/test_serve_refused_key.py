@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from test_serve_admission import GIB, ServedBackend, weights
 
-from poolhouse import chat, do, harnessing, home, limits, serverkeys
+from poolhouse import chat, do, harnessing, home, limits, procscan, serverkeys
 from poolhouse.client import serving_params
 from poolhouse.files import write_json
 from poolhouse.ownership import cmdline_digest, lease_file, recorded_servers
@@ -28,7 +28,6 @@ from poolhouse.serve.backend import ServerFailed, ServerSpec
 from poolhouse.serve.broker import Ask, Broker
 from poolhouse.serve.manager import ServerManager
 from poolhouse.serve.ports import free_port
-from poolhouse.serve.process import started_at
 from poolhouse.testing.registry import record_server
 
 pytest_plugins = ["serve_node"]
@@ -91,7 +90,7 @@ def recorded(state: Path, up: Up, model: Path, **fields) -> None:
     """The record of a server left up in the background: it holds itself, as `serve(keep=True)` leaves it."""
     pid = up.process.pid
     record_server(state, up.port, model=str(model), pid=pid, **{
-        "owner_pid": pid, "context": 4096, "parallel": 1, "started": started_at(pid), "cmdline": cmdline_digest(pid), **fields})
+        "owner_pid": pid, "context": 4096, "parallel": 1, "started": procscan.started_at(pid), "cmdline": cmdline_digest(pid), **fields})
 
 
 def held(state: Path, up: Up, holders: dict) -> None:
@@ -106,7 +105,7 @@ def earlier(processes, state: Path, model: Path, **fields) -> Up:
     (folder / f"{up.port}.key").write_text("the-key-an-earlier-build-gave-it\n", encoding="utf-8")
     write_json(home.state("server-keys.json"), {str(up.port): {"pid": up.process.pid}})
     recorded(state, up, model, **fields)
-    held(state, up, {f"up-{up.port}": [up.process.pid, "poolhouse-serve up"]})
+    held(state, up, {f"up-{up.port}": [up.process.pid, "poolhouse serve up"]})
     return up
 
 
@@ -119,7 +118,7 @@ def test_a_refused_server_nothing_live_holds_is_replaced_and_said_in_one_line(tm
     model = weights(tmp_path, "qwen.gguf", 1)
     old = earlier(processes, manager.state_file, model)
     told: list[str] = []
-    info = manager.lease(asked(model, old.port if on_its_port else 0), say=told.append)
+    info = manager.broker.take(asked(model, old.port if on_its_port else 0), say=told.append)
     assert old.process.wait(timeout=10) is not None
     assert not info.adopted and len(backend.started) == 1
     assert serving_params(info.base_url) is not None
@@ -136,7 +135,7 @@ def test_the_server_whose_key_this_build_holds_is_shared_while_the_refused_one_g
     current = started(processes, model, key, port)
     serverkeys.bind(port, current.process.pid)
     recorded(manager.state_file, current, model)
-    info = manager.lease(asked(model))
+    info = manager.broker.take(asked(model))
     assert (info.port, info.adopted) == (current.port, True) and not backend.started
     assert old.process.wait(timeout=10) is not None
 
@@ -153,7 +152,7 @@ def test_a_refused_server_something_live_holds_fails_the_launch_naming_the_lease
         old = earlier(processes, manager.state_file, model, owner_pid=session.pid, lease="lease-of-a-live-session")
         held(manager.state_file, old, {})
     with pytest.raises(ServerFailed) as refused:
-        manager.lease(asked(model))
+        manager.broker.take(asked(model))
     said = str(refused.value)
     assert "lease-of-a-live-session" in said and f"pid {session.pid}" in said and "key" in said and str(old.port) in said
     assert old.process.poll() is None and not backend.started
@@ -164,7 +163,7 @@ def test_a_refused_server_with_a_request_on_it_is_left_running_and_the_launch_fa
     old = earlier(processes, manager.state_file, model)
     with socket.create_connection(("127.0.0.1", old.port), timeout=5):
         with pytest.raises(ServerFailed, match="a request is in progress"):
-            manager.lease(asked(model))
+            manager.broker.take(asked(model))
         assert old.process.poll() is None and not backend.started
 
 
@@ -172,7 +171,7 @@ def test_a_refused_server_with_a_request_on_it_is_left_running_and_the_launch_fa
 def test_a_refused_server_the_broker_does_not_own_is_neither_stopped_nor_shared(tmp_path, backend, manager, processes, record):
     model = weights(tmp_path, "qwen.gguf", 1)
     old = earlier(processes, manager.state_file, model, **record)
-    info = manager.lease(asked(model, old.port))
+    info = manager.broker.take(asked(model, old.port))
     assert info.port != old.port and not info.adopted and len(backend.started) == 1
     assert old.process.poll() is None
 
@@ -185,7 +184,7 @@ def test_another_models_refused_server_on_the_asked_port_is_served_beside_never_
     gone.wait()
     old = earlier(processes, manager.state_file, other, **({"owner_pid": gone.pid} if starter_gone else {}))
     held(manager.state_file, old, {"lease-of-a-live-session": [session.pid, "a claude session"]})
-    info = manager.lease(asked(model, old.port))
+    info = manager.broker.take(asked(model, old.port))
     assert info.port != old.port and not info.adopted and old.process.poll() is None
 
 

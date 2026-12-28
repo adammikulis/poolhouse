@@ -15,10 +15,10 @@ import pytest
 from app_kit import app_tests_binary, macos_only  # noqa: F401
 from launch_support import redeem
 from native_cargo import communicate, testnode
-from test_fleet_ui import Serving
 
 from poolhouse import caller
 from poolhouse.platform import start_process
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

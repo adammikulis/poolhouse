@@ -8,7 +8,7 @@ from git_world import Project, git
 from poolhouse import (
     authority,
     node_binary,
-    node_launch,
+    node_health,
     node_supervise,
     runtime,
     runtime_cli,
@@ -225,7 +225,7 @@ def test_a_lead_whose_token_is_gone_is_revived_from_its_native_session_id_before
     credentials.forget(node.state, node.board, lead.name)
     monkeypatch.setenv("POOLHOUSE_SESSION_ID", lead.session)
     monkeypatch.setenv("POOLHOUSE_SESSION_HARNESS", "claude-code")
-    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: node.state)
     args = cli_args(reviewed, "--no-update")
     planned = []
     monkeypatch.setattr(runtime_cli, "_run", lambda _args, plan: planned.append(plan) or runtime_deploy.Outcome("switched", plan.commit))

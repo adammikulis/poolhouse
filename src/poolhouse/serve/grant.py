@@ -42,5 +42,5 @@ def require(lease: object = None, kind: type | None = None) -> None:
         raise NoGrant("launch needs the Lease the broker's grant made")
     if not granted():
         raise NoGrant(
-            "a model server starts only on a lease the broker granted: `poolhouse-serve up "
-            "MODEL` (or ServerManager.lease) asks for one; nothing else may start llama-server")
+            "a model server starts only on a lease the broker granted: `poolhouse serve up "
+            "MODEL` (or `ServerManager().broker.take`) asks for one; nothing else may start llama-server")

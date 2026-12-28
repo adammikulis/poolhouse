@@ -1,6 +1,7 @@
 """LIST: its statuses are the runner's, and it runs confined whoever wrote the project."""
 from __future__ import annotations
 
+import argparse
 import json
 import socket
 import sys
@@ -15,7 +16,7 @@ from poolhouse.testfarm.model import exitcodes
 
 
 def check(root, capsys) -> tuple[int, str, str]:
-    status = cli.COMMAND.run(["check", "--root", str(root)])
+    status = cli.check(argparse.Namespace(root=str(root)))
     captured = capsys.readouterr()
     return status, captured.out, captured.err
 

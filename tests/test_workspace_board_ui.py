@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from launch_support import board_requests_over, short_board_waits
 
-from poolhouse import node_launch
+from poolhouse import node_health
 from poolhouse.board import person
 from poolhouse.ui import assets_dir
 from poolhouse.workspace import board_page, boardroute
@@ -21,7 +21,7 @@ pytest_plugins = ["node_kit"]
 @pytest.fixture
 def team(workspace_node, monkeypatch):
     node = workspace_node
-    monkeypatch.setattr(node_launch, "default_state", lambda: node.state)
+    monkeypatch.setattr(node_health, "default_state", lambda: node.state)
     node.alice, node.bob = node.member("alice"), node.member("bob")
     node.sessions = {"alice": node.session(node.alice), "bob": node.session(node.bob)}
     node.me = person.session(Path.cwd(), node.client)
@@ -64,18 +64,6 @@ def test_the_element_is_loaded_by_poolhouse_ui_and_builds_nothing_from_markup():
     assert 'method: document ? "POST" : "GET"' in source
     assert 'this.request("post", {}, document)' in source
     assert "PUT" not in source and "DELETE" not in source
-
-
-@pytest.fixture(scope="module")
-def browser():
-    sync = pytest.importorskip("playwright.sync_api", reason="poolhouse[scrape]")
-    with sync.sync_playwright() as p:
-        try:
-            b = p.chromium.launch(headless=True)
-        except Exception as exc:                       # noqa: BLE001
-            pytest.skip(f"chromium did not launch: {exc}")
-        yield b
-        b.close()
 
 
 @pytest.mark.slow

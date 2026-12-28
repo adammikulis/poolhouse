@@ -13,8 +13,9 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from poolhouse import procscan
 from poolhouse.platform import end_child, start_process
-from poolhouse.serve.process import kill_process_tree, started_at
+from poolhouse.serve.process import kill_process_tree
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def protect(pid: int) -> None:
     The first call registers the exit hook and the signal handlers; importing this module
     registers nothing.
     """
-    created = started_at(pid)
+    created = procscan.started_at(pid)
     if created is None:
         return
     with _lock:
@@ -68,7 +69,7 @@ def stop_guarded(*, grace_s: float = 3.0) -> list[int]:
         return []
     stopped: list[int] = []
     for pid, created in guarded().items():
-        now = started_at(pid)
+        now = procscan.started_at(pid)
         if now is not None and abs(now - created) <= TOLERANCE_S:
             stopped += kill_process_tree(pid, grace_s=grace_s)
         release(pid)
@@ -116,7 +117,7 @@ def _on_signal(number: int, frame: Any) -> None:
 
 def _watch(pid: int, created: float) -> None:
     me = os.getpid()
-    argv = [sys.executable, str(WATCHDOG), str(me), str(started_at(me)), str(pid), str(created)]
+    argv = [sys.executable, str(WATCHDOG), str(me), str(procscan.started_at(me)), str(pid), str(created)]
     try:
         _watchdogs[pid] = start_process(argv, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.DEVNULL,

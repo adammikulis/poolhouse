@@ -87,7 +87,7 @@ def compared(against: str) -> tuple[str, str, tuple[str, ...]] | None:
     if os.environ.get("SKIP_BUDGETS") and not any(os.environ.get(m) for m in ("CLAUDECODE", "POOLHOUSE_AGENT")):
         return None  # a person's override; an agent's is ignored, as the budget rise below is refused to it
     if _git("rev-parse", "-q", "--verify", "MERGE_HEAD").strip():
-        # a merge brings in commits that passed this hook already, and `scripts/test gate`
+        # a merge brings in commits that passed this hook already, and `poolhouse test gate`
         # (the shared gate) counts every metric over the whole tree; re-counting the
         # whole merge here took 65 s for a 675-file merge (docs/test-time.md)
         return None
@@ -128,7 +128,12 @@ def main(argv: list[str]) -> int:
         lib = _vocabulary.nomenclature()
         lib.Vocabulary(root=new_root)
         if before_at:
-            lib.Vocabulary(root=old_root)
+            try:
+                lib.Vocabulary(root=old_root)
+            except ValueError:
+                # the commit changed the rules' format: count both trees under the new rules
+                for name in POLICY:
+                    (old_root / name).write_text((new_root / name).read_text(encoding="utf-8"), encoding="utf-8")
         if not names:
             return 0
         after = counts(new_root, names)

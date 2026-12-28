@@ -17,6 +17,10 @@ import pytest
 
 from poolhouse.checks import Finding
 from poolhouse.setup import BEHAVIOURS, explain, look, main
+from tests.kit.ports import free_port
+from tests.kit.setup_port import setup_asks_a_free_port  # noqa: F401  (a fixture)
+
+pytestmark = pytest.mark.usefixtures("setup_asks_a_free_port")
 
 
 def test_it_reports_rather_than_changes(capsys):
@@ -79,7 +83,7 @@ def test_an_architecture_is_only_claimed_when_the_names_were_read(monkeypatch, t
 @pytest.mark.parametrize("fix, root", [(["pip", "install", "poolhouse[store]"], False), (["sudo", "true"], False),
                                        (["cmd", "/c", "netsh advfirewall firewall add rule"], True)])
 def test_setup_shows_a_fix_and_runs_none(capsys, monkeypatch, fix, root):
-    """Installers call `poolhouse-setup`, in an administrator's shell too: no firewall rule and no install happens by itself."""
+    """Installers call `poolhouse setup`, in an administrator's shell too: no firewall rule and no install happens by itself."""
     import poolhouse.setup as setup
 
     ran = []
@@ -176,8 +180,8 @@ def test_a_build_that_answers_every_flag_is_not_mentioned(tmp_path, monkeypatch)
 
 
 def test_a_missing_architecture_offers_the_build_fix(monkeypatch, tmp_path):
-    """`poolhouse-serve build` is the fix for a release lagging master by an architecture --
-    `poolhouse-setup` runs whatever a finding's `fix` names, so this is what makes
+    """`poolhouse serve build` is the fix for a release lagging master by an architecture --
+    `poolhouse setup` runs whatever a finding's `fix` names, so this is what makes
     it actually gets a missing architecture rather than just naming the gap."""
     import poolhouse.setup as setup
     fake = tmp_path / "llama-server"
@@ -187,7 +191,7 @@ def test_a_missing_architecture_offers_the_build_fix(monkeypatch, tmp_path):
 
     monkeypatch.setattr(setup, "_arches", lambda binary: {"gemma4"})
     found = [f for f in setup.look() if f.name == "architecture qwen4exp"]
-    assert found and found[0].fix == ["poolhouse-serve", "build"]
+    assert found and found[0].fix == ["poolhouse", "serve", "build"]
 
     monkeypatch.setattr(setup, "_arches", lambda binary: {"gemma4", "qwen4exp"})
     found = [f for f in setup.look() if f.name == "architecture qwen4exp"]
@@ -204,7 +208,7 @@ def test_lacking_flags_offer_the_build_fix(tmp_path, monkeypatch):
     stand_in = _server_answering(tmp_path, "-m, --model FNAME   model path\n")
     monkeypatch.setattr(binary_module, "find_binary", lambda *a, **k: stand_in)
     found = [f for f in setup.look() if f.name == "flags this build lacks"]
-    assert found and found[0].fix == ["poolhouse-serve", "build"]
+    assert found and found[0].fix == ["poolhouse", "serve", "build"]
 
 
 def test_a_managed_build_is_labelled_by_commit_and_age_not_by_version(tmp_path):
@@ -256,20 +260,20 @@ def test_every_command_the_package_installs_is_looked_for_on_path(monkeypatch, t
 
     import poolhouse.setup as setup
 
-    monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
+    monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     monkeypatch.setattr(shutil, "which",
-                        lambda name, *a, **k: None if name == "poolhouse-store"
+                        lambda name, *a, **k: None if name == "poolhouse-mcp"
                         else f"/opt/bin/{name}")
     found = [f for f in setup.look() if f.name == "commands on PATH"]
     assert found and not found[0].good
-    assert "poolhouse-store" in found[0].said
-    assert "poolhouse-serve" not in found[0].said, "only what is missing is named"
+    assert "poolhouse-mcp" in found[0].said
+    assert "poolhouse-traind" not in found[0].said, "only what is missing is named"
     assert found[0].fix == [] and "pip" not in found[0].note, "nothing installs into the Python found on PATH"
 
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: f"/opt/bin/{name}")
     found = [f for f in setup.look() if f.name == "commands on PATH"]
     assert found and found[0].good
-    assert "poolhouse-serve" in found[0].note
+    assert "poolhouse-traind" in found[0].note
 
 
 def test_the_commands_are_read_from_the_install_and_the_checkouts_pyproject(monkeypatch,
@@ -280,11 +284,11 @@ def test_the_commands_are_read_from_the_install_and_the_checkouts_pyproject(monk
 
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "poolhouse"\n[project.scripts]\n'
-        'poolhouse-serve = "poolhouse.serve.cli:main"\n'
+        'poolhouse-traind = "poolhouse.cli.daemon:main"\n'
         'poolhouse-newthing = "poolhouse.newthing:main"\n')
-    monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
+    monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     names = setup._scripts()
-    assert {"poolhouse-serve", "poolhouse-setup", "poolhouse-store"} <= set(names)
+    assert {"poolhouse-traind", "poolhouse-mcp", "poolhouse-claude"} <= set(names)
     assert "poolhouse-newthing" in names, "named in the checkout, not yet installed"
     assert names == sorted(set(names))
 
@@ -294,14 +298,14 @@ def test_the_printed_report_names_the_missing_command_and_offers_no_install(monk
 
     import poolhouse.setup as setup
 
-    monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
+    monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     monkeypatch.setattr(shutil, "which",
-                        lambda name, *a, **k: None if name == "poolhouse-chat"
+                        lambda name, *a, **k: None if name == "poolhouse-codex"
                         else f"/opt/bin/{name}")
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     assert setup.main(["--quiet"]) == 1
     out = capsys.readouterr().out
-    assert "poolhouse-chat" in out
+    assert "poolhouse-codex" in out
     assert "pip install -e" not in out
 
 
@@ -442,7 +446,7 @@ def test_the_gguf_finding_only_counts_gguf_files(monkeypatch, tmp_path):
     monkeypatch.setattr("poolhouse.hub.default_roots", lambda root: [mine, tmp_path / "absent"])
     found = {f.name: f for f in setup.look()}
     assert not found["a GGUF on disk"].good
-    assert found["a GGUF on disk"].fix == ["poolhouse-models", "fetch", "hf:owner/repo/file.gguf"]
+    assert found["a GGUF on disk"].fix == ["poolhouse", "models", "pull", "hf:owner/repo/file.gguf"]
 
     (mine / "small-Q4_K_M.gguf").write_bytes(b"y")
     found = {f.name: f for f in setup.look()}
@@ -479,21 +483,15 @@ def test_store_finding_reports_a_store_that_will_not_open(tmp_path):
     path.write_bytes(b"not a ladybug database")
     found = _store_finding(path)
     assert not found.good
-    assert found.fix == ["poolhouse-store", "check", str(path)]
+    assert found.fix == ["poolhouse", "store", "check", str(path)]
 
 
 # -- the ports --------------------------------------------------------------
 
-def _free_tcp_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def test_ports_finding_says_free_when_nothing_listens():
     from poolhouse.setup import _ports_finding
 
-    found = _ports_finding(_free_tcp_port(), None)
+    found = _ports_finding(free_port(), None)
     assert found.good
     assert found.said == "free"
 
@@ -501,7 +499,7 @@ def test_ports_finding_says_free_when_nothing_listens():
 def test_ports_finding_says_what_holds_a_taken_port():
     from poolhouse.setup import _ports_finding
 
-    http_port = _free_tcp_port()
+    http_port = free_port()
     holder = socket.socket()
     holder.bind(("127.0.0.1", http_port))
     holder.listen(1)
@@ -547,17 +545,17 @@ def test_fleet_finding_says_the_node_does_not_answer_and_how_to_join(monkeypatch
     from poolhouse.setup import _fleet_findings
 
     monkeypatch.setattr(node_health, "default_state", lambda: tmp_path / "no-node")  # a state directory no node runs in: the real refusal
-    found = {f.name: f for f in _fleet_findings(port=_free_tcp_port())}
+    found = {f.name: f for f in _fleet_findings(port=free_port())}
     assert found.keys() == {"fleet: joined", "ports"}
     assert not found["fleet: joined"].good
     assert "node must answer" in found["fleet: joined"].said
-    assert "poolhouse-pool join --host" in found["fleet: joined"].note
+    assert "poolhouse pool join --host" in found["fleet: joined"].note
 
 
 def test_fleet_finding_says_the_daemon_does_not_answer(pool_answers):
     from poolhouse.setup import _fleet_findings
 
-    found = {f.name: f for f in _fleet_findings(port=_free_tcp_port())}
+    found = {f.name: f for f in _fleet_findings(port=free_port())}
     assert found["fleet: joined"].good
     assert not found["fleet: daemon"].good
     assert found["fleet: daemon"].fix == ["poolhouse"]
@@ -577,7 +575,7 @@ def test_fleet_findings_see_a_real_daemon_on_loopback(tmp_path, pool_answers):
     root = tmp_path / "traind"
     (root / "files").mkdir(parents=True)
     runner = JobRunner(root)
-    port = _free_tcp_port()
+    port = free_port()
     httpd = Server(("127.0.0.1", port), make_handler(Daemon(runner, root / "files", load_or_create_token(root), "setuptestbox")))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
@@ -624,6 +622,15 @@ def test_a_checkout_with_no_installed_metadata_reads_its_pyproject(monkeypatch, 
 
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "poolhouse"\n[project.scripts]\npoolhouse-newthing = "m:main"\n')
-    monkeypatch.setattr(setup, "checkout", lambda: tmp_path)
+    monkeypatch.setattr(setup.paths, "source_checkout", lambda: tmp_path)
     monkeypatch.setattr(setup, "distribution", not_installed)
     assert setup._scripts() == ["poolhouse-newthing"]
+
+
+@pytest.mark.parametrize("flags", [["--checkouts"], ["--repo", "x"], ["--bench-home", "x"]])
+def test_the_checkouts_are_doctors_and_setup_does_not_take_them(flags, capsys):
+    import poolhouse.setup as setup
+
+    with pytest.raises(SystemExit):
+        setup.main(flags)
+    assert "unrecognized arguments" in capsys.readouterr().err

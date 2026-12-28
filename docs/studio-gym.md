@@ -340,7 +340,7 @@ Installed-model acceptance is opt-in and reuses verified cached weights without 
 Set `POOLHOUSE_ACCEPTANCE_DECIDE_CACHE` to the existing `decide` cache and
 `POOLHOUSE_ACCEPTANCE_DECISION_DEVICE=auto` when the accelerator is free, then run
 `tests/test_gym_native_acceptance.py::test_cached_strands_reports_native_world_decisions_without_blocking`
-through `scripts/test`. The test requires an actual applied decision within the default
+through `poolhouse test`. The test requires an actual applied decision within the default
 one-second freshness limit and checks pause releases its claim. The native vision case
 requires `POOLHOUSE_ACCEPTANCE_VISION=1`, an installed SmolVLM GGUF/projector visible through
 `POOLHOUSE_MODEL_PATHS`, and the existing `LLAMA_CPP_SERVER` binary. Run actual inference

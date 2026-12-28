@@ -1,11 +1,11 @@
 """Model choice names remain readable in both application themes."""
 import pytest
 from browser_expect import expect
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import studio_browser  # noqa: F401 (fixture)
 from test_studio_theme_browser import contrast
 
 from poolhouse.fleet.themes import PRESETS
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

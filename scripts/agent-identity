@@ -9,6 +9,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 if not sys.flags.isolated:
     sys.path.insert(0, str(ROOT / "src"))
+    sys.path.insert(0, str(ROOT / "scripts" / "hooks"))
+    import find_python
+
+    find_python.rerun(("jwt",))
 
 from poolhouse import runtime  # noqa: E402
 

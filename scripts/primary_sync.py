@@ -20,10 +20,15 @@ import sys
 import time
 from pathlib import Path
 
-import sealed_git as lg
-import srcpath  # noqa: F401
+sys.path.insert(0, str(Path(__file__).resolve().parent / "hooks"))
+import find_python
 
-from poolhouse import lan, lock
+find_python.rerun()
+
+import sealed_git as lg  # noqa: E402
+import srcpath  # noqa: E402, F401
+
+from poolhouse import lan, lock  # noqa: E402
 
 REMOTE = "origin"
 WAIT_S = 60.0

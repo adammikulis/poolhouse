@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from local_kit import MODEL, team  # noqa: F401
 
+from poolhouse import procscan, runtime_git
 from poolhouse.board.jobs import Jobs
 from poolhouse.errors import Denied
 from poolhouse.net import git
@@ -62,23 +63,23 @@ def test_repository_infers_github_origin_as_argument_vector(monkeypatch, tmp_pat
 
     def run(argv, **kwargs):
         calls.append((argv, kwargs))
-        return SimpleNamespace(stdout="https://github.com/sample/project.git\n")
+        return SimpleNamespace(returncode=0, stdout="https://github.com/sample/project.git\n")
 
-    monkeypatch.setattr(backlog.subprocess, "run", run)
+    monkeypatch.setattr(runtime_git.subprocess, "run", run)
     assert backlog.repository(tmp_path) == "sample/project"
     argv, options = calls[0]
-    assert argv == ["git", "remote", "get-url", "origin"]
-    assert options["cwd"] == tmp_path and options["timeout"] == 5 and options["check"] is True
+    assert argv == runtime_git.command(tmp_path, ["remote", "get-url", "origin"])
+    assert options["timeout"] == 5
     assert "shell" not in options
-    monkeypatch.setattr(backlog.subprocess, "run", lambda *_args, **_kwargs:
-                        SimpleNamespace(stdout="https://github.com/sample/project;id"))
+    monkeypatch.setattr(runtime_git.subprocess, "run", lambda *_args, **_kwargs:
+                        SimpleNamespace(returncode=0, stdout="https://github.com/sample/project;id"))
     assert backlog.repository(tmp_path) == ""
 
 
 @pytest.mark.redteam
 def test_repository_rejects_traversal_owner_in_origin(monkeypatch, tmp_path):
-    monkeypatch.setattr(backlog.subprocess, "run", lambda *_args, **_kwargs:
-                        SimpleNamespace(stdout="https://github.com/../repo.git"))
+    monkeypatch.setattr(runtime_git.subprocess, "run", lambda *_args, **_kwargs:
+                        SimpleNamespace(returncode=0, stdout="https://github.com/../repo.git"))
     assert backlog.repository(tmp_path) == ""
 
 
@@ -186,7 +187,7 @@ def test_producer_keeps_ahead_of_the_worker_with_a_durable_queue(setup, monkeypa
     assert len(tasks) == issuepump.QUEUE_DEPTH
     notices = inbox(kit, agent)
     assert sum(e.fields['type'] == 'task' for e in notices) == issuepump.QUEUE_DEPTH
-    monkeypatch.setattr(backlog, 'pid_exists', lambda _: False)
+    monkeypatch.setattr(procscan, 'alive', lambda _: False)
     issuepump.step(parent, kit.base, agent.name)
     assert len(Jobs(parent).list()['jobs']) == issuepump.QUEUE_DEPTH
     assert len(inbox(kit, agent)) == len(notices)

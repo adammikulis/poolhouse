@@ -12,7 +12,7 @@ python docs/verify_release.py
 ## Setting up
 
 Found a pool on one machine, then add another with a short join code
-(`poolhouse-pool add-device` on a member, `poolhouse-pool join CODE --host HOST` on the new machine).
+(`poolhouse pool add-device` on a member, `poolhouse pool join CODE --host HOST` on the new machine).
 
 - Nearby device names are discovery hints, not membership or execution authority.
 - Authenticated pool traffic is separated by each pool's own keys.
@@ -144,7 +144,7 @@ Talk to a model from the interface, whichever machine is running it.
 
 - **A machine with no speech model sends audio to one that has it.** `Member.transcribe`
   posts a recording to another machine's daemon and gets back the text with the time of
-  every segment, under the credential the fleet already shares. `poolhouse-speech` does the
+  every segment, under the credential the fleet already shares. `poolhouse speech` does the
   same locally: transcribe a file, say a line into a WAV, or find the seconds somebody is
   speaking in a recording, through whichever engine is installed.
 
@@ -236,7 +236,7 @@ screen.
 
 **Made of components.** Every screen is a custom element in a file of its own — the pool,
 chat, models, settings, what fits, first run, signing in — sharing one model of the daemon's
-routes; a page is the list of them, so a caller leaves one out (`poolhouse-serve fit --ui`
+routes; a page is the list of them, so a caller leaves one out (`poolhouse serve fit --ui`
 serves what fits and nothing else). Each screen has a route mixin to match.
 
 The daemon page signs in only with a launch ticket from the Poolhouse window (`poolhouse open`);
@@ -433,12 +433,12 @@ The commands are also tools an agent can call.
   asks what the task leaves open, confirms the models it found on this disk, prints a plan,
   asks go, runs the tools, waits for what detached, and reports what was measured and
   where.
-- **`poolhouse-chat` is the agent command**, in a conversation or on a task, under a role
+- **`poolhouse chat` is the agent command**, in a conversation or on a task, under a role
   (`read-only`, `approve-first`, `plan-and-go`). A call that acts asks: allow this time, always allow or
   never allow, and the saved rules are listed and edited with `/rules`. Releasing quarantine,
   approving a host and changing roles or rules are the person's alone (`docs/agent-roles.md`).
 - **It remembers across sessions** in an encrypted graph of facts, per user and per project
-  (`poolhouse-memory`, `docs/memory.md`).
+  (`poolhouse memory`, `docs/memory.md`).
 - **Claude Code itself** runs on a model this machine serves, in the settings it scored best with, on a
   lease taken for it and dropped on the way out.
 

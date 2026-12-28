@@ -9,10 +9,9 @@ import shutil
 import time
 from pathlib import Path
 
-from poolhouse import runtime, schedule_record
+from poolhouse import procscan, runtime, schedule_record
 from poolhouse.files import read_json, write_json
 from poolhouse.runtime_age import MARK, verified_at
-from poolhouse.serve.process import running_within
 
 KEEP = 3
 UNVERIFIED_GRACE_S = 3600.0
@@ -49,7 +48,7 @@ def ours(prefix: Path) -> bool:
 def unmanaged(root: Path | None = None) -> list[dict]:
     """Trees in the runtimes directory this tool did not create: path, size in bytes and whether a process is inside."""
     return [{"path": str(tree), "bytes": sum(f.stat().st_size for f in tree.rglob("*") if f.is_file() and not f.is_symlink()),
-             "in_use": bool(running_within(tree))} for tree in trees(root) if not ours(tree)]
+             "in_use": bool(procscan.inside(tree))} for tree in trees(root) if not ours(tree)]
 
 
 def mark_verified(chosen: runtime.Runtime, epoch: int = 0, extra: dict | None = None) -> None:
@@ -159,7 +158,7 @@ def collect(protect: set[Path], *, keep: int = KEEP, root: Path | None = None) -
     gone = []
     for prefix in (tree for tree in trees(root) if ours(tree)):
         stale = not verified_at(prefix) and time.time() - prefix.stat().st_mtime > UNVERIFIED_GRACE_S
-        if prefix in kept or not (stale or verified_at(prefix) or rejected(prefix)) or running_within(prefix) or referenced(prefix, root):
+        if prefix in kept or not (stale or verified_at(prefix) or rejected(prefix)) or procscan.inside(prefix) or referenced(prefix, root):
             continue
         discard(prefix)
         gone.append(prefix)

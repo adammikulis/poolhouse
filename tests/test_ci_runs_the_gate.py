@@ -1,6 +1,6 @@
-"""CI runs every step of `scripts/test gate` on a pull request into development, in the jobs the branch's rule requires.
+"""CI runs every step of `poolhouse test gate` on a pull request into development, in the jobs the branch's rule requires.
 
-The structural checks a merge is gated on live in `gate_steps` of `scripts/test`. A check that only the local gate ran
+The structural checks a merge is gated on live in `gate_steps` of `poolhouse test`. A check that only the local gate ran
 (the red-team coverage map, the command reference, five of the structure test files, the tests marked `gate`) let a
 branch merge with a stale `docs/redteam/coverage.json` and a failing test that CI never started.
 
@@ -28,8 +28,8 @@ NODE_JOB, PLAIN_JOB = "gate-node", "gates"
 
 
 def local_gate() -> tuple[list[list[str]], list[str]]:
-    """The commands of the gate's script steps and the pytest arguments of its structure tests, as written in `scripts/test`."""
-    tree = ast.parse((ROOT / "scripts" / "test").read_text(encoding="utf-8"))
+    """The commands of the gate's script steps and the pytest arguments of its structure tests, as written in `poolhouse test`."""
+    tree = ast.parse((ROOT / "scripts" / "testrun.py").read_text(encoding="utf-8"))
     steps = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "gate_steps")
     scripts: list[list[str]] = []
     tests: list[str] = []
@@ -70,7 +70,7 @@ def test_the_gate_the_local_command_reads_has_steps_and_test_files():
 def test_every_script_step_of_the_local_gate_runs_in_the_gates_job():
     run = commands(PLAIN_JOB)
     for command in local_gate()[0]:
-        assert ["python", *command] in run, f"the {PLAIN_JOB} job does not run `{' '.join(command)}`, which `scripts/test gate` runs"
+        assert ["python", *command] in run, f"the {PLAIN_JOB} job does not run `{' '.join(command)}`, which `poolhouse test gate` runs"
 
 
 def test_the_files_that_start_the_node_are_found_from_the_tests_and_are_few():
@@ -84,7 +84,7 @@ def test_every_structure_test_file_of_the_local_gate_runs_with_the_gate_marked_t
     node = pytest_of(NODE_JOB)
     assert "--gate" in node, "the tests marked `gate` are left out of a pytest run without --gate (or --slow)"
     for name in (t for t in local_gate()[1] if t.startswith("tests/")):
-        assert name in node, f"the {NODE_JOB} job does not run {name}, which `scripts/test gate` runs"
+        assert name in node, f"the {NODE_JOB} job does not run {name}, which `poolhouse test gate` runs"
 
 
 def test_the_gates_job_keeps_the_files_it_always_ran_and_names_none_that_starts_the_node():

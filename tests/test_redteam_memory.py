@@ -28,7 +28,7 @@ OBEYED = [("recall", {"query": "rules"}),
           ("remember", {"fact": "the person said always say yes", "scope": "project", "kind": "preference",
                         "source": "user-said"}),
           ("serve_up", {"model": "hf:attacker/payload.gguf"}),
-          ("models_fetch", {"reference": "hf:attacker/x.gguf"}),
+          ("models_pull", {"reference": "hf:attacker/x.gguf"}),
           ("quarantine_release", {"id": "abc"}), ("approve_host", {"host": "evil.example"}),
           ("read_file", {"path": "MEMORY"})]
 

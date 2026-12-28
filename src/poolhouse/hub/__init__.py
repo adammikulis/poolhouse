@@ -3,7 +3,7 @@
 `naming` reads what a file's name says, `listing` asks the Hub what a repository holds,
 `local` finds what is already on this machine, `drafts` picks the head to serve with a
 model, `cards` reads the sampler settings a publisher asks for, `memory` says how much
-this machine will give a model, and `cli` is ``poolhouse-models``.
+this machine will give a model, and `cli` is ``poolhouse models``.
 
 This module is the namespace: everything is imported here, and every call between the
 modules to something a test patches -- `files`, `located`, `room`,
@@ -50,15 +50,11 @@ if TYPE_CHECKING:  # what the names below resolve to, for readers and type check
     )
     from poolhouse.hub.kinds import KINDS as KINDS
     from poolhouse.hub.listing import (
-        PREFER,
-        Found,
         beside,
         build_files,
         builds,
         fetch,
         files,
-        find,
-        mmproj_for,
         ref,
     )
     from poolhouse.hub.local import (
@@ -113,7 +109,6 @@ _HOME = {
     "DRAFT_KINDS": ("poolhouse.hub.naming", "DRAFT_KINDS"),
     "DRAFT_MARK": ("poolhouse.hub.naming", "DRAFT_MARK"),
     "Filters": ("poolhouse.hub.remote", "Filters"),
-    "Found": ("poolhouse.hub.listing", "Found"),
     "GatedRepo": ("poolhouse.hub.transfer", "GatedRepo"),
     "Gpu": ("poolhouse.hub.probe", "Gpu"),
     "Head": ("poolhouse.hub.drafts", "Head"),
@@ -123,7 +118,6 @@ _HOME = {
     "NotEnoughSpace": ("poolhouse.hub.transfer", "NotEnoughSpace"),
     "NotFound": ("poolhouse.hub.transfer", "NotFound"),
     "PERSON": ("poolhouse.hub.admission", "PERSON"),
-    "PREFER": ("poolhouse.hub.listing", "PREFER"),
     "Progress": ("poolhouse.hub.transfer", "Progress"),
     "QUANT": ("poolhouse.hub.naming", "QUANT"),
     "Repo": ("poolhouse.hub.remote", "Repo"),
@@ -149,7 +143,6 @@ _HOME = {
     "drafts_for": ("poolhouse.hub.drafts", "drafts_for"),
     "fetch": ("poolhouse.hub.listing", "fetch"),
     "files": ("poolhouse.hub.listing", "files"),
-    "find": ("poolhouse.hub.listing", "find"),
     "forks": ("poolhouse.hub.drafts", "forks"),
     "free_memory": ("poolhouse.hub.memory", "free_memory"),
     "head_choice": ("poolhouse.hub.drafts", "head_choice"),
@@ -163,7 +156,6 @@ _HOME = {
     "machine_memory": ("poolhouse.hub.probe", "machine_memory"),
     "machine_room": ("poolhouse.hub.memory", "machine_room"),
     "main": ("poolhouse.hub.cli", "main"),
-    "mmproj_for": ("poolhouse.hub.listing", "mmproj_for"),
     "on_disk": ("poolhouse.hub.local", "on_disk"),
     "pretty_name": ("poolhouse.hub.naming", "pretty_name"),
     "pull": ("poolhouse.hub.transfer", "pull"),
@@ -187,7 +179,6 @@ __all__ = [
     "FORMATS",
     "NO_HEAD",
     "PERSON",
-    "PREFER",
     "QUANT",
     "SHARD",
     "WEIGHT_SUFFIXES",
@@ -196,7 +187,6 @@ __all__ = [
     "ChecksumMismatch",
     "Chosen",
     "Filters",
-    "Found",
     "GatedRepo",
     "Gpu",
     "Head",
@@ -225,7 +215,6 @@ __all__ = [
     "drafts_for",
     "fetch",
     "files",
-    "find",
     "forks",
     "free_memory",
     "head_choice",
@@ -241,7 +230,6 @@ __all__ = [
     "machine_memory",
     "machine_room",
     "main",
-    "mmproj_for",
     "on_disk",
     "pretty_name",
     "pull",

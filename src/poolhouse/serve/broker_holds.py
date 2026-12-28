@@ -12,12 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 import psutil
 
-from poolhouse import leasetable
+from poolhouse import leasetable, procscan
 from poolhouse.node_health import Refused
 from poolhouse.ownership import recorded_servers
 from poolhouse.serve import admission, node_memory
 from poolhouse.serve.broker_lifecycle import admitted
-from poolhouse.serve.process import started_at
 
 __all__ = ["GPU_CLAIM", "JOB_CLAIM", "MODEL_START", "POLL_S", "BrokerHolds"]
 
@@ -55,7 +54,7 @@ class BrokerHolds:
         """Claim for this process generation; None waits until admission or cancellation."""
         if timeout is not None and not math.isfinite(timeout):
             raise ValueError("A claim wait must be finite or explicitly unbounded.")
-        waiter = {"name": name, "pid": pid, "started": started_at(pid), "info": dict(info), "since": time.time()}
+        waiter = {"name": name, "pid": pid, "started": procscan.started_at(pid), "info": dict(info), "since": time.time()}
         if not self._waiter_alive(waiter, connected):
             raise RuntimeError("The compute requester is no longer connected or cannot prove its process identity.")
         if name in (GPU_CLAIM, JOB_CLAIM):
@@ -72,7 +71,7 @@ class BrokerHolds:
 
     def _claim_alive(self, held: Mapping[str, Any]) -> bool:
         return bool(held.get("started") is not None and self.alive(held["pid"])
-                    and started_at(held["pid"]) == held["started"])
+                    and procscan.started_at(held["pid"]) == held["started"])
 
     def gpu_blocker(self, pid: int) -> dict[str, Any] | None:
         """The claim that keeps ``pid`` off the GPU: a live GPU claim, else a job's reservation ``pid`` does not run under.

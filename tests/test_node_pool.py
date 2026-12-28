@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from poolhouse import lan, node_launch, node_pool
+from poolhouse import lan, node_health, node_launch, node_pool
 
 POOL = {"pool": "0123456789abcdef", "project": "ab" * 8, "policy": "open", "members": [
     {"fingerprint": "a" * 64, "name": "desk", "status": "active", "self": True, "connected": False, "addr": None},
@@ -32,7 +32,7 @@ def test_status_is_none_when_no_node_answers(tmp_path):
 def start_in(monkeypatch, tmp_path, own_state, which, extra):
     """The words `ensure_node` hands the supervisor when it starts a node in ``which`` (None for the device's own)."""
     seen: list[list[str]] = []
-    monkeypatch.setattr(node_launch, "default_state", lambda: own_state)
+    monkeypatch.setattr(node_health, "default_state", lambda: own_state)
     monkeypatch.setattr(node_launch, "node_health", lambda state: {"ok": True} if seen else None)
     monkeypatch.setattr(node_launch.node_supervise, "resolve", lambda state: None)
     monkeypatch.setattr(node_launch, "supervised", lambda state: False)

@@ -1,4 +1,4 @@
-"""``poolhouse-models adopt plan|run``: take the models kept outside the hub cache into it.
+"""``poolhouse models adopt plan|run``: take the models kept outside the hub cache into it.
 
 Three places keep models in a layout of their own (`models_adopt_sources`): the decider's pinned files, the
 view of a checkpoint whose PLE table is read in place, and the quantized drafters. ``plan`` verifies every file
@@ -149,7 +149,7 @@ def _folder_part(kind: str, folder: adopt.Folder, *, apply: bool, offline: bool)
         if absent and folder.keep:
             part.notes.append(f"the cache's snapshot still lacks {len(absent)} file(s) the Hub lists, "
                               f"{human_bytes(sum(o.size for o in absent))}: "
-                              f"`poolhouse-models pull hf:{folder.repo}@{folder.revision}` fetches them")
+                              f"`poolhouse models pull hf:{folder.repo}@{folder.revision}` fetches them")
     if apply:
         _point_main(folder, part.rows, asked=listed is not None)
     return part
@@ -216,7 +216,7 @@ def run(*, apply: bool, offline: bool = False) -> Report:
 def command(action: str, *, as_json: bool = False, offline: bool = False) -> int:
     """The ``adopt`` subcommand: print the report; exit 1 when anything is refused."""
     if action not in ("plan", "run"):
-        raise SystemExit("poolhouse-models adopt takes plan or run")
+        raise SystemExit("poolhouse models adopt takes plan or run")
     report = run(apply=action == "run", offline=offline)
     say(json.dumps(report.as_dict(), indent=2) if as_json else "\n".join(report.lines()))
     return 0 if report.ok else 1

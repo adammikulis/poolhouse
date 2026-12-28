@@ -58,7 +58,7 @@ def blocked(model: object) -> str:
     if node.store.blocked("model", str(path)) or (
             path.is_symlink() and node.store.blocked("model", str(path.resolve()))):
         return (f"{path.name} is quarantined by sentinel; a person releases it with "
-                f"`poolhouse-security release`")
+                f"`poolhouse security release`")
     return ""
 
 
@@ -74,7 +74,7 @@ def caller_blocked(caller: str) -> str:
     """Why sentinel keeps ``caller`` from leasing, or an empty string."""
     node = sentinel.default()
     if node.mode != sentinel.Mode.OFF and caller and node.store.blocked("caller", caller):
-        return f"{caller} is quarantined by sentinel; a person releases it with `poolhouse-security release`"
+        return f"{caller} is quarantined by sentinel; a person releases it with `poolhouse security release`"
     return ""
 
 
@@ -173,7 +173,7 @@ def _first_use(node: Sentinel, digest: str, vouched: bool) -> str:
 def pin_served(*models: object) -> None:
     """A person serves these files by name: each one that changed since it was pinned, and was not downloaded, is pinned
     as it is now, and that is said. A signed list that names a file still refuses other bytes. Nothing another device, a page, a
-    model or Poolhouse itself chose comes here (`poolhouse-serve up` is the one caller)."""
+    model or Poolhouse itself chose comes here (`poolhouse serve up` is the one caller)."""
     node = sentinel.armed()
     if node.mode == sentinel.Mode.OFF:
         return
@@ -227,7 +227,7 @@ def verify(model: object, *, state_file: Path, stop: Callable[[int], Any]) -> st
                             {"name": name, "manifest": said, "source": source}, node.clock()))
         return said
     if pin.source in node.manifest.SELF_MADE and node.mode != sentinel.Mode.OBSERVE and node.changed_digest(pin):
-        raise SentinelRefused(f"{name} does not match its pin: it changed since it was served; `poolhouse-serve up {path}`, "
+        raise SentinelRefused(f"{name} does not match its pin: it changed since it was served; `poolhouse serve up {path}`, "
                               f"run by a person, pins it again as it is")
     if not node.verify_before_load(path, cached=True):
         raise SentinelRefused(f"{name} does not match its pin and is quarantined by "

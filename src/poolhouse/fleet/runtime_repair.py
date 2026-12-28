@@ -10,15 +10,14 @@ import threading
 import time
 from pathlib import Path
 
-from poolhouse import agent_dependency, spawned
+from poolhouse import agent_dependency, procscan, spawned
 from poolhouse.http import ServerError
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import warn
 from poolhouse.platform import start_process
 from poolhouse.redact.secrets import env_secrets, redact
-from poolhouse.serve.process import pid_exists, started_at
 
-from . import updates
+from . import releases, updates
 from .daemon_control import ControlError, request_replacement
 from .launch import _wait_for_exit, already_running, wait_for_health
 from .runtime_candidates import Candidates, runtime_environment
@@ -60,7 +59,7 @@ def _waiting(queue):
 
 def _alive(row):
     pid = row.get("worker_pid")
-    return bool(pid and pid_exists(pid) and started_at(pid) == row.get("worker_born"))
+    return bool(pid and procscan.alive(pid) and procscan.started_at(pid) == row.get("worker_born"))
 
 
 def resume(ui, queue):
@@ -107,7 +106,7 @@ def _prepare(ui, queue):
              "--agent-runtime-job", row["id"]],
             env=runtime_environment(), stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        queue._update(row, worker_pid=process.pid, worker_born=started_at(process.pid))
+        queue._update(row, worker_pid=process.pid, worker_born=procscan.started_at(process.pid))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         queue._update(row, state="failed", error=safe_error(error), note="Agent runtime installation failed")
 
@@ -171,7 +170,7 @@ def install(root, job):
                 if Candidates(root).select(target.name) != candidate:
                     raise ValueError("The registered artifact changed at installation admission.")
                 archive = Path(root) / "runtime-candidates" / (candidate["sha256"] + ".zip")
-                updates.install(archive, app_path=target, keep_backup=True)
+                releases.install(archive, app_path=target, keep_backup=True)
                 executable = target / "Contents/MacOS/poolhouse-headless"
                 process = _start(target, root, port)
             queue._update(row, note="Waiting for the installed agent runtime to become ready")
@@ -189,7 +188,7 @@ def install(root, job):
                 raise ValueError("The installed agent runtime is not ready.")
             queue._update(row, state="done", note="Agent runtime ready",
                           result={**row["result"], "runtime_ready": True})
-            updates.complete_install(target)
+            releases.complete_install(target)
     except (OSError, ValueError, ControlError, Busy, ServerError, subprocess.SubprocessError) as error:
         recovery = ""
         if drained:
@@ -219,7 +218,7 @@ def _recover_runtime(root, row, target, process, instance):
         elif process is not None and process.poll() is None:
             raise ControlError("The replacement is still starting; its backup was retained for recovery.")
         with only_one(Path(root) / "runtime-install.lock", wait=False):
-            updates.restore_install(target)
+            releases.restore_install(target)
             _start(target, root, port)
         if wait_for_health(port, seconds=60) is None:
             raise ControlError("The previous app was restored but did not become ready.")

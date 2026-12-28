@@ -1,5 +1,5 @@
 """``poolhouse-bench standard`` and ``animate`` reach their own modules' `run`; the
-``compare`` and ``speed`` lines take the shapes ``poolhouse-chat`` writes.
+``compare`` and ``speed`` lines take the shapes ``poolhouse chat`` writes.
 
 Every fixture here is invented. Nothing reads a real store, a real graph, or a real server.
 """
@@ -51,11 +51,10 @@ def test_the_bench_parser_knows_the_flags_standard_and_animate_take():
 
 
 def test_compare_takes_positional_labels_and_last(tmp_path, monkeypatch):
-    from conftest import scored_rows
-
     import poolhouse.bench as bench
     from poolhouse.bench import invented_digest, save
     from poolhouse.bench.comparison import newest_labels
+    from tests.kit.bench import scored_rows
 
     kept = tmp_path / "runs.ladybug"
     mine = invented_digest()

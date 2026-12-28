@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
-import sys
 from importlib import metadata
 from pathlib import Path
 
@@ -20,6 +20,7 @@ import testreuse_store as storage
 from test_testreuse import FILE, hows, project  # noqa: F401  (fixture)
 from test_testreuse_review import attempt
 
+from poolhouse import testentry
 from poolhouse.activity import reuse
 from poolhouse.workspace import testruns
 
@@ -167,7 +168,7 @@ def test_every_worktree_of_a_repository_without_an_origin_shares_one_scope(tmp_p
 def run_tests(where: Path, store: Path, *files: str) -> tuple[int, str]:
     outer = {k: v for k, v in os.environ.items() if not k.startswith("DEV_TEST_")}  # not a run nested in a lease
     env = {**outer, "DEV_TEST_REUSE_DIR": str(store), "DEV_TEST_REUSE_CANARY": "0"}
-    done = subprocess.run([sys.executable, "scripts/test", "all", *files], cwd=where, env=env, capture_output=True,
+    done = subprocess.run(testentry.command("all", *files), cwd=where, env=testentry.environment(where, env), capture_output=True,
                           text=True, check=False)
     return done.returncode, done.stdout + done.stderr
 
@@ -191,6 +192,21 @@ def test_a_real_run_twice_reports_zero_then_all_reused_and_a_second_worktree_reu
     finally:
         for tree in (first, second):
             git(ROOT, "worktree", "remove", "--force", str(tree))
+
+
+def test_a_run_whose_own_pytest_is_killed_by_a_signal_fails(tmp_path):
+    tree, name = tmp_path / "tree", "tests/test_killed_probe.py"
+    number = int(getattr(signal, "SIGKILL", 9))    # Windows has no signals: there the number is the ended process's status
+    git(ROOT, "worktree", "add", "-q", "--detach", str(tree), "HEAD")
+    try:
+        shutil.copy(ROOT / "scripts/testslots_runner.py", tree / "scripts/testslots_runner.py")    # the runner under test, committed or not
+        # the process the runner waits for, and no other: this one, or the controller of this xdist worker
+        (tree / name).write_text("import os\n\n\ndef test_dies():\n"
+                                 f"    os.kill(os.getppid() if os.environ.get('PYTEST_XDIST_WORKER') else os.getpid(), {number})\n")
+        status, said = run_tests(tree, tmp_path / "store", f"{name}::test_dies")
+        assert status == (number if os.name == "nt" else 128 + number), said
+    finally:
+        git(ROOT, "worktree", "remove", "--force", str(tree))
 
 
 # -- (5) a named file with nothing runnable is reported as not run, and does not turn a green run red -----------------

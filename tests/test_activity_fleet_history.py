@@ -4,11 +4,11 @@ from importlib.metadata import entry_points
 
 import pytest
 from launch_support import signed
-from test_fleet_ui import Serving
 
 from poolhouse.activity import writer
 from poolhouse.activity.log import ActivityLog
 from tests.activity_support import person, ring
+from tests.kit.daemon import Serving
 
 __all__ = ['person', 'ring']
 

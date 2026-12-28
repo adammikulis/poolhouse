@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 import test_fleet_page as fleet_page
 
-browser = fleet_page.browser
 daemon = fleet_page.daemon
 joined = fleet_page.joined
 open_page = fleet_page.open_page

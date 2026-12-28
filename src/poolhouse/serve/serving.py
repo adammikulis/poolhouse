@@ -35,7 +35,7 @@ three places agreeing::
     converse(question, graph, client, asking=config.asking)  # the asking
     client = slot(config, index=request_number)              # the client
 
-:func:`draft_for` and :func:`projector_for` answer 'auto' the way `poolhouse-serve up` does,
+:func:`draft_for` and :func:`projector_for` answer 'auto' the way `poolhouse serve up` does,
 because a lease built by hand has to resolve what the CLI resolves for itself.
 """
 
@@ -115,7 +115,7 @@ class Serving:
     reasoning_budget: int | None = None  # tokens a turn may think for; 0 turns it off
     mlock: bool = False                 # hold the weights in memory rather than let them page
     flash_attn: bool | None = None      # None leaves the spec's own, which is on
-    # A named build from `poolhouse-serve build --name`, or "" for the managed master: an
+    # A named build from `poolhouse serve build --name`, or "" for the managed master: an
     # architecture or a head newer than any release loads only on the build that has it.
     build: str = ""
     # Anything else llama-server takes that no field here names -- `-ub 2048`. Measured
@@ -410,7 +410,7 @@ def draft_for(model: str, asked: str, *, build: str = "",
     A head that cannot be found is served without, out loud: ``log`` is told why. Said in
     silence once, and a model ran undrafted for an hour with nothing to show for it.
     """
-    from poolhouse.serve.ops import drafted
+    from poolhouse.serve.resolving import drafted
 
     try:
         binary: str | Path | None = None
@@ -435,7 +435,7 @@ def projector_for(model: str, asked: str, *,
     the *most precise* projector found -- quantising one costs sight out of all proportion
     to what it saves.
     """
-    from poolhouse.serve.ops import alongside
+    from poolhouse.serve.resolving import alongside
 
     try:
         return alongside(str(model), asked, "mmproj-", best=True)

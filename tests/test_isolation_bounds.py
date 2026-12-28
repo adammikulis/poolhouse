@@ -155,5 +155,5 @@ def test_each_bound_is_the_machines_figure_and_the_kernel_is_told_it(rig, tmp_pa
     assert f"told {told.cpu_seconds} {told.file_bytes} {told.open_files}" in out, out
     assert told.cpu_seconds == int(IDLE_SECONDS) * os.cpu_count() // 2
     assert told.file_bytes == watched.disk_bytes <= shutil.disk_usage(tmp_path).total // (bounds.COPIES * 2)
-    assert 0 < told.open_files <= min(bounds._sysctl("kern.maxfilesperproc"), bounds._sysctl("kern.maxfiles") // 2)
+    assert 0 < told.open_files <= min(bounds.sysctl_number("kern.maxfilesperproc"), bounds.sysctl_number("kern.maxfiles") // 2)
     assert 0 < watched.memory_bytes <= os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2

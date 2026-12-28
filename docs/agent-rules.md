@@ -9,7 +9,8 @@ is not restated here except where the detail adds to it; where the two meet, AGE
 ### Identity and registration
 
 - A subagent's workspace access comes with starting it: no invite, no paste, no token. The SubagentStart hook
-  registers it with `spawn`; the board gives it a unique name (`agent-` plus six characters of its native identity hash), records
+  registers it with `spawn` (where that fails, the Bash hook registers it at its next command that acts as a session,
+  `scripts/hooks/subagent_register.py`); the board gives it a unique name (`agent-` plus six characters of its native identity hash), records
   the session that started it as its parent and gives it its own token. It runs every workspace command with
   `--agent NAME`, and the Bash guard refuses a workspace command that omits it (docs/workspace.md, "Subagents").
 - Every subagent prompt carries: "You are the subagent NAME, spawned by PARENT. Run workspace commands with
@@ -137,8 +138,9 @@ gate.
 - The primary development checkout may receive reviewed changes through a fast-forward merge or authorized direct
   edits and named-file commits; resolve conflicts in an isolated worktree. The retained primary checkout is never
   removed as temporary-worktree cleanup. Coding tasks own their worktree lifecycle: assignment reserves the path and
-  branch, claiming creates the checkout, independent review accepts the proposal, and gated integration lands the
-  work and verifies cleanup before completion (docs/tasks.md); a worker report cannot bypass its completion gate.
+  branch, claiming creates the checkout, independent review accepts the proposal, and gated integration opens its
+  pull request and, once that is merged, verifies cleanup before completion (docs/tasks.md); a worker report cannot
+  bypass its completion gate.
 
 ### Landed trees, work trees and nested trees
 
@@ -169,7 +171,7 @@ that it is disposable.
   command to register or contact Poolhouse. Shared CPU/GPU admission applies to explicitly admitted work. Do
   not bypass a queue, start a competing full run, or extend a temporary preview pause indefinitely to obtain a quiet
   gate. Attribute external writes from actual writer evidence; unknown or test-owned writes still fail isolation
-  checks. `scripts/test` and `scripts/test-on-linux` acquire maintained CPU admission;
+  checks. `poolhouse test` and `scripts/test-on-linux` acquire maintained CPU admission;
   `scripts/testslots.py status` shows ownership. Model-backed work also requires the model/GPU broker grant. A CPU
   lease is not a GPU lease, and an inherited lease must not lead to a nested admission deadlock. Do not bypass leases,
   disable platform isolation, or grant container privileges to make a check pass.
@@ -180,7 +182,7 @@ that it is disposable.
   recorded inputs, the pytest flags and the environment are byte-identical (docs/test-reuse.md); the report says
   `ran` or `reused from <run id>` per file, and `--no-reuse` forces execution. Say "reused" in a report only for
   files the runner printed as reused. Tier runs, `gate`, `quick` and the coordinator's combined-tree checks always
-  execute. `scripts/test submit <tier|paths>` returns a job id; `status`, `wait`, `result`, `cancel` and `subscribe`
+  execute. `poolhouse test submit <tier|paths>` returns a job id; `status`, `wait`, `result`, `cancel` and `subscribe`
   follow it, and only one whole-tier job runs at a time. `job-checkpoint` and `job-finish` accept runner entry ids
   (`test_entry`, `test_entries`) that the board verifies. Running tests creates no identity, token or credential:
   board notices go out under the submitting agent's own session, and nothing is posted when no agent is configured.

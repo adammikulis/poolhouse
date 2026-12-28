@@ -12,10 +12,10 @@ import os
 import pathlib
 
 import pytest
-from conftest import a_row
 
 import poolhouse.bench as bench
 from poolhouse.bench import queue as q
+from tests.kit.bench import a_row
 
 FX = ("hf:hearthstone/Bellwether-12B-GGUF/UD-Q4_K_XL/"
       "Bellwether-12B-UD-Q4_K_XL-00001-of-00002.gguf")

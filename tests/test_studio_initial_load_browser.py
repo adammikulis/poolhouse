@@ -4,8 +4,9 @@ import copy
 import pytest
 from browser_expect import expect
 from studio_commands import workflow_picker
-from test_fleet_ui import Serving
 from test_studio_canvas_browser import SPECS, studio_browser  # noqa: F401
+
+from tests.kit.daemon import Serving
 
 pytestmark = pytest.mark.slow
 

@@ -72,11 +72,11 @@ def test_missing_chat_sdk_does_not_change_coding_prerequisites(monkeypatch, tmp_
 @pytest.mark.slow
 def test_missing_sdk_disables_send_and_enter(tmp_path, playwright, monkeypatch):
     from playwright.sync_api import expect
-    from test_fleet_ui import Serving
 
     from poolhouse.fleet.conversations import Conversations
     from poolhouse.fleet.serving import Serving as ModelsServing
     from poolhouse.testing.canned import CANNED_MODEL_ID, Canned, CannedServer
+    from tests.kit.daemon import Serving
 
     fake = CannedServer(Canned(pieces=("hello",)))
     served = Serving(tmp_path)

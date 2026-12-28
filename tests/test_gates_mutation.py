@@ -84,7 +84,7 @@ def test_the_sample_is_the_same_for_the_same_seed() -> None:
 
 
 def test_the_tests_that_name_the_module_are_the_ones_that_run() -> None:
-    target = Target("src/poolhouse/serve/process.py", "pid_exists", 15)
+    target = Target("src/poolhouse/serve/process.py", "kill_process_tree", 15)
     every = _mutation.covering_tests(REPO, target, 10_000)
     assert "tests/test_serve.py" in every
     assert all("poolhouse.serve.process" in (REPO / where).read_text(encoding="utf-8") for where in every)

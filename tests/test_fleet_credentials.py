@@ -4,21 +4,16 @@ from pathlib import Path
 
 import pytest
 from launch_support import sign_in, ticket
-from test_fleet_ui import Serving
 
 from poolhouse import credentials
 
 
 @pytest.fixture
-def server(tmp_path, monkeypatch):
+def server(tmp_path, monkeypatch, serving_factory):
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("HF_TOKEN", raising=False)
     monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
-    made = Serving(tmp_path, secure=False)
-    try:
-        yield made
-    finally:
-        made.close()
+    return serving_factory(secure=False)
 
 
 def test_ui_saves_multiple_named_credentials_without_returning_values(server):

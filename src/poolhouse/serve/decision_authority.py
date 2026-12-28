@@ -14,14 +14,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from poolhouse import home, macauth
+from poolhouse import home, macauth, procscan
 from poolhouse.fleet import studio_pool, tls
 from poolhouse.fleet.remote import Beacon, Member
 from poolhouse.fleet.runtime_paths import default_root
 from poolhouse.fleet.service_pool import Pool
 from poolhouse.fleet.studio_transport import MemberExecution
 from poolhouse.serve.decision_residents import DecisionModel, fingerprint
-from poolhouse.serve.process import started_at
 
 if TYPE_CHECKING:
     from poolhouse.serve.decision_launch import Bootstrap
@@ -106,7 +105,7 @@ class DecisionAuthorization:
         self.body = {"permit_id": request["permit_id"], "request_id": request["request_id"],
                      "record_digest": fingerprint(request["record"]), "model_digest": request["model_digest"],
                      "runtime_digest": owned.issuer["runtime"], "worker": dict(worker),
-                     "broker": {"pid": os.getpid(), "started": started_at(os.getpid()), "instance": owned.instance},
+                     "broker": {"pid": os.getpid(), "started": procscan.started_at(os.getpid()), "instance": owned.instance},
                      "issuer_instance": owned.issuer["issuer_instance"]}
         self.owned.sign({**self.body, "stage": "queue"})
 

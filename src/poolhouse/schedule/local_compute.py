@@ -78,10 +78,11 @@ def _decide(root: Path, now: float, runner: Callable[[], bool], models: Callable
     ledger = backlog_ledger.read(root)
     standing = backlog_run.standing(root)
     states = Counter(each.state for each in standing)
-    last = backlog_ledger.number(ledger["ran"].get("at"))
+    latest = backlog_ledger.ran(root)
+    last = latest.get("at", 0.0)
     ran = f"the last job ended {record.when(last)}" if last else "no job has ended here yet"
     if now - last < DAY_S:
-        return "ok", f"a job ended in the last 24 h: job {ledger['ran'].get('spec')} came to {ledger['ran'].get('state')} ({ran})"
+        return "ok", f"a job ended in the last 24 h: job {latest['spec']} came to {latest['state']} ({ran})"
     if not standing:
         watching.append("empty")
         since = backlog_ledger.since(root, "empty", now)
