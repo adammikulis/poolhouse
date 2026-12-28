@@ -1,0 +1,55 @@
+--- a/psutil/_common.py
++++ b/psutil/_common.py
+@@ -72,6 +72,6 @@
+ POSIX = os.name == "posix"
+ WINDOWS = os.name == "nt"
+-LINUX = sys.platform.startswith("linux")
++LINUX = sys.platform.startswith(("linux", "android"))  # CPython 3.13+ on Android says "android"; its kernel is Linux
+ MACOS = sys.platform.startswith("darwin")
+ OSX = MACOS  # deprecated alias
+ FREEBSD = sys.platform.startswith(("freebsd", "midnightbsd"))
+--- a/psutil/_pslinux.py
++++ b/psutil/_pslinux.py
+@@ -16,6 +16,7 @@
+ import socket
+ import struct
+ import sys
++import time
+ import warnings
+ from collections import defaultdict
+ from collections import namedtuple
+@@ -996,13 +997,19 @@
+         cext.DUPLEX_HALF: NIC_DUPLEX_HALF,
+         cext.DUPLEX_UNKNOWN: NIC_DUPLEX_UNKNOWN,
+     }
+-    names = net_io_counters().keys()
++    try:
++        names = net_io_counters().keys()
++    except PermissionError:  # Android keeps /proc/net from apps; getifaddrs still names the interfaces
++        names = dict.fromkeys(row[0] for row in net_if_addrs())
+     ret = {}
+     for name in names:
+         try:
+             mtu = cext.net_if_mtu(name)
+             flags = cext.net_if_flags(name)
+-            duplex, speed = cext.net_if_duplex_speed(name)
++            try:
++                duplex, speed = cext.net_if_duplex_speed(name)
++            except PermissionError:  # Android lets an app ask no interface its speed
++                duplex, speed = cext.DUPLEX_UNKNOWN, 0
+         except OSError as err:
+             # https://github.com/giampaolo/psutil/issues/1279
+             if err.errno != errno.ENODEV:
+@@ -1507,7 +1514,11 @@
+ def boot_time():
+     """Return the system boot time expressed in seconds since the epoch."""
+     path = f"{get_procfs_path()}/stat"
+-    with open_binary(path) as f:
++    try:
++        f = open_binary(path)
++    except PermissionError:  # Android lets an app read no /proc/stat: this is the whole second its btime line holds
++        return float((time.clock_gettime_ns(time.CLOCK_REALTIME) - time.clock_gettime_ns(time.CLOCK_BOOTTIME)) // 10**9)
++    with f:
+         for line in f:
+             if line.startswith(b'btime'):
+                 return float(line.strip().split()[1])
