@@ -55,7 +55,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | 11 | `poolhouse test --confine` refuses every run | The broker adds runner plugins that the confined selector check does not admit ("unadmitted pytest plugin or worker option"). With that fixed, run `test_kernel_selector_admission.py` and `test_test_kernel_isolation.py`, which expect "fixture admission" where the fixture plan now refuses | `scripts/testrun.py`, `scripts/testcommand.py`, `scripts/testkit/kernel_isolation.py` |
 | 12 | `strata-proof` adopts a running Strata server and sizes prompts by the server's count | It starts a second ~40 GiB server beside a running one and assumes 4 characters a token (this tokenizer gives ~2.8), so its 245,000 step exceeds 262,144: reuse the server, take lengths from it, with tests | `src/poolhouse/serve/strata/proof.py` |
 | 13 | The first lease on a fresh Windows runtime races its library install | Failed once with "the libraries could not be installed" although they had; a retry started. Wait for the install, with a test | `src/poolhouse/serve/strata` |
-| 14 | Mac to Windows dial failed once, unnamed | It works now; `os error 65` is unexplained and the node names no missing macOS Local Network grant | `src/poolhouse/node_permission.py` |
+| 14 | A missing macOS Local Network grant is not named | A Mac to Windows dial failed once with `os error 65`; it works now, unexplained. Make the node report a missing grant by name, with a test | `poolhouse-node permission`, `src/poolhouse/node_permission.py` |
 
 ## 2. Security of pool membership (paused)
 
