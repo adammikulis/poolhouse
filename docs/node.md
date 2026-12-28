@@ -1148,6 +1148,12 @@ verify; the binary is `poolhouse-node.exe` on Windows), `node_build` (into a run
   watches the pin and `selected.json`, so selecting a new runtime moves the node by itself; it gives up after five
   consecutive starts with no verified binary. It owns no service: the optional always-on form is any unit that runs
   `python -m poolhouse.node_launch supervise` (not wired into `fleet/autostart` roles yet).
+- **Handover to newer code** (`node_handover`). The supervisor's own loop sees that it runs from another runtime than the
+  selected one and hands over when the node answers on what that runtime gives (not a pin or a rollback's binary), no
+  update is running and no stop is pending. The successor, started from the verified selected runtime, first says it
+  waits for `supervisor.lock`; only then is the node ended. One that cannot start leaves the old supervisor running, and
+  that runtime is tried again after 30 s. POSIX replaces the old process in place (the same pid); Windows lets the
+  successor take the lock. A stop asked at any point leaves nothing running.
 - **Stopping on Windows.** A detached process has no signal to receive and `os.kill(pid, SIGTERM)` is `TerminateProcess`,
   so the node creates a named event `Local\poolhouse-node-stop-<key>` and the supervisor
   `Local\poolhouse-node-supervisor-stop-<key>` (both open to the current user alone, `poolhouse.win32`). `stop_node`,
