@@ -228,6 +228,11 @@ class Device:
         """The device's certificate (hex DER) as its node kept it in its state directory: what an admin's admit of this device names."""
         return str(self.wire("cert", "--state", self.state_text)["result"]["cert"])
 
+    def share_demo(self, fingerprint: str) -> None:
+        """Share this device's demo board with a member, by its session on that board: a project's board goes to no member until shared."""
+        params = json.dumps({"device": fingerprint, "board": BOARD, "shared": True})
+        self.wire("call", "--state", self.state_text, "board_share", "--board", "", "--token", self.token, "--params", params)
+
     def post(self, body: str, to: str = "#general", kind: str = "note") -> dict:
         return self.call("post", BOARD, kind="message", fields={"type": kind, "to": to, "body": body, "subject": ""})
 

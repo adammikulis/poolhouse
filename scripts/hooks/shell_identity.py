@@ -216,8 +216,9 @@ def record(root: Path, session: str, event: dict, caller: tuple[str, str, str]) 
 
 
 def nobody(why: str) -> str:
-    print(f"poolhouse: this shell has no workspace identity ({why}), so a workspace command in it is refused.", file=sys.stderr)
-    return NOBODY
+    """The lines of a shell that names nobody for the reason ``why``. Nothing is said when the shell starts: a command that needs no
+    identity (`git`, what a person types with ``!``) is not spoken to, and a refused workspace command gives the reason."""
+    return f"{NOBODY}; export POOLHOUSE_NO_IDENTITY={shlex.quote(why)}"
 
 
 @contextlib.contextmanager

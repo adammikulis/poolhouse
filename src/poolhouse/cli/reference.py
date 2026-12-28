@@ -54,6 +54,7 @@ HELP: dict[str, str] = {
     "device": "Pause or resume one device, and manage its working hours.",
     "device-setup": "Set this device up to join a pool in one command: firewall rules by port, the node, the join check.",
     "pool": "Found or join a pool, inspect members, and manage membership through the node.",
+    "project": "Projects: list or remove one, and share one's board with another computer of the pool.",
     "features": "Experimental features: list them with their stage and risk, turn one on or off.",
     "graph": "A rendered graph page, served with a model behind it.",
     "help": "every command with the first line of its help, or one command's own help",

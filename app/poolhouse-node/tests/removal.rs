@@ -66,7 +66,7 @@ fn a_board_sync_in_progress_with_a_member_that_is_then_removed_stops() {
     a.join_with_code(&b);
     let (wa, wb) = (writer(&a, "a"), writer(&b, "b"));
     let mut live = PeerClient::connect(&a.net.me, b.addr(), Some(&b.fp())).unwrap();
-    netsync::peer_boards(&mut live).unwrap();
+    netsync::peer_boards(&mut live, &[]).unwrap();
     remove(&a, &b);
     wb.say("written by the removed device");
     let got = netsync::sync_board(&a.node, &mut live, "demo");
@@ -153,6 +153,8 @@ fn rows_of_a_removed_device_relayed_by_an_unaware_member_are_refused_by_a_device
     a.join_with_code(&b);
     a.join_with_code(&c);
     sync(&b);
+    b.share_demo(&c);
+    c.share_demo(&b);
     b.node.lock().unwrap().facts.set_addr(&c.fp(), &c.addr().to_string()).unwrap();
     b.net.sync_once(true).unwrap();
     assert!(b.is_member(&c.fp()), "the relay lists the device it will take the entry from");

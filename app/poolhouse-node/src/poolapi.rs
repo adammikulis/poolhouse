@@ -26,6 +26,7 @@ pub fn params(method: &str) -> Option<&'static [&'static str]> {
         "service_bind" => &["cert", "endpoint", "challenge", "proof"],
         "member_remove" => &["fingerprint"],
         "board_share" => &["device", "board", "shared", "ticket"],
+        "project_offers" => &[],
         "pool_create" => &["title", "policy", "project"],
         "pool_leave" => &[],
         "owner_provision" => &["pool", "charter", "public", "proof", "sealed"],
@@ -149,6 +150,7 @@ pub fn dispatch(node: &mut Node, method: &str, token: &str, p: &Map<String, Valu
             Ok(json!({"fingerprint": device.fingerprint, "status": device.status}))
         }
         "board_share" => crate::sharing::call(node, token, p),
+        "project_offers" => crate::sharing::offers(node, token),
         "pool_create" => {
             let (name, policy) = (text(p, "title")?, text(p, "policy")?);
             let policy = if policy.is_empty() { Policy::Secure } else { Policy::parse(policy)? };

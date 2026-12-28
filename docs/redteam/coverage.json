@@ -16,7 +16,7 @@
    "unmapped": 0
   },
   "cli": {
-   "covered": 7,
+   "covered": 8,
    "partial": 4,
    "uncovered": 0,
    "n/a": 22,
@@ -741,6 +741,20 @@
     "tests/test_redteam_fleet.py"
    ],
    "note": "the daemon's handler and the join exchange are attacked; the join and member-book argument parsing are not"
+  },
+  {
+   "id": "cli:poolhouse-project",
+   "kind": "cli",
+   "source": "poolhouse.workspace.project_cli:main",
+   "trust": "the person at a terminal; arguments may carry text from outside",
+   "attacker": "hostile argument text or path reaches the command",
+   "status": "covered",
+   "tests": [
+    "tests/test_project_share.py::test_an_offer_under_another_projects_board_id_is_refused_and_takes_nothing_of_it",
+    "tests/test_project_share.py::test_a_folder_name_picks_one_offer_and_anything_less_clear_is_refused",
+    "tests/test_project_share.py::test_a_shared_project_is_joined_with_no_id_typed_and_its_board_alone_crosses"
+   ],
+   "note": "An agent runs it: a helper is refused a share, an offer is taken only by folder name or a named computer and never moves a board held here to another folder."
   },
   {
    "id": "cli:poolhouse-reputation",
@@ -3676,9 +3690,15 @@
    "attacker": "malformed, oversized or unauthenticated requests",
    "status": "covered",
    "tests": [
-    "tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled"
+    "tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled",
+    "tests/test_fleet_tls.py::test_a_pinned_socket_sends_nothing_in_the_clear_once_its_tls_is_gone",
+    "tests/test_fleet_tls.py::test_a_pinned_socket_takes_nothing_in_the_clear_once_its_tls_is_gone",
+    "tests/test_fleet_tls.py::test_a_pinned_socket_moves_nothing_before_the_leaf_is_checked",
+    "tests/test_fleet_tls.py::test_a_pinned_context_gives_no_memory_bio",
+    "tests/test_fleet_tls.py::test_a_pinned_connection_ended_as_its_handshake_ends_is_an_ordinary_failed_request",
+    "tests/test_fleet_tls.py::test_cancelling_a_request_sends_nothing_in_the_clear"
    ],
-   "note": "A server showing another certificate gets no request byte, whether or not the request can be cancelled, and nothing is sent before the certificate is checked."
+   "note": "A server showing another certificate gets no request byte, whether or not the request can be cancelled. Nothing moves before the certificate is checked, or in the clear once the TLS object is gone, and there is no memory BIO to go round the check."
   },
   {
    "id": "handler:fleet/ui.py:_Loopback",

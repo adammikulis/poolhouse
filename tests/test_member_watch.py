@@ -59,6 +59,18 @@ def shared_keys(tmp_path, monkeypatch):
     keyring.set_keyring(FileKeyring())
 
 
+@pytest.fixture(autouse=True)
+def no_watcher_outlives_its_test(monkeypatch):
+    """A watch runs beside the work and nothing waits for it, so its thread can outlive the test that started it and then run into the
+    next one's patches and state: each test's watchers are waited for here, before its own patches are undone (``monkeypatch``)."""
+    before = set(threading.enumerate())
+    yield
+    deadline = time.monotonic() + 30
+    while left := [thread for thread in threading.enumerate() if thread not in before and thread.name.startswith("member-")]:
+        assert time.monotonic() < deadline, f"a watch of this test is still running: {[thread.name for thread in left]}"
+        left[0].join(1)
+
+
 def sent_shard(tmp_path: Path, code: str, runtime: str = "") -> Path:
     """A job folder as the node leaves it, from a member: ``spec.json``, ``sender.json`` and a tree with ``code`` in a test file; ``runtime``
     is more that the runner does when it runs (it is never read as code by the watch, which reads only what the checkout lacks in files that look like code)."""
@@ -584,10 +596,11 @@ def test_the_run_folders_the_executor_names_are_the_run_s_own_even_outside_the_j
 def test_the_received_record_is_written_by_its_caller_and_not_left_to_a_thread_the_end_of_the_process_can_cut(shared_keys, monkeypatch):
     from poolhouse.fleet import member_watch
 
-    monkeypatch.setattr(member_watch.Watch, "background", lambda self, *args: pytest.fail("a record left to a thread is lost at exit"))
-    calls = []
-    monkeypatch.setattr(member_watch.Watch, "_log", lambda self, outcome, **meta: calls.append((outcome, meta)))
     watch = member_watch.Watch(member_watch.Sender(PRINT, "canary-laptop"), "test shard", [home.home() / "run"])
+    calls = []
+    # this watch alone: a patch of the class takes in what a watcher of anything else in this process records meanwhile
+    monkeypatch.setattr(watch, "background", lambda *args: pytest.fail("a record left to a thread is lost at exit"))
+    monkeypatch.setattr(watch, "_log", lambda outcome, **meta: calls.append((outcome, meta)))
     watch.received("poolhouse test all tests/test_x.py", built_here=True)
     assert calls == [("received", {"command": "poolhouse test all tests/test_x.py"})]
 

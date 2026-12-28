@@ -13,7 +13,7 @@ from testfarm_kit import until
 import poolhouse as ph
 from poolhouse import pool_cli
 from poolhouse.api import pool
-from poolhouse.board import approval
+from poolhouse.board import approval, place
 from poolhouse.board.client import Client
 from poolhouse.fleet.service_pool import Pool
 from poolhouse.fleet.ui import UI
@@ -88,15 +88,20 @@ def test_the_command_founds_a_pool(alone, capsys):
 def test_the_computers_of_a_pool_sync_with_nobody_asking(two):
     a, b = two
     one_pool(a, b)
-    writer, written = a.session("writer")
-    writer.call("post", BOARD, written, kind="message", fields={"type": "note", "to": "#general", "body": "written on the first computer", "subject": ""})
-    reader, read = b.session("reader")
+    there, reading = b.session("project-reader")  # both computers hold the project's board before anything is written on it
+    reader, read = b.session("reader", place.DEVICE)
+    project, written_in_it = a.session("project-writer")
+    project.call("post", BOARD, written_in_it, kind="message", fields={"type": "note", "to": "#general", "body": "a project's", "subject": ""})
+    writer, written = a.session("writer", place.DEVICE)
+    writer.call("post", place.DEVICE, written, kind="message", fields={"type": "note", "to": "#general", "body": "written on the first computer", "subject": ""})
 
     def arrived():
-        entries = reader.call("read", BOARD, read, kind="message")["entries"]
+        entries = reader.call("read", place.DEVICE, read, kind="message")["entries"]
         return any(e["fields"].get("body") == "written on the first computer" for e in entries)
 
-    until("the entry to reach the other computer", SYNC_WAIT_S, arrived)
+    until("the entry to reach the other computer", SYNC_WAIT_S, arrived)  # in the same round as, and after, the project's board would go
+    assert not [e for e in there.call("read", BOARD, reading, kind="message")["entries"] if e["fields"].get("body") == "a project's"], \
+        "a project's board goes to no computer until it is shared"
     for one in (a, b):
         until("each computer to record that it synced with the other", SYNC_WAIT_S,
               lambda one=one: all(m["last_sync_ms"] > 0 for m in one.status()["members"] if not m["self"]))
@@ -165,7 +170,8 @@ def test_an_open_pool_is_joined_by_the_page_with_the_fingerprint_and_no_code(two
     assert status == 200, answer
     assert ph.pool.status().name == "home"
 
-    # a computer that joined without a code gets no board until the other one shares it, with one press on its page
+    # a computer that joined without a code gets no board until the other one shares it, with one press on its page, and a project's board
+    # crosses only once the joining computer shares it too
     a.use()
     (guest,) = (m for m in ph.pool.members() if not m.this_device)
     assert guest.shared is False and guest.joined_by == "open"
@@ -180,6 +186,8 @@ def test_an_open_pool_is_joined_by_the_page_with_the_fingerprint_and_no_code(two
         serving.close()
     assert status == 200 and answer["member"]["shared"] is True, answer
     b.use()
+    (host,) = (m for m in ph.pool.members() if not m.this_device)
+    ph.pool.share(host.fingerprint)
     reader, read = b.session("reader")
     until("the shared board to reach the computer that joined", SYNC_WAIT_S,
           lambda: any(e["fields"].get("body") == "after it was shared" for e in reader.call("read", BOARD, read, kind="message")["entries"]))

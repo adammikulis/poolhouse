@@ -56,7 +56,7 @@ def trusted_checkouts() -> list[dict[str, Any]]:
 
 def test_the_checkers_of_a_pull_request_come_from_its_base():
     found = trusted_checkouts()
-    assert len(found) == 2, "the gates and privacy jobs each check out the base"
+    assert len(found) == 3, "the gates, privacy and windows jobs each check out the base"
     for step in found:
         assert step["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
         assert step["if"] == "github.event_name == 'pull_request'"
