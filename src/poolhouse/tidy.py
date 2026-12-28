@@ -1,36 +1,49 @@
-"""The tidy nobody runs by hand: finished worktrees are removed with their branches, and every branch development holds goes.
+"""The tidy nobody runs by hand: finished worktrees are removed with their branches, and every branch whose work has ended goes.
 
 `run` fetches origin, closes the trees ``trees.sweep`` finds due (stopping the processes their tests left) and deletes the local
-and remote branches development fully holds (``branches``). `start` runs it detached after a harness stop or a merge: only
+and remote branches development fully holds, and those whose pull request is over once their commits are bundled
+(``branches``). `health` says when a tidy failed or never finished. `start` runs it detached after a harness stop or a merge: only
 on the person's machine and in a repository whose hooks are installed (``SCOPE``), never in a consumer's project.
 ``python -m poolhouse.tidy ROOT [PID...]`` waits for those processes (the hook that asked) and then tidies.
 """
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import hashlib
 import json
 import os
 import subprocess
 import sys
 import time
+import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import psutil
 
-from poolhouse import branches, devbranch, jobs, lan, leftovers, lock, trees
+from poolhouse import branches, devbranch, home, jobs, lan, leftovers, lock, trees
 from poolhouse.gitstate import git
 from poolhouse.log import say
 from poolhouse.serve import process
 
-__all__ = ["Probes", "claim_keys", "claimed", "fetch", "finished_claims", "run", "start", "working"]
+__all__ = ["Probes", "claim_keys", "claimed", "fetch", "finished_claims", "health", "known", "run", "scoped", "start",
+           "working"]
 
 SCOPE = "poolhouse.hooks.repository"
 """The local git setting the repository's hook installer writes; without it nothing is tidied by itself."""
 LOG = "poolhouse-tidy.log"
 LOG_MAX = 100_000
+FAILED = "poolhouse-tidy-failed"
+"""In the git directory: why the last tidy failed; a tidy that succeeds removes it."""
+STARTS = "poolhouse-tidy-starts"
+"""In the git directory: one file for each background tidy started and not yet finished."""
+STUCK_S = 1800.0
+"""A tidy started this long ago and not finished is counted as failed, for ``REPORTED_S``."""
+REPORTED_S = 86400.0
+HELD = "development holds it"
 ASK_S = 30.0
 NETWORK_S = 60.0
 WAIT_S = 30.0
@@ -76,6 +89,7 @@ class Probes:
 
     owned: Callable[[], set[str]] | None = None
     """The paths and branches a live agent holds; `claimed` when none is given."""
+    ended: Callable[[Path | str], dict[tuple[str, str], str]] = branches.ended_pull_requests
     working: Callable[[], list[str | None]] = working
     open_prs: Callable[[Path | str], set[str]] = branches.open_pull_requests
     minimum: float = trees.MIN_AGE_S
@@ -111,84 +125,186 @@ def _refs(listing: str, prefix: str) -> list[tuple[str, str]]:
     return [(ref.removeprefix(prefix), sha) for sha, ref in rows if ref.startswith(prefix)]
 
 
-def _local(root: Path, held: Callable[[str, str], bool], now: float) -> list[str]:
-    lines = []
+Ended = Callable[[str, str], str]
+"""(branch, commit): how its pull request ended, or empty."""
+
+
+@dataclass(frozen=True)
+class _Judged:
+    """The repository whose branches are looked at: its development ``tip`` and why a branch (name, commit) may go."""
+
+    root: Path
+    tip: str
+    gone: Callable[[str, str], str]
+
+    def said(self, name: str, sha: str, why: str) -> str:
+        """``why`` the branch goes, with where its commits were saved first when development lacks them."""
+        return why if why == HELD else f"{why}, saved to {branches.save(self.root, self.tip, name, sha)}"
+
+
+def _local(judged: _Judged, now: float) -> list[str]:
+    root, gone, lines = judged.root, judged.gone, []
     for name, sha in _refs(git(root, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"), "refs/heads/"):
         try:
-            if not held(name, sha) or _just_made(root, f"refs/heads/{name}", now):
+            if not (why := gone(name, sha)) or _just_made(root, f"refs/heads/{name}", now):
                 continue
+            why = judged.said(name, sha, why)
             branches.delete_local(root, name, sha)
         except RuntimeError as error:
             lines.append(f"kept branch {name}: {error}")
             continue
-        lines.append(f"deleted branch {name} ({sha[:12]}): development holds it")
+        lines.append(f"deleted branch {name} ({sha[:12]}): {why}")
     return lines
 
 
-def _remote(root: Path, held: Callable[[str, str], bool], empty: Callable[[str, str], bool],
-            open_prs: Callable[[Path | str], set[str]]) -> list[str]:
+def _remote(judged: _Judged, empty: Callable[[str, str], bool], open_prs: Callable[[Path | str], set[str]],
+            problems: list[str]) -> list[str]:
+    root, gone = judged.root, judged.gone
     try:
         if not _has_origin(root):
             return []
         heads = git(root, "ls-remote", "--heads", branches.REMOTE)
-        found = [(name, sha) for name, sha in _refs(heads, "refs/heads/") if held(name, sha) and not empty(name, sha)]
+        found = [(name, sha, why) for name, sha in _refs(heads, "refs/heads/") if (why := gone(name, sha)) and not empty(name, sha)]
     except RuntimeError as error:
-        return [f"kept the remote branches: {error}"]
+        problems.append(f"kept the remote branches: {error}")
+        return problems[-1:]
     if not found:
         return []
     try:
         asked = open_prs(root)
     except RuntimeError as error:
-        return [f"kept {len(found)} remote branch(es) development holds: {error}"]
+        problems.append(f"kept {len(found)} remote branch(es) development holds: {error}")
+        return problems[-1:]
     lines = []
-    for name, sha in found:
+    for name, sha, why in found:
         if name in asked:
             continue
-        why = branches.delete_remote(root, branches.REMOTE, name, sha)
-        lines.append(f"kept {branches.REMOTE}/{name}: {why}" if why
-                     else f"deleted {branches.REMOTE}/{name} ({sha[:12]}): development holds it")
+        try:
+            why = judged.said(name, sha, why)
+        except RuntimeError as error:
+            lines.append(f"kept {branches.REMOTE}/{name}: {error}")
+            continue
+        refused = branches.delete_remote(root, branches.REMOTE, name, sha)
+        lines.append(f"kept {branches.REMOTE}/{name}: {refused}" if refused else f"deleted {branches.REMOTE}/{name} ({sha[:12]}): {why}")
     return lines
 
 
-def _branches(root: Path, owned: set[str], probes: Probes, now: float) -> list[str]:
-    """Delete every branch, local and remote, that development holds and that no tree, claim or protected name keeps."""
+def _branches(root: Path, owned: set[str], probes: Probes, ended: Ended, problems: list[str]) -> list[str]:
+    """Delete every branch, local and remote, whose work has ended and that no tree, claim or protected name keeps."""
     found = trees.listing(root)
     dev = devbranch.development_branch(root)
     tip = branches.landed_tip(root, found[0].head)[1]
     busy = {tree.branch for tree in found} | owned
 
-    def held(name: str, sha: str) -> bool:
-        return name not in busy and not branches.protected(name, dev) and not branches.development_holds(root, tip, sha)
+    def gone(name: str, sha: str) -> str:
+        if name in busy or branches.protected(name, dev):
+            return ""
+        return ended(name, sha) if branches.development_holds(root, tip, sha) else HELD
 
     def empty(name: str, sha: str) -> bool:
         """Whether the remote branch is one somebody just made from development and has not yet put a commit on."""
         try:
-            return _just_made(root, f"refs/remotes/{branches.REMOTE}/{name}", now) and sha in git(root, "rev-list", "--first-parent", tip).split()
+            return _just_made(root, f"refs/remotes/{branches.REMOTE}/{name}", probes.now) and sha in git(root, "rev-list", "--first-parent", tip).split()
         except RuntimeError:
             return True    # when it was first seen cannot be told: it stays
 
-    return [*_local(root, held, now), *_remote(root, held, empty, probes.open_prs)]
+    judged = _Judged(root, tip, gone)
+    return [*_local(judged, probes.now), *_remote(judged, empty, probes.open_prs, problems)]
 
 
-def run(root: Path | str, probes: Probes | None = None) -> list[str]:
-    """Tidy the repository of ``root``; one line for each thing removed, and for each that could not be."""
+def _ended(root: Path, ask: Callable[[Path | str], dict[tuple[str, str], str]], problems: list[str]) -> Ended:
+    """``ask``, once and only if something needs it; when it cannot be told, nothing has ended and ``problems`` says why."""
+    @functools.cache
+    def listed() -> dict[tuple[str, str], str]:
+        try:
+            return ask(root) if _has_origin(root) else {}
+        except RuntimeError as error:
+            problems.append(f"kept the branches with commits development lacks: {error}")
+            return {}
+
+    return lambda name, sha: listed().get((name, sha), "")
+
+
+def _registry() -> Path:
+    return home.state("tidy")
+
+
+def known() -> list[Path]:
+    """The repositories a background tidy has been started for here, that are still there."""
+    found = []
+    for entry in sorted(_registry().glob("*")):
+        with contextlib.suppress(OSError):
+            path = Path(entry.read_text(encoding="utf-8").strip())
+            if (path / ".git").is_dir():
+                found.append(path)
+    return found
+
+
+def _remember(primary: Path) -> None:
+    try:
+        _registry().mkdir(parents=True, exist_ok=True)
+        (_registry() / hashlib.sha256(str(primary).encode()).hexdigest()[:24]).write_text(str(primary), encoding="utf-8")
+    except OSError as error:
+        say(f"tidy: {primary} was not recorded for the daily check: {error}")
+
+
+def run(root: Path | str, probes: Probes | None = None, problems: list[str] | None = None) -> list[str]:
+    """Tidy the repository of ``root``; one line for each thing removed, and for each that could not be. ``problems`` is
+    given each line that says a whole part of the tidy could not be done."""
     probes = probes or Probes()
+    problems = [] if problems is None else problems
     primary = trees.listing(root)[0].path
-    now = time.time() if probes.now is None else probes.now
+    probes = replace(probes, now=time.time() if probes.now is None else probes.now)
     owned = functools.cache(probes.owned or functools.partial(claimed, primary))
+    ended = _ended(primary, probes.ended, problems)
     lines = [line for line in [fetch(primary)] if line]
-    closed, stayed = trees.sweep(primary, now, probes.working, probes.minimum, owned)
-    lines += [f"swept {done['path']} ({done['branch']})" for done in closed]
+    problems += lines
+    closed, stayed = trees.sweep(primary, probes.now, probes.working, probes.minimum, trees.Told(owned, ended))
+    lines += [f"swept {done['path']} ({done['branch']})" + (f": {done['reason']}, saved to {done['bundle']}" if done["bundle"] else "")
+              for done in closed]
     lines += [f"kept branch {done['branch']}: {done['branch_kept']}" for done in closed if "branch_kept" in done]
     lines += [f"kept {path}: {why}" for path, why in stayed]
-    return lines + _branches(primary, owned(), probes, now)
+    lines += _branches(primary, owned(), probes, ended, problems)
+    return lines + [line for line in problems if line not in lines]
 
 
-def _scoped(primary: Path) -> bool:
+def _common(primary: Path) -> Path:
+    return Path(git(primary, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+
+
+def health(root: Path | str, now: float | None = None) -> str:
+    """Why the tidy of the repository of ``root`` is not working; empty when nothing says it failed."""
+    now = time.time() if now is None else now
+    try:
+        common = _common(trees.listing(root)[0].path)
+    except (RuntimeError, OSError):
+        return ""
+    said, stuck = [], 0
+    with contextlib.suppress(FileNotFoundError):
+        said.append(f"the last tidy failed: {(common / FAILED).read_text(encoding='utf-8').strip()}")
+    for mark in (common / STARTS).glob("*"):
+        with contextlib.suppress(FileNotFoundError):
+            age = now - mark.stat().st_mtime
+            if age >= REPORTED_S:
+                mark.unlink()
+            elif age >= STUCK_S:
+                stuck += 1
+    if stuck:
+        said.append(f"{stuck} background tidy run(s) started in the last day never finished")
+    return f"{'; '.join(said)} (log: {common / LOG})" if said else ""
+
+
+def _record(common: Path, failure: str) -> None:
+    if failure:
+        (common / FAILED).write_text(f"{time.strftime('%FT%T')}: {failure[:500]}\n", encoding="utf-8")
+    else:
+        (common / FAILED).unlink(missing_ok=True)
+
+
+def scoped(primary: Path) -> bool:
     """Whether the repository opted in: its hooks are installed (``SCOPE`` names its own git directory)."""
     try:
-        common = git(primary, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        return Path(git(primary, "config", "--local", "--get", SCOPE)).resolve() == Path(common).resolve()
+        return Path(git(primary, "config", "--local", "--get", SCOPE)).resolve() == _common(primary).resolve()
     except (RuntimeError, OSError):
         return False
 
@@ -198,40 +314,57 @@ def start(root: Path | str, after: tuple[int, ...] = ()) -> bool:
     Never raises: a hook or a run that ends must not fail on it."""
     try:
         primary = trees.listing(root)[0].path
-        if not (lan.on_the_persons_machine() and _scoped(primary)):
+        if not (lan.on_the_persons_machine() and scoped(primary)):
             return False
-        log = Path(git(primary, "rev-parse", "--path-format=absolute", "--git-common-dir")) / LOG
+        _remember(primary)
+        common = _common(primary)
+        log = common / LOG
         if log.exists() and log.stat().st_size > LOG_MAX:
             log.write_bytes(b"")
-        jobs.detach(__name__, [str(primary), *map(str, after)], log=log, same_interpreter=True)
+        token = uuid.uuid4().hex
+        (common / STARTS).mkdir(exist_ok=True)
+        (common / STARTS / token).touch()
+        # __spec__.name, not __name__: the post-merge hook runs this module as a program, where __name__ is "__main__"
+        jobs.detach(__spec__.name, [f"--run={token}", str(primary), *map(str, after)], log=log, same_interpreter=True)
     except (RuntimeError, OSError):
         return False    # not a repository, or one nothing can be started for
     return True
 
 
 def run_command(argv: list[str]) -> int:
-    """``[--background] ROOT [PID...]``: start the tidy detached, or wait for the processes and run it here."""
+    """``[--background] ROOT``, or ``[--run=TOKEN] ROOT [PID...]``: start the tidy detached, or wait for the processes and run it here."""
     for name in REDIRECTS:
         os.environ.pop(name, None)
     if argv[:1] == ["--background"]:
         start(argv[1])
         return 0
+    token = argv.pop(0).removeprefix("--run=") if argv[0].startswith("--run=") else ""
     primary = trees.listing(argv[0])[0].path
     os.chdir(primary)    # this process must not count as working in a tree it is about to remove
-    if not _scoped(primary):
-        return 0
-    waiting = []
-    for pid in argv[1:]:
+    common = _common(primary)
+    try:
+        if not scoped(primary):
+            return 0
+        waiting = []
+        for pid in argv[1:]:
+            try:
+                waiting.append(psutil.Process(int(pid)))
+            except (psutil.Error, ValueError):
+                continue
+        psutil.wait_procs(waiting, timeout=WAIT_S)
+        problems: list[str] = []
         try:
-            waiting.append(psutil.Process(int(pid)))
-        except (psutil.Error, ValueError):
-            continue
-    psutil.wait_procs(waiting, timeout=WAIT_S)
-    common = Path(git(primary, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-    with lock.only_one(common / "poolhouse-tidy.lock", timeout=LOCK_S, announce=say):
-        for line in run(primary):
-            say(f"tidy: {line}")
-    return 0
+            with lock.only_one(common / "poolhouse-tidy.lock", timeout=LOCK_S, announce=say):
+                for line in run(primary, problems=problems):
+                    say(f"tidy: {line}")
+        finally:
+            if error := sys.exc_info()[1]:
+                problems.insert(0, f"{type(error).__name__}: {error}")
+            _record(common, "; ".join(problems))
+        return 0
+    finally:
+        if token:
+            (common / STARTS / token).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":  # pragma: no cover

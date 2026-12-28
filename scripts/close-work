@@ -36,6 +36,7 @@ from poolhouse.gitstate import git  # noqa: E402
 STAGE = "close-work"
 SHOWN = 8
 ASK_S = 30.0
+NETWORK_S = 120.0
 
 
 class Closing:
@@ -193,6 +194,20 @@ class Closing:
             self.left(f"branch {done['branch']} was kept: {done['branch_kept']}")
         return []
 
+    def automatic(self) -> None:
+        """The tidy that runs by itself works here: the hooks that start it are installed, and no run of it failed."""
+        primary = self.primary.path
+        installer = primary / "scripts" / "install-hooks.py"
+        if installer.is_file() and not tidy.scoped(primary):
+            done = subprocess.run([sys.executable, str(installer)], cwd=primary, capture_output=True, text=True, check=False,
+                                  timeout=NETWORK_S, stdin=subprocess.DEVNULL)
+            if done.returncode:
+                self.left(f"the git hooks that start the tidy could not be installed: {(done.stderr or done.stdout).strip()[-300:]}")
+            else:
+                self.say("installed the git hooks that start the tidy")
+        if why := tidy.health(primary):
+            self.left(f"the background tidy is not working: {why}")
+
     def tidied(self, keep: list[str]) -> None:
         """Every other finished tree and every branch development holds."""
         os.chdir(self.primary.path)
@@ -222,6 +237,7 @@ def close(path: str) -> int:
     closing.say(f"closing {tree.path} ({tree.branch or 'detached'})")
     if why := tidy.fetch(found[0].path):
         closing.say(why)
+    closing.automatic()
     if tree == found[0]:
         closing.say("the primary checkout is never removed")
         closing.commits()

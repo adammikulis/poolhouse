@@ -25,7 +25,7 @@ does not show the file. `gitstate.hidden` is the one place that decides this; th
 (`poolhouse.activity.gate.tree_hash`) asks it too. In a sparse checkout, a skip-worktree entry whose file is absent is
 the commit's own content and does not count.
 
-A work tree is never removed automatically.
+A work tree is never removed automatically, but for a clean one whose pull request is over ("The tidy").
 
 ## Closing work
 
@@ -44,10 +44,15 @@ ends with the tidy. Exit 0: nothing is open; 1: a check failed; 3: something is 
 ## The tidy
 
 Nobody tidies by hand. `poolhouse.tidy` fetches origin, removes the trees that are due and deletes the branches
-development holds. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local agent job,
+whose work has ended. It starts in the background after a Claude subagent's stop, a Codex stop, the end of a local agent job,
 a `gh pr merge` command of a Claude session and a `git merge` or `git pull` (the `post-merge` hook): only on the person's
 machine and in a repository whose hooks are installed (log: `<git-common-dir>/poolhouse-tidy.log`).
-`scripts/worktrees sweep` runs the same tidy in the foreground.
+`scripts/worktrees sweep` runs the same tidy in the foreground, and `close-work` installs the hooks in a checkout that
+has none. The daily check `branches-tidied` starts it once a day, so a pull request merged on the web or on another device
+is tidied with no hook or pull having run here.
+
+A tidy that failed (an error, origin or `gh` unreachable) or was started and never finished is said by `close-work`, by
+`poolhouse doctor` and by that daily check, until one succeeds or, for a run that never finished, for a day.
 
 | tree | removed |
 | --- | --- |
@@ -67,7 +72,15 @@ A branch is deleted when development holds all of it: every commit of it is in d
 development holds only as another commit does not count, as for a tree). That covers local branches and branches of `origin`. These stay: `main`, `master`, the
 development branch, `backup/`, `promote/`, `release/` and version branches, a branch checked out in a tree or claimed, a
 local branch made less than a day ago with no history, a remote branch with an open pull request (and every remote
-branch when `gh` cannot list them), and anything with work development lacks. A remote branch is deleted only by that
+branch when `gh` cannot list them), and anything with work development lacks, but for one case.
+
+A branch development lacks commits of goes too when its pull request is merged (a squash or a rebase merge) or was closed
+a day ago, at exactly the commit the branch is at, and no open pull request comes from or merges into it. Its commits are
+first written to a verified bundle and a patch in `poolhouse-bundles/` in the git directory; a branch that cannot be saved
+stays. A clean tree on such a branch is bundled and removed the same way, after a day untouched or once finished. A tree
+with anything uncommitted, a branch that moved past its pull request and work with no pull request all stay.
+
+A remote branch is deleted only by that
 code: its push carries `POOLHOUSE_DELETE_BRANCH`, and `scripts/hooks/pre-push` proves the same again before it lets an
 agent's deletion through. A deletion typed by hand is refused to an agent.
 

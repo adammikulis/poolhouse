@@ -25,7 +25,7 @@ from poolhouse import daily_checks, home, procscan, runtime_store
 from poolhouse.fleet import autostart, autostart_prepare, launch
 from poolhouse.hub import discover
 from poolhouse.platform import start_process
-from poolhouse.schedule import device, execute, local_compute, stale_processes
+from poolhouse.schedule import branches_tidied, device, execute, local_compute, stale_processes
 from poolhouse.serve import broker_holds, broker_wire
 from poolhouse.serve.broker import BrokerError
 from poolhouse.serve.manager import measurement_on_the_card, measurement_said
@@ -277,6 +277,7 @@ RUNNERS: dict[str, Callable[[Any, dict[str, Any]], Result]] = {
     "app-answers": lambda _run, _step: app_answers(),
     "kill-helper": lambda run, _step: kill_helper(run=run),
     "local-compute-used": lambda _run, _step: local_compute.used(),
+    "branches-tidied": lambda _run, _step: branches_tidied.check(),
     "no-stale-processes": lambda _run, _step: stale_processes.check(),
 }
 CHECKS: tuple[Check, ...] = tuple(Check(name, flow, job, alone, RUNNERS[name]) for name, flow, job, alone in daily_checks.DEFINITIONS)
