@@ -77,7 +77,7 @@ def made(tmp_path: Path):
 
 
 OPERATIONS = {
-    "register": (lambda registry, held, ident: registry.register(held, ident), 1),
+    "register": (lambda registry, held, ident: registry.register(held, ident), 3),   # its fourth git is the first once made under the lock
     "joinable": (lambda registry, held, ident: registry.joinable(ident), 0),
     "resolve": (lambda registry, held, ident: registry.resolve_coding_project(ident, current=current), 0),
     "choose": (lambda registry, held, ident: registry.select_coding(ident, "b" * 32, 0, current=current), 0),
