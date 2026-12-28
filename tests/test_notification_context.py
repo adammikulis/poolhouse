@@ -1,5 +1,6 @@
 """Notifications observe existing workspaces without opting unrelated projects in."""
 import importlib.util
+import json
 import uuid
 from pathlib import Path
 
@@ -12,6 +13,11 @@ from poolhouse.workspace import codex_hooks
 
 pytestmark = pytest.mark.redteam
 MISSING = 'this directory is not part of a project: register it with project_add'
+
+
+def node_answers(monkeypatch, answer):
+    """Stand in for the node's socket: every request a client sends is answered by ``answer(request, timeout)``."""
+    monkeypatch.setattr(client, 'exchange', lambda state, body, timeout: json.dumps(answer(json.loads(body), timeout)).encode())
 
 
 def claude_hook():
@@ -33,14 +39,14 @@ def unknown_project(tmp_path, monkeypatch, request):
     monkeypatch.setattr(node_launch, 'ensure_node', lambda *a, **k: pytest.fail('notification started daemon'))
     calls = []
 
-    def exchange(self, request):
+    def exchange(request, timeout):
         calls.append(request)
-        assert self.autostart is False and self.timeout <= 2.0
+        assert timeout <= 2.0
         assert request['method'] == 'project_resolve', 'notification mutated or queried another project'
         assert request['params'] == {'path': str(root.resolve())}
         return {'ok': False, 'error': {'code': 'denied', 'message': f'denied: {MISSING}'}}
 
-    monkeypatch.setattr(client.Client, '_exchange', exchange)
+    node_answers(monkeypatch, exchange)
     return root, calls
 
 
@@ -84,16 +90,15 @@ def test_legacy_nudge_hook_does_not_create_a_project(unknown_project, monkeypatc
 def test_offline_notification_never_starts_daemon_and_warns_without_credentials(tmp_path, monkeypatch, capsys, entry):
     import argparse
     import io
-    import json
     import sys
 
     from poolhouse.workspace import board_cli
 
     monkeypatch.setattr(node_launch, 'ensure_node', lambda *a, **k: pytest.fail('notification started daemon'))
-    def offline(self, request):
-        assert self.autostart is False and self.timeout <= 2.0
+    def offline(request, timeout):
+        assert timeout <= 2.0
         raise OSError('offline poolhouse-ws1.actor.syntheticSecret123')
-    monkeypatch.setattr(client.Client, '_exchange', offline)
+    node_answers(monkeypatch, offline)
     identifier = str(uuid.uuid4())
     event = {'hook_event_name': 'SessionStart', 'session_id': identifier, 'cwd': str(tmp_path)}
     if entry == 'codex':
@@ -118,8 +123,8 @@ def test_offline_notification_never_starts_daemon_and_warns_without_credentials(
 def test_project_authentication_refusal_is_not_treated_as_absence(tmp_path, monkeypatch, grant, message):
     from poolhouse.workspace.notification_context import existing_board
 
-    def refused(self, request):
+    def refused(request, timeout):
         return {'ok': False, 'error': {'code': 'denied', 'message': message, 'grant': grant}}
-    monkeypatch.setattr(client.Client, '_exchange', refused)
+    node_answers(monkeypatch, refused)
     with pytest.raises(client.Denied):
         existing_board(client.Client(autostart=False), tmp_path)
