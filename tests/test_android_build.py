@@ -274,7 +274,9 @@ def test_the_phone_s_rust_has_homes_of_its_own_and_the_account_s_are_never_writt
 
 def test_the_apk_is_built_by_the_tauri_command_line_after_the_checks_with_the_ndk_and_its_own_rust(tmp_path, monkeypatch):
     ran: list[tuple[list[str], Path, dict[str, str]]] = []
+    pages: list[Path] = []
     monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(build, "phone_page", pages.append)   # the real one writes into the checkout
     monkeypatch.setattr(tools, "find_sdk", lambda candidates, names=tools.BUILD: tmp_path / "sdk")
     monkeypatch.setattr(build, "find_java", lambda env: tmp_path / "jdk")
     monkeypatch.setattr(build, "find_gradle", lambda env, store, refused: tmp_path / "gradle")
@@ -283,6 +285,7 @@ def test_the_apk_is_built_by_the_tauri_command_line_after_the_checks_with_the_nd
     monkeypatch.setattr(build.subprocess, "run", lambda command, cwd, env, check: ran.append((command, cwd, env)) or subprocess.CompletedProcess(command, 0))
     monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     assert build.main(["debug", "--home", str(tmp_path / "home")]) == 0
+    assert pages == [build.ROOT / "app" / "phone" / "dist"]
     (gradle, gradle_at, _), (tauri, tauri_at, env) = ran
     assert gradle[0] == str(tmp_path / "gradle") and gradle[-len(build.CHECKS):] == build.CHECKS and gradle_at == build.PROJECT
     assert tauri[:6] == [str(tmp_path / "cli" / "cargo-tauri"), "android", "build", "--apk", "--target", "aarch64"] and "--debug" in tauri
