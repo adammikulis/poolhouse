@@ -18,8 +18,8 @@ the same jobs under Work, Scheduled, with a button that cancels one, to a window
 
 `add` returns only once the job's own process holds it, and prints that process. When no process takes the job within 90
 seconds, `add` fails with the process's last words and the job ends `failed`, so nothing starts it later. `add` is refused
-while the selected runtime has no jobs with a schedule (`poolhouse runtime ensure` deploys one that has). `add` and `--dry-run`
-name what holds the device at that moment, such as a held server, as `blocking now:` lines; the job is still scheduled, and
+while the selected runtime has no jobs with a schedule (`poolhouse runtime ensure` deploys one that has). For a job that waits for the device,
+`add` and `--dry-run` name what holds it at that moment, such as a held server, as `blocking now:` lines; the job is still scheduled, and
 runs only if that is gone by its latest start. `show ID --json` says `"held": true` and the `holder` (pid and interpreter)
 while a process holds the job.
 
@@ -97,12 +97,12 @@ job files in a folder of its own, so after an update the keeper keeps the newest
 
 | check | flow | answers |
 |---|---|---|
-| `free-card` | the graphics card is freed (holds the device to itself, so it runs only when the device is free) | `poolhouse serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when the broker shows no server and no claim but this job's own reservation, and `down` exits 0, or exits 1 only because it left a request waiting behind the reservation (named in the answer, not signalled) |
-| `agent-round-trip` | a local agent job takes a task and answers | the smallest installed model answers a one-line task through the broker's lease. **Skipped, with why,** when no model is installed or the card is held |
+| `free-card` | the graphics card is freed (needs the card empty: see "A check on a device that serves a model" below) | `poolhouse serve down` is run **marked as an agent's** (the job is not a person), so it leaves a live holder that is not the job's and says who holds the card, and the check fails naming the holder; it passes when the broker shows no server and no claim but this job's own reservation, and `down` exits 0, or exits 1 only because it left a request waiting behind the reservation (named in the answer, not signalled) |
+| `agent-round-trip` | a local agent job takes a task and answers | a one-line task is answered through the broker's lease, by the model served now when a server is up, else by the smallest installed model, which the lease loads. **Skipped, with why,** when no model is installed, no server up can carry it, or it had no turn within an hour |
 | `host-runtime` | the installed host follows the selected runtime | the commit the host answers with on its port is the selected runtime's within 90 seconds (a cancel ends the wait); skipped with no installed runtime or no host |
 | `app-answers` | the app answers and its log is clean | the port answers and the daemon log holding that host's own start line (by `launcher_control`) has no traceback after it; skipped when no log holds the line |
 | `kill-helper` | the helper that ends a run's processes leaves the others alone | from shipped code alone (no checkout, so it passes on an installed runtime): three processes of the check's own, each in a session of its own, stand beside a run of its own (not a test run) that starts a child and ends its tree with Poolhouse's own helper (`kill_process_tree`); every one must be alive and not stopped after, and no process that ran before may be stopped; it is skipped while a benchmark measures. **It does not prove that an ordinary test run signals nothing outside itself**: that stays a live proof (HANDOFF.md, section 0). A process the owner stops or ends by hand in those seconds reads as signalled and fails it |
-| `local-compute-used` | the owner's local compute works on the repository's code (docs/agent-policy.md, section 6) | read from the backlog runner's ledger (`poolhouse.backlog_ledger`: the latest run that ended with an outcome, the hold and the jobs), never its log. **ok** when a job ended in the last 24 hours or no job was ready (running, waiting for a lead, waiting on another job); **failed** when jobs are ready and no job ended in 24 hours (saying whether the runner runs), when the runner has been held more than 24 hours (a lead's `backlog hold`, `docs/jobs/hold.txt`, or no lead has released it: dated from when it was written or first seen), or when no job has been written for more than 24 hours ("no jobs written: stock the queue"); **skipped** when no project with a job queue is known here or the job model is not installed. A failure is also sent as a `task` message to each live lead of the project's board (the runner's own channel, `backlog_keep.Teller`) |
+| `local-compute-used` | the owner's local compute works on the repository's code (docs/agent-policy.md, section 6) | read from the backlog runner's ledger (`poolhouse.backlog_ledger`: the latest run that ended with an outcome, the hold and the jobs), never its log. **ok** when a job ended in the last 24 hours or no job was ready (running, waiting for a lead, waiting on another job); **failed** when jobs are ready and no job ended in 24 hours (saying whether the runner runs), when the runner has been held more than 24 hours (a lead's `backlog hold`, `docs/jobs/hold.txt`, or no lead has released it: dated from when it was written or first seen), or when no job has been written for more than 24 hours ("no jobs written: stock the queue"); **skipped** when no project with a job queue is known here or the job model is not installed. The projects known are those with a ledger, the source checkout the command runs from and the one the installed runtime was built from. A failure is also sent as a `task` message to each live lead of the project's board (the runner's own channel, `backlog_keep.Teller`) |
 | `no-stale-processes` | every process Poolhouse or a test starts has an owner and ends with it, and none runs from an older runtime (docs/agent-policy.md, section 4) | read from the process list (`poolhouse.strays`). **ok** when none is stray; **failed**, naming each pid, why and how to end it (`kill PID`, or `poolhouse runtime restart-host` / `ensure` for a service), when a node or supervisor on a state folder in the operating system's temporary area has outlived its owner (`--parent-pid`), its supervisor or its state folder, or has run there for an hour, or when a process runs from a runtime other than the selected one an hour after the selected one was verified (a day for one that is working, with a live parent or live children, so it ends with its work; a job's or a lease's own process, `schedule hold` or `serve hold`, ends with what it holds and never fails it); **skipped** where the computer lists no processes. It also names each leftover of "Leftover processes" below, and says what the device stopped by itself in the last day. `poolhouse runtime ensure` retires what is older when it selects a runtime (`poolhouse.runtime_retire`) and stops the leftovers that are safe to stop, never one for its age alone; an older runtime's node supervisor is replaced by every `ensure` |
 
 A check answers `ok`, `failed` or `skipped` with why; a skipped check fails nothing, so a job of them ends `done`. A stored step of a
@@ -112,6 +112,19 @@ the checks it holds, not by its name. A run that never started (the device was n
 skipped, with the run's reason. A daily job tells nobody else when its outcome changes (it has no board to write to; the page is where a failing
 check is read); a person's job with no board is still tried again for seven days. `poolhouse schedule list` shows the jobs
 `daily-core-checks` and `daily-card-checks`.
+
+### A check on a device that serves a model
+
+A job of checks starts at its time, whatever the device is doing. A model that stays served is the normal state, so:
+
+- `agent-round-trip` takes the server that is up as it stands (`poolhouse job start --served`): a shared chat server with 32,768
+  tokens a slot or more, the widest first. It starts, stops and reloads none. With servers up and none of them such a one it is
+  skipped, naming them.
+- Both card checks wait their turn for an hour at most: behind a measurement, a claim on the card or a model that is loading, and
+  the round trip also while every slot of the served model is working. A turn that never comes is `skipped`, naming what held it.
+- `free-card` needs an empty device, since `poolhouse serve down` is what it runs. It reserves the device at its own step and stops
+  nothing for it: with any server up it is skipped at once, naming the port, the model and who holds it, and the other checks of
+  the job run as usual.
 
 ## Leftover processes
 
@@ -185,9 +198,9 @@ included**, for every run of a job that repeats.
 
 ## When it runs
 
-Each job has a process of its own, which ends by itself when the job's record is gone. A job whose steps are all checks that need
-no device to themselves (`daily-core-checks`, `daily-compute-checks`) reserves nothing and runs at its time, whatever uses the
-device. Any other job asks the model broker at its start time to reserve the device (`gpu-job`, shown by `poolhouse serve status`). The broker grants it only while no server is held or loading, nothing else claims the GPU and the
+Each job has a process of its own, which ends by itself when the job's record is gone. A job whose steps are all checks (the three
+daily jobs) reserves nothing and runs at its time, whatever uses the device; a check that needs the card empty asks for it at its
+own step (above). Any other job asks the model broker at its start time to reserve the device (`gpu-job`, shown by `poolhouse serve status`). The broker grants it only while no server is held or loading, nothing else claims the GPU and the
 node's GPU lease is free; load alone decides nothing. A job with bench steps measures the device alone: the broker is asked
 to stop each server nobody holds (it refuses one in use, and a server put up with `poolhouse serve up` holds itself), and the
 job waits while any model stays resident. While the reservation is held, only the job's own steps may start or lease a model

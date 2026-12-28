@@ -42,8 +42,6 @@ from poolhouse.board.client import Client, NodeError
 from poolhouse.command import flag, option
 from poolhouse.errors import Denied
 from poolhouse.log import say
-from poolhouse.ownership import recorded_servers
-from poolhouse.serve import admission
 from poolhouse.serve.matching import model_matches
 from poolhouse.workspace import nudge_fence
 
@@ -60,6 +58,8 @@ START = [
     flag("--name", default="", help="a label for the agent; two agents on one task need two labels"),
     flag("--as", dest="parent", default="", metavar="AGENT", help="the session it is a subagent of (default: the session this command runs in)"),
     option("model", help="the model (default: the one served on this machine now)"),
+    flag("--served", action="store_true",
+         help=f"take the server already up on the model as it stands, {harnessing.PROMPT_WINDOW:,} tokens a slot or more, and start none"),
     flag("--edit", action="store_true", help="let it change the project, on a worktree and branch of its own"),
     flag("--permissions", default="", choices=("", *coding_policy.PERMISSIONS),
          help="what it may do (default: read-only; --edit is yolo, the blocks alone; guarded adds the classifier). It runs with no sandbox"),
@@ -86,13 +86,8 @@ def standing_model(requested: str = "") -> str:
     """``requested``, else the model of the server already up that holds the most tokens a slot (at least a coding session's minimum), else `harnessing.default_model()` (the standard model when installed and it fits, else the 27B)."""
     if requested:
         return requested
-    best, window = "", 0
-    for entry in recorded_servers().values():
-        each = int(entry.get("context") or 0) // max(1, int(entry.get("parallel") or 1))
-        if entry.get("embedding") or not admission.live(entry) or each < max(window + 1, harnessing.MIN_WINDOW):
-            continue
-        best, window = str(entry.get("model") or best), each
-    return best or harnessing.default_model()
+    up = harnessing.widest_up(harnessing.MIN_WINDOW)
+    return (up[1] if up else "") or harnessing.default_model()
 
 
 def _running(asked: agent_job_record.AgentJob) -> str:
@@ -145,7 +140,7 @@ def start(args: argparse.Namespace) -> int:
         rec = agent_job_record.AgentJob(made.name, lead, board, task, workdir, model, args.name, source, edit,
                              native=[made.native.model, made.native.harness, made.native.id], permissions=tier, kind=kind,
                              review_rounds=rounds, commit=before.commit if before else agent_job_grade.commit_of(source), resumes=args.resumes,
-                             branch=branch, spec=args.spec, memory=args.memory, recalled=remembered, continues=before.name if before else "")
+                             branch=branch, spec=args.spec, served=args.served, memory=args.memory, recalled=remembered, continues=before.name if before else "")
         agent_job_record.save(rec)
         if branch:
             agent_job_tree.record_origin(rec, before)
@@ -321,7 +316,7 @@ def warm(args: argparse.Namespace) -> int:
     """Run an agent on a trivial task: the server is leased and stays up, and its prompt cache holds the part every agent shares."""
     return start(argparse.Namespace(task=WARM_TASK, project="", name="warm", parent="", model=args.model, edit=args.edit, permissions="",
                                     kind="warm", review_rounds=None, no_review=True, resumes=0, in_place=True, wait=False,
-                                    memory=False, about="", spec="", continues=""))
+                                    memory=False, about="", spec="", continues="", served=False))
 
 
 def status(args: argparse.Namespace, others: Sequence[str] = ()) -> int:

@@ -140,8 +140,9 @@ def alone(step: dict[str, Any]) -> bool:
 
 
 def waits_for_device(found: list[dict[str, Any]]) -> bool:
-    """Whether a job of these steps starts only once the device is free: it holds a step that is not a check, or a check that needs the device."""
-    return any(step["kind"] != "check" or alone(step) for step in found)
+    """Whether a job of these steps starts only once the device is free: it holds a step that is not a check. A job of checks starts at
+    its time, and a check that needs it empty asks for it at its own step."""
+    return any(step["kind"] != "check" for step in found)
 
 
 def judge(step: dict[str, Any], read: dict[str, Any]) -> list[str]:

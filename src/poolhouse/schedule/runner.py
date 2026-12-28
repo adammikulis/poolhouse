@@ -26,7 +26,7 @@ from poolhouse import agent_job_record, caller, jobs, procscan, runtime, schedul
 from poolhouse.lock import Busy, only_one
 from poolhouse.log import say, warn
 from poolhouse.schedule import checks, execute, notice, spawn, steps, who
-from poolhouse.schedule.device import Device
+from poolhouse.schedule.device import TURN_S, Device, served
 from poolhouse.schedule.power import SOON_S, Awake
 from poolhouse.serve.process import kill_process_tree
 
@@ -270,6 +270,20 @@ class Runner:
         self._set(why="")
         return ""
 
+    def _device_empty(self) -> str:
+        """Reserve the device for a check that needs it empty, stopping nothing; "" once it is reserved. A server that is up is
+        why it cannot be, at once, since it stays up. Other work on the device is waited for, `TURN_S` at most."""
+        began, said = self.world.clock(), ""
+        while why := self.device.take(alone=True, stop=False):
+            up = served(wire=self.device.wire)
+            if up or self._stop() or self.world.clock() - began >= TURN_S:
+                return "; ".join(up) or why
+            if why != said:
+                self.say(f"waiting its turn: {why}")
+                said = why
+            self.world.sleep(POLL_S)
+        return ""
+
     def _run_steps(self) -> str:
         job = self.read()
         run = self._step_run(job)
@@ -320,7 +334,10 @@ class Runner:
         return self._end("failed" if bad or held_back or stopped else "done", stopped or "; ".join(short)[:600])
 
     def _one(self, run: execute.Run, step: dict[str, Any]) -> tuple[str, str]:
-        if steps.alone(step):
+        if step.get("kind") == "check" and steps.alone(step):
+            if why := self._device_empty():
+                return "skipped", f"{step['check']} needs the device empty and did not run: {why}"
+        elif steps.alone(step):
             if why := self._device_again():
                 return "failed", why
         else:

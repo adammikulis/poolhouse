@@ -290,6 +290,8 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         self._ended: list[tuple[str, str, dict[str, Any]]] = []
         #: the leases this broker saw end, never taken back from the file of holders
         self._gone: set[str] = set()
+        #: the leases that only took a server already up (``adopt_only``): letting one go stops nothing
+        self._borrowed: set[str] = set()
         self.idle_s = idle_s
         #: the bytes of the memory budget no lease holds, or None when there is no budget
         self.room = room or (lambda: node_memory.free_bytes(self.table))
@@ -359,8 +361,12 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         try:
             with bound(ASKING, pid), grant.broker_grant():
                 info = launcher.start(spec, timeout=timeout, how=how, on_event=caller.on_event, say=caller.say)
-            return self._held_by(info, spec, pid, caller.label or who(),
-                                 provenance.observe(pid, caller.claim))
+            if info.adopted:
+                self.adopt()   # who holds it is on record, perhaps another broker's, and letting this lease go must not stop it under them
+            taken = self._held_by(info, spec, pid, caller.label or who(), provenance.observe(pid, caller.claim))
+            if how.adopt_only:
+                self._borrowed.add(taken.lease)
+            return taken
         finally:
             self.unclaim(reservation, pid)
 
@@ -407,6 +413,8 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
         nobody else holds it and no request is on it."""
         self.taken.pop(info.lease, None)
         with self._cond:
+            borrowed = info.lease in self._borrowed
+            self._borrowed.discard(info.lease)
             held = self.servers.get(info.port)
             if held is not None:
                 self._end(held, info.lease)
@@ -418,7 +426,7 @@ class Broker(BrokerStops, BrokerHolds, Leasing):
             if not info.adopted and info.pid:
                 self._end_server(info, grace_s=grace_s)
             return
-        if held.holders or held.loading or not held.ours:
+        if held.holders or held.loading or not held.ours or borrowed:
             return
         if why := self._in_use(held):
             self._keep(held, why)

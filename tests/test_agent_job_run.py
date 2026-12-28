@@ -31,6 +31,7 @@ from poolhouse import (
     agent_job_run,
     agent_job_stream,
     harnesshook,
+    harnessing,
     job_cli,
     lead_bridge,
 )
@@ -256,6 +257,14 @@ def test_a_jobs_agent_job_never_starts_a_model_server(delegating):
     agent_job_record.save(dataclasses.replace(agent_job_record.load(name), spec="junk-job"))
     assert agent_job_run.run(name) == 0, agent_job_record.result(name)
     assert LEASED == [{"adopt_only": True}]
+
+
+def test_a_served_agent_job_takes_only_the_server_up_at_the_window_a_prompt_needs(delegating):
+    node, lead, project, _outside = delegating
+    assert started("--task", "look around", "--project", str(project), "--served") == 0
+    [name] = agent_names(node, lead)
+    assert agent_job_run.run(name) == 0, agent_job_record.result(name)
+    assert LEASED == [{"adopt_only": True, "min_window": harnessing.PROMPT_WINDOW}]
 
 
 def test_an_edit_agent_job_with_no_tier_named_may_delete_files_in_its_folder(delegating):
