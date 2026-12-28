@@ -97,17 +97,20 @@ def test_embedding_family_labels_in_fixture_library(studio_browser, tmp_path, th
             served.close()
 
 
+@pytest.mark.parametrize('theme', ['light', 'dark'])
 @pytest.mark.parametrize('width, height', [(1440, 900), (390, 844)])
-def test_a_screen_that_fills_the_window_never_scrolls_the_page(studio_browser, tmp_path, width, height):  # noqa: F811
+def test_a_screen_that_fills_the_window_never_scrolls_the_page(studio_browser, tmp_path, width, height, theme):  # noqa: F811
     """These screens scroll inside themselves: on a phone they end above the bottom bar, not under it."""
     served = Serving(tmp_path)
     served.ui.settings.setup_done = True
+    served.ui.settings.appearance = {'active_theme': theme, 'saved_themes': []}
     screens = {'studio': 'studio-view > section', 'chat': '#chat', 'board': '#chat', 'data': 'data-view > section', 'models': '#models'}
     with studio_browser() as page:
         try:
             page.set_viewport_size({'width': width, 'height': height})
             page.goto(f'http://127.0.0.1:{served.port}/ui/')
             expect(page.locator(screens['studio'])).to_be_visible()
+            expect(page.locator('html')).to_have_attribute('data-theme', theme)
             beyond = {}
             for route, selector in screens.items():
                 page.evaluate('route => window.fleetModel.go(route)', route)

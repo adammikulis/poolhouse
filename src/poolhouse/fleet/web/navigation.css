@@ -52,7 +52,7 @@ fleet-nav { display:contents; }
 :root[data-theme="dark"] .app[data-color] { --accent-ink:var(--accent); --accent-dim:color-mix(in srgb,var(--accent) 15%,var(--bg-sunken)); }
 /* A phone: the same groups as a bar along the bottom, within thumb reach; the page bar stays on top. Explore is in Settings here. */
 @media(max-width:760px) {
-  :root {--rail-width:0px; --bottom-bar-height:64px; --app-height:calc(100dvh - var(--version-footer-height) - var(--bottom-bar-height));}
+  :root, :root[data-theme] {--rail-width:0px; --bottom-bar-height:64px; --app-height:calc(100dvh - var(--version-footer-height) - var(--bottom-bar-height));}
   .app { grid-template-columns:minmax(0,1fr); padding-bottom:var(--bottom-bar-height); }
   .workspace-rail { position:fixed; top:auto; left:0; right:0; bottom:var(--version-footer-height); width:auto; height:var(--bottom-bar-height); flex-direction:row; align-items:stretch; gap:0; padding:4px; overflow:visible; border-top:1px solid #ffffff1f; }
   .poolhouse-mark, .rail-tools, #nav-guide { display:none; }
@@ -70,7 +70,7 @@ fleet-nav { display:contents; }
   .demo-heading h1 { font-size:28px; }
 }
 @media(max-height:740px) and (min-width:761px) { .workspace-rail {gap:10px;padding-top:10px;} .primary-navigation,.rail-tools,.rail-main {gap:5px;} .rail-link {min-height:46px;padding:4px 2px;gap:3px;} .rail-link svg {width:20px;height:20px;} .rail-link span {font-size:11px;} }
-@media(max-height:460px) and (min-width:761px) { .workspace-rail {gap:8px;padding:8px;} .poolhouse-mark {width:40px;padding:2px;} .wordmark {display:none;} .poolhouse-mark svg {width:28px;height:28px;} .primary-navigation,.rail-tools,.rail-main {gap:4px;} .rail-link,.rail-utilities .rail-link {min-height:38px;padding:2px;gap:2px;} .rail-link svg {width:20px;height:20px;} .rail-link span {font-size:11px;} .rail-utilities {gap:4px;} }
+@media(max-height:460px) and (min-width:761px) { .app {--header-height:36px;} .workspace-rail {gap:8px;padding:8px;} .poolhouse-mark {width:40px;padding:2px;} .wordmark {display:none;} .poolhouse-mark svg {width:28px;height:28px;} .primary-navigation,.rail-tools,.rail-main {gap:4px;} .rail-link,.rail-utilities .rail-link {min-height:38px;padding:2px;gap:2px;} .rail-link svg {width:20px;height:20px;} .rail-link span {font-size:11px;} .rail-utilities {gap:4px;} }
 .poolhouse-mark { text-decoration:none; }
 [data-plain]::after { content:" · " attr(data-plain); font-size:.5em; font-weight:500; letter-spacing:0; color:var(--muted); vertical-align:middle; white-space:normal; }
 @media (max-width:760px) { [data-plain]::after { display:block; content:attr(data-plain); margin-top:2px; font-size:.55em; } }
