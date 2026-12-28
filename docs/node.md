@@ -16,7 +16,8 @@ built and tested alone. The shipping section below puts it in every runtime and 
 - **Hosting.** The node hosts any number of boards, each in its own directory
   `<state>/boards/<board>/` with its own logs, its own origin id and its own names. A session
   registers on its project's board; names, claims, reads and posts are all per board. Two devices
-  sync a board only when both hold it and each shares it with the other ("Sharing a board with a device").
+  sync a board only when both hold it and each shares it with the other; only the device board `pool` is shared without being
+  chosen ("Sharing a board with a device").
 - **Projects.** The node keeps a project registry (`projects.json`): project id (= board id) and
   its sources, each `git`, `folder`, `gdrive` or `onedrive` with a local path (the sync folder for
   the last two). A client resolves its board with `project_resolve {path}`: the project whose
@@ -237,8 +238,9 @@ Request `{"v":1, "id":…, "method":…, "board":…, "token":…, "params":{…
 | `project_list`, `project_resolve` | | `path` | projects / `{board}` |
 | `status` | (board, token for detail) | | counts; with a token, the board's detail: `sessions`, `entries` by kind, `damaged`, `rejected` |
 | `shutdown` | board, token | | `{stopping}` |
-| `pool_status` | | | the pool id, join policy, this device, `listen`, `join_code_open`, `governance` ("Who governs a pool") and each member with `status` (`active`, `revoked` or `left`), `by`, `shared` (whether this device shares its boards with it, apart from single boards), `connected`, `addr`, `last_seen_ms`, `last_sync_ms`, `last_error`, `reach` (`direct`, `channel`, `none` or `self`) with `reach_hint` (the exact fix when it is not direct) and `network` (`wsl-nat`, `wsl-mirrored` or empty, as the member's hello said) |
-| `board_share` | token of the person's own session (`ticket` for a change drafted by `op_draft`); any other session is refused at once and the refusal is on the record; a member `open` admitted is shared nothing | `device`, `shared`, `board` (none: every board), `ticket` | `{device, board, shared}` ("Sharing a board with a device") |
+| `pool_status` | | | the pool id, join policy, this device, `listen`, `join_code_open`, `governance` ("Who governs a pool") and each member with `status` (`active`, `revoked` or `left`), `by`, `shared` (whether this device gives it anything: the device board or a board it shared), `connected`, `addr`, `last_seen_ms`, `last_sync_ms`, `last_error`, `reach` (`direct`, `channel`, `none` or `self`) with `reach_hint` (the exact fix when it is not direct) and `network` (`wsl-nat`, `wsl-mirrored` or empty, as the member's hello said) |
+| `board_share` | token of the person's own session for any choice; of a main session of `board` for that one project's board (`ticket` for a change drafted by `op_draft`); any other session is refused at once and the refusal is on the record | `device`, `shared`, `board` (none: every board), `ticket` | `{device, board, shared}` ("Sharing a board with a device") |
+| `project_offers` | token of a session; not an unattended agent | | `{offers: [{device, name, board, folder}]}`: the boards of projects that other members offer this device ("Sharing a board with a device") |
 | `member_remove` | token of the person's own session (any other session is refused at once, on the record) | `fingerprint` | `{fingerprint, status}`; in a governed pool an act of the admins ("Who governs a pool") |
 | `pool_create` | token | `title`, `policy` (default `secure`), `project` | `{pool, name, policy, epoch}`: founds the governed pool of this device, which must be alone in its pool |
 | `pool_leave` | token of a main session (registered with no parent token, which is a claim any process of the account can make; a subagent or task worker that registered with its parent's token asks the session that started it) | | the `leave` act this device signed with its own key |
@@ -283,11 +285,27 @@ encryption and not privacy between devices. A sender shown as
 
 **Sharing a board with a device.** The device that serves a board decides who gets it (`sharing.rs`). `hello` and `boards` list to a
 member only the boards shared with it; `pull`, `vector` and `push` of any other board are denied as a board this device does not hold;
-this device's own sync, whichever side dialed, keeps to the same answer. A member that a person or an admission signer let in is shared every
-board unless told otherwise, and stays one whatever is signed for its certificate later. A member admitted without a code and no other
-way (`by: open`: every admit that stands for it is one a member signed for a device on its segment) is shared none until `board_share {device, shared, board?}` shares one or all (grant `board_share` on the device, or the
-ticket the node makes for the person's own session). The choice is kept in `<state>/sharing.json`, never replicated, per pool; one for
-every board replaces the choices for single boards. Sharing is of the whole board, and what was sent stays with the other device.
+this device's own sync, whichever side dialed, keeps to the same answer. Without a choice, a member is shared the device board `pool`
+and nothing else; a member admitted without a code and no other way (`by: open`: every admit that stands for it is one a member signed
+for a device on its segment) is shared nothing at all.
+
+`board_share {device, shared, board?}` makes a choice. The person's own session may make any of them, for every board or one. A main
+session (not a subagent or a job's session, so not a boxed job) may share or withhold the one board it is on, except the device board,
+and may not share with a member `open` admitted. The runner of an unattended agent (`agent_job_run`, `localcoding`, `localloop`) and
+everything it starts may do none of it, whatever token they hold; the node reads that from the process tree of the caller, on the
+account's own node (a node on a state of its own, such as a test's, does not). Every share, unshare and refusal is written to the
+board `pool` with who asked. The choice is kept in `<state>/sharing.json`, never replicated, per pool; one for every board replaces
+the choices for single boards. Sharing is of the whole board, and what was sent stays with the other device: withholding stops what
+is new.
+
+Two devices with the same project have two board ids, since an id is made from the folder and its git directory. `poolhouse project
+share DEVICE`, run in the project's folder, shares the board and writes an offer (the folder's name and the board's id) on the board
+`pool`, addressed to that device; `project_offers` gives a device only the offers addressed to it, as the sharing device's node wrote
+them, and takes back one whose share was withdrawn. `poolhouse project join`, run in the checkout on the other device, shares that
+board back and registers the folder on it; a folder's name only picks among offers and never grants access. Every member of the pool
+receives the board `pool`, so each can see the folder's name and board id in an offer. A folder that was on another board keeps that
+board on disk (`--board ID` reads it); nothing is merged. A device that shares a board with a third holds and relays it under the
+same rule.
 
 **Replies, threads and held text.** A message that carries a `reply_id` (a number of this device, or an id) is tied
 to the thread of the message it answers: the node sets `thread_id` (the root's id) itself, refuses a reply to a

@@ -153,6 +153,8 @@ fn rows_of_a_removed_device_relayed_by_an_unaware_member_are_refused_by_a_device
     a.join_with_code(&b);
     a.join_with_code(&c);
     sync(&b);
+    b.share_demo(&c);
+    c.share_demo(&b);
     b.node.lock().unwrap().facts.set_addr(&c.fp(), &c.addr().to_string()).unwrap();
     b.net.sync_once(true).unwrap();
     assert!(b.is_member(&c.fp()), "the relay lists the device it will take the entry from");

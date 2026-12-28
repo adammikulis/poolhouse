@@ -40,6 +40,8 @@ pub fn pool_of_three() -> (Dev, Dev, Dev) {
     a.join_with_code(&c);
     sync(&b);
     sync(&c);
+    b.share_demo(&c);
+    c.share_demo(&b);
     (a, b, c)
 }
 

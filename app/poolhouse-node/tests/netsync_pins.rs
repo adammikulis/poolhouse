@@ -20,6 +20,8 @@ fn two_members(board: &str) -> (Dev, Dev) {
         d.ok("retire", board, &token, json!({"target": "", "reason": "done"}));
         d.node.lock().unwrap().board_grace_ms = 0;
     }
+    a.share_board(&b, board);
+    b.share_board(&a, board);
     (a, b)
 }
 
