@@ -376,6 +376,15 @@ def test_a_run_with_no_named_files_refreshes_the_store_without_reusing(project, 
     assert hows(explicit) == ["reused"] and launches == []
 
 
+def test_a_report_path_the_caller_gave_is_written_and_the_run_is_judged_by_one_report(project, tmp_path):
+    """pytest takes the last `--junitxml`: adding a second one left the caller's path unwritten, and `testrun` judges by the first."""
+    asked = tmp_path / "asked" / "junit.xml"
+    report, launches = attempt(project, storage.Store(tmp_path / "store"), reuse_on=False, extra=(f"--junitxml={asked}",))
+    assert report.status == 0 and len(launches) == 1
+    assert 'name="test_a"' in asked.read_text(encoding="utf-8")
+    assert sum(word.startswith("--junitxml=") for word in launches[0]) == 1
+
+
 def test_selectors_name_files_only(project):
     command = [sys.executable, "-m", "pytest", "-q", FILE]
     assert run.selectors(command, project) == [FILE]
