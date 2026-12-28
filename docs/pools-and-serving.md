@@ -1278,18 +1278,25 @@ screen has the stop button without a grant. Removing a member ends its calls at 
   * A non-member gets nothing from the lease routes, as from every route. A removed member is refused at its next request, and a
     lease it held is let go within 5 s.
   * A member asks the running model through `/infer`, as the app's chat does, and holds a lease in this device's broker on a
-    server that is already running (`/leases`, `poolhouse.fleet.member_leases`): while it lasts that model is not unloaded to make
-    room for another. A lease starts no server, stops none that anyone else holds, lapses 60 s after its last renewal and is
-    capped at 16 per member and 64 in all. A member sees and ends only its own leases; the owner sees all.
+    server that is already running (`/leases`, `poolhouse.fleet.member_leases`): while it lasts that model is not reaped as idle.
+    A lease starts no server, stops none that anyone else holds, lapses 60 s after its last renewal and is capped at 16 per
+    member and 64 in all. A member sees and ends only its own leases; the owner sees all.
+  * A member's lease is a guest's hold and never keeps the device from its owner: a GPU claim, a schedule's reservation, a
+    model start that needs the room and `poolhouse serve`'s stop take the server from under it, and the member's use ends with
+    that reason. `poolhouse pool end-leases [DEVICE]` ends members' leases at any time.
   * Between the devices nothing new listens and there is no new credential: the same signed, sealed, certificate-pinned
     connection to the daemon.
   * On the calling device a loopback listener lasts as long as the use. It answers only the holder of its port's key
     (`serverkeys`, readable by that account alone) and passes only the model paths `/infer` passes, to the one model named.
   * The serving device sees every prompt and tool result sent to it and writes the replies that drive the caller's tool calls:
-    an in-place session acts on what that device returns. `--sandbox` confines it and is not forced.
-  * A lease that is gone there is taken again while the model is still served. A device that stays unreachable, a stopped
-    server or a removal ends the use, at the latest once the lease would have lapsed: the launcher or chat says why, and each
-    later call is answered with that reason.
+    an in-place session acts on what that device returns, and the launcher or chat says so as the use starts. `--sandbox`
+    confines it and is not forced.
+  * `--on NAME` is looked up once; a name two devices share is refused with both fingerprints listed. From then on the use is
+    pinned to that device's fingerprint: it never moves to another device, and ends when that one leaves the pool, in the middle
+    of an answer too. Names and error text from the other device are shown without control characters.
+  * A lease that is gone there is taken again while the model is still served. A device that stays unreachable or a stopped
+    server ends the use once the lease would have lapsed, and a removal or the owner's `end-leases` at the next renewal: the
+    launcher or chat says why, and each later call is answered with that reason.
 * Not closed: a boxed benchmark or node has no network, so it reaches no model server or other device (`poolhouse.fleet.calibration`
   finds no member); a member's requests through `/infer` share the owner's model servers, so the prompt cache is a timing channel (7.4's
   per-member erase is not built); a member can pause the device, fill the disk with files or the processor with its jobs; a process forked

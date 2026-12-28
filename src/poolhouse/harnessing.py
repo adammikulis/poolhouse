@@ -702,9 +702,8 @@ def _run_on_device(args: argparse.Namespace, name: str, say: Callable[[str], Non
             if not alias:
                 say(f"error: {taken.device} did not say what model it serves")
                 return 2
-            confined_by = "" if args.sandbox else " (--sandbox confines them)"
-            say(f"{name} on {taken.model} served by {taken.device}, as {alias!r}; the replies, and so the tool calls, come from that "
-                f"device{confined_by}")
+            confined_by = "" if args.sandbox else "; --sandbox confines the tool calls"
+            say(f"{name} on {taken.model} served by {taken.device}, as {alias!r}{confined_by}")
             return run((taken.base_url, alias, window_of(taken.base_url)))
     except member_model.Unavailable as why:
         say(f"error: --on {args.on[:120]!a}: {why}")

@@ -11,6 +11,7 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import shutil
 import socket
 import threading
@@ -21,15 +22,17 @@ from types import SimpleNamespace
 
 import pytest
 from remote_client_support import RemoteClientServer
-from service_kit import node_binary, two_nodes  # noqa: F401  (fixtures)
+from service_kit import Nodes, node_binary, two_nodes  # noqa: F401  (fixtures)
+from testfarm_kit import devices, enter, join, skip_unless_possible
 
-from poolhouse import chat, claude, harnessid, pool_cli, serverkeys
+from poolhouse import chat, claude, harnessid, macauth, node_health, pool_cli, procscan, serverkeys
 from poolhouse.board.service_binding import Keeper
 from poolhouse.fleet import roster, service_pool, tls
 from poolhouse.fleet.api import Daemon, make_handler
+from poolhouse.fleet.infer_proxy import InferProxy
 from poolhouse.fleet.jobs import JobRunner
 from poolhouse.fleet.serving import Hosting, ServeSettings, Serving
-from poolhouse.http import Options, ServerError, open_stream, request_json
+from poolhouse.http import Options, Server, ServerError, open_stream, request_json
 from poolhouse.ownership import lease_file, recorded_servers
 from poolhouse.serve import LlamaServerBackend, ServerManager
 from poolhouse.serve.process import kill_process_tree
@@ -40,6 +43,8 @@ pytest_plugins = ["serve_node"]
 pytestmark = pytest.mark.usefixtures("serve_leases")
 
 NAME = "qwen3-4b.gguf"
+NOTICE = "Your prompts and files go to {}, and its replies decide what this session does."
+OWNER = macauth.PREFIX + "owner-token-of-the-serving-device"
 
 
 def until(predicate, seconds=30.0):
@@ -83,7 +88,7 @@ def serving(nodes, tmp_path, index):
         identity, pool = nodes.ids[index], service_pool.Pool(nodes.devices[index].state)
         files = root / "files"
         files.mkdir()
-        daemon = Daemon(JobRunner(root, files), files, "owner-token-of-the-serving-device", name=nodes.devices[index].name, members=pool,
+        daemon = Daemon(JobRunner(root, files), files, OWNER, name=nodes.devices[index].name, members=pool,
                         serving=shown, hosting=hosting, report=lambda: {}, service_identity=lambda: identity)
         server = RemoteClientServer(make_handler(daemon), tls=tls.member_context(identity, pool))
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -257,6 +262,7 @@ def test_the_lease_routes_give_a_stranger_nothing_and_a_member_only_its_own(two_
             return refused.value.status
 
         assert json.loads(member._request("GET", "/leases")[1]) == {"leases": []}
+        assert status("/leases/end") == 403 and [one["lease"] for one in leases.listed("")] == [owners]
         assert status(f"/leases/{owners}/renew") == 404 and status(f"/leases/{owners}/end") == 404
         assert status(f"/leases/{owners}/delete") == 404 and status("/leases/../jobs") == 404
         assert [status("/leases", body) for body in (b"not json", b"[]", b"{}", b'{"model": ["a"]}')] == [400, 400, 400, 400]
@@ -285,7 +291,7 @@ def test_a_lease_gone_over_there_is_taken_again_while_the_model_is_still_served(
     with member_model.used(served.device, say=said.append):
         [first] = leased()
         served.hosting.member_leases.end("", first)
-        assert until(lambda: len(leased()) == 1 and leased() != [first]) and said == []
+        assert until(lambda: len(leased()) == 1 and leased() != [first]) and said == [NOTICE.format(served.device)]
     assert leased() == []
 
 
@@ -322,6 +328,7 @@ def test_a_launcher_runs_on_a_model_another_device_serves(served, tmp_path):
                              session_factory=session_of, run_claude=run)
 
     assert launched("--on", served.device) == 0, said
+    assert NOTICE.format(served.device) in said
     [(url, held, reply)] = seen
     assert urllib.parse.urlsplit(url).hostname == "127.0.0.1" and held == 1 and reply.startswith(CANNED_MARKER)
     assert served.holders() == before
@@ -334,7 +341,7 @@ def test_a_chat_runs_on_a_model_another_device_serves(served):
     before, out = served.holders(), io.StringIO()
     args = chat.COMMAND.parser().parse_args(["--on", served.device])
     assert chat.serve(args, io.StringIO("hi\n"), out) == 0, out.getvalue()
-    assert CANNED_MARKER in out.getvalue(), out.getvalue()
+    assert CANNED_MARKER in out.getvalue() and NOTICE.format(served.device) in out.getvalue(), out.getvalue()
     assert served.holders() == before
     unknown = io.StringIO()
     assert chat.serve(chat.COMMAND.parser().parse_args(["--on", "no-such-device"]), io.StringIO(""), unknown) == 1
@@ -348,3 +355,260 @@ def test_pool_status_says_which_device_serves_what(served, monkeypatch):
     assert pool_cli.main(["status", "--json"]) == 0, lines
     [row] = json.loads(lines[-1])["serving"]
     assert (row["device"], row["self"]) == (served.device, False) and f"{NAME}:{served.port}" in row["models"]
+
+
+@pytest.fixture
+def twins(node_binary, tmp_path, monkeypatch):  # noqa: F811
+    """Three nodes of one pool; the second and third devices are both called ``studio``. This process is the first."""
+    skip_unless_possible()
+    with devices(node_binary, "a", "b", "c") as made:
+        for device in made[1:]:
+            device.name = "studio"
+        join(made[0], made[1])
+        enter(made[0], made[2])
+        ids = [tls.identity(tmp_path / f"service-{one}", one) for one in "abc"]
+        monkeypatch.setattr(node_health, "default_state", lambda: made[0].state)
+        monkeypatch.setattr(tls, "local", lambda: ids[0])
+        yield Nodes(made, ids)
+
+
+@pytest.mark.redteam
+def test_a_use_is_pinned_to_one_device_and_a_name_two_devices_share_is_refused(twins, tmp_path):
+    from poolhouse import member_model
+
+    with serving(twins, tmp_path, 1) as shared:
+        others = [twins.fingerprint(twins.b), twins.fingerprint(twins.devices[2])]
+        with pytest.raises(member_model.Unavailable) as refused, member_model.used("studio", say=lambda _line: None):
+            pytest.fail("a name two devices have picked one of them")
+        assert all(one in str(refused.value) for one in others), refused.value
+        for nobody in ("all", "nobody"):
+            with pytest.raises(member_model.Unavailable):
+                member_model.find(nobody)
+        said = []
+        shared.hosting.member_leases.ttl_s = 2.0
+        with member_model.used(others[0], say=said.append) as taken:
+            assert (taken.fingerprint, taken.device) == (others[0], "studio")
+            assert asked(taken.base_url).startswith(CANNED_MARKER)
+            shared.hosting.member_leases.end("", shared.hosting.member_leases.listed("")[0]["lease"])   # as a restart of its service would
+            assert until(lambda: len(shared.hosting.member_leases.listed("")) == 1) and len(said) == 1, said   # taken again, the same device
+            twins.a.person.remove_member(twins.a, others[0])
+            assert until(lambda: any("no longer a device of this pool" in line for line in said)), said
+            status, body = answered(taken.base_url, "POST", "/v1/chat/completions", serverkeys.for_url(taken.base_url), "{}")
+            assert status == 503 and "no longer a device" in body
+
+
+@pytest.mark.redteam
+def test_a_device_removed_in_the_middle_of_an_answer_is_passed_on_no_further(served, monkeypatch):
+    """PLUMBING ONLY: the serving daemon's answer is two events this test writes, no model runs."""
+    from poolhouse import member_model
+
+    go = threading.Event()
+
+    def two_events(self, *_call):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(b"data: CANNED one\n\n")
+        self.wfile.flush()
+        assert go.wait(60)
+        with contextlib.suppress(OSError):
+            self.wfile.write(b"data: CANNED two\n\n")
+        return True
+
+    monkeypatch.setattr(InferProxy, "_forward", two_events)
+    said = []
+    with member_model.used(served.device, say=said.append) as taken:
+        with open_stream(f"{taken.base_url}/v1/chat/completions", method="POST", options=Options(timeout=30), data=b"{}") as stream:
+            assert stream.readline() == b"data: CANNED one\n"
+            served.nodes.a.person.remove_member(served.nodes.a, served.nodes.fingerprint(served.nodes.b))
+            go.set()
+            rest = stream.read().decode()
+        assert "CANNED two" not in rest and "stopped answering part way" in rest, rest
+        assert until(lambda: any("no longer a device of this pool" in line for line in said)), said
+
+
+def test_the_limit_on_one_member_s_leases_holds_for_requests_that_arrive_together(two_nodes, tmp_path, monkeypatch):  # noqa: F811
+    from poolhouse.fleet.remote import Member, MemberError
+
+    monkeypatch.setattr("poolhouse.fleet.member_leases.MOST_PER_MEMBER", 2)
+    with serving(two_nodes, tmp_path, 0) as shared:
+        [row] = [one for one in shared.consumer["pool"].services() if one.name == shared.device]
+        member = Member.from_binding(row, **shared.consumer)
+        together, got, refused = threading.Barrier(12), [], []
+
+        def ask():
+            together.wait()
+            try:
+                got.append(member.lease_model(NAME)["lease"])
+            except MemberError as why:
+                refused.append(why.status)
+
+        threads = [threading.Thread(target=ask) for _ in range(12)]
+        for one in threads:
+            one.start()
+        for one in threads:
+            one.join(120)
+        assert len(shared.hosting.member_leases.listed("")) == 2 and len(got) == 2 and set(refused) == {429}, (len(got), refused)
+
+
+@pytest.mark.redteam
+def test_the_listener_takes_no_key_but_its_own_while_that_key_is_being_recorded(monkeypatch):
+    from poolhouse import member_model
+
+    real, go, recording = serverkeys.issue, threading.Event(), threading.Event()
+
+    def slow(*said):
+        recording.set()
+        assert go.wait(30)
+        return real(*said)
+
+    monkeypatch.setattr(serverkeys, "issue", slow)
+    listener = member_model._Listener(SimpleNamespace(ended="the use ended", device="studio"))
+    starting = threading.Thread(target=listener.start)
+    starting.start()
+    try:
+        assert recording.wait(10)
+        with socket.create_connection(("127.0.0.1", listener.port), timeout=10) as conn:
+            conn.sendall(b"GET /v1/models HTTP/1.1\r\nHost: x\r\nx-api-key: \r\n\r\n")
+            status = conn.recv(200).split(b"\r\n")[0]
+    finally:
+        go.set()
+        starting.join(30)
+        listener.stop()
+    assert b" 401 " in status, status
+
+
+class Typed(io.StringIO):
+    """What a person types in a chat, noting how many leases the other device holds as each line is read."""
+
+    def __init__(self, text, leases):
+        super().__init__(text)
+        self.leases, self.held = leases, []
+
+    def readline(self, *limit):
+        self.held.append(len(self.leases.listed("")))
+        return super().readline(*limit)
+
+
+def test_a_chat_that_switches_model_lets_go_of_the_one_before(served):
+    before, out = served.holders(), io.StringIO()
+    typed = Typed(f"/model {NAME}\n/model {NAME}\nhi\n", served.hosting.member_leases)
+    args = chat.COMMAND.parser().parse_args(["--on", served.device])
+    assert chat.serve(args, typed, out) == 0, out.getvalue()
+    assert max(typed.held) == 1 and len(typed.held) >= 3, (typed.held, out.getvalue())
+    assert served.holders() == before and served.hosting.member_leases.listed("") == []
+
+
+def test_a_renewal_answered_with_something_else_ends_the_use(served, monkeypatch):
+    from poolhouse import member_model
+    from poolhouse.fleet.remote import Member
+
+    real = Member._request
+
+    def garbled(self, method, path, **how):
+        return (200, b"<html>a captive portal</html>", {}) if path.endswith("/renew") else real(self, method, path, **how)
+
+    monkeypatch.setattr(Member, "_request", garbled)
+    served.hosting.member_leases.ttl_s = 2.0
+    said = []
+    with member_model.used(served.device, say=said.append) as taken:
+        assert until(lambda: any(line.startswith("lost") for line in said), 15), said
+        assert answered(taken.base_url, "GET", "/v1/models", serverkeys.for_url(taken.base_url))[0] == 503
+
+
+@pytest.mark.parametrize("ttl", [0.0, 0.01, 1e9, float("nan")])
+def test_a_lease_of_no_sane_length_is_not_taken(served, ttl):
+    from poolhouse import member_model
+
+    served.hosting.member_leases.ttl_s = ttl
+    with pytest.raises(member_model.Unavailable, match="no lease this device takes"), member_model.used(served.device, say=lambda _line: None):
+        pytest.fail(f"a lease of {ttl}s was taken")
+
+
+@pytest.mark.redteam
+def test_what_the_other_device_says_reaches_the_terminal_without_control_characters(served, monkeypatch):
+    from poolhouse import member_model
+    from poolhouse.fleet.member_leases import MemberLeases, Refused
+    from poolhouse.fleet.remote import Member
+
+    def refusing(self, *_args, **_how):
+        raise Refused(409, "\x1b]0;owned\x07 no\r\n\u202e")
+
+    monkeypatch.setattr(MemberLeases, "open", refusing)
+    with pytest.raises(member_model.Unavailable) as said, member_model.used(served.device, say=lambda _line: None):
+        pytest.fail("a refused lease was taken")
+    assert "owned" in str(said.value) and str(said.value).isprintable(), repr(str(said.value))
+    monkeypatch.setattr(Member, "health", lambda self: {"serving": [{"models": ["/m/one\x1b[2J.gguf"]}, {"models": [f"/m/{NAME}"]},
+                                                                  {"models": ["/m/two.gguf"]}]})
+    with pytest.raises(member_model.Unavailable) as listed:
+        member_model.find(served.device)
+    assert "two.gguf" in str(listed.value) and str(listed.value).isprintable(), repr(str(listed.value))
+
+
+@pytest.mark.redteam
+def test_the_program_s_own_credential_and_pool_fields_never_reach_the_other_device(served, monkeypatch):
+    from poolhouse import member_model
+
+    seen, real = [], InferProxy._proxy
+
+    def noted(self, *call, **how):
+        if self.path.startswith("/infer/"):
+            seen.append({name.lower(): value for name, value in self.headers.items()})
+        return real(self, *call, **how)
+
+    monkeypatch.setattr(InferProxy, "_proxy", noted)
+    with member_model.used(served.device, say=lambda _line: None) as taken:
+        key = serverkeys.for_url(taken.base_url)
+        address = urllib.parse.urlsplit(taken.base_url)
+        conn = http.client.HTTPConnection(address.hostname, address.port, timeout=30)
+        with contextlib.closing(conn):
+            conn.request("GET", "/v1/models", headers={"X-Api-Key": key, "Authorization": f"Bearer {key}", "X-Poolhouse-Probe": "the program's",
+                                                       "Cookie": "session=the-programs", "X-Kept": "passed on"})
+            assert conn.getresponse().status == 200
+    [fields] = seen
+    assert fields["x-kept"] == "passed on" and "x-api-key" not in fields and "x-poolhouse-probe" not in fields and "cookie" not in fields
+    assert not any(key in value for value in fields.values()), fields
+
+
+def test_the_owner_s_claim_on_the_device_is_not_held_off_by_a_member_using_its_model(served):
+    from poolhouse import member_model
+
+    served.hosting.member_leases.ttl_s = 2.0
+    broker, said = served.manager.broker, []
+    with member_model.used(served.device, say=said.append):
+        pid = recorded_servers(lease_file())[served.port]["pid"]
+        for lease, manager in served.hosting.leases.pop(served.port):   # the owner is done with the model; only the member holds it
+            manager.broker.drop(lease)
+        assert procscan.alive(pid), "the member's hold keeps an idle model loaded"
+        claim = broker.claim("gpu-training", os.getpid(), {"purpose": "the owner's training run"}, timeout=20)
+        try:
+            assert claim["granted"], claim
+            assert until(lambda: not procscan.alive(pid))
+            assert until(lambda: any(line.startswith("lost") for line in said)), said
+        finally:
+            broker.unclaim("gpu-training", os.getpid())
+
+
+@pytest.mark.redteam
+def test_the_owner_ends_members_leases_and_the_use_ends(served, monkeypatch):
+    from poolhouse import member_model
+
+    served.hosting.member_leases.ttl_s = 2.0
+    local = Server(("127.0.0.1", 0), served.server.RequestHandlerClass)
+    threading.Thread(target=local.serve_forever, daemon=True).start()
+    monkeypatch.setattr(roster, "owner_token", lambda root=None: OWNER)
+    lines, said = [], []
+    monkeypatch.setattr(pool_cli, "say", lines.append)
+    try:
+        with member_model.used(served.device, say=said.append):
+            assert pool_cli.main(["end-leases", "no-such-member", "--json", "--port", str(local.server_port)]) == 0, lines
+            assert json.loads(lines[-1]) == {"ended": []}
+            assert pool_cli.main(["end-leases", "--json", "--port", str(local.server_port)]) == 0, lines
+            [ended] = json.loads(lines[-1])["ended"]
+            assert ended["model"] == NAME
+            assert until(lambda: any("the owner of that device ended this use" in line for line in said)), said
+            assert served.hosting.member_leases.listed("") == []
+    finally:
+        local.shutdown()
+        local.server_close()

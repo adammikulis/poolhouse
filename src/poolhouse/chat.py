@@ -654,14 +654,29 @@ def _task_of(args: argparse.Namespace) -> str:
 
 
 def _connector(args: argparse.Namespace, held: contextlib.ExitStack, stdout: TextIO) -> Callable[[str], Any]:
-    """What gives a chat its client on a model: leased here, or, with --on, held on that device until ``held`` closes."""
-    def connect(ref: str) -> Any:
-        url = ""
-        if args.on:
-            taken = held.enter_context(member_model.used(args.on, ref, say=lambda line: stdout.write(line + "\n")))
-            stdout.write(f"model: {taken.model}, served by {taken.device}\n")
-            url = taken.base_url
+    """What gives a chat its client on a model: leased here, or, with --on, held on that device until another replaces it or ``held``
+    closes. The device is looked up by name once: a later model is taken from the same fingerprint."""
+    holding: list[contextlib.ExitStack] = []
+    held.callback(lambda: [one.close() for one in holding])
+    on = args.on
+
+    def client(ref: str, url: str) -> Any:
         return _compacting(do.client_for(argparse.Namespace(**{**vars(args), "model": ref, "url": url})), args, stdout)
+
+    def connect(ref: str) -> Any:
+        nonlocal on
+        if not args.on:
+            return client(ref, "")
+        with contextlib.ExitStack() as taking:
+            taken = taking.enter_context(member_model.used(on, ref, say=lambda line: stdout.write(line + "\n")))
+            stdout.write(f"model: {taken.model}, served by {taken.device}\n")
+            made = client(ref, taken.base_url)
+            for one in holding:   # one model is held at a time: the one before is let go, with its lease and its listener
+                one.close()
+            holding[:] = [taking.pop_all()]
+        on = taken.fingerprint
+        return made
+
     return connect
 
 

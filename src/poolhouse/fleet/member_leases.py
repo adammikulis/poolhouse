@@ -2,7 +2,8 @@
 
 A member that uses a model here for a while asks this daemon to hold it: the daemon takes a lease in this device's broker on the server that
 is already running, and lets it go when the member ends it, stops renewing it or leaves the pool. It starts no server and stops none that
-anyone else holds; while the lease lasts the model is not unloaded to make room for another.
+anyone else holds. The hold is a guest's (`broker_leasing`): it keeps the model from being reaped as idle, and never from this device's
+own work, which stops the server and so ends the lease. The owner ends members' leases with ``poolhouse pool end-leases``.
 """
 
 from __future__ import annotations
@@ -33,7 +34,8 @@ MOST = 64
 MOST_PER_MEMBER = 16
 REMEMBERED = 128
 """How many ended leases are remembered, so that a member renewing one is told why it ended."""
-STOPPED = "the model server this lease held has stopped"
+STOPPED = "the model server this lease held has stopped on its device"
+BY_OWNER = "the owner of that device ended this use"
 ROUTE = re.compile(r"/leases/([0-9a-f]{32})/(renew|end)")
 
 
@@ -49,6 +51,8 @@ class Refused(Exception):
 class _Held:
     member: str
     """The fingerprint of the member it is held for, "" for this daemon's owner."""
+    device: str
+    """That member's device fingerprint, "" for the owner."""
     who: str
     model: str
     info: ServerInfo
@@ -72,20 +76,30 @@ class MemberLeases:
         self.hosting = hosting
         self.ttl_s, self.reap_s = ttl_s, reap_s
         self._held: dict[str, _Held] = {}
-        self._ended: dict[str, tuple[str, str]] = {}   # lease -> (member, why), the newest `REMEMBERED`
+        self._taking: list[str] = []   # the members a lease is being taken for now: counted with the held
+        self._ended: dict[str, tuple[str, int, str]] = {}   # lease -> (member, status, why), the newest `REMEMBERED`
         self._lock = threading.Lock()
         self._closing = threading.Event()
         self._reaper: threading.Thread | None = None
 
-    def open(self, member: str, who: str, model: str, still_member: Callable[[], object]) -> dict[str, Any]:
-        """Take a lease on the running server of ``model`` for ``member`` (its name is ``who``). ``still_member`` raises
-        `PermissionError` once the member has left the pool."""
+    def open(self, member: str, who: str, model: str, still_member: Callable[[], object], *, device: str = "") -> dict[str, Any]:
+        """Take a lease on the running server of ``model`` for ``member`` (its name is ``who``, its device's fingerprint
+        ``device``). ``still_member`` raises `PermissionError` once the member has left the pool."""
+        with self._lock:   # counted before it is taken, under one lock: requests that arrive together get no more than the limits
+            theirs = [one.member for one in self._held.values()] + self._taking
+            if len(theirs) >= MOST or theirs.count(member) >= MOST_PER_MEMBER:
+                raise Refused(429, "this device holds as many leases as it takes at once")
+            self._taking.append(member)
+        try:
+            return self._take(member, who, model, still_member, device)
+        finally:
+            with self._lock:
+                self._taking.remove(member)
+
+    def _take(self, member: str, who: str, model: str, still_member: Callable[[], object], device: str) -> dict[str, Any]:
         port = self.hosting.serving.port_for(model)
         if port is None:
             raise Refused(404, f"no model server here holds {model!r}" if model else "no model server is running on this device")
-        with self._lock:
-            if len(self._held) >= MOST or sum(one.member == member for one in self._held.values()) >= MOST_PER_MEMBER:
-                raise Refused(429, "this device holds as many leases as it takes at once")
         manager = self.hosting.manager or ServerManager()
         record = recorded_servers(manager.state_file).get(port)
         if record and record.get("engine"):
@@ -93,13 +107,13 @@ class MemberLeases:
         if record is None:
             raise Refused(409, f"the server on port {port} is not one this device's broker runs, so it cannot be held")
         try:
-            info = manager.broker.take(_spec(record, port), roam=False, adopt_only=True, timeout=TAKE_TIMEOUT_S,
+            info = manager.broker.take(_spec(record, port), roam=False, adopt_only=True, timeout=TAKE_TIMEOUT_S, yields=bool(member),
                                        reason=f"a lease for the member {who}" if member else "a lease of this device's own")
         except (OSError, RuntimeError, ValueError) as why:
             raise Refused(409, f"this device could not hold the model server: {why}") from why
         lease = secrets.token_hex(16)
         with self._lock:
-            self._held[lease] = _Held(member, who, model, info, manager, still_member, time.monotonic() + self.ttl_s)
+            self._held[lease] = _Held(member, device, who, model, info, manager, still_member, time.monotonic() + self.ttl_s)
             if self._reaper is None:
                 self._reaper = threading.Thread(target=self._reaping, name="member-leases", daemon=True)
                 self._reaper.start()
@@ -117,6 +131,16 @@ class MemberLeases:
     def end(self, member: str, lease: str) -> None:
         self._owned(member, lease)
         self._drop(lease, "it was let go by the device that held it")
+
+    def end_members(self, device: str = "") -> list[dict[str, Any]]:
+        """End every member's lease, or those of the member called ``device`` (its name or fingerprint), for this device's
+        owner; the leases ended. A member told so at its next renewal stops using the model."""
+        with self._lock:
+            found = [(lease, held) for lease, held in self._held.items()
+                     if held.member and device in ("", held.who, held.device, held.member)]
+        for lease, _held in found:
+            self._drop(lease, BY_OWNER, status=403)
+        return [{"member": held.who, "model": held.model, "port": held.info.port} for _lease, held in found]
 
     def listed(self, member: str) -> list[dict[str, Any]]:
         """The leases ``member`` holds here, or all of them for the owner ("")."""
@@ -162,15 +186,15 @@ class MemberLeases:
         if held is not None and (not member or held.member == member):
             return held
         if ended is not None and (not member or ended[0] == member):
-            raise Refused(410, ended[1])
+            raise Refused(ended[1], ended[2])
         raise Refused(404, "this device holds no such lease")
 
-    def _drop(self, lease: str, why: str) -> None:
+    def _drop(self, lease: str, why: str, *, status: int = 410) -> None:
         with self._lock:
             held = self._held.pop(lease, None)
             if held is None:
                 return
-            self._ended[lease] = (held.member, why)
+            self._ended[lease] = (held.member, status, why)
             while len(self._ended) > REMEMBERED:
                 del self._ended[next(iter(self._ended))]
         try:
@@ -181,7 +205,8 @@ class MemberLeases:
 
 def answer(handler: Any, leases: MemberLeases, path: str, body: bytes) -> None:
     """The ``/leases`` routes, on a request the daemon has already authenticated: ``GET`` lists, ``POST`` opens a lease,
-    ``POST <lease>/renew`` keeps it and ``<lease>/end`` lets it go. A member sees and changes only its own."""
+    ``POST <lease>/renew`` keeps it and ``<lease>/end`` lets it go. A member sees and changes only its own. ``POST /leases/end``
+    is the owner's: it ends members' leases."""
     member, pool = handler._requester(), handler._roster
     still = (lambda: pool.authorize(member)) if member else (lambda: None)
     try:
@@ -191,8 +216,16 @@ def answer(handler: Any, leases: MemberLeases, path: str, body: bytes) -> None:
             model = handler._object(body).get("model")
             if not isinstance(model, str) or not model:
                 raise Refused(400, "name the model to hold")
-            who = pool.authorize(member).name if member else "this device"
-            handler._send(201, leases.open(member, "".join(one for one in who if one.isprintable())[:64], model, still))
+            binding = pool.authorize(member) if member else None
+            who = "".join(one for one in binding.name if one.isprintable())[:64] if binding else "this device"
+            handler._send(201, leases.open(member, who, model, still, device=binding.device if binding else ""))
+        elif path == "/leases/end" and handler.command == "POST":
+            if member:
+                raise Refused(403, "only the owner of this device ends other members' leases")
+            device = handler._object(body).get("device", "")
+            if not isinstance(device, str):
+                raise Refused(400, "name the member by its name or fingerprint")
+            handler._send(200, {"ended": leases.end_members(device)})
         elif (found := ROUTE.fullmatch(path)) and handler.command == "POST":
             lease, verb = found.groups()
             if verb == "renew":

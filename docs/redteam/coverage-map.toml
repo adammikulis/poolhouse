@@ -368,6 +368,13 @@ tests = ["tests/test_member_models.py::test_the_lease_routes_give_a_stranger_not
 note = "A request with no credential and a removed member get nothing; a member sees, renews and ends only its own leases; bodies that are no JSON object or name no model are refused, a path for a model reads no file, no spelling reaches another route, and a member holds no more than its share."
 
 [[group]]
+match = ["route:fleet/member_leases.py:/leases/end"]
+status = "covered"
+count = 1
+tests = ["tests/test_member_models.py::test_the_lease_routes_give_a_stranger_nothing_and_a_member_only_its_own", "tests/test_member_models.py::test_the_owner_ends_members_leases_and_the_use_ends"]
+note = "Ending other members' leases is the owner's: a member that asks is refused with 403 and no lease of anyone's ends."
+
+[[group]]
 match = ["listener:member_model.py:_Listener.*", "egress:fleet/remote.py:Member.inference", "egress:member_model.py:_said"]
 status = "covered"
 count = 4

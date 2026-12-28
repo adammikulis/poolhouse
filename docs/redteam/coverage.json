@@ -1,7 +1,7 @@
 {
- "surfaces": 912,
+ "surfaces": 913,
  "by_status": {
-  "covered": 605,
+  "covered": 606,
   "partial": 162,
   "uncovered": 51,
   "n/a": 94,
@@ -86,7 +86,7 @@
    "unmapped": 0
   },
   "route": {
-   "covered": 127,
+   "covered": 128,
    "partial": 45,
    "uncovered": 0,
    "n/a": 1,
@@ -8852,6 +8852,19 @@
     "tests/test_member_models.py::test_a_device_put_out_of_the_pool_is_refused_and_its_lease_is_let_go"
    ],
    "note": "A request with no credential and a removed member get nothing; a member sees, renews and ends only its own leases; bodies that are no JSON object or name no model are refused, a path for a model reads no file, no spelling reaches another route, and a member holds no more than its share."
+  },
+  {
+   "id": "route:fleet/member_leases.py:/leases/end",
+   "kind": "route",
+   "source": "fleet/member_leases.py:answer",
+   "trust": "network member or local browser",
+   "attacker": "reach a protected path, crash the handler, read or write a file outside the root",
+   "status": "covered",
+   "tests": [
+    "tests/test_member_models.py::test_the_lease_routes_give_a_stranger_nothing_and_a_member_only_its_own",
+    "tests/test_member_models.py::test_the_owner_ends_members_leases_and_the_use_ends"
+   ],
+   "note": "Ending other members' leases is the owner's: a member that asks is refused with 403 and no lease of anyone's ends."
   },
   {
    "id": "route:fleet/member_view.py:/v1/audio/transcriptions",

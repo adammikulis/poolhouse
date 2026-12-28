@@ -309,6 +309,10 @@ class Member:
         raise PermissionError("Pool membership is managed only by the Rust node.")
 
     # -- a model used from another device ---------------------------------
+    def end_member_leases(self, device: str = "") -> list[dict]:
+        """End the leases members hold on this device, or ``device``'s alone; for its owner."""
+        return self._lease("/leases/end", {"device": device})["ended"]
+
     def lease_model(self, model: str) -> dict:
         """Hold the server of ``model`` on this member while it is used from here (`fleet.member_leases`)."""
         return self._lease("/leases", {"model": model})
