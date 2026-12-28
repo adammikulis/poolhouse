@@ -51,3 +51,9 @@ def test_a_source_that_defines_arguments_selects_the_tests_that_read_the_command
     (root / "tests/test_help.py").write_text("TEXT = open('docs/commands.md').read()\n", encoding="utf-8")
     assert affected.select(root, ["src/poolhouse/tool.py"]).files == {"tests/test_help.py"}
     assert "tests/test_help.py" not in affected.select(root, ["src/poolhouse/plain.py"]).files
+
+
+def test_the_scan_of_every_source_string_runs_with_any_change_of_code():
+    """It reads all of src, so a change to any module of it selects it though the test names no module."""
+    root = Path(__file__).resolve().parents[1]
+    assert "tests/test_hints_name_real_commands.py" in affected.select(root, ["src/poolhouse/doctor.py"]).files

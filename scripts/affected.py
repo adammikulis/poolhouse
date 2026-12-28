@@ -33,7 +33,7 @@ REAL_DEVICE = frozenset({"tests/test_fleet_ui.py", "tests/test_fleet_uninstall.p
 HOOK_TESTS = ("tests/test_hookcheck.py", "tests/test_bash_guard.py", "tests/test_harness_guards.py", "tests/test_subagent_register.py")
 """The tests that run the hooks: a change a hook reaches is theirs, though they name no such path."""
 GUARDS = ("test_layers.py", "test_wiring.py", "test_conftest_guard.py", "test_isolation_guard.py",
-          "test_one_python.py", "test_suite.py")
+          "test_one_python.py", "test_suite.py", "test_hints_name_real_commands.py")
 
 
 @dataclass
