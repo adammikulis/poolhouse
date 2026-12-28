@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from poolhouse import home
+from poolhouse import accountroots, home
 from poolhouse.activity import source_snapshot as source
 
 pytestmark = pytest.mark.redteam
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.redteam
 @pytest.fixture(autouse=True)
 def account_lookup(tmp_path, monkeypatch):
     if os.name == "posix":
-        monkeypatch.setattr(home.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(tmp_path / "account")))
+        monkeypatch.setattr(accountroots.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(tmp_path / "account")))
 
 
 def test_spoofed_home_preserves_actual_account_roots_and_explicit_overrides(tmp_path, monkeypatch):

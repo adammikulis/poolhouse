@@ -18,7 +18,7 @@ import pytest
 import real_node_guard
 from conftest import link_or_copy
 
-from poolhouse.home import account_roots
+from poolhouse.accountroots import account_roots
 from tests.kit import attribution
 from tests.kit.attribution import changed_files, file_mtimes, truncated_logs
 
