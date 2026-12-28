@@ -32,7 +32,7 @@ import find_python  # noqa: E402
 
 find_python.rerun()
 
-from poolhouse import harnessing, home
+from poolhouse import harnessing, home, runtime_git
 from poolhouse.devbranch import development_branch
 from poolhouse.guard.untrusted import fenced
 from poolhouse.workspace import localmodel
@@ -84,8 +84,8 @@ def call(argv: list[str], cwd: str | Path | None = None, stdin: str | None = Non
 
 
 def git(repo: Path, *args: str) -> str:
-    done = call(["git", "-C", str(repo), *args])
-    return done.stdout if done and done.returncode == 0 else ""
+    """Standard output of a git command in ``repo``, empty when it fails."""
+    return runtime_git.git(repo, *args, check=False, strip=False, env=runtime_git.environment(account=True), timeout=120)
 
 
 def branch_item(repo: Path, dev: str, sha: str, kind: str) -> Item:

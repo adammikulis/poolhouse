@@ -12,7 +12,6 @@ project's.
 from __future__ import annotations
 
 import contextlib
-import os
 import re
 import shutil
 import subprocess
@@ -40,18 +39,15 @@ REJECTION = re.compile(r"^(?:!|error:|fatal:|remote: (?:error|fatal)|remote: [A-
 """The lines of what git printed that say why a push failed (a `warning:` line is not one)."""
 
 
-def _env() -> dict[str, str]:
-    return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": runtime_git.TRANSPORTS, "GIT_PROXY_COMMAND": ""}
-
-
 def network(folder: str, *words: str, options: tuple[str, ...] = (), seconds: float | None = None) -> tuple[int, str]:
     """``git`` ``words`` in ``folder`` as this account runs git, asked nothing, with no hook of the repository and no program a configuration
     names for these (``options`` are more `-c` settings), ended after ``seconds``; its exit status and what it printed."""
-    argv = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *options, "-C", folder, *words]
+    argv = runtime_git.command(folder, [*options, *words])
+    env = {**runtime_git.environment(account=True, protocols=runtime_git.TRANSPORTS), "GIT_PROXY_COMMAND": ""}
     try:
         with tempfile.TemporaryFile() as printed:   # a file, not a pipe: a program git started that outlives it (a hung ssh) holds nothing open that is waited for
             done = subprocess.run(argv, stdout=printed, stderr=subprocess.STDOUT, timeout=PUSH_S if seconds is None else seconds, check=False,
-                                  stdin=subprocess.DEVNULL, env=_env())
+                                  stdin=subprocess.DEVNULL, env=env)
             printed.seek(0)
             return done.returncode, printed.read().decode("utf-8", "replace").strip()
     except (OSError, subprocess.SubprocessError) as why:

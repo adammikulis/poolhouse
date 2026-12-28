@@ -49,12 +49,16 @@ def _watch(stop: threading.Event) -> None:
             return
 
 
+LOCK_NAME = "traind.lock"
+"""The file in a daemon's root that the daemon holds for as long as it runs, before anything it does at start."""
+
+
 @contextmanager
 def running(root: Path) -> Iterator[bool]:
     """Hold ``root``'s daemon lock for the block, rotating logs meanwhile; yields False when another daemon holds it."""
     with ExitStack() as stack:
         try:
-            stack.enter_context(only_one(root / "traind.lock", wait=False, note="poolhouse-traind"))
+            stack.enter_context(only_one(root / LOCK_NAME, wait=False, note="poolhouse-traind"))
         except Busy:
             yield False
             return

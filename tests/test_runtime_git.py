@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import runtime_git, trees
+from poolhouse import branches, keeping, runtime_git, tidy, trees
+from poolhouse.net import git as netgit
 
 
 def _plain(where: Path, *words: str) -> str:
@@ -76,3 +77,39 @@ def test_the_saved_diff_of_a_tree_is_byte_for_byte_what_git_wrote(repo):
     written = trees.salvage(repo, repo, {"branch": "dev", "head": _plain(repo, "rev-parse", "HEAD")})
     saved = next(path for path in written if path.name.endswith(".dirty.diff"))
     assert b"+three \xff\r\n" in saved.read_bytes()
+
+
+@pytest.fixture
+def elsewhere(repo, tmp_path, monkeypatch):
+    """`repo` with an origin of its own, and another repository that the environment's `GIT_DIR` names, as a hook's or a shell's may."""
+    origin, other = tmp_path / "origin.git", tmp_path / "other"
+    _plain(tmp_path, "init", "-q", "--bare", str(origin))
+    _plain(repo, "remote", "add", "origin", str(origin))
+    _plain(repo, "push", "-q", "origin", "dev", "dev:gone")
+    _plain(tmp_path, "init", "-q", "-b", "dev", str(other))
+    _plain(other, "remote", "add", "origin", str(tmp_path / "not-this-one.git"))
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    return origin
+
+
+def _branches(bare: Path) -> set[str]:
+    return set(subprocess.run(["git", "--git-dir", str(bare), "for-each-ref", "--format=%(refname:short)", "refs/heads"],
+                              capture_output=True, text=True, check=True).stdout.split())
+
+
+def test_the_tidy_fetches_the_checkouts_own_origin_whatever_git_dir_names(repo, elsewhere):
+    assert tidy.fetch(repo) == ""
+
+
+def test_a_remote_branch_is_deleted_from_the_checkouts_own_origin_whatever_git_dir_names(repo, elsewhere):
+    sha = runtime_git.git(repo, "rev-parse", "dev")
+    assert branches.delete_remote(repo, "origin", "gone", sha) == ""
+    assert _branches(elsewhere) == {"dev"}
+
+
+def test_a_kept_run_is_pushed_from_the_folder_it_is_given_whatever_git_dir_names(repo, elsewhere):
+    assert keeping.network(str(repo), "rev-parse", "--absolute-git-dir") == (0, str((repo / ".git").resolve()))
+
+
+def test_the_address_a_network_command_is_checked_against_is_that_of_the_checkout_it_runs_in(repo, elsewhere):
+    assert netgit._origin(repo) == str(elsewhere)

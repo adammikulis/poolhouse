@@ -38,6 +38,10 @@ ALLOWED: dict[str, str] = {
                    "(`--force-with-lease`); the remote is a constant of the module and no URL reaches it from a caller",
     "tidy.py": "the checkout's own `origin`: `fetch --prune` and `ls-remote --heads` to see which branches landed; nothing fetched is "
                "read as content, and no URL reaches it from a caller",
+    "workspace/integration_git.py": "clones the candidate, a folder on this machine, into a temporary stage; the closed environment speaks "
+                                    "`file` only",
+    "workspace/worktree_archive.py": "fetches from the bundle file it has just written, into a view of its own; the closed environment speaks "
+                                     "`file` only",
     "fleet/studio_library.py": "fixed enrolled HTTPS package exchange, sealed responses and exact redirect guard",
     "fleet/studio_transport.py": "fixed enrolled Studio actions, current member identity, exact TLS and sealed request binding",
     "fleet/studio_webhook_setup.py": "fixed loopback sender, exact current TLS identity/port, HMAC body and no redirects",
@@ -96,6 +100,9 @@ ALLOWED: dict[str, str] = {
 }
 
 
+RUNNER = frozenset({"runtime_git.run", "runtime_git.git", "runtime_git.command"})
+
+
 def reason(rel: str) -> str:
     for prefix, why in ALLOWED.items():
         if rel == prefix or (prefix.endswith("/") and rel.startswith(prefix)):
@@ -142,7 +149,16 @@ def findings(path: Path) -> list[str]:
                 found.append(f"call {called}")
             if called.startswith("subprocess.") and node.args:
                 found += program_findings(node.args[0])
+            if called in RUNNER:
+                found += runner_findings(node.args)
     return found
+
+
+def runner_findings(args: list[ast.expr]) -> list[str]:
+    """What a call of the one git runner reaches, read from the words written in it."""
+    given = [e for a in args for e in (a.elts if isinstance(a, (ast.List, ast.Tuple)) else [a])]
+    words = {e.value for e in given if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+    return ["runs git against a remote"] if GIT_NETWORK & words else []
 
 
 def program_findings(argv: ast.AST) -> list[str]:
@@ -197,6 +213,9 @@ def test_every_allowed_module_exists_and_still_needs_its_place():
     "import subprocess\nsubprocess.run(['curl', 'u'])\n",
     "import subprocess\nsubprocess.run(['python', '-m', 'pip', 'install', 'x'])\n",
     "from huggingface_hub import hf_hub_download\n",
+    "from poolhouse import runtime_git\nruntime_git.run('.', 'push', 'origin')\n",
+    "from poolhouse import runtime_git\nruntime_git.git('.', 'fetch')\n",
+    "from poolhouse import runtime_git\nruntime_git.command('.', ['-c', 'a=b', 'ls-remote'])\n",
     "from poolhouse.http import open_stream\n",
     "from poolhouse import http\nhttp.request_json('u')\n",
 ])

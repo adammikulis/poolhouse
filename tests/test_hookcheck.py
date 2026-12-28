@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shlex
@@ -74,20 +75,23 @@ def test_a_repository_with_its_hooks_installed_has_no_problems(repo):
     assert hookcheck.inspect(repo) == []
 
 
-def test_the_installer_reads_git_config_without_the_system_file_where_its_caller_refuses_it(tmp_path):
+def test_the_installer_reads_git_config_without_the_system_file_where_its_caller_refuses_it(tmp_path, monkeypatch):
     """A fenced run cannot read the system git config (Homebrew's lives in a folder the fence withholds) and says so with
     GIT_CONFIG_NOSYSTEM; the installer's own reads keep that, or every one of them ends in a refusal and no hook is installed."""
     made = make_repo(tmp_path / "repo")
-    seen = tmp_path / "seen"
-    shims = tmp_path / "shims"
-    shims.mkdir()
-    shim = shims / "git"
-    shim.write_text(f'#!/bin/sh\necho "${{GIT_CONFIG_NOSYSTEM-unset}}" >> {shlex.quote(str(seen))}\nexec {shlex.quote(shutil.which("git"))} "$@"\n')
-    shim.chmod(0o755)
-    env = {**os.environ, "PYTHON": sys.executable, "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}", "GIT_CONFIG_NOSYSTEM": "1"}
-    done = subprocess.run([sys.executable, "scripts/install-hooks.py"], cwd=made, capture_output=True, text=True, env=env, check=False)
-    assert done.returncode == 0, done.stderr
-    assert set(seen.read_text().split()) == {"1"}
+    spec = importlib.util.spec_from_file_location("_installed_installer", made / "scripts" / "install-hooks.py")
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    seen, real = [], installer.runtime_git.run
+
+    def run(*words, env, **how):
+        seen.append(env.get("GIT_CONFIG_NOSYSTEM"))
+        return real(*words, env=env, **how)
+
+    monkeypatch.setattr(installer.runtime_git, "run", run)
+    monkeypatch.chdir(made)
+    installer._scope()   # every git read of the installer, the one in the account's own configuration included
+    assert seen and set(seen) == {"1"}
 
 
 def test_a_hooks_path_naming_a_missing_directory_is_reported_with_the_exact_repair(repo):

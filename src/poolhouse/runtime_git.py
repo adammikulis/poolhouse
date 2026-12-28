@@ -118,11 +118,12 @@ def command(checkout: Path | str | None, words: Sequence[str], *, hooks: bool = 
 
 
 def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None = None, timeout: float | None = LOCAL_S, hooks: bool = False,
-        image: str = "", input: bytes | None = None,
+        image: str = "", input: bytes | str | None = None,
         decode: tuple[str, str] | None = ("utf-8", "replace")) -> subprocess.CompletedProcess:
     """Run git and return what came of it; it never raises for git. A stall past ``timeout`` seconds is status 124 and a git that
     could not be started is status 127, each saying so on stderr. Without ``env`` git runs closed (`environment`). Output is
-    text decoded as ``decode`` (encoding, errors) says, or bytes when it is None."""
+    text decoded as ``decode`` (encoding, errors) says, or bytes when it is None; ``input`` is text or bytes
+    likewise."""
     argv = command(checkout, words, hooks=hooks, image=image)
     empty = b"" if decode is None else ""
     if not argv[0]:

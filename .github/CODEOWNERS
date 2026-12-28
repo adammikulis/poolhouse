@@ -11,6 +11,8 @@
 /scripts/sealed_git* @adammikulis
 /scripts/primary_sync.py @adammikulis
 /scripts/ci_watch.py @adammikulis
+/scripts/srcpath.py @adammikulis
+/src/poolhouse/runtime_git.py @adammikulis
 /scripts/test* @adammikulis
 /src/poolhouse/test_cli.py @adammikulis
 /src/poolhouse/testentry.py @adammikulis

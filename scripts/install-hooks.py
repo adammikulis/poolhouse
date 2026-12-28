@@ -2,9 +2,12 @@
 
 import os
 import shlex
-import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+from poolhouse import runtime_git
 
 HOOKS = ("pre-commit", "commit-msg", "pre-push", "post-merge", "post-commit")
 MARKER = "# poolhouse managed hook"
@@ -16,8 +19,8 @@ def _git(root: Path, *args: str, configured: bool = False) -> str:
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_") or key == "GIT_CONFIG_NOSYSTEM"}
     if not configured:
         environment.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
-    return subprocess.check_output(["git", "-c", "core.fsmonitor=false", "-C", str(root), *args],
-                                   env=environment, text=True, stderr=subprocess.DEVNULL).strip()
+    # Hooks stay as configured: `rev-parse --git-path hooks` has to answer with the folder git would really use.
+    return runtime_git.git(root, *args, env=environment, timeout=None, hooks=True)
 
 
 def _scope() -> tuple[Path, Path, Path]:
@@ -55,7 +58,7 @@ def _ours(hook: Path, sources: set[Path]) -> bool:
 def install() -> None:
     try:
         source, primary, common = _scope()
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
         detail = str(exc) if isinstance(exc, ValueError) else "run this repository's installer from its own checkout"
         raise SystemExit(f"install-hooks: {detail}") from None
     finder = Path(__file__).resolve().parent / "hooks"

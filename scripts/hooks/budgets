@@ -13,7 +13,6 @@ Override: SKIP_BUDGETS=1 git commit ...   only after reading what it flagged.
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import tempfile
 from collections import Counter
@@ -22,20 +21,21 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[1] / "src"))
 
 import gates  # noqa: E402
 import renames  # noqa: E402
 from gates import _vocabulary  # noqa: E402
 
-ROOT = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
+from poolhouse import runtime_git  # noqa: E402
+
+# Git runs in the hook's own environment here: a partial commit names its index there.
+ROOT = Path(runtime_git.git(None, "rev-parse", "--show-toplevel", env=os.environ, timeout=None))
 BUDGETS = ROOT / "budgets.json"
 
 
 def _git(*args: str) -> str:
-    done = subprocess.run(
-        ["git", *args], cwd=ROOT, capture_output=True, text=True, check=False
-    )
-    return done.stdout if done.returncode == 0 else ""
+    return runtime_git.git(ROOT, *args, check=False, strip=False, env=os.environ, timeout=None)
 
 
 def changed(between: tuple[str, ...]) -> dict[str, str]:

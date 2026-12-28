@@ -217,9 +217,9 @@ def source_index(entries: list[dict], *, cwd: Path) -> None:
 def _origin(cwd: Path | None) -> str:
     if cwd is None:
         raise Refused("a git network command needs the address it talks to")
-    done = subprocess.run([_git(), "-C", str(cwd), "remote", "get-url", "origin"],
-                          capture_output=True, text=True, timeout=30, check=False)
-    return done.stdout.strip()
+    # The same repository the command then runs in (no inherited GIT_DIR), and no system configuration, as that command reads none.
+    env = {**runtime_git.environment(account=True), "GIT_CONFIG_NOSYSTEM": "1"}
+    return runtime_git.git(cwd, "remote", "get-url", "origin", check=False, timeout=30, env=env)
 
 
 def head(cwd: Path) -> str:

@@ -445,7 +445,7 @@ checker code comes from the base commit and the data beside it from the pull req
 change nothing GitHub does: whole-repository code-owner review is what the `--owner-review` switch turns on. The
 specific lines record which paths decide what the gates accept: `.github/`, `.claude/`, `packaging/`,
 `pyproject.toml`, `budgets.json`, `scripts/hooks/`, `scripts/gates/`, `scripts/budgets`, `scripts/sealed_git*`, `scripts/primary_sync.py`, `scripts/ci_watch.py`,
-`scripts/test*`, `scripts/release-key`, `scripts/github-protection*`, `scripts/audit_gate.py`, `scripts/notices.py`,
+`scripts/srcpath.py` and `src/poolhouse/runtime_git.py` (what the push check runs git with), `scripts/test*`, `scripts/release-key`, `scripts/github-protection*`, `scripts/audit_gate.py`, `scripts/notices.py`,
 `tests/known-fixtures.txt`, the three gate tests, `release-please-config.json`, `.release-please-manifest.json`,
 `src/poolhouse/fleet/signing.py`, `src/poolhouse/fleet/updates.py`, `src/poolhouse/fleet/releases.py`, `src/poolhouse/guard/`, `src/poolhouse/redact/`,
 `src/poolhouse/worktreerules.py` and `src/poolhouse/board/person.py`.
