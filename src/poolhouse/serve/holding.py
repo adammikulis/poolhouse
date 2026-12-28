@@ -128,6 +128,11 @@ def _joined_path(hold_id: str) -> Path:
     return hold_dir() / f"{hold_id}.joined.json"
 
 
+def _stop_path(hold_id: str) -> Path:
+    """The file that asks a holder to release its lease once it has its server."""
+    return hold_dir() / f"{hold_id}.stop"
+
+
 def joined(hold_id: str) -> list[dict]:
     """The records of the later `up`s that adopted this hold instead of making one."""
     rows = read_json(_joined_path(hold_id), [])
@@ -156,13 +161,15 @@ def holds() -> list[Hold]:
             path.unlink(missing_ok=True)
             _request_path(path.stem).unlink(missing_ok=True)
             _joined_path(path.stem).unlink(missing_ok=True)
+            _stop_path(path.stem).unlink(missing_ok=True)
     return out
 
 
 def find(shape: str) -> Hold | None:
     """The live hold with this shape that is usable (queued or ready) and may be adopted."""
     return next((h for h in holds()
-                 if h.shape == shape and not h.sole and h.status in ("starting", "queued", "ready")), None)
+                 if h.shape == shape and not h.sole and h.status in ("starting", "queued", "ready")
+                 and not _stop_path(h.id).exists()), None)
 
 
 def target(which: str) -> list[Hold]:
@@ -374,7 +381,7 @@ def _hold(hold_id: str, *, manager: Any,
     _write(hold)
     idle_s, quiet = float(request.get("idle_s") or 0.0), time.monotonic()
     try:
-        while not stop.wait(tick_s):
+        while not (_stop_path(hold_id).exists() or stop.wait(tick_s)):
             if _server_gone(manager, granted.port):
                 break
             if busy(granted.base_url) is not False:
@@ -394,6 +401,7 @@ def _drop_records(hold_id: str) -> None:
     _path(hold_id).unlink(missing_ok=True)
     _request_path(hold_id).unlink(missing_ok=True)
     _joined_path(hold_id).unlink(missing_ok=True)
+    _stop_path(hold_id).unlink(missing_ok=True)
     _STOPS.pop(hold_id, None)
 
 
@@ -455,7 +463,9 @@ def down(holds_: list[Hold], *, manager: Any, wait_s: float = 30.0) -> list[tupl
             event.set()
         elif one.pid and one.alive():   # signalled only while its number is still the holder's
             with contextlib.suppress(OSError):
-                if is_windows() or (unstarted and not unstarted[1]):   # a holder waiting in the queue catches a polite stop and goes on waiting
+                if unstarted and unstarted[1]:   # a load is not interrupted: the holder releases once its server is up
+                    _stop_path(one.id).touch()
+                elif is_windows() or unstarted:   # a holder waiting in the queue catches a polite stop and goes on waiting
                     procscan.end([one.pid], grace_s=1.0)
                 else:
                     stop_pid(one.pid)

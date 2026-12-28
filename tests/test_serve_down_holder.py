@@ -143,3 +143,14 @@ def test_down_leaves_a_server_that_another_lease_holds(model):
     public.down(second.lease)
 
     until(lambda: not listening(second.port), "the server stops with its last lease", 15)
+
+
+def test_down_of_a_lease_whose_server_is_loading_stops_it_once_it_is_up(model, loading):
+    loading.touch()
+    queued = public.held(model, (0, 0), holding.Terms(wait=False, reason="closed while loading"))
+    until(lambda: [s["loading"] for s in servers()] == [True], "the server is loading")
+
+    assert public.down(queued.lease) == [queued.lease]
+    loading.unlink()
+
+    until(lambda: not holding.holds() and servers() == [], "the server stops once it is up", 30)
