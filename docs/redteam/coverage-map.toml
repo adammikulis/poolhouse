@@ -1288,6 +1288,15 @@ tests = ["tests/test_redteam_activity.py::test_text_recorded_in_the_log_reaches_
 note = "the viewer is read-only; an agent's process sees records only fenced and inert, and cannot export or switch the log off"
 
 [[group]]
+match = ["cli:poolhouse-project"]
+status = "covered"
+count = 1
+tests = ["tests/test_project_share.py::test_an_offer_under_another_projects_board_id_is_refused_and_takes_nothing_of_it",
+         "tests/test_project_share.py::test_a_folder_name_picks_one_offer_and_anything_less_clear_is_refused",
+         "tests/test_project_share.py::test_a_shared_project_is_joined_with_no_id_typed_and_its_board_alone_crosses"]
+note = "An agent runs it: a helper is refused a share, an offer is taken only by folder name or a named computer and never moves a board held here to another folder."
+
+[[group]]
 match = ["cli:*"]
 status = "n/a"
 note = "run by the person with the person's own arguments; an agent reaches these commands only through an mcp-tool or chat-tool row, which carry the hostile-argument tests"

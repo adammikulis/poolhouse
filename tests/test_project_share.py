@@ -175,6 +175,26 @@ def test_a_board_this_computer_already_wrote_on_is_shared_only_when_the_computer
     assert status == 0 and place.at_path(mine.here(), mine.folder) == board, said
 
 
+@pytest.mark.slow
+def test_an_offer_under_another_projects_board_id_is_refused_and_takes_nothing_of_it(two, tmp_path, monkeypatch, capsys):
+    a, b = two
+    name_a, name_b = one_pool(a, b)
+    theirs = Side(monkeypatch, a, checkout(tmp_path / "a" / "notes"), "lead-a")
+    private = Side(monkeypatch, b, checkout(tmp_path / "b" / "private"), "lead-b")
+    held = private.board()
+    private.say(held, "only this computer's")
+    mine = Side(monkeypatch, b, checkout(tmp_path / "b" / "notes"), "lead-b")
+    place.take(theirs.here(), theirs.folder, theirs.folder, board=held)  # the other computer offers its folder as this one's other board
+    assert project(capsys, theirs, "share", name_b)[0] == 0
+    await_offer(mine)
+    status, said = project(capsys, mine, "join", "--from", name_a)
+    assert status != 0 and "an offer does not move it here" in said, said
+    assert [str(row["id"]) for row in mine.here().call("project_list")] == [held], "the folder was not registered"
+    for _ in range(3):
+        both_sync(theirs, mine, "a round of sync", lambda: True)
+    assert "only this computer's" not in theirs.texts(held)
+
+
 def offer(folder: str, name: str, board: str) -> dict[str, str]:
     return {"folder": folder, "name": name, "device": name * 2, "board": board}
 
