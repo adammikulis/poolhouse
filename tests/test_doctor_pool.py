@@ -53,7 +53,7 @@ def test_a_shared_board_is_ok_however_quiet_it_is():
 
 def test_a_board_the_other_device_does_not_keep_is_not_shared():
     row = rows(pool({"boards": ["pool"]}))["project: shared with Mac"]
-    assert not row.good and row.said.startswith("not shared") and "--board pool" in row.note
+    assert not row.good and row.said.startswith("not shared") and "`poolhouse project share Mac`" in row.note
 
 
 @pytest.mark.parametrize("member", [{"reach": "none"}, {"boards": None}])

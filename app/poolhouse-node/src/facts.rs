@@ -17,6 +17,8 @@ pub struct PeerFacts {
     pub last_sync_ms: u64,
     /// The boards a sync with this peer, dialed by either side, last made the same on both, and when.
     pub boards: BTreeMap<String, u64>,
+    /// When a sync last found that the two give each other no board; 0 when the last one found some.
+    pub none_in_common_ms: u64,
     pub last_error: String,
     /// The build this peer last reported; None until it has been asked.
     pub seen: Option<crate::build::Seen>,

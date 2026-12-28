@@ -145,6 +145,53 @@ pub fn peer_pid(stream: &Stream) -> Option<u32> {
     }
 }
 
+/// The words of the command line of ``pid``; empty when they cannot be read (the process ended, or is another account's).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn process_words(pid: u32) -> Vec<String> {
+    let line = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    line.strip_suffix(&[0]).map_or_else(Vec::new, |line| line.split(|b| *b == 0).map(|word| String::from_utf8_lossy(word).into_owned()).collect())
+}
+
+/// The words of the command line of ``pid``; empty when they cannot be read (the process ended, or is another account's).
+#[cfg(target_os = "macos")]
+pub fn process_words(pid: u32) -> Vec<String> {
+    let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
+    // as much as a command line and its environment may take (ARG_MAX)
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut length: libc::size_t = buffer.len();
+    // SAFETY: the buffer holds `length` bytes, and the name has the three entries given.
+    if unsafe { libc::sysctl(name.as_mut_ptr(), 3, buffer.as_mut_ptr().cast(), &mut length, std::ptr::null_mut(), 0) } != 0 {
+        return Vec::new();
+    }
+    words_of_procargs(&buffer[..length.min(buffer.len())])
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+pub fn process_words(_pid: u32) -> Vec<String> {
+    Vec::new()
+}
+
+/// The words in what `KERN_PROCARGS2` answers: their count, the program's path, NULs up to the first word, then each word and its NUL.
+#[cfg(any(target_os = "macos", test))]
+fn words_of_procargs(answer: &[u8]) -> Vec<String> {
+    let Some((count, rest)) = answer.split_first_chunk::<4>() else { return Vec::new() };
+    let Some(path) = rest.iter().position(|b| *b == 0) else { return Vec::new() };
+    let Some(first) = rest[path..].iter().position(|b| *b != 0) else { return Vec::new() };
+    rest[path + first..].split(|b| *b == 0).take(usize::try_from(i32::from_ne_bytes(*count)).unwrap_or(0))
+        .map(|word| String::from_utf8_lossy(word).into_owned()).collect()
+}
+
+#[cfg(test)]
+mod words {
+    #[test]
+    fn the_words_of_a_procargs_answer_follow_the_program_path_and_stop_at_their_count() {
+        let mut answer = 3i32.to_ne_bytes().to_vec();
+        answer.extend(b"/usr/bin/python3\0\0\0\0python3\0-m\0poolhouse.agent_job_run\0HOME=/x\0");
+        assert_eq!(super::words_of_procargs(&answer), ["python3", "-m", "poolhouse.agent_job_run"]);
+        assert!(super::words_of_procargs(&answer[..3]).is_empty());
+    }
+}
+
 /// A held advisory lock on a file; released when dropped.
 pub struct Lock {
     _file: File,

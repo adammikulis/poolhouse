@@ -147,13 +147,17 @@ class World:
         self.converged(devices)
 
     def converged(self, devices: list[Device], seconds: float = SETTLE_S) -> None:
-        """Every device lists every other as an active member."""
+        """Every device lists every other as an active member, and shares the demo board with those that joined with a code."""
         want = len(devices) - 1
 
         def check():
             counts = {d.name: len(d.others()) for d in devices}
             return all(c == want for c in counts.values()) and counts
         eventually(check, seconds, f"every device to list the other {want} members")
+        for device in devices:
+            for member in device.others():
+                if member["by"] != "open":
+                    device.share_demo(member["fingerprint"])
 
     def stop(self) -> list[str]:
         """Stop every node and remove the containers and networks; what of this run still exists (empty when clean)."""

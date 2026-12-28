@@ -1,7 +1,7 @@
 {
- "surfaces": 902,
+ "surfaces": 903,
  "by_status": {
-  "covered": 595,
+  "covered": 596,
   "partial": 162,
   "uncovered": 51,
   "n/a": 94,
@@ -16,7 +16,7 @@
    "unmapped": 0
   },
   "cli": {
-   "covered": 7,
+   "covered": 8,
    "partial": 4,
    "uncovered": 0,
    "n/a": 22,
@@ -741,6 +741,20 @@
     "tests/test_redteam_fleet.py"
    ],
    "note": "the daemon's handler and the join exchange are attacked; the join and member-book argument parsing are not"
+  },
+  {
+   "id": "cli:poolhouse-project",
+   "kind": "cli",
+   "source": "poolhouse.workspace.project_cli:main",
+   "trust": "the person at a terminal; arguments may carry text from outside",
+   "attacker": "hostile argument text or path reaches the command",
+   "status": "covered",
+   "tests": [
+    "tests/test_project_share.py::test_an_offer_under_another_projects_board_id_is_refused_and_takes_nothing_of_it",
+    "tests/test_project_share.py::test_a_folder_name_picks_one_offer_and_anything_less_clear_is_refused",
+    "tests/test_project_share.py::test_a_shared_project_is_joined_with_no_id_typed_and_its_board_alone_crosses"
+   ],
+   "note": "An agent runs it: a helper is refused a share, an offer is taken only by folder name or a named computer and never moves a board held here to another folder."
   },
   {
    "id": "cli:poolhouse-reputation",

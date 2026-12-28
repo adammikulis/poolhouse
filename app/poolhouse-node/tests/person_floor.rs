@@ -29,7 +29,7 @@ fn an_agent_session_main_or_helper_is_refused_what_only_a_person_does_and_the_re
             ("member_remove", "", json!({"fingerprint": b.fp()})),
             ("pool_propose", "", json!({"kind": "remove", "body": {}})),
             ("pool_cosign", "", json!({"act": "missing"})),
-            ("board_share", "", json!({"device": b.fp(), "shared": false})),
+            ("board_share", "", json!({"device": b.fp(), "shared": false})), // every board is the person's; one project's board is not
             ("device_trust", "demo", json!({"device": b.fp(), "trusted": true})),
         ] {
             let said = refused_by(&a, method, board, token, params);
@@ -38,8 +38,8 @@ fn an_agent_session_main_or_helper_is_refused_what_only_a_person_does_and_the_re
     }
     assert!(a.is_member(&b.fp()), "nothing changed");
     let trail = a.node.lock().unwrap().view("pool").unwrap();
-    let refusals = trail.iter().filter(|e| e.fields.get("event").and_then(Value::as_str) == Some("person_only_refused")).count();
-    assert_eq!(refusals, 10, "each refusal is on the record with who asked");
+    let refused = |event: &str| trail.iter().filter(|e| e.fields.get("event").and_then(Value::as_str) == Some(event)).count();
+    assert_eq!((refused("person_only_refused"), refused("board_share_refused")), (8, 2), "each refusal is on the record with who asked");
 }
 
 #[test]
