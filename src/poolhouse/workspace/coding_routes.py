@@ -9,6 +9,7 @@ from pathlib import Path
 from poolhouse import coding, harnessing, hub, isolation, roles
 from poolhouse.fleet import setup_context
 from poolhouse.fleet.html_preview import UNAVAILABLE, snapshot
+from poolhouse.http import Malformed, read_body
 from poolhouse.workspace import localagent, localmodel, localroute
 from poolhouse.workspace.boardroute import Request
 from poolhouse.workspace.coding_turns import Manager
@@ -74,8 +75,7 @@ def route(request) -> bool:
         refused = localroute._post_refusal(Request(request.method, request.path, headers,
                                        request.handler.server.server_address[1], True))
         if refused:
-            code, _extra, raw = refused
-            request.send(code, json.loads(raw))
+            request.send(refused.status, json.loads(refused.body))
             return True
     if request.ui.conversations is None:
         request.send(503, {"error": "saved conversations are unavailable"})
@@ -116,10 +116,10 @@ def route(request) -> bool:
 
 
 def _body(request) -> dict:
-    length = request.header("Content-Length", "0")
-    if not length.isascii() or not length.isdigit() or len(length) > 8 or int(length) > LIMIT:
-        raise ValueError("invalid or excessive request length")
-    body = json.loads(request.handler.rfile.read(int(length)))
+    try:
+        body = json.loads(read_body(request.handler, LIMIT))
+    except Malformed as bad:
+        raise ValueError("invalid or excessive request length") from bad
     if not isinstance(body, dict):
         raise ValueError("the request must be an object")
     return body

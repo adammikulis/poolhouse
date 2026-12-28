@@ -1,6 +1,7 @@
 """Registered endpoint revisions and explicit owner actions, with no external network."""
 from __future__ import annotations
 
+import email.message
 import io
 import json
 import socket
@@ -60,7 +61,9 @@ class Request:
     def __init__(self, path, method='GET', body=None, raw=None):
         self.path, self.method = path, method
         data = raw if raw is not None else json.dumps(body or {}).encode()
-        self.handler = SimpleNamespace(rfile=io.BytesIO(data))
+        headers = email.message.Message()
+        headers['Content-Length'] = str(len(data))
+        self.handler = SimpleNamespace(headers=headers, rfile=io.BytesIO(data))
         self.length, self.response = str(len(data)), None
     def header(self, name, default=''):
         return self.length if name == 'Content-Length' else default

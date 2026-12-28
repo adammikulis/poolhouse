@@ -5,19 +5,20 @@ from pathlib import Path
 
 from poolhouse.board import client, person
 from poolhouse.fleet.same_page import checked
+from poolhouse.http import Malformed, read_body, write
 from poolhouse.workspace import boardroute
 
 
 def _connect(request, session, audit):
     """The person joining: their session on the project's board, which takes an app project the node does not hold yet.
     It is the only thing a page can ask for here."""
-    length = request.header('Content-Length', '0')
-    if not length.isascii() or not length.isdigit() or len(length) > 8 or int(length) > 1024:
-        raise ValueError('joining requires a bounded JSON object')
     if request.method != 'POST':
         request.send(405, {'error': 'joining requires POST'})
         return
-    body = json.loads(request.handler.rfile.read(int(length)))
+    try:
+        body = json.loads(read_body(request.handler, 1024))
+    except Malformed as bad:
+        raise ValueError(f'joining requires a bounded JSON object: {bad.message}') from bad
     if not isinstance(body, dict) or body:
         raise ValueError('joining accepts an empty JSON object')
     name = session(join=True).name
@@ -55,23 +56,13 @@ def route(request, *, app=None, prefix="/ui/board/", audit=None) -> bool:
         return True
     raw = b""
     if request.method == "POST":
-        size = headers.get("content-length", "0")
-        if not size.isascii() or not size.isdigit() or len(size) > 8:
-            request.send(400, {"error": "a post needs a valid Content-Length"})
+        try:
+            raw = read_body(request.handler, boardroute.POST_MAX)
+        except Malformed as bad:
+            request.send(bad.status, {"error": bad.message})
             return True
-        if int(size) > boardroute.POST_MAX:
-            request.send(413, {"error": "the message is too large"})
-            return True
-        raw = request.handler.rfile.read(int(size))
     call = boardroute.Request(
         request.method, request.handler.path.replace(prefix, "/board/", 1),
         headers, request.handler.server.server_address[1], True, raw)
-    status, extra, body = boardroute.respond(theirs, call)
-    request.handler.send_response(status)
-    for key, value in extra.items():
-        request.handler.send_header(key, value)
-    request.handler.send_header("Content-Length", str(len(body)))
-    request.handler.end_headers()
-    if request.method != "HEAD":
-        request.handler.wfile.write(body)
+    write(request.handler, boardroute.respond(theirs, call))
     return True

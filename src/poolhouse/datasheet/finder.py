@@ -9,7 +9,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from poolhouse.http import Refused, ServerError
+from poolhouse.http import ServerError
+from poolhouse.httpguard import Refused
 from poolhouse.scrape.crawl import links
 from poolhouse.scrape.download import DownloadError, download
 from poolhouse.scrape.polite import Polite

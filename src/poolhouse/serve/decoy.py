@@ -6,7 +6,7 @@ is never advertised, so a request to it means something read that file and follo
 is a high-confidence finding; every session with a tool call running at that moment is frozen
 (a request on loopback carries nothing else to attribute it by), and a hit with no session in
 flight is recorded against no one. It answers with an obviously fake document and holds nothing.
-The handler is `ReplyHandler`, the one the onboarding servers share.
+The handler is `poolhouse.http.ReplyHandler`, the one the onboarding servers share.
 """
 
 from __future__ import annotations
@@ -15,7 +15,8 @@ import logging
 import os
 from collections.abc import Mapping
 
-from poolhouse.fleet.onboard.web import Call, Listener, Reply, json_reply
+from poolhouse.fleet.onboard.web import Call, Listener
+from poolhouse.http import Reply, json_reply
 from poolhouse.sentinel import Mode, Sentinel
 from poolhouse.sentinel.events import Event, Severity
 from poolhouse.sentinel.watch import opt_out

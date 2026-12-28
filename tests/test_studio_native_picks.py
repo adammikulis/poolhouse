@@ -1,5 +1,6 @@
 """Native selection proofs never replace the current source registry's authorization."""
 import copy
+import email.message
 import io
 import json
 import threading
@@ -171,9 +172,12 @@ def handler(picker, *, secret='native-only', path=None, request=None, headers=No
     body = json.dumps(request or {}).encode()
     replies = []
     fields = {'Content-Length': str(len(body)), 'X-Poolhouse-Launch': secret, **(headers or {})}
+    message = email.message.Message()   # what `http.server` hands a handler
+    for name, value in fields.items():
+        message[name] = value
     context = SimpleNamespace(path=path or NATIVE + 'a' * 32 + '/begin', method='POST', client_ip='127.0.0.1',
                               host_header='127.0.0.1:8770', header=lambda name, default='': fields.get(name, default),
-                              handler=SimpleNamespace(rfile=io.BytesIO(body)),
+                              handler=SimpleNamespace(headers=message, rfile=io.BytesIO(body)),
                               ui=SimpleNamespace(launch=SimpleNamespace(matches=lambda value: value == 'native-only'),
                                                  host_ok=lambda host: host == '127.0.0.1:8770', studio_native_picks=picks),
                               _service=lambda: (SimpleNamespace(authorize=lambda *args: True), principal),

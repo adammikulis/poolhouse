@@ -23,15 +23,15 @@ import zlib
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from poolhouse import lazy
-from poolhouse.files import writing
 
 __all__ = [
     "DEFAULT",
     "DOWNLOAD",
     "MOST_BYTES",
+    "RETRY_STATUS",
+    "USER_AGENT",
     "Fetched",
     "Interrupted",
     "Limits",
@@ -41,7 +41,6 @@ __all__ = [
     "address_refusal",
     "allowed_address",
     "allowed_hosts",
-    "download",
     "fetch",
     "local_name",
     "on_this_network",
@@ -56,6 +55,8 @@ CHUNK = 64 * 1024
 MOST_RATIO = 200
 REDIRECTS = {301, 302, 303, 307, 308}
 USER_AGENT = "poolhouse"
+RETRY_STATUS = frozenset({408, 429, 500, 502, 503, 504})
+"""What a server answers when it is busy or still loading, and not because the request is wrong: a request is tried again on these."""
 MIN_RATE = 8 * 1024
 """The fewest bytes of body a second a file may average over a window before its connection is
 dropped."""
@@ -511,19 +512,3 @@ def stream(url: str, *, headers: dict[str, str] | None = None,
                         _body(response, trip), seen)
     finally:
         conn.close()
-
-
-def download(url: str, dest: Path | str, *, headers: dict[str, str] | None = None,
-             limits: Limits = DOWNLOAD) -> Path:
-    """``url``'s body streamed to ``dest`` in one step; nothing is left behind when it fails."""
-    trip = Trip.begin(limits)
-    response, conn, _, _ = _open(url, "GET", None, _request(headers), trip)
-    try:
-        if response.status != 200:
-            raise Refused(f"{url} answered {response.status}")
-        with writing(Path(dest)) as draft, draft.open("wb") as out:
-            for piece in _body(response, trip):
-                out.write(piece)
-    finally:
-        conn.close()
-    return Path(dest)

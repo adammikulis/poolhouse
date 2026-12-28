@@ -48,7 +48,7 @@ def route(request, *, prefix="/ui/jobs", project=None, app=None) -> bool:
     headers = {key.lower(): value for key, value in request.handler.headers.items()}
     refused = checked(request.method, headers, request.handler.server.server_address[1], writes=True)
     if refused:
-        request.send(refused[0], json.loads(refused[2]))
+        request.send(refused.status, json.loads(refused.body))
         return True
     try:
         session = person.app_project(app.root, app.tree, app.joinable) if app else person.session(Path.cwd())

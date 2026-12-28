@@ -90,7 +90,10 @@ EGRESS = {
     "socket.create_connection",
 }
 EGRESS_PREFIX = ("poolhouse.http.", "poolhouse.httpguard.")
-HTTP_DATA_CONSTRUCTORS = {"poolhouse.http.Options", "poolhouse.http.Retry", "poolhouse.http.Cancellation", "poolhouse.http.cancel_scope"}
+HTTP_NOT_EGRESS = {"poolhouse.http.Options", "poolhouse.http.Retry", "poolhouse.http.Cancellation", "poolhouse.http.cancel_scope",
+                   "poolhouse.http.Reply", "poolhouse.http.json_reply", "poolhouse.http.json_body", "poolhouse.http.Malformed",
+                   "poolhouse.http.read_body", "poolhouse.http.write"}
+"""What `poolhouse.http` offers that opens no connection: request data, and the reading of a request and writing of an answer by a server."""
 HUMAN = {"refuse_agent", "mint", "mint_gated", "protect", "agent_may"}
 DESKTOP_WORDS = ("osascript", "notify-send", "powershell", "toast")
 KEYSTORE_WORDS = ("add-generic-password", "find-generic-password", "keyring", "secret-tool")
@@ -328,7 +331,7 @@ def find_calls(found: dict[str, Surface], where: str, tree: ast.Module) -> None:
             add(found, "spawn", f"{sub}:{sym}", f"{sub}:{sym}")
         elif name in LISTEN or (last in LISTEN_ATTRS and not name.startswith("poolhouse")) or (last == "bind" and node.args):
             add(found, "listener", f"{sub}:{sym}", f"{sub}:{sym}")
-        elif name in EGRESS or (name.startswith(EGRESS_PREFIX) and (name not in HTTP_DATA_CONSTRUCTORS
+        elif name in EGRESS or (name.startswith(EGRESS_PREFIX) and (name not in HTTP_NOT_EGRESS
                 or "*" in rebound or dotted(node.func).split(".", 1)[0] in rebound)):
             add(found, "egress", f"{sub}:{sym}", f"{sub}:{sym}")
         elif name in ("authority.require", "poolhouse.authority.require") or (last in HUMAN and (name == last or "human" in name or name.startswith("poolhouse"))):

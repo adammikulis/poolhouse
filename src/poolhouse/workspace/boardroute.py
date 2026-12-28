@@ -20,8 +20,9 @@ from urllib.parse import parse_qs, urlsplit
 from poolhouse import activity
 from poolhouse.board import client, person
 from poolhouse.board.session import Session
-from poolhouse.fleet.onboard.web import Call, Listener, Reply as WebReply
-from poolhouse.fleet.same_page import MAX_BODY, SAFE, Reply, checked, reply
+from poolhouse.fleet.onboard.web import Call, Listener
+from poolhouse.fleet.same_page import MAX_BODY, SAFE, checked, reply
+from poolhouse.http import Reply
 from poolhouse.ui import assets
 from poolhouse.workspace import board_page, plain
 
@@ -98,8 +99,7 @@ def _file(s: Session, handle: str) -> Reply:
                            "type": meta["type"], "sha256": hashlib.sha256(data).hexdigest()})
     name = re.sub(r"[^A-Za-z0-9._-]", "_", str(meta["name"]))[:80] or "file"
     activity.record("board.file", subject=meta["id"], meta={"size": meta["size"]})
-    return 200, {**SAFE, "Content-Type": "text/plain; charset=utf-8",
-                 "Content-Disposition": f'attachment; filename="{name}.txt"'}, data
+    return Reply(200, data, {**SAFE, "Content-Disposition": f'attachment; filename="{name}.txt"'}, "text/plain; charset=utf-8")
 
 
 def _answer(s: Session, route: str, query: Mapping[str, list[str]]) -> Any:
@@ -170,16 +170,15 @@ def _page(req: Request) -> Reply:
         return bad
     path = urlsplit(req.target).path
     if path in ("/", "/board"):
-        return 200, {**SAFE, "Content-Type": "text/html; charset=utf-8",
-                     "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; "
-                                                "style-src 'self' 'unsafe-inline'; connect-src 'self'"}, PAGE.encode()
+        return Reply(200, PAGE.encode(), {**SAFE, "Content-Security-Policy": "default-src 'none'; script-src 'self' 'unsafe-inline'; "
+                                                  "style-src 'self' 'unsafe-inline'; connect-src 'self'"}, "text/html; charset=utf-8")
     name = path.removeprefix("/ui/poolhouse-ui/")
     found = assets().get(name) if path.startswith("/ui/poolhouse-ui/") else None
     if found is None:
-        return 404, SAFE, b""
+        return Reply(404, b"", dict(SAFE))
     kind = "text/css" if name.endswith(".css") else "text/javascript" if name.endswith(".js") \
         else "application/json"
-    return 200, {**SAFE, "Content-Type": f"{kind}; charset=utf-8"}, found.read_bytes()
+    return Reply(200, found.read_bytes(), dict(SAFE), f"{kind}; charset=utf-8")
 
 
 def session_ok(headers: Mapping[str, str], secret: str) -> bool:
@@ -206,17 +205,16 @@ class _Route:
         given = parse_qs(urlsplit(call.path).query).get("session", [""])[0]
         return bool(given) and hmac.compare_digest(given.encode(), self.session.encode())
 
-    def __call__(self, call: Call) -> WebReply:
+    def __call__(self, call: Call) -> Reply:
         headers = {k.lower(): v for k, v in call.headers.items()}
         wanted = int(headers.get("content-length", "0") or 0) if headers.get("content-length", "0").isdigit() else 0
         body = call.body(POST_MAX) if call.method == "POST" and 0 < wanted <= POST_MAX else b""
         req = Request(call.method, call.path, headers, self.port, session_ok(headers, self.session), body)
         board = urlsplit(call.path).path.startswith(PREFIX)
-        status, headers, body = respond(self.person_session, req) if board else _page(req)
-        if status == 200 and not board and self.opened_with_session(call):
-            headers["Set-Cookie"] = f"{COOKIE}={self.session}; HttpOnly; SameSite=Strict; Path=/"
-        kind = headers.pop("Content-Type", "application/octet-stream")
-        return WebReply(status, body, headers, kind)
+        answer = respond(self.person_session, req) if board else _page(req)
+        if answer.status == 200 and not board and self.opened_with_session(call):
+            answer.headers["Set-Cookie"] = f"{COOKIE}={self.session}; HttpOnly; SameSite=Strict; Path=/"
+        return answer
 
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>Board</title>

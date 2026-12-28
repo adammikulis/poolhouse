@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 
-from poolhouse.http import Refused
+from poolhouse.httpguard import Refused
 from poolhouse.scrape.download import ACCEPT_CAD, DownloadError, Wanted, as_dict, download, kind_of
 from poolhouse.scrape.polite import Disallowed, Polite
 from tests.web_site import allow_all, serving

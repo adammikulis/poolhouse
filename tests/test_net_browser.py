@@ -15,8 +15,8 @@ from http.server import BaseHTTPRequestHandler
 import pytest
 
 from poolhouse import httpguard, web
-from poolhouse.http import Refused, Server
-from poolhouse.httpguard import Limits
+from poolhouse.http import Server
+from poolhouse.httpguard import Limits, Refused
 
 pytest_plugins = ["tests.sandbox_kit"]
 browser = importlib.import_module("poolhouse.scrape.browser")  # the package exports a function of the same name

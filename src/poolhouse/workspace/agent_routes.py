@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from poolhouse.board import person
+from poolhouse.http import Malformed, read_body, write
 from poolhouse.workspace import limits, localroute
 from poolhouse.workspace.boardroute import Request
 
@@ -16,22 +17,12 @@ def route(request, *, root=None) -> bool:
     headers = {key.lower(): value for key, value in request.handler.headers.items()}
     raw = b''
     if request.method == 'POST':
-        length = headers.get('content-length', '0')
-        if not length.isascii() or not length.isdigit() or len(length) > 8:
-            request.send(400, {'error': 'invalid request length'})
+        try:
+            raw = read_body(request.handler, localroute.BODY_MAX)
+        except Malformed as bad:
+            request.send(bad.status, {'error': bad.message})
             return True
-        if int(length) > localroute.BODY_MAX:
-            request.send(413, {'error': 'agent configuration is too large'})
-            return True
-        raw = request.handler.rfile.read(int(length))
     call = Request(request.method, request.handler.path.replace('/ui/agents/', '/agents/', 1),
                    headers, request.handler.server.server_address[1], True)
-    code, extra, body = localroute.respond(limits.root(), lambda: person.session(Path(root) if root else Path.cwd()), call, raw)
-    handler = request.handler
-    handler.send_response(code)
-    for key, value in extra.items():
-        handler.send_header(key, value)
-    handler.send_header('Content-Length', str(len(body)))
-    handler.end_headers()
-    handler.wfile.write(body)
+    write(request.handler, localroute.respond(limits.root(), lambda: person.session(Path(root) if root else Path.cwd()), call, raw))
     return True

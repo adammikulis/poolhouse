@@ -1,8 +1,8 @@
 """What a request is allowed to claim about its own size and speed.
 
 A member-supplied ``Content-Length``, ``Range`` or ``Content-Range`` is a claim, not a fact:
-`declared_length` and `content_range` refuse the ones that are malformed, negative, absurdly
-large or inconsistent, `read_body` reads exactly what was declared within a deadline, and
+`content_range` and `requested_range` refuse the ones that are malformed, negative, absurdly
+large or inconsistent (`poolhouse.http.read_body` reads exactly what was declared within a deadline), and
 `LimitedServer` caps how many connections are open and how long a client may take to send
 its headers.
 """
@@ -15,68 +15,21 @@ import re
 import socket
 import ssl
 import threading
-import time
 from collections.abc import Callable
 from typing import Any
 
-from poolhouse.http import MOST_BODY, Server
+from poolhouse.http import Malformed, Server
 
-__all__ = ["HEADER_S", "MOST_BODY", "MOST_CONNECTIONS", "MOST_UPLOAD", "Limited",
-           "LimitedServer", "Malformed", "addressed_to_this_machine", "content_range", "declared_length", "read_body",
-           "requested_range"]
+__all__ = ["HEADER_S", "MOST_CONNECTIONS", "MOST_UPLOAD", "Limited", "LimitedServer", "addressed_to_this_machine",
+           "content_range", "requested_range"]
 
 MOST_UPLOAD = 24 << 20
 MOST_CONNECTIONS = 64
 HEADER_S = 15.0
 SOCKET_S = 30.0
 HANDSHAKE_S = 10.0
-SLOWEST_BYTES_PER_S = 16 * 1024
-DIGITS = re.compile(r"[0-9]{1,18}")
 RANGE = re.compile(r"bytes (?P<start>[0-9]{1,18})-(?P<end>[0-9]{1,18})/(?P<total>[0-9]{1,18}|\*)")
 SPAN = re.compile(r"bytes=(?P<start>[0-9]{1,18})-(?P<end>[0-9]{0,18})")
-
-
-class Malformed(Exception):
-    """A request whose framing is refused: the HTTP status and what to tell the client."""
-
-    def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status, self.message = status, message
-
-
-def declared_length(headers: Any, most: int = MOST_BODY) -> int:
-    """The ``Content-Length`` a request declares, 0 when it declares none.
-
-    Refused with 400 unless it is one run of digits (no sign, no spaces, no repeats that
-    disagree) and with 413 above ``most``.
-    """
-    seen = {value.strip() for value in headers.get_all("Content-Length") or []}
-    if not seen:
-        return 0
-    if len(seen) > 1 or not DIGITS.fullmatch(next(iter(seen))):
-        raise Malformed(400, "Content-Length is not a single non-negative number")
-    length = int(next(iter(seen)))
-    if length > most:
-        raise Malformed(413, f"the body is {length} bytes; the most taken is {most}")
-    return length
-
-
-def read_body(handler: Any, most: int = MOST_BODY) -> bytes:
-    """Exactly the bytes the request declares, or `Malformed` for a lie, a stall or an excess."""
-    length = declared_length(handler.headers, most)
-    deadline = time.monotonic() + 30.0 + length / SLOWEST_BYTES_PER_S
-    out = bytearray()
-    while len(out) < length:
-        if time.monotonic() > deadline:
-            raise Malformed(408, "the body arrived too slowly")
-        try:
-            piece = handler.rfile.read(min(1 << 20, length - len(out)))
-        except (TimeoutError, OSError):
-            raise Malformed(408, "the body stopped arriving") from None
-        if not piece:
-            raise Malformed(400, f"the body ended at {len(out)} of {length} bytes")
-        out += piece
-    return bytes(out)
 
 
 def content_range(header: str, length: int) -> tuple[int, int | None]:

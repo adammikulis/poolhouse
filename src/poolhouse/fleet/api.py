@@ -27,6 +27,7 @@ from typing import Any
 from poolhouse import sealing, sentinel
 from poolhouse.files import promote
 from poolhouse.graph.guard import MAX_BODY
+from poolhouse.http import MOST_BODY, Malformed, Reply, read_body, write
 from poolhouse.hub import remote
 from poolhouse.macauth import Verdict
 from poolhouse.sentinel.adapters import watch_authenticator
@@ -61,13 +62,10 @@ from .files import (
     stream_digest,
 )
 from .framing import (
-    MOST_BODY,
     MOST_UPLOAD,
     Limited,
-    Malformed,
     addressed_to_this_machine,
     content_range,
-    read_body,
     requested_range,
 )
 from .infer_proxy import InferProxy
@@ -185,15 +183,8 @@ def make_handler(daemon: Daemon) -> type[BaseHTTPRequestHandler]:
                 key, verdict, _ = opening
                 body = sealing.seal(key, body, sealing.response_data(verdict.nonce, code))
                 headers[sealing.HEADER] = "1"
-            self.send_response(code)
-            self.send_header("Content-Type", content_type or (
-                "application/octet-stream" if raw is not None else "application/json"))
-            self.send_header("Content-Length", str(len(body)))
-            for k, v in headers.items():
-                self.send_header(k, v)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
+            write(self, Reply(code, body, headers, content_type or (
+                "application/octet-stream" if raw is not None else "application/json")))
 
         def _send_file(self, target: Path, start: int = 0,
                        end: int | None = None, *, handle: Any = None) -> None:

@@ -10,7 +10,7 @@ import json
 import re
 import socket
 
-from poolhouse import httpguard
+from poolhouse import httpguard, net
 from poolhouse.graph.guard import MAX_BODY
 from poolhouse.json_objects import unique_object
 
@@ -76,15 +76,16 @@ def deliver(destination: dict, envelope: dict, *, authorize) -> dict:
             raise httpguard.Refused('Delivery cannot change its address')
         return [address]  # One connection attempt: no retry after a possibly committed POST.
 
-    limits = httpguard.Limits(max_bytes=MAX_BODY, follow_redirects=False, resolver=pinned, vet=exact)
     headers = {'Content-Type': 'application/json', 'Idempotency-Key': envelope['delivery_id'],
                'X-Poolhouse-Request-Digest': envelope['request_digest']}
+    ask = net.Ask(purpose='delivery', admit=False, method='POST', data=body, headers=headers, max_bytes=MAX_BODY,
+                  follow_redirects=False, resolver=pinned, vet=exact)
     try:
         _current(authorize)
     except PermissionError:
         return {'state': 'blocked', 'reason': 'authorization_revoked'}
     try:
-        response = httpguard.fetch(url, method='POST', data=body, headers=headers, limits=limits)
+        response = net.default().get(url, ask)
         _current(authorize)
         if not 200 <= response.status < 300:
             return {'state': 'interrupted', 'status': response.status, 'reason': 'receipt_unconfirmed'}

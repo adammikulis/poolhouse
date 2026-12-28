@@ -1,5 +1,6 @@
 """Private setup metadata never turns readiness or synthetic samples into real grants."""
 import copy
+import email.message
 import io
 import json
 import threading
@@ -104,8 +105,10 @@ def setup(tmp_path):
 def handler(method='GET', body=None):
     raw = json.dumps(body or {}).encode()
     result = []
+    headers = email.message.Message()   # what `http.server` hands a handler
+    headers['Content-Length'] = str(len(raw))
     return SimpleNamespace(method=method, header=lambda *_: str(len(raw)),
-                           handler=SimpleNamespace(rfile=io.BytesIO(raw)),
+                           handler=SimpleNamespace(headers=headers, rfile=io.BytesIO(raw)),
                            send=lambda status, value: result.append((status, value)), result=result)
 
 

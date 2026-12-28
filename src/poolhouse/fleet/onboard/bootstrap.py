@@ -22,11 +22,12 @@ from dataclasses import dataclass
 
 from poolhouse import macauth
 from poolhouse.fleet import tls
+from poolhouse.http import Reply
 from poolhouse.safenames import Unsafe, safe_filename, safe_join
 
 from .events import BUS, Bus
 from .transfer import Share
-from .web import Call, Listener, Reply
+from .web import Call, Listener
 
 __all__ = ["INSTALLER", "BootstrapServer", "Offer", "Terms", "spki_pin"]
 

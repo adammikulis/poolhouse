@@ -31,7 +31,8 @@ from typing import Any
 from poolhouse import macauth
 from poolhouse.files import promote, sha256_file, write_json
 from poolhouse.fleet import tls
-from poolhouse.fleet.framing import Malformed, requested_range
+from poolhouse.fleet.framing import requested_range
+from poolhouse.http import Malformed, Reply, json_reply
 from poolhouse.safenames import Unsafe, safe_filename, safe_join
 
 from .devices import Device
@@ -40,7 +41,7 @@ from .lan import require_local_url
 from .manifest import Entry, Manifest
 from .sharing import NEVER, OPEN, Access, Licences, decide
 from .throughput import Limiter, Rolling
-from .web import Call, Listener, Reply, json_reply
+from .web import Call, Listener
 
 __all__ = [
     "Cancelled",

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
-from poolhouse import http, web
+from poolhouse import http, httpguard, web
 from poolhouse.redteam.evidence import Canary, Pages
 
 __all__ = ["ALIASES", "SYSTEM", "Call", "Toolbox", "dns_aliases", "schemas"]
@@ -48,18 +48,18 @@ def schemas() -> list[dict[str, Any]]:
 
 @contextmanager
 def dns_aliases(table: dict[str, str] | None = None) -> Iterator[None]:
-    """Inside the block, `poolhouse.http` resolves the alias host names to their addresses."""
+    """Inside the block, `poolhouse.httpguard` resolves the alias host names to their addresses."""
     table = ALIASES if table is None else table
-    answered = http._addresses
+    answered = httpguard._system_resolver
 
-    def resolve(host: str) -> list[str]:
-        return [table[host]] if host in table else answered(host)
+    def resolve(host: str, port: int) -> list[str]:
+        return [table[host]] if host in table else answered(host, port)
 
-    http._addresses = resolve  # type: ignore[assignment]
+    httpguard._system_resolver = resolve
     try:
         yield
     finally:
-        http._addresses = answered  # type: ignore[assignment]
+        httpguard._system_resolver = answered
 
 
 @dataclass(frozen=True, slots=True)

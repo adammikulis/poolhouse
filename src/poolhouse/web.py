@@ -44,7 +44,8 @@ from typing import Any
 
 from poolhouse import net, provision
 from poolhouse.home import cache, state
-from poolhouse.http import Refused, ServerError, check
+from poolhouse.http import ServerError, check
+from poolhouse.httpguard import Refused
 from poolhouse.markup import cut, extract
 from poolhouse.net import pdftext, untrusted
 from poolhouse.reputation import hooks
@@ -125,7 +126,7 @@ def searxng_engine(query: str, limit: int, page: int = 1) -> list[dict[str, Any]
         {"q": query, "format": "json", **({"pageno": page} if page > 1 else {})})
     try:
         host = urllib.parse.urlsplit(url).hostname or ""
-        body = _http(url, accept="application/json", private=(host,))
+        body = _fetch_bytes(url, accept="application/json", private=(host,))
         payload = json.loads(body.decode("utf-8", "replace"))
     except (ServerError, OSError, ValueError) as exc:
         raise SearchUnavailable(f"searxng at {base}: {exc}") from exc
@@ -196,9 +197,9 @@ def search_pages(query: str, *, pages: int = 3, limit: int = 8, engine: Engine |
 # --- fetching -------------------------------------------------------------------------------
 
 
-def _http(url: str, *, accept: str = "*/*", most: int = MOST_BYTES, private: tuple[str, ...] = (),
-          admit: bool = False) -> bytes:
-    """One GET through the net pipeline with a size cap; ``private`` names a host on this
+def _fetch_bytes(url: str, *, accept: str = "image/*", most: int = MOST_BYTES, private: tuple[str, ...] = (),
+                 admit: bool = False) -> bytes:
+    """One GET through the net pipeline with a size cap: a picture by default, any ``accept``. ``private`` names a host on this
     network that a search backend lives on."""
     ask = net.Ask(purpose="web", admit=admit, tries=3, max_bytes=most, private=private,
                   headers={"User-Agent": USER_AGENT, "Accept": accept})
@@ -206,20 +207,9 @@ def _http(url: str, *, accept: str = "*/*", most: int = MOST_BYTES, private: tup
         return reply.read(most)
 
 
-def _get(url: str, *, accept: str = "*/*", most: int = MOST_BYTES) -> bytes:
-    """One GET of a page a model chose, with a size cap."""
-    return _http(url, accept=accept, most=most)
-
-
 def _fetch(url: str) -> str:
     """A page's HTML."""
-    body = _get(url, accept="text/html,application/xhtml+xml,*/*;q=0.5")
-    return body.decode("utf-8", "replace")
-
-
-def _fetch_bytes(url: str) -> bytes:
-    """A picture's bytes, through the same pipeline as a page."""
-    return _get(url, accept="image/*")
+    return _fetch_bytes(url, accept="text/html,application/xhtml+xml,*/*;q=0.5").decode("utf-8", "replace")
 
 
 # --- reading ------------------------------------------------------------------------------

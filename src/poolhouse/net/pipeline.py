@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from poolhouse import http, httpguard
-from poolhouse.httpguard import Fetched, Limits, Refused
+from poolhouse.httpguard import Fetched, Limits, Refused, Resolver
 from poolhouse.net import observed, policy as hosts
 from poolhouse.net.policy import mirror_netloc
 from poolhouse.net.scan import Scanner, ScanPolicy
@@ -28,14 +28,15 @@ __all__ = ["ASK", "PAGE", "Ask", "Pipeline", "Reply", "bearer", "default", "libr
 
 PAGE = Limits(max_bytes=8 * 1024 * 1024, deadline_s=60.0)
 """The limits of a page or an API answer held in memory."""
-RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
 
 
 @dataclass(frozen=True, slots=True)
 class Ask:
     """How one request is made: its ``purpose`` (named in a refusal), extra ``headers``, a bearer
     ``token`` (https only), whether the host policy applies (``admit``), retries, a size cap and ``private`` hosts the person named that may be on this
-    network."""
+    network. ``method`` and ``data`` make it a POST or PUT; ``timeout`` and ``deadline_s`` replace the pipeline's, a zero keeps them;
+    ``follow_redirects`` False returns a redirect as the answer; ``resolver`` answers for DNS (a destination fixed to one address); ``vet`` is
+    called with every URL after the host policy and raises to refuse (a destination fixed to one URL)."""
 
     purpose: str = "fetch"
     headers: dict[str, str] = field(default_factory=dict)
@@ -46,6 +47,13 @@ class Ask:
     max_bytes: int = 0
     private: tuple[str, ...] = ()
     check: Callable[[], None] | None = field(default=None, repr=False, compare=False)
+    method: str = "GET"
+    data: bytes | None = field(default=None, repr=False)
+    timeout: float = 0.0
+    deadline_s: float = 0.0
+    follow_redirects: bool = True
+    resolver: Resolver | None = field(default=None, repr=False, compare=False)
+    vet: Callable[[str], None] | None = field(default=None, repr=False, compare=False)
 
 
 ASK = Ask()
@@ -122,11 +130,12 @@ class Pipeline:
         return replace(self.limits, vet=vet, **changes)  # type: ignore[arg-type]
 
     def get(self, url: str, ask: Ask = ASK) -> Fetched:
-        """``url``'s answer. `Refused` for a host the policy does not admit, a private
+        """``url``'s answer (a POST when ``ask`` carries ``data``). `Refused` for a host the policy does not admit, a private
         address at any hop, a downgrade, or a body over the limit."""
         limits = self._limits(ask)
         try:
-            got = httpguard.fetch(url, headers=bearer(url, ask.headers, ask.token, self.plain()), limits=limits)
+            got = httpguard.fetch(url, method=ask.method, data=ask.data,
+                                  headers=bearer(url, ask.headers, ask.token, self.plain()), limits=limits)
         except Refused as exc:
             observed.refused(url, exc)
             raise
@@ -138,7 +147,10 @@ class Pipeline:
         return self.limits.allow_hosts | httpguard.allowed_hosts() | mirror_hosts()
 
     def _limits(self, ask: Ask) -> Limits:
-        changes: dict[str, object] = {"max_bytes": ask.max_bytes} if ask.max_bytes else {}
+        changes: dict[str, object] = {name: value for name in ("max_bytes", "timeout", "deadline_s", "resolver")
+                                      if (value := getattr(ask, name))}
+        if not ask.follow_redirects:
+            changes["follow_redirects"] = False
         if ask.private:
             changes["allow_hosts"] = self.limits.allow_hosts | frozenset(ask.private)
         limits = self.limited(ask.purpose, admit=ask.admit, **changes)
@@ -149,6 +161,8 @@ class Pipeline:
                 ask.check()
             if policy_vet is not None:
                 policy_vet(url)
+            if ask.vet is not None:
+                ask.vet(url)
             if ask.check is not None:
                 ask.check()
 
@@ -168,7 +182,7 @@ class Pipeline:
                     return
                 error = http.ServerError(f"{http.shown(url)} -> HTTP {shown.status}",
                                          status=shown.status, headers=shown.headers)
-            if shown.status not in RETRY_STATUS or attempt == tries - 1:
+            if shown.status not in httpguard.RETRY_STATUS or attempt == tries - 1:
                 raise error
             self.sleep(ask.backoff * (attempt + 1))
 

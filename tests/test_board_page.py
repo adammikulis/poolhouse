@@ -108,12 +108,12 @@ def test_the_route_without_a_signed_in_person_answers_401_and_in_no_project_403(
     port = 1
     session = lambda: person.session(Path.cwd(), team.client)  # noqa: E731
     assert boardroute.respond(session, boardroute.Request("GET", "/board/boards", {"host": f"127.0.0.1:{port}"},
-                                                       port, signed_in=False))[0] == 401
+                                                       port, signed_in=False)).status == 401
 
     def nowhere():
         raise client.Denied("denied", "this directory is not part of a project")
     assert boardroute.respond(nowhere, boardroute.Request("GET", "/board/boards", {"host": f"127.0.0.1:{port}"},
-                                                          port))[0] == 403
+                                                          port)).status == 403
 
 
 def test_the_person_posts_to_a_room_a_thread_and_a_conversation_from_the_page(team, route):

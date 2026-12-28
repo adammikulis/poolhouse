@@ -10,14 +10,14 @@ from __future__ import annotations
 import json
 import ssl
 import threading
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
-from poolhouse.fleet.framing import Limited, LimitedServer, Malformed, read_body
-from poolhouse.graph.serve import ReplyHandler
+from poolhouse.fleet.framing import Limited, LimitedServer
+from poolhouse.http import Malformed, Reply, ReplyHandler, json_reply, read_body
 
-__all__ = ["Call", "Dispatch", "Listener", "Reply", "json_reply"]
+__all__ = ["Call", "Dispatch", "Listener"]
 
 
 @dataclass(slots=True)
@@ -39,22 +39,7 @@ class Call:
         return data
 
 
-@dataclass(slots=True)
-class Reply:
-    status: int
-    body: bytes = b""
-    headers: dict[str, str] = field(default_factory=dict)
-    content_type: str = "application/octet-stream"
-    stream: Iterator[bytes] | None = None
-    length: int = 0
-    """The size of ``stream``, which is sent in place of ``body``."""
-
-
 Dispatch = Callable[[Call], Reply]
-
-
-def json_reply(status: int, document: dict[str, Any]) -> Reply:
-    return Reply(status, json.dumps(document).encode(), content_type="application/json")
 
 
 def _handler(dispatch: Dispatch) -> type[ReplyHandler]:

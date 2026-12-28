@@ -20,9 +20,10 @@ from poolhouse.board import person
 from poolhouse.board.session import Session
 from poolhouse.caller import AgentRefused
 from poolhouse.errors import Denied
-from poolhouse.fleet.onboard.web import Call, Listener, Reply as WebReply
-from poolhouse.fleet.same_page import Reply, checked, reply
+from poolhouse.fleet.onboard.web import Call, Listener
+from poolhouse.fleet.same_page import checked, reply
 from poolhouse.graph.guard import host_ok, refusal
+from poolhouse.http import Reply
 from poolhouse.workspace import (
     boardroute,
     localagent as la,
@@ -159,24 +160,23 @@ class _Route(boardroute._Route):
         super().__init__(session)
         self.base = base
 
-    def __call__(self, call: Call) -> WebReply:
+    def __call__(self, call: Call) -> Reply:
         headers = {k.lower(): v for k, v in call.headers.items()}
         path = urlsplit(call.path).path
         if path.startswith(PREFIX):
             req = Request(call.method, call.path, headers, self.port, session_ok(headers, self.session))
             body = call.body(BODY_MAX + 1) if call.method == "POST" else b""
-            status, out, blob = respond(self.base, self.person_session, req, body)
-            return WebReply(status, blob, out, out.pop("Content-Type", "application/json"))
+            return respond(self.base, self.person_session, req, body)
         if path == "/agents":
             return self._page(call, headers)
         return super().__call__(call)
 
-    def _page(self, call: Call, headers: dict[str, str]) -> WebReply:
-        status, out, _ = boardroute._page(Request(call.method, "/", headers, self.port))
-        if status == 200 and self.opened_with_session(call):
-            out["Set-Cookie"] = f"{COOKIE}={self.session}; HttpOnly; SameSite=Strict; Path=/"
-        blob = AGENTS_PAGE.encode() if status == 200 else b""
-        return WebReply(status, blob, out, out.pop("Content-Type", "text/html; charset=utf-8"))
+    def _page(self, call: Call, headers: dict[str, str]) -> Reply:
+        page = boardroute._page(Request(call.method, "/", headers, self.port))
+        if page.status == 200 and self.opened_with_session(call):
+            page.headers["Set-Cookie"] = f"{COOKIE}={self.session}; HttpOnly; SameSite=Strict; Path=/"
+        page.body = AGENTS_PAGE.encode() if page.status == 200 else b""
+        return page
 
 
 def serve(base: Path, port: int = 0) -> Listener:

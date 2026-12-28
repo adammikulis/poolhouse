@@ -185,7 +185,7 @@ def test_a_503_is_retried_then_succeeds(site):
 
 
 def test_crawl_refuses_private_hosts_by_default(site):
-    from poolhouse.http import Refused
+    from poolhouse.httpguard import Refused
     with pytest.raises(Refused):
         list(pages(f"{site.base}/x", fetch=None, polite=Polite(robots=False)))
 

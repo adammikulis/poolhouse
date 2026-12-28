@@ -49,7 +49,6 @@ FIRST_TRIES = 4
 PROGRESS_BYTES = 64 * 1024
 """New bytes that count as getting somewhere, which starts the count of attempts again."""
 FIRST_WAIT_S, MOST_WAIT_S, WAIT_STEP_S = 1.0, 30.0, 0.2
-BUSY_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 MOST_RESTARTS = 3
 """Times held bytes may be replaced from the beginning before a failed attempt ends the download."""
 RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+|\*)")
@@ -272,7 +271,7 @@ def _bring(pipe: Pipeline, url: str, part: Path, want: Want,
             _check_cancel(hooks.cancel)
             held = _held(part)
             begun = begun or held > 0
-            if isinstance(exc, http.ServerError) and not (begun and exc.status in BUSY_STATUS):
+            if isinstance(exc, http.ServerError) and not (begun and exc.status in httpguard.RETRY_STATUS):
                 raise
             if held >= partial.mark + PROGRESS_BYTES:
                 partial.mark, idle = held, 0

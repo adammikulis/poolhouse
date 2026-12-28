@@ -7,15 +7,16 @@ from __future__ import annotations
 
 import pytest
 
-from poolhouse.http import Refused, Server, check
+from poolhouse.http import Server, check
+from poolhouse.httpguard import Refused
 
 
 @pytest.fixture
 def public_dns(monkeypatch):
     """Every invented host resolves somewhere public, except *.internal, a LAN."""
-    def addresses(host):
+    def addresses(host, _port):
         return ["10.0.0.5"] if host.endswith(".internal") else ["1.2.3.4"]
-    monkeypatch.setattr("poolhouse.http._addresses", addresses)
+    monkeypatch.setattr("poolhouse.httpguard._system_resolver", addresses)
 
 
 def test_a_public_url_passes_the_check(public_dns):
@@ -44,9 +45,9 @@ def test_a_url_on_this_side_of_the_router_is_refused(public_dns, url):
 def test_a_host_dns_cannot_resolve_is_refused(monkeypatch):
     import socket
 
-    def gone(host, port):
+    def gone(*_args, **_named):
         raise socket.gaierror("not found")
-    monkeypatch.setattr("poolhouse.http.socket.getaddrinfo", gone)
+    monkeypatch.setattr("poolhouse.httpguard.socket.getaddrinfo", gone)
     with pytest.raises(Refused, match="cannot resolve"):
         check("https://nowhere.example/")
 
@@ -80,6 +81,70 @@ def test_a_server_binds_without_a_reverse_lookup_and_answers(monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.fixture
+def replying():
+    """``(port, serve)``: a loopback `ReplyHandler` server whose answers come from ``serve(handler)``."""
+    import threading
+
+    from poolhouse.http import ReplyHandler
+
+    made = []
+
+    def start(serve):
+        class Handler(ReplyHandler):
+            def answer(self):
+                return serve(self)
+        server = Server(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        made.append(server)
+        return server.server_port
+    yield start
+    for server in made:
+        server.shutdown()
+        server.server_close()
+
+
+def _ask(port, method="GET", headers=None, body=None):
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(method, "/", body=body, headers=headers or {})
+        r = conn.getresponse()
+        return r.status, r.getheaders(), r.read()
+    finally:
+        conn.close()
+
+
+def test_an_answer_carries_no_store_and_nosniff_once_whatever_it_sets(replying):
+    from poolhouse.http import Reply
+
+    port = replying(lambda handler: Reply(200, b"x", {"cache-control": "no-cache", "X-Mine": "1"}, "text/plain"))
+    status, headers, body = _ask(port)
+    names = [name.lower() for name, _ in headers]
+    held = {n.lower(): v for n, v in headers}
+    assert (status, body) == (200, b"x")
+    assert names.count("cache-control") == 1 and held["cache-control"] == "no-cache"
+    assert names.count("x-content-type-options") == 1 and names.count("content-type") == 1
+    assert held["content-length"] == "1"
+
+
+def test_a_body_over_the_most_taken_is_refused_before_it_is_read(replying):
+    from poolhouse.http import Malformed, json_reply, read_body
+
+    def serve(handler):
+        try:
+            return json_reply(200, {"read": len(read_body(handler, 1024))})
+        except Malformed as bad:
+            handler.close_connection = True
+            return json_reply(bad.status, {"error": bad.message})
+    port = replying(serve)
+    status, _, body = _ask(port, "POST", {"Content-Length": str(1 << 40)}, b"{}")
+    assert status == 413 and b"the most taken is 1024" in body
+    assert _ask(port, "POST", {}, b"x" * 1024)[0] == 200
+    assert _ask(port, "POST", {"Content-Length": "-1"}, b"")[0] == 400
 
 
 def test_a_message_about_a_url_carries_no_password_and_no_secret_parameter():

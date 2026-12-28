@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from poolhouse import net
-from poolhouse.http import Refused, ServerError, check
+from poolhouse.http import ServerError, check
+from poolhouse.httpguard import Refused
 
 USER_AGENT = "Mozilla/5.0 (compatible; poolhouse)"
 

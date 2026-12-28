@@ -27,7 +27,7 @@ LIBRARIES = {"urllib.request", "http.client", "requests", "httpx", "httpx2", "ai
 CALLS = {"socket.create_connection", "urllib.request.urlopen", "urlopen"}
 PROGRAMS = {"curl", "wget", "scp", "sftp", "rsync"}
 GIT_NETWORK = {"clone", "fetch", "pull", "ls-remote", "push", "submodule"}
-REQUESTS = {"open_stream", "request_json", "request_bytes", "request_stream", "head_once"}
+REQUESTS = {"open_stream", "request_json", "request_bytes", "request_stream"}
 
 PIPELINE = ("net/",)
 
