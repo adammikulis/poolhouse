@@ -26,7 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 import poolhouse.serve.binary as binary_module
-from poolhouse import safelaunch
+from poolhouse import runtime_git, safelaunch
 from poolhouse.serve import (
     build,
     build_persist,
@@ -74,11 +74,21 @@ class FakeToolchain:
         self.commit = commit
         self.arches = arches if arches is not None else {"gemma4", "qwen4exp"}
 
+    def install(self, monkeypatch) -> None:
+        """Take the place of `subprocess.run` and of the runner's one start of git."""
+        monkeypatch.setattr(subprocess, "run", self.run)
+        monkeypatch.setattr(runtime_git, "_completed", self.run)
+
     def run(self, argv, **kwargs):
-        self.calls.append(list(argv))
         prog = Path(argv[0]).name
         if prog == "git":
-            return self._git(argv[1:], kwargs.get("cwd"))
+            words, cwd = list(argv[1:]), kwargs.get("cwd")
+            while words[0] in ("-c", "-C"):   # the runner's own options
+                flag, value, *words = words
+                cwd = value if flag == "-C" else cwd
+            self.calls.append([argv[0], *words])
+            return self._git(words, cwd)
+        self.calls.append(list(argv))
         if prog == "cmake":
             return self._cmake(argv[1:], kwargs.get("cwd"))
         return _REAL_RUN(argv, **kwargs)
@@ -137,7 +147,7 @@ def toolchain(monkeypatch):
     """``toolchain(**kw)``: a `FakeToolchain` in place of `subprocess.run`."""
     def start(**kw) -> FakeToolchain:
         chain = FakeToolchain(**kw)
-        monkeypatch.setattr(subprocess, "run", chain.run)
+        chain.install(monkeypatch)
         return chain
     return start
 
@@ -243,7 +253,7 @@ class TestVerificationGatesTheSwitch:
             return _ok()
 
         monkeypatch.setattr(chain, "_cmake", silent_cmake)
-        monkeypatch.setattr(subprocess, "run", chain.run)
+        chain.install(monkeypatch)
 
         code = build.cmd_build(_args())
         assert code == 2

@@ -113,7 +113,7 @@ def test_an_entry_the_index_marks_as_unchanged_is_hashed_from_the_file(repo, fla
 def test_the_tree_hash_starts_from_the_checkouts_index_so_unchanged_files_are_not_rehashed(repo, monkeypatch):
     git(repo, "add", "test_a.py")
     seen = []
-    original = subprocess.run
+    original = runtime_git._completed
 
     def run(command, *args, **kwargs):
         index = (kwargs.get("env") or {}).get("GIT_INDEX_FILE")
@@ -121,7 +121,7 @@ def test_the_tree_hash_starts_from_the_checkouts_index_so_unchanged_files_are_no
             seen.append(Path(index).stat().st_size if Path(index).exists() else 0)
         return original(command, *args, **kwargs)
 
-    monkeypatch.setattr(runtime_git.subprocess, "run", run)
+    monkeypatch.setattr(runtime_git, "_completed", run)
     gate.tree_hash(repo)
     assert seen and seen[0] > 0
 
