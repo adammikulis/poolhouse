@@ -21,7 +21,7 @@ use tempfile::TempDir;
 
 const STUB: &str = r#"#!/bin/sh
 if [ "$1" = "-c" ]; then echo "${STUB_VERSION:-3.13}"; exit 0; fi
-if [ "$1" = "-E" ] && [ "$2" = "-c" ] && [ -z "$5" ]; then echo asked >> "$(dirname "$0")/fence-asked"; [ -e "$(dirname "$0")/no-fence" ] && exit 3; exit 0; fi
+if [ "$1" = "-E" ] && [ "$2" = "-c" ] && [ -z "$5" ]; then echo asked >> "$(dirname "$0")/fence-asked"; [ -e "$(dirname "$0")/no-fence" ] && { echo "the fence cannot be applied here"; exit 3; }; exit 0; fi
 dir="$5"
 tier=$(sed -n 's/.*"tier":"\([a-z]*\)".*/\1/p' "$dir/spec.json")
 case "$tier" in
@@ -45,8 +45,8 @@ impl Rig {
         self.tools.path().join("python").to_string_lossy().into_owned()
     }
 
-    fn repo(&self) -> String {
-        self.tools.path().join("repo").to_string_lossy().into_owned()
+    fn source(&self) -> String {
+        self.tools.path().join("source").to_string_lossy().into_owned()
     }
 
     /// Ask `b` something as `a`'s session.
@@ -103,7 +103,7 @@ fn rig() -> Rig {
     let tools = tempfile::tempdir().unwrap();
     std::fs::write(tools.path().join("python"), STUB).unwrap();
     std::fs::set_permissions(tools.path().join("python"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let executor = tools.path().join("repo/src/poolhouse/fleet");
+    let executor = tools.path().join("source/poolhouse/fleet");
     std::fs::create_dir_all(&executor).unwrap();
     std::fs::write(executor.join("shard_exec.py"), "# the stub never reads this\n").unwrap();
     let (a, b) = (device(), device());
@@ -112,7 +112,7 @@ fn rig() -> Rig {
         // what the process that started the node says: the stub interpreter and checkout, and that it boxes (the stub stands for a fenced run)
         dev.node.lock().unwrap().shard_places = Places {
             python: tools.path().join("python").to_string_lossy().into_owned(),
-            repo: tools.path().join("repo").to_string_lossy().into_owned(),
+            source: tools.path().join("source").to_string_lossy().into_owned(),
         };
     }
     Rig { a, b, tools }
@@ -153,11 +153,11 @@ fn a_vouched_member_is_taken_with_nothing_turned_on() {
 #[test]
 fn a_node_started_with_no_python_says_so_and_nothing_a_session_sends_names_one() {
     let rig = rig();
-    rig.b.node.lock().unwrap().shard_places = Places { python: String::new(), repo: String::new() };
+    rig.b.node.lock().unwrap().shard_places = Places { python: String::new(), source: String::new() };
     let caps = rig.ok("shard_caps", json!({}));
     assert_eq!((caps["allowed"].clone(), caps["accepts"].clone()), (json!(true), json!(false)), "{caps}");
     assert!(caps["reason"].as_str().unwrap().contains("started with no Python 3.13"), "{caps}");
-    for params in [json!({"python": rig.python()}), json!({"repo": rig.repo()}), json!({"mode": "on", "python": rig.python(), "repo": rig.repo()})] {
+    for params in [json!({"python": rig.python()}), json!({"source": rig.source()}), json!({"mode": "on", "python": rig.python(), "source": rig.source()})] {
         let asked = rig.b.call("shard_consent", "", &rig.b.token, params.clone());
         assert_eq!(asked["ok"], false, "a session cannot name the interpreter or the checkout that run a received tree: {asked}");
     }
@@ -384,8 +384,8 @@ fn a_mac_that_cannot_apply_the_fence_neither_advertises_nor_starts_a_run() {
     assert_eq!(rig.ok("shard_caps", json!({}))["accepts"], true);
     std::fs::write(rig.tools.path().join("no-fence"), "").unwrap();
     // The answer is kept while what it depends on is the same: the fence module being written again asks again.
-    std::fs::create_dir_all(rig.tools.path().join("repo/src/poolhouse/isolation")).unwrap();
-    std::fs::write(rig.tools.path().join("repo/src/poolhouse/isolation/test_fence.py"), "# the fence module changed\n").unwrap();
+    std::fs::create_dir_all(rig.tools.path().join("source/poolhouse/isolation")).unwrap();
+    std::fs::write(rig.tools.path().join("source/poolhouse/isolation/test_fence.py"), "# the fence module changed\n").unwrap();
     let caps = rig.ok("shard_caps", json!({}));
     assert_eq!(caps["accepts"], false, "{caps}");
     assert!(caps["reason"].as_str().unwrap().contains("fence"), "{caps}");

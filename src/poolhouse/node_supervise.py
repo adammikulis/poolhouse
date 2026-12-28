@@ -191,8 +191,9 @@ def _program(binary: Path, sha: str, extra: list[str]) -> Path:
 
 
 def shard_places() -> list[str]:
-    """Interpreter and checkout used for received tests."""
-    return ["--shard-python", sys.executable, "--shard-repo", str(Path(__file__).resolve().parents[2])]
+    """Interpreter and package folder for received tests: this installation's own (`src` of a checkout, `site-packages` of a
+    runtime). The tests themselves run in the environment `fleet.shard_runner` keeps."""
+    return ["--shard-python", sys.executable, "--shard-source", str(Path(__file__).resolve().parents[1])]
 
 
 def _spawn(state: Path, binary: Path, sha: str, extra: list[str], key: node_key.Released | None) -> subprocess.Popen:

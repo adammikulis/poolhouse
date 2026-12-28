@@ -1,7 +1,7 @@
 {
- "surfaces": 903,
+ "surfaces": 904,
  "by_status": {
-  "covered": 596,
+  "covered": 597,
   "partial": 162,
   "uncovered": 51,
   "n/a": 94,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 96,
+   "covered": 97,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -11509,6 +11509,18 @@
     "tests/test_redteam_spawn.py::test_no_process_is_started_through_a_shell_except_the_confirmed_fix_line"
    ],
    "note": "the AST gate shows no spawn goes through a shell; what each argv carries (member names in fleet/jobs.py, repo paths in doctor.py and updates.py, file names in speech/) is not attacked individually"
+  },
+  {
+   "id": "spawn:fleet/shard_runner.py:check",
+   "kind": "spawn",
+   "source": "fleet/shard_runner.py:check",
+   "trust": "arguments built from model output, member messages or file names",
+   "attacker": "attacker text becomes a command line, environment or working directory",
+   "status": "covered",
+   "tests": [
+    "tests/test_shard_runner.py::test_the_preflight_reads_nothing_from_the_callers_python_path_or_folder"
+   ],
+   "note": "The preflight runs the environment's own Python, isolated, from an empty folder with no credentials: a module planted on PYTHONPATH or in the caller's folder is not imported."
   },
   {
    "id": "spawn:fleet/telemetry.py:_run",

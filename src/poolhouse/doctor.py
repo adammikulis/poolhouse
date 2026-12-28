@@ -400,9 +400,18 @@ def _test_findings(others: list[dict]) -> list[Finding]:
         except (ShardError, errors.Error, NodeError, OSError, ValueError) as exc:
             said = {"accepts": False, "reason": f"not checked: {exc}"}
         takes = bool(said.get("accepts"))
-        out.append(Finding(name=f"tests: {name}", good=takes, said="takes them" if takes else str(said.get("reason", "does not take them")),
-                           note="" if takes else f"on {name} run `poolhouse runtime update`, then `poolhouse doctor pool` there"))
+        why = "takes them" if takes else str(said.get("reason", "does not take them"))
+        out.append(Finding(name=f"tests: {name}", good=takes, said=why, note="" if takes else _tests_note(name, why)))
     return out
+
+
+def _tests_note(name: str, reason: str) -> str:
+    """What to do about a device that does not take tests, by why: a newer build changes nothing about its test environment."""
+    if reason.startswith("preparing:"):
+        return "run `poolhouse doctor pool` again in a few minutes"
+    if reason.startswith("the test environment"):   # `fleet.shard_runner`: the reason names what that device lacks
+        return f"put right on {name} what it says, then run `poolhouse doctor pool` again"
+    return f"on {name} run `poolhouse runtime update`, then `poolhouse doctor pool` there"
 
 
 def _shared_findings(others: list[dict]) -> list[Finding]:

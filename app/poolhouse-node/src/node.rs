@@ -138,7 +138,7 @@ pub struct Node {
     pub folds: u64,
     /// The build this device runs and advertises (`build`).
     pub build: crate::build::Build,
-    /// The Python and checkout the process that started this node named for test shards (`shard::consent`).
+    /// The Python and package folder the process that started this node named for test shards (`shard::consent`).
     pub shard_places: crate::shard::consent::Places,
     /// How this machine is attached to the network (`netif::network`), told to every peer in the hello so it can say how to reach this device.
     pub network: String,

@@ -40,9 +40,22 @@ node refuses (a certificate the pool record does not hold as active). A device t
 (`shard_caps`) and nothing else: `shard_put`, `shard_start`, `shard_status` and `shard_cancel` are refused with `denied`, and the
 refusal is an audit entry on the pool board (at most one a minute for each device).
 
-The Python and checkout that run a shard are the interpreter and checkout of the process that started the node
-(`--shard-python`, `--shard-repo`, from the supervisor; the Python must be 3.13), and from nothing else: `shard_consent` takes no interpreter or checkout, because a node runs a received tree on them and a session must not choose what it is run with.
+The node's supervisor names the Python and the package folder that run a shard (`--shard-python`, `--shard-source`), both the
+installation's own, and from nothing else: `shard_consent` takes no interpreter or folder, because a node runs a received tree on them and a
+session must not choose what it is run with.
 No other device sets them, and no session of this device does.
+
+The tests run in an environment Poolhouse keeps under its state (`shard-runner/`, one for each content of the hashed lock): this package's
+base libraries and the `test` extra, installed from that lock, which is what the preflight of a test run asks for (`scripts/envcheck.py`,
+shipped inside the package). It is large (about 6.2 GB on disk on Linux, 1.9 GB on Windows, 1.3 GB on an Apple Silicon Mac), so it is built
+before any shard and never inside one: the first time a device is asked whether it takes tests it starts one install in the background and
+answers `preparing`, and it answers yes only when that preflight passes in the environment. A failed or interrupted install is tried again
+after a wait that doubles from one minute to an hour; `shard_caps` says why it failed, and `shard-runner/prepare.log` holds the whole output.
+Until the environment is there a shard is refused. Nothing is installed at need inside a run (`POOLHOUSE_INSTALL_AT_NEED=off`). Environments
+of older locks are removed once no run uses them. One whose `site-packages` gained or lost an entry, or whose base Python is gone, is checked
+again before use; a file changed in place is not noticed (anything running as this user can change it). The tree under test runs its own
+preflight too, so a tree whose `test` extra asks for a newer release than this device's lock holds is refused by it. A test that needs a
+library outside the base and the `test` extra fails on such a device.
 
 ### Running a member's tests
 
@@ -58,7 +71,7 @@ The receiver selects the interpreter and command. Results are read as regular fi
 | ask what they take | the Mac's node to each device | `shard_caps`: accepts or why not, platform (a WSL Linux says `wsl`), free slots |
 | reuse | the Mac | a file that passed on that device with this content, platform and tier is not sent |
 | pack and upload | the Mac to the device | the working tree as a gzip tar (uncommitted edits travel), 256 KiB at a time, over the node's TLS |
-| run | the device | its node checks the digest, takes CPU slots from its lease service, starts the executor on the device's own Python 3.13 and checkout, which unpacks the tree into a scratch checkout and runs `poolhouse test TIER --no-reuse` there |
+| run | the device | its node checks the digest, takes CPU slots from its lease service, starts the executor on the Python 3.13 and package folder of its installation, which unpacks the tree into a scratch checkout and runs `poolhouse test TIER --no-reuse` there in the environment above |
 | result | the device to the Mac | per-file counts, failing node ids with messages, platform, wall and CPU seconds, an output tail |
 | record | the Mac | the printed lines, the per-device ledger, and a `test-result device=NAME ...` message on the board |
 

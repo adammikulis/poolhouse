@@ -16,11 +16,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from poolhouse import files, runtime_git, testentry
+from poolhouse import files, provision, runtime_git, testentry
 from poolhouse.credentials import child_environment
 from poolhouse.owned_process import start
 
-from . import member_watch, shard_box, shard_limits, shard_result, shard_tree
+from . import member_watch, shard_box, shard_limits, shard_result, shard_runner, shard_tree
 
 CUT_S = 2.0
 """How long to wait for the output of a run that has ended, whether it ended itself, ran out of time or was cancelled: what an ended process
@@ -44,8 +44,8 @@ DROPPED = ("DEV_TEST_ID", "DEV_TEST_AGENT", "DEV_TEST_PYTEST_ENDPOINT", "DEV_TES
 
 
 def shard_command(tree: Path, tier: str, files: list[str], junit: Path) -> list[str]:
-    """The only command a shard runs: this device's test runner, on this device's Python, for the tier."""
-    return testentry.command(tier, "--no-reuse", f"--junitxml={junit}", *files)
+    """The only command a shard runs: this device's test runner, in the environment Poolhouse keeps for it, for the tier."""
+    return testentry.command(tier, "--no-reuse", f"--junitxml={junit}", *files, python=str(shard_runner.interpreter()))
 
 
 def environment(base: Path) -> dict[str, str]:
@@ -193,16 +193,20 @@ def run_shard(shard: dict, data: bytes, folder: Path,
     if sys.platform != "win32":
         group_file.write_text("starting")  # the node reads this only when it must end this executor by force
     try:
-        box = shard_box.open_box(scratch)
-        root = box.root if box else scratch
-        watch.own(root)  # the fence's real path of the scratch folder, which may be spelled another way
-        tree, junit = root / "tree", root / "junit.xml"
-        checkout(data, shard["tree_sha256"], tree)
-        argv = command(tree, shard["tier"], shard["files"], junit)
-        env = testentry.environment(tree, box.environment(tree) if box else environment(scratch))
-        code = execute(box.wrapped(argv) if box else argv, tree, env, log,
-                       Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch, watch.start, group_file,
-                                  (box.temp,) if box else ()))
+        with shard_runner.using():   # built before the shard, or the shard fails: nothing is installed within its time limit
+            box = shard_box.open_box(scratch, reads=(str(shard_runner.folder()),))
+            root = box.root if box else scratch
+            watch.own(root)  # the fence's real path of the scratch folder, which may be spelled another way
+            tree, junit = root / "tree", root / "junit.xml"
+            checkout(data, shard["tree_sha256"], tree)
+            argv = command(tree, shard["tier"], shard["files"], junit)
+            env = testentry.environment(tree, box.environment(tree) if box else environment(scratch))
+            env[provision.SWITCH] = "off"   # nor from inside the run or its fence
+            if not testentry.carries(tree):
+                env["PYTHONPATH"] = os.pathsep.join(each for each in (str(shard_runner.PACKAGES), env.get("PYTHONPATH", "")) if each)
+            code = execute(box.wrapped(argv) if box else argv, tree, env, log,
+                           Limit(shard["timeout_s"], cancel or threading.Event(), shard_limits.caps_for(scratch), scratch, watch.start,
+                                 group_file, (box.temp,) if box else ()))
         tail = log.read_text(errors="replace")[-shard_result.MOST_TAIL:] if log.is_file() else ""
         result = shard_result.build(shard, junit, code, (time.monotonic() - began, cpu_seconds() - cpu), tail)
     except (OSError, ValueError, runtime_git.DeployError, subprocess.SubprocessError) as exc:

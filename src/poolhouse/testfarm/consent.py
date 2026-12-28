@@ -6,7 +6,7 @@ Nothing here is needed for tests to run: a device takes tests from, and sends th
 or joined with a code or a tap; never one that joined under policy `open`), with no approval. This is the one switch a person, or an agent on the
 person's order, has to opt a device out: `off` stops the next upload and the next send at once, `on` takes it back, and it replaces a
 `shards.json` of an older shape (which reads as off) with no migration. It asks nobody: the node writes it to the pool board. The Python 3.13
-and the checkout that run a shard are the ones the node was started with; nothing here sets them.
+and the package folder that run a shard are the ones the node was started with; nothing here sets them.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ def describe(held: dict, names: dict[str, str] | None = None) -> str:
     who = f"takes tests from {len(taken)} device(s): {', '.join(taken)}" if taken else "takes tests from no device"
     if held["mode"] == "off":
         return f"test shards: off here, {who}"
-    return f"test shards: on, {who} (python {held['python']}, checkout {held['repo']})"
+    return f"test shards: on, {who} (python {held['python']}, code {held['source']})"
 
 
 def run(argv: list[str]) -> int:

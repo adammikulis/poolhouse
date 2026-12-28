@@ -38,6 +38,14 @@ def test_the_web_interface_ships_in_the_fleet_wheel(tmp_path):
 
 
 @pytest.mark.slow
+def test_the_preflight_of_a_test_run_ships_in_the_wheel(tmp_path):
+    """An installed device checks the environment it runs received tests in with it (`fleet.shard_runner`), and has no checkout."""
+    wheel = zipfile.ZipFile(build(tmp_path))
+    for name in ("scripts/envcheck.py", "pyproject.toml"):
+        assert wheel.read(f"poolhouse/fleet/_preflight/{name}").replace(b"\r\n", b"\n") == (REPO / name).read_bytes().replace(b"\r\n", b"\n")
+
+
+@pytest.mark.slow
 def test_the_contract_data_ships_in_the_contracts_wheel(tmp_path):
     """contracts/ lives at the repo root and is force-included at build time."""
     wheel = build(tmp_path)

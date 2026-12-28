@@ -68,6 +68,15 @@ def test_a_device_that_refuses_tests_says_why_and_what_to_run(monkeypatch):
     assert not row.good and row.said == "no Python 3.13" and "poolhouse runtime update" in row.note
 
 
+@pytest.mark.parametrize(("reason", "note"), [
+    ("preparing: this device is installing the test environment", "again in a few minutes"),
+    ("the test environment could not be prepared: no room on the disk; it is tried again in 2 min", "put right on Mac what it says")])
+def test_a_reason_a_newer_build_does_not_change_is_not_answered_with_an_update(monkeypatch, reason, note):
+    monkeypatch.setattr(doctor, "_shards", lambda: canned({"accepts": False, "reason": reason}))
+    row = rows(pool({}))["tests: Mac"]
+    assert row.said == reason and note in row.note and "runtime update" not in row.note
+
+
 def test_a_plain_terminal_registers_its_own_session_for_the_tests_row(monkeypatch):
     monkeypatch.undo()
     calls = []

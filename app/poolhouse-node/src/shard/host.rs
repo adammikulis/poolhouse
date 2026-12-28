@@ -238,7 +238,7 @@ impl Shards {
         } else {
             let places = &node.shard_places;
             // The same question `shard_start` asks, so that what this device advertises is what it then starts.
-            match places.usable().and_then(|()| runtime::python_version(&places.python)).and_then(|v| runtime::fence_ready(&places.python, &places.repo).map(|()| v)) {
+            match places.usable().and_then(|()| runtime::python_version(&places.python)).and_then(|v| runtime::runner_ready(&places.python, &places.source).map(|()| v)) {
                 Ok(v) => python = json!(v),
                 Err(e) => reason = e.to_string(),
             }
@@ -302,7 +302,7 @@ impl Shards {
         places.usable()?;
         let spec = spec::parse(req)?;
         let version = runtime::python_version(&places.python)?;
-        runtime::fence_ready(&places.python, &places.repo)?;
+        runtime::runner_ready(&places.python, &places.source)?;
         let by = label(req);
         let dir = {
             let mut jobs = lock(&self.jobs)?;
@@ -533,7 +533,7 @@ fn launch(places: &Places, spec: &Spec, dir: &Path) -> Result<proc::OwnedExecuto
     std::fs::write(dir.join("spec.json"), serde_json::to_vec(&job)?)?;
     let log = crate::sys::private_file(OpenOptions::new().create(true).write(true).truncate(true)).open(dir.join("executor.log"))?;
     let mut cmd = Command::new(&places.python);
-    cmd.args(["-E", "-c", BOOT]).arg(Path::new(&places.repo).join("src")).arg(dir)
+    cmd.args(["-E", "-c", BOOT]).arg(&places.source).arg(dir)
         .current_dir(dir).stdout(log.try_clone()?).stderr(log);
     for name in DROPPED {
         cmd.env_remove(name);

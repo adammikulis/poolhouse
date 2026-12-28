@@ -35,6 +35,9 @@ AGENT_MARKERS = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CLAUDECODE", "POOLHOUSE
 
 
 ALL_INTERFACES = "0.0.0.0"  # noqa: S104 - a container listens on every interface of its own network namespace, a CI runner's node on its own
+SEALED = {"POOLHOUSE_NODE_LAN": "off", "POOLHOUSE_INSTALL_AT_NEED": "off"}
+"""What every command of the rig runs with, so every node it starts too: no LAN, and nothing installed or downloaded at first use (a device that is
+sent tests would otherwise install the whole ``test`` extra, over 6 GB on Linux)."""
 PLATFORM_NAME = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
 """What the device the rig runs on is called in reports."""
 
@@ -284,7 +287,7 @@ class LocalDevice(Device):
 
     def env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         base = {k: v for k, v in os.environ.items() if k not in AGENT_MARKERS}
-        return {**base, "PYTHONPATH": str(ROOT / "src"), "POOLHOUSE_HOME": str(self.root), "POOLHOUSE_NODE_LAN": "off", **(extra or {})}
+        return {**base, "PYTHONPATH": str(ROOT / "src"), "POOLHOUSE_HOME": str(self.root), **SEALED, **(extra or {})}
 
     def run(self, argv, env=None, timeout=120, check=True):
         done = subprocess.run(argv, env=self.env(env), cwd=ROOT, capture_output=True, text=True, timeout=timeout, check=False)
@@ -358,7 +361,7 @@ class ContainerDevice(Device):
         return ["docker", "exec", "-i", self.box.name, "python", f"{RIG}/pool_check/driver.py"]
 
     def run(self, argv, env=None, timeout=120, check=True):
-        return self.driven(argv, {"POOLHOUSE_HOME": "/pc", "POOLHOUSE_NODE_LAN": "off", "PYTHONPATH": "", **(env or {})}, timeout, check)
+        return self.driven(argv, {"POOLHOUSE_HOME": "/pc", **SEALED, "PYTHONPATH": "", **(env or {})}, timeout, check)
 
     def script(self, name, *argv):
         return ["python", f"{RIG}/pool_check/{name}", *argv]
@@ -468,7 +471,7 @@ class WslHostedDevice(Device):
         return wsl_argv(self.distro, self.checkout, [*self.interpreter(), f"{self.checkout}/tests/pool_check/driver.py"], {"PYTHONPATH": f"{self.checkout}/src"})
 
     def run(self, argv, env=None, timeout=120, check=True):
-        return self.driven(argv, {"POOLHOUSE_HOME": self.home, "POOLHOUSE_NODE_LAN": "off", "PYTHONPATH": f"{self.checkout}/src", **(env or {})}, timeout, check)
+        return self.driven(argv, {"POOLHOUSE_HOME": self.home, **SEALED, "PYTHONPATH": f"{self.checkout}/src", **(env or {})}, timeout, check)
 
     def windows_host(self) -> str:
         """The address of Windows as WSL sees it: the default route's gateway (NAT mode)."""

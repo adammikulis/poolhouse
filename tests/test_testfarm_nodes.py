@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 import pytest
+from shard_env import runner_is_there  # noqa: F401  (autouse: a shard's environment)
 from testfarm_kit import (
     BOARD,
     devices as started,

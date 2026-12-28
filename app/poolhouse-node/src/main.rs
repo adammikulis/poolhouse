@@ -114,10 +114,10 @@ fn set_build(node: &mut poolhouse_node::node::Node, args: &[String]) -> Result<(
     Ok(())
 }
 
-/// The interpreter and checkout chosen by the process starting this node for received tests.
+/// The interpreter and package folder chosen by the process starting this node for received tests.
 fn set_shard_places(node: &mut poolhouse_node::node::Node, args: &[String]) {
     let word = |name: &str| flag(args, name).map(|v| v.chars().take(500).collect::<String>()).unwrap_or_default();
-    node.shard_places = poolhouse_node::shard::consent::Places { python: word("--shard-python"), repo: word("--shard-repo") };
+    node.shard_places = poolhouse_node::shard::consent::Places { python: word("--shard-python"), source: word("--shard-source") };
 }
 
 /// Where the node listens for phones: `--phone ADDR`, else the address `phone.json` in the state directory holds (a person's command

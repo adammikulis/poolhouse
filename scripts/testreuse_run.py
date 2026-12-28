@@ -320,15 +320,20 @@ class Session:
             return
         scratch = Path(tempfile.mkdtemp(prefix="reuse-"))
         junit = scratch / "run.xml"
+        # pytest takes one report path, and `testrun` judges the run by it: ours, copied to the one the caller asked for
+        asked = next((word.partition("=")[2] for word in self.command if word.startswith("--junitxml=")), "")
         os.environ["DEV_TEST_REUSE_RECORD"] = str(scratch / "record")
         os.environ["DEV_TEST_REUSE_ROOT"] = str(self.root)
-        command = [*[w for w in self.command if w not in (self.files or [])], *run, f"--junitxml={junit}"]
+        command = [*[w for w in self.command if w not in (self.files or []) and not w.startswith("--junitxml=")], *run, f"--junitxml={junit}"]
         try:
             self.looked.clear()
             before = {f: self.lookup(f).key for f in run}
             self.tree, self.commit, self.clean = self.tree_of(), head(self.root), is_clean(self.root)
             stamps = keys.snapshot(self.root)
             status = launch(command)
+            if asked and junit.is_file():
+                (self.root / asked).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(junit, self.root / asked)
             moved = (stamps is not None and (keys.snapshot(self.root) != stamps)) or (
                 bool(self.tree) and self.tree_of() != self.tree)
             self.looked.clear()

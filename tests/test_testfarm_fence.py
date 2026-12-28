@@ -15,6 +15,7 @@ from pathlib import Path
 
 import psutil
 import pytest
+from shard_env import runner_is_there  # noqa: F401  (autouse: a shard's environment)
 from testfarm_tree import make_tree
 
 from poolhouse import home

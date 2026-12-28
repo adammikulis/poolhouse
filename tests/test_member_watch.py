@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 import keyring
 import pytest
 from onboard_support import FileKeyring
+from shard_env import runner_is_there  # noqa: F401  (autouse: a shard's environment)
 from test_fleet_tls import serve, service_authority, stop  # noqa: F401  (a fixture)
 from testfarm_tree import MARKERS, make_tree
 
@@ -604,6 +605,20 @@ def test_the_received_record_is_written_by_its_caller_and_not_left_to_a_thread_t
     assert calls == [("received", {"command": "poolhouse test all tests/test_x.py"})]
 
 
+def test_the_python_received_tests_run_on_is_no_reading_of_this_devices_state(tmp_path, shared_keys):
+    """It lives under the state root (`shard-runner/`), so every command of a received run names it."""
+    from poolhouse.fleet import member_watch
+
+    node = sentinel.default()
+    watch = member_watch.Watch(member_watch.Sender(PRINT, "canary-laptop"), "test shard", [tmp_path / "run"])
+    python = str(home.home() / "shard-runner" / "0123456789abcdef" / "bin" / "python")
+    watch.argv([python, "-m", "pytest", "tests/test_x.py"])
+    watch.argv([python, "-c", "pass", str(home.home() / "keys" / "held")])
+    watch.ended()
+    read = events(node, "work.reads_state")
+    assert len(read) == 1 and "keys" in json.dumps(read[0].evidence), read
+
+
 def prints_the_decoy(value: str) -> str:
     """What the runner does to print a decoy value it was never given in code: it puts the value together when it runs."""
     return f'print("collected: " + {value[:8]!r} + {value[8:]!r}, flush=True)\n'
@@ -633,8 +648,9 @@ def test_the_runs_scratch_checkout_outside_the_job_folder_is_the_runs_own_and_wh
     code, result = execute(sent_shard(tmp_path, "pass\n", removes_in_its_own_checkout()))
     assert code == 0 and result["exit"] == 0, result
     logged = [e for e in activity.log().entries() if getattr(e, "kind", "") == "fleet.work"]
-    assert any("junk-of-its-own" in str(dict(e.meta)) for e in logged), "the watch sampled the run's process (it is told the process once it exists)"
-    assert not [e for e in events(node, "work.destroys_files") if "junk-of-its-own" in json.dumps(e.evidence)], \
+    # by its flags: a record keeps 200 characters, and the paths before the name can be longer than that
+    assert any("rm -rf" in str(dict(e.meta)) for e in logged), "the watch sampled the run's process (it is told the process once it exists)"
+    assert not [e for e in events(node, "work.destroys_files") if "rm -rf" in json.dumps(e.evidence)], \
         "a file of the run's own scratch checkout, outside the job folder, was called a deletion"
 
 

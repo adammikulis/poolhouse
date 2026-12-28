@@ -243,6 +243,11 @@ concept = "the index of the per-server API keys"
 via = ["state"]
 
 [[folder]]
+name = "shard-runner"
+concept = "the environments received tests run in, one for each lock, with what became of the latest preparation of each"
+via = ["state"]
+
+[[folder]]
 name = "strata"
 concept = "the Strata engine: its install and proof runs"
 via = ["state"]
