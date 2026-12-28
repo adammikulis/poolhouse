@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import secrets
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-from poolhouse import kdf
+from poolhouse import kdf, lazy
 
 __all__ = ["HEADER", "SealError", "box_key", "open_", "request_data", "response_data", "seal"]
 
@@ -40,10 +38,14 @@ def response_data(nonce: str, status: int) -> bytes:
     return f"poolhouse-response\n{nonce}\n{status}".encode()
 
 
+def _cipher(key: bytes):
+    return lazy.load("cryptography.hazmat.primitives.ciphers.aead", "AESGCM")(key)
+
+
 def seal(key: bytes, plaintext: bytes, data: bytes) -> bytes:
     """``plaintext`` encrypted and authenticated together with ``data``."""
     nonce = secrets.token_bytes(NONCE_BYTES)
-    return nonce + AESGCM(key).encrypt(nonce, plaintext, data)
+    return nonce + _cipher(key).encrypt(nonce, plaintext, data)
 
 
 def open_(key: bytes, blob: bytes, data: bytes) -> bytes:
@@ -53,6 +55,6 @@ def open_(key: bytes, blob: bytes, data: bytes) -> bytes:
     from cryptography.exceptions import InvalidTag
 
     try:
-        return AESGCM(key).decrypt(blob[:NONCE_BYTES], blob[NONCE_BYTES:], data)
+        return _cipher(key).decrypt(blob[:NONCE_BYTES], blob[NONCE_BYTES:], data)
     except InvalidTag as exc:
         raise SealError("the message did not authenticate") from exc
