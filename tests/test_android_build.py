@@ -254,6 +254,7 @@ def test_the_apk_is_built_by_the_tauri_command_line_after_the_checks_with_the_nd
     monkeypatch.setattr(tools, "provide_rust", lambda root, env, refused: {"RUSTUP_HOME": "own-rustup", "RUSTUP_TOOLCHAIN": tools.RUST})
     monkeypatch.setattr(build.subprocess, "run", lambda command, cwd, env, check: ran.append((command, cwd, env)) or subprocess.CompletedProcess(command, 0))
     monkeypatch.setattr(build.python_bundle, "build", lambda home, sdk, rust, out, refused: ran.append((["the phone's Python"], out, rust)))
+    monkeypatch.setattr(build, "phone_page", lambda out: None)  # it replaces a folder of this checkout, which a test must not
     monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     assert build.main(["debug", "--home", str(tmp_path / "home")]) == 0
     (gradle, gradle_at, _), (python, python_at, _), (tauri, tauri_at, env) = ran
