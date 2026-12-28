@@ -105,6 +105,7 @@ impl crate::node::Node {
                 "connected": f.is_some_and(|f| f.sessions > 0), "addr": f.and_then(|f| f.addr.clone()),
                 "last_seen_ms": f.map_or(0, |f| f.last_seen_ms), "last_sync_ms": f.map_or(0, |f| f.last_sync_ms),
                 "last_error": f.map(|f| f.last_error.clone()).unwrap_or_default(),
+                "boards": f.and_then(|f| f.boards.clone()),
             });
             let build = if d.fingerprint == me { json!({"build": self.build.id, "build_seq": self.build.seq, "wire": self.build.wire, "build_state": "self", "fix": ""}) } else { self.member_build(&d.fingerprint, &d.name) };
             row.as_object_mut().expect("an object").extend(build.as_object().cloned().unwrap_or_default());

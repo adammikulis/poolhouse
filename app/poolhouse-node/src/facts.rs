@@ -15,6 +15,8 @@ pub struct PeerFacts {
     /// Live sessions this peer holds open to us.
     pub sessions: usize,
     pub last_sync_ms: u64,
+    /// The boards the last sync this device dialed made the same on both; None until one has.
+    pub boards: Option<Vec<String>>,
     pub last_error: String,
     /// The build this peer last reported; None until it has been asked.
     pub seen: Option<crate::build::Seen>,

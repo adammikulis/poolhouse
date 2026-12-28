@@ -16,7 +16,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from poolhouse import errors, hook_diagnostics, hookcheck, node_pool, optional
-from poolhouse.board import session as board_session
+from poolhouse.board import place, session as board_session
+from poolhouse.board.client import Client, Denied, NodeError
+from poolhouse.board.terminal import terminal_id
 from poolhouse.checks import Finding, show
 from poolhouse.command import Group, flag
 from poolhouse.home import state
@@ -353,49 +355,71 @@ def session_findings() -> list[Finding]:
                     fix=["poolhouse-workspace", "status"] if damaged else [])]
 
 
-HEARD_WITHIN_S = 24 * 3600.0
-"""A board that took nothing from another device for this long is taken not to be shared with one."""
-
-
 def pool_findings(pool: dict | None) -> list[Finding]:
-    """Whether this device and the others of its pool work together: joined, the same build, reached, takes tests, messages arrive."""
-    others = [r for r in node_pool.rows(pool or {}) if r["state"] != "this machine"]
+    """Whether this device and the others of its pool work together: joined, the same build, reached, takes tests, this project shared.
+    What could not be checked is never ok."""
+    if pool is None:
+        return [Finding(name="pool", good=False, said="not checked: no node answers on this device",
+                        fix=["poolhouse", "runtime", "ensure"])]
+    others = [r for r in node_pool.rows(pool) if r["state"] != "this machine"]
     if not others:
         join = "to join one: `poolhouse pool add-device` there, then `poolhouse pool join CODE --host ADDRESS` here"
         return [Finding(name="pool: joined", good=True, said="no other device", note=join), *node_pool.build_findings(pool)]
     joined = Finding(name="pool: joined", good=True, said="with " + ", ".join(r["name"] for r in others))
-    return [joined, *node_pool.build_findings(pool), *node_pool.reach_findings(pool), *_test_findings(others), _message_finding()]
+    return [joined, *node_pool.build_findings(pool), *node_pool.reach_findings(pool), *_test_findings(others), *_shared_findings(others)]
+
+
+def _shards() -> Shards:
+    """This session's shard calls, else (a plain terminal has no session) those of a session this command registers on the device's board."""
+    try:
+        return Shards()
+    except Denied:
+        client = Client()
+        token = client.call("register", place.DEVICE, "", model="", harness="poolhouse-doctor", session=f"doctor-{terminal_id()}")["token"]
+        return Shards(board_session.Session(client, place.DEVICE, str(token), ""))
 
 
 def _test_findings(others: list[dict]) -> list[Finding]:
     """Whether each other device takes this one's tests, in its own words when it does not."""
     out = []
     for row in others:
+        name = row["name"]
+        if row["reach"] == "none":
+            out.append(Finding(name=f"tests: {name}", good=False, said=f"not checked: {name} is not reached",
+                               note=f"start Poolhouse on {name} with `poolhouse runtime ensure`, then run `poolhouse doctor pool` again"))
+            continue
         try:
-            said = Shards().capability(row["fingerprint"])
-        except (ShardError, errors.Error, OSError, ValueError) as exc:
-            said = {"accepts": False, "reason": str(exc)}
-        out.append(Finding(name=f"tests: {row['name']}", good=bool(said.get("accepts")),
-                           said="takes them" if said.get("accepts") else str(said.get("reason", "does not take them"))))
+            said = _shards().capability(row["fingerprint"])
+        except (ShardError, errors.Error, NodeError, OSError, ValueError) as exc:
+            said = {"accepts": False, "reason": f"not checked: {exc}"}
+        takes = bool(said.get("accepts"))
+        out.append(Finding(name=f"tests: {name}", good=takes, said="takes them" if takes else str(said.get("reason", "does not take them")),
+                           note="" if takes else f"on {name} run `poolhouse runtime update`, then `poolhouse doctor pool` there"))
     return out
 
 
-def _message_finding() -> Finding:
-    """Whether an entry written on another device reached the board of the project this runs in, lately."""
-    name = "messages: this project"
+def _shared_findings(others: list[dict]) -> list[Finding]:
+    """Whether the board of the project this runs in is one this device and each other keep the same: only then do messages
+    about the project cross. A board nobody has written to lately is as shared as a busy one."""
     try:
-        session = board_session.connect()
-        newest, page = 0, session.read()
-        while page.entries:
-            newest = max([newest, *(e.at_ms for e in page.entries if e.foreign)])
-            page = session.read(since=page.cursor)
-    except (errors.Error, OSError, ValueError) as exc:
-        return Finding(name=name, good=False, said=str(exc), note="run this inside the project both devices work in")
-    if time.time() - newest / 1000 <= HEARD_WITHIN_S:
-        return Finding(name=name, good=True, said="another device's entries arrive")
-    return Finding(name=name, good=False, said=f"connected, but this project is not shared between the devices: nothing from another "
-                   f"device has reached board {session.board} in the last day",
-                   note="compare `poolhouse workspace whoami` on both: a board is named from its folder's path, so two checkouts can get two")
+        board = place.existing(Client(), Path.cwd())
+    except (errors.Error, NodeError, OSError, ValueError) as exc:
+        return [Finding(name="project: shared", good=False, said=f"not checked: {exc}", note="run this inside a project's folder")]
+    out = []
+    for row in others:
+        name, held = f"project: shared with {row['name']}", row["boards"]
+        if row["reach"] == "none":
+            out.append(Finding(name=name, good=False, said=f"not checked: {row['name']} is not reached"))
+        elif held is None:
+            out.append(Finding(name=name, good=False, said="not checked: this device has not synced with it yet",
+                               note="run `poolhouse doctor pool` again in a minute; if it still says this, run `poolhouse runtime update`"))
+        elif board in held:
+            out.append(Finding(name=name, good=True, said=f"board {board} is kept the same on both"))
+        else:
+            out.append(Finding(name=name, good=False, said=f"not shared: board {board} stays on this device, so messages about "
+                               "this project do not cross",
+                               note="until it can be shared, send over the device board: `poolhouse workspace announce --board pool milestone TEXT`"))
+    return out
 
 
 def _findings(args) -> int:
@@ -436,7 +460,7 @@ COMMAND = Group(
     epilog="poolhouse doctor hooks [ID] inspects local hook failures, first occurrence, "
            "checkout branch and installed runtime revision. poolhouse doctor session checks "
            "whether the node accepts this session's token and the board's logs are whole. "
-           "poolhouse doctor pool checks the other devices: joined, build, reach, tests and messages.")
+           "poolhouse doctor pool checks the other devices: joined, build, reach, tests and this project's sharing.")
 
 
 main = COMMAND.run
