@@ -8,7 +8,9 @@ from pool_check.world import World, eventually
 
 
 def send(sender: Device, target: Device, *files: str):
-    """`poolhouse test --on` as the sender's person would run it (its own tiny tree), against ``target``'s fingerprint."""
+    """`poolhouse test --on` as the sender's person would run it (its own tiny tree), against ``target``'s fingerprint. The target is given an
+    environment for received tests first (`runner_env`): without one it says it is preparing and installs the whole ``test`` extra."""
+    target.run(target.script("runner_env.py"))
     repo = str(sender.root_of_checkout())
     return sender.run(sender.script("send_tests.py", "--repo", repo, "--on", target.fingerprint, "--expect", target.system_name, *files), env=sender.session_env(), timeout=300, check=False)
 
@@ -20,14 +22,16 @@ def turn_off(receiver: Device) -> None:
 
 
 def a_tiny_test_file_runs_on_a_linux_device(world: World) -> None:
-    """Tests run on a device of the pool with nothing turned on (a test file that asserts it is Linux passes there); a device turned off refuses them."""
+    """Tests run on a device of the pool with nothing turned on, in both directions (a test file that asserts which system it is on passes there); a device turned off refuses them."""
     world.fresh()
     world.pool_of(world.devices)
     sender, receiver = world.first, world.others[0]
+    sender.prepare_checkout()
     receiver.prepare_checkout()
-    after = eventually(lambda: (lambda r: r if r.returncode == 0 else None)(send(sender, receiver)), 120, f"the tiny test file to pass on {receiver.name}")
-    out = after.stdout + after.stderr
-    assert "2 passed" in out and "ran on " in out, f"the run did not say it ran on the device:\n{out[-1500:]}"
+    for asker, host in ((sender, receiver), (receiver, sender)):
+        after = eventually(lambda asker=asker, host=host: (lambda r: r if r.returncode == 0 else None)(send(asker, host)), 120, f"the tiny test file to pass on {host.name}")
+        out = after.stdout + after.stderr
+        assert "2 passed" in out and "ran on " in out, f"the run on {host.name} did not say it ran on the device:\n{out[-1500:]}"
     turn_off(receiver)
     refused = send(sender, receiver)
     assert refused.returncode != 0, f"{sender.name} ran tests on {receiver.name} after it was turned off:\n{refused.stdout}"

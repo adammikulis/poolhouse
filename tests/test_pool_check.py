@@ -141,6 +141,33 @@ def test_a_command_in_wsl_carries_its_environment_because_wsl_passes_none():
     assert argv == ["wsl.exe", "-d", "Ubuntu-24.04", "--cd", "/root/poolhouse", "--", "env", "POOLHOUSE_HOME=/tmp/pcw", "A=b", "python", "x.py"]
 
 
+def test_no_device_of_the_rig_installs_at_first_use_and_one_sent_tests_is_given_an_environment_first(tmp_path, monkeypatch):
+    """The real environment is over 6 GB on Linux, and a run of the rig is no pytest, which would have switched installing off."""
+    from pool_check import steps_tests
+    from pool_check.device import LocalDevice, WslHostedDevice
+
+    monkeypatch.delenv("POOLHOUSE_INSTALL_AT_NEED", raising=False)   # what a run of the rig has
+    local, hosted, driven, ran = LocalDevice(name="a", port=1, root=tmp_path), WslHostedDevice(name="wsl", port=2), [], []
+    assert local.env()["POOLHOUSE_INSTALL_AT_NEED"] == "off"
+    monkeypatch.setattr(hosted, "driven", lambda argv, env, timeout, check: driven.append(env))
+    hosted.run(["true"])
+    assert driven[0]["POOLHOUSE_INSTALL_AT_NEED"] == "off"
+    monkeypatch.setattr(local, "run", lambda argv, env=None, timeout=120, check=True: ran.append(argv))
+    monkeypatch.setattr(LocalDevice, "fingerprint", "f" * 64)   # no node is here to ask
+    steps_tests.send(local, local)
+    assert ran[0] == local.script("runner_env.py") and ran[1][1].endswith("send_tests.py"), ran
+
+
+def test_the_rigs_environment_for_received_tests_is_ready_where_it_was_made(tmp_path, monkeypatch):
+    from poolhouse.fleet import shard_runner
+
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
+    assert not shard_runner.ready()
+    subprocess.run([sys.executable, str(ROOT / "tests" / "pool_check" / "runner_env.py")], env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+                   check=True, timeout=120)
+    assert shard_runner.ready()
+
+
 def test_every_command_of_a_driven_device_is_a_child_of_one_process_so_a_token_can_spend_its_grants_in_all_of_them():
     driver = Driver([sys.executable, str(Path(rig.__file__).with_name("driver.py"))])
     try:
