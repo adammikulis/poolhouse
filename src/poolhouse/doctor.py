@@ -377,7 +377,7 @@ def _shards() -> tuple[Shards, Callable[[], object]]:
         return Shards(), lambda: None
     except Denied:
         client = Client()
-        token = client.call("register", place.DEVICE, "", model="", harness="poolhouse-doctor", session=f"doctor-{terminal_id()}")["token"]
+        token = client.call("register", place.DEVICE, "", model="", harness="doctor", session=f"doctor-{terminal_id()}")["token"]
         session = board_session.Session(client, place.DEVICE, str(token), "")
         return Shards(session), lambda: session.retire(reason="done")
 

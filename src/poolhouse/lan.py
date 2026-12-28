@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import sys
 
-from poolhouse import home
+from poolhouse import accountroots, home
 from poolhouse.caller import AGENT_MARKERS
 
 OFF_ENV = "POOLHOUSE_NODE_LAN"
@@ -27,7 +27,7 @@ def under_test() -> bool:
 
 def on_real_home() -> bool:
     """Whether the state root is the account's own default one (not moved by POOLHOUSE_HOME or a redirected HOME)."""
-    return home.home().resolve() == home.account_roots()[0]
+    return home.home().resolve() == accountroots.account_roots()[0]
 
 
 def on_the_persons_machine() -> bool:

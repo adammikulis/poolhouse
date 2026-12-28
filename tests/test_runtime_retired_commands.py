@@ -137,7 +137,7 @@ def test_the_bridge_of_a_long_retired_command_is_planned_for_removal(versions, m
     monkeypatch.setattr(runtime_launchers, "directory", lambda: directory)
     monkeypatch.setattr(runtime_bridges, "declared", lambda checkout, commit: {"poolhouse-chat": "poolhouse.chat:main"})
     monkeypatch.setattr(runtime, "directory", lambda: tmp_path / "deep" / "runtimes" / "x")
-    monkeypatch.setattr(runtime_bridges.home, "account_roots", lambda: [tmp_path / "deep"])
+    monkeypatch.setattr(runtime_bridges.accountroots, "account_roots", lambda: [tmp_path / "deep"])
     monkeypatch.setattr(runtime, "confine_tests", lambda path: None)
     _older_template(ancient, "poolhouse.bench.run", "main", old)   # written in the state root this test names
     bridge.write_bytes(runtime_bridges._body(ancient))

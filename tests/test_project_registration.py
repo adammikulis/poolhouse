@@ -29,7 +29,8 @@ def test_recorded_checkout_registered_from_unrelated_runtime_directory(tmp_path,
     monkeypatch.setattr(projects.paths, "source_checkout", lambda: None)   # an installed copy is no checkout
     monkeypatch.setattr(runtime_wheel, "__file__", str(installed / "runtime_wheel.py"))
     monkeypatch.setattr(projects.source, "build", lambda *args: pytest.fail("source was exported"))
-    registry = projects.ProjectRegistry(tmp_path / "registry", "device", projects.local_candidates())
+    registry = projects.ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover(projects.local_candidates())
     assert registry.candidates() == [{"id": projects.identity(checkout), "name": "source"}]
     assert registry.boards()[0]["id"] == projects.identity(checkout)
     assert registry.list() == []
@@ -41,7 +42,9 @@ def test_absent_installed_source_provenance_keeps_available_candidates(tmp_path,
     monkeypatch.setattr(projects.paths, "source_checkout", lambda: None)
     monkeypatch.setattr(runtime_wheel, "source_checkout", lambda: None)
     assert projects.local_candidates()[-1] == tmp_path
-    assert projects.ProjectRegistry(tmp_path / "registry", "device", projects.local_candidates()).boards() == []
+    registry = projects.ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover(projects.local_candidates())
+    assert registry.boards() == []
 
 
 def test_stale_installed_source_provenance_is_not_a_candidate(tmp_path, monkeypatch):
@@ -115,7 +118,8 @@ def test_windows_drive_path_is_not_translated_outside_wsl(monkeypatch):
 
 def test_board_availability_rechecks_checkout_identity_without_sharing(tmp_path):
     checkout = repository(tmp_path / 'current')
-    registry = projects.ProjectRegistry(tmp_path / 'registry', 'device', (checkout,))
+    registry = projects.ProjectRegistry(tmp_path / 'registry', 'device')
+    registry.discover((checkout,))
     assert registry.boards()[0]['available'] is True
     assert registry.boards()[0]['preferred'] is True
     git.run(['remote', 'set-url', 'origin', 'https://code.example.invalid/team/changed.git'], cwd=checkout)

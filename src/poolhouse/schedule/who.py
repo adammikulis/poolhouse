@@ -19,7 +19,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from poolhouse import authority, caller, home
+from poolhouse import accountroots, authority, caller
 from poolhouse.hub import admission, publishers, remote
 from poolhouse.isolation import ancestry
 from poolhouse.sandbox import confinement
@@ -78,7 +78,7 @@ def _refuse(action: str, why: str) -> caller.AgentRefused:
     return caller.AgentRefused(why)
 
 
-@home.real_roots
+@accountroots.real_roots
 def admit(action: str, env: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Let this caller do ``action`` and return who it is, or raise `AgentRefused` at once, audited."""
     if why := refused_here():

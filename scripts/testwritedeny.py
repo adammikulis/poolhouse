@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from poolhouse import home
+from poolhouse import accountroots, home
 from poolhouse.sandbox.confinement import sandbox_exec
 
 ENV = "DEV_TEST_WRITE_DENY"
@@ -50,7 +50,7 @@ def candidates() -> list[Path]:
     """Every real path a test must not write: the account's state and cache roots, the roots the
     launching environment names (``POOLHOUSE_HOME``, ``POOLHOUSE_CACHE`` and each ``home.OVERRIDES``
     variable that is set)."""
-    state, cache = home.account_roots()
+    state, cache = accountroots.account_roots()
     named = [home.home(), home.cache(), *(home.expand(os.environ[v]) for v in home.OVERRIDES.values() if os.environ.get(v))]
     return sorted({path.resolve() for path in (state, cache, *named)})
 

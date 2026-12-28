@@ -21,7 +21,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from poolhouse import daily_checks, home, leftovers, strays
+from poolhouse import accountroots, daily_checks, home, leftovers, strays
 from poolhouse.schedule import stale_processes
 
 SLEEP = "import time; time.sleep(300)"
@@ -323,7 +323,7 @@ def test_the_devices_host_reaps_on_a_schedule_and_the_host_of_a_test_or_of_tempo
     assert ran == []
     strays.keep(run=lambda: ran.append(1) or [], refused=lambda: "", first=0.0, every=0.01, rounds=3).join(10)
     assert len(ran) == 3
-    monkeypatch.setattr(home, "under_test", lambda: False)
+    monkeypatch.setattr(accountroots, "under_test", lambda: False)
     for name in leftovers.VARIABLES:
         monkeypatch.delenv(name, raising=False)
     assert "temporary" in strays.host_refusal()
@@ -450,8 +450,8 @@ def test_the_accounts_own_session_records_count_whatever_home_the_looking_proces
     (account / ".claude" / "sessions" / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": ENDED}))
     left = start(children, ["/bin/sleep", "300"], err=harness(ENDED) / "tasks" / "b1.output")
     rows = adrift(left)
-    monkeypatch.setattr(home, "account_roots", lambda: (account / ".poolhouse", account / ".cache" / "poolhouse"))
-    monkeypatch.setattr(home, "under_test", lambda: False)
+    monkeypatch.setattr(accountroots, "account_roots", lambda: (account / ".poolhouse", account / ".cache" / "poolhouse"))
+    monkeypatch.setattr(accountroots, "under_test", lambda: False)
     assert left.pid not in verdicts(rows, DAYS), "the account records that session as running"
 
 

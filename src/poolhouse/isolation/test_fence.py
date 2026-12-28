@@ -26,7 +26,7 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
-from poolhouse import home, secretpaths, testentry
+from poolhouse import accountroots, home, secretpaths, testentry
 from poolhouse.isolation import test_nest, test_site, toolchain
 from poolhouse.isolation.profile import interpreter_reads
 from poolhouse.sandbox import denial_log, seatbelt, seatbelt_open
@@ -147,7 +147,7 @@ class Fence:
     @property
     def cargo(self) -> Path:
         """The account's Rust build folder, which others execute from and a run never writes: the seed of the run's own (`scripts/testnode.py`)."""
-        return Path(os.environ.get("DEV_TEST_CARGO_DIR") or home.account_roots()[0].parent / ".cache" / "test-cargo").resolve()
+        return Path(os.environ.get("DEV_TEST_CARGO_DIR") or accountroots.account_roots()[0].parent / ".cache" / "test-cargo").resolve()
 
     def program(self, token: str) -> Path | None:
         """The ``sandbox-exec`` the runs of ``token`` apply their sandboxes with (`test_nest`), built when first asked: the outer one's inside a
@@ -215,7 +215,7 @@ def _paths(values: Iterable[str]) -> str:
 
 def _homes() -> tuple[Path, ...]:
     """The account's home as ``HOME`` names it and as the password database does, which a moved ``HOME`` does not change."""
-    return tuple(dict.fromkeys(Path(os.path.realpath(each)) for each in (home.user_home(), home.account_roots()[0].parent)))
+    return tuple(dict.fromkeys(Path(os.path.realpath(each)) for each in (home.user_home(), accountroots.account_roots()[0].parent)))
 
 
 def _credentials() -> list[str]:
