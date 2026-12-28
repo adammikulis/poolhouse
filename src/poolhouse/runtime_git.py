@@ -14,13 +14,23 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from poolhouse import safelaunch
+from poolhouse import accountroots, safelaunch
 from poolhouse.lock import Busy, held_by, only_one
+from poolhouse.platform import end_child, start_grouped
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
 # Seconds a build waits for another cutover to leave the boundary, and the most any caller may ask for.
 BOUNDARY_WAIT_S = 5.0
 BOUNDARY_WAIT_MAX_S = 10.0
+UNANSWERED = 124
+"""The status of a git that did not answer in its time, or was not started because an earlier one in its folder never did."""
+PROTECTED_FOLDERS = ("Desktop", "Documents", "Downloads", "Library/CloudStorage", "Library/Mobile Documents")
+"""The folders of an account's home that macOS asks about before a program may read them, iCloud Drive among them."""
+LOCAL_S = 60.0
+"""The limit on a git call that talks to no remote."""
+REAP_S = 5.0
+"""How long each ask to end a git past its limit is waited for: one blocked in the kernel, as in a folder the system withholds, may
+not die."""
 
 
 APPLE_GIT = Path("/Library/Developer/CommandLineTools/usr/bin/git")
@@ -38,6 +48,10 @@ KEPT = ("GIT_AUTHOR_", "GIT_COMMITTER_", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM
 TRANSPORTS = "file:https:ssh:git"
 """The transports of work on a person's repository that reaches its remotes, itself or in a hook it runs; `ext::` and the like start
 programs the address names."""
+NETWORK = frozenset({"clone", "fetch", "pull", "ls-remote", "push", "submodule"})
+"""The verbs that may talk to a remote: every other one waits on nothing but this machine."""
+_LEFT: dict[str, subprocess.Popen] = {}
+"""Per folder, a git that would not die: none is started there while it lives, so they do not pile up."""
 
 
 def environment(*, account: bool = False, protocols: str = "") -> dict[str, str]:
@@ -103,7 +117,7 @@ def command(checkout: Path | str | None, words: Sequence[str], *, hooks: bool = 
             *([] if checkout is None else ["-C", str(checkout)]), *words]
 
 
-def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None = None, timeout: float | None = 60.0, hooks: bool = False,
+def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None = None, timeout: float | None = LOCAL_S, hooks: bool = False,
         image: str = "", input: bytes | None = None,
         decode: tuple[str, str] | None = ("utf-8", "replace")) -> subprocess.CompletedProcess:
     """Run git and return what came of it; it never raises for git. A stall past ``timeout`` seconds is status 124 and a git that
@@ -115,15 +129,47 @@ def run(checkout: Path | str | None, *words: str, env: Mapping[str, str] | None 
         said = "git is not installed"
         return subprocess.CompletedProcess(argv, 127, empty, said.encode() if decode is None else said)
     how: dict = {} if decode is None else {"text": True, "encoding": decode[0], "errors": decode[1]}
-    how.update({"stdin": subprocess.DEVNULL} if input is None else {"input": input})
+    folder = str(checkout or "")
     try:
-        return subprocess.run(argv, env=environment() if env is None else dict(env), capture_output=True, timeout=timeout,
-                              check=False, **how)
+        if (left := _LEFT.get(folder)) is not None and left.poll() is None:
+            code, said = UNANSWERED, f"git {_verb(words)} was not started, an earlier git here never answered{_withheld(folder, _verb(words))}"
+        else:
+            return _completed(argv, folder=folder, env=environment() if env is None else dict(env), timeout=timeout, input=input, **how)
     except subprocess.TimeoutExpired:
-        code, said = 124, f"git {_verb(words)} did not answer in {timeout:g} seconds"
+        code, said = UNANSWERED, f"git {_verb(words)} did not answer in {timeout:g} seconds{_withheld(folder, _verb(words))}"
     except OSError as why:
         code, said = 127, f"git could not be started: {why}"
     return subprocess.CompletedProcess(argv, code, empty, said.encode() if decode is None else said)
+
+
+def protected_by_macos(folder: str | Path) -> bool:
+    """Whether macOS asks before a program may read ``folder``: one of `PROTECTED_FOLDERS`, or on another volume. The path is taken as
+    written, since resolving it reads the folder, which may never answer."""
+    if sys.platform != "darwin" or not folder:
+        return False
+    path, home = Path(folder), accountroots.account_home()
+    return path.is_relative_to("/Volumes") or any(path.is_relative_to(home / name) for name in PROTECTED_FOLDERS)
+
+
+def _withheld(folder: str, verb: str) -> str:
+    """What a call that talks to no remote most likely waited on, for a person, when macOS protects the folder."""
+    if verb in NETWORK or not protected_by_macos(folder):
+        return ""
+    return (f". macOS is most likely not letting Poolhouse read {folder}: restart the Mac, or allow Poolhouse "
+            "in System Settings > Privacy & Security")
+
+
+def _completed(argv: list[str], *, folder: str, timeout: float | None, input: bytes | str | None = None,
+               **how) -> subprocess.CompletedProcess:
+    """`subprocess.run` with both outputs captured, whose wait for a process it has to end is bounded too (`platform.end_child`)."""
+    process = start_grouped(argv, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, **how)
+    try:
+        out, err = process.communicate(input, timeout=timeout)
+    finally:
+        if process.returncode is None and end_child(process, grace_s=REAP_S) is None:
+            _LEFT[folder] = process
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
 
 
 def _verb(words: Sequence[str]) -> str:
