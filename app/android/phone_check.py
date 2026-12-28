@@ -71,6 +71,10 @@ MODELS = "Gemma 4 "
 #: Android's own window that asks for a permission, and its buttons that allow, in the order they are preferred.
 PERMISSIONS = "com.google.android.permissioncontroller"
 ALLOWS = ("While using the app", "Allow")
+#: The words of the app's two bars, which stay where they are; anything else may have to be scrolled to between them.
+BARS = ("Chat", "Jobs", "Pool", "Studio", "Settings", "Devices", "Models", "What fits")
+#: The share of the screen's height between the bars: what lies outside it may be under one of them.
+CLEAR = (0.1, 0.87)
 #: The app's bottom bar, top to bottom of each place, and words each shows on a phone with no computer linked.
 TABS = (("Chat", ""), ("Jobs", ""), ("Pool", "Link a computer"), ("Studio", ""), ("Settings", ""))
 STEPS = ("install", "home", "models", "scan", "link", "download", "chat", "boot", "swipe", "off", "crashes")
@@ -310,6 +314,26 @@ class OwnEmulator(Phone):
     def open_link(self, link: str) -> None:
         self._shell(f"am start -a android.intent.action.VIEW -d {shlex.quote(link)} {PACKAGE}")
 
+    def size(self) -> tuple[int, int]:
+        width, height = (int(side) for side in re.findall(r"(\d+)x(\d+)", self._shell("wm size"))[-1])
+        return width, height
+
+    def clear(self, node: Node) -> bool:
+        """Whether ``node`` is shown between the app's bars. The page says nothing of the bounds of what is far off the screen, and
+        flattens what has scrolled above it."""
+        height = self.size()[1]
+        return node.bottom - node.top > 1 and height * CLEAR[0] < node.centre[1] < height * CLEAR[1]
+
+    def scroll_to(self, node: Node) -> None:
+        """Moves the page a quarter of the screen toward ``node``."""
+        width, height = self.size()
+        above = (node.right, node.bottom) != (0, 0) and node.centre[1] < height // 2
+        start, end = (height * 4 // 10, height * 65 // 100) if above else (height * 65 // 100, height * 4 // 10)
+        self._shell(f"input swipe {width // 2} {start} {width // 2} {end} 500")
+
+    def hide_keyboard(self) -> None:
+        self._shell("input keyevent KEYCODE_ESCAPE")
+
     def node_pid(self) -> str:
         return next(iter(self._pidof(NODE_PROCESS)), "")
 
@@ -325,12 +349,18 @@ class OwnEmulator(Phone):
         return bool(re.search(rf"Recent #\d+: .*\b{re.escape(PACKAGE)}\b", self._shell("dumpsys activity recents")))
 
     def swipe_away(self, pause: Callable[[float], None]) -> None:
-        """Opens recents and swipes the app's picture, the one in the middle, off the top."""
-        size = re.findall(r"(\d+)x(\d+)", self._shell("wm size"))
-        width, height = (int(side) for side in size[-1])
-        self._shell("input keyevent KEYCODE_APP_SWITCH")
-        pause(2)
-        self._shell(f"input swipe {width // 2} {height * 6 // 10} {width // 2} {height // 20} 120")
+        """Opens recents from the home screen and flings the app's picture, the one in the middle, off the top."""
+        width, height = self.size()
+        for key in ("KEYCODE_HOME", "KEYCODE_APP_SWITCH"):
+            self._shell(f"input keyevent {key}")
+            pause(2)
+        # A slower swipe than this moves nothing on the emulator's launcher.
+        self._shell(f"input swipe {width // 2} {height * 6 // 10} {width // 2} {height // 50} 80")
+
+    def node_service(self) -> bool:
+        """Whether the node's service runs. Its process can be there without it: Android keeps the one that asked, after a restart,
+        whether to start the node."""
+        return "NodeService" in self._shell(f"dumpsys activity services {PACKAGE}")
 
     def node_log(self) -> str:
         return self._adb("logcat", "-d", "-s", "PoolhouseNode").decode(errors="replace")
@@ -416,11 +446,14 @@ class Check:
         return self.wait(words, lambda nodes: pick(nodes, words), patience)
 
     def press(self, words: str) -> None:
-        for _ in range(5):
-            if self.phone.tap(self.see(words)):
+        for _ in range(12):
+            node = self.see(words)
+            if self.own and words not in BARS and not self.own.clear(node):
+                self.own.scroll_to(node)
+            elif self.phone.tap(node):
                 return
             self.pause(2)
-        raise Failed(f"Something stays over the app; not tapped: {words}")
+        raise Failed(f"Something stays over the app, or it cannot be scrolled to; not tapped: {words}")
 
     def picture(self, name: str) -> None:
         if self.phone.screenshot(self.out / f"{name}.png"):
@@ -599,7 +632,7 @@ class Check:
         self.press("Pool name")
         if not self.phone.type_text("check"):
             raise Failed("The pool's name could not be typed.")
-        self.mine().back()  # the keyboard covers the button
+        self.mine().hide_keyboard()
         self.press("Found this pool")
         self.wait("the founded pool", lambda nodes: pick(nodes, "Add a device") and not pick(nodes, "Found a new pool"))
         self.report("founded a pool on the phone")
@@ -645,11 +678,11 @@ class Check:
         self.pooled()
         self.press("Turn off")
         self.see("Turn on", patience=90)
-        self.until("the node to stop", lambda: not self.mine().node_pid() and not self.mine().listening(NODE_PORT))
+        self.until("the node to stop", lambda: not self.mine().node_service() and not self.mine().listening(NODE_PORT))
         self.picture("14-node-off")
         self.restart()
         self.until("the phone to say it left the node off", lambda: "node is off" in self.mine().node_log(), patience=BOOT_PATIENCE)
-        if self.mine().node_pid() or self.mine().listening(NODE_PORT):
+        if self.mine().node_service() or self.mine().listening(NODE_PORT):
             raise Failed("The node runs after a restart although it was turned off.")
         self.report("turned off and restarted: nothing of the node runs or listens")
         self.start()

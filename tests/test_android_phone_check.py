@@ -68,10 +68,13 @@ class CannedPhone:
             out = self.raw
         elif said.startswith("exec-out uiautomator"):
             words = self.screen.pop(0) if len(self.screen) > 1 else (self.screen[0] if self.screen else "")
-            nodes = "".join(f'<node text="{word}" package="app.poolhouse.phone" bounds="[0,{i * 100}][100,{i * 100 + 50}]" />'
+            # Between the app's bars, as everything that can be tapped is.
+            nodes = "".join(f'<node text="{word}" package="app.poolhouse.phone" bounds="[0,{600 + i * 100}][100,{650 + i * 100}]" />'
                             for i, word in enumerate(words.split("|")))
             other = '<node text="canned private text" package="com.example.bank" bounds="[0,0][1,1]" />'
             out = f"<?xml version='1.0'?><hierarchy>{nodes}{other}</hierarchy>dumped".encode()
+        elif said == "shell wm size":
+            out = b"Physical size: 1080x2400\n"
         elif said.startswith("shell pm list packages"):
             out = b"package:app.poolhouse.phone\n"
         elif said.startswith("shell pidof"):
@@ -193,7 +196,7 @@ class CannedEmulator(CannedPhone):
     """Canned `adb` for the check's own emulator: Android asks for the camera when the scanner opens."""
 
     SCREEN = "Pool|Devices|Scan the code|Check the words|They match|Linked computer|Unlink|Link a computer|Link"
-    SCAN = "shell input tap 50 225"
+    SCAN = "shell input tap 50 825"
 
     def __init__(self, *windows: str):
         super().__init__(*windows, screen=(self.SCREEN,), raw=raw(4, 100))
@@ -378,6 +381,35 @@ def test_the_check_uses_the_sdk_named_else_this_computers_else_fetches_adb_and_a
         check.find_sdk(None)
 
 
+class Scrolled(CannedPhone):
+    """Canned `adb`: the button is off the screen, where the page says ``away`` of its bounds, until the page is moved."""
+
+    def __init__(self, away: str):
+        super().__init__()
+        self.bounds = away
+
+    def __call__(self, command, **named):
+        said = " ".join(command[3:])
+        if said.startswith("exec-out uiautomator"):
+            self.asked.append(said)
+            node = f'<node text="Turn off" package="app.poolhouse.phone" bounds="{self.bounds}" />'
+            return subprocess.CompletedProcess(command, 0, f"<?xml version='1.0'?><hierarchy>{node}</hierarchy>".encode(), b"")
+        done = super().__call__(command, **named)
+        if said.startswith("shell input swipe"):
+            self.bounds = "[0,1000][100,1100]"
+        return done
+
+
+@pytest.mark.parametrize(("away", "toward"), [("[0,0][0,0]", "below"), ("[0,63][1080,63]", "above"), ("[0,100][300,180]", "above")])
+def test_a_button_off_the_screen_is_scrolled_to_before_it_is_tapped(tmp_path, away, toward):
+    canned = Scrolled(away)
+    checking(own(canned), tmp_path / "out").press("Turn off")
+    swipes = [said.split() for said in canned.asked if said.startswith("shell input swipe")]
+    assert [said for said in canned.asked if said.startswith("shell input tap")] == ["shell input tap 50 1050"], canned.asked
+    start, end = int(swipes[0][4]), int(swipes[0][6])
+    assert (start > end) == (toward == "below"), "the finger moves against the way the page has to go"
+
+
 class CannedNode(CannedPhone):
     """Canned `adb` for the check's own emulator with a node on it: it runs or not, a restart starts it or not, and a swipe up
     removes the app from recents."""
@@ -387,13 +419,15 @@ class CannedNode(CannedPhone):
     def __init__(self, *, starts_at_boot: bool = True, opened_at_boot: bool = False, survives_swipe: bool = True):
         super().__init__(screen=(self.SCREEN,), raw=raw(4, 100))
         self.starts_at_boot, self.opened_at_boot, self.survives_swipe = starts_at_boot, opened_at_boot, survives_swipe
-        self.node, self.boots, self.recent, self.off, self.opened = "77", 1, True, False, False
+        self.node, self.boots, self.recent, self.off, self.opened, self.idle = "77", 1, True, False, False, ""
 
     def __call__(self, command, **named):
         said = " ".join(command[3:])
         out = None
         if said.startswith("shell pidof"):
-            out = f"{self.node}\n" if self.node else ""
+            out = f"{self.node or self.idle}\n" if self.node or self.idle else ""
+        elif said == "shell dumpsys activity services app.poolhouse.phone":
+            out = "  * ServiceRecord{1 u0 app.poolhouse.phone/.bridge.NodeService}\n" if self.node else "  (nothing)\n"
         elif said.startswith("shell cat /proc/net/tcp"):
             row = "   0: 00000000000000000000000000000000:1D17 00000000000000000000000000000000:0000 0A 0 0 0\n"
             out = "  sl  local_address rem_address st\n" + (row if self.node else "")
@@ -402,13 +436,13 @@ class CannedNode(CannedPhone):
         elif said == "reboot":
             self.boots, self.opened = self.boots + 1, self.opened_at_boot
             self.node = "" if self.off or not self.starts_at_boot else str(77 + self.boots)
+            # The process that asked whether to start the node stays, whatever it answered.
+            self.idle = "66" if self.off else ""
             out = ""
         elif said == "shell dumpsys activity activities":
             out = "  * ActivityRecord{1 u0 app.poolhouse.phone/.MainActivity t1}\n" if self.opened else ""
         elif said == "shell dumpsys activity recents":
             out = "  * Recent #0: Task{2 #5 A=10123:app.poolhouse.phone}\n" if self.recent else "  * Recent #0: Task{1 A=launcher}\n"
-        elif said == "shell wm size":
-            out = "Physical size: 1080x2400\n"
         elif said.startswith("shell input swipe"):
             self.recent = False
             if not self.survives_swipe:
@@ -419,7 +453,7 @@ class CannedNode(CannedPhone):
         if out is None:
             done = super().__call__(command, **named)
             if said.startswith("shell input tap"):
-                pressed = self.SCREEN.split("|")[int(said.split()[-1]) // 100]
+                pressed = self.SCREEN.split("|")[(int(said.split()[-1]) - 600) // 100]
                 if pressed in ("Turn off", "Turn on"):
                     self.off = pressed == "Turn off"
                     self.node = "" if self.off else "90"
