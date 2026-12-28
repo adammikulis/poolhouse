@@ -379,6 +379,18 @@
           "markdownDescription": "Denies the models command without any pre-configured scope."
         },
         {
+          "description": "Enables the node_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-node-state",
+          "markdownDescription": "Enables the node_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the node_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-node-state",
+          "markdownDescription": "Denies the node_state command without any pre-configured scope."
+        },
+        {
           "description": "Enables the read_code command without any pre-configured scope.",
           "type": "string",
           "const": "allow-read-code",
@@ -401,6 +413,18 @@
           "type": "string",
           "const": "deny-request",
           "markdownDescription": "Denies the request command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_node command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-node",
+          "markdownDescription": "Enables the set_node command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_node command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-node",
+          "markdownDescription": "Denies the set_node command without any pre-configured scope."
         },
         {
           "description": "Enables the state command without any pre-configured scope.",
@@ -463,10 +487,10 @@
           "markdownDescription": "Denies the use_model command without any pre-configured scope."
         },
         {
-          "description": "What the phone's own page may ask: the link, and the model on the phone.\n#### This default permission set includes:\n\n- `allow-state`\n- `allow-link`\n- `allow-confirm`\n- `allow-unlink`\n- `allow-read-code`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`",
+          "description": "What the phone's own page may ask: the link, and the model on the phone.\n#### This default permission set includes:\n\n- `allow-state`\n- `allow-link`\n- `allow-confirm`\n- `allow-unlink`\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "What the phone's own page may ask: the link, and the model on the phone.\n#### This default permission set includes:\n\n- `allow-state`\n- `allow-link`\n- `allow-confirm`\n- `allow-unlink`\n- `allow-read-code`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`"
+          "markdownDescription": "What the phone's own page may ask: the link, and the model on the phone.\n#### This default permission set includes:\n\n- `allow-state`\n- `allow-link`\n- `allow-confirm`\n- `allow-unlink`\n- `allow-read-code`\n- `allow-node-state`\n- `allow-set-node`\n- `allow-models`\n- `allow-download`\n- `allow-stop-download`\n- `allow-use-model`\n- `allow-delete-model`\n- `allow-chat`\n- `allow-stop-chat`"
         },
         {
           "description": "What the linked computer's pages may ask: their own requests to that computer, signed by the phone, and whether it is linked.\n#### This permission set includes:\n\n- `allow-state`\n- `allow-request`\n- `allow-cancel`",
