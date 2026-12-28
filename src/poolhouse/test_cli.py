@@ -96,7 +96,19 @@ def _in_process(root: Path, argv: list[str]) -> int:
             status, text = check.report(purposes)
         if status:
             raise SystemExit(text)
+    if testentry.carries(root):
+        _supply_engine()
     return _load(root / testentry.RUNNER, "testrun").main(argv)
+
+
+def _supply_engine() -> None:
+    """Where MLX is, the tests of its engine load that engine in this environment, where pytest installs nothing: what of it is missing is
+    installed first, as `serve.mlx_tree` does before it starts a server here. What cannot be is warned about and those tests then fail."""
+    if importlib.util.find_spec("mlx"):
+        try:
+            provision.ensure("spec", "mlx_lm", "mlx_vlm")
+        except provision.Unavailable as why:
+            warn(f"poolhouse test: {why}")
 
 
 def _supply(wanted: list[str]) -> None:
