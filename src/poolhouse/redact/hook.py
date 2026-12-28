@@ -75,7 +75,6 @@ ATTRIBUTE = re.compile(r"[A-Za-z_]\w+\.[A-Za-z_]")
 TABLE_ROW = re.compile(r"^\s*\|.*\|")
 LETTER = re.compile(r"[A-Za-z]")
 IDENT = re.compile(r"^[A-Za-z_][\w.]*$")
-# sender handles that are also ordinary words
 
 
 def _closest(word: str, pool: Any) -> tuple[str, float]:
