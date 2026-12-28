@@ -26,6 +26,9 @@ import testwritedeny
 from poolhouse import owned_process, procscan
 
 ROOT = Path(__file__).resolve().parent.parent
+ONE_PER_PERMIT = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS",
+                  "CARGO_BUILD_JOBS")
+"""What says how many processors one library or build takes: a test holds one permit, so each is 1 unless the caller set it."""
 ARTIFACT_CONTEXT = contextvars.ContextVar("test_artifact_context", default=None)
 QUEUED = {"seconds": 0.0}
 """Seconds this process spent queued for its runs' first permit; a time limit on the run excludes them."""
@@ -140,7 +143,7 @@ def run_once(command: list[str], want: int = 0, label: str = "pytest", env: dict
             confined = prepared.confined
             record.update(state=testqueue.RUNNING, granted=int(environment["DEV_TEST_WORKERS"]), started=time.time(),
                           queued_s=note_queued(leased.waited))
-            process = owned_process.start(policy.lower_priority(command, run_class), env=environment, cwd=Path(__file__).resolve().parent.parent,
+            process = owned_process.start(command, env=environment, cwd=Path(__file__).resolve().parent.parent,
                                           close_fds=True, pass_fds=confined.bootstrap.pass_fds if confined is not None else (),
                                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if confined is not None else None,
                                           stderr=subprocess.STDOUT if confined is not None else None)
@@ -245,7 +248,7 @@ def prepare_pytest(command, environment, admission, launch, prepared):
     environment.update(DEV_TEST_SLOTS_DIR=str(testslots.slots_dir().resolve()), DEV_TEST_WORKERS=str(workers),
                        DEV_TEST_PYTEST_ENDPOINT=admission.endpoint, DEV_TEST_PYTEST_TOKEN=admission.token,
                        DEV_TEST_REMOTE_BROKER=str(testslots.slots_dir().resolve()))
-    for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    for name in ONE_PER_PERMIT:
         environment.setdefault(name, "1")
     command = [part.replace("{workers}", str(processes)) for part in command]
     if launch is not None:

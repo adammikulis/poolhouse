@@ -1,6 +1,7 @@
 """Admission policy for the test broker: shortest estimated work first, with aging so no request and no run waits forever."""
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 
@@ -14,10 +15,8 @@ BACKFILL_WAIT_S = 30.0
 """How long a head request waits before it holds idle capacity back from later requests."""
 BACKGROUND_MAX_WAIT_S = 600.0
 UNKNOWN_BACKGROUND_S = 180.0
-BACKGROUND_NICE = 10
-NICE_EXEC = ("import os, sys\n"
-             "try:\n    os.nice(int(sys.argv[1]))\nexcept OSError:\n    pass\n"
-             "os.execvp(sys.argv[2], sys.argv[2:])")
+LOW_NICE = 10
+"""The niceness of everything a test run starts (POSIX); on Windows it is the below-normal priority class."""
 
 
 def max_wait() -> float:
@@ -84,8 +83,17 @@ def order(waiting: list, now: float) -> list:
     return sorted(waiting, key=lambda slot: (sort_key(slot.data, now), slot.path))
 
 
-def lower_priority(command: list[str], klass: str) -> list[str]:
-    """The command wrapped to start at lower CPU priority when the class is background; unchanged without os.nice."""
-    if klass != BACKGROUND or not hasattr(os, "nice"):
-        return command
-    return [sys.executable, "-c", NICE_EXEC, str(BACKGROUND_NICE), *command]
+def lower_priority() -> None:
+    """Lower this process's CPU priority, which every process it starts from here on inherits: tests, builds and browsers.
+
+    The one rule for a test run, whatever its admission class: it yields the processor to what the person at the computer is
+    doing, and runs at full speed when nothing else wants it. Never macOS background QoS (`taskpolicy -b`), which keeps work on
+    the efficiency cores even when the others are idle. A process already lower is left as it is."""
+    if sys.platform == "win32":
+        import psutil
+        me = psutil.Process()
+        if me.nice() not in (psutil.BELOW_NORMAL_PRIORITY_CLASS, psutil.IDLE_PRIORITY_CLASS):
+            me.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)    # a child without a class of its own gets this one
+    elif os.getpriority(os.PRIO_PROCESS, 0) < LOW_NICE:
+        with contextlib.suppress(OSError):
+            os.setpriority(os.PRIO_PROCESS, 0, LOW_NICE)

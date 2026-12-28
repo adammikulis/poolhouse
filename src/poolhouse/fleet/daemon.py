@@ -238,7 +238,7 @@ class DaemonRuntime:
         threading.Thread(target=self.probe_speech, name="speech-probe", daemon=True).start()
 
     def initialize_listener(self) -> None:
-        self.projects = ProjectRegistry(self.root, self.bench_host.machine, local_candidates())
+        self.projects = ProjectRegistry(self.root, self.bench_host.machine)
         self.daemon = Daemon(
                 self.runner,
                 self.files_root,
@@ -266,6 +266,11 @@ class DaemonRuntime:
         self.listening = bind_address(self.host, lan=self.lan or self.setup_from_lan)
         self.cert: tls.Identity | None = None
         self.httpd = self.listen(self.listening)
+        threading.Thread(target=self.find_projects, name="project-discovery", daemon=True).start()
+
+    def find_projects(self) -> None:
+        """This machine's own checkouts, looked for once the port is open: the system may never let the daemon into their folders."""
+        self.projects.discover(local_candidates())
 
     def updates(self) -> None:
         self.nothing_running = updating.quiet(
