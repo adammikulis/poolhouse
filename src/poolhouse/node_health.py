@@ -242,10 +242,14 @@ def request_body(method: str, params: dict | None = None, *, board: str = "", to
 
 
 def result_of(body: bytes) -> dict:
-    """The result in a node's reply, `Refused` when the reply says it was, and `ValueError` when the reply is not a JSON object with an
-    object for any error: whatever listens on the socket chose these bytes, and a caller catches `ValueError`."""
-    reply = json.loads(body)
-    if not isinstance(reply, dict) or not isinstance(reply.get("error") or {}, dict):
+    """The result in a node's reply, `Refused` when the reply says it was, and `ValueError` when the reply is not a JSON object that says
+    what a node says (an object for any error, a result when it is ``ok``): whatever listens on the socket chose these bytes, and a caller
+    catches `ValueError`."""
+    try:
+        reply = json.loads(body)
+    except RecursionError:
+        raise ValueError("the reply on the node's socket is nested too deeply to read") from None
+    if not isinstance(reply, dict) or not isinstance(reply.get("error") or {}, dict) or (reply.get("ok") is True and "result" not in reply):
         raise ValueError("the reply on the node's socket is not one a node sends")
     if reply.get("ok") is not True:
         error = reply.get("error") or {}

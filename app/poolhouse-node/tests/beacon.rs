@@ -134,6 +134,7 @@ fn a_device_in_no_pool_only_lists_an_open_pool_it_hears_and_joins_it_when_it_is_
     kit::govnode::grant(&b, "demo", &b.token, &["sync_now"]);
     kit::govnode::grant(&a, "demo", &a.token, &["sync_now", "board_share"]);
     a.ok("board_share", "", &a.token, json!({"device": b.fp(), "shared": true}));
+    b.share_demo(&a);
     a.ok("sync_now", "", &a.token, json!({}));
     b.ok("sync_now", "", &b.token, json!({}));
     for (d, t) in [(&a, &at), (&b, &bt)] {
