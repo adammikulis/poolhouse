@@ -253,14 +253,18 @@ def test_the_apk_is_built_by_the_tauri_command_line_after_the_checks_with_the_nd
     monkeypatch.setattr(tools, "provide_tauri_cli", lambda root, refused: tmp_path / "cli" / "cargo-tauri")
     monkeypatch.setattr(tools, "provide_rust", lambda root, env, refused: {"RUSTUP_HOME": "own-rustup", "RUSTUP_TOOLCHAIN": tools.RUST})
     monkeypatch.setattr(build.subprocess, "run", lambda command, cwd, env, check: ran.append((command, cwd, env)) or subprocess.CompletedProcess(command, 0))
+    monkeypatch.setattr(build.python_bundle, "build", lambda home, sdk, rust, out, refused: ran.append((["the phone's Python"], out, rust)))
     monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
     assert build.main(["debug", "--home", str(tmp_path / "home")]) == 0
-    (gradle, gradle_at, _), (tauri, tauri_at, env) = ran
+    (gradle, gradle_at, _), (python, python_at, _), (tauri, tauri_at, env) = ran
+    assert python == ["the phone's Python"] and python_at == build.PYTHON, "the app is packaged with the Python made for it"
     assert gradle[0] == str(tmp_path / "gradle") and gradle[-len(build.CHECKS):] == build.CHECKS and gradle_at == build.PROJECT
     assert tauri[:6] == [str(tmp_path / "cli" / "cargo-tauri"), "android", "build", "--apk", "--target", "aarch64"] and "--debug" in tauri
     assert tauri_at == build.TAURI
     assert env["NDK_HOME"] == str(tmp_path / "sdk" / "ndk" / tools.NDK) and env["RUSTUP_HOME"] == "own-rustup"
     assert env["PATH"].split(os.pathsep)[0] == str(tmp_path / "cli"), "`cargo tauri` is the pinned one"
+    assert "org.gradle.vfs.watch=false" in (build.PROJECT / "gradle.properties").read_text(encoding="utf-8").splitlines(), \
+        "a Gradle daemon that watches the files misses the replaced bundle and packages the old Python"
 
 
 def plain_python(script: str, tmp_path: Path, **env: str) -> subprocess.CompletedProcess:
@@ -311,3 +315,49 @@ def test_the_build_reaches_gradle_on_a_plain_python_without_pywin32(tmp_path):
                         DEV_TEST_SLOTS_DIR=str(tmp_path / "slots"))
     assert said.returncode == 0, said.stderr
     assert f"gradle {build.TASKS['test'][-1]}" in said.stdout
+
+
+def bundle():
+    sys.path[:0] = [str(ROOT / "app" / "android")]
+    try:
+        import python_bundle
+    finally:
+        del sys.path[:1]
+    return python_bundle
+
+
+def test_the_phone_carries_every_library_the_daemon_declares_at_the_locks_digests():
+    carried = bundle()
+    declared = {line.split(">")[0].split("=")[0].split(";")[0].strip() for line in carried.requirements(ROOT)}
+    missing = declared - {*carried.COMPILED, *carried.PURE}
+    assert not missing, f"the daemon declares {sorted(missing)}, which the phone's Python does not carry"
+    for name in (*carried.COMPILED, *carried.PURE):
+        version, digests = carried.locked(name)
+        assert version and digests, name
+
+
+def test_the_phones_python_is_the_same_bytes_from_the_same_inputs_and_names_what_it_carries(tmp_path):
+    carried = bundle()
+    work = tmp_path / "work"
+    for place, text in {"stdlib/os.py": "os", "site/psutil/__init__.py": "ps", "site/psutil/__pycache__/x.pyc": "no", "lib/libpython3.14.so": "so"}.items():
+        (work / place).parent.mkdir(parents=True, exist_ok=True)
+        (work / place).write_text(text, encoding="utf-8")
+    source = tmp_path / "source"
+    for place in ("src/poolhouse/__init__.py", "src/poolhouse/train/loop.py", "src/poolhouse/fleet/gym_one.py", "contracts/tiers.json"):
+        (source / place).parent.mkdir(parents=True, exist_ok=True)
+        (source / place).write_text("", encoding="utf-8")
+    (source / "pyproject.toml").write_text('[project]\nversion = "9.8"\ndependencies = ["psutil>=7", "ladybug>=0.2", "pywin32; sys_platform == \'win32\'"]\n'
+                                           '[tool.hatch.build.targets.wheel]\nexclude = ["src/poolhouse/train", "src/poolhouse/fleet/gym_*.py"]\n'
+                                           '[tool.hatch.build.targets.wheel.force-include]\n"contracts" = "poolhouse/contracts/_data"\n', encoding="utf-8")
+    first = carried.assemble(work, tmp_path / "one", source)
+    assert carried.assemble(work, tmp_path / "two", source) == first
+    assert (tmp_path / "one" / "assets" / "python.digest").read_text(encoding="utf-8").strip() == first
+    assert (tmp_path / "one" / "jniLibs" / carried.ABI / "libpython3.14.so").is_file()
+    with zipfile.ZipFile(tmp_path / "one" / "assets" / "python.zip") as packed:
+        names = set(packed.namelist())
+        lib = f"lib/python{carried.SHORT}"
+        record = packed.read(f"{lib}/site-packages/poolhouse-9.8.dist-info/METADATA").decode()
+    assert names == {f"{lib}/os.py", f"{lib}/site-packages/psutil/__init__.py", f"{lib}/site-packages/poolhouse/__init__.py",
+                     f"{lib}/site-packages/poolhouse/contracts/_data/tiers.json",
+                     f"{lib}/site-packages/poolhouse-9.8.dist-info/METADATA"}, "what a computer's wheel holds, and no more"
+    assert "Requires-Dist: psutil>=7" in record and "ladybug" not in record and "pywin32" not in record

@@ -9,7 +9,8 @@
 
 The app is the Tauri app of `app/src-tauri` built for Android: its Gradle project is `app/src-tauri/gen/android`, which also holds
 `:core`, `:llm` and the phone's plugin (`app/android/phone`). The APK is built by the Tauri command line, which compiles the Rust
-half for the phone and runs that project's Gradle.
+half for the phone and runs that project's Gradle. Before it, `python_bundle.py` makes the Python the phone's daemon runs (CPython for
+Android, this checkout's `poolhouse` and its packages), which the APK carries.
 
 Needed, and found on the computer or else fetched the first time (`android_tools.py`): an Android SDK with the packages of
 `android_tools.BUILD` (the NDK among them), a JDK 25 or newer (`android_tools.JDK_MIN`), Gradle, the Tauri command line, and Rust
@@ -41,6 +42,7 @@ PROJECT = TAURI / "gen" / "android"
 sys.path[:0] = [str(HERE)]
 
 import android_tools as tools  # noqa: E402
+import python_bundle  # noqa: E402
 from android_tools import BUILD_TOOLS, COMPILE_SDK, JDK_MIN, Missing, checked  # noqa: E402,F401
 
 GRADLE_VERSION = "9.8.1"
@@ -53,6 +55,8 @@ TASKS = {"test": CHECKS, "lint": [*CHECKS, ":llm:lintDebug"], "sample": [":core:
 """What Gradle runs on its own; the APK of `APP` follows, built by the Tauri command line."""
 APP = {"debug": ["--debug"], "lint": ["--debug"], "release": []}
 TARGET = "aarch64"
+PYTHON = PROJECT / "app" / "src" / "python"
+"""Where the APK takes the phone's Python from (`app/build.gradle.kts`)."""
 APK = {"debug": "app/build/outputs/apk/universal/debug/app-universal-debug.apk",
        "lint": "app/build/outputs/apk/universal/debug/app-universal-debug.apk",
        "release": "app/build/outputs/apk/universal/release/app-universal-release.apk"}
@@ -175,6 +179,11 @@ def main(argv: list[str]) -> int:
                                "-Pkotlin.compiler.execution.strategy=in-process", *TASKS[kind]], cwd=PROJECT,
                               env=built, check=False).returncode
         if code == 0 and cli is not None:
+            try:
+                python_bundle.build(folder, sdk, rust, PYTHON, provision.download_refusal)
+            except Missing as missing:
+                print(f"build: {missing}", file=sys.stderr)
+                return 3
             code = subprocess.run([str(cli), "android", "build", "--apk", "--target", TARGET, "--ci", *APP[kind]], cwd=TAURI,
                                   env=tauri_environment(built, sdk, cli, rust), check=False).returncode
     if code == 0 and kind in APK:

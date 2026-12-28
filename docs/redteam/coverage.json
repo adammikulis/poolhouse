@@ -1,10 +1,10 @@
 {
- "surfaces": 906,
+ "surfaces": 907,
  "by_status": {
   "covered": 597,
   "partial": 163,
   "uncovered": 51,
-  "n/a": 95,
+  "n/a": 96,
   "unmapped": 0
  },
  "by_kind": {
@@ -68,7 +68,7 @@
    "covered": 7,
    "partial": 3,
    "uncovered": 0,
-   "n/a": 39,
+   "n/a": 40,
    "unmapped": 0
   },
   "mcp-tool": {
@@ -4821,9 +4821,10 @@
     "tests/test_memory_vault.py::test_no_keystore_fails_closed_without_writing_a_key",
     "tests/test_memory_vault.py::test_the_key_is_never_written_beside_the_data",
     "tests/test_credentials.py",
-    "tests/test_no_real_keychain.py"
+    "tests/test_no_real_keychain.py",
+    "tests/test_android_python.py::test_the_phone_keystore_answers_the_master_key_the_app_unwrapped_and_nothing_else"
    ],
-   "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
+   "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log, no key handed in on a computer"
   },
   {
    "id": "keystore:keystore.py:Keystore._ring",
@@ -4839,9 +4840,10 @@
     "tests/test_memory_vault.py::test_no_keystore_fails_closed_without_writing_a_key",
     "tests/test_memory_vault.py::test_the_key_is_never_written_beside_the_data",
     "tests/test_credentials.py",
-    "tests/test_no_real_keychain.py"
+    "tests/test_no_real_keychain.py",
+    "tests/test_android_python.py::test_the_phone_keystore_answers_the_master_key_the_app_unwrapped_and_nothing_else"
    ],
-   "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
+   "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log, no key handed in on a computer"
   },
   {
    "id": "keystore:keystore.py:fetch_libraries",
@@ -4857,9 +4859,10 @@
     "tests/test_memory_vault.py::test_no_keystore_fails_closed_without_writing_a_key",
     "tests/test_memory_vault.py::test_the_key_is_never_written_beside_the_data",
     "tests/test_credentials.py",
-    "tests/test_no_real_keychain.py"
+    "tests/test_no_real_keychain.py",
+    "tests/test_android_python.py::test_the_phone_keystore_answers_the_master_key_the_app_unwrapped_and_nothing_else"
    ],
-   "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log"
+   "note": "refusal, rate ceiling, background process, other-purpose key, label collision, master in no file or log, no key handed in on a computer"
   },
   {
    "id": "keystore:sentinel/member_work.py:<module>",
@@ -4880,6 +4883,16 @@
    "id": "listener:board/service_binding.py:Keeper.check",
    "kind": "listener",
    "source": "board/service_binding.py:Keeper.check",
+   "trust": "anything that can connect to the address",
+   "attacker": "an unauthenticated or cross-origin client reaches the port",
+   "status": "n/a",
+   "tests": [],
+   "note": "binds only to probe whether a port is free, to serve a local fit page on loopback, or to run the sandbox self-test; no request is read from a client"
+  },
+  {
+   "id": "listener:cli/daemon.py:_in_the_phone_app",
+   "kind": "listener",
+   "source": "cli/daemon.py:_in_the_phone_app",
    "trust": "anything that can connect to the address",
    "attacker": "an unauthenticated or cross-origin client reaches the port",
    "status": "n/a",

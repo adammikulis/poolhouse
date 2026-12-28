@@ -3,4 +3,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 17 asks before an app speaks to a computer on the home network (and Tailscale's addresses). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- The phone is a node of its own: it keeps running (`NodeService`, a foreground service) and hears the pools nearby,
+         whose beacons Android drops without a multicast lock. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <service
+            android:name="app.poolhouse.phone.bridge.NodeService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+    </application>
 </manifest>

@@ -191,10 +191,10 @@ fn protect_process() -> std::io::Result<()> {
     no_core_dumps()
 }
 
-fn run(state: &Path, args: &[String]) -> Result<(), String> {
+fn run(state: &Path, args: &[String], key: Option<Supplied>) -> Result<(), String> {
     let config = net_config(args)?;
     let phone = phone_listen(state, args)?;
-    let mut server = Server::bind_with(state, supplied_key(args)?.as_ref()).map_err(|e| e.to_string())?;
+    let mut server = Server::bind_with(state, key.as_ref()).map_err(|e| e.to_string())?;
     let shared = server.node();
     set_build(&mut *shared.lock().map_err(|e| e.to_string())?, args)?;
     set_shard_places(&mut *shared.lock().map_err(|e| e.to_string())?, args);
@@ -242,11 +242,21 @@ pub fn run_command(args: Vec<String>) -> ExitCode {
     command(&args)
 }
 
+/// `run` with a key the caller holds in memory, for a node that is a thread of the program holding it: the phone's app, whose key Android
+/// Keystore unwraps. It serves until the node is told to stop; why it ended early is written to `node.log`'s neighbour, `node.error`.
+pub fn serve_with_key(args: &[String], key: Supplied) {
+    let state = state_dir(args);
+    let ended = no_core_dumps().map_err(|e| format!("cannot disable core dumps: {e}")).and_then(|()| run(&state, args, Some(key)));
+    if let Err(why) = ended {
+        let _ = std::fs::write(state.join("node.error"), why);
+    }
+}
+
 /// What `run_command` does after protecting the process, and what the phone's app runs on a thread of its own: `run` serves until the node is told to stop.
 pub fn command(args: &[String]) -> ExitCode {
     let state = state_dir(args);
     let result = match args.first().map(String::as_str) {
-        Some("run") => run(&state, args).map(|_| String::new()),
+        Some("run") => supplied_key(args).and_then(|key| run(&state, args, key)).map(|_| String::new()),
         Some("status") => Client::connect(&state).and_then(|mut c| c.call("status", "", "", json!({}))).map(|v| v.to_string()).map_err(|e| e.to_string()),
         Some("probe") => probe(args),
         _ => {

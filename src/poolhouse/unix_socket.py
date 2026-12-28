@@ -32,7 +32,7 @@ def _credentials(channel):
         if getpeereid(channel.fileno(), ctypes.byref(uid), ctypes.byref(gid)) != 0:
             raise IdentityUnavailable('Unix endpoint credentials are unavailable')
         return struct.unpack('i', raw)[0], uid.value
-    if sys.platform == 'linux':
+    if sys.platform in ('linux', 'android'):
         raw = channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('iII'))
         if len(raw) != struct.calcsize('iII'):
             raise IdentityUnavailable('Invalid Unix endpoint credentials')

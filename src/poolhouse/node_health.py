@@ -143,7 +143,7 @@ def _socket_server_pid(stream: socket.socket) -> int:
     """The connected server process as reported by the local socket, not by its reply."""
     if sys.platform == "darwin":
         pid = stream.getsockopt(0, 2)  # SOL_LOCAL, LOCAL_PEERPID (Darwin libc).
-    elif sys.platform.startswith("linux"):
+    elif sys.platform.startswith(("linux", "android")):
         pid, _, _ = struct.unpack("3i", stream.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
     else:
         raise OSError("the local socket cannot identify its server process")

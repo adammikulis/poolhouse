@@ -1,6 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! A native window on the poolhouse interface, and the daemon that serves it.
 
+// The package's library is the phone's app (`lib.rs`), empty here. Cargo gives the native libraries `build.rs` names to the library of a
+// package that has one, so the computer's program links it to have the service bridge.
+#[cfg(target_os = "macos")]
+use poolhouse_app_lib as _;
+
 mod daemon;
 mod identity;
 mod launch;
@@ -9,6 +14,9 @@ mod settings;
 mod studio_watch;
 mod coding_project;
 mod native_picker;
+/// The phone's page's calls (`lib.rs`), whose logic is tested with the computer's app.
+#[cfg(test)]
+mod phone_page;
 mod window_size;
 #[cfg(target_os = "macos")]
 mod service_availability;
@@ -169,7 +177,7 @@ fn main() {
             if port != PORT {
                 app.add_capability(origin::capability(port))?;
             }
-            let started = if daemon::healthy(port, &root) {
+            let started = if identity::healthy(port, &root) {
                 None
             } else {
                 Some(daemon::start(&handle, port, &root.to_string_lossy())?)

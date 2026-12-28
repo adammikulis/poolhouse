@@ -19,7 +19,7 @@ from importlib import import_module
 from pathlib import Path
 
 from poolhouse import lazy
-from poolhouse.files import promote
+from poolhouse.files import promote, promote_new
 
 if os.name == "posix":
     import pwd
@@ -61,7 +61,10 @@ def account_roots() -> tuple[Path, Path]:
 
 
 def account_home() -> Path:
-    """The home directory the system records for this account, whatever ``HOME`` or ``USERPROFILE`` say."""
+    """The home directory the system records for this account, whatever ``HOME`` or ``USERPROFILE`` say. Android records none for an app's
+    account, and there it is ``HOME``: the folder of its own files the app starts Python with."""
+    if sys.platform == "android":
+        return Path.home().resolve()
     if os.name == "posix":
         return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
     profile = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID("5e6c858f-0e22-4760-9afe-ea3317b67173").bytes_le)  # FOLDERID_Profile
@@ -183,11 +186,11 @@ def machine_id() -> str:
     draft = path.with_name(f".machine-id.{os.getpid()}.{secrets.token_hex(4)}")
     draft.write_text(secrets.token_hex(8), encoding="utf-8")
     try:
-        os.link(draft, path)  # fails when another process minted first; theirs is kept
+        promote_new(draft, path)  # fails when another process minted first; theirs is kept
     except FileExistsError:
         pass
     finally:
-        draft.unlink()
+        draft.unlink(missing_ok=True)
     return path.read_text(encoding="utf-8").strip()
 
 
