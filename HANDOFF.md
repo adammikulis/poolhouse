@@ -12,9 +12,9 @@ The bar and its checked state are in [docs/release-readiness.md](docs/release-re
 
 | Release step, in order | Next | Where |
 |---|---|---|
-| Merge ready work | Review and merge #318, #319; finish the draft #268 | `docs/landing.md` |
+| Merge ready work | Finish the draft #268 | `docs/landing.md` |
 | Remove the last agent script | Once every installed runtime smoke-tests a build with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
-| Install the one-job rename once | Merge `integration/jobs` into `0.3dev`, `poolhouse runtime ensure`, restart `poolhouse-traind` (its first start clears the old state), `poolhouse pool found`; check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
+| Prove the one-job rename | Check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 
 A check that cannot run says why and stops nothing; every held state has one release that always works, with a test; done means proven on the installed devices; fewer branches at once.
 
@@ -23,16 +23,17 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | Updates need nothing from a person | The host follows the selected runtime itself and says what it waits for. The service manager starts the replacement. Open: live proof on Mac and Windows; a Windows home from the older login-task installer is not handed back | `src/poolhouse/build_update.py`, `fleet/updates.py` |
 | The local model takes a task, runs its tests and delivers | Live proof of an agent and a backlog job with no sandbox, macOS and Windows; cut self-check steps by cause; allow the glob `**/*`; a continued run's self-check reads the whole branch | `agent_job_review.py`, `guard/unboxed.py` |
 | A session on any device uses a model on any pool device | Not built in either direction: a launch takes only a model on its own computer | `src/poolhouse/isolation/gate.py`, `fleet/` |
-| Tests run across pool devices | #191 merged. Open: live run on two devices | `docs/test-farm.md` |
+| Tests run across pool devices | #191 merged. Open: live run on two devices, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Talk to the local model from the phone | Check app chat from the phone against a pool device's model | `src/poolhouse/fleet/chat_routes.py` |
 | An ordinary test run signals no process outside itself | A run-ending check once signalled 216 of 570 processes; keep that rule, with a test | `scripts/testwritedeny.py` |
 | Each core flow has a daily automatic check | The device schedules `daily-core-checks` and `daily-card-checks` itself (the card, the host, the app, a local agent round trip, the process-ending helper), on until `poolhouse features disable daily-checks`. Live proof on the installed Mac and Windows: each check's answer on the Scheduled page, a failing one made to fail once, a Cancel that stays cancelled | `docs/schedules.md`, `src/poolhouse/schedule/checks.py` |
 | `poolhouse doctor --live` proves the installed setup works | One command on the installed build starts the daemon's job path, leases a real model through the broker, sends one chat and stops it. `poolhouse test` stays the only test command and tests the checkout's code | `src/poolhouse/doctor.py` |
 | The local model's jobs never run dry | Mechanical jobs (tests for untested modules, a long function split, exceptions named, a document corrected): work them in turn; write the next batch before the last runs | `docs/jobs/` |
+| Pick the local model and quant by finished work an hour | On the Mac, at `UD-Q4_K_XL`: Qwen4-35B-A3B, Mistral 5 Nano (NemoChonk 95B), Muse Glimmer 1.5; speed at 1, 4 and 8 slots, coding items, then backlog jobs for the best two. Set `modelid.STANDARD_BUILD`; same for the 24 GB card | `docs/agent-policy.md`, section 6 |
 
 | Release step, after the flows | Next | Where |
 |---|---|---|
-| Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: land #318, run them on the development branch and fix what is red | `.github/workflows` |
+| Full suites and installers pass | The nightly full run, release dry run and pool check fail on `main`: run them on the development branch and fix what is red | `.github/workflows` |
 | Windows app window | The app window does not start its daemon: it runs `poolhouse-headless.exe --root C:\Users\...\.poolhouse\traind`, WSL's daemon refuses a launch secret on a Windows mount, and the window reads its identity secret from the Windows side. Fresh installs fail too | `app/src-tauri/src/main.rs`, `src/poolhouse/fleet/launch_secret.py`, `src/poolhouse/fleet/wsl.py` |
 | Release signing key | `scripts/release-key create --write` needs the owner's approval and the `release` environment. Every pin and trusted build roots in it | `docs/person-delegation.md` |
 | GitHub protection | `scripts/github-protection --check` reports 12 findings. `scripts/github-protection-apply --apply` needs the owner's approval: the release environment first, the rest once the agent identity and signing key exist | `docs/github-protection.md` |
@@ -55,7 +56,7 @@ A check that cannot run says why and stops nothing; every held state has one rel
 | 11 | `poolhouse test --confine` refuses every run | The broker adds runner plugins that the confined selector check does not admit ("unadmitted pytest plugin or worker option"). With that fixed, run `test_kernel_selector_admission.py` and `test_test_kernel_isolation.py`, which expect "fixture admission" where the fixture plan now refuses | `scripts/testrun.py`, `scripts/testcommand.py`, `scripts/testkit/kernel_isolation.py` |
 | 12 | `strata-proof` adopts a running Strata server and sizes prompts by the server's count | It starts a second ~40 GiB server beside a running one and assumes 4 characters a token (this tokenizer gives ~2.8), so its 245,000 step exceeds 262,144: reuse the server, take lengths from it, with tests | `src/poolhouse/serve/strata/proof.py` |
 | 13 | The first lease on a fresh Windows runtime races its library install | Failed once with "the libraries could not be installed" although they had; a retry started. Wait for the install, with a test | `src/poolhouse/serve/strata` |
-| 14 | A Mac node cannot dial a Windows node that dials it | The Mac node's dial to the Windows device fails with `io: No route to host (os error 65)` while `nc` from a Mac shell connects and `poolhouse-node permission` reports Local Network access granted from the shell: likely the node process's own macOS Local Network grant after a rebuild. Find which program holds the grant, make the node report a missing grant by name, with a test | `poolhouse-node permission`, `src/poolhouse/node_permission.py` |
+| 14 | A Mac node cannot dial a Windows node that dials it | Its dial failed with `No route to host` though `nc` connected: likely the node's own macOS Local Network grant. The two connect directly since 2026-12-28; check which side dialled, and report a missing grant by name | `src/poolhouse/node_permission.py` |
 
 ## 2. Security of pool membership (paused)
 
@@ -123,7 +124,6 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 | Strata Windows install check | No CI job installs it | `src/poolhouse/serve/strata` |
 | Strata engine choice in the app and agents | Both serve llama.cpp unless a Strata server is already up, which a session or agent then takes; no start control in the app, no `poolhouse job start --engine` | `src/poolhouse/fleet/serving.py` |
 | Model sharing between devices | No node design: add-device with a model, join-with-code sharing, accept, remove and `fetch` | `docs/pool.md` |
-| Test shards between two real devices | Not driven on real hardware, including the Windows inbound-rule prompt | `docs/test-farm.md` |
 | Canned node replies in tests | `test_fleet_plan.py`, `test_setup.py`, `test_fleet_tls.py`, `test_node_health_deadline.py`, `test_node_service_pool.py`, `test_fleet_pausing.py` and `test_fleet_roster.py` answer for the node; replacing them with `two_nodes` needs node-side service unbind | `tests/` |
 | The MLX generation test passes with every `mlx-lm` that is allowed | With 0.31.3, which `pyproject.toml` allows, generation refuses a `stream` argument and the test fails | `tests/test_train_mlx_tools.py` |
 | `scripts/sync-dev` | Its own shell fast-forward beside `scripts/primary_sync.py`; merging them changes messages `tests/test_sync_dev.py` asserts and adds a Python dependency to a script for a plain clone | `scripts/sync-dev` |
@@ -132,4 +132,4 @@ The aim is one phone app, and Mac and Windows apps, ready to pair; the owner is 
 
 ## Not in 0.3.0
 
-Phone founding, further governance slices, the Android app, guest access, Tailscale, native Windows, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode.
+Phone founding, further governance slices, Tailscale, Linux as a supported platform, the macOS signing certificate, the Box enforcer, decoys, two-box layering and lab mode. Guest access and the old phone link are being removed: a phone or a friend joins the pool as a member.
