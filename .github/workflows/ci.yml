@@ -488,6 +488,16 @@ jobs:
           $env:PYTHONPATH = "src"
           python -m pytest tests/test_node_windows.py tests/test_confinement_windows.py tests/test_owned_windows.py -q -n 0 -p no:cacheprovider
           if ($LASTEXITCODE -ne 0) { throw "the Windows node tests failed" }
+      # Another thread ends a connection by shutting it down and never frees its descriptor (poolhouse/hangup.py). Whether that
+      # ends a blocked call is each system's own behaviour, so Windows is asked here.
+      - name: a cancel ends a blocked call
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PYTHONPATH = "src"
+          python -m pytest tests/test_hangup.py -q -n 0 -p no:cacheprovider --durations=0
+          if ($LASTEXITCODE -ne 0) { throw "cancelling on Windows failed" }
       # What a launcher or a storage folder may grant on Windows is decided by file ACLs, so these tests run here and on no other system.
       - name: the Windows permission rules hold
         if: ${{ !cancelled() }}

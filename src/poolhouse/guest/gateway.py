@@ -27,6 +27,7 @@ from poolhouse.fleet import tls
 from poolhouse.guest import wire
 from poolhouse.guest.requests import ROUTES, clean
 from poolhouse.guest.store import Record, Store
+from poolhouse.hangup import hang_up
 
 __all__ = ["PORT", "Gateway"]
 
@@ -241,8 +242,7 @@ class Gateway:
             finally:
                 upstream.close()
                 if answered:
-                    out.put(None)
-                    writer.join(ANSWER_S)   # `_watch` still ends it when the guest is removed
+                    self._end_reply(handler, out, writer)
                 done.set()
         finally:
             meter.done()
@@ -260,11 +260,18 @@ class Gateway:
         except OSError:
             gone.set()   # the guest hung up: the upstream is closed, which stops the generation
 
+    @staticmethod
+    def _end_reply(handler: BaseHTTPRequestHandler, out: queue.SimpleQueue, writer: threading.Thread) -> None:
+        out.put(None)
+        writer.join(ANSWER_S)   # `_watch` still ends it when the guest is removed
+        if writer.is_alive():   # too slow a reader: the socket must not be closed under the writer's send
+            hang_up(handler.connection)
+            writer.join()   # each send has the socket's timeout, and none is accepted now
+
     def _watch(self, guest: str, done: threading.Event, *sockets: socket.socket) -> None:
         """End a request as soon as its guest is removed, also while the model is still reading the prompt."""
         while not done.wait(WATCH_S):
             if self._closed.is_set() or not self._allowed(guest):
                 for one in sockets:
-                    with contextlib.suppress(OSError):
-                        socket.socket.shutdown(one, socket.SHUT_RDWR)
+                    hang_up(one)
                 return
