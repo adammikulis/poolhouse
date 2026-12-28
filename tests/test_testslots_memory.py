@@ -16,6 +16,7 @@ import pytest
 from test_testslots_storm import broker  # noqa: F401  (fixture)
 
 from poolhouse.hub import memory
+from tests.kit.waiting import wait_until
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -64,8 +65,10 @@ def test_a_second_permit_waits_for_memory_while_cores_are_free_and_says_why(smal
     waiter.start()
     try:
         time.sleep(1.5)
+        # On a loaded machine the waiter's thread may not have made its admission pass by now: wait for the pass that records it.
+        allocation = wait_until(lambda: (found := json.loads((tmp_path / "slots" / broker.ALLOCATION).read_text()))["why"] and found,
+                                what="an admission pass records the second permit as waiting")
         assert not second_in.is_set(), "the second permit was granted although 600 MiB of the 1000 MiB room is spoken for"
-        allocation = json.loads((tmp_path / "slots" / broker.ALLOCATION).read_text())
         why = next(iter(allocation["why"].values()))
         assert why.startswith("memory: it needs 600 MiB (measured)") and "reserve" in why, why
         assert allocation["used"] == 1 and allocation["cap"] == 8
