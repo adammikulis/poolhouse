@@ -34,7 +34,8 @@ def coding_browser(tmp_path, monkeypatch, browser_owner, workspace_node):  # noq
         project.mkdir()
         git.run(["init", "-q"], cwd=project)
         git.run(["remote", "add", "origin", "https://code.example.invalid/team/repo.git"], cwd=project)
-        served.ui.projects = ProjectRegistry(tmp_path / "registry", "test-device", (project,))
+        served.ui.projects = ProjectRegistry(tmp_path / "registry", "test-device")
+        served.ui.projects.discover((project,))
         with browser_owner.pages() as page:
             name, value = sign_in(served).split("=", 1)
             page.context.add_cookies([{"name": name, "value": value, "url": f"http://127.0.0.1:{served.port}/ui",

@@ -28,12 +28,12 @@ from typing import Any
 import psutil
 import pytest
 
-from poolhouse import home, procscan, sandbox
+from poolhouse import accountroots, procscan, sandbox
 from poolhouse.serve import process
 
 MARK = "POOLHOUSE_TEST_RUN"
 RUN = os.environ.setdefault(MARK, uuid.uuid4().hex)
-INSTALLED: tuple[Path, ...] = home.account_roots()
+INSTALLED: tuple[Path, ...] = accountroots.account_roots()
 """The account's own state and cache folders: what runs from them is the installed Poolhouse."""
 TEMPORARY = (str(Path(tempfile.gettempdir()).resolve()), "/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
 REFUSED: list[str] = []

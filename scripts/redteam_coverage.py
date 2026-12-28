@@ -446,6 +446,7 @@ def discover() -> dict[str, Surface]:
     for kind, name, source in (
         ("desktop", "app/src-tauri/capabilities/main.json", "app/src-tauri/capabilities/main.json"),
         ("spawn", "scripts/test-on-linux", "scripts/test-on-linux"),
+        ("spawn", "runtime_git.py:_completed", "src/poolhouse/runtime_git.py"),   # through `platform.start_grouped`
         ("spawn", "serve/decision_process.py:DecisionProcess.start", "src/poolhouse/serve/decision_process.py"),
         ("spawn", "serve/decision_launch.py:OwnedBroker.start", "src/poolhouse/serve/decision_launch.py"),
         ("spawn", "gym/transport.py:Process.start", "src/poolhouse/gym/transport.py"),

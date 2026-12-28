@@ -18,8 +18,8 @@ partial = 162
 match = ["handler:fleet/tls.py:_ExactSocket"]
 status = "covered"
 count = 1
-tests = ["tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled"]
-note = "A server showing another certificate gets no request byte, whether or not the request can be cancelled, and nothing is sent before the certificate is checked."
+tests = ["tests/test_fleet_tls.py::test_an_exact_pin_holds_whether_or_not_the_request_can_be_cancelled", "tests/test_fleet_tls.py::test_a_pinned_socket_sends_nothing_in_the_clear_once_its_tls_is_gone", "tests/test_fleet_tls.py::test_a_pinned_socket_takes_nothing_in_the_clear_once_its_tls_is_gone", "tests/test_fleet_tls.py::test_a_pinned_socket_moves_nothing_before_the_leaf_is_checked", "tests/test_fleet_tls.py::test_a_pinned_context_gives_no_memory_bio", "tests/test_fleet_tls.py::test_a_pinned_connection_ended_as_its_handshake_ends_is_an_ordinary_failed_request", "tests/test_fleet_tls.py::test_cancelling_a_request_sends_nothing_in_the_clear"]
+note = "A server showing another certificate gets no request byte, whether or not the request can be cancelled. Nothing moves before the certificate is checked, or in the clear once the TLS object is gone, and there is no memory BIO to go round the check."
 
 [[group]]
 match = ["egress:guest/gateway.py:Gateway._ask"]
@@ -1069,12 +1069,6 @@ tests = ["tests/test_build_update.py::test_a_hostile_origin_address_or_branch_na
 note = "the argv is fixed; the origin address and branch name are checked before git sees them, a commit must be 40 hex characters, and what a member reports about its build is only ever shown"
 
 [[group]]
-match = ["spawn:net/git.py:blobs", "spawn:net/git.py:source_index"]
-status = "covered"
-tests = ["tests/test_project_source.py"]
-note = "snapshot paths use verified Git object IDs and bounded index/blob output; options, oversized objects and checkout filters are refused"
-
-[[group]]
 match = ["route:fleet/api.py:*", "handler:fleet/api.py:*"]
 status = "partial"
 tests = [
@@ -1368,10 +1362,11 @@ tests = ["tests/test_redteam_startup_arguments.py"]
 note = "hostile executable and label text stays in literal argv or JSON fields; service commands and information flags remain fixed without a shell"
 
 [[group]]
-match = ["spawn:runtime_git.py:run"]
+match = ["spawn:runtime_git.py:_completed"]
 status = "covered"
 count = 1
-tests = ["tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
+tests = ["tests/test_project_source.py",
+         "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
          "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent",
          "tests/test_no_real_names.py::test_a_phrase_shaped_like_a_git_option_or_a_pathspec_is_only_searched_for",
          "tests/test_redteam_board_client.py::test_a_directory_named_like_an_option_or_a_command_is_only_a_path_to_git",
@@ -1398,7 +1393,7 @@ tests = ["tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_fi
          "tests/test_runtime_git.py::test_the_closed_environment_inherits_nothing_and_allows_no_transport",
          "tests/test_runtime_git.py::test_a_call_runs_no_hook_of_the_repository",
          "tests/test_runtime_git.py::test_a_git_that_does_not_answer_is_a_result_and_a_named_error"]
-note = "Every local git call is this one argv run: the checkout is the value of git -C and each word one argument, with no shell; no filesystem monitor or hook of the repository unless the caller asks for hooks; a closed environment with no transport unless the caller names the account or a protocol; a stall or a git that cannot start is a result, not a hang"
+note = "Every local git call is this one argv run: the checkout is the value of git -C and each word one argument, with no shell; no filesystem monitor or hook of the repository unless the caller asks for hooks; a closed environment with no transport unless the caller names the account or a protocol; a stall or a git that cannot start is a result, not a hang, and the wait for a killed git is bounded too. The snapshot reads of net/git come through here with verified object IDs and bounded output"
 
 [[group]]
 match = ["spawn:fleet/runtime_wheel.py:_run", "spawn:runtime.py:forward", "spawn:runtime.py:rerun",

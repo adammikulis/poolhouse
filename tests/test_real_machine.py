@@ -15,7 +15,7 @@ import pytest
 from keyring.backend import KeyringBackend
 from real_machine_guard import is_the_real_thing
 
-from poolhouse import home, keystore, real_machine
+from poolhouse import accountroots, keystore, real_machine
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "poolhouse"
 
@@ -43,7 +43,7 @@ def machine(tmp_path, monkeypatch):
     condition holds except that the state root is the real home. The tests then move one condition at a time."""
     real = tmp_path / "account" / ".poolhouse"
     (real / "runtimes" / "id").mkdir(parents=True)
-    monkeypatch.setattr(home, "account_roots", lambda: (real, tmp_path / "cache"))
+    monkeypatch.setattr(accountroots, "account_roots", lambda: (real, tmp_path / "cache"))
     monkeypatch.setattr(real_machine, "_under_test", lambda: False)
     monkeypatch.setattr(real_machine, "_module_file", lambda: real / "runtimes" / "id" / "poolhouse" / "real_machine.py")
     monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path / "elsewhere" / ".poolhouse"))

@@ -11,7 +11,7 @@ import os
 import sys
 from pathlib import Path
 
-from poolhouse import home, runtime_git, runtime_store
+from poolhouse import accountroots, home, runtime_git, runtime_store
 from poolhouse.activity import writer
 from poolhouse.caller import is_terminal, marked
 from poolhouse.runtime_source import DeployError, floor_of
@@ -86,7 +86,7 @@ def ignore_redirects() -> list[str]:
             continue
         if name == home.ROOT_ENV:
             try:
-                if home.expand(value).resolve() == home.account_roots()[0].resolve():
+                if home.expand(value).resolve() == accountroots.account_roots()[0].resolve():
                     continue
             except (OSError, RuntimeError, ValueError):
                 pass
