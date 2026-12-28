@@ -42,6 +42,10 @@ class StalledGit:
                 if not (self.stood_in and stand_in.unkillable):
                     super().kill()
 
+            def terminate(self):
+                if not (self.stood_in and stand_in.unkillable):
+                    super().terminate()
+
         set_attribute(runtime_git, "program", lambda: GIT)
         set_attribute(safelaunch, "which", lambda name, *more, **how: GIT if name == "git" else which(name, *more, **how))
         set_attribute(subprocess, "Popen", Popen)

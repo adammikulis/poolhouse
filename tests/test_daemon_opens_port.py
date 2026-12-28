@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from poolhouse import runtime_git
+from poolhouse import build_update, runtime_git
 from poolhouse.fleet import projects
 from poolhouse.fleet.launch import already_running
 from poolhouse.net import git as netgit
@@ -94,6 +94,15 @@ def test_a_project_whose_folder_has_not_answered_is_listed_as_not_checked_yet(tm
     assert (row["name"], row["available"], row.get("problem")) == ("project", False, "not checked yet")
 
 
+def test_repeated_listings_of_a_stuck_folder_ask_it_once(tmp_path, monkeypatch, stalled):
+    registry = registry_of(tmp_path, repository(tmp_path / "project"))
+    monkeypatch.setattr(projects, "LIST_WAIT_S", 0.1, raising=False)
+    git = stalled(sleep_s=5)
+    for _ in range(4):
+        registry.boards()
+    assert len(git.started) == 1
+
+
 def test_a_folder_the_system_withholds_is_said_to_be_unreadable_not_gone(tmp_path, stalled):
     registry = registry_of(tmp_path, repository(tmp_path / "project"))
     stalled(denied=True)
@@ -109,6 +118,25 @@ def test_a_local_git_call_does_not_have_the_network_time_limit(tmp_path, monkeyp
     with pytest.raises(netgit.GitFailed, match="did not answer"):
         netgit.run(["rev-parse", "--show-toplevel"], cwd=checkout)
     assert time.monotonic() - began < 15
+
+
+def test_no_second_git_waits_in_a_folder_whose_git_would_not_die(tmp_path, monkeypatch, stalled):
+    monkeypatch.setattr(runtime_git, "REAP_S", 0.2, raising=False)
+    git = stalled(unkillable=True, sleep_s=20)
+    assert runtime_git.run(tmp_path, "status", timeout=1).returncode == 124
+    began = time.monotonic()
+    assert runtime_git.run(tmp_path, "status", timeout=1).returncode == 124
+    assert len(git.started) == 1 and time.monotonic() - began < 1
+
+
+def test_a_checkout_that_cannot_be_read_is_not_reported_as_another_branch(tmp_path, monkeypatch, stalled):
+    checkout = repository(tmp_path / "project")
+    monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
+    monkeypatch.setattr(build_update, "GIT_TIMEOUT", 1)
+    stalled(sleep_s=5)
+    status, said = build_update.fast_forward(checkout)
+    assert status != 0 and "not the development branch" not in said and "could not read" in said
+    assert ("Privacy & Security" in said) == (sys.platform == "darwin")
 
 
 def test_writing_a_whole_tree_keeps_the_long_limit(tmp_path, monkeypatch, stalled):

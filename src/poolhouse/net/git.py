@@ -17,13 +17,12 @@ from poolhouse.httpguard import Refused
 from poolhouse.net import policy as hosts, provenance
 from poolhouse.net.hold import staging_dir
 
-__all__ = ["NETWORK", "GitFailed", "clone", "commit_empty", "environment", "guarded", "head", "run"]
+__all__ = ["GitFailed", "clone", "commit_empty", "environment", "guarded", "head", "run"]
 
-NETWORK = frozenset({"clone", "fetch", "pull", "ls-remote", "push", "submodule"})
 WRITES_A_TREE = frozenset({"checkout", "worktree"})
 """Local verbs whose time grows with the size of the repository."""
 TIMEOUT_S = 1800.0
-"""The limit on a transfer and on `WRITES_A_TREE`; every other call has `runtime_git.LOCAL_S`."""
+"""The limit on a transfer (`runtime_git.NETWORK`) and on `WRITES_A_TREE`; every other call has `runtime_git.LOCAL_S`."""
 SSH = re.compile(r"(?:ssh://)?[A-Za-z0-9_.-]+@([A-Za-z0-9][A-Za-z0-9.-]*)[:/]")
 
 
@@ -87,7 +86,7 @@ def run(args: Sequence[str], *, cwd: Path | None = None, url: str = "",
         protocols: str = "https") -> subprocess.CompletedProcess[str]:
     """``git *args``; a network command needs ``url`` (or an ``origin`` in ``cwd``) the policy
     admits. `GitFailed` when git exits non-zero."""
-    if args and args[0] in NETWORK:
+    if args and args[0] in runtime_git.NETWORK:
         target = url or _origin(cwd)
         guarded(target, policy, protocols)
     return _execute(args, cwd, _execution_env(protocols))
@@ -110,7 +109,7 @@ def commit_empty(cwd: Path, identity: tuple[str, str], message: str, *, source: 
 
 
 def _execute(args, cwd, env):
-    limit = TIMEOUT_S if args and args[0] in NETWORK | WRITES_A_TREE else runtime_git.LOCAL_S
+    limit = TIMEOUT_S if args and args[0] in runtime_git.NETWORK | WRITES_A_TREE else runtime_git.LOCAL_S
     done = runtime_git.run(cwd, *args, env=env, timeout=limit, hooks=True, image=_git())   # hooks: ``env`` names the empty hooks folder
     if done.returncode != 0:
         raise GitFailed(f"git {' '.join(args)} failed: {(done.stderr or '').strip()}")

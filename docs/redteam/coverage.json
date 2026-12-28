@@ -12204,7 +12204,7 @@
   {
    "id": "spawn:runtime_git.py:_completed",
    "kind": "spawn",
-   "source": "runtime_git.py:_completed",
+   "source": "src/poolhouse/runtime_git.py",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
