@@ -3,6 +3,7 @@ were asked."""
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -84,6 +85,7 @@ def test_a_library_of_a_full_install_that_the_tests_need_is_installed_before_the
         (project / "scripts" / "supplied").write_text("")
 
     monkeypatch.setattr(installed.Capability, "present", lambda _: False)
+    monkeypatch.setattr(test_cli, "_supply_engine", lambda: None)   # its own test below: whether it asks depends on the machine
     monkeypatch.setattr(provision, "ensure", ensure)
     monkeypatch.setattr(sys, "argv", list(sys.argv))
     monkeypatch.setattr(sys, "path", list(sys.path))
@@ -91,6 +93,24 @@ def test_a_library_of_a_full_install_that_the_tests_need_is_installed_before_the
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
     assert test_cli._in_process(project, ["fast"]) == 7
     assert asked == [("claude", ("claude_agent_sdk",))]
+
+
+@pytest.mark.parametrize("has_mlx", [True, False], ids=["mlx", "no-mlx"])
+def test_a_machine_with_mlx_is_given_the_rest_of_the_engine_its_tests_load_before_pytest_starts(project, monkeypatch, has_mlx):
+    (project / "src" / "poolhouse").mkdir(parents=True)
+    (project / "src" / "poolhouse" / "test_cli.py").write_text("")
+    asked, find = [], importlib.util.find_spec
+
+    def ensure(extra, *modules):   # PLUMBING: stands where the install from the package index is
+        asked.append((extra, modules))
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *rest: (object() if has_mlx else None) if name == "mlx" else find(name, *rest))
+    monkeypatch.setattr(provision, "ensure", ensure)
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setitem(sys.modules, "testrun", types.ModuleType("testrun"))
+    assert test_cli._in_process(project, ["fast"]) == 7
+    assert asked == ([("spec", ("mlx_lm", "mlx_vlm"))] if has_mlx else [])
 
 
 def test_in_a_coding_box_the_whole_command_goes_to_the_launcher_each_word_as_typed(project):
