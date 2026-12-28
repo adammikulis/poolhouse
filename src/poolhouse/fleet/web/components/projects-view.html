@@ -58,7 +58,8 @@ projects-view #project-panel { min-height:240px; }
       this.loading = true;
       try {
         const result = await M.api('/ui/projects');
-        if (!result.ok) { this.note.textContent = result.error || 'Project sharing is unavailable on this device. Update Poolhouse to enable it.'; return; }
+        this.querySelector('.project-layout').hidden = !result.ok;
+        if (!result.ok) { this.note.textContent = result.error ? `Projects are not available on this device: ${result.error}. Restart Poolhouse, then reload.` : 'Project sharing is unavailable on this device. Update Poolhouse to enable it.'; return; }
         this.projects = result.projects || [];
         const signature = JSON.stringify([this.projects, result.candidates, result.devices]);
         if (signature !== this.signature) {
@@ -66,6 +67,7 @@ projects-view #project-panel { min-height:240px; }
           const selected = this.candidate.value;
           this.candidate.replaceChildren(...(result.candidates || []).map(p => el('option', {value: p.id}, p.name)));
           if ([...this.candidate.options].some(p => p.value === selected)) this.candidate.value = selected;
+          this.candidate.closest('section').hidden = !this.candidate.options.length;
           this.share.disabled = !this.candidate.value;
           this.rows.replaceChildren(...this.projects.map(p => el('div', {class: 'model-row'},
             el('div', {}, el('b', {}, p.name), el('p', {class: 'hint'}, `${p.is_self ? 'This device' : p.member || p.host || 'Pool device'} · ${p.state || 'Shared'}`)),

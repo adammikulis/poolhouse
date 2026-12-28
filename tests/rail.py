@@ -1,23 +1,20 @@
-"""Reaching a screen the way a person does: the workspace rail, then the page links beside it."""
+"""Reaching a screen the way a person does: the workspace rail (or Settings), then the page links beside it."""
 
-#: the rail group each screen belongs to (fleet-nav.html)
+#: the rail group each screen belongs to (fleet-nav.html); the settings group is reached by the Settings button
 GROUP_OF = {
-    "chat": "conversations", "board": "conversations", "tasks": "conversations", "projects": "conversations", "tools": "conversations",
-    "knowledge": "conversations", "history": "conversations",
-    "models": "studio", "training": "studio", "gym": "studio", "benchmarks": "studio", "data": "studio",
-    "pool": "pool", "fit": "pool",
+    "chat": "conversations",
+    "board": "jobs", "jobs": "jobs", "agent-jobs": "jobs", "schedule": "jobs",
+    "pool": "pool", "models": "pool", "fit": "pool",
+    "studio": "studio", "data": "studio", "knowledge": "studio", "training": "studio", "benchmarks": "studio", "gym": "studio",
+    "settings": "settings", "projects": "settings", "tools": "settings", "history": "settings",
 }
 
 
 def reach(page, route):
-    """Click through to ``route``: Settings has a rail button of its own, every other screen is a
-    page link under its group's rail button."""
-    if route == "settings":
-        page.click("#nav-settings")
-    else:
-        page.click(f'#nav-tabs a[data-workspace="{GROUP_OF[route]}"]')
-        context = page.locator(f'#nav-context a[href="#{route}"]')
-        if context.count() and context.get_attribute("aria-current") != "page":
-            # Chat and Team channels have no page bar of their own: the other pages of their group are linked beside their controls
-            (context if context.is_visible() else page.locator(f'.conversation-pages a[href="#{route}"]')).click()
+    """Click through to ``route``: its group's rail button (Settings for the settings group), then its page link."""
+    group = GROUP_OF[route]
+    page.click("#nav-settings" if group == "settings" else f'#nav-tabs a[data-workspace="{group}"]')
+    context = page.locator(f'#nav-context a[href="#{route}"]')
+    if context.count() and context.get_attribute("aria-current") != "page":
+        context.click()
     page.wait_for_function(f"() => window.fleetModel.route === '{route}'")

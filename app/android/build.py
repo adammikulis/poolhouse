@@ -1,21 +1,27 @@
-"""Build and check the Android app under the CPU broker.
+"""Build and check the phone's app under the CPU broker.
 
-    python app/android/build.py            the protocol checks (:core) and the debug APK
-    python app/android/build.py test       the protocol checks only
+    python app/android/build.py            the checks (:core, :llm) and the debug APK
+    python app/android/build.py test       the checks only
     python app/android/build.py lint       the checks, Android lint and the debug APK
     python app/android/build.py release    the checks and the release APK (ANDROID_SIGNING_STORE and ANDROID_SIGNING_PASSWORD)
     python app/android/build.py sample     the classpath of the sample computer that answers canned data (core/.../SampleDay.kt)
     python app/android/build.py --home DIR ...   keep Gradle, its cache and the debug key in DIR instead
 
-Needed, and found on the computer or else fetched the first time (`android_tools.py`): an Android SDK with the packages of
-`android_tools.BUILD`, a JDK 25 or newer (`android_tools.JDK_MIN`), and Gradle. Each fetch is a pinned release checked against its SHA-256, kept in the
-build's own folder below; an SDK or JDK of yours is used as it is and never written to. Nothing is fetched when downloads are
-switched off (`POOLHOUSE_INSTALL_AT_NEED=off`, or a LAN-only download source in Settings): the build then names what is missing.
+The app is the Tauri app of `app/src-tauri` built for Android: its Gradle project is `app/src-tauri/gen/android`, which also holds
+`:core`, `:llm` and the phone's plugin (`app/android/phone`). The APK is built by the Tauri command line, which compiles the Rust
+half for the phone and runs that project's Gradle.
 
-Gradle, the SDK and JDK it fetched, their caches and the debug signing key live in the account's cache folder (`~/.cache/poolhouse-android`, on Windows
-`%LOCALAPPDATA%\\poolhouse-android`), so a later build can update the app it installed; --home, GRADLE_USER_HOME or
-ANDROID_USER_HOME move them. Never into Poolhouse's state folder: it holds thousands of files there, which breaks the programs
-that walk the state, so such a place is refused.
+Needed, and found on the computer or else fetched the first time (`android_tools.py`): an Android SDK with the packages of
+`android_tools.BUILD` (the NDK among them), a JDK 25 or newer (`android_tools.JDK_MIN`), Gradle, the Tauri command line, and Rust
+`android_tools.RUST` with its Android target. Each fetch is a pinned release checked against its SHA-256 (Rust: by `rustup`, against
+the release's own sums), kept in the build's own folder below; an SDK, JDK or Rust of yours is used as it is and never written to.
+Nothing is fetched when downloads are switched off (`POOLHOUSE_INSTALL_AT_NEED=off`, or a LAN-only download source in Settings): the
+build then names what is missing.
+
+Gradle, the SDK, JDK, Rust and Tauri command line it fetched, their caches and the debug signing key live in the account's cache
+folder (`~/.cache/poolhouse-android`, on Windows `%LOCALAPPDATA%\\poolhouse-android`), so a later build can update the app it
+installed; --home, GRADLE_USER_HOME or ANDROID_USER_HOME move them. Never into Poolhouse's state folder: it holds thousands of
+files there, which breaks the programs that walk the state, so such a place is refused.
 """
 from __future__ import annotations
 
@@ -30,6 +36,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+TAURI = ROOT / "app" / "src-tauri"
+PROJECT = TAURI / "gen" / "android"
 sys.path[:0] = [str(HERE)]
 
 import android_tools as tools  # noqa: E402
@@ -39,13 +47,15 @@ GRADLE_VERSION = "9.8.1"
 GRADLE = tools.Archive(f"https://services.gradle.org/distributions/gradle-{GRADLE_VERSION}-bin.zip",
                        "dce76f55f8e251a3a1f130eb120f30b3d271de2b76c9b0729d316b5a1b6dc01f")
 WORKERS = 3
-CHECKS = [":core:test", ":llm:testDebugUnitTest", ":app:testDebugUnitTest"]
-TASKS = {"debug": [*CHECKS, ":app:assembleDebug"], "test": CHECKS,
-         "lint": [*CHECKS, ":app:lintDebug", ":app:assembleDebug"], "release": [*CHECKS, ":app:assembleRelease"],
-         "sample": [":core:sampleClasspath"]}
-APK = {"debug": "app/build/outputs/apk/debug/app-debug.apk", "lint": "app/build/outputs/apk/debug/app-debug.apk",
-       "release": "app/build/outputs/apk/release/app-release.apk"}
-
+CHECKS = [":core:test", ":llm:testDebugUnitTest"]
+TASKS = {"test": CHECKS, "lint": [*CHECKS, ":llm:lintDebug"], "sample": [":core:sampleClasspath"],
+                "debug": CHECKS, "release": CHECKS}
+"""What Gradle runs on its own; the APK of `APP` follows, built by the Tauri command line."""
+APP = {"debug": ["--debug"], "lint": ["--debug"], "release": []}
+TARGET = "aarch64"
+APK = {"debug": "app/build/outputs/apk/universal/debug/app-universal-debug.apk",
+       "lint": "app/build/outputs/apk/universal/debug/app-universal-debug.apk",
+       "release": "app/build/outputs/apk/universal/release/app-universal-release.apk"}
 
 def sdk_candidates(env: dict[str, str], user: Path) -> list[Path]:
     named = [env[name] for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT") if env.get(name)]
@@ -151,17 +161,42 @@ def main(argv: list[str]) -> int:
                        lambda: tools.provide_sdk(folder / "sdk", tools.BUILD, provision.download_refusal), "an Android SDK")
         java = provided(lambda: find_java(env), lambda: tools.provide_java(folder / "jdk", provision.download_refusal), f"a JDK {JDK_MIN}")
         gradle = find_gradle(env, folder / "gradle", provision.download_refusal)
+        cli = tools.provide_tauri_cli(folder / "tauri-cli", provision.download_refusal) if kind in APP else None
+        rust = tools.provide_rust(folder, env, provision.download_refusal) if kind in APP else {}
     except Missing as missing:
         print(f"build: {missing}", file=sys.stderr)
         return 3
+    built = environment(env, sdk, java, folder)
+    if cli is not None:
+        phone_page(ROOT / "app" / "phone" / "dist")
     with testslots.lease(WORKERS, 1, label="Android build") as admitted:
         workers = min(admitted.workers, WORKERS)
         code = subprocess.run([str(gradle), "--no-daemon", "--console=plain", f"--max-workers={workers}",
-                               "-Pkotlin.compiler.execution.strategy=in-process", *TASKS[kind]], cwd=HERE,
-                              env=environment(env, sdk, java, folder), check=False).returncode
+                               "-Pkotlin.compiler.execution.strategy=in-process", *TASKS[kind]], cwd=PROJECT,
+                              env=built, check=False).returncode
+        if code == 0 and cli is not None:
+            code = subprocess.run([str(cli), "android", "build", "--apk", "--target", TARGET, "--ci", *APP[kind]], cwd=TAURI,
+                                  env=tauri_environment(built, sdk, cli, rust), check=False).returncode
     if code == 0 and kind in APK:
-        print(f"build: {HERE / APK[kind]}")
+        print(f"build: {PROJECT / APK[kind]}")
     return code
+
+
+def phone_page(out: Path) -> None:
+    """The app's page on a phone: the desktop's own shell and components, with `phone-device` ahead of them, and the files it loads."""
+    from poolhouse.fleet import page
+
+    web = ROOT / "src" / "poolhouse" / "fleet" / "web"
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(ROOT / "src" / "poolhouse" / "ui" / "assets", out / "ui" / "poolhouse-ui")
+    shutil.copytree(web, out / "ui" / "static", ignore=shutil.ignore_patterns("components", "shell.html"))
+    (out / "index.html").write_text(page.render(("phone-device", *page.COMPONENTS)), encoding="utf-8")
+
+
+def tauri_environment(env: dict[str, str], sdk: Path, cli: Path, rust: dict[str, str]) -> dict[str, str]:
+    """What the Tauri command line and the Gradle it runs need: the NDK, the build's own Rust, and `cargo tauri` on PATH."""
+    path = os.pathsep.join([str(cli.parent), env.get("PATH", "")])
+    return {**env, **rust, "NDK_HOME": str(sdk / tools.PACKAGES["ndk"].places[0]), "PATH": path}
 
 
 if __name__ == "__main__":

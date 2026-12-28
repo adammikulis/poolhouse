@@ -39,7 +39,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
 </style>
 <template>
 <section class="workspace page-shell" hidden>
-  <header class="agents-heading page-heading"><div><h1>Agent jobs</h1><p class="intro">Tasks handed to a local model on this computer: what each is doing now and everything it has done.</p></div></header>
+  <header class="agents-heading page-heading"><div><h1>Agent jobs</h1><p class="intro">Jobs handed to a local model on this device: what each is doing now and everything it has done.</p></div></header>
   <p class="status" id="agents-status" role="status">Loading agent runs…</p>
   <details class="workspace-card agent-backlog" id="agent-backlog" hidden><summary id="agent-backlog-said"></summary><ul id="agent-backlog-list"></ul></details>
   <div class="agent-layout">
@@ -120,7 +120,7 @@ agent-jobs-view .agent-event summary { cursor:pointer; color:var(--muted); font-
     const found=await W.api('/ui/agent-jobs');this.paintList(found.runs||[]);this.paintBacklog(found.jobs||{});
     const first=(found.runs||[]).find(run=>this.current(run));if(!this.selected&&first){this.choose(first.name);this.paintList(found.runs);}
     await this.follow();
-    this.note.textContent=found.runs?.length?'':'No agent has run on this computer yet.';
+    this.note.textContent=found.runs?.length?'':'No agent job has run on this device yet. One appears here when a lead hands work to a local model.';
    }catch(error){W.status(this.note,error);}
    finally{this.loading=false;if(this.again){this.again=false;this.load();}}
   }

@@ -42,7 +42,7 @@ knowledge-view #counts { font-size:0.857rem; margin:12px 0 0; }
   <div class="knowledge-grid">
     <aside class="workspace-card">
       <h2>Graph stores</h2>
-      <p class="intro">Inspect application knowledge or browse graphs in your daemon files.</p>
+      <p class="intro">Inspect application knowledge or browse graphs in the files folder on this device.</p>
       <div id="sources"></div>
       <div id="folders"></div>
       <div id="stores"></div>
@@ -97,7 +97,7 @@ knowledge-view #counts { font-size:0.857rem; margin:12px 0 0; }
           ...result.sources.map(item => W.button(item.name, () => this.selectStore(item.path, item.name)))
         );
         if (!result.sources.length) this.querySelector('#sources').append(
-          E('p', {class:'intro'}, 'Application graphs appear after conversations or project tasks are saved.')
+          E('p', {class:'intro'}, 'Application graphs appear after conversations or project jobs are saved.')
         );
         const folders = this.querySelector('#folders');
         folders.replaceChildren();
@@ -117,7 +117,7 @@ knowledge-view #counts { font-size:0.857rem; margin:12px 0 0; }
           }
         )));
         if (result.files_available && !result.entries.length) stores.append(
-          E('p', {class:'intro'}, 'No dataset graphs here. Browse another folder or ingest a graph into the daemon files folder.')
+          E('p', {class:'intro'}, 'No dataset graphs here. Browse another folder or ingest a graph into the files folder on this device.')
         );
       } catch (error) {
         if (request === this.storeRequest) W.status(this.note, error);

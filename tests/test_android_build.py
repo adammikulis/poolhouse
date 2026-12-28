@@ -41,9 +41,9 @@ def test_an_sdk_is_found_only_with_every_package_and_needs_no_licence_file(tmp_p
     with pytest.raises(build.Missing, match="No Android SDK"):
         tools.find_sdk([tmp_path / "nowhere"])
     sdk = sdk_at(tmp_path / "sdk", "platforms/android-36", "build-tools/36.0.0")
-    with pytest.raises(build.Missing, match="platform, build-tools, platform-tools"):
+    with pytest.raises(build.Missing, match="platform, build-tools, platform-tools, ndk"):
         tools.find_sdk([sdk])
-    for place in (f"platforms/android-{build.COMPILE_SDK}.0", f"build-tools/{build.BUILD_TOOLS}", "platform-tools"):
+    for place in (f"platforms/android-{build.COMPILE_SDK}.0", f"build-tools/{build.BUILD_TOOLS}", "platform-tools", f"ndk/{tools.NDK}"):
         (sdk / place).mkdir(parents=True, exist_ok=True)
         (sdk / place / "package.xml").write_text("<repository/>", encoding="utf-8")
     assert tools.find_sdk([tmp_path / "nowhere", sdk]) == sdk
@@ -130,7 +130,8 @@ def pin_packages(monkeypatch, tmp_path: Path) -> dict[str, tools.Archive]:
               "build-tools": package(tmp_path, "build-tools.zip", "android-16", {"source.properties": b"Pkg.Revision=36\n", "aapt2": b"aapt"},
                                      {"aapt2": 0o755}),
               "platform-tools": package(tmp_path, "platform-tools.zip", "platform-tools", {"source.properties": b"Pkg.Revision=37\n", "adb": b"adb"},
-                                        {"adb": 0o755})}
+                                        {"adb": 0o755}),
+              "ndk": package(tmp_path, "ndk.zip", "android-ndk-r29", {"source.properties": b"Pkg.Revision=29.0.14206865\n", "ndk-build": b"ndk"})}
     monkeypatch.setattr(tools, "PACKAGES", {name: tools.PACKAGES[name]._replace(archives={"any": served[name]}) for name in served})
     return served
 
@@ -195,6 +196,71 @@ def test_the_pins_cover_every_system_the_build_runs_on_and_name_one_sha_256_each
     every = [*build.tools.JDKS.values(), build.GRADLE, *(a for package in tools.PACKAGES.values() for a in package.archives.values())]
     assert all(len(a.sha256) == 64 and a.url.startswith("https://") for a in every)
     assert len({a.sha256 for a in every}) == len(every)
+    assert set(tools.TAURI_CLIS) >= {("windows", "x64"), ("linux", "x64"), ("linux", "aarch64"), ("macos", "x64"), ("macos", "aarch64")}
+    clis = list(tools.TAURI_CLIS.values())
+    assert all(len(a.sha256) == 64 and a.url.startswith("https://github.com/tauri-apps/tauri/releases/download/") for a in clis)
+    assert len({a.sha256 for a in clis}) == len(clis)
+
+
+def test_the_tauri_command_line_is_fetched_once_and_only_its_program_is_kept(tmp_path, monkeypatch):
+    name = "cargo-tauri.exe" if tools.system() == "windows" else "cargo-tauri"
+    archive = tmp_path / "served" / "cargo-tauri.zip"
+    archive.parent.mkdir()
+    with zipfile.ZipFile(archive, "w") as packed:
+        packed.writestr(name, b"tauri")
+        packed.writestr("LICENSE-MIT", b"licence")
+    pinned = tools.Archive(archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest())
+    monkeypatch.setattr(tools, "TAURI_CLIS", {(tools.system(), tools.machine()): tools.Archive(
+        "https://example.invalid/tauri-cli-v2.13.1/cargo-tauri.zip", pinned.sha256)})
+    monkeypatch.setattr(tools, "fetch", lambda wanted, folder, refused: archive)
+    program = tools.provide_tauri_cli(tmp_path / "cli", NEVER)
+    assert program == tmp_path / "cli" / "2.13.1" / name and program.read_bytes() == b"tauri"
+    assert sorted(p.name for p in program.parent.iterdir()) == [name], "only the program is kept"
+    monkeypatch.setattr(tools, "fetch", lambda *a: pytest.fail("fetched what was there"))
+    assert tools.provide_tauri_cli(tmp_path / "cli", NEVER) == program
+
+
+def test_the_phone_s_rust_has_homes_of_its_own_and_the_account_s_are_never_written(tmp_path, monkeypatch):
+    """`rustup` installs the pinned Rust and its Android target into the build's folder; RUSTUP_HOME and CARGO_HOME of the account
+    are neither read nor written, and nothing is installed when the target is already there or downloads are off."""
+    seen: list[dict[str, str]] = []
+
+    def rustup(command, env, check):
+        seen.append(env)
+        target = Path(env["RUSTUP_HOME"]) / "toolchains" / f"{tools.RUST}-x86_64" / "lib" / "rustlib" / tools.RUST_TARGET
+        target.mkdir(parents=True)
+        assert command[1:5] == ["toolchain", "install", tools.RUST, "--profile"] and tools.RUST_TARGET in command
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(tools.shutil, "which", lambda name, path=None: "rustup")
+    monkeypatch.setattr(subprocess, "run", rustup)
+    account = {"PATH": "x", "RUSTUP_HOME": str(tmp_path / "mine" / "rustup"), "CARGO_HOME": str(tmp_path / "mine" / "cargo")}
+    with pytest.raises(build.Missing, match="not downloaded: off"):
+        tools.provide_rust(tmp_path / "own", account, lambda: "off")
+    own = tools.provide_rust(tmp_path / "own", account, NEVER)
+    assert own == {"RUSTUP_HOME": str(tmp_path / "own" / "rustup"), "CARGO_HOME": str(tmp_path / "own" / "cargo"), "RUSTUP_TOOLCHAIN": tools.RUST}
+    assert seen[0]["RUSTUP_HOME"] == own["RUSTUP_HOME"] and seen[0]["CARGO_HOME"] == own["CARGO_HOME"]
+    assert tools.provide_rust(tmp_path / "own", account, lambda: "off") == own and len(seen) == 1
+    assert not (tmp_path / "mine").exists()
+
+
+def test_the_apk_is_built_by_the_tauri_command_line_after_the_checks_with_the_ndk_and_its_own_rust(tmp_path, monkeypatch):
+    ran: list[tuple[list[str], Path, dict[str, str]]] = []
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(tools, "find_sdk", lambda candidates, names=tools.BUILD: tmp_path / "sdk")
+    monkeypatch.setattr(build, "find_java", lambda env: tmp_path / "jdk")
+    monkeypatch.setattr(build, "find_gradle", lambda env, store, refused: tmp_path / "gradle")
+    monkeypatch.setattr(tools, "provide_tauri_cli", lambda root, refused: tmp_path / "cli" / "cargo-tauri")
+    monkeypatch.setattr(tools, "provide_rust", lambda root, env, refused: {"RUSTUP_HOME": "own-rustup", "RUSTUP_TOOLCHAIN": tools.RUST})
+    monkeypatch.setattr(build.subprocess, "run", lambda command, cwd, env, check: ran.append((command, cwd, env)) or subprocess.CompletedProcess(command, 0))
+    monkeypatch.setenv("DEV_TEST_SLOTS_DIR", str(tmp_path / "slots"))
+    assert build.main(["debug", "--home", str(tmp_path / "home")]) == 0
+    (gradle, gradle_at, _), (tauri, tauri_at, env) = ran
+    assert gradle[0] == str(tmp_path / "gradle") and gradle[-len(build.CHECKS):] == build.CHECKS and gradle_at == build.PROJECT
+    assert tauri[:6] == [str(tmp_path / "cli" / "cargo-tauri"), "android", "build", "--apk", "--target", "aarch64"] and "--debug" in tauri
+    assert tauri_at == build.TAURI
+    assert env["NDK_HOME"] == str(tmp_path / "sdk" / "ndk" / tools.NDK) and env["RUSTUP_HOME"] == "own-rustup"
+    assert env["PATH"].split(os.pathsep)[0] == str(tmp_path / "cli"), "`cargo tauri` is the pinned one"
 
 
 def plain_python(script: str, tmp_path: Path, **env: str) -> subprocess.CompletedProcess:
