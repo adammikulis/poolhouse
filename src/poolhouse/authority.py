@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import home
+from poolhouse import accountroots
 from poolhouse.caller import AgentRefused, audit_rows, marked, record, refuse_agent, who
 from poolhouse.files import read_json, write_json
 from poolhouse.session_identity import current as current_agent
@@ -83,7 +83,7 @@ PRESETS = ("dev", "prod")
 
 
 def _file():
-    return home.guarded("authority.json")
+    return accountroots.guarded("authority.json")
 
 
 def _read() -> dict[str, Any]:

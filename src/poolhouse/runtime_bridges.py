@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from poolhouse import home, runtime, runtime_git, runtime_launchers
+from poolhouse import accountroots, runtime, runtime_git, runtime_launchers
 from poolhouse.files import writing
 from poolhouse.log import warn
 
@@ -24,9 +24,9 @@ def declared(checkout: Path, commit: str) -> dict[str, str]:
 def planned(checkout: Path, commit: str, launchers: Path | None) -> dict[Path, bytes | None]:
     """Return the exact shared command bridges for a canonical deployment."""
     if (launchers != runtime_launchers.directory() or os.name == "nt"
-            or runtime.directory().parent.parent != home.account_roots()[0]):
+            or runtime.directory().parent.parent != accountroots.account_roots()[0]):
         return {}
-    directory = home.account_roots()[0].parent / ".local" / "bin"
+    directory = accountroots.account_roots()[0].parent / ".local" / "bin"
     runtime.confine_tests(directory)
     runtime.plain(directory)
     if not directory.is_dir() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o022:
