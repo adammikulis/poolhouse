@@ -15,6 +15,8 @@ use crate::{identity, launch};
 
 /// What the page is told while the daemon is not answering yet. A request answered this way was not acted on.
 pub const STARTING: &str = "Poolhouse on this phone is starting. Try again in a moment.";
+/// What the page is told while the person has the phone's node turned off.
+pub const OFF: &str = "This phone's node is off. Turn it on under Pool.";
 /// How long a page's request waits for a daemon that is starting: the app's first run unpacks its Python before it.
 pub const PATIENCE: Duration = Duration::from_secs(90);
 const PAUSE: Duration = Duration::from_millis(250);

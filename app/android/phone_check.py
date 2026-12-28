@@ -3,11 +3,13 @@
     python app/android/phone_check.py --out FOLDER [step ...]                                  on the emulator: the standard check
     python app/android/phone_check.py --serial SERIAL --apk app.apk --out FOLDER [step ...]    on a real phone: the last check
 
-Steps: ``install``, ``home``, ``models``, ``scan``, ``link``, ``download``, ``chat``, ``crashes``. With none named: on the emulator
-install, home, models, scan, link, crashes; on a phone install, home, models, crashes. ``scan`` and ``link`` are the emulator's alone:
-each links to a sample computer on this computer that answers canned data, ``scan`` by the app reading that computer's QR code with
-the camera (which is shown the code), ``link`` by the same link opened from outside. ``download`` and ``chat`` need the model on the
-phone. What the emulator cannot show is the table in app/android/README.md, which this
+Steps: ``install``, ``home``, ``models``, ``scan``, ``link``, ``download``, ``chat``, ``boot``, ``swipe``, ``off``, ``crashes``. With
+none named: on the emulator install, home, models, scan, link, boot, swipe, off, crashes; on a phone install, home, models, crashes.
+``scan`` and ``link`` are the emulator's alone: each links to a sample computer on this computer that answers canned data, ``scan`` by
+the app reading that computer's QR code with the camera (which is shown the code), ``link`` by the same link opened from outside.
+``download`` and ``chat`` need the model on the phone. ``boot``, ``swipe`` and ``off`` are the emulator's alone too: they restart it,
+swipe the app away from recents and turn the phone's node off, and hold that the node runs, or does not, as it should; ``boot`` and
+``off`` found a pool on it first. What the emulator cannot show is the table in app/android/README.md, which this
 check reads: a step listed there is reported as not checkable, never as passed, and the table is printed at the end.
 
 Without --serial the check fetches what it lacks (pinned, into the build's folder), starts an emulator of its own (`emulator.py`), runs
@@ -47,6 +49,9 @@ from xml.etree import ElementTree
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PACKAGE = "app.poolhouse.phone"
+#: The process of the phone's node (`NodeService`), apart from the app's screens, and the port it listens on for its pool.
+NODE_PROCESS = f"{PACKAGE}:node"
+NODE_PORT = 7447
 ACTIVITY = f"{PACKAGE}/.MainActivity"
 #: The APK `build.py` writes, installed when --apk names none.
 BUILT_APK = ROOT / "app" / "src-tauri" / "gen" / "android" / "app" / "build" / "outputs" / "apk" / "universal" / "debug" / "app-universal-debug.apk"
@@ -68,9 +73,11 @@ PERMISSIONS = "com.google.android.permissioncontroller"
 ALLOWS = ("While using the app", "Allow")
 #: The app's bottom bar, top to bottom of each place, and words each shows on a phone with no computer linked.
 TABS = (("Chat", ""), ("Jobs", ""), ("Pool", "Link a computer"), ("Studio", ""), ("Settings", ""))
-STEPS = ("install", "home", "models", "scan", "link", "download", "chat", "crashes")
+STEPS = ("install", "home", "models", "scan", "link", "download", "chat", "boot", "swipe", "off", "crashes")
 PHONE_STEPS = ("install", "home", "models", "crashes")
-EMULATOR_STEPS = ("install", "home", "models", "scan", "link", "crashes")
+EMULATOR_STEPS = ("install", "home", "models", "scan", "link", "boot", "swipe", "off", "crashes")
+#: Seconds a restarted emulator has to finish starting.
+BOOT_PATIENCE = 420
 #: CPU permits held while the emulator runs: as many as it is given processors.
 PERMITS = 4
 #: Seconds a screen is waited for on the check's own emulator: nobody there has to unlock or tap anything.
@@ -255,9 +262,13 @@ class Phone:
         path.write_bytes(screen_png(raw, self.top_cut))
         return True
 
-    def pid(self) -> str:
-        done = self.run([str(self.adb), "-s", self.serial, "shell", f"pidof {PACKAGE}"], capture_output=True, timeout=60, check=False)
-        return done.stdout.decode().strip().split(" ")[0] if done.returncode == 0 else ""
+    def _pidof(self, names: str) -> list[str]:
+        done = self.run([str(self.adb), "-s", self.serial, "shell", f"pidof {names}"], capture_output=True, timeout=60, check=False)
+        return done.stdout.decode().split() if done.returncode == 0 else []
+
+    def pids(self) -> list[str]:
+        """The app's processes: its screens' and its node's."""
+        return self._pidof(f"{PACKAGE} {NODE_PROCESS}")
 
     def log(self, pid: str) -> str:
         if not pid.isdigit():
@@ -299,6 +310,41 @@ class OwnEmulator(Phone):
     def open_link(self, link: str) -> None:
         self._shell(f"am start -a android.intent.action.VIEW -d {shlex.quote(link)} {PACKAGE}")
 
+    def node_pid(self) -> str:
+        return next(iter(self._pidof(NODE_PROCESS)), "")
+
+    def listening(self, port: int) -> bool:
+        rows = (line.split() for line in self._shell("cat /proc/net/tcp /proc/net/tcp6").splitlines())
+        return any(len(row) > 3 and row[1].endswith(f":{port:04X}") and row[3] == "0A" for row in rows)
+
+    def opened(self) -> bool:
+        """Whether a screen of the app exists."""
+        return f"{PACKAGE}/" in self._shell("dumpsys activity activities")
+
+    def in_recents(self) -> bool:
+        return bool(re.search(rf"Recent #\d+: .*\b{re.escape(PACKAGE)}\b", self._shell("dumpsys activity recents")))
+
+    def swipe_away(self, pause: Callable[[float], None]) -> None:
+        """Opens recents and swipes the app's card, the one in the middle, off the top."""
+        size = re.findall(r"(\d+)x(\d+)", self._shell("wm size"))
+        width, height = (int(side) for side in size[-1])
+        self._shell("input keyevent KEYCODE_APP_SWITCH")
+        pause(2)
+        self._shell(f"input swipe {width // 2} {height * 6 // 10} {width // 2} {height // 20} 120")
+
+    def node_log(self) -> str:
+        return self._adb("logcat", "-d", "-s", "PoolhouseNode").decode(errors="replace")
+
+    def boot_id(self) -> str:
+        """This start of the emulator's, or empty while it cannot say it has finished starting."""
+        done = self.run([str(self.adb), "-s", self.serial, "shell", "getprop sys.boot_completed; cat /proc/sys/kernel/random/boot_id"],
+                        capture_output=True, timeout=60, check=False)
+        said = done.stdout.decode().split()
+        return said[1] if done.returncode == 0 and len(said) == 2 and said[0] == "1" else ""
+
+    def reboot(self) -> None:
+        self._adb("reboot")
+
 
 def pick(nodes: list[Node], words: str) -> Node | None:
     """The node saying exactly ``words`` (the lowest one: a tab sits under a title of the same name), else one containing them."""
@@ -337,9 +383,7 @@ class Check:
         emulator brings it back itself."""
         deadline = self.clock() + (self.patience if patience is None else patience)
         while True:
-            pid = self.phone.pid()
-            if pid:
-                self.pids.add(pid)
+            self.pids.update(self.phone.pids())
             nodes = self.phone.nodes()
             if nodes is None:
                 self.away = self.clock() if self.away is None else self.away
@@ -358,6 +402,15 @@ class Check:
             if self.clock() >= deadline:
                 raise Failed(f"Not seen in time: {what}")
             self.pause(2)
+
+    def until(self, what: str, found: Callable[[], object], patience: float | None = None) -> object:
+        """Asks ``found`` until it answers, whatever is on the screen."""
+        deadline = self.clock() + (self.patience if patience is None else patience)
+        while not (answer := found()):
+            if self.clock() >= deadline:
+                raise Failed(f"Not seen in time: {what}")
+            self.pause(2)
+        return answer
 
     def see(self, words: str, patience: float | None = None) -> Node:
         return self.wait(words, lambda nodes: pick(nodes, words), patience)
@@ -525,12 +578,91 @@ class Check:
         self.report(f"the model on the phone answered {ANSWER} within {self.clock() - started:.0f} s")
         self.picture("13-chat")
 
+    def mine(self) -> OwnEmulator:
+        if not self.own:
+            raise Failed("This restarts the phone or stops its node: it is done only on the check's own emulator.")
+        return self.own
+
+    def serving(self) -> str:
+        """The node's process once it listens for its pool, else empty."""
+        pid = self.mine().node_pid()
+        return pid if pid and self.mine().listening(NODE_PORT) else ""
+
+    def pooled(self) -> None:
+        """A pool on the phone, founded from its own Pool screen when it is in none."""
+        self.start()
+        self.tab("Pool")
+        self.see("Add a device")
+        if not pick(self.phone.nodes() or [], "Found a new pool"):
+            return
+        self.press("Found a new pool")
+        self.press("Pool name")
+        if not self.phone.type_text("check"):
+            raise Failed("The pool's name could not be typed.")
+        self.mine().back()  # the keyboard covers the button
+        self.press("Found this pool")
+        self.wait("the founded pool", lambda nodes: pick(nodes, "Add a device") and not pick(nodes, "Found a new pool"))
+        self.report("founded a pool on the phone")
+
+    def restart(self) -> None:
+        if self.pids:
+            self.crashes()  # the log does not outlive the restart
+        before = self.mine().boot_id()
+        self.mine().reboot()
+        self.until("the emulator to start again", lambda: self.mine().boot_id() not in ("", before), patience=BOOT_PATIENCE)
+        self.pids.clear()
+
+    def boot(self) -> None:
+        """The phone, in a pool, is its node again after a restart, with nobody opening the app."""
+        self.mine()
+        self.pooled()
+        self.restart()
+        self.until("the node after the restart", self.serving)
+        if self.mine().opened():
+            raise Failed("A screen of the app is open, so the restart says nothing about the node alone.")
+        self.report("restarted: the node runs and listens, with the app never opened")
+
+    def swipe(self) -> None:
+        """Swiping the app away from recents leaves its node running."""
+        self.mine()
+        self.start()
+        pid = self.until("the node", self.serving)
+        for _ in range(3):  # recents' first showing explains itself and swallows a swipe
+            self.mine().swipe_away(self.pause)
+            self.pause(3)
+            if not self.mine().in_recents():
+                break
+        if self.mine().in_recents():
+            raise Failed("The app is still among the recent apps.")
+        self.pause(10)
+        if self.serving() != pid:
+            raise Failed("Swiping the app away stopped the node.")
+        self.report("swiped away from recents (no task of the app is left): the node still runs and listens")
+
+    def off(self) -> None:
+        """The switch on Pool turns the node off, off stays off across a restart, and on brings it back."""
+        self.mine()
+        self.pooled()
+        self.press("Turn off")
+        self.see("Turn on", patience=90)
+        self.until("the node to stop", lambda: not self.mine().node_pid() and not self.mine().listening(NODE_PORT))
+        self.picture("14-node-off")
+        self.restart()
+        self.until("the phone to say it left the node off", lambda: "node is off" in self.mine().node_log(), patience=BOOT_PATIENCE)
+        if self.mine().node_pid() or self.mine().listening(NODE_PORT):
+            raise Failed("The node runs after a restart although it was turned off.")
+        self.report("turned off and restarted: nothing of the node runs or listens")
+        self.start()
+        self.tab("Pool")
+        self.press("Turn on")
+        self.until("the node", self.serving)
+        self.report("turned on again: the node runs and listens")
+
     def crashes(self) -> None:
-        pid = self.phone.pid()
-        if pid:
-            self.pids.add(pid)
+        self.pids.update(self.phone.pids())
         if not self.pids:
             raise Failed("The app was never seen running.")
+        self.out.mkdir(parents=True, exist_ok=True)
         for pid in sorted(self.pids):
             log = self.phone.log(pid)
             (self.out / f"log-{pid}.txt").write_text(log, encoding="utf-8")

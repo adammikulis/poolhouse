@@ -47,8 +47,23 @@
     }
   };
 
+  // ------------------------------------------------------------------ Pool: this phone as a node
+  async function drawNode() {
+    const note = status();
+    let state;
+    try { state = await ask("node_state"); } catch (error) { thisPhone.replaceChildren(node("p", {}, String(error))); return; }
+    // The screens below are drawn again, from the daemon that now answers or no longer does.
+    const turn = () => attempt(note, async () => { await ask("set_node", {on:!state.on}); location.reload(); });
+    thisPhone.replaceChildren(node("h2", {}, "This phone as a node"),
+      node("p", {class:"hint"}, state.on
+        ? "On. The phone stays in your pools while Poolhouse is closed, and Android shows a notice while it does."
+        : "Off. Nothing of Poolhouse runs in the background or listens on the network until you turn it on."),
+      button(state.on ? "Turn off" : "Turn on", turn), note);
+  }
+
   // ------------------------------------------------------------------ Pool: a computer this phone is linked to
   const part = (label) => Object.assign(document.createElement("section"), {className:"card phone-part", ariaLabel:label});
+  const thisPhone = part("This phone as a node");
   const linking = part("Link a computer");
   let stopScan = null;
   async function drawLink() {
@@ -161,21 +176,36 @@
     chat = node("section", {class:"card phone-part", "aria-label":"Chat on this phone"}, chatTitle, transcript, composer, note);
   }
 
-  const PARTS = {pool:() => linking, models:() => models, chat:() => chat};
+  const PARTS = {pool:() => [thisPhone, linking], models:() => [models], chat:() => [chat]};
   document.addEventListener("DOMContentLoaded", () => {
     const M = window.fleetModel;
     buildChat();
     M.onRoute((route) => {
       const workspace = document.getElementById("workspace");
       if (!workspace) return;
-      linking.remove(); models.remove(); chat.remove(); stopScan?.();
+      thisPhone.remove(); linking.remove(); models.remove(); chat.remove(); stopScan?.();
       workspace.dataset.phone = route;
-      const part = PARTS[route]?.();
-      if (!part) return;
-      workspace.prepend(part);
+      const parts = PARTS[route]?.();
+      if (!parts) return;
+      workspace.prepend(...parts);
       // The page keeps its scroll from one place to the next, and this phone's own part is at the top.
       window.scrollTo(0, 0);
-      if (route === "pool") drawLink(); else drawModels();
+      if (route === "pool") { drawNode(); drawLink(); } else drawModels();
+    });
+    // The computer's screens need the node's daemon. With the node off they are not drawn, so what only this phone does is shown
+    // by itself; and when the notice's Stop turned it off behind this page, the page is loaded again.
+    let loaded = null;
+    const seen = () => ask("node_state").catch(() => null);
+    seen().then((state) => {
+      loaded = state?.on;
+      if (loaded !== false) return;
+      document.getElementById("app")?.before(thisPhone, linking, models, chat);
+      drawNode(); drawLink(); drawModels();
+    });
+    document.addEventListener("visibilitychange", async () => {
+      if (document.hidden) return;
+      const state = await seen();
+      if (state && loaded !== undefined && loaded !== null && state.on !== loaded) location.reload();
     });
   });
 })();

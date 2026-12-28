@@ -56,6 +56,11 @@ class LinkArgs {
 }
 
 @InvokeArg
+class NodeArgs {
+    var on: Boolean = true
+}
+
+@InvokeArg
 class ConfirmArgs {
     var keep: Boolean = false
 }
@@ -211,6 +216,22 @@ class PhonePlugin(private val activity: Activity) : Plugin(activity) {
         pending?.let { result.put("pending", JSObject().put("computer", it.computer).put("words", it.words)) }
         offer?.let { result.put("offer", JSObject().put("address", it.addresses.firstOrNull()?.authority ?: "").put("code", it.code)) }
         invoke.resolve(result)
+    }
+
+    @Command
+    fun nodeState(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
+        invoke.resolve(JSObject().put("on", NodeSwitch.isOn(activity)))
+    }
+
+    /** Turn this phone's node on or off. Off stops its service now and keeps it from starting again. */
+    @Command
+    fun setNode(invoke: Invoke) {
+        if (!allowed(invoke, OWN_PAGE)) return
+        val on = invoke.parseArgs(NodeArgs::class.java).on
+        NodeSwitch.set(activity, on)
+        if (on) NodeService.start(activity) else activity.stopService(Intent(activity, NodeService::class.java))
+        invoke.resolve(JSObject().put("on", on))
     }
 
     @Command

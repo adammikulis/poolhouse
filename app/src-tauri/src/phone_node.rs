@@ -4,16 +4,27 @@
 //! `app/android/phone`) starts it and keeps the process alive, so it runs with no page open. Its key is the one Android Keystore unwraps for the service.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use poolhouse_node::device::{Custody, Supplied};
 
-/// The state root of the phone's Poolhouse (`<the app's files>/home/.poolhouse`), once the node was started in it.
-static ROOT: OnceLock<PathBuf> = OnceLock::new();
+/// The file of the state root that says the person turned the node off (`NodeSwitch` of the Kotlin half writes it).
+pub const OFF: &str = "node-off";
 
-/// Where this phone keeps its state, or `None` until the service started the node.
+/// The state root of the phone's Poolhouse (`<the app's files>/home/.poolhouse`), once the Kotlin half named it.
+static ROOT: OnceLock<PathBuf> = OnceLock::new();
+/// Whether this process serves the node.
+static SERVING: AtomicBool = AtomicBool::new(false);
+
+/// Where this phone keeps its state, or `None` until the app's Kotlin half named it.
 pub fn root() -> Option<&'static Path> {
     ROOT.get().map(PathBuf::as_path)
+}
+
+/// Name the state root for this process. The app's screens ask the daemon there; the node runs in a process of its own.
+pub fn place(root: &Path) {
+    let _ = ROOT.set(root.to_path_buf());
 }
 
 /// Serve the node of the state root ``root`` with ``seed`` as its key, on a thread of its own, once for this process. It listens on the local
@@ -22,7 +33,8 @@ pub fn root() -> Option<&'static Path> {
 pub fn start(root: &Path, seed: [u8; 32]) -> Result<(), String> {
     let state = root.join("node");
     std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
-    if ROOT.set(root.to_path_buf()).is_err() {
+    place(root);
+    if SERVING.swap(true, Ordering::SeqCst) {
         return Ok(()); // the service was started again in the same process: its node is still running
     }
     let args: Vec<String> = ["run", "--state", &state.display().to_string(), "--lan", "--no-project"].iter().map(ToString::to_string).collect();
@@ -30,7 +42,10 @@ pub fn start(root: &Path, seed: [u8; 32]) -> Result<(), String> {
         .name("poolhouse-node".into())
         .spawn(move || poolhouse_node::cli::serve_with_key(&args, Supplied { seed, custody: Custody::Keystore }))
         .map(drop)
-        .map_err(|e| e.to_string())
+        .map_err(|e| {
+            SERVING.store(false, Ordering::SeqCst);
+            e.to_string()
+        })
 }
 
 /// `NodeLibrary.start` of the app's Kotlin half: empty when the node was started, else why not.
@@ -45,4 +60,30 @@ pub extern "system" fn Java_app_poolhouse_phone_bridge_NodeLibrary_start<'local>
         start(Path::new(&root), seed)
     })();
     env.new_string(started.err().unwrap_or_default()).map(jni::objects::JString::into_raw).unwrap_or(std::ptr::null_mut())
+}
+
+/// `NodeLibrary.place` of the app's Kotlin half.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_app_poolhouse_phone_bridge_NodeLibrary_place<'local>(
+    mut env: jni::JNIEnv<'local>, _library: jni::objects::JObject<'local>, root: jni::objects::JString<'local>,
+) {
+    if let Ok(root) = env.get_string(&root).map(String::from) {
+        place(Path::new(&root));
+    }
+}
+
+/// `NodeLibrary.inPool` of the app's Kotlin half: false for a pool that cannot be read, which the node says when the app is opened.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_app_poolhouse_phone_bridge_NodeLibrary_inPool<'local>(
+    mut env: jni::JNIEnv<'local>, _library: jni::objects::JObject<'local>, root: jni::objects::JString<'local>,
+) -> jni::sys::jboolean {
+    let member = env.get_string(&root).map(String::from).is_ok_and(|root| {
+        poolhouse_node::membership::active_member(&Path::new(&root).join("node")).unwrap_or_else(|error| {
+            eprintln!("the phone's pool could not be read: {error}");
+            false
+        })
+    });
+    jni::sys::jboolean::from(member)
 }

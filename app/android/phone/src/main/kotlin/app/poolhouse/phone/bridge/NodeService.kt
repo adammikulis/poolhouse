@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -19,15 +20,22 @@ import kotlin.concurrent.thread
 
 private const val CHANNEL = "poolhouse-node"
 private const val NOTICE = 43
-private const val TAG = "PoolhouseNode"
+internal const val TAG = "PoolhouseNode"
 private const val LOG_BYTES = 1L shl 20
 private const val LONGEST_PAUSE = 60_000L
+private const val STOP = "app.poolhouse.phone.STOP_NODE"
 
 /** The node, in the app's Rust library (`app/src-tauri/src/phone_node.rs`). */
-private object NodeLibrary {
+internal object NodeLibrary {
     init {
         System.loadLibrary("poolhouse_app_lib")
     }
+
+    /** Tell this process where the phone's state root is, for the app's page to ask the daemon there. */
+    external fun place(root: String)
+
+    /** Whether the phone is an active member of a pool, by the record its node keeps under `root`. */
+    external fun inPool(root: String): Boolean
 
     /** Start the node of the state root `root` with `seed` as its key; empty when it started, else why not. */
     external fun start(root: String, seed: ByteArray): String
@@ -36,7 +44,8 @@ private object NodeLibrary {
 /**
  * The phone as a node of its own, kept running: the node (a thread of this process) and the daemon that answers the phone's page (the
  * Python the app carries, a child of this process), with the multicast lock that lets the node hear pools nearby. A foreground service,
- * so Android keeps the process while the app is not on the screen, and starts it again when it ends it.
+ * so Android keeps the process while the app is not on the screen, and starts it again when it ends it. It has a process of its own
+ * (`:node`), apart from the app's screens and its model: stopping it ends that process, and with it the node.
  *
  * The keys are unwrapped from Android Keystore here (`NodeKeys`): the node's is handed to it in this process, the daemon's on its
  * standard input. Neither is in an argument, an environment variable or a file in the clear.
@@ -55,6 +64,12 @@ class NodeService : Service() {
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "This phone in your pools", NotificationManager.IMPORTANCE_LOW))
         startForeground(NOTICE, notice("Starting."), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        if (intent?.action == STOP) NodeSwitch.set(this, on = false)
+        if (!NodeSwitch.isOn(this)) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (keeper == null) {
             multicast = applicationContext.getSystemService(WifiManager::class.java).createMulticastLock(CHANNEL).apply {
                 setReferenceCounted(false)
@@ -80,13 +95,14 @@ class NodeService : Service() {
         daemon?.destroy()
         multicast?.release()
         super.onDestroy()
+        // The node's threads have no end of their own, and the process is theirs alone.
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     private fun keep() {
-        // Android names an app's folders through a symlink (/data/user/0); Poolhouse refuses a symlink on the way to a key, so it is given the real ones.
         val files = filesDir.canonicalFile
-        val home = File(files, "home").apply { mkdirs() }
-        val root = File(home, ".poolhouse")
+        val root = NodeSwitch.root(this)
+        val home = root.parentFile!!.apply { mkdirs() }
         name(File(root, "node"))
         val refused = NodeLibrary.start(root.path, NodeKeys.secret(this, "node"))
         check(refused.isEmpty()) { refused }
@@ -149,18 +165,25 @@ class NodeService : Service() {
     private fun notice(text: String): Notification {
         val open = packageManager.getLaunchIntentForPackage(packageName)
             ?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE) }
+        val stop = PendingIntent.getService(this, 1, Intent(this, NodeService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentTitle("Poolhouse")
             .setContentText(text)
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null as Icon?, "Stop", stop).build())
             .setOngoing(true)
             .build()
     }
 
     companion object {
-        /** Start the node's service; Android lets an app do this while the person is in it. */
+        /**
+         * Start the node's service, unless the person turned the node off. Android lets an app do this while the person is in it, and
+         * after the phone's restart or the app's update (`NodeStarter`).
+         */
         fun start(context: Context) {
+            NodeLibrary.place(NodeSwitch.root(context).path)
+            if (!NodeSwitch.isOn(context)) return
             runCatching { context.startForegroundService(Intent(context, NodeService::class.java)) }
                 .onFailure { Log.w(TAG, "the node's service could not start: ${it.javaClass.simpleName}") }
         }

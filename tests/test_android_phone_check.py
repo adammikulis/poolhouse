@@ -157,7 +157,7 @@ def test_a_picture_of_its_own_emulator_is_the_whole_screen(tmp_path):
 #: Everything a run may ask of a person's phone.
 ALLOWED = (
     r"install -r \S+", r"shell am start -n app\.poolhouse\.phone/\.MainActivity",
-    r"shell dumpsys window", r"shell pm list packages --user 0 app\.poolhouse", r"shell pidof app\.poolhouse\.phone",
+    r"shell dumpsys window", r"shell pm list packages --user 0 app\.poolhouse", r"shell pidof app\.poolhouse\.phone app\.poolhouse\.phone:node",
     r"logcat -d --pid=4242", r"exec-out uiautomator dump /dev/tty", r"exec-out screencap", r"shell input tap \d+ \d+",
     r"shell input keyevent KEYCODE_BACK", r"shell input text .+",
 )
@@ -174,7 +174,8 @@ def test_a_whole_run_on_a_phone_asks_it_only_about_the_app(tmp_path):
              "Chat with Gemma 4 E2B|Message|Send|391"
     canned = CannedPhone(screen=(screen,), raw=raw(4, 100))
     run = checking(phone(canned), tmp_path / "out")
-    assert run.run([step for step in check.STEPS if step not in ("scan", "link")]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    emulator_only = ("scan", "link", "boot", "swipe", "off")
+    assert run.run([step for step in check.STEPS if step not in emulator_only]), (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
     strange = [said for said in canned.asked if not any(re.fullmatch(pattern, said) for pattern in ALLOWED)]
     assert not strange, strange
 
@@ -375,3 +376,95 @@ def test_the_check_uses_the_sdk_named_else_this_computers_else_fetches_adb_and_a
     monkeypatch.setattr(android_tools, "provide_sdk", lambda root, names, refused: (_ for _ in ()).throw(android_tools.Missing("downloads are off")))
     with pytest.raises(check.Failed, match="downloads are off"):
         check.find_sdk(None)
+
+
+class CannedNode(CannedPhone):
+    """Canned `adb` for the check's own emulator with a node on it: it runs or not, a restart starts it or not, and a swipe up
+    removes the app from recents."""
+
+    SCREEN = "Pool|Add a device|Turn off|Turn on"
+
+    def __init__(self, *, starts_at_boot: bool = True, opened_at_boot: bool = False, survives_swipe: bool = True):
+        super().__init__(screen=(self.SCREEN,), raw=raw(4, 100))
+        self.starts_at_boot, self.opened_at_boot, self.survives_swipe = starts_at_boot, opened_at_boot, survives_swipe
+        self.node, self.boots, self.recent, self.off, self.opened = "77", 1, True, False, False
+
+    def __call__(self, command, **named):
+        said = " ".join(command[3:])
+        out = None
+        if said.startswith("shell pidof"):
+            out = f"{self.node}\n" if self.node else ""
+        elif said.startswith("shell cat /proc/net/tcp"):
+            row = "   0: 00000000000000000000000000000000:1D17 00000000000000000000000000000000:0000 0A 0 0 0\n"
+            out = "  sl  local_address rem_address st\n" + (row if self.node else "")
+        elif said.startswith("shell getprop sys.boot_completed"):
+            out = f"1\nboot-{self.boots}\n"
+        elif said == "reboot":
+            self.boots, self.opened = self.boots + 1, self.opened_at_boot
+            self.node = "" if self.off or not self.starts_at_boot else str(77 + self.boots)
+            out = ""
+        elif said == "shell dumpsys activity activities":
+            out = "  * ActivityRecord{1 u0 app.poolhouse.phone/.MainActivity t1}\n" if self.opened else ""
+        elif said == "shell dumpsys activity recents":
+            out = "  * Recent #0: Task{2 #5 A=10123:app.poolhouse.phone}\n" if self.recent else "  * Recent #0: Task{1 A=launcher}\n"
+        elif said == "shell wm size":
+            out = "Physical size: 1080x2400\n"
+        elif said.startswith("shell input swipe"):
+            self.recent = False
+            if not self.survives_swipe:
+                self.node = ""
+            out = ""
+        elif said == "logcat -d -s PoolhouseNode":
+            out = "I PoolhouseNode: the node is off: not started\n" if self.off else ""
+        if out is None:
+            done = super().__call__(command, **named)
+            if said.startswith("shell input tap"):
+                pressed = self.SCREEN.split("|")[int(said.split()[-1]) // 100]
+                if pressed in ("Turn off", "Turn on"):
+                    self.off = pressed == "Turn off"
+                    self.node = "" if self.off else "90"
+            return done
+        self.asked.append(said)
+        return subprocess.CompletedProcess(command, 0, out.encode(), b"")
+
+
+def ran(tmp_path, canned, step):
+    run = checking(own(canned), tmp_path / "out")
+    ok = run.run([step])
+    return ok, (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+
+
+def test_a_restart_must_start_the_node_with_no_screen_of_the_app_open(tmp_path):
+    ok, report = ran(tmp_path / "good", CannedNode(), "boot")
+    assert ok and "with the app never opened" in report, report
+    ok, report = ran(tmp_path / "gone", CannedNode(starts_at_boot=False), "boot")
+    assert not ok and "the node after the restart" in report, report
+    ok, report = ran(tmp_path / "opened", CannedNode(opened_at_boot=True), "boot")
+    assert not ok and "screen of the app is open" in report, report
+
+
+def test_swiping_the_app_away_must_leave_its_node_running(tmp_path):
+    canned = CannedNode()
+    ok, report = ran(tmp_path / "good", canned, "swipe")
+    assert ok and "still runs" in report and "shell dumpsys activity recents" in canned.asked, report
+    ok, report = ran(tmp_path / "gone", CannedNode(survives_swipe=False), "swipe")
+    assert not ok and "stopped the node" in report, report
+
+
+def test_off_stays_off_across_a_restart_and_on_brings_the_node_back(tmp_path):
+    canned = CannedNode()
+    ok, report = ran(tmp_path, canned, "off")
+    assert ok, report
+    assert "turned off and restarted: nothing of the node runs or listens" in report and "turned on again" in report
+    assert canned.asked.index("reboot") < canned.asked.index("logcat -d -s PoolhouseNode"), "the restart is asked about after it"
+    assert canned.node == "90"
+
+
+@pytest.mark.parametrize("step", ["boot", "swipe", "off"])
+def test_a_persons_phone_is_never_restarted_or_its_node_stopped(tmp_path, step):
+    canned = CannedPhone(screen=("Pool|Turn off",), raw=raw(4, 100))
+    run = checking(phone(canned), tmp_path / "out")
+    assert not run.run([step])
+    assert "only on the check's own emulator" in (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    assert not canned.asked, canned.asked
+

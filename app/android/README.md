@@ -9,9 +9,21 @@ themselves out for a phone (the navigation moves to a bar at the bottom).
 
 ## The phone's own node
 
-The service `NodeService` (foreground, `connectedDevice`, holding the Wi-Fi multicast lock) keeps two things running while the app is
-installed and was opened since the phone started: the node, a thread of the app's process (`app/src-tauri/src/phone_node.rs`), and
-the daemon, a child process running the CPython the app carries (`python_bundle.py`). The page's `fetch()` calls go to the app
+The service `NodeService` (foreground, `connectedDevice`, holding the Wi-Fi multicast lock) runs in a process of its own (`:node`),
+apart from the app's screens and its model, and keeps two things running: the node, a thread of that process
+(`app/src-tauri/src/phone_node.rs`), and the daemon, a child process running the CPython the app carries (`python_bundle.py`).
+
+**When it runs.** From the first time the app is opened. After the phone restarts and after the app is updated, a phone that is in a
+pool starts it again with nobody opening the app (`NodeStarter`: `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`; Android allows a
+`connectedDevice` service to start from both). Swiping the app away from recents leaves it running. **Stop** in its notification, or
+**Turn off** under Pool, ends it, and it stays off across restarts and updates until it is turned on there; with it off the computer's
+screens are not drawn, and Pool's switch, linking, models and chat still are. No wake lock is held.
+
+**What Android does not let it do.** It cannot start before the phone's first unlock after a restart: the app's files and Keystore keys
+are closed until then, and Android sends `BOOT_COMPLETED` only after it. A force-stopped app (Settings, Apps, Force stop) is started
+by nothing until it is opened again. Without the notification permission the service runs, and its Stop button is not shown.
+
+The page's `fetch()` calls go to the app
 (`app/poolhouse-phone/src/shim.js`, then `app/src-tauri/src/phone_page.rs`), which asks the daemon with a session the page never
 sees, and waits while the daemon is starting.
 
@@ -27,8 +39,7 @@ sees, and waits while the daemon is starting.
 | The link to a computer | an Android Keystore key, as under Linking |
 
 Not on a phone yet: no graph database (`ladybug` has no Android build), so Studio's datasets and records and the activity graph say
-so; model downloads and producer runtimes that need hard links fail; the node does not start with the phone, and Android's deep
-sleep pauses it.
+so; model downloads and producer runtimes that need hard links fail (Android refuses `link()` in an app's files).
 
 How a page reaches the computer: the webview loads `http://computer.localhost/ui/`, which the app's Rust half (`app/poolhouse-phone`)
 serves by asking the phone's plugin (`phone`, Kotlin) to fetch it from the computer; the page's own `fetch()` calls go through the
@@ -108,8 +119,11 @@ killed check leaves neither behind). The arm64 image is
 under Google's `android-sdk-arm-dbt-license`: a computer whose SDK has not accepted it is told the `sdkmanager --licenses` to run,
 and nothing accepts it for you. `emulator.py` prints the `adb` command that reaches its emulator, for anything the check does not do.
 
-Steps: `install`, `home`, `models`, `scan`, `link`, `download`, `chat`, `crashes`. With none named: on the emulator `install`,
-`home`, `models`, `scan`, `link`, `crashes`; on a phone `install`, `home`, `models`, `crashes`. `scan` shows the emulator's camera a
+Steps: `install`, `home`, `models`, `scan`, `link`, `download`, `chat`, `boot`, `swipe`, `off`, `crashes`. With none named: on the
+emulator `install`, `home`, `models`, `scan`, `link`, `boot`, `swipe`, `off`, `crashes`; on a phone `install`, `home`, `models`,
+`crashes`. `boot` founds a pool on the emulator, restarts it and holds that the node runs with the app never opened; `swipe` swipes
+the app away from recents and holds that the node still runs; `off` turns the node off under Pool, restarts, holds that nothing of it
+runs, and turns it on again. The three never run on a person's phone. `scan` shows the emulator's camera a
 QR code of a sample computer (`core`'s `SampleDay.kt`, canned data marked as such) and links with what the app reads; `link` links by
 the same link opened from outside. `download` fetches the model on the phone (2.6 GB) and `chat` asks it a question. The folder
 gets `report.txt`, numbered pictures of each place and step, the sample computer's log and the app's own log. The emulator's
@@ -134,6 +148,7 @@ the end of an emulator run. Change it here and the check follows.
 | Hardware-backed keys | none | The emulator keeps Keystore keys in software; a phone uses its secure hardware (StrongBox where there is one). | Linking on the phone uses it; nothing else checks it. |
 | Exact screen drawing | none | The emulator draws the screen in software and can leave parts of the app unpainted in its screenshots (seen over the bottom bar). | Look at the screens on the phone. |
 | A maker's Android | none | The emulator runs Google's own Android 17: a maker changes battery rules, permissions, the WebView and gesture areas. | `phone_check.py --serial` on the phone. |
+| The first unlock after a restart | none | The emulator has no screen lock, so it is unlocked as it starts. | Restart the phone, unlock it, and see the node's notice without opening the app. |
 | Long background running | none | Sleep, battery optimisation and a maker ending background work show only over hours on a phone. | Leave the app with the screen off and see that the link still works. |
 <!-- /emulator-cannot -->
 

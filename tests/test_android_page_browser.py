@@ -25,9 +25,15 @@ MODULE, WIDTH, HEIGHT = 12, 1280, 960
 #: answers with the link when the frame it was given holds dark pixels, and the test reads the frame itself.
 PLUGIN = """
 window.__calls = [];
+const nodeOn = () => sessionStorage.getItem("node") !== "off";
+const reach = window.fetch.bind(window);
+window.fetch = (input, init) => nodeOn() || !new URL(input?.url ?? input, location.href).pathname.startsWith("/ui/")
+  ? reach(input, init) : Promise.reject(new TypeError("canned: this phone's node is off"));
 window.__TAURI__ = {core: {Channel: class {}, invoke: async (command, args) => {
   const name = command.split("|")[1];
   window.__calls.push([name, args]);
+  if (name === "node_state") return {on: nodeOn()};
+  if (name === "set_node") { sessionStorage.setItem("node", args.on ? "on" : "off"); return {on: args.on}; }
   if (name === "state") return location.search === "?stay"
     ? {linked: false, offer: {address: "10.0.2.2:54321", code: "ABCDEFGHJK"}} : {linked: false};
   if (name === "link" && args.address === "nowhere") throw {message: "canned: the computer could not be reached"};
@@ -129,7 +135,7 @@ def test_a_refusal_of_the_plugin_is_shown_in_its_words(tmp_path, browser_owner):
         page.goto("http://tauri.localhost/#pool")
         page.get_by_role("textbox", name="Address or link", exact=True).fill("nowhere")
         page.get_by_role("button", name="Link", exact=True).click()
-        said = page.locator(".phone-part [role=status]")
+        said = page.get_by_role("region", name="Link a computer", exact=True).get_by_role("status")
         said.filter(has_text="canned").wait_for(timeout=10_000)
         assert said.inner_text() == "canned: the computer could not be reached"
         assert not errors
@@ -159,3 +165,18 @@ def test_scanning_on_the_phone_reads_the_frame_with_the_plugin_and_links(tmp_pat
         assert [args for name, args in calls if name == "link"] == [{"offer": LINK}]
         assert page.evaluate("window.__stream.getTracks().every((t) => t.readyState === 'ended')"), "the camera was left on"
         assert not errors
+
+
+def test_this_phones_node_turns_off_from_pool_and_on_again_with_nothing_answering(tmp_path, browser_owner):
+    with phone(tmp_path, browser_owner) as (page, errors):
+        page.goto("http://tauri.localhost/#pool")
+        card = page.get_by_role("region", name="This phone as a node", exact=True)
+        card.get_by_role("button", name="Turn off", exact=True).click()
+        card.get_by_text("Off. Nothing of Poolhouse runs", exact=False).wait_for()
+        # The computer's screens have nobody to answer them; what only this phone does is still there.
+        page.get_by_role("heading", name="Models on this phone", exact=True).wait_for()
+        page.get_by_role("heading", name="Link a computer", exact=True).wait_for()
+        card.get_by_role("button", name="Turn on", exact=True).click()
+        card.get_by_role("button", name="Turn off", exact=True).wait_for()
+        page.get_by_role("heading", name="Your pools", exact=True).wait_for()
+        assert page.evaluate("sessionStorage.getItem('node')") == "on"

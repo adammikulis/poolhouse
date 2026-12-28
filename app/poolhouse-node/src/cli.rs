@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use crate::beacon::{BeaconConfig, GROUP};
+use crate::beacon::{lan_beacon_bind, BeaconConfig, GROUP, LAN_BEACON_PORT, LAN_LISTEN};
 use crate::client::Client;
 use crate::device::{Custody, Supplied};
 use crate::fsutil::unhex;
@@ -32,10 +32,7 @@ use crate::projectid;
 use crate::server::Server;
 use serde_json::json;
 
-/// What `--lan` stands for: listen on every interface and beacon to the multicast group.
-const LAN_LISTEN: &str = "0.0.0.0:7447";
-const LAN_BEACON_PORT: u16 = 7448;
-/// Where `--lan` listens when another program holds `LAN_LISTEN`'s port. `node_join.SPARE_PORTS` names the same ones.
+/// Where `--lan` listens when another program holds `beacon::LAN_LISTEN`'s port. `node_join.SPARE_PORTS` names the same ones.
 const LAN_SPARE_PORTS: std::ops::RangeInclusive<u16> = 7460..=7469;
 
 fn state_dir(args: &[String]) -> PathBuf {
@@ -84,7 +81,7 @@ fn lan(args: &[String]) -> bool {
 
 fn net_config(args: &[String]) -> Result<Option<NetConfig>, String> {
     let Some(listen) = flag(args, "--listen").or(lan(args).then_some(LAN_LISTEN)) else { return Ok(None) };
-    let beacon_bind = format!("0.0.0.0:{LAN_BEACON_PORT}");
+    let beacon_bind = lan_beacon_bind();
     let beacon = flag(args, "--beacon-bind").or(lan(args).then_some(beacon_bind.as_str())).map(|b| beacon_config(args, b)).transpose()?;
     let sync_every = flag(args, "--sync-ms").map(|n| n.parse::<u64>().map(Duration::from_millis).map_err(|e| e.to_string())).transpose()?.or(Some(SYNC_EVERY));
     let project = if beacon.is_some() && !args.iter().any(|a| a == "--no-project") { project_key(args)? } else { None };

@@ -31,6 +31,9 @@ mod commands {
     fn daemon() -> Result<&'static phone_page::Daemon, String> {
         static DAEMON: OnceLock<phone_page::Daemon> = OnceLock::new();
         let root = phone_node::root().ok_or(phone_page::STARTING)?;
+        if root.join(phone_node::OFF).exists() {
+            return Err(phone_page::OFF.into());
+        }
         Ok(DAEMON.get_or_init(|| phone_page::Daemon::new(root.join("traind"))))
     }
 
