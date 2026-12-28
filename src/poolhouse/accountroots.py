@@ -33,7 +33,7 @@ def account_home() -> Path:
     """The home directory the system records for this account, whatever ``HOME`` or ``USERPROFILE`` say. Android records none for an app's
     account, and there it is ``HOME``: the folder of its own files the app starts Python with."""
     if sys.platform == "android":
-        return Path.home().resolve()
+        return home.user_home().resolve()
     if os.name == "posix":
         return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
     profile = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID("5e6c858f-0e22-4760-9afe-ea3317b67173").bytes_le)  # FOLDERID_Profile
