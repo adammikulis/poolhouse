@@ -73,6 +73,26 @@ def test_changed_untracked_and_ignored_paths_are_told_apart_and_rebuildable_ones
     assert sorted(found.changed) == ["f", "new"] and found.ignored == ["a.key"] and found.total == 3
 
 
+def test_build_output_counts_beside_the_manifest_that_creates_it_and_nothing_else_does(repo):
+    (repo / ".gitignore").write_text("node_modules/\ntarget/\nbuild/\n.gradle/\n.kotlin/\n.env\n*.key\nnotes.local\n")
+    for manifest in ("web/package.json", "web/crate/Cargo.toml", "phone/settings.gradle.kts", "phone/ui/build.gradle.kts"):
+        (repo / manifest).parent.mkdir(parents=True, exist_ok=True)
+        (repo / manifest).write_text("m")
+    (repo / "web" / "target").mkdir()
+    (repo / "web" / "target" / "kept").write_text("tracked")
+    git(repo, "add", "-f", ".gitignore", "web", "phone")
+    git(repo, "commit", "-qm", "projects", "--no-verify")
+    built = ["web/node_modules/a/i.js", "web/crate/target/debug/o", "phone/build/o", "phone/.gradle/o", "phone/.kotlin/o",
+             "phone/ui/build/o"]
+    private = [".env", "web/.env", "web/a.key", "web/notes.local", "docs/target/plan", "docs/node_modules/x"]
+    for name in built + private:
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("x")
+    (repo / "web" / "target" / "kept").write_text("edited")
+    found = gitstate.unsaved(repo)
+    assert sorted(found.ignored) == sorted(private) and found.changed == ["web/target/kept"]
+
+
 def test_intent_to_add_is_a_change(repo):
     (repo / "new").write_text("n")
     git(repo, "add", "-N", "new")
@@ -100,9 +120,9 @@ def test_a_directory_git_cannot_read_raises(tmp_path):
 
 @pytest.mark.parametrize("name", ["__pycache__/m.pyc", "a/__pycache__/m.pyc", ".coverage.host.1", ".testmondata-wal", "build/x/y.o"])
 def test_the_rebuildable_list_names_what_a_build_recreates(name):
-    assert gitstate.rebuildable(name)
+    assert gitstate.rebuildable(name, gitstate.REBUILDABLE)
 
 
 @pytest.mark.parametrize("name", ["private.key", "build/inner/", "build/.git/config", "notes.private", "__pycache__/data.json", "src/dist/x", ""])
 def test_nothing_else_is_rebuildable(name):
-    assert not gitstate.rebuildable(name)
+    assert not gitstate.rebuildable(name, gitstate.REBUILDABLE)

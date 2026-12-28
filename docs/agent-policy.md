@@ -179,7 +179,7 @@ automatically and at once: nothing prompts, asks a phone or waits.
 - Refused to an agent whatever the registry says, and not in it: speaking on the board as the owner (`workspace chat`),
   signing as this device's key (`grant`, `revoke-grant`, `distrust`, `grants-setup`, `person-*`), the keystore and secrets (`keystore-reset`, signing key export/rotate/revoke, the daemon token), the owner's page
   (its sign-in ticket: an agent's `poolhouse open` hands it only to the owner's browser and never prints or returns it), the release key and the repository's protection settings, what ends another device's place in the pool,
-  changes who governs it, widens which devices it counts or changes which devices get this computer's boards (the node refuses each to any session that is not the person's own, at once, with the reason and on the record: `poolapi::person_only`), and the release of what a scan failed; `person_key.AGENT_REFUSED` refuses an agent the grant for each of these too.
+  changes who governs it or widens which devices it counts (the node refuses each to any session that is not the person's own, at once, with the reason and on the record: `poolapi::person_only`), and the release of what a scan failed; `person_key.AGENT_REFUSED` refuses an agent the grant for each of these, and for `board_share`, too. Which devices get a board is not on this list: the person chooses for every board, and a main session of one project's board may share or withhold that board with a member who joined with a code, while a helper, a boxed job, an unattended agent and a session of another board are refused at once, and every choice is recorded (docs/node.md, "Sharing a board with a device").
   Grants an agent may have are issued automatically by policy when it asks (`approval request`), signed with this device's own
   key, which is made and enrolled the first time it is needed. A passwordless `sudoers` rule is never installed. The one
   privileged step left, the macOS administrator password for the wired memory limit, is the operating system's own prompt.
@@ -787,7 +787,8 @@ optional explicit affected-test helper. Documentation-only changes need consiste
 targeted text checks their change needs.
 
 **Broader verification belongs in CI.** The `ci` workflow runs the full suite on pull requests into `main`, on `main`,
-nightly and on dispatch; a pull request into development runs the quick checks (`gates`, `privacy`, `licenses`, `windows`)
+nightly and on dispatch; a pull request into development runs the quick checks (`gates`, `privacy`, `licenses`, and `windows`, which
+ends at once where the change cannot affect Windows, `scripts/ci_windows.py`)
 and the informational `affected` job, and a development push runs only the `gates` job. An agent never runs the full suite locally, including by naming every
 test file. The available `quick` and `gate` commands serve relevant verification work, not a routine sync ceremony.
 

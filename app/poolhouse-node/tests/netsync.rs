@@ -26,6 +26,8 @@ fn trio() -> [(Dev, String); 3] {
     a.join_with_code(&c);
     b.know(&c);
     c.know(&b);
+    b.share_demo(&c);
+    c.share_demo(&b);
     sync(&b, &a);
     sync(&c, &a);
     // Distinct session ids: a foreign row from a name that is also a local session's is refused.
@@ -93,6 +95,7 @@ fn the_device_that_serves_a_board_decides_with_whom_it_is_shared() {
     let share = |token: &str, device: &Dev, board: &str, shared: bool| a.call("board_share", "", token, json!({"device": device.fp(), "board": board, "shared": shared}));
     assert_eq!(share(&a.token, &guest, "demo", true)["ok"], true);
     assert_eq!(listed(&guest, &a), (json!(["demo"]), json!(["demo"])), "the one board shared, and no other");
+    guest.share_demo(&a);
     sync(&guest, &a);
     assert!(guest.texts("demo", &theirs).contains(&"shared by choice".to_string()));
 
