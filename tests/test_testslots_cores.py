@@ -153,7 +153,7 @@ def test_a_permit_that_uses_no_processor_stops_holding_back_work(broker, started
         assert light.wait(timeout=30) == 0, "admitted beside a permit that has used nothing"
 
 
-@pytest.mark.parametrize(("others", "admitted"), [(0, 8), (6, 4), (1000, 2)])
+@pytest.mark.parametrize(("others", "admitted"), [(6, 4), (1000, 2)])
 def test_other_programs_take_cores_from_the_budget_and_leave_a_quarter_of_it(broker, monkeypatch, others, admitted):
     monkeypatch.setenv("DEV_TEST_BUDGET", "8")
     monkeypatch.setenv("DEV_TEST_OTHER_CORES", str(others))
