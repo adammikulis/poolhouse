@@ -9,6 +9,7 @@ from pathlib import Path
 from poolhouse import coding, harnessing, hub, isolation, roles
 from poolhouse.fleet import setup_context
 from poolhouse.fleet.html_preview import UNAVAILABLE, snapshot
+from poolhouse.net import git
 from poolhouse.workspace import localagent, localmodel, localroute
 from poolhouse.workspace.boardroute import Request
 from poolhouse.workspace.coding_turns import Manager
@@ -44,6 +45,8 @@ def current_catalogue(request) -> dict:
             project = request.ui.projects.coding_project(current=context.current)
         except PermissionError:
             raise
+        except git.GitFailed as error:
+            raise ValueError(f"The selected coding folder is unavailable: {error}") from error
         except (OSError, ValueError) as error:
             raise ValueError("The selected coding folder is unavailable. Choose it again.") from error
     if context.current() is not True:

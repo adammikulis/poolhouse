@@ -261,16 +261,17 @@ class ProjectRegistry:
                 raise source.ProjectError("Local project identity does not match the requested project")
         except (OSError, git.GitFailed) as exc:
             raise source.ProjectError("Choose an available local Git project") from exc
+        with self._rows:
+            recorded = self._projects.get(identifier)
+        git_id = git_identity(top) if recorded is None or Path(recorded.root) == top else ""
         with self.lock:
-            project = self._projects.get(identifier)
-            if project is None:
-                project = Project(id=identifier, name=top.name, root=str(top), source_machine=self.machine)
-            if Path(project.root) == top:
-                project.chosen, project.git_id = True, git_identity(top)
-            with self._rows:
-                self._projects[identifier] = project
+            with self._rows:   # found or made in one hold: two registrations at once make one row
+                project = self._projects.setdefault(identifier, Project(id=identifier, name=top.name, root=str(top),
+                                                                        source_machine=self.machine))
                 self._candidates[identifier] = top
                 self._registered.add(identifier)
+            if git_id and Path(project.root) == top:
+                project.chosen, project.git_id = True, git_id
             self._save()
         return self._board(project, self._check(identifier).ask(), LIST_WAIT_S)
 
@@ -289,21 +290,20 @@ class ProjectRegistry:
     def joinable(self, identifier: str) -> Path:
         """The folder of a project the person chose or shared, checked as the node may take it now: still its own worktree
         (`own_worktree`), with git's identity from when it was chosen, as `validate_project` takes it."""
-        with self.lock:
-            project = self.get(identifier)
-            root = Path(project.root)
-            main = own_worktree(root)
-            try:
-                top = git.run(["rev-parse", "--show-toplevel"], cwd=root, protocols="").stdout.rstrip("\r\n")
-                if Path(top) != root or git_identity(root) != (project.git_id or project.id):
-                    raise source.ProjectError(MOVED)
-                protected = source_snapshot.protected_roots(dict(os.environ))
-                for folder in {root, main}:
-                    source_snapshot.validate_project(folder, protected)
-            except (OSError, RuntimeError, git.GitFailed) as exc:
-                raise source.ProjectError("This project folder cannot be shared with a workspace: "
-                                          f"{exc}") from exc
-            return root
+        project = self.get(identifier)
+        root = Path(project.root)
+        main = own_worktree(root)
+        try:
+            top = git.run(["rev-parse", "--show-toplevel"], cwd=root, protocols="").stdout.rstrip("\r\n")
+            if Path(top) != root or git_identity(root) != (project.git_id or project.id):
+                raise source.ProjectError(MOVED)
+            protected = source_snapshot.protected_roots(dict(os.environ))
+            for folder in {root, main}:
+                source_snapshot.validate_project(folder, protected)
+        except (OSError, RuntimeError, git.GitFailed) as exc:
+            raise source.ProjectError("This project folder cannot be shared with a workspace: "
+                                      f"{exc}") from exc
+        return root
 
     def list(self) -> list[dict]:
         with self._rows:
@@ -331,30 +331,29 @@ class ProjectRegistry:
 
     def resolve_coding_project(self, identifier: str, *, current) -> Project:
         """Validate one registered task binding independently of the default selection."""
-        with self.lock:
-            self._coding_current(current)
-            project = self.get(identifier)
-            root = Path(project.root)
-            stamp = root.stat()
-            if root.resolve(strict=True) != root:
-                raise source.ProjectError("The coding folder changed. Choose it again.")
-            source_snapshot.validate_project(root, source_snapshot.protected_roots(dict(os.environ)))
-            top = git.run(["rev-parse", "--show-toplevel"], cwd=root, protocols="").stdout.strip()
-            after = root.stat()
-            if (Path(top).resolve(strict=True) != root or identity(root) != identifier
-                    or (stamp.st_dev, stamp.st_ino) != (after.st_dev, after.st_ino)):
-                raise source.ProjectError("The coding folder changed. Choose it again.")
-            self._coding_current(current)
-            return project
+        self._coding_current(current)
+        project = self.get(identifier)
+        root = Path(project.root)
+        stamp = root.stat()
+        if root.resolve(strict=True) != root:
+            raise source.ProjectError("The coding folder changed. Choose it again.")
+        source_snapshot.validate_project(root, source_snapshot.protected_roots(dict(os.environ)))
+        top = git.run(["rev-parse", "--show-toplevel"], cwd=root, protocols="").stdout.strip()
+        after = root.stat()
+        if (Path(top).resolve(strict=True) != root or identity(root) != identifier
+                or (stamp.st_dev, stamp.st_ino) != (after.st_dev, after.st_ino)):
+            raise source.ProjectError("The coding folder changed. Choose it again.")
+        self._coding_current(current)
+        return project
 
     def coding_project(self, *, current) -> Project | None:
         """Resolve the chosen registered project under current local storage policy."""
         with self.lock:
             self._coding_current(current)
             identifier = self._coding["id"]
-            result = None if identifier is None else self.resolve_coding_project(identifier, current=current)
-            self._coding_current(current)
-            return result
+        result = None if identifier is None else self.resolve_coding_project(identifier, current=current)
+        self._coding_current(current)
+        return result
 
     def coding_operation(self, operation: str, *, current) -> dict | None:
         """Read an inert operation receipt without changing the current preference."""
@@ -362,23 +361,25 @@ class ProjectRegistry:
         with self.lock:
             self._coding_current(current)
             receipt = self._coding_receipts.get(operation)
-            if receipt is None:
-                return None
-            self.resolve_coding_project(receipt["id"], current=current)
+        if receipt is None:
+            return None
+        self.resolve_coding_project(receipt["id"], current=current)
+        with self.lock:
             self._coding_current(current)
             return {**receipt, "current": receipt == self._coding}
 
     def coding_operation_current(self, operation: str, revision: int, *, current) -> bool:
         with self.lock:
-            receipt = self.coding_operation(operation, current=current)
-            return receipt["current"] if receipt is not None else self.coding_revision(current=current) == revision
+            if operation not in self._coding_receipts:
+                return self.coding_revision(current=current) == revision
+        return self.coding_operation(operation, current=current)["current"]
 
     def select_coding(self, identifier: str, operation: str, revision: int, *, current) -> dict:
         """Compare-and-set a preference; repeated operations never select it again."""
         source.project_id(operation)
+        self.resolve_coding_project(identifier, current=current)
         with self.lock:
             self._coding_current(current)
-            self.resolve_coding_project(identifier, current=current)
             previous = self._coding_receipts.get(operation)
             if previous is not None:
                 if previous["id"] != identifier:
@@ -402,18 +403,19 @@ class ProjectRegistry:
             return {**selected, "current": True}
 
     def share(self, candidate: str, name: str = "") -> Project:
-        with self.lock:
+        with self._rows:
             root = self._candidates.get(candidate)
-            if root is None:
-                raise source.ProjectError("Choose an available local project")
-            identifier = identity(root)
-            manifest, packed = source.build(root, identifier)
-            source.verify(packed, identifier, manifest["source_hash"])
-            project = Project(id=identifier, name=name.strip() or root.name, root=str(root),
-                              source_machine=self.machine, shared=True, chosen=True, git_id=git_identity(root),
-                              source_hash=manifest["source_hash"],
-                              archive_sha256=hashlib.sha256(packed).hexdigest(), size_bytes=manifest["size_bytes"],
-                              files=len(manifest["files"]), excluded_files=manifest["excluded_files"])
+        if root is None:
+            raise source.ProjectError("Choose an available local project")
+        identifier = identity(root)
+        manifest, packed = source.build(root, identifier)
+        source.verify(packed, identifier, manifest["source_hash"])
+        project = Project(id=identifier, name=name.strip() or root.name, root=str(root),
+                          source_machine=self.machine, shared=True, chosen=True, git_id=git_identity(root),
+                          source_hash=manifest["source_hash"],
+                          archive_sha256=hashlib.sha256(packed).hexdigest(), size_bytes=manifest["size_bytes"],
+                          files=len(manifest["files"]), excluded_files=manifest["excluded_files"])
+        with self.lock:
             target = self._bundle(project)
             with writing(target) as temporary:
                 temporary.write_bytes(packed)

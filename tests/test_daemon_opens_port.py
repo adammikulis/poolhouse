@@ -17,6 +17,7 @@ import pytest
 from poolhouse import accountroots, build_update, runtime_git
 from poolhouse.fleet import projects
 from poolhouse.fleet.launch import already_running
+from poolhouse.http import Options, ServerError, open_stream
 from poolhouse.net import git as netgit
 from tests.kit.ports import free_port
 from tests.kit.stalled_git import StalledGit
@@ -45,6 +46,15 @@ def stalled(monkeypatch):
     yield install
     for one in made:
         one.end()
+
+
+def page_status(port: int) -> int:
+    """The status ``/ui/`` answers on ``port``, 0 while it does not."""
+    try:
+        with open_stream(f"http://127.0.0.1:{port}/ui/", options=Options(timeout=5)) as got:
+            return got.status
+    except ServerError:
+        return 0
 
 
 def registry_of(tmp_path: Path, checkout: Path) -> projects.ProjectRegistry:
@@ -187,3 +197,24 @@ def test_a_git_that_ignores_being_killed_is_left_behind(tmp_path, monkeypatch, s
     done = runtime_git.run(tmp_path, "status", timeout=1)
     assert time.monotonic() - began < 15
     assert done.returncode == 124
+
+
+def test_the_page_answers_while_the_device_probe_has_not(tmp_path):
+    log, port = tmp_path / "daemon.log", free_port()
+    program = ("import sys, time; sys.path.insert(0, sys.argv.pop(1)); from poolhouse.fleet import daemon; "
+               "daemon.DaemonRuntime.report = lambda self: time.sleep(600); "
+               "from poolhouse.cli.daemon import main; sys.exit(main(sys.argv[1:]))")
+    with log.open("ab") as out:
+        process = subprocess.Popen([sys.executable, "-c", program, str(REPO), "--root", str(tmp_path / "root"),
+                                    "--host", "127.0.0.1", "--port", str(port)],
+                                   env={**os.environ, "PYTHONPATH": str(REPO / "src"), "PYTHONUNBUFFERED": "1"},
+                                   stdout=out, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + ANSWER_S
+            while page_status(port) != 200:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    pytest.fail(f"/ui/ did not answer within {ANSWER_S:.0f} s:\n{log.read_text(errors='replace')[-3000:]}")
+                time.sleep(0.2)
+        finally:
+            process.kill()
+            process.wait(timeout=30)
