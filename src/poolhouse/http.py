@@ -592,7 +592,8 @@ def _resolve(control: Cancellation, address: tuple[str, int], timeout: float | N
 
 
 class Cancellation:
-    """Cancellable sockets for the maintained urllib requests above: close request sockets when their consumer cancels."""
+    """Cancellable sockets for the maintained urllib requests above: shut request sockets down when their consumer cancels.
+    The thread that makes the request still closes them."""
 
     def __init__(self) -> None:
         self.event = threading.Event()
@@ -606,14 +607,14 @@ class Cancellation:
         with self.lock:
             self.sockets.append(sock)
             if self.is_set():
-                hang_up(sock, release=True)
+                hang_up(sock)
                 raise OSError('HTTP request cancelled')
 
     def set(self) -> None:
         with self.lock:
             self.event.set()
             for sock in self.sockets:
-                hang_up(sock, release=True)
+                hang_up(sock)
             self.sockets.clear()
 
     def connect(self, address: tuple[str, int], timeout: Any = socket._GLOBAL_DEFAULT_TIMEOUT,
@@ -623,8 +624,8 @@ class Cancellation:
             if self.is_set():
                 raise OSError('HTTP request cancelled')
             sock = socket.socket(family, kind, protocol)
-            self.bind(sock)
             try:
+                self.bind(sock)
                 if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
                     sock.settimeout(timeout)
                 if source_address:

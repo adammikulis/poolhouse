@@ -427,7 +427,7 @@ class ControlServer:
                     listener.shutdown(socket.SHUT_RDWR)
                 listener.close()
             for channel in tuple(self._connections):
-                hang_up(channel, release=True)   # its worker may be sending on it
+                hang_up(channel)   # ends its worker's wait; the worker closes it
             threads = [*self._acceptors, *self._workers]
         deadline = time.monotonic() + SOCKET_S
         for thread in threads:

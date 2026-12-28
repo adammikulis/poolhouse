@@ -8,6 +8,7 @@ import socket
 import ssl
 import threading
 import time
+from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler
 from types import SimpleNamespace
 
@@ -443,7 +444,7 @@ def test_a_cancel_after_the_server_shut_its_side_leaves_the_tls_on(tmp_path, mon
         with pytest.raises(OSError):
             secured.sendall(b"SECRET")
     assert b"SECRET" not in server.wire
-    assert left[0] and left[1] == -1, "the TLS object stays and the handle is given back"
+    assert left[0] and left[1] >= 0, "the TLS object stays, and the descriptor is the owner's to free"
 
 
 @contextlib.contextmanager
@@ -482,6 +483,44 @@ def test_an_sdk_body_closed_under_a_read_gives_that_read_no_raw_bytes(tmp_path, 
         asyncio.run(sdk._Body(response).aclose())
     assert outcome == [None]
     assert read == [b"SECRET"]
+
+
+def test_closing_an_sdk_body_frees_no_descriptor_under_its_connection(tmp_path):
+    path = tmp_path / "unrelated"
+    path.write_bytes(b"UNTOUCHED")
+    with tls_pair(tls.identity(tmp_path / "tls", "box")) as (_server, client):
+        client.settimeout(None)
+        response = SimpleNamespace(fp=SimpleNamespace(raw=SimpleNamespace(_sock=client)),
+                                   close=lambda: None)   # the owner has not closed it yet
+        asyncio.run(sdk._Body(response).aclose())
+        number = os.open(path, os.O_RDWR)
+        try:
+            with contextlib.suppress(OSError):
+                client.sendall(b"SECRET")
+        finally:
+            os.close(number)
+    assert path.read_bytes() == b"UNTOUCHED"
+
+
+def test_closing_an_sdk_body_ends_a_read_that_is_waiting_and_then_closes_it(tmp_path):
+    with tls_pair(tls.identity(tmp_path / "tls", "box")) as (server, client):
+        client.settimeout(20)
+        server.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n")
+        response = HTTPResponse(client)
+        response.begin()
+        client.close()   # as urllib does once the response holds the file
+
+        async def run():
+            reading = asyncio.create_task(asyncio.to_thread(response.read1, 4096))
+            await asyncio.sleep(0.3)
+            began = time.monotonic()
+            await sdk._Body(response).aclose()
+            with contextlib.suppress(OSError):   # the read ends, with no bytes or with the error of a shut socket
+                assert await reading == b""
+            assert time.monotonic() - began < 5
+
+        asyncio.run(run())
+        assert response.fp is None and client.fileno() == -1, "the owner's close freed the descriptor"
 
 
 # -- talking to it ----------------------------------------------------------------------
