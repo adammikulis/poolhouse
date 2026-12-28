@@ -17,6 +17,8 @@ import testclass  # noqa: E402
 import testhistory  # noqa: E402
 import testqueue  # noqa: E402
 
+from poolhouse import test_cli  # noqa: E402
+
 
 def _tree(tmp_path, files):
     for name in files:
@@ -176,8 +178,11 @@ def test_without_enough_history_the_command_shape_decides(tmp_path):
 
 
 def test_scripts_test_takes_background():
-    assert '"--background"' in (SCRIPTS / "testrun.py").read_text()
-    assert "--now" not in (SCRIPTS / "testrun.py").read_text()
+    """The words and options of a run are the command's parser, which `scripts/testrun.py` reads them with."""
+    args, rest = test_cli.parser().parse_known_args(["all", "--background"])
+    assert args.background is True and rest == []
+    args, rest = test_cli.parser().parse_known_args(["all", "--now"])
+    assert args.background is False and rest == ["--now"], "no --now word: the runner takes none"
 
 
 def _run(pid, state, klass, estimate, enqueued, **fields):
