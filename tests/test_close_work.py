@@ -214,3 +214,15 @@ def test_the_skill_only_invokes_the_command_and_claude_is_pointed_at_it_without_
     assert pointer.read_text().split("---\n")[1] == skill.read_text().split("---\n")[1], "one name and description for both"
     assert ".agents/skills/close-work/SKILL.md" in pointer.read_text() and "scripts/close-work" in skill.read_text()
     assert not (REPO / ".agents" / "skills" / "worktree-cleanup").exists()
+
+
+def test_close_work_installs_the_hooks_that_start_the_tidy_and_says_a_failed_one(project, stubs):
+    path = project.landed("agent-unhooked")
+    (project.root / "scripts" / "install-hooks.py").write_text(
+        "import pathlib, subprocess\n"
+        "subprocess.run(['git', 'config', '--local', 'poolhouse.hooks.repository', str(pathlib.Path('.git').resolve())], check=True)\n")
+    git(project.root, "config", "--local", "--unset", tidy.SCOPE)
+    (project.root / ".git" / tidy.FAILED).write_text("then: it broke")
+    done = close(project, path)
+    assert tidy.scoped(project.root), done.stdout + done.stderr
+    assert "installed the git hooks" in done.stdout and "it broke" in done.stdout and done.returncode == 3

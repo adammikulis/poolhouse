@@ -25,6 +25,7 @@ DEFINITIONS: tuple[tuple[str, str, str, bool], ...] = (
     ("kill-helper", "The helper that ends a run's processes leaves the others alone", "core", False),
     ("no-stale-processes", "No process outlives its owner or runs from an older runtime", "core", False),
     ("local-compute-used", "The owner's local compute works on the repository's code", "compute", False),
+    ("branches-tidied", "Merged and abandoned branches and worktrees are cleaned up", "core", False),
 )
 """Each check: its name, the flow it proves in the words the app shows, the job file that holds it (`daily/NAME.job`) and whether it
 needs the device to itself."""

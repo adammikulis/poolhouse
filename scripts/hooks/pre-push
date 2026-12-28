@@ -52,8 +52,8 @@ sys.stdout.write(why)' "$here" "$1" </dev/null ||
         echo "the release check could not run: ${PYTHON:-python3} ended with status $?, with its error above"
 }
 
-# Why the branch $2 of remote $1, at commit $3, may not be deleted, empty when it may: development holds all of it, its name is
-# not protected and no pull request is open from it.
+# Why the branch $2 of remote $1, at commit $3, may not be deleted, empty when it may: development holds all of it (or its pull
+# request ended at that commit and a verified bundle holds it), its name is not protected and no pull request is open from it.
 deletion_refusal() {
     src="$here/../../src"
     env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE PYTHONPATH="$src${PYTHONPATH:+:$PYTHONPATH}" "${PYTHON:-python3}" -c '

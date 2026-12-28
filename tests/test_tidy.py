@@ -26,7 +26,8 @@ from close_work_kit import (
     visible,
 )
 
-from poolhouse import branches, leftovers, tidy, trees
+from poolhouse import branches, doctor, leftovers, tidy, trees
+from poolhouse.schedule import branches_tidied
 
 
 @pytest.fixture
@@ -346,3 +347,129 @@ def test_the_push_hook_refuses_the_close_out_what_must_stay(project, agent, name
 
 def test_nothing_is_started_in_the_background_off_the_persons_machine(project):
     assert tidy.start(project.root) is False
+
+
+# -- the tidy the post-merge hook starts, what says a tidy failed, and the pull requests that end without a merge commit ------
+
+LONG_AGO = "2020-01-01T00:00:00Z"
+
+
+def test_the_tidy_a_merge_hook_starts_runs(project, stubs):
+    """`post-merge` runs the module as a program; the tidy it then starts in the background must name the module."""
+    path = project.landed("merged")
+    git(project.root, "worktree", "remove", str(path))
+    # the person's machine is the one thing a test cannot be: said so in the hook's own process, everything after it is real
+    hook = ("import runpy, sys; from poolhouse import lan; lan.on_the_persons_machine = lambda: True; "
+            "sys.argv = ['tidy', '--background', sys.argv[1]]; runpy.run_module('poolhouse.tidy', run_name='__main__')")
+    subprocess.run([sys.executable, "-c", hook, str(project.root)], cwd=project.root, check=True,
+                   env={**os.environ, "PYTHONPATH": str(REPO / "src")})
+    log, deadline = project.root / ".git" / tidy.LOG, time.monotonic() + 60
+    while "merged" in project.remote_branches() and "Error" not in log.read_text() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert "merged" not in project.remote_branches(), log.read_text()
+    assert tidy.known() == [project.root.resolve()], "the daily check finds it"
+
+
+def test_the_doctor_names_a_failed_tidy(project):
+    assert doctor.tidy_of(project.root) == []
+    (project.root / ".git" / tidy.FAILED).write_text("then: it broke")
+    [found] = doctor.tidy_of(project.root)
+    assert not found.good and "it broke" in found.said
+
+
+def test_a_tidy_that_could_not_fetch_is_said_until_one_succeeds(project, stubs, monkeypatch):
+    monkeypatch.chdir(project.base)
+    git(project.root, "remote", "set-url", "origin", str(project.base / "nowhere.git"))
+    tidy.run_command([str(project.root)])
+    assert "since the last fetch" in tidy.health(project.root)
+    git(project.root, "remote", "set-url", "origin", str(project.origin))
+    tidy.run_command([str(project.root)])
+    assert tidy.health(project.root) == ""
+
+
+def test_a_background_tidy_that_never_finished_is_said_for_a_day(project):
+    starts = project.root / ".git" / tidy.STARTS
+    starts.mkdir()
+    (starts / "gone").touch()
+    assert tidy.health(project.root) == "", "it may still be running"
+    assert "never finished" in tidy.health(project.root, time.time() + tidy.STUCK_S + 1)
+    assert tidy.health(project.root, time.time() + tidy.REPORTED_S + 1) == ""
+
+
+def test_the_daily_check_fails_for_a_failed_tidy_and_starts_one(project):
+    started = []
+
+    def checked() -> tuple[str, str]:
+        return branches_tidied.check(projects=lambda: [project.root], start=started.append)
+
+    assert checked()[0] == "ok" and started == [project.root]
+    (project.root / ".git" / tidy.FAILED).write_text("then: it broke")
+    state, why = checked()
+    assert state == "failed" and "it broke" in why
+    git(project.root, "config", "--local", "--unset", tidy.SCOPE)
+    (project.root / "scripts" / "install-hooks.py").write_text("")
+    state, why = checked()
+    assert state == "failed" and "hooks are not installed" in why
+
+
+def ended_as(project, name: str, state: str, number: int = 9) -> dict:
+    """The pull request of the branch ``name``, as ``gh`` lists one that ended at the commit the branch is at."""
+    return {"number": number, "state": state, "headRefName": name, "headRefOid": git(project.root, "rev-parse", name),
+            "baseRefName": DEV, "closedAt": LONG_AGO, "isCrossRepository": False}
+
+
+def unlanded(project, name: str) -> None:
+    """A pushed branch with a commit development lacks, in no tree."""
+    project.work(name)
+    git(project.root, "worktree", "remove", str(project.base / name))
+
+
+@pytest.mark.parametrize("state", ["MERGED", "CLOSED"])
+def test_a_squashed_or_closed_pull_requests_branch_is_bundled_and_then_deleted(project, tmp_path, monkeypatch, state):
+    unlanded(project, "over")
+    unlanded(project, "nobodys")
+    sha = git(project.root, "rev-parse", "over")
+    stand_ins(tmp_path / "bin", monkeypatch, ended=(ended_as(project, "over", state),))
+    push_hook(project)
+    said = ran(project)
+    assert "over" not in project.branches() and "over" not in project.remote_branches(), said
+    assert {"nobodys"} <= project.branches() and "nobodys" in project.remote_branches(), said
+    assert branches.saved(project.root, "over", sha)
+    assert "over-file" in branches.stem(project.root, "over", sha).with_suffix(".patch").read_text()
+
+
+def test_a_branch_that_moved_past_its_pull_request_or_was_closed_today_stays(project, tmp_path, monkeypatch):
+    unlanded(project, "moved")
+    unlanded(project, "today")
+    moved = {**ended_as(project, "moved", "CLOSED"), "headRefOid": git(project.root, "rev-parse", DEV)}
+    today = {**ended_as(project, "today", "CLOSED"), "closedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    stand_ins(tmp_path / "bin", monkeypatch, ended=(moved, today))
+    said = ran(project)
+    assert {"moved", "today"} <= project.branches() and {"moved", "today"} <= project.remote_branches(), said
+
+
+def test_the_clean_tree_of_a_closed_pull_request_is_bundled_and_removed_and_a_dirty_one_stays(project, tmp_path, monkeypatch):
+    clean, dirty = project.work("agent-closed"), project.work("agent-unsaved")
+    (dirty / "note").write_text("unsaved")
+    sha = git(project.root, "rev-parse", "agent-closed")
+    stand_ins(tmp_path / "bin", monkeypatch,
+              ended=(ended_as(project, "agent-closed", "CLOSED"), ended_as(project, "agent-unsaved", "CLOSED", 10)))
+    for path in (clean, dirty):
+        trees.finish(project.root, path)
+    push_hook(project)
+    said = ran(project)
+    assert not clean.exists() and dirty.exists(), said
+    assert branches.saved(project.root, "agent-closed", sha) and "agent-closed" not in project.remote_branches(), said
+    assert "agent-unsaved" in project.remote_branches(), said
+
+
+def test_the_push_hook_lets_an_ended_branch_go_only_once_it_is_bundled(project, tmp_path, monkeypatch):
+    unlanded(project, "over")
+    sha = git(project.root, "rev-parse", "over")
+    stand_ins(tmp_path / "bin", monkeypatch, ended=(ended_as(project, "over", "CLOSED"),))
+    monkeypatch.setenv("CLAUDECODE", "1")
+    push_hook(project)
+    git(project.root, "fetch", "-q", "origin")
+    assert "development lacks" in branches.delete_remote(project.root, "origin", "over", sha)
+    branches.save(project.root, DEV, "over", sha)
+    assert branches.delete_remote(project.root, "origin", "over", sha) == ""

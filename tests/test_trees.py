@@ -12,7 +12,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from poolhouse import trees
+from poolhouse import branches, trees
 from poolhouse.serve.process import working_directories
 
 REPO = Path(__file__).resolve().parent.parent
@@ -114,9 +114,9 @@ def test_sweep_keeps_a_new_tree_when_the_minimum_age_is_zero(main):
 
 def test_a_tree_a_live_agent_owns_waits_a_day_and_a_released_one_does_not(main):
     path, other = landed(main, "mine"), landed(main, "free")
-    closed, _ = trees.sweep(main, time.time() + LATER, visible, trees.MIN_AGE_S, lambda: {path.name})
+    closed, _ = trees.sweep(main, time.time() + LATER, visible, trees.MIN_AGE_S, trees.Told(lambda: {path.name}))
     assert [Path(done["path"]).name for done in closed] == ["free"] and path.exists() and not other.exists()
-    closed, _ = trees.sweep(main, time.time() + OLD, visible, trees.MIN_AGE_S, lambda: {path.name})
+    closed, _ = trees.sweep(main, time.time() + OLD, visible, trees.MIN_AGE_S, trees.Told(lambda: {path.name}))
     assert [Path(done["path"]).name for done in closed] == ["mine"]
 
 
@@ -342,12 +342,12 @@ def test_the_bundle_is_created_and_verified_before_the_tree_goes(main):
 def test_a_bundle_that_does_not_hold_the_tip_leaves_the_tree_and_no_reference(main, monkeypatch):
     path = tree(main, "unproven")
     commit(path, "f1")
-    original = trees.git
+    original = branches.git
 
     def empty(root, *args):
         return "" if args[:2] == ("bundle", "list-heads") else original(root, *args)
 
-    monkeypatch.setattr(trees, "git", empty)
+    monkeypatch.setattr(branches, "git", empty)
     with pytest.raises(trees.Refused, match="does not hold"):
         trees.close(main, path, ("bundle", ""))
     assert path.exists() and not git(main, "for-each-ref", "refs/poolhouse")
@@ -356,14 +356,14 @@ def test_a_bundle_that_does_not_hold_the_tip_leaves_the_tree_and_no_reference(ma
 def test_a_commit_made_while_the_bundle_was_written_keeps_the_tree(main, monkeypatch):
     path = tree(main, "race")
     commit(path, "first")
-    original = trees.bundle
+    original = branches.save
 
-    def moved(primary, row, tip):
-        saved = original(primary, row, tip)
+    def moved(primary, tip, name, sha):
+        saved = original(primary, tip, name, sha)
         commit(path, "second")
         return saved
 
-    monkeypatch.setattr(trees, "bundle", moved)
+    monkeypatch.setattr(branches, "save", moved)
     with pytest.raises(trees.Refused, match="changed HEAD"):
         trees.close(main, path, ("bundle", ""))
     assert path.exists() and git(main, "rev-parse", "race") == git(path, "rev-parse", "HEAD")

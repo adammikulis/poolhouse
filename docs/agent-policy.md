@@ -40,7 +40,8 @@ primary checkout is on; `main` is never it); promotion to `main`, tags, releases
   by it only when the automatic release check above passes for that pull request's head SHA.
 - Never push with force, delete a remote ref by hand, or push `--all` or tags.
 - `scripts/hooks/pre-push` lets an agent push a branch forward and `main`, never a tag or a rewrite, and a deletion only
-  from `scripts/close-work` and the tidy, of a branch development holds (docs/worktrees.md); it lets the owner's own push
+  from `scripts/close-work` and the tidy, of a branch development holds, or of one whose ended pull request is at its
+  tip and whose commits are in a verified bundle (docs/worktrees.md); it lets the owner's own push
   through. A push to `main` is allowed exactly when `poolhouse.workspace.release_check` allows it for the commit pushed (a standing land-review accept, by a session other than its authors, on that exact
   commit and a clean checkout) and is refused at once with its reason otherwise, the same answer the Bash guard gives. An agent is a process under the marker variable `CLAUDECODE` (docs/claude-code.md, "Hooks and settings") or a harness
   process; a terminal is neither.

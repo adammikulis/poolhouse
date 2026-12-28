@@ -1,6 +1,6 @@
 # Poolhouse checks its own core flows every day, when the device allows: the installed host follows the selected runtime, the app answers
 # and its log has no traceback since it started, the helper that ends a run's processes leaves the others alone, and no process outlives its owner
-# or runs from an older runtime. None needs the card.
+# or runs from an older runtime, and merged or abandoned branches and worktrees are cleaned up. None needs the card.
 kind = "sequence"
 title = "Poolhouse's own core flows"
 steps = [
@@ -8,4 +8,5 @@ steps = [
   "check app-answers",
   "check kill-helper",
   "check no-stale-processes",
+  "check branches-tidied",
 ]

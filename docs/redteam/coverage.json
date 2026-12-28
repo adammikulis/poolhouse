@@ -10879,9 +10879,9 @@
    "note": "The system snapshot runs a fixed list of probes (sysctl, pmset, vm_stat, system_profiler, ps) with a constant argv, a short timeout and no shell; no model, member, browser or file text reaches an argument, and the output is parsed to numbers and basenames"
   },
   {
-   "id": "spawn:branches.py:delete_remote",
+   "id": "spawn:branches.py:_pull_requests",
    "kind": "spawn",
-   "source": "branches.py:delete_remote",
+   "source": "branches.py:_pull_requests",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
@@ -10894,9 +10894,9 @@
    "note": "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
   },
   {
-   "id": "spawn:branches.py:open_pull_requests",
+   "id": "spawn:branches.py:delete_remote",
    "kind": "spawn",
-   "source": "branches.py:open_pull_requests",
+   "source": "branches.py:delete_remote",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",

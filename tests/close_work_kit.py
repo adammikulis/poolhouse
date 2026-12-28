@@ -117,11 +117,14 @@ def canned(folder: Path, name: str, body: str) -> None:
     path.chmod(0o755)
 
 
-def stand_ins(folder: Path, monkeypatch, open_prs: tuple[str, ...] = (), claims: tuple[dict, ...] = ()) -> Path:
-    """`gh` and `poolhouse-workspace` on PATH, answering with ``open_prs`` and ``claims``; the log of the workspace calls."""
+def stand_ins(folder: Path, monkeypatch, open_prs: tuple[str, ...] = (), claims: tuple[dict, ...] = (),
+              ended: tuple[dict, ...] = ()) -> Path:
+    """`gh` and `poolhouse-workspace` on PATH, answering with ``open_prs``, the ``ended`` pull requests and ``claims``; the log of
+    the workspace calls."""
     log = folder / "workspace.log"
-    rows = json.dumps([{"headRefName": name, "number": 7, "url": "https://example.invalid/pr/7"} for name in open_prs])
-    canned(folder, "gh", f"print({rows!r})\n")
+    rows = [{"headRefName": name, "number": 7, "url": "https://example.invalid/pr/7", "state": "OPEN"} for name in open_prs]
+    canned(folder, "gh", f"rows, ended = {rows!r}, {list(ended)!r}\n"
+                         "print(json.dumps(rows if 'open' in sys.argv else rows + ended))\n")
     canned(folder, "poolhouse-workspace",
            f"with open({str(log)!r}, 'a') as out:\n    out.write(' '.join(sys.argv[1:]) + '\\n')\n"
            f"if sys.argv[1] == 'claims':\n    print({json.dumps(list(claims))!r})\n")

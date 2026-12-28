@@ -16,7 +16,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from poolhouse import errors, hook_diagnostics, hookcheck, node_pool, optional
+from poolhouse import errors, hook_diagnostics, hookcheck, node_pool, optional, tidy
 from poolhouse.board import place, session as board_session
 from poolhouse.board.client import Client, Denied, NodeError
 from poolhouse.board.terminal import terminal_id
@@ -321,6 +321,14 @@ def builds_of(current: Path, named: Path, *, stale_days: int = STALE_BUILD_DAYS)
     return out
 
 
+def tidy_of(repo: Path) -> list[Finding]:
+    """A background tidy of ``repo`` that failed or never finished."""
+    why = tidy.health(repo)
+    if not why:
+        return []
+    return [Finding(name=f"{repo.name}: tidy", good=False, said=why, fix=[sys.executable, "scripts/worktrees", "sweep"], cwd=str(repo))]
+
+
 def look_checkouts(repos: list[Path] | None = None, *, bench_home: Path | None = None,
                    current: Path | None = None, named: Path | None = None) -> list[Finding]:
     """The repositories and the working state, without changing a thing: hooks, the
@@ -338,6 +346,7 @@ def look_checkouts(repos: list[Path] | None = None, *, bench_home: Path | None =
         out.append(status_of(repo))
         out.append(ahead_of(repo))
         out.extend(worktrees_of(repo))
+        out.extend(tidy_of(repo))
     out.extend(bench_of(state("bench") if bench_home is None else bench_home))
     out.extend(builds_of(managed_current() if current is None else current,
                          managed_named() if named is None else named))
@@ -442,9 +451,12 @@ def _findings(args) -> int:
         return 0 if all(f.good for f in findings) else 1
     say("poolhouse: the repositories and the working state\n")
     pool = node_pool.status()
+    repos = repositories(args.repo) if args.repo else repositories(None)
     findings = pool_findings(pool) + look_checkouts(
-        repositories(args.repo) if args.repo else None,
-        bench_home=Path(args.bench_home).expanduser() if args.bench_home else None)
+        repos, bench_home=Path(args.bench_home).expanduser() if args.bench_home else None)
+    here = hookcheck.look(Path.cwd(), "rev-parse", "--show-toplevel")
+    if here and Path(here).resolve() not in {repo.resolve() for repo in repos}:
+        findings += tidy_of(Path(here))
     show(findings)
     return 0 if all(f.good for f in findings) else 1
 

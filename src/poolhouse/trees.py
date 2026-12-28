@@ -1,7 +1,7 @@
 """Worktrees as git states them: landed (clean, every commit in development), new (clean, no commit of its own yet) or work.
 
-A work tree is never removed automatically. ``close`` removes one tree on a decision and ``sweep``
-removes the landed trees nobody has touched for ``MIN_AGE_S`` and no process is working in; a new tree, and a tree
+A work tree with anything unsaved is never removed automatically. ``close`` removes one tree on a decision and ``sweep``
+removes the landed trees (and, after bundling, the clean ones whose pull request is over) nobody has touched for ``MIN_AGE_S`` and no process is working in; a new tree, and a tree
 a live agent or claim owns, waits for ``NEW_MIN_AGE_S``. A tree its agent finished (``finish``) goes at once when it is
 landed, the harness's lock on it with it, and the processes its tests left are stopped first; in a tree that holds work or that
 anything else works in or runs from, no process is signalled. A branch development holds (``branches.development_holds``) is
@@ -139,15 +139,8 @@ def touched(path: Path) -> float:
     return max(p.stat().st_mtime for p in (path, *(gitdir / name for name in ACTIVITY)) if p.exists())
 
 
-def _kept_in(root: Path | str, name: str) -> Path:
-    """The folder ``name`` in the repository's git directory, which every worktree shares; it is made."""
-    folder = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")) / name
-    folder.mkdir(exist_ok=True)
-    return folder
-
-
 def _mark(root: Path | str, path: Path | str) -> Path:
-    return _kept_in(root, MARKS) / hashlib.sha256(str(Path(path).resolve()).encode()).hexdigest()[:24]
+    return branches.kept_in(root, MARKS) / hashlib.sha256(str(Path(path).resolve()).encode()).hexdigest()[:24]
 
 
 def finish(root: Path | str, path: Path | str, agent: str = "") -> None:
@@ -165,7 +158,7 @@ def finished(root: Path | str) -> dict[str, tuple[float, str]]:
     """The finished trees with when each was finished and by whom; a tree that has another commit since, or is gone, is not
     one."""
     heads, found = {str(tree.path): tree.head for tree in listing(root)}, {}
-    for mark in _kept_in(root, MARKS).iterdir():
+    for mark in branches.kept_in(root, MARKS).iterdir():
         try:
             record, when = json.loads(mark.read_text()), mark.stat().st_mtime
             path, head, agent = record["path"], record["head"], str(record.get("agent") or "")
@@ -194,32 +187,11 @@ def remove_build_output(path: Path) -> int:
     return len(names)
 
 
-def _stem(primary: Path, row: dict) -> Path:
-    """The path, in the bundles folder of the repository, that names this tree's saved files; the folder is made."""
-    folder = _kept_in(primary, "poolhouse-bundles")
-    return folder / (re.sub(r"[^A-Za-z0-9._-]", "_", row["branch"]) + "-" + row["head"][:8])
-
-
-def bundle(primary: Path, row: dict, tip: str) -> Path:
-    """Write the tree's unlanded commits to a bundle and verify that it holds the tip."""
-    target = _stem(primary, row).with_suffix(".bundle")
-    ref = "refs/poolhouse/bundle/" + row["head"][:12]
-    git(primary, "update-ref", ref, row["head"])
-    try:
-        git(primary, "bundle", "create", str(target), f"{tip}..{ref}")
-        git(primary, "bundle", "verify", str(target))
-        if row["head"] not in git(primary, "bundle", "list-heads", str(target)):
-            raise Refused(f"the bundle {target} does not hold {row['head'][:8]}")
-    finally:
-        git(primary, "update-ref", "-d", ref)
-    return target
-
-
 def salvage(primary: Path, tree: Path, row: dict) -> list[Path]:
     """Write the tree's uncommitted diff and every changed, untracked, hidden or ignored file to the bundles folder."""
     unsaved = gitstate.unsaved(tree)
     names = [*unsaved.changed, *unsaved.hidden, *unsaved.ignored]
-    stem, written = _stem(primary, row), []
+    stem, written = branches.stem(primary, row["branch"], row["head"]), []
     try:
         read = runtime_git.run(tree, "diff", "HEAD", "--binary", env=runtime_git.environment(account=True), timeout=20, decode=None)
         if read.returncode:
@@ -287,7 +259,10 @@ def close(root: Path | str, path: Path | str, decision: tuple[str, str]) -> dict
     tip = branches.landed_tip(primary.path, primary.head)[1]
     row = standing(tree, tip, 0.0)
     _allowed(row, mode, reason)
-    saved = bundle(primary.path, row, tip) if mode == "bundle" else ""
+    try:
+        saved = branches.save(primary.path, tip, row["branch"], row["head"]) if mode == "bundle" else ""
+    except RuntimeError as error:
+        raise Refused(str(error)) from error
     kept = salvage(primary.path, target, row) if mode == "abandon" and row["dirty"] else []
     head = git(target, "rev-parse", "HEAD") if mode == "abandon" else removal_content(target)
     if head != row["head"]:
@@ -329,13 +304,30 @@ def _rested(row: dict, now: float, minimum: float, held: bool, marked: float | N
     return now - touched(Path(row["path"])) >= (max(minimum, NEW_MIN_AGE_S) if held or row["new"] else minimum)
 
 
+@dataclass(frozen=True)
+class Told:
+    """What others say of the trees a sweep looks at."""
+
+    owned: Callable[[], set[str]] = set
+    """The paths, directory names and branches a live agent or claim holds."""
+    ended: Callable[[str, str], str] = lambda _branch, _head: ""
+    """(branch, commit): how its pull request ended, or empty."""
+
+
+UNTOLD = Told()
+"""Nobody holds a tree and no pull request has ended."""
+
+
 def sweep(root: Path | str, now: float, working: Callable[[], list[str | None]], minimum: float = MIN_AGE_S,
-          owned: Callable[[], set[str]] = set) -> tuple[list[dict], list[tuple[str, str]]]:
+          told: Told = UNTOLD) -> tuple[list[dict], list[tuple[str, str]]]:
     """Close every landed or new tree that has waited long enough (``_rested``); the closed trees and (path, why) for those
     that could not be closed, or are finished and stayed.
 
-    ``working`` lists the working directory of every running process; ``owned`` names the paths, directory names and
-    branches a live agent or claim holds (the directory name of a finished tree does not count). A tree that holds work, a
+    A clean tree with commits development lacks is closed too when ``told.ended`` says its pull request is over:
+    its commits go to a bundle first (``close``), after a day untouched or once it is finished.
+
+    ``working`` lists the working directory of every running process; ``told.owned`` names what a live agent or claim
+    holds (the directory name of a finished tree does not count). A tree that holds work, a
     locked tree (but for a finished tree's harness lock) and a tree anything but its tests' leftovers works in or runs from
     are left alone, and no process of theirs is signalled.
     """
@@ -343,11 +335,16 @@ def sweep(root: Path | str, now: float, working: Callable[[], list[str | None]],
     done = finished(root)
     for row in rows(root, now):
         path, marked = Path(row["path"]), done.get(row["path"])
-        if not (row["landed"] or row["new"]) or (row["locked"] and not (marked is not None and row["harness"])):
+        if row["locked"] and not (marked is not None and row["harness"]):
             continue
         try:
+            over = ""
+            if not (row["landed"] or row["new"]) and (row["dirty"] or row.get("unreadable")
+                                                      or not (over := told.ended(row["branch"], row["head"]))):
+                continue
             names = {row["path"], row["branch"]} | (set() if marked is not None else {path.name})
-            if not _rested(row, now, minimum, bool(names & owned()), None if marked is None else marked[0]):
+            wait = max(minimum, NEW_MIN_AGE_S) if over and marked is None else minimum
+            if not _rested(row, now, wait, bool(names & told.owned()), None if marked is None else marked[0]):
                 continue
             busy = in_use(path, working())
             if not busy:
@@ -357,7 +354,7 @@ def sweep(root: Path | str, now: float, working: Callable[[], list[str | None]],
                 if marked is not None:
                     stayed.append((row["path"], "a process is still working in it"))
                 continue
-            closed.append(close(root, path, ("landed", "")))
+            closed.append(close(root, path, ("bundle" if over else "landed", over)))
         except (Refused, RuntimeError, OSError) as error:
             stayed.append((row["path"], str(error)))
     return closed, stayed

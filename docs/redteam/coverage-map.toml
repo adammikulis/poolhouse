@@ -1466,7 +1466,7 @@ tests = ["tests/test_redteam_push.py::test_a_hostile_folder_and_hostile_branch_n
 note = "the push of an ended run's branch starts git from an argument list with no shell, no input and a time limit, to the run's own branch name only: a hostile folder or branch name stays one argument, and a refused push is said and never forced"
 
 [[group]]
-match = ["spawn:branches.py:delete_remote", "spawn:branches.py:open_pull_requests", "spawn:tidy.py:claimed", "spawn:tidy.py:fetch"]
+match = ["spawn:branches.py:delete_remote", "spawn:branches.py:_pull_requests", "spawn:tidy.py:claimed", "spawn:tidy.py:fetch"]
 status = "covered"
 count = 4
 tests = ["tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
