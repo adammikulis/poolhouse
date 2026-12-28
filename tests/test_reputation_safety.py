@@ -19,6 +19,7 @@ from poolhouse.reputation.store import Ledger
 from poolhouse.sentinel import observers
 from poolhouse.testing import injection_corpus as corpus
 from tests import memory_keys
+from tests.kit.pipe_helpers import make_pipe
 from tests.net_site import Route, Site
 from tests.test_reputation import Clock, make_established
 
@@ -50,9 +51,7 @@ def site():
 
 @pytest.fixture
 def pipe(tmp_path):
-    return net.Pipeline(
-        policy=net.Policy(allowed=["127.0.0.1"], path=tmp_path / "approvals.jsonl"),
-        limits=Limits(allow_hosts=frozenset({"127.0.0.1"}), timeout=2.0, deadline_s=8.0))
+    return make_pipe(tmp_path)
 
 
 def snapshot(ledger):
