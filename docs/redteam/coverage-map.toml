@@ -1328,6 +1328,12 @@ tests = ["tests/test_worktree_rules.py::test_a_hostile_path_is_one_argv_item_and
 note = "git, gh and the release check's Python are run with argv only; the paths come from a tool call and are one argument each, the pull request number is digits and the interpreter is this one or the verified installed runtime's"
 
 [[group]]
+match = ["spawn:ownerword.py:_repository"]
+status = "covered"
+tests = ["tests/test_owner_word.py::test_a_hostile_folder_is_one_argv_item_when_git_is_asked_which_repository_it_is"]
+note = "git is run with argv only; the folder comes from a tool call and is the one argument of -C"
+
+[[group]]
 match = ["spawn:fleet/wsl.py:_read", "spawn:fleet/wsl.py:prepare"]
 status = "covered"
 tests = [

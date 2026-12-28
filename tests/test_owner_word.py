@@ -168,6 +168,18 @@ def test_a_call_that_is_more_than_that_or_is_never_granted_asks_for_nothing(repo
     assert asks(command, repo) == []
 
 
+@pytest.mark.parametrize("name", ["a; touch pwned", "$(touch pwned)", "`touch pwned`", "-C", "--exec-path=x", "a b\nc"])
+def test_a_hostile_folder_is_one_argv_item_when_git_is_asked_which_repository_it_is(tmp_path, monkeypatch, name):
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / name
+    folder.mkdir()
+    git(folder, "init", "-q")
+    hook = {"file_path": str(folder / ".git" / "hooks" / "pre-push")}
+    assert ownerword.asks("Write", hook, str(folder), worktreerules) == [("change-guard", ".git/hooks/pre-push")]
+    assert ownerword.asks("Write", hook, str(tmp_path / f"{name} absent"), worktreerules) == []
+    assert not list(tmp_path.rglob("pwned"))
+
+
 HARNESS = """
 import subprocess, sys
 hook, session, *command = sys.argv[1:]
