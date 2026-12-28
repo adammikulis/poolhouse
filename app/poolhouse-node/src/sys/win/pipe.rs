@@ -2,9 +2,10 @@
 //! listener can poll like a non-blocking socket, a DACL that admits the current user alone,
 //! remote clients refused, and the first instance created exclusively.
 
-use std::cell::Cell;
 use std::io::{Read, Write};
+use std::net::Shutdown;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -18,7 +19,7 @@ use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
-use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentThread, OpenThreadToken, ResetEvent, SetEvent, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{CreateEventW, GetCurrentThread, OpenThreadToken, ResetEvent, SetEvent, WaitForMultipleObjects, WaitForSingleObject};
 
 use super::acl::{only_me, process_principal, token_sid, Descriptor};
 use super::{state_key, wide, Handle};
@@ -53,15 +54,23 @@ impl Event {
     }
 }
 
-/// One end of a connected pipe.
+/// A time in milliseconds as the pipe keeps it: `u64::MAX` for none.
+fn millis(timeout: Option<Duration>) -> u64 {
+    timeout.map_or(u64::MAX, |t| t.as_millis().min(u32::MAX as u128 - 1) as u64)
+}
+
+/// One end of a connected pipe. A read and a write may be in flight at once, and `shutdown` ends both from any thread.
 pub struct Stream {
     handle: Handle,
-    read_timeout: Cell<Option<Duration>>,
+    read_timeout_ms: AtomicU64,
+    write_timeout_ms: AtomicU64,
+    /// Signaled once `shutdown` was called.
+    closed: Event,
 }
 
 impl Stream {
-    fn new(handle: Handle) -> Stream {
-        Stream { handle, read_timeout: Cell::new(None) }
+    fn new(handle: Handle) -> std::io::Result<Stream> {
+        Ok(Stream { handle, read_timeout_ms: AtomicU64::new(u64::MAX), write_timeout_ms: AtomicU64::new(u64::MAX), closed: Event::new()? })
     }
 
     /// The id of the process on the client end of this pipe, as the system says.
@@ -82,12 +91,32 @@ impl Stream {
 
     /// Reads wait at most ``timeout`` (None: for ever) and then fail with `TimedOut`.
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
-        self.read_timeout.set(timeout);
+        self.read_timeout_ms.store(millis(timeout), Ordering::SeqCst);
         Ok(())
     }
 
-    /// One overlapped transfer: start it with ``start``, wait up to ``timeout``, cancel it if that passes.
-    fn transfer(&self, timeout: Option<Duration>, start: impl FnOnce(*mut OVERLAPPED) -> i32) -> std::io::Result<usize> {
+    /// Writes wait at most ``timeout`` (None: for ever) and then fail with `TimedOut`.
+    pub fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+        self.write_timeout_ms.store(millis(timeout), Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// End the stream both ways, whatever ``how``: a transfer another thread waits in is cancelled, a later read returns 0 and a
+    /// later write fails. What was written stays for the other end to read until this one is dropped.
+    pub fn shutdown(&self, _how: Shutdown) -> std::io::Result<()> {
+        // SAFETY: the event belongs to this stream.
+        if unsafe { SetEvent((self.closed.0).0) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// One overlapped transfer: start it with ``start``, wait up to ``ms``, cancel it if that passes or the stream is shut down.
+    fn transfer(&self, ms: u64, start: impl FnOnce(*mut OVERLAPPED) -> i32) -> std::io::Result<usize> {
+        // SAFETY: the event belongs to this stream.
+        if unsafe { WaitForSingleObject((self.closed.0).0, 0) } == WAIT_OBJECT_0 {
+            return Err(std::io::ErrorKind::ConnectionAborted.into());
+        }
         let event = Event::new()?;
         // SAFETY: an all-zero OVERLAPPED is the documented starting state.
         let mut at: OVERLAPPED = unsafe { std::mem::zeroed() };
@@ -97,15 +126,19 @@ impl Stream {
             if last() != ERROR_IO_PENDING {
                 return Err(std::io::Error::last_os_error());
             }
-            let ms = timeout.map_or(u32::MAX, |t| t.as_millis().min(u32::MAX as u128 - 1) as u32);
-            // SAFETY: the event belongs to this call.
-            if unsafe { WaitForSingleObject((event.0).0, ms) } != WAIT_OBJECT_0 {
+            let both = [(event.0).0, (self.closed.0).0];
+            // SAFETY: the events belong to this call and this stream; `u64::MAX` becomes the endless wait.
+            let waited = unsafe { WaitForMultipleObjects(2, both.as_ptr(), 0, ms.min(u64::from(u32::MAX)) as u32) };
+            if waited != WAIT_OBJECT_0 {
                 // SAFETY: cancels this call's own transfer, then waits until the system is done with `at`.
-                unsafe {
+                let finished = unsafe {
                     CancelIoEx(self.handle.0, &at);
-                    GetOverlappedResult(self.handle.0, &at, &mut done, 1);
+                    GetOverlappedResult(self.handle.0, &at, &mut done, 1)
+                };
+                if finished != 0 && done > 0 {
+                    return Ok(done as usize);
                 }
-                return Err(std::io::ErrorKind::TimedOut.into());
+                return Err(if waited == WAIT_OBJECT_0 + 1 { std::io::ErrorKind::ConnectionAborted } else { std::io::ErrorKind::TimedOut }.into());
             }
         }
         // SAFETY: the transfer has completed, so this only collects its size.
@@ -116,24 +149,40 @@ impl Stream {
     }
 }
 
-impl Read for Stream {
+impl Read for &Stream {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let (handle, len) = (self.handle.0, buf.len().min(u32::MAX as usize) as u32);
         // SAFETY: `buf` stays valid until `transfer` returns, which waits out or cancels the read.
-        let read = self.transfer(self.read_timeout.get(), |at| unsafe { ReadFile(handle, buf.as_mut_ptr().cast(), len, std::ptr::null_mut(), at) });
-        // A pipe whose other end closed is at its end for a reader, and a failure for a writer.
+        let read = self.transfer(self.read_timeout_ms.load(Ordering::SeqCst), |at| unsafe { ReadFile(handle, buf.as_mut_ptr().cast(), len, std::ptr::null_mut(), at) });
+        // A pipe whose other end closed, or that was shut down here, is at its end for a reader, and a failure for a writer.
         match read {
-            Err(e) if e.raw_os_error() == Some(ERROR_BROKEN_PIPE as i32) => Ok(0),
+            Err(e) if e.raw_os_error() == Some(ERROR_BROKEN_PIPE as i32) || e.kind() == std::io::ErrorKind::ConnectionAborted => Ok(0),
             other => other,
         }
     }
 }
 
-impl Write for Stream {
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        (&*self).read(buf)
+    }
+}
+
+impl Write for &Stream {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let (handle, len) = (self.handle.0, buf.len().min(u32::MAX as usize) as u32);
         // SAFETY: `buf` stays valid until `transfer` returns, which waits out or cancels the write.
-        self.transfer(None, |at| unsafe { WriteFile(handle, buf.as_ptr().cast(), len, std::ptr::null_mut(), at) })
+        self.transfer(self.write_timeout_ms.load(Ordering::SeqCst), |at| unsafe { WriteFile(handle, buf.as_ptr().cast(), len, std::ptr::null_mut(), at) })
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Write for Stream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        (&*self).write(buf)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -246,7 +295,7 @@ impl Listener {
         // failed first read, which closes that one connection.
         let replacement = Pending::new(&self.name, &self.sd, false).map_err(|e| std::io::Error::other(e.to_string()))?;
         let mut connected = slot.replace(replacement).ok_or_else(|| std::io::Error::other("the pipe has no instance"))?;
-        Ok(Stream::new(std::mem::replace(&mut connected.handle, Handle(std::ptr::null_mut()))))
+        Stream::new(std::mem::replace(&mut connected.handle, Handle(std::ptr::null_mut())))
     }
 }
 
@@ -277,5 +326,5 @@ pub fn connect(state: &Path) -> std::io::Result<Stream> {
     if process_principal(server)? != mine.0 {
         return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "the pipe is served by another user"));
     }
-    Ok(Stream::new(handle))
+    Stream::new(handle)
 }

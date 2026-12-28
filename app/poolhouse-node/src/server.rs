@@ -103,6 +103,7 @@ fn connection(mut stream: Stream, node: &Mutex<Node>, allowed: &Principal, net: 
     }
     let who = Peer::of(&stream);
     let mut challenge: Option<(String, Instant)> = None;
+    let mut relay_nonces: Option<(String, String)> = None;
     let mut failure_count = 0usize;
     let mut failure_window = Instant::now();
     while let Some(request) = read_frame(&mut stream)? {
@@ -140,6 +141,19 @@ fn connection(mut stream: Stream, node: &Mutex<Node>, allowed: &Principal, net: 
             }
             write_frame(&mut stream, &reply)?;
             continue;
+        }
+        if let Some(net) = net {
+            match request["method"].as_str() {
+                Some("relay_challenge") => {
+                    let (reply, nonces) = net.relays.challenge(&request);
+                    relay_nonces = nonces;
+                    write_frame(&mut stream, &reply)?;
+                    continue;
+                }
+                // the connection is the call from here on
+                Some("relay_serve" | "relay_call") => return crate::relay::local(net, stream, &who, &request, relay_nonces.take()),
+                _ => {}
+            }
         }
         let reply = crate::lease::rpc::serve(&|r| match net {
             Some(net) => Ok(net.call(r, &who)),

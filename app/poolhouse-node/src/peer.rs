@@ -14,10 +14,12 @@
 //! | `acts` | members | swap the signed acts of a governed pool, in pages (`gov::wire`) |
 //! | `boards`, `vector`, `pull`, `push` | members, for the boards this device shares with the caller (`sharing`) | board sync (`netsync`) |
 //! | `shard_caps`, `shard_put`, `shard_start`, `shard_status`, `shard_cancel` | members | test shards (`shard`) |
+//! | `relay`, `relay_back`, `relay_pickup` | members | a member call, which the connection then carries (`relay`) |
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
+use std::sync::mpsc::SyncSender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -243,6 +245,10 @@ pub enum Ended {
     Closed,
     /// The peer asked to be reached over this connection (`attach`): it cannot be dialed, so the requests now go the other way.
     Attached,
+    /// The connection is now a member's call to this device's daemon (`relay`).
+    Called(crate::relay::Member, crate::relay::Held),
+    /// The connection is the one a member that cannot be dialed opened for a call of this device's (`relay_pickup`).
+    PickedUp(SyncSender<crate::relay::Link>),
 }
 
 /// Serve one accepted connection, which holds ``place`` on the listener, until the peer closes it or is refused; a member that sends
@@ -275,14 +281,25 @@ pub fn serve(net: &Net, tcp: Arc<TcpStream>, place: Permit) -> Result<()> {
     net.session_opened(&fp);
     drop(handshake); // A waiting connection is not an in-flight handshake or storage writer.
     let result = serve_requests(net, &mut s, &der, ip, true, Some(&place));
-    // A channel has no deadline, also when the device became a member while this connection was a stranger's.
-    if matches!(result, Ok(Ended::Attached)) && s.stream.sock.disarm(IO_TIMEOUT).is_ok() {
-        place.keep();
-        net.register_reverse(PeerClient::accepted(s, place)?);
-        return Ok(());
+    match result {
+        // A channel has no deadline, also when the device became a member while this connection was a stranger's.
+        Ok(Ended::Attached) if s.stream.sock.disarm(IO_TIMEOUT).is_ok() => {
+            place.keep();
+            net.register_reverse(PeerClient::accepted(s, place)?);
+            return Ok(());
+        }
+        Ok(Ended::Called(member, held)) => net.relays.deliver(crate::relay::incoming(crate::relay::Link::of(s, Some(place)), member, held)),
+        Ok(Ended::PickedUp(taker)) => {
+            // a call that has given up closes the connection
+            let _ = taker.send(crate::relay::Link::of(s, Some(place)));
+        }
+        other => {
+            net.session_closed(&fp);
+            return other.map(|_| ());
+        }
     }
     net.session_closed(&fp);
-    result.map(|_| ())
+    Ok(())
 }
 
 /// Answer requests on ``s`` from the device with certificate ``der`` until it closes. ``allow_attach`` is false on a connection this
@@ -299,6 +316,24 @@ pub fn serve_requests<S: Read + Write>(net: &Net, s: &mut S, der: &[u8], ip: IpA
             if active {
                 return Ok(Ended::Attached);
             }
+            continue;
+        }
+        // A call takes over the connection, under no lock and no activity guard; `relay_back` comes only down a connection this
+        // device dialed.
+        let called = match req["op"].as_str() {
+            Some("relay") if allow_attach => Some(crate::relay::asked(net, der, ip).map(|(member, held)| Ended::Called(member, held))),
+            Some("relay_pickup") if allow_attach => Some(net.relays.picks_up(req["ticket"].as_str().unwrap_or(""), &cert_fingerprint(der)).map(Ended::PickedUp)),
+            _ => None,
+        };
+        if let Some(called) = called {
+            match called {
+                Ok(ended) => return Ok(ended),
+                Err(e) => write_frame_max(s, &reply_of(Err(e)), MAX_PEER_FRAME)?,
+            }
+            continue;
+        }
+        if !allow_attach && req["op"] == "relay_back" {
+            write_frame_max(s, &reply_of(crate::relay::call_back(net, der, ip, &req)), MAX_PEER_FRAME)?;
             continue;
         }
         let (result, revoked) = {

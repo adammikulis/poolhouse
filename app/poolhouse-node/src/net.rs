@@ -27,6 +27,7 @@ use crate::nearby::Nearby;
 use crate::node::Node;
 use crate::join_code::{context_for, new_code, Session, Window};
 use crate::peer::{self, PeerClient};
+use crate::relay::Relays;
 use crate::poolapi::NETWORK;
 use crate::poolops::wall_ms;
 use crate::shard::{self, Shards};
@@ -111,18 +112,11 @@ pub struct Net {
     attaching: Mutex<BTreeMap<String, Option<TcpStream>>>,
     /// Who holds a connection to the listener.
     places: Arc<Gate>,
+    /// The member calls this device has with others (`relay`).
+    pub relays: Arc<Relays>,
     /// The refused connections being drained.
     pub(crate) lingering: Arc<Gate>,
     this: OnceLock<Weak<Net>>,
-}
-
-/// Cleanup follows the owned setup even through unwind, without counting an idle connection as work.
-struct AttachCleanup<'a> { net: &'a Net, fingerprint: &'a str }
-impl Drop for AttachCleanup<'_> {
-    fn drop(&mut self) {
-        let Ok(_cleanup)=self.net.activity.maintenance(Source::Network) else { return };
-        if let Ok(mut kept)=locked(&self.net.attaching) { kept.remove(self.fingerprint); }
-    }
 }
 
 /// A member's place among the exchanges the periodic sync has out (`Net::syncing`), given up however the exchange ends or fails to start.
@@ -219,6 +213,7 @@ impl Net {
             (n.cert.clone(), n.stop.clone(), n.dir.clone(), n.activity.clone())
         };
         let shards = Shards::new(node.clone(), &dir, stop.clone())?;
+        let relays = Relays::open(&dir)?;
         let standing_of = node.clone();
         // Asked during a handshake, whose deadline is the peer's: the wait for the node's lock is not counted in it.
         let standing: StandingFn = Arc::new(move |fp| unhurried(|| tracked_node(&standing_of, Source::Peer)).map_or(Standing::Revoked, |n| n.members.standing(fp)));
@@ -229,7 +224,7 @@ impl Net {
             node, activity, server_config: server_config(&me, standing)?, me, port, stop, shards,
             window: Mutex::new(None), nearby: Nearby::default(), syncing: Mutex::new(BTreeSet::new()), beacon_stats: OnceLock::new(), loopback_is_segment: cfg.loopback_is_segment,
             reverse: Mutex::new(BTreeMap::new()), attaching: Mutex::new(BTreeMap::new()),
-            places: Gate::new(MOST_PEER_CONNECTIONS, MOST_PEER_PER_ADDRESS, PEER_RESERVED),
+            places: Gate::new(MOST_PEER_CONNECTIONS, MOST_PEER_PER_ADDRESS, PEER_RESERVED), relays,
             lingering: Gate::new(MOST_LINGERING, MOST_LINGERING, 0), this: OnceLock::new(),
         });
         let _ = net.this.set(Arc::downgrade(&net));
@@ -272,6 +267,12 @@ impl Net {
 
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        self.relays.stop();
+    }
+
+    /// This network, to keep on a thread of its own.
+    pub(crate) fn owned(&self) -> Option<Arc<Net>> {
+        self.this.get().and_then(Weak::upgrade)
     }
 
     /// Vouch for the address ``ip`` when ``fp`` is an active member; whether it is one.
@@ -646,107 +647,6 @@ impl Net {
         }
     }
 
-    /// Keep one connection open to ``fp`` for it to send this device requests down, unless one is already kept: this device may be behind
-    /// NAT, where the member cannot dial it but this device can dial the member. Returns the thread that keeps it, None when one is kept.
-    pub fn attach(&self, fp: &str, addr: SocketAddr) -> Option<std::thread::JoinHandle<()>> {
-        let net = self.this.get().and_then(Weak::upgrade)?;
-        let admitted = self.activity.admit_effect(Source::Network,EffectFlow::Attach).ok()?;
-        let mut kept = locked(&self.attaching).ok()?;
-        if kept.contains_key(fp) {
-            return None;
-        }
-        kept.insert(fp.to_string(), None);
-        drop(kept);
-        let owned = fp.to_string();
-        let started = std::thread::Builder::new().name("peer-attach".into()).spawn(move || {
-            let _ = net.attach_run(&owned, addr, admitted);
-        });
-        if started.is_err() {
-            locked(&self.attaching).ok()?.remove(fp);
-        }
-        started.ok()
-    }
-
-    fn attach_run(&self, fp: &str, addr: SocketAddr, admitted: AdmittedEffect) -> Result<()> {
-        let setup=self.activity.continue_effect(&admitted,Source::Network,EffectFlow::Attach).map_err(activity_error)?;
-        let _cleanup=AttachCleanup { net:self, fingerprint:fp };
-        if !self.is_member(fp) {
-            return Ok(());
-        }
-        let mut c = PeerClient::connect_long(&self.me, addr, Some(fp))?;
-        self.vouch_member(fp, addr.ip());
-        if let Some(slot) = locked(&self.attaching)?.get_mut(fp) {
-            *slot = c.closer();
-        }
-        c.call(&json!({"op": "attach"}))?;
-        self.session_opened(fp);
-        drop(setup);
-        drop(admitted);
-        let ended = c.serve(self, addr.ip());
-        self.session_closed(fp);
-        ended.map(|_| ())
-    }
-
-    pub(crate) fn is_member(&self, fp: &str) -> bool {
-        tracked_node(&self.node, Source::Network).is_ok_and(|n| n.members.is_active(fp))
-    }
-
-    /// Close the connections kept with devices this one no longer lists as active members, the ones it keeps open to a member (`attach`)
-    /// and the ones a member opened to it, and forget the addresses only such devices were at.
-    pub fn drop_removed(&self) {
-        let Ok(_activity) = self.activity.maintenance(Source::Network) else { return };
-        let mut held: BTreeSet<String> = self.attaching.lock().map(|m| m.keys().cloned().collect()).unwrap_or_default();
-        held.extend(self.reverse.lock().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default());
-        let Ok(node) = tracked_node(&self.node, Source::Network) else { return };
-        let gone: Vec<String> = held.into_iter().filter(|fp| !node.members.is_active(fp)).collect();
-        self.places.forget_unless(|fp| node.members.is_active(fp));
-        drop(node);
-        for fp in gone {
-            if let Ok(kept) = self.attaching.lock() {
-                if let Some(Some(stream)) = kept.get(&fp) {
-                    let _ = crate::sys::hang_up(stream);
-                }
-            }
-            let link = self.reverse.lock().ok().and_then(|m| m.get(&fp).cloned());
-            if let Some(link) = link {
-                self.drop_reverse(&fp, &link);
-            }
-        }
-    }
-
-    /// Hold the connection ``client`` (a member's, opened to this device) as the way to send that member requests; one from a device that is
-    /// not an active member is closed.
-    pub fn register_reverse(&self, client: PeerClient) {
-        let Ok(_activity) = self.activity.maintenance(Source::Network) else { return };
-        let fp = client.fingerprint.clone();
-        if !self.is_member(&fp) {
-            self.session_closed(&fp);
-            return;
-        }
-        let replaced = self.reverse.lock().ok().and_then(|mut m| m.insert(fp.clone(), Arc::new(Mutex::new(client))));
-        if replaced.is_some() {
-            self.session_closed(&fp);
-        }
-        self.mark_channel(&fp, true);
-    }
-
-    /// Record in the peer's facts whether it keeps a connection open to this device (`pool_status` says `channel`).
-    fn mark_channel(&self, fp: &str, open: bool) {
-        let Ok(_activity) = self.activity.maintenance(Source::Network) else { return };
-        if let Ok(mut n) = tracked_node(&self.node, Source::Network) {
-            n.facts.peer(fp).channel = open;
-        }
-    }
-
-    fn drop_reverse(&self, fp: &str, link: &Arc<Mutex<PeerClient>>) {
-        let Ok(_activity) = self.activity.maintenance(Source::Network) else { return };
-        let removed = self.reverse.lock().ok().is_some_and(|mut m| m.get(fp).is_some_and(|l| Arc::ptr_eq(l, link)) && m.remove(fp).is_some());
-        if removed {
-            self.session_closed(fp);
-            self.mark_channel(fp, false);
-        }
-    }
-
     /// Send one request to the member ``fp``: down the connection it opened to this device when it keeps one (it cannot be dialed), else
     /// to its address.
     pub fn call_member(&self, fp: &str, addr: Option<SocketAddr>, request: &Value) -> Result<Value> {
@@ -973,7 +873,7 @@ impl Net {
     }
 
     /// The active member other than this device that ``name`` names, and where it was last reached.
-    fn device_named(&self, node: &Node, name: &str) -> Result<(String, Option<SocketAddr>)> {
+    pub(crate) fn device_named(&self, node: &Node, name: &str) -> Result<(String, Option<SocketAddr>)> {
         let me = self.me.fingerprint();
         let found: Vec<Device> = node.members.active().into_iter().filter(|d| d.fingerprint != me && (d.fingerprint == name || d.name == name)).collect();
         let device = match found.as_slice() {
@@ -985,6 +885,10 @@ impl Net {
         Ok((device.fingerprint.clone(), addr))
     }
 }
+
+mod attach;
+#[cfg(test)]
+use attach::AttachCleanup;
 
 #[cfg(test)]
 mod tests;

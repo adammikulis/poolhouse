@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use poolhouse_node::beacon::BeaconConfig;
 use poolhouse_node::net::{Net, NetConfig};
 use poolhouse_node::node::{Node, INSTANCE_LOCK};
+use poolhouse_node::server::Server;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -30,6 +31,29 @@ pub fn device_with(cfg: NetConfig) -> Dev {
     let dir = tempfile::tempdir().unwrap();
     let node = Arc::new(Mutex::new(super::node(dir.path())));
     let net = Net::start(node.clone(), cfg).unwrap();
+    registered(dir, node, net)
+}
+
+/// A device whose node serves its local socket (pipe) as a node does, so a process connects to it; ``dir`` and ``port`` are those of
+/// a device that stopped, to start it again.
+pub fn served_device(dir: TempDir, port: u16) -> Dev {
+    let server = Server::bind(dir.path()).unwrap();
+    let node = server.node();
+    {
+        let mut n = node.lock().unwrap();
+        n.firsts = poolhouse_node::presence::Firsts::new(Box::new(super::SaysYes));
+        n.log_rotate_percent = 0;
+    }
+    let net = Net::start(node.clone(), NetConfig { listen: SocketAddr::from(([127, 0, 0, 1], port)), ..config(None) }).unwrap();
+    let server = server.attach(net.clone());
+    std::thread::spawn(move || server.serve());
+    if port != 0 {
+        return Dev { dir, node, net, token: String::new() };
+    }
+    registered(dir, node, net)
+}
+
+fn registered(dir: TempDir, node: Arc<Mutex<Node>>, net: Arc<Net>) -> Dev {
     let mut d = Dev { dir, node, net, token: String::new() };
     // The rig's own session is the person's: what only a person does (ending a place in the pool, who governs it, which devices count and get the
     // boards) is refused to every other session, and a test that does it as the device's main session does it as its person.

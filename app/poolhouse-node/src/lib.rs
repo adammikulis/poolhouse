@@ -64,6 +64,7 @@ pub mod quarantine;
 pub mod reach;
 pub mod reap;
 pub mod registry;
+pub mod relay;
 pub mod row;
 pub mod root_auth;
 pub mod rooms;
