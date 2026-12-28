@@ -367,11 +367,10 @@ def test_a_pinned_socket_takes_nothing_in_the_clear_once_its_tls_is_gone(tmp_pat
 ], ids=["read", "write", "send", "recv", "recv_into"])
 def test_a_pinned_socket_moves_nothing_before_the_leaf_is_checked(tmp_path, use):
     ident = tls.identity(tmp_path / "tls", "box")
-    with wire_server(ident) as server:
-        with socket.create_connection(server.address) as raw, \
-                exact_context(ident).wrap_socket(raw, do_handshake_on_connect=False) as early, \
-                pytest.raises(ssl.SSLError, match="not been checked"):
-            use(early)
+    with wire_server(ident) as server, socket.create_connection(server.address) as raw, \
+            exact_context(ident).wrap_socket(raw, do_handshake_on_connect=False) as early, \
+            pytest.raises(ssl.SSLError, match="not been checked"):
+        use(early)
     assert server.wire == b""
 
 
