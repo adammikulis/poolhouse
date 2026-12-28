@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from machine_guard import machine_servers
 
-from poolhouse import home, procscan, sentinel
+from poolhouse import accountroots, procscan, sentinel
 from poolhouse.serve import LlamaServerBackend, ServerManager, ServerSpec, free_port, mtp
 from poolhouse.testing.canned import canned_binary
 from poolhouse.testing.fakes import LLAMA_SERVER_FLAGS
@@ -286,7 +286,7 @@ def test_a_real_server_drafts_by_default_and_keeps_greedy_output(cache, tmp_path
     served with MTP off."""
     from poolhouse.client import Client
 
-    account = home.account_roots()[0].parent
+    account = accountroots.account_roots()[0].parent
     builds = sorted((account / ".poolhouse" / "llama.cpp" / "builds").glob("*/llama-server"))
     hub = account / ".cache" / "huggingface" / "hub"
     models = [p for p in hub.rglob("*.gguf") if mtp.embeds_head(p) and "mtp" not in p.name.lower()

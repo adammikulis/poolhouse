@@ -1155,7 +1155,7 @@ project-placing session are no agents) that still run a process the caller has a
 them runs in is an agent the node places, and a lead and a helper of one may do the same (the owner's rule of 2026-11-27); a node that does not answer, is older than this
 code or cannot read the process refuses the launch at once with the reason. The environment only narrows: a marked caller the node places in no session is neither an agent
 nor a terminal and is refused, so `env -i` does not hide an agent in a session's tree (the `person` gate refuses it) and a marked process outside every session's tree
-that names one is refused. The authority registry, its audit log, the project policies and the node's state are the account's own (`home.guarded`, `home.real_roots`): the environment moves them only in a
+that names one is refused. The authority registry, its audit log, the project policies and the node's state are the account's own (`accountroots.guarded`, `accountroots.real_roots`): the environment moves them only in a
 test run. The person's policy belongs to the project the node has registered around the launch's folder (a worktree and every other place of it give the same project),
 the temporary-folder exemption is gone, and a git repository the launch works in (the one named by `--project` or the folder the launcher runs in) that the node did not yet hold
 is registered by the launch itself, through the node's place verb, for an agent the node places and for a terminal outside any agent: naming a project is the base reach of a launch (the
@@ -1180,9 +1180,9 @@ table shows below the runner of one (`ancestry.UNATTENDED`: the agent job runner
 launcher, `poolhouse job start`, the start of a local agent (the command, a task's launch and the web page), every widening, the registration and removal of a
 project and the writing of a project policy (`ancestry.require_attended`), whatever sessions the node finds above it and whatever its environment says. The evidence
 is the command line of each process above the caller (`ancestry.unattended`). The runner is not one it started: it launches the agent it was made to run.
-The refusal is about the runner's setup. A test run (`home.under_test`) whose state root is neither the one the runner's environment names nor the account's
+The refusal is about the runner's setup. A test run (`accountroots.under_test`) whose state root is neither the one the runner's environment names nor the account's
 (compared by file identity, so another spelling of a folder is that folder; two roots not made yet cannot be told apart) acts on another setup and is not refused, so an agent runs the tests it was given that start agents; a command that sets another root and loads the test library
-passes too, as it passes every check `home.under_test` redirects. I17 also
+passes too, as it passes every check `accountroots.under_test` redirects. I17 also
 refuses a confined process every widening, registration, removal and policy write, wherever it is in the tree. **The gap:** outside a sandbox (an agent job;
 a process of a local agent that runs unconfined) a process whose parent has already ended has no runner above it: a double fork,
 or a background command of a shell that then ends, gives it the system's first process for a parent on macOS and Linux, and on Windows its parent id names an ended

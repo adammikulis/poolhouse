@@ -2,7 +2,7 @@
 
 import pytest
 
-from poolhouse import home, lan
+from poolhouse import accountroots, home, lan
 from poolhouse.fleet.daemon import ALL_INTERFACES, LOOPBACK, bind_address
 
 
@@ -14,7 +14,7 @@ def clean(monkeypatch):
 
 
 def real_home(monkeypatch, *, test=False):
-    monkeypatch.setenv(home.ROOT_ENV, str(home.account_roots()[0]))
+    monkeypatch.setenv(home.ROOT_ENV, str(accountroots.account_roots()[0]))
     monkeypatch.setattr(lan, "under_test", lambda: test)
 
 

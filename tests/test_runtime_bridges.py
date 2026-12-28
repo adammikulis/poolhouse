@@ -6,7 +6,7 @@ import pytest
 from git_world import Project, git
 
 from poolhouse import (
-    home,
+    accountroots,
     runtime,
     runtime_bridges,
     runtime_deploy,
@@ -20,7 +20,7 @@ SCRIPTS = {"poolhouse-workspace": "poolhouse.workspace.cli:main"}
 def routing(tmp_path, monkeypatch):
     state = tmp_path / "account" / ".poolhouse"
     monkeypatch.setenv("POOLHOUSE_HOME", str(state))
-    monkeypatch.setattr(home, "account_roots", lambda: (state, tmp_path / "cache"))
+    monkeypatch.setattr(accountroots, "account_roots", lambda: (state, tmp_path / "cache"))
     shared = state.parent / ".local" / "bin"
     shared.mkdir(parents=True)
     base = tmp_path / "git"
@@ -170,7 +170,7 @@ def test_foreign_reviewed_console_metadata_is_refused_before_commands_change(rou
 def test_moved_runtime_state_never_writes_account_command_bridges(routing, tmp_path, monkeypatch):
     plan, _ = routing
     actual = tmp_path / "another-account" / ".poolhouse"
-    monkeypatch.setattr(home, "account_roots", lambda: (actual, tmp_path / "cache"))
+    monkeypatch.setattr(accountroots, "account_roots", lambda: (actual, tmp_path / "cache"))
     assert runtime_bridges.planned(plan.checkout, plan.commit, plan.launchers) == {}
     assert not actual.parent.exists()
 

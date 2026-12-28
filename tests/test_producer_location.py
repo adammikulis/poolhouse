@@ -64,7 +64,7 @@ def test_tightens_owned_directory_without_creating_secret(root):
 
 
 def test_real_account_gate_before_root_io(root, monkeypatch):
-    monkeypatch.setattr(location.home, 'account_roots', lambda: (root, root / 'cache'))
+    monkeypatch.setattr(location.accountroots, 'account_roots', lambda: (root, root / 'cache'))
     calls = []
     def denied(_what):
         calls.append('gate')

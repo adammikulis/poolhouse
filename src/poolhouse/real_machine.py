@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from poolhouse import home
+from poolhouse import accountroots, home
 
 __all__ = ["Refused", "allowed", "refusal", "require"]
 
@@ -45,7 +45,7 @@ def refusal(*, under_test: bool | None = None, root: Path | None = None, module:
     """
     if _under_test() if under_test is None else under_test:
         return "this is a test run, which never touches this computer's keystore, password dialogs or desktop"
-    real = _resolved(root or home.account_roots()[0])
+    real = _resolved(root or accountroots.account_roots()[0])
     state = _resolved(home.home())
     if state != real:
         return f"the state directory is {state}, not your own {real}, so this is not the installed Poolhouse on this computer"
