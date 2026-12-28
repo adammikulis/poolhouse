@@ -1,5 +1,5 @@
 # Every folder poolhouse keeps under its state root (`~/.poolhouse`), read from the first part of each
-# `home.state("...")` and `home.guarded("...")` under src/poolhouse, a literal or a string constant.
+# `home.state("...")` and `accountroots.guarded("...")` under src/poolhouse, a literal or a string constant.
 # tests/test_state_folders.py holds this file equal to that scan.
 
 [[folder]]

@@ -117,7 +117,8 @@ def test_checkout_uses_verified_blobs_without_filters(repository, tmp_path):
 
 
 def test_registry_requires_explicit_selection_and_unshare_closes_source(repository, tmp_path):
-    registry = ProjectRegistry(tmp_path / "daemon", "pc", (repository,))
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
     with pytest.raises(source.ProjectError):
         registry.share(str(repository))
     project = registry.share(registry.candidates()[0]["id"])
@@ -128,7 +129,8 @@ def test_registry_requires_explicit_selection_and_unshare_closes_source(reposito
 
 
 def test_http_source_requires_auth_and_transfers_verified_checkout(repository, tmp_path):
-    registry = ProjectRegistry(tmp_path / "daemon", "pc", (repository,))
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
     project = registry.share(registry.candidates()[0]["id"])
     runner = JobRunner(tmp_path / "jobs")
     token = macauth.derive(b"p" * 32)
@@ -155,7 +157,8 @@ def test_http_source_requires_auth_and_transfers_verified_checkout(repository, t
 @pytest.mark.parametrize("payload", [{"action": "share", "candidate_id": "../../etc"},
                                     {"action": "unknown", "candidate_id": "x"}])
 def test_ui_project_share_refuses_arbitrary_paths(repository, tmp_path, payload):
-    registry = ProjectRegistry(tmp_path / "daemon", "pc", (repository,))
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
     answers = []
     signed_in = SimpleNamespace(projects=registry, credentialed=lambda cookie: True)
     request = SimpleNamespace(ui=signed_in, cookie="", path="/ui/projects", method="POST",

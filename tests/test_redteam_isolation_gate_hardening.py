@@ -35,12 +35,12 @@ except caller.AgentRefused as why:
 """
 PATHS = """
 import json
-from poolhouse import authority, home
+from poolhouse import accountroots, authority, home
 from poolhouse.isolation import ancestry, policy
 outside = [str(authority._file()), str(home.state("node"))]
-with home.using_real_roots():
-    inside = [str(authority._file()), str(policy.path_of("project")), str(home.guarded("authority-audit.jsonl")), str(ancestry.node_state()),
-              str(home.under_test())]
+with accountroots.using_real_roots():
+    inside = [str(authority._file()), str(policy.path_of("project")), str(accountroots.guarded("authority-audit.jsonl")), str(ancestry.node_state()),
+              str(accountroots.under_test())]
 print("PATHS" + json.dumps(inside + outside))
 """
 
