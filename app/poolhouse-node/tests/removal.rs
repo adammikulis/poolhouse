@@ -66,7 +66,7 @@ fn a_board_sync_in_progress_with_a_member_that_is_then_removed_stops() {
     a.join_with_code(&b);
     let (wa, wb) = (writer(&a, "a"), writer(&b, "b"));
     let mut live = PeerClient::connect(&a.net.me, b.addr(), Some(&b.fp())).unwrap();
-    netsync::peer_boards(&mut live).unwrap();
+    netsync::peer_boards(&mut live, &[]).unwrap();
     remove(&a, &b);
     wb.say("written by the removed device");
     let got = netsync::sync_board(&a.node, &mut live, "demo");

@@ -88,13 +88,15 @@ impl crate::node::Node {
         out
     }
 
-    /// The boards a recent sync made the same here and on ``fingerprint`` and that are still shared with it; None when there was none
-    /// lately, so that what was learned earlier is never shown as current.
+    /// The boards a recent sync made the same here and on ``fingerprint`` and that are still shared with it: empty when a recent sync found
+    /// none that the two give each other, None when there was no recent one, so that what was learned earlier is never shown as current.
     fn boards_in_sync_with(&self, fingerprint: &str, now: u64) -> Option<Vec<String>> {
         let lately = 5 * crate::net::SYNC_EVERY.as_millis() as u64;
-        let held: Vec<&String> = self.facts.peers.get(fingerprint)?.boards.iter()
-            .filter(|(_, at)| now.saturating_sub(**at) <= lately).map(|(board, _)| board).collect();
-        (!held.is_empty()).then(|| held.into_iter().filter(|board| self.shares(board, fingerprint)).cloned().collect())
+        let recent = |at: u64| now.saturating_sub(at) <= lately;
+        let peer = self.facts.peers.get(fingerprint)?;
+        let held: Vec<&String> = peer.boards.iter().filter(|(_, at)| recent(**at)).map(|(board, _)| board).collect();
+        (!held.is_empty() || recent(peer.none_in_common_ms))
+            .then(|| held.into_iter().filter(|board| self.shares(board, fingerprint)).cloned().collect())
     }
 
     /// The pool as a local client sees it: members with what is known of each, the policy,
