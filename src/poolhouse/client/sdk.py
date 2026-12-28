@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import socket
 from contextlib import suppress
 from typing import Any
 
 import httpx2
 from openai import AsyncOpenAI
 
+from poolhouse.hangup import hang_up
 from poolhouse.http import Cancellation, Options, ServerError, cancel_scope, open_stream
 
 
@@ -43,13 +43,8 @@ class _Body(httpx2.AsyncByteStream):
         raw = getattr(fp, "raw", None)
         sock = getattr(raw, "_sock", None)
         if sock is not None:
-            with suppress(OSError):
-                sock.shutdown(socket.SHUT_RDWR)
-                taken = sock.detach()  # -1 when an earlier close already took it
-                if taken >= 0:
-                    with socket.socket(fileno=taken):
-                        pass
-        self.response.close()
+            hang_up(sock)   # a read may be running on another thread; this ends it
+        await asyncio.to_thread(self.response.close)   # which waits for that read, and only then frees the descriptor
 
 
 def _open_response(url: str, data: bytes, cancelled: Cancellation, options: Options, service: Any = None) -> Any:
