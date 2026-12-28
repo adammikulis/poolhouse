@@ -128,6 +128,95 @@ def test_registry_requires_explicit_selection_and_unshare_closes_source(reposito
         registry.snapshot(project.id, project.source_hash)
 
 
+def test_unshare_during_share_prevents_publish(repository, tmp_path):
+    """Unshare during an in-progress share prevents the share from publishing."""
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
+    project = registry.share(registry.candidates()[0]["id"])
+    
+    unshare_completed = threading.Event()
+    share_started = threading.Event()
+    original_build = source.build
+    
+    def slow_build(root, identifier):
+        share_started.set()
+        unshare_completed.wait()
+        return original_build(root, identifier)
+    
+    source.build = slow_build
+    try:
+        share_error = [None]
+        
+        def do_share():
+            try:
+                registry.share(registry.candidates()[0]["id"])
+            except source.ProjectError as e:
+                share_error[0] = e
+        
+        share_thread = threading.Thread(target=do_share)
+        share_thread.start()
+        share_started.wait()
+        registry.unshare(project.id)
+        unshare_completed.set()
+        share_thread.join()
+    finally:
+        source.build = original_build
+    
+    # The share should have failed
+    assert share_error[0] is not None
+    assert "unshared while" in str(share_error[0])
+    # The project should still be unshared
+    assert not registry.get(project.id).shared
+    with pytest.raises(source.ProjectError):
+        registry.snapshot(project.id, project.source_hash)
+
+
+def test_unshare_during_first_share_prevents_publish(repository, tmp_path):
+    """Unshare during the first share (when project was never shared) still prevents publishing."""
+    registry = ProjectRegistry(tmp_path / "daemon", "pc")
+    registry.discover((repository,))
+    project_id = registry.candidates()[0]["id"]
+    
+    unshare_completed = threading.Event()
+    share_started = threading.Event()
+    original_build = source.build
+    
+    def slow_build(root, identifier):
+        share_started.set()
+        unshare_completed.wait()
+        return original_build(root, identifier)
+    
+    source.build = slow_build
+    try:
+        share_error = [None]
+        
+        def do_share():
+            try:
+                registry.share(project_id)
+            except source.ProjectError as e:
+                share_error[0] = e
+        
+        share_thread = threading.Thread(target=do_share)
+        share_thread.start()
+        share_started.wait()
+        
+        # Unshare fails because project was never shared, but bumps generation
+        with pytest.raises(source.ProjectError, match="not shared here"):
+            registry.unshare(project_id)
+        
+        unshare_completed.set()
+        share_thread.join()
+    finally:
+        source.build = original_build
+    
+    # The share should have failed
+    assert share_error[0] is not None
+    assert "unshared while" in str(share_error[0])
+    assert not registry.get(project_id).shared
+
+
+
+
 def test_http_source_requires_auth_and_transfers_verified_checkout(repository, tmp_path):
     registry = ProjectRegistry(tmp_path / "daemon", "pc")
     registry.discover((repository,))

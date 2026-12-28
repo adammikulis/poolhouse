@@ -229,6 +229,7 @@ class ProjectRegistry:
         self._candidates: dict[str, Path] = {}
         self._registered: set[str] = set()
         self._projects: dict[str, Project] = {}
+        self._generations: dict[str, int] = {}
         stored = read_json(self.path, {})
         self._coding = stored.get("coding_selection", {"id": None, "revision": 0})
         self._coding_receipts = stored.get("coding_receipts", {})
@@ -408,6 +409,8 @@ class ProjectRegistry:
         if root is None:
             raise source.ProjectError("Choose an available local project")
         identifier = identity(root)
+        with self.lock:
+            generation = self._generations.get(identifier, 0)
         manifest, packed = source.build(root, identifier)
         source.verify(packed, identifier, manifest["source_hash"])
         project = Project(id=identifier, name=name.strip() or root.name, root=str(root),
@@ -416,6 +419,8 @@ class ProjectRegistry:
                           archive_sha256=hashlib.sha256(packed).hexdigest(), size_bytes=manifest["size_bytes"],
                           files=len(manifest["files"]), excluded_files=manifest["excluded_files"])
         with self.lock:
+            if self._generations.get(identifier, 0) != generation:
+                raise source.ProjectError("Project was unshared while its source was being read")
             target = self._bundle(project)
             with writing(target) as temporary:
                 temporary.write_bytes(packed)
@@ -427,6 +432,7 @@ class ProjectRegistry:
     def unshare(self, identifier: str) -> None:
         with self.lock:
             project = self.get(identifier)
+            self._generations[identifier] = self._generations.get(identifier, 0) + 1
             if not project.shared:
                 raise source.ProjectError("Project is not shared here")
             project.shared = project.chosen = False
