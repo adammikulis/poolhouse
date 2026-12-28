@@ -1,5 +1,5 @@
-"""The daily card checks on a device that already serves a model: the agent job round trip takes that server through the broker's lease,
-the check that needs the card empty says so by itself, and both wait their turn behind other work with a bound.
+"""The daily checks that use the device, on one that already serves a model: the agent job round trip takes that server through
+the broker's lease, the check that needs it empty says so by itself, and both wait their turn behind other work with a bound.
 
 The servers are real processes and the broker and its leases are real. PLUMBING ONLY: each server is the canned protocol server
 (`poolhouse.testing.canned`), which marks every reply `[CANNED RESPONSE, NOT A MODEL]`, and the stand-in for `poolhouse job` asks no
@@ -94,7 +94,7 @@ def test_letting_go_of_a_lease_that_only_took_a_server_up_stops_it_not_even_when
     assert serve_cli.main(["down", str(info.port)]) == 0
 
 
-def test_the_round_trip_waits_its_turn_behind_work_on_the_card_and_says_when_it_could_not_have_it(tmp_path, up, words):
+def test_the_round_trip_waits_its_turn_behind_work_on_the_device_and_says_when_it_could_not_have_it(tmp_path, up, words):
     run, step = an_agent_job_step(tmp_path, lambda: "")
     held = ["the device is claimed: a bench (pid 1)"]
     turns = iter([held, held, []])
@@ -119,44 +119,44 @@ def test_a_server_is_full_only_when_every_slot_of_it_is_processing():
         assert reclaim.all_busy(server.base_url) is True
 
 
-def a_card_job(tmp_path, clock: Clock) -> record.Record:
-    return cli.add_job(job_file(tmp_path, "check free-card\ncheck agent-round-trip\n"), cli.Asked(clock.now - 1, clock.now + 600, name="daily-card-checks"),
+def a_job_of_both(tmp_path, clock: Clock) -> record.Record:
+    return cli.add_job(job_file(tmp_path, "check free-device\ncheck agent-round-trip\n"), cli.Asked(clock.now - 1, clock.now + 600, name="served-checks"),
                        identity=ME, cwd=tmp_path, begin=lambda _job: None)
 
 
-def card_checks(monkeypatch, ran: list) -> None:
+def stand_in_checks(monkeypatch, ran: list) -> None:
     """The round trip answers ok and `down` is counted, so what is under test is when each check runs."""
     monkeypatch.setattr(checks, "CHECKS", tuple(
         checks.Check(one.name, one.flow, one.job, one.alone,
                      (lambda _run, _step: ran.append("round-trip") or ("ok", "answered")) if one.name == "agent-round-trip"
-                     else (lambda _run, _step: ran.append("free-card") or ("ok", "down left nothing")))
+                     else (lambda _run, _step: ran.append("free-device") or ("ok", "down left nothing")))
         for one in checks.CHECKS))
 
 
-def test_a_served_model_skips_only_the_check_that_needs_the_card_empty_and_nothing_stops_it(tmp_path, monkeypatch, device_broker):
+def test_a_served_model_skips_only_the_check_that_needs_the_device_empty_and_nothing_stops_it(tmp_path, monkeypatch, device_broker):
     broker, process = device_broker
     model = tmp_path / "plumbing.gguf"
     model.write_bytes(b"GGUF")
     granted = broker.lease(Ask(purpose="chat", models=(str(model),), pid=process().pid, label="a chat"), timeout=60.0)
     ran: list = []
-    card_checks(monkeypatch, ran)
+    stand_in_checks(monkeypatch, ran)
     clock = Clock()
-    made = a_card_job(tmp_path, clock)
+    made = a_job_of_both(tmp_path, clock)
     assert drive(made, broker, clock) == "done", record.load(made.id).why
     free, trip = record.results(record.load(made.id).current)
-    assert free["state"] == "skipped" and "free-card" in free["why"] and f"port {granted.port}" in free["why"], free
+    assert free["state"] == "skipped" and "free-device" in free["why"] and f"port {granted.port}" in free["why"], free
     assert "a chat" in free["why"], free
     assert (trip["state"], ran) == ("ok", ["round-trip"])
     assert granted.port in broker.servers and broker_holds.JOB_CLAIM not in broker.claims
     assert clock.slept == 0, "a server up is not waited for: it stays up"
 
 
-def test_the_check_that_needs_the_card_empty_waits_its_turn_behind_work_and_then_runs(tmp_path, monkeypatch, device_broker):
+def test_the_check_that_needs_the_device_empty_waits_its_turn_behind_work_and_then_runs(tmp_path, monkeypatch, device_broker):
     broker, process = device_broker
     worker = process()
     assert Wire(broker, worker.pid).claim(broker_holds.GPU_CLAIM, {"purpose": "a training run"})["granted"]
     ran: list = []
-    card_checks(monkeypatch, ran)
+    stand_in_checks(monkeypatch, ran)
     clock = Clock()
 
     def sleep(seconds: float) -> None:
@@ -166,19 +166,19 @@ def test_the_check_that_needs_the_card_empty_waits_its_turn_behind_work_and_then
             Wire(broker, worker.pid).unclaim(broker_holds.GPU_CLAIM)
 
     clock.sleep = sleep
-    made = a_card_job(tmp_path, clock)
+    made = a_job_of_both(tmp_path, clock)
     assert drive(made, broker, clock) == "done", record.load(made.id).why
     assert [one["state"] for one in record.results(record.load(made.id).current)] == ["ok", "ok"]
-    assert ran == ["free-card", "round-trip"] and 60 <= clock.slept < 120, clock.slept
+    assert ran == ["free-device", "round-trip"] and 60 <= clock.slept < 120, clock.slept
 
 
-def test_the_check_that_needs_the_card_empty_gives_up_after_its_bound_and_says_who_has_the_card(tmp_path, monkeypatch, device_broker):
+def test_the_check_that_needs_the_device_empty_gives_up_after_its_bound_and_says_who_has_the_device(tmp_path, monkeypatch, device_broker):
     broker, process = device_broker
     assert Wire(broker, process().pid).claim(broker_holds.GPU_CLAIM, {"purpose": "a training run"})["granted"]
     ran: list = []
-    card_checks(monkeypatch, ran)
+    stand_in_checks(monkeypatch, ran)
     clock = Clock()
-    made = a_card_job(tmp_path, clock)
+    made = a_job_of_both(tmp_path, clock)
     assert drive(made, broker, clock) == "done", record.load(made.id).why
     free, trip = record.results(record.load(made.id).current)
     assert free["state"] == "skipped" and "a training run" in free["why"], free
