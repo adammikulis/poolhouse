@@ -8,15 +8,18 @@
 
 from __future__ import annotations
 
-import subprocess
+import os
 import sys
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 import sealed_git  # noqa: E402
 import renames  # noqa: E402
+
+from poolhouse import runtime_git  # noqa: E402
 
 MAX_BYTES = 1 << 20
 EXTENSIONS = frozenset({
@@ -32,8 +35,9 @@ PACKAGE_DATA = ("src/poolhouse/data/", "src/poolhouse/spec/data/")
 SHIPPED = frozenset({"src/poolhouse/spec/data/draft_vocab.npy"})
 
 
-def _git(*args: str) -> str:
-    done = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=False)
+def _git(*args: str, stdin: str | None = None) -> str:
+    """Standard output of a git command in the hook's own environment, which names the index of the commit; a failure ends the hook."""
+    done = runtime_git.run(None, *args, env=os.environ, timeout=None, input=stdin, decode=("utf-8", "surrogateescape"))
     if done.returncode != 0:
         raise SystemExit(f"no-data-files: git {' '.join(args)} failed: {done.stderr.strip()}")
     return done.stdout
@@ -45,11 +49,9 @@ def sizes(objects: list[str]) -> dict[str, int]:
     alone = {name for name in objects if "\n" in name or name.endswith("\r")}
     found = {name: int(_git("cat-file", "-s", name).strip()) for name in alone}
     lines = [name for name in dict.fromkeys(objects) if name not in alone]
-    done = subprocess.run(["git", "cat-file", "--batch-check=%(objectsize)"], input="".join(f"{name}\n" for name in lines),
-                          capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", check=False)
-    answers = done.stdout.splitlines()
-    if done.returncode != 0 or len(answers) != len(lines):
-        raise SystemExit(f"no-data-files: git cat-file failed: {done.stderr.strip()}")
+    answers = _git("cat-file", "--batch-check=%(objectsize)", stdin="".join(f"{name}\n" for name in lines)).splitlines()
+    if len(answers) != len(lines):
+        raise SystemExit(f"no-data-files: git cat-file answered {len(answers)} of {len(lines)} names")
     for name, answer in zip(lines, answers, strict=True):
         if not answer.isdigit():
             raise SystemExit(f"no-data-files: git has no size for {name}: {answer}")
@@ -67,9 +69,7 @@ def _objects(*args: str, stdin: str | None = None) -> str:
 
 def merging() -> bool:
     """Whether the index holds a merge in progress."""
-    done = subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"],
-                          capture_output=True, text=True, check=False)
-    return done.returncode == 0 and bool(done.stdout.strip())
+    return bool(runtime_git.git(None, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False, env=os.environ, timeout=None))
 
 
 def breaks(path: str, size: int, packaged: bool = True) -> dict[str, str]:

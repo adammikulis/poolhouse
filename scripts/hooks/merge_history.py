@@ -10,11 +10,15 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from poolhouse import runtime_git
 
 MARKER_SIZE = 32 + secrets.randbelow(64)
 """How long the conflict markers of a merge made here are: drawn for each run, so no line a file already holds reads as one."""
@@ -30,8 +34,7 @@ class Merged:
 
 def output(*args: str, env: dict[str, str] | None = None, cwd: str | None = None) -> subprocess.CompletedProcess:
     """git in this repository (or the one ``env`` names), reading real objects and never their replacements."""
-    done = subprocess.run(["git", *args], capture_output=True, check=False, cwd=cwd,
-                          env={**(os.environ if env is None else env), "GIT_NO_REPLACE_OBJECTS": "1"})
+    done = runtime_git.run(cwd, *args, env={**(os.environ if env is None else env), "GIT_NO_REPLACE_OBJECTS": "1"}, timeout=None, decode=None)
     return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode("utf-8", "replace"),
                                        done.stderr.decode("utf-8", "replace"))
 

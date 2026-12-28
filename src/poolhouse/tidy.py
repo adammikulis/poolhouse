@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psutil
 
-from poolhouse import branches, devbranch, jobs, lan, leftovers, lock, trees
+from poolhouse import branches, devbranch, jobs, lan, leftovers, lock, runtime_git, trees
 from poolhouse.gitstate import git
 from poolhouse.log import say
 from poolhouse.serve import process
@@ -91,10 +91,9 @@ def fetch(root: Path) -> str:
     try:
         if not _has_origin(root):
             return ""
-        done = subprocess.run(["git", "-C", str(root), "fetch", "--prune", "--quiet", branches.REMOTE], capture_output=True,
-                              text=True, check=False, timeout=NETWORK_S, stdin=subprocess.DEVNULL,
-                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        done = runtime_git.run(root, "fetch", "--prune", "--quiet", branches.REMOTE, timeout=NETWORK_S,
+                               env=runtime_git.environment(account=True, protocols=runtime_git.TRANSPORTS))
+    except (OSError, RuntimeError) as error:
         return f"kept what was merged since the last fetch: origin could not be fetched ({error})"
     return "" if not done.returncode else f"kept what was merged since the last fetch: {done.stderr.strip()[-200:]}"
 

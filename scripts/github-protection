@@ -26,6 +26,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from poolhouse import runtime_git  # noqa: E402
+
 CHECKOUT = ROOT
 """The checkout whose git configuration names the origin and the credential helpers of this device."""
 DOC = "docs/github-protection.md"
@@ -36,6 +40,7 @@ SIGNER = "RELEASE_SIGNING_KEY"
 PROTECTED = (
     ".github/", ".claude/", "packaging/", "SECURITY.md", "pyproject.toml", "budgets.json",
     "scripts/hooks/", "scripts/gates/", "scripts/budgets", "scripts/sealed_git*", "scripts/primary_sync.py", "scripts/ci_watch.py",
+    "scripts/srcpath.py", "src/poolhouse/runtime_git.py",   # what the push check runs git with
     "scripts/test*",
     "src/poolhouse/test_cli.py", "src/poolhouse/testentry.py",
     "scripts/release-key", "scripts/github-protection", "scripts/audit_gate.py",
@@ -156,8 +161,7 @@ def owners_of(path: str, rules: list[tuple[str, list[str]]]) -> tuple[str, list[
 
 
 def tracked_files() -> list[str]:
-    done = subprocess.run(["git", "ls-files"], capture_output=True, text=True, cwd=ROOT, check=False)
-    return done.stdout.splitlines() if done.returncode == 0 else []
+    return runtime_git.git(ROOT, "ls-files", check=False, env=os.environ, timeout=None, hooks=True).splitlines()
 
 
 def check_codeowners(files: list[str] | None = None) -> list[str]:
@@ -482,9 +486,10 @@ def gh_state() -> str:
 
 
 def git_out(*args: str) -> str:
-    """The output of a read-only git command in the checkout; empty when it fails."""
-    done = subprocess.run(["git", *args], capture_output=True, text=True, cwd=CHECKOUT, check=False)
-    return done.stdout.strip() if done.returncode == 0 else ""
+    """The output of a read-only git command in the checkout; empty when it fails.
+
+    It reads the configuration a push here would use, so it keeps this process's environment and leaves the hooks path as configured."""
+    return runtime_git.git(CHECKOUT, *args, check=False, env=os.environ, timeout=None, hooks=True)
 
 
 ORIGIN = re.compile(

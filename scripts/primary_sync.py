@@ -40,16 +40,6 @@ LOG_MAX = 100_000
 UNDER_WAY = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer")
 
 
-def run(root: Path, *args: str, timeout: float) -> subprocess.CompletedProcess[str]:
-    """``git -C root args`` without a prompt, ended after ``timeout`` seconds (a timeout is a failed process)."""
-    env = {**lg.clean_env(), "GIT_TERMINAL_PROMPT": "0"}
-    try:
-        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, errors="replace", check=False,
-                              env=env, stdin=subprocess.DEVNULL, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(args, 124, "", f"did not finish in {timeout:.0f} s")
-
-
 def said(done: subprocess.CompletedProcess[str]) -> str:
     """The first line git printed to stderr, or its exit status."""
     return next((ln.strip() for ln in (done.stderr or done.stdout).splitlines() if ln.strip()), f"exit {done.returncode}")[:200]
@@ -57,7 +47,7 @@ def said(done: subprocess.CompletedProcess[str]) -> str:
 
 def remote_head(root: Path, dev: str) -> str:
     """The id `origin` holds for the development branch, or an empty string when it cannot be asked."""
-    done = run(root, "ls-remote", REMOTE, f"refs/heads/{dev}", timeout=NET_S)
+    done = lg.git(root, "ls-remote", REMOTE, f"refs/heads/{dev}", check=False, timeout=NET_S)
     return done.stdout.split()[0] if done.returncode == 0 and done.stdout.split() else ""
 
 
@@ -68,7 +58,8 @@ def arrived(root: Path, dev: str, sha: str, wait_s: float, poll_s: float) -> boo
         head = remote_head(root, dev)
         if head == sha:
             return True
-        if head and run(root, "fetch", "--quiet", REMOTE, f"+refs/heads/{dev}:refs/remotes/{REMOTE}/{dev}", timeout=NET_S).returncode == 0 \
+        spec = f"+refs/heads/{dev}:refs/remotes/{REMOTE}/{dev}"
+        if head and lg.git(root, "fetch", "--quiet", REMOTE, spec, check=False, timeout=NET_S).returncode == 0 \
                 and lg.is_ancestor(root, sha, head):
             return True
         if time.monotonic() >= end:
@@ -78,7 +69,7 @@ def arrived(root: Path, dev: str, sha: str, wait_s: float, poll_s: float) -> boo
 
 def in_the_way(path: Path, dev: str) -> str:
     """The plain reason the checkout at ``path`` is not to be moved, or an empty string when it may be."""
-    branch = run(path, "symbolic-ref", "--short", "-q", "HEAD", timeout=NET_S).stdout.strip()
+    branch = lg.git(path, "symbolic-ref", "--short", "-q", "HEAD", check=False, timeout=NET_S).stdout.strip()
     if dev in lg.PROTECTED:
         return f"{dev} is the owner's"
     if not branch or branch != dev:
@@ -87,7 +78,7 @@ def in_the_way(path: Path, dev: str) -> str:
     busy = next((name for name in UNDER_WAY if (git_dir / name).exists()), "")
     if busy:
         return f"the primary checkout has a merge, rebase or similar under way ({busy})"
-    status = run(path, "status", "--porcelain", "--untracked-files=all", timeout=NET_S)
+    status = lg.git(path, "status", "--porcelain", "--untracked-files=all", check=False, timeout=NET_S)
     if status.returncode:
         return f"the primary checkout's state could not be read ({said(status)})"
     if status.stdout.strip():
@@ -101,7 +92,7 @@ def once(root: Path, dev: str) -> str:
     why = in_the_way(path, dev)
     if why:
         return f"primary-sync: left alone: {why}"
-    fetched = run(path, "fetch", "--quiet", REMOTE, f"+refs/heads/{dev}:refs/remotes/{REMOTE}/{dev}", timeout=NET_S)
+    fetched = lg.git(path, "fetch", "--quiet", REMOTE, f"+refs/heads/{dev}:refs/remotes/{REMOTE}/{dev}", check=False, timeout=NET_S)
     if fetched.returncode:
         return f"primary-sync: left alone: {REMOTE} could not be fetched ({said(fetched)})"
     ref = f"refs/remotes/{REMOTE}/{dev}"
@@ -110,7 +101,7 @@ def once(root: Path, dev: str) -> str:
         return f"primary-sync: the primary checkout is at {head[:12]}, level with {REMOTE}/{dev} or ahead of it"
     if not lg.is_ancestor(path, head, target):
         return f"primary-sync: left alone: the primary checkout and {REMOTE}/{dev} have each moved on ({head[:12]} and {target[:12]})"
-    merged = run(path, "merge", "--ff-only", "--quiet", ref, timeout=MERGE_S)
+    merged = lg.git(path, "merge", "--ff-only", "--quiet", ref, check=False, timeout=MERGE_S)
     if merged.returncode:
         return f"primary-sync: left alone: the fast-forward was refused ({said(merged)})"
     return f"primary-sync: the primary checkout moved from {head[:12]} to {target[:12]}"

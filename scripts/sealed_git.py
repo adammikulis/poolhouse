@@ -12,6 +12,10 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import srcpath  # noqa: F401
+
+from poolhouse import runtime_git
+
 PROTECTED = ("main", "master")
 REDIRECTS = re.compile(
     r"^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX|REPLACE_REF_BASE"
@@ -43,15 +47,16 @@ def clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def git(root: Path | str, *args: str, check: bool = True, env: dict[str, str] | None = None,
-        stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    """Run ``git -C root args`` in the checkout, with its configuration, and return the completed process.
+        stdin: str | None = None, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+    """Run ``git -C root args`` in the checkout, with its configuration and hooks and no prompt, and return the completed process.
 
-    ``env`` replaces the environment of :func:`clean_env`. A command that reads commits or trees is refused: it goes through :func:`sealed`.
+    ``env`` replaces the environment of :func:`clean_env`; a command still running after ``timeout`` seconds is status 124. A command that
+    reads commits or trees is refused: it goes through :func:`sealed`.
     """
     if args and args[0] in OBJECT_COMMANDS:
         raise ValueError(f"git {args[0]} reads commits and trees: run it with sealed()")
-    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, errors="replace",
-                          check=False, env=clean_env() if env is None else {**env, **STORED}, input=stdin)
+    done = runtime_git.run(root, *args, env={**(clean_env() if env is None else env), **STORED, "GIT_TERMINAL_PROMPT": "0"},
+                           hooks=True, timeout=timeout, input=stdin)
     if check and done.returncode:
         raise RuntimeError(f"git {' '.join(args)}: {(done.stderr or done.stdout).strip()}")
     return done
@@ -66,7 +71,7 @@ def scratch() -> Path:
         (base / name).mkdir()
     env = {**{k: os.environ[k] for k in SEALED_KEEP if k in os.environ}, "HOME": str(base / "home"), "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TEMPLATE_DIR": str(base / "templates")}
-    done = subprocess.run(["git", "init", "-q", "--bare", str(base / "git")], cwd=base, env=env, capture_output=True, text=True, check=False)
+    done = runtime_git.run(base, "init", "-q", "--bare", str(base / "git"), env=env, timeout=None)
     if done.returncode:
         raise RuntimeError(f"git init: {done.stderr.strip()}")
     (base / "git" / "config").write_text(SEALED_CONFIG, encoding="utf-8")
@@ -95,20 +100,15 @@ def sealed_env(objects: Path, write: bool) -> dict[str, str]:
     return env
 
 
-def sealed_command(root: Path | str, *args: str, write: bool = False) -> tuple[list[str], dict[str, str]]:
-    """The argument list and environment that run ``git args`` on the objects of the repository at ``root``, in an empty bare repository.
+def sealed_bytes(root: Path | str, *args: str, stdin: str | None = None, write: bool = False) -> subprocess.CompletedProcess[bytes]:
+    """Run ``git args`` on the objects of the repository at ``root``, in an empty bare repository, and return the raw process.
 
     No configuration, attribute file, hook, ref, replace ref, graft or commit graph of the checkout, the user or the system reaches
     the command, so its answer is a function of the commits it is given. Name commits by id: no ref is visible. ``write`` lets it
     store objects in the checkout's object directory (a merge's tree); otherwise they go to the empty repository.
     """
-    return ["git", *args], sealed_env(store(root), write)
-
-
-def sealed_bytes(root: Path | str, *args: str, stdin: str | None = None, write: bool = False) -> subprocess.CompletedProcess[bytes]:
-    """Run ``git args`` as :func:`sealed_command` says and return the raw process."""
-    argv, env = sealed_command(root, *args, write=write)
-    return subprocess.run(argv, cwd=scratch(), env=env, capture_output=True, check=False, input=None if stdin is None else stdin.encode())
+    return runtime_git.run(scratch(), *args, env=sealed_env(store(root), write), timeout=None,
+                           input=None if stdin is None else stdin.encode(), decode=None)
 
 
 def sealed(root: Path | str, *args: str, check: bool = True, stdin: str | None = None,

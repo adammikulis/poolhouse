@@ -9,13 +9,12 @@ that one deletion through.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from poolhouse import devbranch
+from poolhouse import devbranch, runtime_git
 from poolhouse.gitstate import git
 
 __all__ = ["DELETE_ENV", "delete_local", "delete_remote", "development_holds", "landed_tip", "open_pull_requests", "protected",
@@ -110,10 +109,6 @@ def delete_local(root: Path | str, name: str, sha: str) -> None:
 def delete_remote(root: Path | str, remote: str, name: str, sha: str) -> str:
     """Delete the branch ``name`` of ``remote`` if it is still at ``sha``; empty, or why it stays (the push hook's reason too)."""
     ref = f"refs/heads/{name}"
-    env = {**os.environ, DELETE_ENV: ref, "GIT_TERMINAL_PROMPT": "0"}
-    try:
-        done = subprocess.run(["git", "-C", str(root), "push", f"--force-with-lease={ref}:{sha}", remote, f":{ref}"], env=env,
-                              capture_output=True, text=True, check=False, timeout=NETWORK_S, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return f"the deletion did not finish ({error})"
+    env = {**runtime_git.environment(account=True, protocols=runtime_git.TRANSPORTS), DELETE_ENV: ref}
+    done = runtime_git.run(root, "push", f"--force-with-lease={ref}:{sha}", remote, f":{ref}", env=env, timeout=NETWORK_S, hooks=True)
     return "" if not done.returncode else " ".join(done.stderr.split())[:400]

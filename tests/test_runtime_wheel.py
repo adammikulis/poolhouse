@@ -56,15 +56,18 @@ def test_stamp_records_the_source_and_hashes_every_installed_file(tmp_path):
 def test_build_uses_the_committed_snapshot_of_the_named_commit(tmp_path, monkeypatch, frozen):
     host = tmp_path / "host" / "python"
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
-    calls = []
+    calls, archived = [], []
+
+    def git(folder, *words, **options):
+        archived.append((folder, words, options))
+        with zipfile.ZipFile(words[words.index("--output") + 1], "w") as archive:
+            archive.writestr("pyproject.toml", "[project]\nname='poolhouse'\n")
+            for name in ("train", "bench", "gym", "world"):
+                archive.writestr(f"src/poolhouse/{name}/__init__.py", "")
+        return ""
 
     def run(argv, timeout):
         calls.append(argv)
-        if argv[0] == "git" and "archive" in argv:
-            with zipfile.ZipFile(argv[argv.index("--output") + 1], "w") as archive:
-                archive.writestr("pyproject.toml", "[project]\nname='poolhouse'\n")
-                for name in ("train", "bench", "gym", "world"):
-                    archive.writestr(f"src/poolhouse/{name}/__init__.py", "")
         if "wheel" in argv:
             wheels = Path(argv[argv.index("--wheel-dir") + 1])
             made = _wheel(wheels / "poolhouse-0.1.0-py3-none-any.whl")
@@ -74,14 +77,16 @@ def test_build_uses_the_committed_snapshot_of_the_named_commit(tmp_path, monkeyp
 
     monkeypatch.setattr(runtime_wheel, "_run", run)
     monkeypatch.setattr(runtime_wheel.runtime_git, "object_view", lambda checkout, view: None)
+    monkeypatch.setattr(runtime_wheel.runtime_git, "git", git)
     chosen = runtime.Runtime(tmp_path / "new-prefix", COMMIT, "0.1.0", runtime.identity())
     monkeypatch.setattr(runtime_wheel, "_candidate_prepare", lambda wheel, commit, checkout, **kw: chosen)
     stage = tmp_path / "stage"
     stage.mkdir()
     assert runtime_wheel.build(tmp_path, COMMIT, stage, timeout=7, target=runtime_wheel.Target(host=host)) == chosen
-    assert calls[0][-1] == COMMIT
-    assert calls[1][0] == str(host)
-    assert str(tmp_path) not in calls[1]
+    [(folder, words, options)] = archived
+    assert (folder, words[0], words[-1], options) == (stage / "git-view", "archive", COMMIT, {"timeout": 7})
+    assert calls[0][0] == str(host)
+    assert str(tmp_path) not in calls[0]
     assert not any("install" in argv for argv in calls)
     assert not any("-e" in argv for argv in calls)
     with pytest.raises(ValueError, match="full commit"):

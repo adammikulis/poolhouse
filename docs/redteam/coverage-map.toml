@@ -1390,7 +1390,11 @@ tests = ["tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_fi
          "tests/test_redteam_backlog.py::test_a_job_whose_landed_bytes_are_not_utf8_is_not_taken_as_landed_and_raises_nothing",
          "tests/test_runtime_git.py::test_the_closed_environment_inherits_nothing_and_allows_no_transport",
          "tests/test_runtime_git.py::test_a_call_runs_no_hook_of_the_repository",
-         "tests/test_runtime_git.py::test_a_git_that_does_not_answer_is_a_result_and_a_named_error"]
+         "tests/test_runtime_git.py::test_a_git_that_does_not_answer_is_a_result_and_a_named_error",
+         "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
+         "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name",
+         "tests/test_runtime_git.py::test_the_tidy_fetches_the_checkouts_own_origin_whatever_git_dir_names",
+         "tests/test_runtime_git.py::test_a_remote_branch_is_deleted_from_the_checkouts_own_origin_whatever_git_dir_names"]
 note = "Every local git call is this one argv run: the checkout is the value of git -C and each word one argument, with no shell; no filesystem monitor or hook of the repository unless the caller asks for hooks; a closed environment with no transport unless the caller names the account or a protocol; a stall or a git that cannot start is a result, not a hang"
 
 [[group]]
@@ -1464,14 +1468,14 @@ tests = ["tests/test_redteam_push.py::test_a_hostile_folder_and_hostile_branch_n
 note = "the push of an ended run's branch starts git from an argument list with no shell, no input and a time limit, to the run's own branch name only: a hostile folder or branch name stays one argument, and a refused push is said and never forced"
 
 [[group]]
-match = ["spawn:branches.py:delete_remote", "spawn:branches.py:open_pull_requests", "spawn:tidy.py:claimed", "spawn:tidy.py:fetch"]
+match = ["spawn:branches.py:open_pull_requests", "spawn:tidy.py:claimed"]
 status = "covered"
-count = 4
+count = 2
 tests = ["tests/test_redteam_tidy.py::test_a_hostile_branch_name_is_one_argument_when_the_tidy_deletes_it_here_and_on_origin",
          "tests/test_redteam_tidy.py::test_a_hostile_branch_with_an_open_pull_request_or_a_claim_is_kept_by_name",
          "tests/test_redteam_tidy.py::test_a_folder_named_to_run_a_command_is_fetched_from_and_tidied_as_a_folder",
          "tests/test_redteam_tidy.py::test_a_hostile_remote_branch_is_deleted_only_by_its_exact_name"]
-note = "The tidy starts git, gh and poolhouse-workspace with no shell and fixed argv; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
+note = "The tidy starts gh and poolhouse-workspace with no shell and fixed argv, and git through the one runner; a branch of a remote, a claim, a pull request's branch and the repository's folder are named by others and stay one argument, read back as data. The one deletion passes the push hook's own proof first."
 
 [[group]]
 match = ["spawn:*"]
