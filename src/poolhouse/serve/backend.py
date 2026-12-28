@@ -596,8 +596,8 @@ class LlamaServerBackend(ServerBackend):
         if spec.context > 0:      # 0 says nothing, and llama-server decides (-c 0 is its default)
             argv += ["-c", str(spec.context)]
 
-        if spec.device == "cpu":
-            argv += ["-ngl", "0"]
+        if spec.device == "cpu" or str(spec.n_gpu_layers) == "0":
+            argv += ["-ngl", "0", "--device", "none", "--no-op-offload"]   # with no layers offloaded it still takes card memory
         elif spec.n_gpu_layers == "auto":
             argv += ["-ngl", "99"]
         elif spec.n_gpu_layers is not None:

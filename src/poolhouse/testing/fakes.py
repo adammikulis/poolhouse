@@ -362,6 +362,7 @@ LLAMA_SERVER_FLAGS = (
     "-ngld, --gpu-layers-draft, --n-gpu-layers-draft N", "--spec-draft-type-k TYPE",
     "--spec-draft-type-v TYPE", "--spec-ngram-mod-n-max N", "--spec-ngram-mod-n-min N",
     "--lookup-cache-static FNAME", "--lookup-cache-dynamic FNAME",
+    "-dev, --device <dev1,dev2,..>", "--op-offload, --no-op-offload",
 )
 """Every flag `poolhouse.serve.backend.ServerSpec` can put on a command line."""
 
