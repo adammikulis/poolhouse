@@ -12,7 +12,7 @@ Bar and checked state: [docs/release-readiness.md](docs/release-readiness.md). N
 
 | Release step, in order | Next | Where |
 |---|---|---|
-| Merge ready work | Finish the draft #268 | `docs/landing.md` |
+| Windows runs without WSL (required) | Native launch, deleting the WSL path, then the installer. Re-cut from closed #146 `f6c4789b047347d214d0905bdfa613d9b673a5f3` | `fleet/launch.py`, `fleet/wsl*.py` |
 | Remove the last agent script | Once installed runtimes all smoke-test with `poolhouse workspace`, delete the `poolhouse-workspace` script and move its callers (hooks, guards, messages, the node's messages, agent hooks) to the routed form | `pyproject.toml`, `scripts/hooks/`, `src/poolhouse/agent_hooks.py` |
 | Prove the one-job rename | Check live that a job of each kind runs, stops and shows in the app | `docs/design-job-rename.md` |
 
@@ -46,20 +46,20 @@ A check that cannot run says why and stops nothing; every held state has a teste
 |---|---|---|---|
 | 1 | A long agent run keeps the server's prompt cache | Merged. Open: with the model server restarted on the installed build, rerun a long agent task as the live proof | #113 |
 | 2 | Current llama.cpp with the newest draft head serves Qwen3.8-Flash-Next by default | Merged. Open: live proof of head choice, fallback and reuse on the real model, clean speed compared with the older fork, attack pass on the automatic head download | #120, branch `feat/adaptive-mtp-bench` |
-| 3 | Strata engine | Served on a Windows 24 GB card (`unsloth-ud-iq2_xs`, context 262,144, MTP, 64 to 111 tok/s). Open: the same on the Apple silicon computer with MTP and DFlash2 beside llama.cpp | #116, `docs/strata.md` |
+| 3 | Strata engine | Served on a Windows 24 GB card (context 262,144, MTP). Open: the same on the Apple silicon computer with MTP and DFlash2 beside llama.cpp | #116, `docs/strata.md` |
 | 4 | Faster serving settings the measurements show, then the 27B quant comparisons | Measure with a job with a schedule once the device is free | `docs/schedules.md`, `docs/examples/qwen3.8-27b-quants.toml` |
 | 4a | One 1M-token context shared by 8 slots, at most 512k a session; agents choose no size (owner approved) | Fix the small-machine test, check a live server's `/props` `n_ctx`, review; after installing, restart the Qwen4 server at 1M (approved) and verify | #492 |
 | 4b | Fastest way to run Qwen4-35B-A3B on Apple silicon, after 4a | llama.cpp (and Q4) against oMLX, MTPLX, Kapitsa, mlx-vlm, Strata and Splash, leased, one at a time, on real prompts (`bench speed --prompt-file`): prefill, decode, first token at 4K to 256K, cache reuse, 4 streams, sustained, tool calls. Downloads are approved for testing only; a new default or trusted publisher needs the owner | `docs/model-benchmarks.md`, `serve/python_engines.py` |
 | 5 | Backlog runner follow-ups | Start the next job while a finished one is rechecked, same verdict; a module that exits 0 early must not pass; a stop that fails must not mark the job ready; a lead whose terminal was killed reads as live | `src/poolhouse/backlog_check.py`, `src/poolhouse/backlog_run.py` |
 | 6 | An agent is cut off only for want of progress | Live proof of narrower later reviews and the repeat note. Replace or justify fixed limits: `SHELL_DEFAULT_S`, `SHELL_MAX_S`, 120 s a git call, `MOST_SECONDS`, `MOST_RUNS`, `FOLDER_BYTES`, the 30 s capture stall. Tell a fix pass what its reviewer ran | `agent_job_review.py`, `isolation/environment.py`, `agent_task_candidate.py` |
 | 7 | One agent toolbox for every harness: send and ask any agent by name, read and reply, notes, project memory and backlog jobs, one implementation behind command and tools | Design and build | `src/poolhouse/lead_bridge.py`, `src/poolhouse/isolation/session_verbs.py` |
-| 8 | A session on `--on URL` holds a lease on this computer's server | Hold a lease for the session, with a test. A stopped attempt found: the fit check raises before an adopt-only lease, and `ServerFailed` and `BrokerError` escape the session | `src/poolhouse/harnessing.py` |
-| 9 | One private-folder helper replaces `mkdir(mode=0o700)` | On Windows that mode grants the system and administrators too, so folders made so fail `windows_private.problem` (#174, #177 fixed two). Give the ~94 places one helper that restricts the folder, with a test | `src/poolhouse`, `runtime.protect` |
+| 8 | A session on `--on URL` holds a lease on this computer's server | Hold a lease for the session, with a test. Stopped attempt: fit-check and broker errors escape the session | `src/poolhouse/harnessing.py` |
+| 9 | One private-folder helper replaces `mkdir(mode=0o700)` | On Windows that mode grants the system and administrators too, so folders made so fail `windows_private.problem`. Give the ~94 places one helper that restricts the folder, with a test | `src/poolhouse`, `runtime.protect` |
 | 10 | `runtime ensure --checkout PATH` from a clone on a non-development branch | Fails with "git rev-parse failed: fatal: Needed a single revision": name the branch it needs, with a test | `src/poolhouse/runtime_source.py`, `runtime_trust.py` |
-| 11 | `poolhouse test --confine` refuses every run | The broker adds runner plugins that the confined selector check does not admit ("unadmitted pytest plugin or worker option"). With that fixed, run `test_kernel_selector_admission.py` and `test_test_kernel_isolation.py`, which expect "fixture admission" where the fixture plan now refuses | `scripts/testrun.py`, `scripts/testcommand.py`, `scripts/testkit/kernel_isolation.py` |
+| 11 | `poolhouse test --confine` refuses every run | The broker adds runner plugins that the confined selector check does not admit ("unadmitted pytest plugin or worker option"). With that fixed, run `test_kernel_selector_admission.py` and `test_test_kernel_isolation.py` | `scripts/testrun.py`, `scripts/testcommand.py`, `scripts/testkit/kernel_isolation.py` |
 | 12 | `strata-proof` adopts a running Strata server and sizes prompts by the server's count | It starts a second ~40 GiB server and assumes 4 characters a token (really ~2.8), so its 245,000 step exceeds 262,144: reuse the server and its lengths, with tests | `src/poolhouse/serve/strata/proof.py` |
-| 13 | The first lease on a fresh Windows runtime races its library install | Failed once with "the libraries could not be installed" although they had; a retry started. Wait for the install, with a test | `src/poolhouse/serve/strata` |
-| 14 | A Mac node cannot dial a Windows node that dials it | Its dial failed with `No route to host` though `nc` connected: likely the node's own macOS Local Network grant. The two connect directly since 2026-12-28; check which side dialled. #493 names a missing grant | `src/poolhouse/node_permission.py` |
+| 13 | The first lease on a fresh Windows runtime races its library install | It failed once though they installed. Wait for the install, with a test | `src/poolhouse/serve/strata` |
+| 14 | A Mac node cannot dial a Windows node that dials it | Likely the node's macOS Local Network grant (#493). Direct since 2026-12-28; check which side dialled | `src/poolhouse/node_permission.py` |
 
 ## 2. Security of pool membership (paused)
 
@@ -68,6 +68,7 @@ A check that cannot run says why and stops nothing; every held state has a teste
 | A contrived command can still print what the person folder holds | Fix each gap in the review record of #497 with a test, then an attack pass | `src/poolhouse/protectedwrites.py` |
 | Joining a pool needs an explicit choice, and the serving device decides who gets a board | Merged, attack pass done. Open: `scripts/pool-check` and proof on two computers | #118 |
 | A device that left and is admitted again without a code starts with no shared boards | An admit from before the leave still counts as vouching for it: count only vouched admits since the last leave, with a test | `app/poolhouse-node/src/gov/roster.rs` |
+| Sharing a project's board (#593) leaves three gaps, none worse than before | Members learn unshared boards' names from share rows on `pool`; a board made again at the same path stays shared; a process with no parent token counts as a main session | `sharing.json`, `app/poolhouse-node` |
 
 ## 3. Devices work together (paused)
 
@@ -77,15 +78,15 @@ Aim: one phone app, and Mac and Windows apps, ready to pair; tell the owner when
 |---|---|---|
 | Another device's bench jobs (refused to members: the bench starts a model server and writes the measuring store, neither boxed); jobs on a member device on Windows (no box there, so refused) | Box the bench and its model server, then let members measure; the Windows box | `src/poolhouse/fleet/api.py` (`/bench`), `src/poolhouse/isolation/member_box.py` |
 | Live proof of member compute between two real devices of the owner's pool | Bind, run a job, chat, and read files across the owner's Mac and PC | `docs/pools-and-serving.md` |
-| Windows runs natively, without WSL (#146 is old and conflicting) | Re-cut what is wanted: WSL removal, installer hooks and Windows installer check; then confinement of model server and agents | #146 |
 | Android app (`app/android`; #527 makes the phone a pool node, #489 gives one UI) | Join or found a pool from the app; run it on a physical phone (none has run it) | `app/android/README.md`, #527, #489 |
-| Approvals in the app for the actions a person chooses (the rule is in `AGENTS.md`) | Build it in the new app: choices all start off, a request shows exactly what will happen, no answer means no action. Keep the node's approval protocol; the old Java approval app and its native library are gone from `app/android` | `docs/phone-approval.md`, `app/poolhouse-node/src/gov/`, `app/android/` |
+| Approvals in the app for the actions a person chooses (the rule is in `AGENTS.md`) | Build it in the new app: choices all start off, a request shows exactly what will happen, no answer means no action. Keep the node's approval protocol | `docs/phone-approval.md`, `app/poolhouse-node/src/gov/`, `app/android/` |
 
 ## 4. New features (paused)
 
 | Item | Next | Where |
 |---|---|---|
 | A Code view in the app, phone and desktop | OpenCode starts only from the terminal (`poolhouse-opencode`) and agent jobs. Pick a project and model, watch and steer the agent with its edits and test results; a phone shows a session running on a pool device. Start after #489 | `fleet/web/components/agent-jobs-view.html`, `docs/harnesses.md` |
+| Keep the vision projector in system RAM when the card is short (`--no-mmproj-offload`) | Images stay and the context gets the VRAM; `models fit` counts it and serving picks it by itself | `src/poolhouse/serve` |
 
 ## 5. Landing, checks and friction (paused)
 
