@@ -186,7 +186,6 @@ def test_shared_sidebar_routes_channels_dms_threads_and_saved_model_chats(chat_b
     expect(board.get_by_role('button', name='Send', exact=True)).to_be_in_viewport()
     page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Chat', exact=True).click()
     sidebar.get_by_role('link', name='Experiment plan', exact=True).click()
-    expect(page.locator('#conversation-model')).to_be_visible()
     expect(page.locator('#chat-messages')).to_contain_text('Compare the two evaluation runs.')
     expect(page.locator('#conversation-model').get_by_role('textbox', name='Message', exact=True)).to_be_in_viewport()
     expect(page.locator('#chat-send')).to_be_in_viewport()
