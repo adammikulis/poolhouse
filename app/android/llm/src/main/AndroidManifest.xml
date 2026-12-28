@@ -14,8 +14,6 @@
         android:protectionLevel="signature" />
 
     <application>
-        <activity android:name="app.poolhouse.llm.ui.LocalChatActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name="app.poolhouse.llm.ui.ModelsActivity" android:exported="false" />
         <service android:name="app.poolhouse.llm.android.PoolService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name="app.poolhouse.llm.android.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <provider

@@ -792,6 +792,9 @@ ends at once where the change cannot affect Windows, `scripts/ci_windows.py`)
 and the informational `affected` job, and a development push runs only the `gates` job. An agent never runs the full suite locally, including by naming every
 test file. The available `quick` and `gate` commands serve relevant verification work, not a routine sync ceremony.
 
+**Phone changes are proven on the emulator first** (`python app/android/phone_check.py --out <folder>`); a person's phone only
+for what the emulator cannot show. Both, and that list, are in [app/android/README.md](../app/android/README.md).
+
 - The coordinator obtains independent review for security-adjacent changes and integrates in a claimed checkout,
   using an isolated worktree for concurrent work or conflicts. Check the combined surfaces that changed when the
   integration introduces behavior not covered by the workers' evidence. Run structural/security checks, generated

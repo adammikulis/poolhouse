@@ -1,9 +1,9 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    alias(libs.plugins.kotlin.jvm)
-    alias(libs.plugins.kotlin.serialization)
-    // The sample computer (src/testFixtures) answers the protocol checks here and the screen tests of :app.
+    id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    // The sample computer (src/testFixtures) answers the protocol checks here.
     `java-test-fixtures`
 }
 
@@ -19,6 +19,7 @@ kotlin {
 dependencies {
     api(libs.coroutines.core)
     api(libs.serialization.json)
+    implementation(libs.zxing.core)
     testFixturesImplementation(libs.coroutines.core)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
@@ -36,6 +37,6 @@ tasks.register("sampleClasspath") {
 
 tasks.test {
     // The contract's worked examples are read from the repository, so the app and the computer are held to one document.
-    systemProperty("poolhouse.root", rootProject.projectDir.resolve("../..").canonicalPath)
+    systemProperty("poolhouse.root", projectDir.resolve("../../..").canonicalPath)
     testLogging { events("failed") }
 }
