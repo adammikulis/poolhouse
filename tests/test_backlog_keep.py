@@ -102,7 +102,7 @@ def test_the_runners_server_is_given_back_by_its_holder_once_unused(monkeypatch)
     seen: list = []
     monkeypatch.setattr(backlog_keep.public, "held", lambda model, size, terms, **_more: seen.append(terms) or types.SimpleNamespace(
         lease="1a2b3c4d", model=model, state="queued"))
-    monkeypatch.setattr(hub, "located", lambda _name: "/models/Qwen4-35B-A3B-UD-Q6_K_XL.gguf")
+    monkeypatch.setattr(hub, "located", lambda _name, **_how: "/models/Qwen4-35B-A3B-UD-Q6_K_XL.gguf")
     backlog_keep.serve()
     [terms] = seen
     assert terms.idle_s == backlog_keep.HOLD_IDLE_S > 0 and not terms.wait, "a runner that ends or is held leaves nothing up for long"
@@ -118,7 +118,7 @@ def test_the_device_daemon_command_hands_the_job_keeper_to_the_host(monkeypatch)
 def asked_of_the_broker(monkeypatch, *, installed: bool = True) -> list:
     """Plumbing only: the broker is replaced by a recorder, so no model is loaded; ``installed`` says whether the hub finds the job model."""
     seen: list = []
-    monkeypatch.setattr(hub, "located", lambda _name: "/models/Qwen4-35B-A3B-UD-Q6_K_XL.gguf" if installed else None)
+    monkeypatch.setattr(hub, "located", lambda _name, **_how: "/models/Qwen4-35B-A3B-UD-Q6_K_XL.gguf" if installed else None)
     monkeypatch.setattr(backlog_keep.public, "held", lambda model, size, terms, **more: seen.append((model, size, more)) or types.SimpleNamespace(
         lease="1a2b3c4d", model=model, state="queued"))
     return seen
