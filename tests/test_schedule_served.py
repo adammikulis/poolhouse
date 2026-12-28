@@ -24,7 +24,7 @@ from test_schedule_runner import Clock, drive
 
 from poolhouse import agent_job_passes, agent_job_record, harnessing, schedule_record as record
 from poolhouse.ownership import lease_file, recorded_servers
-from poolhouse.schedule import checks, cli, execute
+from poolhouse.schedule import checks, cli, device, execute
 from poolhouse.serve import broker_holds, cli as serve_cli, reclaim
 from poolhouse.serve.backend import ServerSpec
 from poolhouse.serve.broker import Ask
@@ -182,9 +182,15 @@ def test_the_check_that_needs_the_device_empty_gives_up_after_its_bound_and_says
     ran: list = []
     stand_in_checks(monkeypatch, ran)
     clock = Clock()
+
+    def sleep(seconds: float) -> None:
+        clock.now += 600   # ten minutes a look: the bound is hours
+        clock.slept += 600
+
+    clock.sleep = sleep
     made = a_job_of_both(tmp_path, clock)
     assert drive(made, broker, clock) == "done", record.load(made.id).why
     free, trip = record.results(record.load(made.id).current)
     assert free["state"] == "skipped" and "a training run" in free["why"], free
     assert trip["state"] == "ok" and ran == ["round-trip"]
-    assert 3600 <= clock.slept < 3700, clock.slept
+    assert device.STEP_WAIT_S <= clock.slept <= device.STEP_WAIT_S + 600, clock.slept

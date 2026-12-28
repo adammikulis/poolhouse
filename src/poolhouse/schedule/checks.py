@@ -267,7 +267,7 @@ class Turn:
     """Every server up, named with who holds it."""
     full: Callable[[str], bool] = reclaim.all_busy
     """Whether every slot of the server at an address is working."""
-    wait_s: float = device.TURN_S
+    wait_s: float = device.STEP_WAIT_S
     look_s: float = 15.0
 
 

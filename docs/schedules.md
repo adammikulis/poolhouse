@@ -120,7 +120,7 @@ A job of checks starts at its time, whatever the device is doing. A model that s
 - `agent-round-trip` takes the server that is up as it stands (`poolhouse job start --served`): a shared chat server with 32,768
   tokens a slot or more, the widest first. It starts, stops and reloads none. With servers up and none of them such a one it is
   skipped, naming them.
-- Both card checks wait their turn for an hour at most: behind a measurement, a claim on the card or a model that is loading, and
+- Both card checks wait their turn for `STEP_WAIT_S` (docs/limits.md) at most: behind a measurement, a claim on the card or a model that is loading, and
   the round trip also while every slot of the served model is working. A turn that never comes is `skipped`, naming what held it.
 - `free-card` needs an empty device, since `poolhouse serve down` is what it runs. It reserves the device at its own step and stops
   nothing for it: with any server up it is skipped at once, naming the port, the model and who holds it, and the other checks of

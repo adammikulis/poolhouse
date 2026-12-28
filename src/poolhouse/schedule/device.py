@@ -16,10 +16,11 @@ from poolhouse.serve.broker import BrokerError
 from poolhouse.serve.broker_holds import GPU_CLAIM, JOB_CLAIM, MODEL_START
 from poolhouse.serve.manager import measurement_on_the_card, measurement_said
 
-__all__ = ["TURN_S", "Device", "blockers", "claimed", "served"]
+__all__ = ["STEP_WAIT_S", "Device", "blockers", "claimed", "served"]
 
-TURN_S = 3600.0
-"""The longest a check waits its turn behind other work on the card before it is skipped."""
+STEP_WAIT_S = 6 * 3600.0
+"""How long a started job waits for the device before a step: again before a bench step, should its reservation have been lost, and
+a check for its turn behind other work."""
 
 
 def _in_use(server: dict[str, Any]) -> str:
