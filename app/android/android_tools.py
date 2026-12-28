@@ -17,6 +17,7 @@ import os
 import platform
 import shutil
 import stat
+import subprocess
 import sys
 import tarfile
 import time
@@ -366,8 +367,6 @@ def provide_rust(root: Path, env: dict[str, str], refused: Refused) -> dict[str,
             raise Missing(f"Rust {RUST} for {RUST_TARGET} is not on this computer and is not downloaded: {why}.")
         for name in ("RUSTUP_HOME", "CARGO_HOME"):
             Path(own[name]).mkdir(parents=True, exist_ok=True)
-        import subprocess  # noqa: PLC0415 - only a first build installs Rust
-
         done = subprocess.run([rustup, "toolchain", "install", RUST, "--profile", "minimal", "--target", RUST_TARGET, "--no-self-update"],
                               env={**env, **own}, check=False)
         if done.returncode != 0:

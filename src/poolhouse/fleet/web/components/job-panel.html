@@ -7,6 +7,7 @@ chat-view .chatmain[data-list=closed][data-jobs=closed] { grid-template-columns:
 chat-view .chatmain[data-list=closed] .chats,chat-view .chatmain[data-jobs=closed] .job-panel { display:none; }
 chat-view .conversation-panel-controls { grid-column:1/-1; min-width:0; display:flex; justify-content:flex-end; gap:6px; padding:6px 12px; border-bottom:1px solid var(--line); background:var(--bg-raised); }
 chat-view .conversation-panel-controls button { margin:0; }
+@media(max-height:460px) { chat-view .conversation-panel-controls { padding-block:2px; } chat-view .conversation-panel-controls button { min-height:28px; padding-block:2px; } }
 chat-view .job-panel { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; overflow-y:auto; padding:calc(16px * var(--ui-density,1)); background:var(--bg-sunken); border-left:1px solid var(--line); }
 chat-view .job-panel h2 { margin:0; font-size:1rem; }
 chat-view .chat-job-list { display:grid; gap:6px; }
