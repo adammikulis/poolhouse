@@ -24,7 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poolhouse import agent_job_candidate, agent_job_grade, agent_job_record, bench, home, runtime_git
+from poolhouse import (
+    agent_job_candidate,
+    agent_job_grade,
+    agent_job_record,
+    bench,
+    home,
+    runtime_git,
+)
 from poolhouse.bench.keep import save
 from poolhouse.bench.scoreboard import job_server
 from poolhouse.files import sha256_file
