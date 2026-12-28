@@ -224,6 +224,7 @@ class Device:
             path = self.state / name if name != "looks" else self.root / name
             if path.is_file():
                 said.append(f"--- {name}\n{path.read_text(encoding='utf-8', errors='replace')[-3000:]}")
+        said += [f"--- running: {process.pid} {process.info['cmdline']}" for process in self.processes()]
         return "\n".join(said)
 
     def noted(self) -> str:
@@ -238,9 +239,14 @@ class Device:
             time.sleep(0.05)
         pytest.fail(f"no {what} within {within_s:.0f}s\n{self.logs()}", pytrace=False)
 
+    def goes_on(self, supervisor: psutil.Process, said: str) -> None:
+        """``supervisor`` reports ``said`` about a handover it tried, and is still there."""
+        self.until(lambda: not supervisor.is_running() or said in self.noted(), f"report that {said}")
+        assert supervisor.is_running(), f"the supervisor left for a successor that could not take its place\n{self.logs()}"
+
     def stays_down(self) -> None:
         """Every process of this root leaves, and none comes back."""
-        self.until(lambda: not self.processes(), f"end of {[p.info['cmdline'] for p in self.processes()]}", 30)
+        self.until(lambda: not self.processes(), "end of every process under this root", 30)
         time.sleep(QUIET_S)
         assert [p.info["cmdline"] for p in self.processes()] == [], self.logs()
         assert node_health(self.state) is None
@@ -261,7 +267,10 @@ class Device:
 
 
 def runs_from(process: psutil.Process, prefix: Path) -> bool:
-    return os.path.normcase(process.cmdline()[0]).startswith(os.path.normcase(str(prefix) + os.sep))
+    try:
+        return os.path.normcase(process.cmdline()[0]).startswith(os.path.normcase(str(prefix) + os.sep))
+    except (psutil.Error, OSError):   # it has exited, so it runs from nowhere
+        return False
 
 
 @pytest.fixture
@@ -335,7 +344,7 @@ def test_a_successor_that_cannot_start_leaves_the_supervisor_running(device):
     old = device.install(newer=False)
     first = device.start(old)
     bad = device.install(tail=b"2", files={"poolhouse/node_launch.py": "raise ImportError('a successor that cannot start')\n"})
-    device.until(lambda: "did not start" in device.noted(), "report that the successor did not start")
+    device.goes_on(first, "did not start")
     node = device.until(lambda: device.node_on(bad), "a node of the new runtime")
     time.sleep(QUIET_S)
     assert (device.supervisor().pid, device.node_on(bad)) == (first.pid, node), device.logs()
@@ -350,7 +359,7 @@ def test_a_successor_that_cannot_be_executed_leaves_the_supervisor_running(devic
     old = device.install(newer=False)
     first = device.start(old)
     new = device.install(tail=b"2", hook=CANNOT_EXEC)
-    device.until(lambda: "cannot hand over" in device.noted(), "report of the failed handover")
+    device.goes_on(first, "cannot hand over")
     device.until(lambda: device.node_on(new), "the node started again")
     assert (device.supervisor().pid, runs_from(first, old)) == (first.pid, True), device.logs()
     device.stop()
@@ -361,7 +370,7 @@ def test_a_successor_that_ends_while_it_waits_leaves_the_supervisor_running(devi
     old = device.install(newer=False, hook=SLOW_END)
     first = device.start(old)
     new = device.install(tail=b"2", hook=ENDS_WAITING)
-    device.until(lambda: "ended while it waited" in device.noted(), "report that the successor ended")
+    device.goes_on(first, "ended while it waited")
     device.until(lambda: device.node_on(new), "the node started again")
     assert (device.supervisor().pid, runs_from(first, old)) == (first.pid, True), device.logs()
     device.stop()
