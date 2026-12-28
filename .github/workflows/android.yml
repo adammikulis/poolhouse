@@ -1,12 +1,13 @@
 name: android
-# The Android app: its protocol checks (app/android/core, on a real TLS socket), Android lint and the debug APK. The build fetches the
-# SDK packages, the JDK and Gradle the runner image lacks, each pinned by SHA-256 (app/android/android_tools.py).
+# The phone's app (app/src-tauri built for Android): its protocol checks (app/android/core, on a real TLS socket), the model module's
+# checks, Android lint and the debug APK. The build fetches the SDK packages (the NDK among them), the JDK, Gradle, the Tauri command
+# line and Rust's Android target the runner image lacks, each pinned (app/android/android_tools.py).
 on:
   push:
     branches: [main, "*dev"]
-    paths: ["app/android/**", "tests/fixtures/phone-api-vectors.json", "scripts/testslots*.py", "pyproject.toml", ".github/workflows/android.yml"]
+    paths: ["app/android/**", "app/phone/**", "app/poolhouse-phone/**", "app/src-tauri/**", "app/Cargo.toml", "app/Cargo.lock", "tests/fixtures/phone-api-vectors.json", "scripts/testslots*.py", "pyproject.toml", ".github/workflows/android.yml"]
   pull_request:
-    paths: ["app/android/**", "tests/fixtures/phone-api-vectors.json", "scripts/testslots*.py", "pyproject.toml", ".github/workflows/android.yml"]
+    paths: ["app/android/**", "app/phone/**", "app/poolhouse-phone/**", "app/src-tauri/**", "app/Cargo.toml", "app/Cargo.lock", "tests/fixtures/phone-api-vectors.json", "scripts/testslots*.py", "pyproject.toml", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +21,7 @@ jobs:
   build:
     name: protocol checks, lint and debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -33,5 +34,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: poolhouse-debug-apk
-          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          path: app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
           retention-days: 7

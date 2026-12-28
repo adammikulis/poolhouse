@@ -37,6 +37,16 @@
   M.renderMarkdown = function (node, text) {
     node.innerHTML = M.safeMarkdown(text);
     node.classList.add("markdown");
+    // added after sanitizing, so the only buttons in a reply are these
+    for (const code of node.querySelectorAll("pre")) {
+      const copy = M.el("button", { type: "button", class: "ghost copy-code", "aria-label": "Copy code", onclick: async () => {
+        try { await navigator.clipboard.writeText(code.textContent); copy.textContent = "Copied"; }
+        catch { copy.textContent = "Copy unavailable"; }
+      } }, "Copy");
+      const block = M.el("div", { class: "code-block" });
+      code.replaceWith(block);
+      block.append(M.el("div", { class: "code-head" }, M.el("span", {}, "Code"), copy), code);
+    }
   };
 })();
 </script>

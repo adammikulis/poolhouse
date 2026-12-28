@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from . import conversation_creation, setup_context
+from .chat_stream import release, reserve
 from .conversation_settings import effective
 from .request_fields import exact_body
 from .room_routes import _origin_ok
@@ -29,8 +30,22 @@ class ConversationRoutes:
                 return True
         return super().route()
 
-    def _body(self) -> dict:
-        request = self.body()
+    def _rewind(self, store, cid: str, keep) -> bool:
+        if not reserve(store, cid):
+            self.send(409, {"error": "this conversation already has a pending response"})
+            return True
+        try:
+            changed = store.rewind(cid, keep)
+        finally:
+            release(store, cid)
+        if changed is None:
+            self.send(404, {"error": "no such chat"})
+        else:
+            self.send(200, changed.public())
+        return True
+
+    @staticmethod
+    def _checked(request) -> dict:
         if not isinstance(request, dict):
             raise ValueError("conversation request must be an object")
         if set(request) - {"model", "title", "settings", "expected_revision"}:
@@ -98,7 +113,10 @@ class ConversationRoutes:
             self.send(200, {"removed": cid})
             return True
         if self.method == "POST":
-            request = self._body()
+            request = self.body()
+            if isinstance(request, dict) and set(request) == {"keep"}:
+                return self._rewind(store, cid, request["keep"])
+            request = self._checked(request)
             changed = store.update(cid, model=request.get("model"), title=request.get("title"),
                                    settings=request.get("settings"), expected_revision=request.get("expected_revision"))
             if changed is None:

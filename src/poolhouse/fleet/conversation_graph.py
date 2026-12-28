@@ -87,6 +87,12 @@ def append(graph: GraphStore, conversation: Conversation, message: Message, sequ
     graph.upsert_edge({"source": node_id(conversation.id), "target": ident, "rel": "contains"})
 
 
+def rewind(graph: GraphStore, cid: str, keep: int, total: int) -> None:
+    """Drop the messages from position ``keep`` on: a reply asked for again, or a prompt edited."""
+    for sequence in range(keep, total):
+        graph.query("MATCH (m:Node {id:$id}) DETACH DELETE m", {"id": f"message:{cid}:{sequence}"})
+
+
 def remove(graph: GraphStore, cid: str) -> bool:
     if get(graph, cid) is None:
         return False

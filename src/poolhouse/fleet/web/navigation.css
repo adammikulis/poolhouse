@@ -30,8 +30,8 @@ fleet-nav { display:contents; }
 .context-link:hover { color:var(--text); }
 .context-link.on { border-color:var(--accent); color:var(--text); font-weight:750; }
 .workspace { grid-column:2; grid-row:2; min-width:0; outline:none; align-self:start; }
-.app[data-workspace="settings"], .app[data-workspace="conversations"]:has(.chatmain:not([hidden])) {--header-height:0px;}
-.app[data-workspace="conversations"] #workspace { padding:0; margin:0; max-width:none; }
+.app[data-workspace="conversations"]:has(.chatmain:not([hidden])) {--header-height:0px;}
+.app[data-workspace="conversations"] #workspace, .app[data-workspace="jobs"]:has(.chatmain:not([hidden])) #workspace { padding:0; margin:0; max-width:none; }
 .app:not(:has(fleet-nav)) { display:flex; flex-direction:column; }
 .app:not(:has(fleet-nav)) .skip-link { display:none; }
 .skip-link { position:fixed; left:92px; top:-80px; padding:10px 16px; background:var(--bg-raised); z-index:40; border:2px solid var(--accent-ink); border-radius:8px; }
@@ -50,21 +50,27 @@ fleet-nav { display:contents; }
 .demo-slice strong { font-size:14px; }
 .demo-description { color:var(--muted); font-size:12px; line-height:1.6; }
 :root[data-theme="dark"] .app[data-color] { --accent-ink:var(--accent); --accent-dim:color-mix(in srgb,var(--accent) 15%,var(--bg-sunken)); }
-@media(max-width:540px) {
-  :root {--rail-width:60px;}
-  .workspace-rail {padding:14px 5px;gap:20px;}
-  .rail-link {width:50px;min-height:54px;}
-  .rail-link span {font-size:11px;}
-  .primary-navigation,.rail-tools,.rail-main {gap:12px;}
-  .poolhouse-mark {width:56px;} .wordmark {font-size:8.5px;}
-  .context-navigation {gap:18px;padding:0 14px;}
-  .context-link {font-size:13px;}
-  .demo-grid {grid-template-columns:1fr;}
-  #nav-demo {padding:22px;}
-  .demo-heading h1 {font-size:28px;}
+/* A phone: the same groups as a bar along the bottom, within thumb reach; the page bar stays on top. Explore is in Settings here. */
+@media(max-width:760px) {
+  :root {--rail-width:0px; --bottom-bar-height:64px;}
+  .app { grid-template-columns:minmax(0,1fr); padding-bottom:var(--bottom-bar-height); }
+  .workspace-rail { position:fixed; top:auto; left:0; right:0; bottom:var(--version-footer-height); width:auto; height:var(--bottom-bar-height); flex-direction:row; align-items:stretch; gap:0; padding:4px; overflow:visible; border-top:1px solid #ffffff1f; }
+  .poolhouse-mark, .rail-tools, #nav-guide { display:none; }
+  .rail-main { flex:4 1 0; flex-direction:row; overflow:visible; gap:0; }
+  .primary-navigation { flex-direction:row; gap:0; }
+  .rail-utilities { flex:1 1 0; margin:0; flex-direction:row; }
+  .rail-link, .rail-utilities .rail-link { flex:1 1 0; width:auto; min-width:0; min-height:56px; padding:6px 2px; gap:3px; border-radius:12px; }
+  .rail-link:hover { transform:none; }
+  .rail-link.on::before { display:none; }
+  .context-navigation, .workspace { grid-column:1; }
+  .context-navigation { gap:18px; padding:0 14px; }
+  .skip-link { left:12px; }
+  .demo-grid { grid-template-columns:1fr; }
+  #nav-demo { padding:22px; }
+  .demo-heading h1 { font-size:28px; }
 }
-@media(max-height:740px) { .workspace-rail {gap:10px;padding-top:10px;} .primary-navigation,.rail-tools,.rail-main {gap:5px;} .rail-link {min-height:46px;padding:4px 2px;gap:3px;} .rail-link svg {width:20px;height:20px;} .rail-link span {font-size:11px;} }
-@media(max-height:460px) { .workspace-rail {gap:8px;padding:8px;} .poolhouse-mark {width:40px;padding:2px;} .wordmark {display:none;} .poolhouse-mark svg {width:28px;height:28px;} .primary-navigation,.rail-tools,.rail-main {gap:4px;} .rail-link,.rail-utilities .rail-link {min-height:38px;padding:2px;gap:2px;} .rail-link svg {width:20px;height:20px;} .rail-link span {font-size:11px;} .rail-utilities {gap:4px;} }
+@media(max-height:740px) and (min-width:761px) { .workspace-rail {gap:10px;padding-top:10px;} .primary-navigation,.rail-tools,.rail-main {gap:5px;} .rail-link {min-height:46px;padding:4px 2px;gap:3px;} .rail-link svg {width:20px;height:20px;} .rail-link span {font-size:11px;} }
+@media(max-height:460px) and (min-width:761px) { .workspace-rail {gap:8px;padding:8px;} .poolhouse-mark {width:40px;padding:2px;} .wordmark {display:none;} .poolhouse-mark svg {width:28px;height:28px;} .primary-navigation,.rail-tools,.rail-main {gap:4px;} .rail-link,.rail-utilities .rail-link {min-height:38px;padding:2px;gap:2px;} .rail-link svg {width:20px;height:20px;} .rail-link span {font-size:11px;} .rail-utilities {gap:4px;} }
 .poolhouse-mark { text-decoration:none; }
 [data-plain]::after { content:" · " attr(data-plain); font-size:.5em; font-weight:500; letter-spacing:0; color:var(--muted); vertical-align:middle; white-space:normal; }
 @media (max-width:760px) { [data-plain]::after { display:block; content:attr(data-plain); margin-top:2px; font-size:.55em; } }

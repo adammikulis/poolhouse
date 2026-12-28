@@ -1,0 +1,102 @@
+<style>
+chat-view .message-body { white-space:pre-wrap; overflow-wrap:anywhere; }
+chat-view .message-body.markdown { white-space:normal; }
+chat-view .msg pre { max-width:100%; overflow:auto; padding:calc(12px * var(--ui-density,1)); border-radius:8px; background:var(--bg); }
+chat-view .msg p { margin:0 0 calc(10px * var(--ui-density,1)); }
+chat-view .msg p:last-child { margin-bottom:0; }
+chat-view .message-actions { display:flex; gap:4px; margin-top:4px; }
+chat-view .message-actions button, chat-view .copy-code { width:auto; margin:0; padding:4px 10px; font-size:0.75rem; color:var(--muted); border-color:transparent; }
+chat-view .msg:not(:last-of-type) .regenerate-message, chat-view .msg.user:not(:nth-last-of-type(-n+2)) .edit-message { display:none; }
+chat-view .chatmain[data-coding-chat=true] :is(.edit-message,.regenerate-message) { display:none; }
+chat-view .code-block { margin:0 0 10px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--bg); }
+chat-view .code-head { display:flex; justify-content:space-between; align-items:center; padding:2px 6px 2px 12px; border-bottom:1px solid var(--line); font-size:0.75rem; color:var(--muted); }
+chat-view #chat-messages .code-block pre { margin:0; border-radius:0; background:transparent; }
+</style>
+<script>
+(() => {
+  const M = window.fleetModel;
+  const el = M.el;
+  // the turns of a model chat: drawing them, following a reply, and asking again
+  M.chatTurns = {
+    say(role, text, reasoning = "") {
+      const body = el("div", { class: "message-body" });
+      this.renderBody(body, text);
+      const copy = el("button", { class: "ghost copy-message", "aria-label": `Copy ${role} message`,
+        onclick: async () => {
+          try { await navigator.clipboard.writeText(body.dataset.text || text); copy.textContent = "Copied"; }
+          catch { copy.textContent = "Copy unavailable"; }
+        } }, "Copy");
+      const again = role === "user"
+        ? el("button", { class: "ghost edit-message", type: "button", onclick: () => this.edit() }, "Edit")
+        : el("button", { class: "ghost regenerate-message", type: "button", onclick: () => this.regenerate() }, "Regenerate");
+      const node = el("div", { class: `msg ${role}` },
+        el("span", { class: "speaker" }, role === "user" ? "You" : "Assistant"), body,
+        el("div", { class: "message-actions" }, copy, again));
+      body.dataset.text = text;
+      if (role === "assistant") {
+        const thoughts = el("details", { class: "model-reasoning" }, el("summary", {}, "Model reasoning"),
+          el("pre", { class: "reasoning-text" }, reasoning));
+        thoughts.hidden = !reasoning;
+        node.prepend(thoughts);
+        node.append(el("span", { class: "reply-activity", role: "status" }));
+      }
+      this.list.append(node);
+      if (role === "user") this.stick = true;
+      this.follow();
+      return body;
+    },
+
+    follow() {
+      if (!this.stick) return;
+      this.list.scrollTop = this.list.scrollHeight;
+      this.jump.hidden = true;
+    },
+
+    lastPrompt() {
+      return this.messages.map((m) => m.role).lastIndexOf("user");
+    },
+
+    edit() {
+      const index = this.lastPrompt();
+      if (this.request || this.loadingConversation || index < 0) return;
+      this.editing = index;
+      this.input.value = this.messages[index].content;
+      this.input.focus();
+      this.note.replaceChildren(el("p", { class: "hint" }, "Editing your last message: sending replaces it and its reply. ",
+        el("button", { class: "ghost small", type: "button", onclick: () => {
+          this.editing = null; this.input.value = ""; this.note.replaceChildren();
+        } }, "Cancel edit")));
+    },
+
+    // the daemon holds the history a model is sent, so later turns are dropped there first
+    async rewind(keep) {
+      const id = this.open;
+      const saved = await M.api(`/ui/conversations/${id}`, { method: "POST", body: JSON.stringify({ keep }) });
+      if (M.refused(saved) || this.open !== id) return false;
+      if (!saved.ok) { this.showError(saved.error || "Could not change the conversation."); return false; }
+      this.messages = this.messages.slice(0, keep);
+      [...this.list.querySelectorAll(".msg")].slice(keep).forEach((node) => node.remove());
+      return true;
+    },
+
+    async submit() {
+      if (this.editing === null) return this.ask();
+      if (this.request || this.send.disabled || !this.input.value.trim()) return;
+      const index = this.editing;
+      this.editing = null;
+      if (await this.rewind(index)) await this.ask();
+    },
+
+    async regenerate() {
+      const index = this.lastPrompt();
+      if (this.request || this.loadingConversation || this.coding.active || index < 0 || this.send.disabled) return;
+      const text = this.messages[index].content, draft = this.input.value;
+      this.editing = null;
+      if (!await this.rewind(index)) return;
+      this.input.value = text;
+      await this.ask();
+      if (draft && !this.input.value) this.input.value = draft;
+    }
+  };
+})();
+</script>

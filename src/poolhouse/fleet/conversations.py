@@ -388,6 +388,22 @@ class Conversations:
             graph.save(store, found)
         return found
 
+    def rewind(self, cid: str, keep: int) -> Conversation | None:
+        """Keep the first ``keep`` messages of a chat; a coding session's history is its run record and stays."""
+        if type(keep) is not int or keep < 0:
+            raise ValueError("keep must be a nonnegative integer")
+        if not safe(cid):
+            return None
+        with graph.opened(self.root) as store, store.transaction():
+            found = graph.get(store, cid)
+            if found is None:
+                return None
+            if found.settings.get("harness"):
+                raise ValueError("A coding session's history cannot be rewound; start a new conversation")
+            graph.rewind(store, cid, keep, len(found.messages))
+            del found.messages[keep:]
+        return found
+
     def remove(self, cid: str) -> bool:
         if not safe(cid):
             return False

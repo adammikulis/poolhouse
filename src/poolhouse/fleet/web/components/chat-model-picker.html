@@ -17,12 +17,6 @@ chat-view #chat-manage { width:min(420px,calc(100vw - 40px)); }
 chat-view #chat-manage h2 { margin-top:0; font-size:1.429rem; }
 chat-view .chat-dialog-actions { display:flex; justify-content:flex-end; gap:calc(8px * var(--ui-density,1)); margin-top:20px; }
 chat-view .chat-dialog-actions button { width:auto; margin:0; }
-chat-view .message-body { white-space:pre-wrap; overflow-wrap:anywhere; }
-chat-view .message-body.markdown { white-space:normal; }
-chat-view .msg pre { max-width:100%; overflow:auto; padding:calc(12px * var(--ui-density,1)); border-radius:8px; background:var(--bg); }
-chat-view .msg p { margin:0 0 calc(10px * var(--ui-density,1)); }
-chat-view .msg p:last-child { margin-bottom:0; }
-chat-view .copy-message { display:block; width:auto; padding:calc(4px * var(--ui-density,1)) calc(8px * var(--ui-density,1)); margin-top:8px; font-size:0.7143rem; color:var(--muted); }
 chat-view .chat-coding-fields { margin:0; padding:calc(14px * var(--ui-density,1)) calc(28px * var(--ui-density,1)); background:var(--bg); }
 chat-view .chat-coding-pair { display:grid; grid-template-columns:1fr 1fr; gap:calc(16px * var(--ui-density,1)); }
 chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:0.8571rem; }
@@ -92,6 +86,8 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
         return { value: needsLoad ? installed.path : option.value, needsLoad, name: installed?.name || option.textContent,
           family: installed?.family || "Other models", status: live ? "Running" : installed ? "Available" :
           option.disabled ? "Unavailable" : "Running",
+          where: live?.local === false ? `on ${live.member}` : needsLoad ? "on this device, loads when chosen" :
+          live || installed ? "on this device" : "",
           quant: installed?.quantization || "", disabled: needsLoad ? false : option.disabled, installed,
           capabilities: live?.capabilities || installed?.capabilities };
       }).filter((one) => one.capabilities?.chat !== false);
@@ -99,7 +95,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
         for (const installed of this.library.filter((one) => one.servable && one.capabilities?.chat !== false)) {
           if (rows.some((one) => one.installed?.path === installed.path)) continue;
           rows.push({ value: installed.path, name: installed.name, family: installed.family || "Other models",
-            status: "Available", quant: installed.quantization || "", installed, needsLoad: true,
+            status: "Available", where: "on this device, loads when chosen", quant: installed.quantization || "", installed, needsLoad: true,
             capabilities: installed.capabilities });
         }
       }
@@ -109,6 +105,8 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       const chat = this.chat;
       this.button.textContent = chat.picker.selectedOptions[0]?.textContent || "Choose a model";
       this.button.disabled = !!chat.request || !!chat.loadingConversation || !!this.startPending;
+      const live = M.chatTarget(chat.chatModels || [], chat.picker.value);
+      this.button.dataset.where = !live ? "" : live.local === false ? `On ${live.member}` : "On this device";
       const query = this.search.value.trim().toLowerCase();
       const rows = this.rows().filter((one) => `${one.name} ${one.family} ${one.quant} ${one.status}`.toLowerCase().includes(query));
       const groups = new Map();
@@ -126,7 +124,7 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
           const button = M.el("button", { type: "button", class: "chat-model-choice",
             ...((row.disabled || this.startPending) ? { disabled: "" } : {}),
             "data-picker-kind":"model", "aria-pressed": String(chat.picker.value === row.value), onclick: () => this.choose(row) },
-          M.el("span", {}, row.name), M.el("small", {}, [row.status, row.quant,
+          M.el("span", {}, row.name), M.el("small", {}, [row.status, row.where, row.quant,
             row.capabilities?.chat === null ? "Chat capability unverified" : ""].filter(Boolean).join(" · ")),
           row.needsLoad ? M.el("small", {class:"chat-model-action"}, "Start in Chat") : null);
           group.append(button);
@@ -302,6 +300,10 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       }
       this.mobile.setAttribute('aria-expanded', 'false');
       this.chat.box.dataset.sidebar = 'false';
+      // Chat lists the model conversations; Jobs > Messages the message boards, direct messages and the agents on them
+      this.chat.box.dataset.mode = this.active ? 'board' : 'chat';
+      this.chat.search.placeholder = this.active ? 'Search boards and agents…' : 'Search model chats…';
+      this.mobile.textContent = this.active ? 'Message boards and direct messages ▾' : 'Model chats ▾';
       this.team.hidden = !this.active;
       this.model.hidden = this.active;
       if (this.navigationData) this.navigation(this.navigationData);
@@ -344,7 +346,13 @@ chat-view #chat-activity-output { max-height:240px; overflow:auto; white-space:p
       this.direct.replaceChildren();
       this.directory.replaceChildren();
       this.scope();
-      if (!id) { this.channels.textContent = 'Choose a workspace to see its channels.'; return; }
+      if (!id) {
+        this.channels.textContent = 'Choose a workspace to see its channels.';
+        // the empty board says why it is empty and what opens one
+        this.team.replaceChildren(M.el('div', {class:'conversation-team-empty'}, M.el('strong', {}, 'No message board open'),
+          M.el('p', {}, 'Message boards belong to a workspace. Choose one under Workspace to read its boards and message its agents, or choose Device-local Board for messages that stay on this device.')));
+        return;
+      }
       if (id !== 'local' && this.projectRows?.get(id)?.available !== true) {
         this.team.replaceChildren();
         this.channels.textContent = 'This workspace is unavailable. Choose an available workspace to see its current activity.';
