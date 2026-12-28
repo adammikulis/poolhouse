@@ -1,7 +1,7 @@
 {
- "surfaces": 902,
+ "surfaces": 899,
  "by_status": {
-  "covered": 595,
+  "covered": 592,
   "partial": 162,
   "uncovered": 51,
   "n/a": 94,
@@ -100,7 +100,7 @@
    "unmapped": 0
   },
   "spawn": {
-   "covered": 96,
+   "covered": 93,
    "partial": 56,
    "uncovered": 0,
    "n/a": 2,
@@ -11772,44 +11772,6 @@
    "note": "the argv is fixed words and the state directory as the value of one --state= argument, never through a shell; a directory named like an option or a command is still one argument"
   },
   {
-   "id": "spawn:net/git.py:_execute",
-   "kind": "spawn",
-   "source": "net/git.py:_execute",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_sandbox_redteam.py",
-    "tests/test_pdf_engine.py",
-    "tests/test_net_scan.py"
-   ],
-   "note": ""
-  },
-  {
-   "id": "spawn:net/git.py:blobs",
-   "kind": "spawn",
-   "source": "net/git.py:blobs",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_project_source.py"
-   ],
-   "note": "snapshot paths use verified Git object IDs and bounded index/blob output; options, oversized objects and checkout filters are refused"
-  },
-  {
-   "id": "spawn:net/git.py:source_index",
-   "kind": "spawn",
-   "source": "net/git.py:source_index",
-   "trust": "arguments built from model output, member messages or file names",
-   "attacker": "attacker text becomes a command line, environment or working directory",
-   "status": "covered",
-   "tests": [
-    "tests/test_project_source.py"
-   ],
-   "note": "snapshot paths use verified Git object IDs and bounded index/blob output; options, oversized objects and checkout filters are refused"
-  },
-  {
    "id": "spawn:net/packages.py:_pip",
    "kind": "spawn",
    "source": "net/packages.py:_pip",
@@ -12211,13 +12173,14 @@
    "note": "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
   },
   {
-   "id": "spawn:runtime_git.py:run",
+   "id": "spawn:runtime_git.py:_completed",
    "kind": "spawn",
-   "source": "runtime_git.py:run",
+   "source": "src/poolhouse/runtime_git.py",
    "trust": "arguments built from model output, member messages or file names",
    "attacker": "attacker text becomes a command line, environment or working directory",
    "status": "covered",
    "tests": [
+    "tests/test_project_source.py",
     "tests/test_testfarm.py::test_a_tree_with_anything_but_plain_shipped_files_is_refused",
     "tests/test_testfarm_nodes.py::test_a_pack_larger_than_a_request_may_carry_is_refused_before_anything_is_sent",
     "tests/test_no_real_names.py::test_a_phrase_shaped_like_a_git_option_or_a_pathspec_is_only_searched_for",
@@ -12250,7 +12213,7 @@
     "tests/test_runtime_git.py::test_the_tidy_fetches_the_checkouts_own_origin_whatever_git_dir_names",
     "tests/test_runtime_git.py::test_a_remote_branch_is_deleted_from_the_checkouts_own_origin_whatever_git_dir_names"
    ],
-   "note": "Every local git call is this one argv run: the checkout is the value of git -C and each word one argument, with no shell; no filesystem monitor or hook of the repository unless the caller asks for hooks; a closed environment with no transport unless the caller names the account or a protocol; a stall or a git that cannot start is a result, not a hang"
+   "note": "Every local git call is this one argv run: the checkout is the value of git -C and each word one argument, with no shell; no filesystem monitor or hook of the repository unless the caller asks for hooks; a closed environment with no transport unless the caller names the account or a protocol; a stall or a git that cannot start is a result, not a hang, and the wait for a killed git is bounded too. The snapshot reads of net/git come through here with verified object IDs and bounded output"
   },
   {
    "id": "spawn:runtime_identity.py:_probe",

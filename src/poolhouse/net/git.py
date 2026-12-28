@@ -17,15 +17,22 @@ from poolhouse.httpguard import Refused
 from poolhouse.net import policy as hosts, provenance
 from poolhouse.net.hold import staging_dir
 
-__all__ = ["NETWORK", "GitFailed", "clone", "commit_empty", "environment", "guarded", "head", "run"]
+__all__ = ["GitFailed", "clone", "commit_empty", "environment", "guarded", "head", "run"]
 
-NETWORK = frozenset({"clone", "fetch", "pull", "ls-remote", "push", "submodule"})
+WRITES_A_TREE = frozenset({"apply", "checkout", "reset", "worktree"})
+"""Local verbs whose time grows with the size of the repository."""
 TIMEOUT_S = 1800.0
+"""The limit on a transfer (`runtime_git.NETWORK`) and on `WRITES_A_TREE`; every other call has `runtime_git.LOCAL_S`."""
 SSH = re.compile(r"(?:ssh://)?[A-Za-z0-9_.-]+@([A-Za-z0-9][A-Za-z0-9.-]*)[:/]")
 
 
 class GitFailed(RuntimeError):
-    """git ran and failed, or is not installed."""
+    """git ran and failed, or is not installed. ``status`` is its exit status (`runtime_git.UNANSWERED` when it never answered), None
+    when no git ran."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 def environment(protocols: str, hooks: Path) -> dict[str, str]:
@@ -84,7 +91,7 @@ def run(args: Sequence[str], *, cwd: Path | None = None, url: str = "",
         protocols: str = "https") -> subprocess.CompletedProcess[str]:
     """``git *args``; a network command needs ``url`` (or an ``origin`` in ``cwd``) the policy
     admits. `GitFailed` when git exits non-zero."""
-    if args and args[0] in NETWORK:
+    if args and args[0] in runtime_git.NETWORK:
         target = url or _origin(cwd)
         guarded(target, policy, protocols)
     return _execute(args, cwd, _execution_env(protocols))
@@ -107,14 +114,16 @@ def commit_empty(cwd: Path, identity: tuple[str, str], message: str, *, source: 
 
 
 def _execute(args, cwd, env):
-    try:
-        done = subprocess.run([_git(), *args], cwd=cwd, capture_output=True, text=True,
-                              timeout=TIMEOUT_S, env=env, check=False)
-    except subprocess.TimeoutExpired as exc:
-        raise GitFailed(f"git {args[0] if args else ''} timed out") from exc
+    limit = TIMEOUT_S if args and args[0] in runtime_git.NETWORK | WRITES_A_TREE else runtime_git.LOCAL_S
+    done = runtime_git.run(cwd, *args, env=env, timeout=limit, hooks=True, image=_git())   # hooks: ``env`` names the empty hooks folder
     if done.returncode != 0:
-        raise GitFailed(f"git {' '.join(args)} failed: {(done.stderr or '').strip()}")
+        raise GitFailed(f"git {' '.join(args)} failed: {(done.stderr or '').strip()}", done.returncode)
     return done
+
+
+def _piped(cwd: Path, env: dict[str, str], data: bytes, *args: str) -> subprocess.CompletedProcess[bytes]:
+    """A local command fed ``data``, its output as bytes."""
+    return runtime_git.run(cwd, *args, env=env, timeout=30, hooks=True, image=_git(), input=data, decode=None)
 
 
 def _source_environment(cwd: Path) -> dict[str, str]:
@@ -149,8 +158,7 @@ def blobs(digests: list[str], *, cwd: Path, limit: int, total: int) -> dict[str,
     query = ("\n".join(identifiers) + "\n").encode()
     hooks = staging_dir() / "no-hooks"
     env = environment("", hooks)
-    checked = subprocess.run([_git(), "cat-file", "--batch-check"], cwd=cwd, input=query,
-                             capture_output=True, timeout=30, env=env, check=False)
+    checked = _piped(cwd, env, query, "cat-file", "--batch-check")
     rows = checked.stdout.splitlines()
     if checked.returncode or len(rows) != len(identifiers):
         raise GitFailed("Git source objects could not be sized")
@@ -162,8 +170,7 @@ def blobs(digests: list[str], *, cwd: Path, limit: int, total: int) -> dict[str,
         sizes.append(int(parts[2]))
     if any(size > limit for size in sizes) or sum(sizes) > total:
         raise GitFailed("Git source blobs exceed source size limits")
-    done = subprocess.run([_git(), "cat-file", "--batch"], cwd=cwd, input=query,
-                          capture_output=True, timeout=30, env=env, check=False)
+    done = _piped(cwd, env, query, "cat-file", "--batch")
     if done.returncode or len(done.stdout) > total + len(identifiers) * 100:
         raise GitFailed("Git source blobs could not be read")
     offset, result = 0, {}
@@ -196,15 +203,13 @@ def source_index(entries: list[dict], *, cwd: Path) -> None:
         return
     env = _source_environment(cwd)
     paths = ("\n".join(entry["path"] for entry in entries) + "\n").encode()
-    hashed = subprocess.run([_git(), "hash-object", "-w", "--no-filters", "--stdin-paths"],
-                            cwd=cwd, input=paths, capture_output=True, timeout=30, env=env, check=False)
+    hashed = _piped(cwd, env, paths, "hash-object", "-w", "--no-filters", "--stdin-paths")
     digests = hashed.stdout.decode().splitlines()
     if hashed.returncode or len(digests) != len(entries) or any(not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", d) for d in digests):
         raise GitFailed("Verified source could not be indexed")
     rows = [f"{'100755' if entry['executable'] else '100644'} {digest}\t{entry['path']}\n"
             for entry, digest in zip(entries, digests, strict=True)]
-    indexed = subprocess.run([_git(), "update-index", "--index-info"], cwd=cwd,
-                             input="".join(rows).encode(), capture_output=True, timeout=30, env=env, check=False)
+    indexed = _piped(cwd, env, "".join(rows).encode(), "update-index", "--index-info")
     if indexed.returncode:
         raise GitFailed("Verified source index could not be written")
 

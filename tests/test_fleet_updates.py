@@ -19,7 +19,7 @@ NEW = "2222222222222222222222222222222222222222"
 
 @pytest.fixture(autouse=True)
 def _installed(monkeypatch):
-    monkeypatch.setattr(updates, "_installed_commit", lambda: NEW)
+    monkeypatch.setattr(updates, "_installed_commit", lambda *_: NEW)
 
 
 class TestNothingIsWalkedOver:
