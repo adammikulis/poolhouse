@@ -170,13 +170,14 @@ def test_scanning_on_the_phone_reads_the_frame_with_the_plugin_and_links(tmp_pat
 def test_this_phones_node_turns_off_from_pool_and_on_again_with_nothing_answering(tmp_path, browser_owner):
     with phone(tmp_path, browser_owner) as (page, errors):
         page.goto("http://tauri.localhost/#pool")
-        card = page.get_by_role("region", name="This phone as a node", exact=True)
-        card.get_by_role("button", name="Turn off", exact=True).click()
-        card.get_by_text("Off. Nothing of Poolhouse runs", exact=False).wait_for()
+        switch = page.get_by_role("region", name="This phone as a node", exact=True)
+        switch.get_by_role("button", name="Turn off", exact=True).click()
+        switch.get_by_text("Off. Nothing of Poolhouse runs", exact=False).wait_for()
         # The computer's screens have nobody to answer them; what only this phone does is still there.
         page.get_by_role("heading", name="Models on this phone", exact=True).wait_for()
         page.get_by_role("heading", name="Link a computer", exact=True).wait_for()
-        card.get_by_role("button", name="Turn on", exact=True).click()
-        card.get_by_role("button", name="Turn off", exact=True).wait_for()
+        switch.get_by_role("button", name="Turn on", exact=True).click()
+        switch.get_by_role("button", name="Turn off", exact=True).wait_for()
         page.get_by_role("heading", name="Your pools", exact=True).wait_for()
         assert page.evaluate("sessionStorage.getItem('node')") == "on"
+        assert not [error for error in errors if "node is off" not in error]  # the screens' own start fails while it is off

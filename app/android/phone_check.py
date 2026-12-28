@@ -325,7 +325,7 @@ class OwnEmulator(Phone):
         return bool(re.search(rf"Recent #\d+: .*\b{re.escape(PACKAGE)}\b", self._shell("dumpsys activity recents")))
 
     def swipe_away(self, pause: Callable[[float], None]) -> None:
-        """Opens recents and swipes the app's card, the one in the middle, off the top."""
+        """Opens recents and swipes the app's picture, the one in the middle, off the top."""
         size = re.findall(r"(\d+)x(\d+)", self._shell("wm size"))
         width, height = (int(side) for side in size[-1])
         self._shell("input keyevent KEYCODE_APP_SWITCH")
