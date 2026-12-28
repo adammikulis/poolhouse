@@ -21,7 +21,7 @@ from poolhouse.bench.record import Facts, Task
 from poolhouse.log import say
 from poolhouse.sentinel.canary import wilson
 
-__all__ = ["Line", "add_arguments", "lines", "run"]
+__all__ = ["Line", "add_arguments", "job_server", "lines", "run"]
 
 COSTS = ("time", "tokens", "memory")
 
@@ -149,18 +149,21 @@ def _jobs() -> list[tuple[dict[str, Any], dict[str, Any]]]:
     for name in agent_job_record.names():
         held = agent_job_grade.record(name)
         held["run"].setdefault("state", agent_job_record.ended_as(name))
-        ran = held["run"]
-        if ran.get("kind") == "warm":
-            continue
-        served = ran.get("served") or {}
-        settings = served.get("settings") or {}
-        server = {"model": Path(str(served.get("file") or ran.get("model") or "")).name, "flags": settings,
-                  "weights_bytes": ran.get("file_bytes"), "slot_context": settings.get("slot_context"),
-                  "parallel": settings.get("slots"), "draft_model": Path(str(settings.get("draft") or "")).name,
-                  "engine": settings.get("engine"), "harness": ran.get("harness"),
-                  "harness_version": ran.get("harness_version"), "kind": ran.get("kind"), "started": ran.get("started")}
-        out.append((agent_job_grade.task_row(held), server))
+        if held["run"].get("kind") != "warm":
+            out.append((agent_job_grade.task_row(held), job_server(held)))
     return out
+
+
+def job_server(held: Mapping[str, Any]) -> dict[str, Any]:
+    """An agent job's grading record as a run's ``server`` record, so `record.Facts` reads it."""
+    ran = held["run"]
+    served = ran.get("served") or {}
+    settings = served.get("settings") or {}
+    return {"model": Path(str(served.get("file") or ran.get("model") or "")).name, "flags": settings,
+            "weights_bytes": ran.get("file_bytes"), "slot_context": settings.get("slot_context"),
+            "parallel": settings.get("slots"), "draft_model": Path(str(settings.get("draft") or "")).name,
+            "engine": settings.get("engine"), "harness": ran.get("harness"),
+            "harness_version": ran.get("harness_version"), "kind": ran.get("kind"), "started": ran.get("started")}
 
 
 def _shown(value: float | None, fmt: str = ".0f", scale: float = 1.0) -> str:

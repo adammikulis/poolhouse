@@ -558,6 +558,23 @@ Not recorded: energy (macOS's `powermetrics` needs administrator rights); for ag
 prefill and decode speed, draft counts, load time, memory, engine build and hardware (OpenCode reports none of the
 first, and the runner ships without the bench). A job's wall time includes its wait for the model's slot.
 
+## Real tasks, done by an agent
+
+```
+PYTHONPATH=src python -m poolhouse.bench agentic check
+PYTHONPATH=src python -m poolhouse.bench agentic run --model MODEL --parallel 4
+```
+
+`docs/experiments/agentic-tasks.json` names changes merged in this repository: a base commit, what the agent is
+told, and the tests that fail there and pass with the merged fix. `check` proves that of every task with no model.
+`run` gives each to `poolhouse job start --edit` in a repository holding the base commit and no later history,
+`--parallel` at a time (more than the server's slots wait), and grades what the agent committed with every test
+file as the fix has it, run by `poolhouse test`. It keeps one run with each task's figures from the job record and
+says passed per hour over the whole wall time; `scores` compares models on it. A task needs a base new enough for
+`poolhouse test` to run it (2026-12-21 or later). Five tasks tell only large differences apart. The repository is
+public and its history may be in a model's training data, and an agent that can read another checkout of it on this
+machine can read the fix.
+
 ## Quantisations of one model, compared here
 
 `quants` asks whether a build, IQ ones in particular, does worse on this machine than charts made elsewhere
