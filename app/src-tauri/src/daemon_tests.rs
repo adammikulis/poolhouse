@@ -1,5 +1,5 @@
-use super::{gone_within, healthy, valid_health};
-use crate::identity::{self, SECRET_FILE};
+use super::gone_within;
+use crate::identity::{self, healthy, valid_health, SECRET_FILE};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;

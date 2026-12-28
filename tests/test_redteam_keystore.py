@@ -6,12 +6,16 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import io
 import json
 
+import keyring
 import pytest
 from keyring.errors import KeyringError
 
 from poolhouse import caller, home, keystore, keystore_guard, mcp
+from poolhouse.cli import daemon as daemon_command
+from poolhouse.fleet import runtime_paths
 from poolhouse.keystore import Keystore, Wires
 from poolhouse.net import cli
 from poolhouse.sentinel import permit
@@ -165,3 +169,14 @@ def test_the_master_key_is_in_no_status_error_or_event_text(counting):
     from poolhouse import sentinel
     text = json.dumps([ks.status(), str(refused.value), [e.to_record() for e in sentinel.default().bus.recent()]])
     assert raw not in text and base64.b64decode(raw).hex() not in text
+
+
+def test_on_a_computer_nobody_can_hand_the_daemon_a_key_of_their_own(tmp_path, monkeypatch):
+    """The phone's daemon takes its key on standard input. On a computer the same words are refused before anything is changed."""
+    monkeypatch.setenv("POOLHOUSE_HOME", str(tmp_path))
+    monkeypatch.setattr(daemon_command.sys, "stdin", io.StringIO("07" * 32 + "\n"))
+    monkeypatch.setattr(daemon_command.daemon, "run", lambda *a, **k: pytest.fail("the daemon ran with a key handed to it"))
+    held = keyring.get_keyring()
+    with pytest.raises(keystore.KeystoreUnavailable, match="only the Android app"):
+        daemon_command.main(["--android-app"])
+    assert keyring.get_keyring() is held and not (runtime_paths.default_root() / "settings.json").exists()

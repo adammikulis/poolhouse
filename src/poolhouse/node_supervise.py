@@ -13,9 +13,11 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import psutil
@@ -24,6 +26,7 @@ from poolhouse import (
     build_update,
     node_app,
     node_binary,
+    node_handover,
     node_key,
     procscan,
     runtime,
@@ -57,6 +60,8 @@ POLL_S = 0.1
 CLOCK_SLACK_S = 2.0
 RECORD_WITHIN_S = 60.0
 """A node's record is written within this many seconds of its process starting; a process of any other age is not that node."""
+HANDOVER = -1000
+"""`_watch`'s answer once a successor waits to take over (`node_handover`); no process exits with it."""
 NODE_WORDS = ("run",)
 SUPERVISOR_WORDS = ("-m", "poolhouse.node_launch", "supervise")
 
@@ -65,6 +70,7 @@ class _Cutover:
     identity: tuple[bytes, ...]
     seen: tuple[bytes, bytes] = (b"", b"")
     next_release: float = 0.0
+    handover: node_handover.Handover | None = None
 
 
 @dataclass(frozen=True)
@@ -220,13 +226,14 @@ def _spawn(state: Path, binary: Path, sha: str, extra: list[str], key: node_key.
     return child
 
 
-def _wait(child: subprocess.Popen, state: Path, wanted: tuple[bytes, bytes], stopping: Callable[[], bool]) -> int | None:
-    """Wait for the child to exit; None when asked to stop or when the chosen binary changed."""
+def _wait(child: subprocess.Popen, state: Path, wanted: tuple[bytes, bytes], stopping: Callable[[], bool],
+          look: Callable[[], bool] | None = None) -> int | None:
+    """Wait for the child to exit; None when asked to stop, when ``look`` says so or when the chosen binary changed."""
     while True:
         try:
             return child.wait(timeout=POLL_S)
         except subprocess.TimeoutExpired:
-            if stopping():
+            if stopping() or (look is not None and look()):
                 return None
             if signature(state) != wanted:
                 source = runtime_store.read_state().get("checkout")
@@ -279,22 +286,47 @@ def _until_state_gone(stopping: Callable[[], bool], state: Path) -> Callable[[],
     return lambda: stopping() or not state.is_dir()
 
 
-def supervise(state: Path, extra: list[str] | None = None, parent: int = 0) -> int:
-    """Keep the node of ``state`` running until stopped, or until the process ``parent`` exits when one is given; 0 on a stop, 1 when it
-    cannot find a verified binary or is already supervised. It also stops when its state folder is gone."""
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+def supervisor_words(state: Path, extra: list[str], parent: int) -> list[str]:
+    """The words of ``python -m poolhouse.node_launch`` that supervise ``state``."""
+    return ["supervise", "--state", str(state), *(f"--arg={word}" for word in extra), *(["--parent-pid", str(parent)] if parent > 0 else [])]
+
+
+def supervise(state: Path, extra: list[str] | None = None, parent: int = 0, succeed: str = "") -> int:
+    """Keep the node of ``state`` running until stopped, or until the process ``parent`` exits when one is given; 0 on a stop or a
+    handover to a newer runtime's supervisor (`node_handover`), 1 when it cannot find a verified binary or is already supervised. It
+    also stops when its state folder is gone. ``succeed`` is the token of a successor: it waits for the supervisor before it, and
+    never makes the state folder."""
+    if not succeed:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
     _no_core_files()
     stopping, close = _stop_requests(state)
     stopping = _until_state_gone(_until_parent_gone(stopping, parent), state)
     try:
+        if succeed and not node_handover.wait_turn(state, state / LOCK, succeed, stopping):
+            return 0
         with only_one(state / LOCK, wait=False, note="node supervisor"):
+            updating = threading.Lock()
             if state == state_root("node") and os.environ.get(build_update.OFF_ENV) != "off":
-                build_update.watch(state, stopping)  # the device's own node keeps itself on the pool's newest build
-            return _loop(state, extra or [], stopping)
+                build_update.watch(state, stopping, updating=updating)  # the device's own node keeps itself on the pool's newest build
+            handover = node_handover.Handover(state, supervisor_words(state, extra or [], parent), updating,
+                                              partial(_serving, state), partial(_note, state))
+            return _loop(state, extra or [], stopping, handover)
     except Busy:
         return 1
     finally:
         close()
+
+
+def _serving(state: Path, prefix: Path, pid: int) -> bool:
+    """Whether the node ``pid`` answers, advertises the selected build and runs the binary the runtime ``prefix`` gives, not one a
+    person or a rollback chose (`pointer`)."""
+    chosen, record, said = pointer(state), running(state), node_health(state)
+    if (chosen and not chosen.get("built")) or not said or said.get("pid") != pid or record.get("pid") != pid:
+        return False
+    try:
+        return record.get("sha256") == node_binary.record_of(prefix)["sha256"] and not build_update.advertises_other(said)
+    except node_binary.NodeBinaryError:
+        return False
 
 
 def _no_core_files() -> None:
@@ -316,7 +348,7 @@ def _stop_requests(state: Path) -> tuple[Callable[[], bool], Callable[[], None]]
     return (lambda: stop["now"] or event.is_set()), event.close
 
 
-def _loop(state: Path, extra: list[str], stopping: Callable[[], bool]) -> int:
+def _loop(state: Path, extra: list[str], stopping: Callable[[], bool], handover: node_handover.Handover | None = None) -> int:
     delay, refused, told = MIN_DELAY_S, 0, ("", 0.0)
     while not stopping():
         seen = signature(state)
@@ -351,16 +383,20 @@ def _loop(state: Path, extra: list[str], stopping: Callable[[], bool]) -> int:
             delay = min(delay * 2, MAX_DELAY_S)
             continue
         refused, told = 0, ("", 0.0)
-        binding = _Cutover(identity, seen)
+        binding = _Cutover(identity, seen, handover=handover)
         try:
             child, code = _watch(child, state, extra, binding, stopping)
         except OSError as exc:
             _note(state, f"node replacement unavailable: {exc}")
             return 1
         seen = binding.seen
-        if code is None and child.returncode is None:
+        if code in (None, HANDOVER) and child.returncode is None:
             end(child, state)
         _note(state, f"node {child.pid} exited {child.returncode}")
+        if code == HANDOVER:
+            if handover.take_over(stopping):   # on POSIX this process becomes the successor and does not come back
+                return 0
+            continue
         delay = MIN_DELAY_S if code is None or code == -signal.SIGTERM or time.monotonic() - began >= STABLE_S else min(delay * 2, MAX_DELAY_S)
         _pause(state, delay, seen, stopping)
     return 0
@@ -371,8 +407,12 @@ def _loop(state: Path, extra: list[str], stopping: Callable[[], bool]) -> int:
 
 def _watch(child: subprocess.Popen, state: Path, extra: list[str], binding: _Cutover,
            stopping: Callable[[], bool]) -> tuple[subprocess.Popen, int | None]:
+    handover = binding.handover
+    look = None if handover is None else lambda: handover.look(child, stopping)   # the node as it is now, moved or not
     while True:
-        code = _wait(child, state, binding.seen, stopping)
+        code = _wait(child, state, binding.seen, stopping, look)
+        if handover is not None and handover.ready:
+            return child, HANDOVER
         if code is not None or stopping():
             return child, code
         changed = _cutover(child, state, extra, binding, stopping)

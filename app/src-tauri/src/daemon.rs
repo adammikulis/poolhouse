@@ -1,7 +1,5 @@
 //! The poolhouse daemon: the one already answering on the port, or one started here.
 
-use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -11,77 +9,18 @@ use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 
 const SIDECAR: &str = "poolhouse-headless";
-const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-/// How long a daemon that accepted the connection has to answer. On macOS the first `/health` after a start reads the
-/// device, and on a loaded Mac has taken 17 s; giving up sooner starts a second daemon on a port that is already taken.
-#[cfg(target_os = "macos")]
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
-#[cfg(not(target_os = "macos"))]
-const ANSWER_TIMEOUT: Duration = CONNECT_TIMEOUT;
 const HEALTH_SECONDS: u64 = 60;
-const HEALTH_BYTES: u64 = 1024 * 1024;
 const STOP_GRACE: Duration = Duration::from_secs(30);
 
 #[cfg(test)]
 #[path = "daemon_tests.rs"]
 mod tests;
 
-/// Whether our daemon answers `/health` on this port: one that proves, from the secret kept
-/// in `root`, that it is the daemon of this installation and not another process on the port.
-pub fn healthy(port: u16, root: &Path) -> bool {
-    let addr = format!("127.0.0.1:{port}").parse();
-    let Ok(addr) = addr else { return false };
-    let Some(challenge) = identity::challenge() else {
-        return false;
-    };
-    let Ok(mut sock) = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) else {
-        return false;
-    };
-    let _ = sock.set_read_timeout(Some(ANSWER_TIMEOUT));
-    let request = format!(
-        "GET /health HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\n{}: {challenge}\r\n\r\n",
-        identity::HEADER
-    );
-    if sock.write_all(request.as_bytes()).is_err() {
-        return false;
-    }
-    let mut response = Vec::new();
-    let read = Read::by_ref(&mut sock).take(HEALTH_BYTES + 1).read_to_end(&mut response);
-    let _ = sock.shutdown(Shutdown::Both);
-    // the secret is read after the answer: the daemon makes it while handling the challenge
-    let Some(secret) = identity::secret(root) else {
-        return false;
-    };
-    read.is_ok()
-        && response.len() <= HEALTH_BYTES as usize
-        && valid_health(&response, &identity::expected(&secret, &challenge))
-}
-
-fn valid_health(response: &[u8], proof: &str) -> bool {
-    let Some(split) = response.windows(4).position(|part| part == b"\r\n\r\n") else {
-        return false;
-    };
-    let headers = String::from_utf8_lossy(&response[..split]);
-    let status: Vec<_> = headers.lines().next().unwrap_or("").split_whitespace().collect();
-    if status.len() < 2 || !matches!(status[0], "HTTP/1.0" | "HTTP/1.1") || status[1] != "200" {
-        return false;
-    }
-    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&response[split + 4..]) else {
-        return false;
-    };
-    body["ok"].as_bool() == Some(true)
-        && body["name"].as_str().is_some()
-        && body["slots"].as_u64().is_some()
-        && body["free"].as_u64().is_some()
-        && body["busy"].as_bool().is_some()
-        && body["proof"].as_str().is_some_and(|said| identity::same(said, proof))
-}
-
 /// Block until the daemon answers, or give up.
 pub fn wait_for_health(port: u16, root: &Path) -> bool {
     let deadline = Instant::now() + Duration::from_secs(HEALTH_SECONDS);
     while Instant::now() < deadline {
-        if healthy(port, root) {
+        if identity::healthy(port, root) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(150));
