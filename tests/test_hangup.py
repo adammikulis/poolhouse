@@ -47,9 +47,8 @@ def connected(ident, kind, *, handshaken=True):
                 yield client, server
 
 
-def calls(sock):
-    return {"handshake": lambda: sock.do_handshake(), "receive": lambda: sock.recv(6),
-            "send": lambda: sock.sendall(bytes(1 << 26))}
+def calls(sock, sent):
+    return {"handshake": lambda: sock.do_handshake(), "receive": lambda: sock.recv(6), "send": lambda: sock.sendall(sent)}
 
 
 def cancel(sock):
@@ -67,7 +66,7 @@ def test_a_cancel_ends_a_blocked_call_at_once(ident, call, kind, timeout):
 
         def run():
             with contextlib.suppress(OSError):
-                calls(sock)[call]()
+                calls(sock, bytes(1 << 26))[call]()   # more than the buffers hold, so a send waits
 
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
@@ -111,4 +110,4 @@ def test_a_cancelled_connection_never_touches_what_is_opened_next(tmp_path, iden
         sock.settimeout(None)
         cancel(sock)
         with opened_next(what, tmp_path), contextlib.suppress(OSError):
-            calls(sock)[call]()
+            calls(sock, b"SECRET")[call]()
