@@ -266,7 +266,7 @@ def runs_from(process: psutil.Process, prefix: Path) -> bool:
 
 @pytest.fixture
 def device(monkeypatch, built):
-    root = Path(tempfile.mkdtemp(prefix="mlh")).resolve()
+    root = Path(tempfile.mkdtemp(prefix="mlh $(x)&")).resolve()   # punctuation a shell would act on, in every path
     monkeypatch.setenv("POOLHOUSE_HOME", str(root))
     monkeypatch.setenv("POOLHOUSE_DEV_BRANCH", "dev")
     monkeypatch.setenv("POOLHOUSE_NODE_LAN", "off")

@@ -1418,6 +1418,13 @@ tests = ["tests/test_redteam_runtime_deploy.py::test_a_checkout_path_with_shell_
 note = "Checkout paths, refs, state roots, launcher directories and forwarded arguments are single argv items with no shell; a ref starting with a dash names no commit; module and function names in launchers are matched against a pattern"
 
 [[group]]
+match = ["spawn:node_handover.py:_become"]
+status = "covered"
+tests = ["tests/test_node_handover.py::test_an_older_supervisor_hands_its_node_to_one_from_the_selected_runtime",
+         "tests/test_node_handover.py::test_a_successor_that_cannot_be_executed_leaves_the_supervisor_running"]
+note = "The program is the verified selected runtime's interpreter, run isolated with no shell; the state folder (tried with shell punctuation in its path), node arguments and parent pid are one argument each; a program that cannot be executed leaves the supervisor running"
+
+[[group]]
 match = ["spawn:node_binary.py:build"]
 status = "covered"
 tests = ["tests/test_node_binary_build.py::test_a_hostile_source_path_reaches_cargo_as_a_directory_and_nothing_else",
