@@ -65,7 +65,7 @@ def test_a_git_that_does_not_answer_is_a_result_and_a_named_error(tmp_path, monk
     def stall(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
 
-    monkeypatch.setattr(runtime_git.subprocess, "run", stall)
+    monkeypatch.setattr(runtime_git, "_completed", stall)
     assert runtime_git.run(tmp_path, "status", timeout=3).returncode == 124
     with pytest.raises(runtime_git.DeployError, match="git status did not answer in 3 seconds"):
         runtime_git.git(tmp_path, "status", timeout=3)

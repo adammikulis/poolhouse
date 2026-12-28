@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-from poolhouse import home, process_work, runtime_git, windows_private
+from poolhouse import accountroots, home, process_work, runtime_git, windows_private
 from poolhouse.activity.source_files import (
     CREATE,
     READ,
@@ -141,7 +141,7 @@ def validate_storage(base: Path, protected: tuple[Path, ...]) -> Path:
 
 
 def protected_roots(environment: dict[str, str]) -> tuple[Path, ...]:
-    roots = {root.resolve() for root in home.account_roots()}
+    roots = {root.resolve() for root in accountroots.account_roots()}
     roots.update(home.expand(environment[key]).resolve()
                  for key in ("POOLHOUSE_HOME", "POOLHOUSE_CACHE") if environment.get(key))
     return tuple(sorted(roots))

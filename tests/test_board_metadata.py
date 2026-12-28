@@ -22,7 +22,8 @@ def repository(tmp_path):
 
 def test_metadata_registration_never_exports_source(repository, tmp_path, monkeypatch):
     monkeypatch.setattr(source, "build", lambda *args: pytest.fail("metadata built source"))
-    registry = ProjectRegistry(tmp_path / "registry", "device", (repository,))
+    registry = ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover((repository,))
     identifier = identity(repository)
     assert registry.candidates() == [{"id": identifier, "name": "project"}]
     assert registry.list() == []
@@ -40,7 +41,8 @@ def test_same_git_origin_has_same_board_identity(repository, tmp_path):
     git.run(["init"], cwd=other)
     git.run(["remote", "add", "origin", "git@code.example.invalid:team/project.git"], cwd=other)
     assert identity(other) == identity(repository)
-    registry = ProjectRegistry(tmp_path / "registry", "device", (repository, other))
+    registry = ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover((repository, other))
     assert len(registry.boards()) == 1
 
 
@@ -48,7 +50,8 @@ def test_same_git_origin_has_same_board_identity(repository, tmp_path):
 @pytest.mark.parametrize("project_id", [[], "../escape", "a" * 31, "A" * 32, 7, None, "x" * 2049])
 def test_malformed_checkout_identity_is_not_registered(repository, tmp_path, project_id):
     write_json(repository / ".poolhouse-project.json", {"kind": "project-checkout", "project_id": project_id})
-    registry = ProjectRegistry(tmp_path / "registry", "device", (repository,))
+    registry = ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover((repository,))
     assert registry.boards() == []
     assert registry.candidates() == []
 
@@ -56,7 +59,8 @@ def test_malformed_checkout_identity_is_not_registered(repository, tmp_path, pro
 def test_checkout_with_a_valid_identity_marker_is_registered_under_it(repository, tmp_path):
     identifier = "a" * 32
     write_json(repository / ".poolhouse-project.json", {"kind": "project-checkout", "project_id": identifier})
-    registry = ProjectRegistry(tmp_path / "registry", "device", (repository,))
+    registry = ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover((repository,))
     assert registry.candidates() == [{"id": identifier, "name": "project"}]
     assert registry.boards() == [{"id": identifier, "name": "project", "machine": "device", "available": True, "preferred": True}]
 
@@ -64,14 +68,16 @@ def test_checkout_with_a_valid_identity_marker_is_registered_under_it(repository
 @pytest.mark.redteam
 def test_checkout_without_an_identity_is_not_registered(repository, tmp_path):
     write_json(repository / ".poolhouse-project.json", {"kind": "project-checkout"})
-    registry = ProjectRegistry(tmp_path / "registry", "device", (repository,))
+    registry = ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover((repository,))
     assert registry.boards() == []
     assert registry.candidates() == []
 
 
 @pytest.mark.redteam
 def test_catalogue_answers_shared_projects_without_checkout_paths_or_unshared_boards(repository, tmp_path):
-    registry = ProjectRegistry(tmp_path / "registry", "device", (repository,))
+    registry = ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover((repository,))
     responses = []
     handler = SimpleNamespace(_send=lambda code, payload: responses.append((code, payload)))
     assert answer(handler, registry, SimpleNamespace(path="/workspace/v1/projects"))
@@ -87,7 +93,8 @@ def test_catalogue_answer_for_a_shared_project_has_no_checkout_path(repository, 
     git.run(["add", "--", "run.sh"], cwd=repository)
     git.run(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
              "commit", "-m", "fixture"], cwd=repository)
-    registry = ProjectRegistry(tmp_path / "registry", "device", (repository,))
+    registry = ProjectRegistry(tmp_path / "registry", "device")
+    registry.discover((repository,))
     shared = registry.share(registry.candidates()[0]["id"])
     responses = []
     handler = SimpleNamespace(_send=lambda code, payload: responses.append((code, payload)))
@@ -136,7 +143,8 @@ def test_native_registration_refuses_unbounded_or_relative_path(tmp_path, root):
 
 
 def test_person_workspace_catalogue_includes_every_unshared_local_project(repository, tmp_path, monkeypatch):
-    registry = ProjectRegistry(tmp_path / 'registry', 'device', (repository,))
+    registry = ProjectRegistry(tmp_path / 'registry', 'device')
+    registry.discover((repository,))
     identifier = identity(repository)
     monkeypatch.setattr(project_client, 'members', lambda ui: [])
     monkeypatch.setattr(source, 'build', lambda *args: pytest.fail('workspace catalogue published source'))

@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from poolhouse import home, maintenance, real_machine, runtime
+from poolhouse import accountroots, maintenance, real_machine, runtime
 from poolhouse.files import open_step, stat_signature
 from poolhouse.json_objects import unique_object
 from poolhouse.platform import start_process
@@ -57,7 +57,7 @@ if hasattr(os, "register_at_fork"):
 
 def installed_root():
     """The fixed installed daemon location, independent of SDK arguments and environment."""
-    return home.account_roots()[0] / "traind"
+    return accountroots.account_roots()[0] / "traind"
 
 
 def _location(root):
@@ -267,7 +267,7 @@ def _launch(command):
 
 def launch_anchor():
     """Use only the account's verified managed interpreter and fixed installed entry."""
-    expected = home.account_roots()[0] / "runtimes" / runtime.identity()
+    expected = accountroots.account_roots()[0] / "runtimes" / runtime.identity()
     if runtime.directory() != expected:
         raise bootstrap.BootstrapUnavailable("The installed software runtime location changed.")
     with maintenance.read():
