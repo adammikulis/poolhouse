@@ -73,10 +73,10 @@ def kind_of(label: str) -> tuple[str, str]:
     return WORK, label
 
 
-def load(directory: Path) -> dict[str, list[int]]:
-    """The measured peaks per key; empty when there is no history or it cannot be read."""
+def load(directory: Path, name: str = HISTORY) -> dict[str, list[int]]:
+    """The measured peaks per key in the history ``name``; empty when there is none or it cannot be read."""
     try:
-        with files.reading(directory / HISTORY) as handle:
+        with files.reading(directory / name) as handle:
             found = json.load(handle)
     except (OSError, ValueError):
         return {}
@@ -86,15 +86,15 @@ def load(directory: Path) -> dict[str, list[int]]:
             for key, values in found.items() if isinstance(values, list)}
 
 
-def learn(directory: Path, key: str, peak: int) -> None:
+def learn(directory: Path, key: str, peak: int, name: str = HISTORY) -> None:
     """Add one measured peak per worker; the caller holds the directory mutex."""
     if peak <= 0:
         return
-    history = load(directory)
+    history = load(directory, name)
     history[key] = [*history.get(key, []), peak][-KEPT:]
-    temporary = directory / f".{HISTORY}.{os.getpid()}.tmp"
+    temporary = directory / f".{name}.{os.getpid()}.tmp"
     temporary.write_text(json.dumps(history))
-    files.promote(temporary, directory / HISTORY)
+    files.promote(temporary, directory / name)
 
 
 def expected(history: dict[str, list[int]], role: str, key: str) -> tuple[int, bool]:
@@ -158,15 +158,19 @@ def shared(process: psutil.Process) -> bool:
     return (module.split(".")[0] == "poolhouse" or script.startswith("poolhouse")) and not runs_tests(argv)
 
 
-def measure(holder: int, others: set[int], children: dict[int, list[int]]) -> tuple[int, list[list[float]]]:
+def measure(holder: int, others: set[int], children: dict[int, list[int]], note=None,
+            roots: list[int] | tuple = ()) -> tuple[int, list[list[float]]]:
     """The bytes the tree of ``holder`` uses, leaving out the trees of the ``others`` leases' holders, and every process of
-    the whole tree below it as ``[pid, start time]``. A `shared` helper is in neither, nor is what it started. A process
-    older than the one its parent number names was started by an earlier process of that number: it is not in the tree."""
+    the whole tree below it as ``[pid, start time]``. ``roots`` are processes of the tree whose parent has gone. A `shared`
+    helper is in neither, nor is what it started. A process older than the one its parent number names was started by an
+    earlier process of that number: it is not in the tree. ``note`` is told each process and its start time, shared helpers
+    included, since the processor time they take is the run's while it lives."""
     used, tree = 0, []
     seen: set[int] = set()
-    pending = [(holder, False, 0.0)]
+    began = _start_of(holder) if roots else 0.0
+    pending = [*((root, False, began, False) for root in roots), (holder, False, 0.0, False)]    # popped from the end
     while pending:
-        pid, excluded, parent_started = pending.pop()
+        pid, excluded, parent_started, aside = pending.pop()
         if pid in seen:
             continue
         seen.add(pid)
@@ -174,16 +178,44 @@ def measure(holder: int, others: set[int], children: dict[int, list[int]]) -> tu
         try:
             process = psutil.Process(pid)
             started = process.create_time()
-            if pid != holder and (started < parent_started or shared(process)):
+            if pid != holder and started < parent_started:
                 continue
-            if pid != os.getpid():
-                tree.append([pid, started])
-            if not excluded:
-                used += _bytes_of(process)
+            if pid != holder and not aside and shared(process):
+                if note is None:
+                    continue
+                aside = True
+            if note is not None and not excluded:
+                note(process, started)
+            if not aside:
+                if pid != os.getpid():
+                    tree.append([pid, started])
+                if not excluded:
+                    used += _bytes_of(process)
         except (psutil.Error, OSError):
             continue
-        pending.extend((child, excluded, started) for child in children.get(pid, ()))
+        pending.extend((child, excluded, started, aside) for child in children.get(pid, ()))
     return used, tree
+
+
+def _start_of(pid: int) -> float:
+    try:
+        return psutil.Process(pid).create_time()
+    except (psutil.Error, OSError):
+        return math.inf
+
+
+def orphans(holder: int, children: dict[int, list[int]]) -> list[int]:
+    """The processes of the holder's process group whose parent has gone (POSIX: a run has a group of its own)."""
+    found: list[int] = []
+    if os.name != "posix":
+        return found
+    with contextlib.suppress(OSError):
+        group = os.getpgid(holder)
+        for pid in children.get(1, ()):
+            with contextlib.suppress(OSError):
+                if os.getpgid(pid) == group:
+                    found.append(pid)
+    return found
 
 
 def descends(holder: int) -> bool:

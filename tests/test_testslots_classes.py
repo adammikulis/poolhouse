@@ -182,7 +182,7 @@ def test_a_live_lease_from_older_code_keeps_arrival_order(tmp_path):
 
     older, newer = slot("a-old", 1, None), slot("b-new", testslots_policy.VERSION, 1.0)
     assert testslots_policy.has_legacy([older, newer])
-    assert labels(module._plan([older, newer], 4, now)) == ["a-old", "b-new"]          # arrival order: the older lease is first
+    assert labels(module.testplan.make([older, newer], 4, now)) == ["a-old", "b-new"]          # arrival order: the older lease is first
     current = slot("a-cur", testslots_policy.VERSION, 500.0)
     assert not testslots_policy.has_legacy([current, newer])
-    assert labels(module._plan([current, newer], 4, now)) == ["b-new", "a-cur"]           # the shorter request goes first
+    assert labels(module.testplan.make([current, newer], 4, now)) == ["b-new", "a-cur"]           # the shorter request goes first

@@ -1,6 +1,7 @@
 """Machine-wide, file-lock-backed CPU and memory permits and subprocess test admission."""
 from __future__ import annotations
 
+import collections
 import contextlib
 import contextvars
 import json
@@ -18,7 +19,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import testcores
 import testmemory
+import testplan
 import testqueue
 import testslots_policy as policy
 
@@ -113,9 +116,18 @@ def budget() -> int:
     machine-wide directory can only lower it: one agent's setting does not take more than the machine has for all."""
     raw = os.environ.get("DEV_TEST_BUDGET")
     if raw and raw.isdigit() and int(raw) > 0:
-        shared = slots_dir().resolve() == (Path.home() / ".cache" / "dev-test-slots").resolve()
-        return min(int(raw), base_budget()) if shared else int(raw)
+        return min(int(raw), base_budget()) if machine_wide() else int(raw)
     return base_budget()
+
+
+def machine_wide() -> bool:
+    """Whether the leases are those every checkout of the account shares."""
+    return slots_dir().resolve() == (Path.home() / ".cache" / "dev-test-slots").resolve()
+
+
+def _taken(cap: int) -> float:
+    """The cores of ``cap`` that the computer's other programs take now."""
+    return testcores.taken(testcores.other(slots_dir(), machine_wide()), cap, reserved_cores())
 
 
 @dataclass
@@ -272,19 +284,23 @@ def status() -> dict:
         slots = _read(d)
     running = [s for s in slots if s.granted > 0]
     now = time.time()
-    plan = _plan(slots, budget(), now)
+    plan = testplan.make(slots, budget(), now, _taken(budget()))
+    runs = testqueue.read_runs(d)
+    for run in runs:
+        run["cores"] = sum(s.data.get("cores") or 0.0 for s in running if s.data.get("pid") == run["pid"])
     return {"budget": budget(), "base": base_budget(), "in_use": sum(s.granted for s in running),
+            "cores": {"tests": sum(s.data.get("cores") or 0.0 for s in running), "counted": plan.cores, "taken": plan.other},
             "headroom": testmemory.headroom(), "reserve": testmemory.reserve(),
             "running": [s.data for s in running], "waiting": [s.data for s in slots if s.granted == 0],
-            "runs": testqueue.read_runs(d), "first": _blocker(plan, now)}
+            "runs": runs, "first": _blocker(plan, now)}
 
 
-def _blocker(plan: Plan, now: float) -> str:
+def _blocker(plan: testplan.Plan, now: float) -> str:
     """Who is first in line and why it is not running, or an empty string when nothing waits."""
     if not plan.waiting:
         return ""
     head = plan.waiting[0].data
-    why = plan.why(plan.waiting[0]) or f"{plan.cap - plan.used} of {plan.cap} workers are free and the next admission pass grants it"
+    why = plan.why(plan.waiting[0]) or f"{plan.free()} of {plan.cap} workers are free and the next admission pass grants it"
     return f"first in line: pid {head['pid']} {head.get('label')}, waiting {now - float(head.get('since', now)):.0f}s: {why}"
 
 
@@ -327,32 +343,6 @@ def _lease_environment(path: Path, token: str) -> Iterator[None]:
             os.environ.pop("DEV_TEST_LEASE", None)
         else:
             os.environ["DEV_TEST_LEASE"] = previous
-
-
-def _grant(me: Slot, waiting: list[Slot], plan: Plan) -> int:
-    """The workers the first waiting request takes (all that are free and fit in memory, or its ``want``); a later one takes
-    what the first cannot use, at most twice per first request. When memory holds the first back, a request whose role has
-    nothing running is still admitted, so a running run is never stalled behind a run that cannot start yet."""
-    path, want, minimum = me.path, me.data["want"], me.data["minimum"]
-    free = plan.cap - plan.used
-    if not waiting or free < minimum:
-        return 0
-    fits = plan.fits(me)
-    if fits < minimum:
-        return 0
-    first = waiting[0]
-    if first.path != path:
-        needs = first.data["minimum"]
-        if free >= needs:
-            if plan.fits(first) >= needs:
-                return 0
-            if policy.reserved(first.data, time.time()) and not plan.idle(me):
-                return 0
-        elif policy.reserved(first.data, time.time()):
-            return 0
-        first.data["backfills"] = first.data.get("backfills", 0) + 1
-        first.path.write_text(json.dumps(first.data))
-    return min(free, fits, want or free)
 
 
 @dataclass
@@ -449,6 +439,7 @@ def _request(want: int, minimum: int | None, label: str, run_class: str) -> tupl
     run = RUN_AGE.get()
     record["role"], record["key"] = testmemory.kind_of(label)
     record["unit"], record["measured"] = testmemory.expected(testmemory.load(slots_dir()), record["role"], record["key"])
+    record["cores_unit"] = testcores.expected(testcores.load(slots_dir()), record["key"])
     record.update(holder=HOLDER.get() or os.getpid(), used=0, peak=0)
     record["run_waited"] = 0.0 if run is None else run.waited
     record["estimate"] = policy.carried(record, record["run_waited"])
@@ -462,80 +453,20 @@ def _granted(record: dict, workers: int, waited: float) -> Lease:
     return Lease(workers, waited)
 
 
-@dataclass
-class Plan:
-    """The queue at one moment: requests in grant order, the workers in use, the cap, and the memory left for new work."""
-
-    waiting: list[Slot]
-    used: int
-    cap: int
-    room: int | None = None
-    """Bytes new work may take: the headroom less the reserve and less what running work is still expected to grow by;
-    None when the machine does not say, and then memory holds nothing back."""
-    limit: str = ""
-    """The figure the room comes from (commit headroom, available memory, memory pressure)."""
-    roles: set = field(default_factory=set)
-
-    def idle(self, slot: Slot) -> bool:
-        """Whether nothing of this request's role runs: it is admitted whatever the memory, so work always moves."""
-        return slot.data.get("role", testmemory.WORK) not in self.roles
-
-    def fits(self, slot: Slot) -> int:
-        """How many of the request's workers memory allows."""
-        unit = slot.data.get("unit", 0)
-        if self.room is None or unit <= 0:
-            return self.cap
-        found = max(0, self.room) // unit
-        return max(found, slot.data["minimum"]) if self.idle(slot) else found
-
-    def take(self, slot: Slot, workers: int) -> None:
-        """Count a grant against the workers, the room and the roles."""
-        self.used += workers
-        self.roles.add(slot.data.get("role", testmemory.WORK))
-        if self.room is not None:
-            self.room -= slot.data.get("unit", 0) * workers
-
-    def why(self, slot: Slot) -> str:
-        """Why the request is not running, or an empty string when nothing holds it back."""
-        data = slot.data
-        free = self.cap - self.used
-        if free < data["minimum"]:
-            return f"it needs {data['minimum']} workers and {free} of {self.cap} are free"
-        if self.fits(slot) < data["minimum"]:
-            source = "measured" if data.get("measured") else "not yet measured"
-            return (f"memory: it needs {testmemory.shown(data.get('unit', 0) * data['minimum'])} ({source}) and "
-                    f"{testmemory.shown(max(0, self.room or 0))} is left of the {self.limit} after the "
-                    f"{testmemory.shown(testmemory.reserve())} reserve and what running work will still use")
-        return ""
-
-
-def _plan(slots: list[Slot], cap: int, now: float) -> Plan:
-    """The grant order of the waiting requests and the capacity in use."""
-    queue = [s for s in slots if s.granted == 0]
-    waiting = sorted(queue, key=lambda s: s.path) if policy.has_legacy(slots) else policy.order(queue, now)
-    plan = Plan(waiting, sum(s.granted for s in slots), cap,
-                roles={s.data.get("role", testmemory.WORK) for s in slots if s.granted})
-    found = testmemory.headroom()
-    if found is not None:
-        pending = sum(max(0, s.data.get("unit", 0) * s.granted - s.data.get("used", 0)) for s in slots if s.granted)
-        plan.room, plan.limit = found[0] - testmemory.reserve() - pending, found[1]
-    return plan
-
-
 def _store(slot: Slot) -> None:
     """Write the slot's record into its file, in place so the holder's lock stays on the same file."""
     slot.path.write_text(json.dumps(slot.data))
 
 
-def _allocate(slots: list[Slot], cap: int, now: float) -> Plan:
+def _allocate(slots: list[Slot], cap: int, now: float) -> testplan.Plan:
     """Grant, in grant order, every request that fits and may be granted by any process; the plan of what still waits.
 
     The nearest requests are marked ``front`` so they look at their records often and the rest rarely."""
-    plan = _plan(slots, cap, now)
+    plan = testplan.make(slots, cap, now, _taken(cap))
     pool = list(plan.waiting)
-    while pool and cap - plan.used >= 1:
+    while pool and plan.free() >= 1:
         for candidate in pool[:SCAN]:
-            workers = _grant(candidate, pool, plan)
+            workers = testplan.grant(candidate, pool, plan)
             if workers and not _alive(candidate.path):
                 with contextlib.suppress(OSError):
                     candidate.path.unlink()
@@ -558,9 +489,9 @@ def _allocate(slots: list[Slot], cap: int, now: float) -> Plan:
     return plan
 
 
-def _write_allocation(d: Path, plan: Plan) -> None:
+def _write_allocation(d: Path, plan: testplan.Plan) -> None:
     """Record the pass: its cap, the workers in use and the first requests in grant order."""
-    document = {"cap": plan.cap, "used": plan.used, "queued": len(plan.waiting),
+    document = {"cap": plan.cap, "used": plan.used, "free": plan.free(), "queued": len(plan.waiting),
                 "why": {slot.path.name: plan.why(slot) for slot in plan.waiting[:40]},
                 "order": [[slot.path.name, slot.data.get("label")] for slot in plan.waiting[:40]]}
     temporary = d / f".{ALLOCATION}.{os.getpid()}.tmp"
@@ -568,7 +499,7 @@ def _write_allocation(d: Path, plan: Plan) -> None:
     files.promote(temporary, d / ALLOCATION)
 
 
-def _pass(d: Path, cap: int) -> Plan:
+def _pass(d: Path, cap: int) -> testplan.Plan:
     """One admission pass under the directory mutex: read the records, grant what fits, record the pass."""
     with _mutex(d):
         plan = _allocate(_read(d), cap, time.time())
@@ -588,7 +519,7 @@ def _saturated(d: Path) -> bool:
     """Whether a recent admission pass left every worker in use, so a request that has just arrived cannot be granted yet."""
     try:
         document = _load(d / ALLOCATION)
-        return document["used"] >= document["cap"] and not _stale(d, 0.0)
+        return document["free"] < 1 and not _stale(d, 0.0)
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
@@ -650,14 +581,16 @@ def _attempt(path: Path, me: dict, held: Held, cap: int, skip: bool) -> Outcome:
         return Outcome(mine.granted, plan.used, [slot.data.get("label") for slot in plan.waiting[:place]])
 
 
-def _release(d: Path, path: Path, fd: int, learned: tuple[str, int] | None = None) -> None:
-    """Remove the record at ``path``, learn what its work used (``learned``: the history key and bytes per worker), close its
-    lock and grant what the freed workers allow; never stopped by a cancelled caller."""
+def _release(d: Path, path: Path, fd: int, learned: tuple[str, int, float] | None = None) -> None:
+    """Remove the record at ``path``, learn what its work used (``learned``: the history key, bytes and cores per worker), close
+    its lock and grant what the freed workers allow; never stopped by a cancelled caller."""
     cap = budget()
     with _mutex(d, cancellable=False):
         if learned is not None:
+            key, peak, cores = learned
             with contextlib.suppress(OSError, ValueError):
-                testmemory.learn(d, *learned)
+                testmemory.learn(d, key, peak)
+                testcores.learn(d, key, cores)
         if sys.platform == "win32":
             os.close(fd)
         with contextlib.suppress(OSError):
@@ -669,11 +602,16 @@ def _release(d: Path, path: Path, fd: int, learned: tuple[str, int] | None = Non
 
 
 class Meter:
-    """Measures, from one thread of this process, the memory its granted leases' holders use."""
+    """Measures, from one thread of this process, the memory and cores its granted leases' holders use."""
 
     def __init__(self) -> None:
         self.paths: dict[Path, float] = {}
         self.peaks: dict[Path, int] = {}
+        self.cores: dict[Path, float] = {}
+        self.readings: dict[int, tuple[float, dict]] = {}
+        """Each holder's last reading (wall time, processor seconds per process), kept from one of its leases to the next."""
+        self.rows: dict[int, list] = {}
+        """The processes last seen below each holder, so that one whose parent has gone still counts while it runs."""
         self.guard = threading.Lock()
         self.thread: threading.Thread | None = None
 
@@ -684,14 +622,14 @@ class Meter:
                 self.thread = threading.Thread(target=self.run, daemon=True, name="testslots-meter")
                 self.thread.start()
 
-    def remove(self, path: Path) -> int:
-        """Forget the lease; one held long enough to be worth it is measured a last time. The most it used, in bytes."""
+    def remove(self, path: Path) -> tuple[int, float]:
+        """Forget the lease; one held long enough to be worth it is measured a last time. The most it used, in bytes and cores."""
         with self.guard:
             began = self.paths.pop(path, None)
         if began is not None and time.monotonic() - began >= METER_S / 2:
             self.sample([path])
         with self.guard:
-            return self.peaks.pop(path, 0)
+            return self.peaks.pop(path, 0), self.cores.pop(path, 0.0)
 
     def run(self) -> None:
         while True:
@@ -703,30 +641,59 @@ class Meter:
                     return
             self.sample(paths)
 
+    def measure(self, holder: int, others: set[int], children: dict[int, list[int]]) -> tuple[int, list, float | None, float]:
+        """The bytes and processes of the holder's tree, the cores it used since its last reading (None without one) and
+        when that reading was taken."""
+        times: dict[tuple[int, float], float] = {}
+
+        def note(process, began: float) -> None:
+            times[(process.pid, began)] = testcores.seconds(process)
+
+        roots = [int(pid) for pid, began in self.rows.get(holder, ()) if testmemory.procscan.alive(int(pid), began)]
+        used, tree = testmemory.measure(holder, others, children, note, [*roots, *testmemory.orphans(holder, children)])
+        self.rows[holder] = tree
+        now, before = time.time(), self.readings.get(holder)
+        if before is not None and now - before[0] < METER_S / 2:
+            return used, tree, None, now    # too short a window to say
+        self.readings[holder] = (now, times)
+        if before is None or now - before[0] > 3 * METER_S:
+            return used, tree, None, now
+        return used, tree, testcores.used(before, now, times), before[0]
+
     def sample(self, paths: list[Path]) -> None:
         """Write what each lease's holder uses now, its peak and its processes into the lease."""
         try:
             d = paths[0].parent
             with _mutex(d, cancellable=False):
                 slots = _read(d)
-            holders = {s.data.get("holder") for s in slots if s.granted}
+            holders = collections.Counter(s.data.get("holder") for s in slots if s.granted)
             children = testmemory.parents()
-            measured = {}
+            trees, measured = {}, {}
             for slot in slots:
                 holder = slot.data.get("holder")
                 if slot.path in paths and type(holder) is int and testmemory.descends(holder):
-                    measured[slot.path] = testmemory.measure(holder, holders - {holder}, children)
+                    if holder not in trees:    # the permits of one process share what its tree uses
+                        trees[holder] = self.measure(holder, set(holders) - {holder}, children)
+                    used, tree, cores, since = trees[holder]
+                    measured[slot.path] = used, tree, None if cores is None else cores / holders[holder], since
             with _mutex(d, cancellable=False):
-                for slot in _read(d):
+                slots = _read(d)
+                for slot in slots:
                     if slot.path not in measured:
                         continue
-                    used, tree = measured[slot.path]
+                    used, tree, cores, since = measured[slot.path]
                     slot.data.update(used=used, peak=max(used, slot.data.get("peak", 0)), tree=tree)
+                    if cores is not None:
+                        slot.data["cores"] = cores
                     _store(slot)
                     with self.guard:
                         self.peaks[slot.path] = slot.data["peak"]
+                        if cores is not None and since >= slot.data.get("granted_at", 0.0):    # none of it was an earlier test's
+                            self.cores[slot.path] = max(cores, self.cores.get(slot.path, 0.0))
+                testcores.sample_host(d, sum(s.granted if s.data.get("cores") is None else s.data["cores"]
+                                             for s in slots if s.granted))
         except (OSError, ValueError, RuntimeError) as error:
-            print(f"testslots: memory of running work could not be measured: {type(error).__name__}: {error}",
+            print(f"testslots: what running work uses could not be measured: {type(error).__name__}: {error}",
                   file=sys.stderr, flush=True)
 
 
@@ -847,8 +814,8 @@ def lease(want: int, minimum: int | None = None, label: str = "tests", say=lambd
         with _lease_environment(path, me["token"]):
             yield _granted(me, granted, time.monotonic() - t0)
     finally:
-        peak = METER.remove(path)
-        _release(d, path, held.fd, (me["key"], peak // granted) if peak and granted else None)
+        peak, cores = METER.remove(path)
+        _release(d, path, held.fd, (me["key"], peak // granted, cores / granted) if granted else None)
 
 
 def _lane_count() -> int:
@@ -943,13 +910,14 @@ def main(argv: list[str] | None = None) -> int:
         load = "?"
     print(f"budget {st['budget']} workers (base {st['base']}; load {load} on {_cores()} cores), {st['in_use']} in use, "
           f"{_lane_count()} heavy lane(s)")
+    print(testcores.shown(st["cores"], st["budget"]))
     if st["headroom"]:
         print(f"memory: {testmemory.shown(st['headroom'][0])} {st['headroom'][1]}, {testmemory.shown(st['reserve'])} reserved")
     if st["first"]:
         print(f"  {st['first']}")
     for s in st["running"]:
         print(f"  running  {s['granted']:>2}  pid {s['pid']:<7} {policy.run_class(s):<11} "
-              f"{testmemory.shown(s.get('used', 0)):>9}  {_who(s)}")
+              f"{testmemory.shown(s.get('used', 0)):>9} {s.get('cores') or 0.0:4.1f} cores  {_who(s)}")
     for s in st["waiting"]:
         print(f"  waiting  {s['minimum']}-{s['want'] or 'auto'}  pid {s['pid']:<7} {policy.run_class(s):<11} {_who(s)}")
     views = testqueue.forecast(st["runs"], st["budget"], time.time())
