@@ -159,9 +159,10 @@ def test_the_check_that_needs_the_device_empty_waits_its_turn_behind_work_and_th
     assert Wire(broker, worker.pid).claim(broker_holds.GPU_CLAIM, {"purpose": "a training run"})["granted"]
     ran: list = []
     stand_in_checks(monkeypatch, ran)
-    clock = Clock()
+    clock, seen = Clock(), []
 
     def sleep(seconds: float) -> None:
+        seen.append(record.load(made.id).state)
         clock.now += seconds
         clock.slept += seconds
         if clock.slept >= 60:
@@ -172,6 +173,7 @@ def test_the_check_that_needs_the_device_empty_waits_its_turn_behind_work_and_th
     assert drive(made, broker, clock) == "done", record.load(made.id).why
     assert [one["state"] for one in record.results(record.load(made.id).current)] == ["ok", "ok"]
     assert ran == [EMPTY, "round-trip"] and 60 <= clock.slept < 120, clock.slept
+    assert set(seen) == {"running"}, f"the job starts at its time and its check is what waits: {seen}"
 
 
 def test_the_check_that_needs_the_device_empty_gives_up_after_its_bound_and_says_who_has_the_device(tmp_path, monkeypatch, device_broker):
